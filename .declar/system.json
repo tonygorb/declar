@@ -4,6 +4,7 @@
   "description": "The tokens, components, and guidelines that power Declar. Use them as a starting point for your own product.",
   "tokens": {
     "surface.canvas": {
+      "description": "Warm paper for the workspace.",
       "type": "color",
       "value": {
         "colorSpace": "srgb",
@@ -12,22 +13,22 @@
           0.968627,
           0.956863
         ]
-      },
-      "description": "Warm paper for the workspace."
+      }
     },
     "surface.panel": {
+      "description": "Primary reading surface.",
       "type": "color",
       "value": {
         "colorSpace": "srgb",
         "components": [
-          1.0,
-          1.0,
-          1.0
+          1,
+          1,
+          1
         ]
-      },
-      "description": "Primary reading surface."
+      }
     },
     "surface.quiet": {
+      "description": "Secondary controls and grouped content.",
       "type": "color",
       "value": {
         "colorSpace": "srgb",
@@ -36,10 +37,10 @@
           0.937255,
           0.913725
         ]
-      },
-      "description": "Secondary controls and grouped content."
+      }
     },
     "ink.primary": {
+      "description": "Headings and body text.",
       "type": "color",
       "value": {
         "colorSpace": "srgb",
@@ -48,10 +49,10 @@
           0.129412,
           0.121569
         ]
-      },
-      "description": "Headings and body text."
+      }
     },
     "ink.muted": {
+      "description": "Supporting text.",
       "type": "color",
       "value": {
         "colorSpace": "srgb",
@@ -60,10 +61,10 @@
           0.411765,
           0.380392
         ]
-      },
-      "description": "Supporting text."
+      }
     },
     "line.subtle": {
+      "description": "Borders and rules.",
       "type": "color",
       "value": {
         "colorSpace": "srgb",
@@ -72,34 +73,34 @@
           0.901961,
           0.87451
         ]
-      },
-      "description": "Borders and rules."
+      }
     },
     "action.primary": {
+      "description": "Primary actions and focus.",
       "type": "color",
       "value": {
         "colorSpace": "srgb",
         "components": [
-          0.188235,
-          0.305882,
-          0.886275
+          0.1450980392156863,
+          0.23921568627450981,
+          0.7490196078431373
         ]
-      },
-      "description": "Primary actions and focus."
+      }
     },
     "action.soft": {
+      "description": "Selected rows and minimal accent backgrounds.",
       "type": "color",
       "value": {
         "colorSpace": "srgb",
         "components": [
           0.933333,
           0.941176,
-          1.0
+          1
         ]
-      },
-      "description": "Selected rows and minimal accent backgrounds."
+      }
     },
     "feedback.success": {
+      "description": "Successful reviews and stable state.",
       "type": "color",
       "value": {
         "colorSpace": "srgb",
@@ -108,93 +109,92 @@
           0.443137,
           0.294118
         ]
-      },
-      "description": "Successful reviews and stable state."
+      }
     },
     "action.focus": {
+      "description": "Focus follows the primary action color.",
       "type": "color",
-      "value": "{action.primary}",
-      "description": "Focus follows the primary action color."
+      "value": "{action.primary}"
     },
     "spacing.1": {
+      "description": "Shared spacing step.",
       "type": "dimension",
       "value": {
         "value": 4,
         "unit": "px"
-      },
-      "description": "Shared spacing step."
+      }
     },
     "spacing.2": {
+      "description": "Shared spacing step.",
       "type": "dimension",
       "value": {
         "value": 8,
         "unit": "px"
-      },
-      "description": "Shared spacing step."
+      }
     },
     "spacing.3": {
+      "description": "Shared spacing step.",
       "type": "dimension",
       "value": {
         "value": 12,
         "unit": "px"
-      },
-      "description": "Shared spacing step."
+      }
     },
     "spacing.4": {
+      "description": "Shared spacing step.",
       "type": "dimension",
       "value": {
         "value": 16,
         "unit": "px"
-      },
-      "description": "Shared spacing step."
+      }
     },
     "spacing.6": {
+      "description": "Shared spacing step.",
       "type": "dimension",
       "value": {
         "value": 24,
         "unit": "px"
-      },
-      "description": "Shared spacing step."
+      }
     },
     "spacing.8": {
+      "description": "Shared spacing step.",
       "type": "dimension",
       "value": {
         "value": 32,
         "unit": "px"
-      },
-      "description": "Shared spacing step."
+      }
     },
     "radius.control": {
+      "description": "Control geometry.",
       "type": "dimension",
       "value": {
         "value": 8,
         "unit": "px"
-      },
-      "description": "Control geometry."
+      }
     },
     "radius.panel": {
+      "description": "Control geometry.",
       "type": "dimension",
       "value": {
         "value": 12,
         "unit": "px"
-      },
-      "description": "Control geometry."
+      }
     },
     "font.ui": {
+      "description": "Interface text and headings.",
       "type": "fontFamily",
       "value": [
         "Geist Variable",
         "system-ui"
-      ],
-      "description": "Interface text and headings."
+      ]
     },
     "font.code": {
+      "description": "Token names, code, and values.",
       "type": "fontFamily",
       "value": [
         "Geist Mono Variable",
         "monospace"
-      ],
-      "description": "Token names, code, and values."
+      ]
     }
   },
   "components": {
