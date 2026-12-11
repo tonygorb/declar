@@ -1,0 +1,109 @@
+import { applyChanges, exportSystem, importTokens, makeProposal, validateSystem, type Draft, type ExportFormat, type System } from '../shared/system.ts'
+import { starterSystem } from '../shared/starter.ts'
+import { defaultProfile, type Boot, type ComposerEvent, type Connections, type Profile, type Thread, type Workspace } from '../shared/workspace.ts'
+
+export const isPublic = import.meta.env.MODE === 'demo'
+const sampleRepo = { id: 'example', path: 'declar/example', name: 'declar/example', branch: 'main' }
+const scope = (repo: string) => '/api/workspace/' + repo
+const exampleKey = 'declar-example-v1'
+export const exampleProposal = '9f129aad-b13c-4213-8a4b-a5d1f31f175b'
+
+function readBrowser<T>(key: string, defaultValue: T): T {
+  try { const value = localStorage.getItem(key); return value ? JSON.parse(value) : defaultValue }
+  catch { return defaultValue }
+}
+
+function sampleState(): Workspace {
+  const revision = 'example-start'
+  const proposal = makeProposal({
+    title: 'Clarify destructive actions', rationale: 'A destructive action needs a different treatment from routine form actions.',
+    changes: [{ kind: 'guideline', id: 'destructive-actions', value: { name: 'Destructive actions', body: 'Use a labeled destructive button for irreversible changes. Confirm the action with a dialog that names the item and explains what will happen.' } }]
+  }, starterSystem, revision, 'Example agent')
+  return { repo: sampleRepo, initialized: true, revision, system: structuredClone(starterSystem), proposals: [{ ...proposal, id: exampleProposal }] }
+}
+
+export const exampleThreads: Thread[] = [{
+  id: 'example-thread', provider: 'claude', title: 'Review button usage', created: '2026-12-11',
+  messages: [
+    { role: 'user', text: 'Which button should I use for saving settings?' },
+    { role: 'assistant', text: 'Use the **primary Button** for Save changes. If there’s a Cancel action, give it the secondary treatment.\n\nI also drafted a rule for destructive actions so that decision is available next time.', sources: ['component:button', 'guideline:action-hierarchy'], proposals: [exampleProposal] }
+  ]
+}]
+
+export async function request<T>(path: string, payload?: unknown): Promise<T> {
+  const res = await fetch(path, payload === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+  })
+  if (!res.headers.get('content-type')?.includes('application/json')) throw new Error('The local Declar service is unavailable.')
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'This action did not complete.')
+  return data
+}
+
+function saveExample(state: Workspace) { localStorage.setItem(exampleKey, JSON.stringify(state)); return state }
+export const resetExample = () => saveExample(sampleState())
+export const example = () => readBrowser(exampleKey, sampleState())
+export const isExample = (repo: string) => repo === sampleRepo.id
+
+export const api = {
+  boot: (): Promise<Boot> => isPublic ? Promise.resolve({ current: sampleRepo, recent: [], profile: readBrowser('declar-profile', defaultProfile), dataPath: 'In this browser', version: '0.1.0' }) : request('/api/boot'),
+  workspace: (repo: string): Promise<Workspace> => isExample(repo) ? Promise.resolve(example()) : request(scope(repo)),
+  open: (path: string) => request<Workspace>('/api/workspace/open', { path }),
+  init: (repo: string, mode: 'blank' | 'starter', name: string) => request<Workspace>(scope(repo) + '/init', { mode, name }),
+  connections: (): Promise<Connections> => isPublic ? Promise.resolve({ claude: { state: 'unavailable' }, codex: { state: 'unavailable' }, github: { state: 'unavailable' } }) : request('/api/connections'),
+  profile: (profile: Profile): Promise<Profile> => {
+    if (!isPublic) return request('/api/profile', profile)
+    localStorage.setItem('declar-profile', JSON.stringify(profile))
+    return Promise.resolve(profile)
+  },
+  threads: (repo: string): Promise<Thread[]> => isExample(repo) ? Promise.resolve(exampleThreads) : request(scope(repo) + '/threads'),
+  draft: async (repo: string, input: Draft) => {
+    if (!isExample(repo)) return request<Workspace['proposals'][number]>(scope(repo) + '/draft', input)
+    const state = example()
+    const item = makeProposal(input, state.system, state.revision, readBrowser('declar-profile', defaultProfile).name)
+    saveExample({ ...state, proposals: [item, ...state.proposals] })
+    return item
+  },
+  decision: async (repo: string, id: string, decision: 'apply' | 'reject') => {
+    if (!isExample(repo)) return request<Workspace>(scope(repo) + '/decision', { id, decision })
+    const state = example()
+    const item = state.proposals.find(proposal => proposal.id === id && proposal.status === 'pending')
+    if (!item) throw new Error('This proposal has already been reviewed.')
+    if (decision === 'apply') {
+      if (item.base !== state.revision) throw new Error('The system changed. Draft a new proposal against the current revision.')
+      state.system = applyChanges(state.system, item.changes)
+      state.revision = crypto.randomUUID()
+    }
+    item.status = decision === 'apply' ? 'applied' : 'rejected'
+    return saveExample(state)
+  },
+  import: (repo: string, data: unknown): Promise<ReturnType<typeof importTokens>> =>
+    isExample(repo) ? Promise.resolve(importTokens(data, example().system.tokens)) : request(scope(repo) + '/import', data),
+  export: (system: System, format: ExportFormat) => exportSystem[format](validateSystem(system)),
+  previewPublish: (repo: string) => request<PublishPreview>(scope(repo) + '/publish'),
+  publish: (repo: string, input: PublishPreview) => request<{ url: string }>(scope(repo) + '/publish', {
+    revision: input.revision, head: input.head, base: input.base, slug: input.slug
+  }),
+  stop: (repo: string, thread: string) => request(scope(repo) + '/stop', { thread }),
+  async compose(repo: string, payload: unknown, apply: (event: ComposerEvent) => void, signal: AbortSignal) {
+    const res = await fetch(scope(repo) + '/compose', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal
+    })
+    if (!res.ok || !res.body) throw new Error('Could not start the agent.')
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+    let buffer = ''
+    try {
+      for (;;) {
+        const result = await reader.read()
+        if (result.done) break
+        buffer += result.value
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+        for (const line of lines) if (line.trim()) apply(JSON.parse(line))
+      }
+      if (buffer.trim()) apply(JSON.parse(buffer))
+    } finally { reader.releaseLock() }
+  }
+}
+
+export type PublishPreview = { slug: string; base: string; head: string; revision: string; before: string; after: string; retry: boolean }

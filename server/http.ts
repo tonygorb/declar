@@ -1,0 +1,120 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createReadStream, statSync } from 'node:fs'
+import { extname, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { z } from 'zod'
+import { exportSystem, importTokens, type ExportFormat } from '../shared/system.ts'
+import type { Repo } from '../shared/workspace.ts'
+import { compose, connections, stopRun } from './composer.ts'
+import { dataPath, decideProposal, draftProposal, getRepo, getSettings, initSystem, rememberRepo, resolveRepo, setProfile, threads, workspace } from './store.ts'
+import { previewPublish, publish } from './publish.ts'
+
+function json(res: ServerResponse, value: unknown, status = 200) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.end(JSON.stringify(value))
+}
+
+async function body(req: IncomingMessage) {
+  if (!req.headers['content-type']?.startsWith('application/json')) throw new Error('Send a JSON request.')
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const raw of req) {
+    const chunk = Buffer.from(raw)
+    size += chunk.length
+    if (size > 2 * 1024 * 1024) throw new Error('This request exceeds 2 MB.')
+    chunks.push(chunk)
+  }
+  return JSON.parse(Buffer.concat(chunks).toString())
+}
+
+const dist = fileURLToPath(new URL('../dist-local/', import.meta.url))
+const project = fileURLToPath(new URL('../', import.meta.url))
+const mime: Record<string, string> = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml' }
+
+export async function serve(current: Repo, port: number, dev: boolean) {
+  rememberRepo(current)
+  const vite = dev ? await (await import('vite')).createServer({ root: project, server: { middlewareMode: true }, appType: 'spa' }) : undefined
+  const server = createServer(async (req, res) => {
+    try {
+      const host = req.headers.host || ''
+      const address = server.address()
+      const actualPort = typeof address === 'object' && address ? address.port : port
+      if (host !== '127.0.0.1:' + actualPort && host !== 'localhost:' + actualPort) return json(res, { error: 'Open Declar on localhost.' }, 403)
+      const origin = req.headers.origin
+      if (origin && origin !== 'http://' + host) return json(res, { error: 'Open Declar from its local workspace.' }, 403)
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader('X-Frame-Options', 'DENY')
+      const url = new URL(req.url || '/', 'http://' + host)
+      if (!url.pathname.startsWith('/api/')) {
+        if (vite) return vite.middlewares(req, res)
+        const pathname = url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)
+        const path = resolve(dist, '.' + pathname)
+        if (!path.startsWith(resolve(dist) + sep)) return res.writeHead(404).end()
+        try { if (!statSync(path).isFile()) return res.writeHead(404).end() }
+        catch { return res.writeHead(404).end('Build the local app with npm run build:local.') }
+        res.writeHead(200, { 'Content-Type': mime[extname(path)] || 'application/octet-stream' })
+        return createReadStream(path).pipe(res)
+      }
+      if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current, appRepo: resolve(project), ...getSettings(), dataPath, version: '0.1.0' })
+      if (req.method === 'GET' && url.pathname === '/api/connections') return json(res, await connections())
+      const payload = req.method === 'POST' ? await body(req) : undefined
+      if (req.method === 'POST' && url.pathname === '/api/profile') return json(res, setProfile(payload))
+      if (req.method === 'POST' && url.pathname === '/api/workspace/open') {
+        const repo = getRepo(z.object({ path: z.string().min(1).max(4096) }).parse(payload).path)
+        rememberRepo(repo)
+        return json(res, workspace(repo))
+      }
+      const route = url.pathname.match(/^\/api\/workspace\/([a-f0-9]{24})(?:\/([a-z-]+))?$/)
+      if (!route) return json(res, { error: 'Unknown route.' }, 404)
+      const repo = resolveRepo(route[1])
+      const action = route[2]
+      if (req.method === 'GET') {
+        if (!action) return json(res, workspace(repo))
+        if (action === 'threads') return json(res, threads(repo))
+        if (action === 'publish') return json(res, await previewPublish(repo))
+        if (action === 'export') {
+          const format = z.enum(['json', 'css', 'md']).parse(url.searchParams.get('format')) as ExportFormat
+          return json(res, { contents: exportSystem[format](workspace(repo).system) })
+        }
+      }
+      if (req.method === 'POST') {
+        if (action === 'init') return json(res, initSystem(repo, payload))
+        if (action === 'import') return json(res, importTokens(payload, workspace(repo).system.tokens))
+        if (action === 'draft') return json(res, draftProposal(repo, payload, getSettings().profile.name))
+        if (action === 'decision') {
+          const input = z.object({ id: z.uuid(), decision: z.enum(['apply', 'reject']) }).parse(payload)
+          return json(res, decideProposal(repo, input.id, input.decision))
+        }
+        if (action === 'publish') {
+          const input = z.object({ revision: z.string(), head: z.string(), slug: z.string(), base: z.string() }).parse(payload)
+          return json(res, await publish(repo, input))
+        }
+        if (action === 'stop') {
+          stopRun(repo, z.object({ thread: z.uuid() }).parse(payload).thread)
+          return json(res, { stopped: true })
+        }
+        if (action === 'compose') {
+          const disconnected = new AbortController()
+          res.once('close', () => disconnected.abort())
+          res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' })
+          res.flushHeaders()
+          try { await compose(repo, payload, event => { if (!res.destroyed) res.write(JSON.stringify(event) + '\n') }, disconnected.signal) }
+          catch (error) { if (!res.destroyed) res.write(JSON.stringify({ type: 'error', text: (error as Error).message }) + '\n') }
+          return res.end()
+        }
+      }
+      return json(res, { error: 'Unknown action.' }, 404)
+    } catch (error) {
+      if (res.headersSent) return res.end()
+      const message = error instanceof z.ZodError ? error.issues.map(issue => (issue.path.join('.') || 'Input') + ' — ' + issue.message).join('\n') : (error as Error).message
+      return json(res, { error: message || 'The request failed.' }, 400)
+    }
+  })
+  await new Promise<void>((done, fail) => {
+    server.once('error', fail)
+    server.listen(port, '127.0.0.1', () => { server.removeListener('error', fail); done() })
+  })
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('Could not start Declar.')
+  return { url: 'http://127.0.0.1:' + address.port, close: () => { server.close(); void vite?.close() } }
+}
