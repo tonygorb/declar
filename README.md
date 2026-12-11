@@ -35,7 +35,7 @@ External agents connect to the same repo with a stdio MCP server. Set the comman
 }
 ```
 
-Claude Code and Codex can register the same command with their MCP CLI. In Cursor, use `.cursor/mcp.json`. Grok Build also accepts that format or a project-scoped `.grok/config.toml` with `[mcp_servers.declar]`, `command`, and `args`. Approve the repo-local server in the provider when it prompts. The design tools let external agents search, read, export, and draft. Review drafts in Declar before applying them.
+Claude Code and Codex can register the same command with their MCP CLI. In Cursor, use `.cursor/mcp.json` or the MCP settings panel. Grok Build also accepts that format or a project-scoped `.grok/config.toml` with `[mcp_servers.declar]`, `command`, and `args`. Approve the repo-local server in the provider when it prompts. The design tools let external agents search, read, export, and draft. Review drafts in Declar before applying them.
 
 ## Review, export, and publish
 

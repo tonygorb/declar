@@ -102,6 +102,7 @@ function App() {
     try {
       const item = await api.draft(id, draft)
       if (workspaceId.current !== id) return
+      setWorkspace(current => current && ({ ...current, proposals: [item, ...current.proposals] }))
       refresh(); setDialog(''); pick('proposal:' + item.id); setToast('Proposal ready for review.')
     } catch (issue) { setError((issue as Error).message) }
     finally { setBusy(false) }
