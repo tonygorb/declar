@@ -1,0 +1,268 @@
+{
+  "version": 1,
+  "name": "Declar Starter",
+  "description": "The tokens, components, and guidelines that power Declar. Use them as a starting point for your own product.",
+  "tokens": {
+    "surface.canvas": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.972549,
+          0.968627,
+          0.956863
+        ]
+      },
+      "description": "Warm paper for the workspace."
+    },
+    "surface.panel": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "description": "Primary reading surface."
+    },
+    "surface.quiet": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.941176,
+          0.937255,
+          0.913725
+        ]
+      },
+      "description": "Secondary controls and grouped content."
+    },
+    "ink.primary": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.113725,
+          0.129412,
+          0.121569
+        ]
+      },
+      "description": "Headings and body text."
+    },
+    "ink.muted": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.384314,
+          0.411765,
+          0.380392
+        ]
+      },
+      "description": "Supporting text."
+    },
+    "line.subtle": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.905882,
+          0.901961,
+          0.87451
+        ]
+      },
+      "description": "Borders and rules."
+    },
+    "action.primary": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.188235,
+          0.305882,
+          0.886275
+        ]
+      },
+      "description": "Primary actions and focus."
+    },
+    "action.soft": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.933333,
+          0.941176,
+          1.0
+        ]
+      },
+      "description": "Selected rows and minimal accent backgrounds."
+    },
+    "feedback.success": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.14902,
+          0.443137,
+          0.294118
+        ]
+      },
+      "description": "Successful reviews and stable state."
+    },
+    "action.focus": {
+      "type": "color",
+      "value": "{action.primary}",
+      "description": "Focus follows the primary action color."
+    },
+    "spacing.1": {
+      "type": "dimension",
+      "value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "description": "Shared spacing step."
+    },
+    "spacing.2": {
+      "type": "dimension",
+      "value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "description": "Shared spacing step."
+    },
+    "spacing.3": {
+      "type": "dimension",
+      "value": {
+        "value": 12,
+        "unit": "px"
+      },
+      "description": "Shared spacing step."
+    },
+    "spacing.4": {
+      "type": "dimension",
+      "value": {
+        "value": 16,
+        "unit": "px"
+      },
+      "description": "Shared spacing step."
+    },
+    "spacing.6": {
+      "type": "dimension",
+      "value": {
+        "value": 24,
+        "unit": "px"
+      },
+      "description": "Shared spacing step."
+    },
+    "spacing.8": {
+      "type": "dimension",
+      "value": {
+        "value": 32,
+        "unit": "px"
+      },
+      "description": "Shared spacing step."
+    },
+    "radius.control": {
+      "type": "dimension",
+      "value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "description": "Control geometry."
+    },
+    "radius.panel": {
+      "type": "dimension",
+      "value": {
+        "value": 12,
+        "unit": "px"
+      },
+      "description": "Control geometry."
+    },
+    "font.ui": {
+      "type": "fontFamily",
+      "value": [
+        "Geist Variable",
+        "system-ui"
+      ],
+      "description": "Interface text and headings."
+    },
+    "font.code": {
+      "type": "fontFamily",
+      "value": [
+        "Geist Mono Variable",
+        "monospace"
+      ],
+      "description": "Token names, code, and values."
+    }
+  },
+  "components": {
+    "button": {
+      "name": "Button",
+      "description": "Use a button to perform an action. Use the primary treatment for the most important action in a region.",
+      "source": "src/ui.tsx",
+      "example": "<Button>Save changes</Button>",
+      "story": "",
+      "specimen": "button"
+    },
+    "input": {
+      "name": "Text input",
+      "description": "Collect one line of text with a visible label and an optional hint.",
+      "source": "src/ui.tsx",
+      "example": "<TextInput label=\"Workspace name\" />",
+      "story": "",
+      "specimen": "input"
+    },
+    "badge": {
+      "name": "Badge",
+      "description": "Show a short, passive status alongside the thing it describes.",
+      "source": "src/ui.tsx",
+      "example": "<Badge tone=\"success\">Ready</Badge>",
+      "story": "",
+      "specimen": "badge"
+    },
+    "card": {
+      "name": "Card",
+      "description": "Group a title, context, and related actions into a single readable surface.",
+      "source": "src/ui.tsx",
+      "example": "<Card title=\"Project settings\" />",
+      "story": "",
+      "specimen": "card"
+    },
+    "select": {
+      "name": "Select",
+      "description": "Let users choose one value from a short list of options.",
+      "source": "src/ui.tsx",
+      "example": "<Select label=\"Appearance\" />",
+      "story": "",
+      "specimen": "select"
+    },
+    "toggle": {
+      "name": "Toggle",
+      "description": "Use a switch for an immediate on or off preference.",
+      "source": "src/ui.tsx",
+      "example": "<Toggle label=\"Show previews\" />",
+      "story": "",
+      "specimen": "toggle"
+    }
+  },
+  "guidelines": {
+    "action-hierarchy": {
+      "name": "Action hierarchy",
+      "body": "Use one primary action per region. Use a secondary button for alternatives and a plain text link for navigation.\n\n**Example**\n\nUse **Save changes** as the primary action and **Cancel** as a secondary action."
+    },
+    "color-roles": {
+      "name": "Color roles",
+      "body": "Use semantic tokens such as `action.primary` and `ink.muted` in product code. Reference the role that describes the decision.\n\nUse status colors alongside a text label."
+    },
+    "focus-and-keyboard": {
+      "name": "Focus and keyboard",
+      "body": "Give every interactive control a visible focus state. Keep keyboard order aligned with visual order and return focus to the trigger when a dialog closes."
+    },
+    "writing-actions": {
+      "name": "Writing actions",
+      "body": "Use sentence case. Name the action with a verb and a concrete object, such as **Open draft PR** or **Import tokens**."
+    }
+  }
+}
