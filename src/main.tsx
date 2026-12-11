@@ -73,13 +73,25 @@ function App() {
     return () => window.removeEventListener('keydown', shortcut)
   }, [])
   useEffect(() => { content.current?.scrollTo(0, 0) }, [view, selected])
+  useEffect(() => {
+    const compact = window.matchMedia('(max-width: 1000px)')
+    const fit = (event: MediaQueryListEvent) => {
+      if (event.matches) { setComposer(false); setReview('') }
+      else setMenu(false)
+    }
+    compact.addEventListener('change', fit)
+    return () => compact.removeEventListener('change', fit)
+  }, [])
 
   const refresh = useCallback(() => {
     const id = workspaceId.current
     if (id) void api.workspace(id).then(state => { if (workspaceId.current === state.repo.id) setWorkspace(state) }).catch(issue => setToast(issue.message))
   }, [])
   function openDialog(value: Dialog) { setError(''); setProfileOpen(false); setDialog(value) }
-  function navigate(next: View) { setView(next); setSelected(''); setMenu(false); setProfileOpen(false) }
+  function navigate(next: View) {
+    setView(next); setSelected(''); setMenu(false); setProfileOpen(false)
+    if (window.innerWidth <= 1000) { setComposer(false); setReview('') }
+  }
   function pick(key: string) {
     if (key.startsWith('proposal:')) {
       setReview(key.slice('proposal:'.length)); setReviewError('')
