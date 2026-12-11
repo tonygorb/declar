@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import Markdown from 'react-markdown'
 import { ArrowDownToLine, ArrowRight, ArrowUp, AtSign, BookOpen, Box, Check, ChevronDown, FileJson, FileText, GitBranch, Github, GitPullRequest, History, Link2, LoaderCircle, Monitor, Plus, RotateCcw, Sparkles, Square, X } from 'lucide-react'
-import { searchSystem, type ExportFormat, type Proposal } from '../shared/system.ts'
+import { searchSystem, tokenValue, type Change, type ExportFormat, type Proposal } from '../shared/system.ts'
 import type { Boot, ComposerEvent, Connections, Profile, Provider, Thread, Workspace } from '../shared/workspace.ts'
 import { api, isExample, isPublic, type PublishPreview } from './api.ts'
 import { Badge, Button, External, IconButton, Logo, Modal, Select, Shortcut, Status, TextInput } from './ui.tsx'
@@ -94,8 +94,12 @@ export function Composer({ workspace, profile, selected, close, openSource, open
       <span className="panel-provider">{providers[provider]}</span></div>
     {menu === 'threads' && <div className="composer-menu thread-menu"><strong>Recent conversations</strong>{list.length ? list.map(item => <button key={item.id} disabled={writing} onClick={() => { setThread(item); setProvider(item.provider); setMenu(''); setError(''); setFailure('') }}><History size={14} /> <span>{item.title}</span></button>) : <p>Send a message to start a thread.</p>}</div>}
     <div className="thread-body">
-      {!thread?.messages.length && !writing && <div className="composer-welcome"><span className="welcome-orb"><Sparkles size={24} strokeWidth={1.6} /></span><h2>Ask your system</h2><p>Find the right component, look up a token, or draft a design decision.</p>
-        <div className="suggestions">{['Which button should I use for saving settings?', 'Show me the primary color token', 'Draft a guideline for destructive actions'].map(text => <button key={text} onClick={() => setPrompt(text)}><span>{text}</span><ArrowRight size={14} /></button>)}</div>
+      {!thread?.messages.length && !writing && <div className="composer-welcome"><h2>What are you working on?</h2><p>Ask about the current system or draft a change for review.</p>
+        <div className="suggestions">{[
+          { label: 'Find a component', text: 'Which button should I use for saving settings?', icon: Box },
+          { label: 'Look up a token', text: 'Show me the primary color token', icon: AtSign },
+          { label: 'Draft a guideline', text: 'Draft a guideline for destructive actions', icon: BookOpen }
+        ].map(({ label, text, icon: Icon }) => <button key={label} onClick={() => setPrompt(text)}><Icon size={15} /><span>{label}</span><ArrowRight size={14} /></button>)}</div>
       </div>}
       {thread?.messages.map((message, index) => <div className={'message ' + message.role} key={index}>
         {message.role === 'assistant' && <div className="message-author"><span className="ask-icon"><Sparkles size={13} /></span> {sample ? 'Example agent' : providers[provider]}</div>}
@@ -133,6 +137,27 @@ export function Composer({ workspace, profile, selected, close, openSource, open
   </aside>
 }
 
+function RevisionValue({ value, removed = false }: { value: Change['value']; removed?: boolean }) {
+  if (value === null) return <p className="revision-copy">{removed ? 'Removed' : 'New entry'}</p>
+  if ('type' in value) return <div className="revision-copy">
+    <div className="revision-token">
+      {value.type === 'color' && typeof value.value !== 'string' && <span aria-hidden="true" style={{ background: tokenValue(value) }} />}
+      <code>{tokenValue(value)}</code>
+    </div>
+    {value.description && <p>{value.description}</p>}
+  </div>
+  return <div className="revision-copy">
+    <strong>{value.name}</strong>
+    {'body' in value ? <div className="prose"><Markdown>{value.body}</Markdown></div> : <>
+      {value.description && <p>{value.description}</p>}
+      {value.source && <p><code>{value.source}</code></p>}
+      {value.story && <External href={value.story}>Open Storybook</External>}
+      {value.example && <pre>{value.example}</pre>}
+      {value.specimen && <p>Specimen <code>{value.specimen}</code></p>}
+    </>}
+  </div>
+}
+
 export function Review({ proposal, revision, close, decide, busy, error }: {
   proposal?: Proposal; revision: string; close: () => void; decide: (action: 'apply' | 'reject') => void; busy: boolean; error: string
 }) {
@@ -145,8 +170,8 @@ export function Review({ proposal, revision, close, decide, busy, error }: {
         <h2>{proposal.title}</h2><p className="review-author">Proposed by {proposal.author}</p><p>{proposal.rationale}</p>
         {proposal.changes.map((change, index) => <section className="diff-section" key={change.kind + change.id + index}>
           <h3>{change.id}</h3>
-          {proposal.before[index] !== null && <div><span>Before</span><pre className="diff-before">{JSON.stringify(proposal.before[index], null, 2)}</pre></div>}
-          <div><span>After</span><pre className={change.value ? 'diff-after' : 'diff-before'}>{change.value === null ? 'Removed' : JSON.stringify(change.value, null, 2)}</pre></div>
+          <div className="revision-side"><span>Before</span><RevisionValue value={proposal.before[index]} /></div>
+          <div className="revision-side"><span>Proposed</span><RevisionValue value={change.value} removed /></div>
         </section>)}
         {stale && <Status error>The system changed since this draft. Create a new proposal against the current system.</Status>}
         {error && <Status error>{error}</Status>}

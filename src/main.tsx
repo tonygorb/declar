@@ -150,7 +150,7 @@ function App() {
         <span className="branch"><GitBranch size={13} />{workspace.repo.branch}</span>
       </div>
       <div className="top-actions">
-        <button className="global-search" onClick={() => openDialog('search')}><Search size={15} /><span>Search anything</span><Shortcut keyName="K" /></button>
+        <button className="global-search" onClick={() => openDialog('search')}><Search size={15} /><span>Search workspace</span><Shortcut keyName="K" /></button>
         <IconButton label="Help and shortcuts" className="top-help icon-button" onClick={() => openDialog('help')}><CircleHelp size={18} /></IconButton>
         <button className="avatar top-avatar" title="Profile menu" aria-label="Profile menu" onClick={() => setProfileOpen(!profileOpen)}>{profile.initials}</button>
         {profileOpen && <div className="profile-menu"><strong>{profile.name}</strong><small>Local profile</small><button onClick={() => navigate('settings')}><Settings2 size={15} /> Profile and settings</button><button onClick={() => openDialog('workspace')}><ArrowLeftRight size={15} /> Switch workspace</button><button onClick={() => openDialog('help')}><CircleHelp size={15} /> Help and shortcuts</button></div>}
@@ -159,15 +159,15 @@ function App() {
     <div className={'workspace-layout' + ((review || composer) && workspace.initialized ? ' panel-open' : '')}>
       <aside className={'sidebar' + (menu ? ' is-open' : '')}>
         <button className="active-system" onClick={() => openDialog('workspace')}><span className="system-icon"><Box size={18} /></span><span><strong>{workspace.system.name}</strong><small>{isExample(workspace.repo.id) ? 'Example workspace' : 'Local workspace'}</small></span><ChevronsUpDown size={14} /></button>
-        <div className="nav-group"><div className="nav-label">Workspace</div>{nav.map(({ id, icon: Icon }) => <button key={id} aria-current={view === id ? 'page' : undefined} className={view === id ? 'active' : ''} onClick={() => navigate(id)}><Icon size={17} /><span>{views[id]}</span>{id === 'changes' && pending > 0 && <em>{pending}</em>}</button>)}</div>
-        <div className="nav-group library-nav"><div className="nav-label">Resources</div><button aria-current={view === 'library' ? 'page' : undefined} className={view === 'library' ? 'active' : ''} onClick={() => navigate('library')}><LibraryBig size={17} /><span>Library</span></button></div>
+        <div className="nav-group"><div className="nav-label">Design system</div>{nav.map(({ id, icon: Icon }) => <button key={id} aria-current={view === id ? 'page' : undefined} className={view === id ? 'active' : ''} onClick={() => navigate(id)}><Icon size={17} /><span>{views[id]}</span>{id === 'changes' && pending > 0 && <em>{pending}</em>}</button>)}</div>
+        <div className="nav-group library-nav"><button aria-current={view === 'library' ? 'page' : undefined} className={view === 'library' ? 'active' : ''} onClick={() => navigate('library')}><LibraryBig size={17} /><span>Library</span></button></div>
         <div className="sidebar-bottom"><div className="nav-group"><button aria-current={view === 'settings' ? 'page' : undefined} className={view === 'settings' ? 'active' : ''} onClick={() => navigate('settings')}><Settings2 size={17} /><span>Settings</span></button>
           <button onClick={() => openDialog('help')}><CircleHelp size={17} /><span>Help and shortcuts</span></button></div>
           <div className="sidebar-footer"><span className="status-dot" />{isExample(workspace.repo.id) ? 'Example mode' : 'Local workspace'}<code>v{boot.version}</code></div>
         </div>
       </aside>
       <main className="workspace-content" ref={content}>
-        <div className="workspace-topline"><div><span>Workspace</span><span className="crumb-sep">/</span><strong>{views[view]}</strong></div><IconButton label={composer && !review ? 'Hide Ask Declar' : 'Show Ask Declar'} onClick={() => { if (review) setReview(''); else setComposer(!composer) }}><PanelRight size={17} /></IconButton></div>
+        <div className="workspace-topline"><div><span>Design system</span><span className="crumb-sep">/</span><strong>{views[view]}</strong></div><IconButton label={composer && !review ? 'Hide Ask Declar' : 'Show Ask Declar'} onClick={() => { if (review) setReview(''); else setComposer(!composer) }}><PanelRight size={17} /></IconButton></div>
         <div className="main-inner">
           {view === 'settings' ? <Settings boot={boot} profile={profile} save={saveProfile} /> :
            view === 'library' ? <Library openExample={() => selectWorkspace(example())} workspaceId={workspace.repo.id} /> :

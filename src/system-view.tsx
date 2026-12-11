@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Boxes, Check, CircleDot, Component, GitPullRequest, Layers3, Palette, Plus, Search, SlidersHorizontal, Sparkles, Sun, Upload } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Boxes, Check, CircleDot, Component, GitPullRequest, Layers3, Palette, Plus, Search, SlidersHorizontal, Sparkles, Upload } from 'lucide-react'
 import Markdown from 'react-markdown'
 import { references } from '../shared/starter.ts'
 import { cssValue, hexColor, resolveToken, searchSystem, tokenValue, type Change, type Draft, type EntryKind, type Proposal, type System, type Token } from '../shared/system.ts'
@@ -16,14 +16,37 @@ export function Heading({ title, children, actions }: { title: string; children?
   return <header className="page-heading"><div><h1>{title}</h1>{children && <p>{children}</p>}</div>{actions && <div className="heading-actions">{actions}</div>}</header>
 }
 
-function SpecimenBoard({ system }: { system: System }) {
-  const color = system.tokens['action.primary'] ? tokenValue(resolveToken(system.tokens, 'action.primary')) : '#304ee2'
-  return <div className="specimen-board" aria-hidden="true">
-    <div className="board-orbit orbit-one" /><div className="board-orbit orbit-two" />
-    <div className="material-card back-card"><span>Surface</span><small>01</small></div>
-    <div className="material-card mid-card"><span>Geist</span><strong>Aa</strong></div>
-    <div className="material-card front-card" style={{ '--specimen-color': color } as CSSProperties}><div><span>Primary</span><Sun size={17} strokeWidth={1.5} /></div><span className="specimen-hex">{color.toUpperCase()}</span></div>
-  </div>
+function SpecimenStage({ system, pick }: { system: System; pick: (key: string) => void }) {
+  const specimens = Object.entries(system.components).filter(([, item]) => item.specimen).slice(0, 3)
+  const [selected, setSelected] = useState('')
+  const [onInk, setOnInk] = useState(false)
+  const current = specimens.find(([id]) => id === selected) ?? specimens[0]
+  if (!current) return null
+  const [id, component] = current
+  const tokens = ['action.primary', 'surface.canvas', 'ink.primary'].filter(key => Object.hasOwn(system.tokens, key))
+  const variables = Object.fromEntries(Object.entries(system.tokens).map(([key, token]) => ['--' + key.replaceAll('.', '-'), cssValue(token)])) as CSSProperties
+
+  return <section className="preview-deck" aria-label="Component preview">
+    <div className="preview-toolbar">
+      <div className="preview-tabs" role="group" aria-label="Preview component">
+        {specimens.map(([key, item]) => <button type="button" key={key} aria-pressed={key === id} onClick={() => setSelected(key)}>{item.name}</button>)}
+      </div>
+      <button type="button" className="preview-surface" aria-label="Preview on dark surface" aria-pressed={onInk} onClick={() => setOnInk(!onInk)}>
+        <span className="surface-sample" />{onInk ? 'Dark surface' : 'Light surface'}
+      </button>
+    </div>
+    <div className={'preview-field' + (onInk ? ' on-ink' : '')} style={variables}>
+      <div className="preview-display"><Specimen key={id} type={component.specimen!} /></div>
+    </div>
+    <footer className="preview-caption">
+      <div className="preview-tokens" aria-label="Preview tokens">
+        {tokens.map(key => <button type="button" key={key} title={key} onClick={() => pick(entryKey('token', key))}>
+          <span style={{ background: cssValue(resolveToken(system.tokens, key)) }} /><code>{key}</code>
+        </button>)}
+      </div>
+      <Button tone="quiet" onClick={() => pick(entryKey('component', id))}>Inspect {component.name.toLowerCase()} <ArrowUpRight size={14} /></Button>
+    </footer>
+  </section>
 }
 
 export function Overview({ workspace, openView, pick, ask, publish, doExport }: {
@@ -32,27 +55,19 @@ export function Overview({ workspace, openView, pick, ask, publish, doExport }: 
   const { system, proposals } = workspace
   const counts = [Object.keys(system.tokens).length, Object.keys(system.components).length, Object.keys(system.guidelines).length]
   const pending = proposals.filter(item => item.status === 'pending')
-  const featured = Object.entries(system.components).slice(0, 3)
   return <>
-    <Heading title="System overview" actions={<><Button onClick={doExport}><ArrowDownToLine size={15} /> Export</Button><Button onClick={publish}><GitPullRequest size={15} /> Publish</Button></>}>
-      Browse and maintain the design decisions your team and agents share.
+    <Heading title={system.name} actions={<><Button onClick={doExport}><ArrowDownToLine size={15} /> Export</Button><Button onClick={publish}><GitPullRequest size={15} /> Publish</Button><Button tone="primary" onClick={ask}><Sparkles size={15} /> Ask Declar</Button></>}>
+      {system.description || 'Add tokens, components, and guidelines to get started.'}
     </Heading>
-    <section className="system-hero">
-      <div className="hero-content"><div className="hero-system-label"><Layers3 size={16} /> Design system</div><h2>{system.name}</h2><p>{system.description || 'Add tokens, components, and guidance to define your design system.'}</p>
-        <Button tone="primary" onClick={ask}><Sparkles size={15} /> Ask Declar <ArrowRight size={15} /></Button>
-      </div>
-      <SpecimenBoard system={system} />
-    </section>
-    <section className="system-stats" aria-label="System contents">
-      {([{ view: 'tokens', icon: Palette, hint: 'Color, type, and spacing' }, { view: 'components', icon: Component, hint: 'Reusable interface elements' }, { view: 'guidelines', icon: BookOpen, hint: 'Rules and usage examples' }] as const).map(({ view, icon: Icon, hint }, index) =>
-        <button className="stat" onClick={() => openView(view)} key={view}><span className="stat-top"><span className={'stat-icon stat-icon-' + view}><Icon size={17} /></span><ArrowUpRight size={15} /></span>
-          <strong>{counts[index]}</strong><span className="stat-label">{views[view]}</span><small>{hint}</small></button>)}
-    </section>
+    <SpecimenStage system={system} pick={pick} />
     <section className="overview-section">
-      <div className="section-heading"><h2>Components</h2><Button tone="quiet" onClick={() => openView('components')}>View all <ArrowRight size={14} /></Button></div>
-      {featured.length ? <div className="feature-grid">{featured.map(([id, value]) =>
-        <button className="component-tile" key={id} onClick={() => pick('component:' + id)}><div className="tile-specimen"><MiniSpecimen name={value.specimen || id} /></div><div className="tile-label"><span>{value.name}</span><ArrowUpRight size={14} /></div></button>)}</div> :
-        <div className="empty-inline"><Component size={19} /><p>Add your first component or link an existing story.</p><Button onClick={() => openView('components')}>Browse components</Button></div>}
+      <div className="section-heading"><h2>System contents</h2></div>
+      <div className="system-index">
+        {([{ view: 'tokens', icon: Palette, hint: 'Color, typography, and spacing' }, { view: 'components', icon: Component, hint: 'Specimens, usage, and source' }, { view: 'guidelines', icon: BookOpen, hint: 'Rules and usage examples' }] as const).map(({ view, icon: Icon, hint }, index) =>
+          <button type="button" className="system-index-row" onClick={() => openView(view)} key={view}>
+            <Icon size={18} /><span><strong>{views[view]}</strong><small>{hint}</small></span><data value={counts[index]}>{counts[index]}</data><ArrowRight size={15} />
+          </button>)}
+      </div>
     </section>
     <section className="overview-section lower-section"><div className="section-heading"><h2>Recent changes</h2><Button tone="quiet" onClick={() => openView('changes')}>View activity <ArrowRight size={14} /></Button></div>
       {pending.length ? <div className="flat-list">{pending.slice(0, 3).map(item => <button key={item.id} onClick={() => pick('proposal:' + item.id)}><GitPullRequest size={17} /><span>{item.title}</span><Badge tone="accent">For review</Badge><ArrowRight size={15} /></button>)}</div> :
@@ -203,7 +218,7 @@ export function Changes({ proposals, pick }: { proposals: Proposal[]; pick: (key
 
 export function Library({ openExample, workspaceId }: { openExample: () => void; workspaceId: string }) {
   return <><Heading title="Library">Start from Declar’s system or explore how other teams make design decisions.</Heading>
-    <div className="library-starter"><div><span className="hero-system-label"><Layers3 size={16} /> Declar Starter</span><h2>A system you can use today</h2><p>Semantic tokens, six working component specimens, and guidance that powers Declar itself.</p><Button tone="primary" onClick={openExample}>Open example <ArrowRight size={15} /></Button><div className="sample-link"><External href={'./sample.html?workspace=' + encodeURIComponent(workspaceId)}>Open sample app</External></div></div><SpecimenBoard system={{ tokens: {} } as System} /></div>
+    <div className="library-starter"><div><h2>Declar Starter</h2><p>Semantic tokens, six working component specimens, and guidance that powers Declar itself.</p><Button tone="primary" onClick={openExample}>Open example <ArrowRight size={15} /></Button><div className="sample-link"><External href={'./sample.html?workspace=' + encodeURIComponent(workspaceId)}>Open sample app</External></div></div><div className="library-preview"><Specimen type="button" /></div></div>
     <div className="section-heading library-heading"><h2>Reference systems</h2></div>
     <div className="reference-grid">{references.map(item => <article className="reference" key={item.name}><span className="reference-initial" style={{ background: item.color }}>{item.initial}</span><h3>{item.name}</h3><small>{item.team}</small><p>{item.description}</p><External href={item.url}>Official documentation</External></article>)}</div>
   </>
