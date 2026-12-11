@@ -4,7 +4,7 @@ import { ArrowDownToLine, ArrowRight, ArrowUp, AtSign, BookOpen, Box, Check, Che
 import { searchSystem, tokenValue, type Change, type ExportFormat, type Proposal } from '../shared/system.ts'
 import type { Boot, ComposerEvent, Connections, Profile, Provider, Thread, Workspace } from '../shared/workspace.ts'
 import { api, isExample, isPublic, type PublishPreview } from './api.ts'
-import { Badge, Button, External, IconButton, Logo, Modal, Select, Shortcut, Status, TextInput } from './ui.tsx'
+import { Badge, Button, External, IconButton, Logo, Modal, Revision, Select, Shortcut, Status, TextInput } from './ui.tsx'
 
 const providers = { claude: 'Claude Code', codex: 'Codex' } as const
 
@@ -158,8 +158,8 @@ function RevisionValue({ value, removed = false }: { value: Change['value']; rem
   </div>
 }
 
-export function Review({ proposal, revision, close, decide, busy, error }: {
-  proposal?: Proposal; revision: string; close: () => void; decide: (action: 'apply' | 'reject') => void; busy: boolean; error: string
+export function Review({ proposal, revision, openEntry, close, decide, busy, error }: {
+  proposal?: Proposal; revision: string; openEntry: (key: string) => void; close: () => void; decide: (action: 'apply' | 'reject') => void; busy: boolean; error: string
 }) {
   const stale = proposal?.status === 'pending' && proposal.base !== revision
   return <aside className="right-panel review-panel" aria-label="Review proposal">
@@ -167,9 +167,9 @@ export function Review({ proposal, revision, close, decide, busy, error }: {
     {proposal ? <>
       <div className="review-body">
         <Badge tone={proposal.status === 'applied' ? 'success' : 'accent'}>{proposal.status === 'pending' ? 'For review' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</Badge>
-        <h2>{proposal.title}</h2><p className="review-author">Proposed by {proposal.author}</p><p>{proposal.rationale}</p>
+        <h2>{proposal.title}</h2><p className="review-author">Proposed by {proposal.author} · Base <Revision value={proposal.base} /></p><p>{proposal.rationale}</p>
         {proposal.changes.map((change, index) => <section className="diff-section" key={change.kind + change.id + index}>
-          <h3>{change.id}</h3>
+          <h3>{proposal.before[index] && proposal.status === 'pending' ? <button onClick={() => openEntry(change.kind + ':' + change.id)}>{change.id}<ArrowRight size={14} /></button> : change.id}</h3>
           <div className="revision-side"><span>Before</span><RevisionValue value={proposal.before[index]} /></div>
           <div className="revision-side"><span>Proposed</span><RevisionValue value={change.value} removed /></div>
         </section>)}
@@ -231,8 +231,9 @@ export function Help({ close }: { close: () => void }) {
   </Modal>
 }
 
-export function ExportDialog({ close, download }: { close: () => void; download: (format: ExportFormat) => void }) {
-  return <Modal title="Export system" description="Download an export of the current approved revision." close={close}>
+export function ExportDialog({ workspace, close, download }: { workspace: Workspace; close: () => void; download: (format: ExportFormat) => void }) {
+  return <Modal title={'Export ' + workspace.system.name} description="Choose where you’ll use the approved system." close={close}>
+    <div className="overview-meta"><span className="status-dot" /> Approved revision <Revision value={workspace.revision} /></div>
     <div className="export-list">{([{ format: 'json', label: 'DTCG JSON', detail: 'Design token interchange', Icon: FileJson }, { format: 'css', label: 'CSS variables', detail: 'Ready to use in web projects', Icon: Box }, { format: 'md', label: 'DESIGN.md', detail: 'Guidance for design tools and coding agents', Icon: FileText }] as const).map(item =>
       <button key={item.format} onClick={() => download(item.format)}><item.Icon size={19} /><span><strong>{item.label}</strong><small>{item.detail}</small></span><ArrowDownToLine size={16} /></button>)}</div>
   </Modal>

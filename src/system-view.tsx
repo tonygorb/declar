@@ -4,7 +4,7 @@ import Markdown from 'react-markdown'
 import { references } from '../shared/starter.ts'
 import { cssValue, hexColor, resolveToken, searchSystem, tokenValue, type Change, type Draft, type EntryKind, type Proposal, type System, type Token } from '../shared/system.ts'
 import type { Workspace } from '../shared/workspace.ts'
-import { Badge, Button, Card, External, Modal, Select, Status, TextInput, Toggle } from './ui.tsx'
+import { Badge, Button, Card, External, Modal, Revision, Select, Status, TextInput, Toggle } from './ui.tsx'
 
 export type View = 'overview' | 'tokens' | 'components' | 'guidelines' | 'changes' | 'library' | 'settings'
 export const kindForView = { tokens: 'token', components: 'component', guidelines: 'guideline' } as const
@@ -17,7 +17,7 @@ export function Heading({ title, children, actions }: { title: string; children?
 }
 
 function SpecimenStage({ system, pick }: { system: System; pick: (key: string) => void }) {
-  const specimens = Object.entries(system.components).filter(([, item]) => item.specimen).slice(0, 3)
+  const specimens = Object.entries(system.components).filter(([, item]) => item.specimen)
   const [selected, setSelected] = useState('')
   const [onInk, setOnInk] = useState(false)
   const current = specimens.find(([id]) => id === selected) ?? specimens[0]
@@ -31,6 +31,9 @@ function SpecimenStage({ system, pick }: { system: System; pick: (key: string) =
       <div className="preview-tabs" role="group" aria-label="Preview component">
         {specimens.map(([key, item]) => <button type="button" key={key} aria-pressed={key === id} onClick={() => setSelected(key)}>{item.name}</button>)}
       </div>
+      <select className="preview-select" aria-label="Preview component" value={id} onChange={e => setSelected(e.target.value)}>
+        {specimens.map(([key, item]) => <option key={key} value={key}>{item.name}</option>)}
+      </select>
       <button type="button" className="preview-surface" aria-label="Preview on dark surface" aria-pressed={onInk} onClick={() => setOnInk(!onInk)}>
         <span className="surface-sample" />{onInk ? 'Dark surface' : 'Light surface'}
       </button>
@@ -49,31 +52,54 @@ function SpecimenStage({ system, pick }: { system: System; pick: (key: string) =
   </section>
 }
 
-export function Overview({ workspace, openView, pick, ask, publish, doExport }: {
-  workspace: Workspace; openView: (view: View) => void; pick: (key: string) => void; ask: () => void; publish: () => void; doExport: () => void
+export function Overview({ workspace, openView, pick, publish, doExport }: {
+  workspace: Workspace; openView: (view: View) => void; pick: (key: string) => void; publish: () => void; doExport: () => void
 }) {
   const { system, proposals } = workspace
-  const counts = [Object.keys(system.tokens).length, Object.keys(system.components).length, Object.keys(system.guidelines).length]
-  const pending = proposals.filter(item => item.status === 'pending')
-  return <>
-    <Heading title={system.name} actions={<><Button onClick={doExport}><ArrowDownToLine size={15} /> Export</Button><Button onClick={publish}><GitPullRequest size={15} /> Publish</Button><Button tone="primary" onClick={ask}><Sparkles size={15} /> Ask Declar</Button></>}>
+  const tokens = Object.entries(system.tokens)
+  const colors = tokens.filter(([, token]) => token.type === 'color')
+  const featuredColors = colors.filter(([id]) => id.startsWith('action.') || id.startsWith('surface.') || id.startsWith('ink.')).slice(0, 9)
+  const swatches = featuredColors.length > 2 ? featuredColors : colors.slice(0, 9)
+  const hasSpecimens = Object.values(system.components).some(item => item.specimen)
+  return <div className="system-overview">
+    <Heading title={system.name} actions={<><Button onClick={doExport}><ArrowDownToLine size={15} /> Export</Button><Button onClick={publish}><GitPullRequest size={15} /> Publish</Button></>}>
       {system.description || 'Add tokens, components, and guidelines to get started.'}
     </Heading>
-    <SpecimenStage system={system} pick={pick} />
-    <section className="overview-section">
-      <div className="section-heading"><h2>System contents</h2></div>
-      <div className="system-index">
-        {([{ view: 'tokens', icon: Palette, hint: 'Color, typography, and spacing' }, { view: 'components', icon: Component, hint: 'Specimens, usage, and source' }, { view: 'guidelines', icon: BookOpen, hint: 'Rules and usage examples' }] as const).map(({ view, icon: Icon, hint }, index) =>
-          <button type="button" className="system-index-row" onClick={() => openView(view)} key={view}>
-            <Icon size={18} /><span><strong>{views[view]}</strong><small>{hint}</small></span><data value={counts[index]}>{counts[index]}</data><ArrowRight size={15} />
-          </button>)}
-      </div>
-    </section>
-    <section className="overview-section lower-section"><div className="section-heading"><h2>Recent changes</h2><Button tone="quiet" onClick={() => openView('changes')}>View activity <ArrowRight size={14} /></Button></div>
-      {pending.length ? <div className="flat-list">{pending.slice(0, 3).map(item => <button key={item.id} onClick={() => pick('proposal:' + item.id)}><GitPullRequest size={17} /><span>{item.title}</span><Badge tone="accent">For review</Badge><ArrowRight size={15} /></button>)}</div> :
-        <div className="empty-inline"><Check size={18} /><p>You're all caught up. New drafts appear here for review.</p></div>}
-    </section>
-  </>
+    <div className="overview-meta"><span className="status-dot" /> Approved system <Revision value={workspace.revision} /></div>
+    <div className="overview-canvas">
+      <section className="specimen-section">
+        <div className="section-heading"><h2>Live specimens</h2><Button tone="quiet" onClick={() => openView('components')}>Components <ArrowRight size={14} /></Button></div>
+        {hasSpecimens ? <SpecimenStage system={system} pick={pick} /> : <div className="empty-state"><Component size={23} /><h2>No live specimens</h2><p>Open Components to add an entry or link a component source.</p></div>}
+      </section>
+      <section className="foundation-section">
+        <div className="section-heading"><h2>Foundations</h2><Button tone="quiet" onClick={() => openView('tokens')}>{tokens.length} tokens <ArrowRight size={14} /></Button></div>
+        {swatches.length > 0 && <div className="palette-strip" aria-label="Approved colors">
+          {swatches.map(([id]) => <button type="button" key={id} aria-label={id} title={id} style={{ background: cssValue(resolveToken(system.tokens, id)) }} onClick={() => pick(entryKey('token', id))} />)}
+        </div>}
+        <div className="foundation-list">
+          {([{ type: 'color', label: 'Color' }, { type: 'fontFamily', label: 'Typography' }, { type: 'dimension', label: 'Dimensions' }] as const).map(({ type, label }) => {
+            const entries = tokens.filter(([, token]) => token.type === type)
+            const featured = entries.find(([id]) => id === 'action.primary' || id === 'font.ui' || id === 'radius.control') ?? entries[0]
+            return <button type="button" className="foundation-row" key={type} onClick={() => featured ? pick(entryKey('token', featured[0])) : openView('tokens')}>
+              <span><strong>{label}</strong><small>{entries.length} {entries.length === 1 ? 'token' : 'tokens'}</small></span>
+              {featured && <code>{tokenValue(resolveToken(system.tokens, featured[0]))}</code>}<ArrowUpRight size={14} />
+            </button>
+          })}
+        </div>
+      </section>
+    </div>
+    <div className="overview-ledger">
+      <button type="button" className="system-index-row" onClick={() => openView('guidelines')}>
+        <BookOpen size={18} /><span><strong>Guidelines</strong><small>Rules and usage examples</small></span><data value={Object.keys(system.guidelines).length}>{Object.keys(system.guidelines).length}</data><ArrowRight size={15} />
+      </button>
+      {proposals[0] ? <button type="button" className="system-index-row" onClick={() => pick('proposal:' + proposals[0].id)}>
+        <GitPullRequest size={18} /><span><strong>{proposals[0].title}</strong><small>Latest proposal · {proposals[0].author}</small></span><Badge tone={proposals[0].status === 'pending' ? 'accent' : proposals[0].status === 'applied' ? 'success' : 'neutral'}>{proposals[0].status === 'pending' ? 'For review' : proposals[0].status === 'applied' ? 'Applied' : 'Rejected'}</Badge><ArrowRight size={15} />
+      </button> :
+        <button type="button" className="system-index-row" onClick={() => openView('changes')}>
+          <Check size={18} /><span><strong>Changes</strong><small>No proposals yet</small></span><data value={0}>0</data><ArrowRight size={15} />
+          </button>}
+    </div>
+  </div>
 }
 
 function MiniSpecimen({ name }: { name: string }) {
@@ -122,11 +148,12 @@ export function Entries({ system, kind, select, add, doImport }: { system: Syste
   </>
 }
 
-export function Detail({ system, keyName, back, edit, attach }: { system: System; keyName: string; back: () => void; edit: (change: Change) => void; attach: (key: string) => void }) {
+export function Detail({ system, keyName, back, edit, attach, pick }: { system: System; keyName: string; back: () => void; edit: (change: Change) => void; attach: (key: string) => void; pick: (key: string) => void }) {
   const [kind, id] = keyName.split(':') as [EntryKind, string]
   const item = searchSystem(system, '', kind).find(item => item.id === id)
   if (!item) return <div className="empty-state"><h2>Entry unavailable</h2><p>This entry has been removed or renamed.</p><Button onClick={back}>Go back</Button></div>
   const value = item.value
+  const target = 'type' in value && typeof value.value === 'string' && /^\{[a-zA-Z0-9_.-]+\}$/.test(value.value) ? value.value.slice(1, -1) : ''
   return <>
     <Button tone="quiet" className="back-link" onClick={back}><ArrowLeft size={15} /> {kindLabel[kind]} list</Button>
     <Heading title={item.name} actions={<><Button onClick={() => attach(keyName)}><Sparkles size={15} /> Ask about this</Button><Button tone="primary" onClick={() => edit({ kind, id, value } as Change)}>Edit {kind}</Button></>}>
@@ -138,7 +165,7 @@ export function Detail({ system, keyName, back, edit, attach }: { system: System
     </>}
     {kind === 'token' && 'type' in value && <>
       <div className="detail-specimen">{value.type === 'color' ? <div className="large-swatch" style={{ background: cssValue(resolveToken(system.tokens, id)) }} /> : <span className="large-value">{tokenValue(resolveToken(system.tokens, id))}</span>}</div>
-      <div className="detail-info"><h2>Value</h2><pre>{tokenValue(value)}</pre><p>CSS variable <code>--{id.replaceAll('.', '-')}</code></p></div>
+      <div className="detail-info"><h2>Value</h2><pre>{tokenValue(value)}</pre>{target && <Button onClick={() => pick(entryKey('token', target))}>Open alias target <code>{target}</code><ArrowUpRight size={14} /></Button>}<p>CSS variable <code>--{id.replaceAll('.', '-')}</code></p></div>
     </>}
     {kind === 'guideline' && 'body' in value && <div className="document prose"><Markdown>{value.body}</Markdown></div>}
   </>

@@ -1,14 +1,14 @@
 # Declar interface
 
-Declar is a design-system workbench. The main pane opens on the approved system and a live specimen. Ask Declar and change review share the dock beside it. Workspace and system navigation stay visible at desktop widths.
+Declar is a design-system workbench. The overview puts the approved specimen and foundation samples side by side. The repo and branch sit in the window header, system navigation sits above the canvas, and Ask Declar and change review share the adjacent dock.
 
 ## Surfaces and hierarchy
 
-- Use frosted surfaces on the sidebar, conversation dock, and specimen controls, where they establish a boundary between controls and work. Use an opaque reading surface for the editor.
-- Show real components in the overview. The preview can change component or surface, and its token links open the exact token.
+- Keep the canvas opaque. Use translucent surfaces around the dock and tab bar to distinguish controls from the work.
+- Render real components and approved color values. The specimen surface can switch independently of the app theme. Token links open the exact entry and aliases link to their targets.
 - Keep values, source paths, and code in Geist Mono. Use Geist for interface text. Reserve cobalt for actions, selection, and focus.
-- Use a single bordered group for related controls. Use ruled rows for the system index and change history.
-- At compact widths, navigation and the conversation dock open on demand. Keep task controls reachable with the keyboard in either theme.
+- Use a single bordered group for related controls and ruled rows for foundations and change history. Show the approved revision in the overview and export, and the base revision in review.
+- At compact widths, stack foundations under the specimen and keep system navigation above the canvas. Ask Declar and review open full-screen. Closing a review returns to the conversation when it was open.
 
 ## Implementation
 

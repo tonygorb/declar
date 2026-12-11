@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowLeftRight, ArrowRight, BookOpen, Box, ChevronDown, ChevronsUpDown, CircleHelp, Component, FolderOpen, GitBranch, GitPullRequest, LayoutGrid, LibraryBig, LoaderCircle, Menu, PanelRight, Palette, Plus, Search, Settings2, Sparkles, Upload, X } from 'lucide-react'
+import { ArrowLeftRight, ArrowRight, BookOpen, Box, ChevronDown, CircleHelp, Component, FolderOpen, GitBranch, GitPullRequest, LayoutGrid, LibraryBig, LoaderCircle, Palette, Plus, Search, Settings2, Sparkles, Upload, X } from 'lucide-react'
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import { api, example, isExample, isPublic, resetExample } from './api.ts'
@@ -32,7 +32,7 @@ function App() {
   const [selected, setSelected] = useState('')
   const [review, setReview] = useState('')
   const [composer, setComposer] = useState(() => window.innerWidth > 1000)
-  const [menu, setMenu] = useState(false)
+  const [compact, setCompact] = useState(() => window.innerWidth <= 1000)
   const [profileOpen, setProfileOpen] = useState(false)
   const [dialog, setDialog] = useState<Dialog>('')
   const [edit, setEdit] = useState<{ kind: EntryKind; current?: Change }>()
@@ -42,7 +42,9 @@ function App() {
   const [toast, setToast] = useState('')
   const [busy, setBusy] = useState(false)
   const workspaceId = useRef('')
-  const content = useRef<HTMLElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  const dock = useRef<HTMLDivElement>(null)
+  const dockTrigger = useRef<HTMLElement | null>(null)
 
   const load = useCallback(async () => {
     setLoadError('')
@@ -67,7 +69,7 @@ function App() {
     function shortcut(e: KeyboardEvent) {
       if (!(e.metaKey || e.ctrlKey)) return
       if (e.key.toLowerCase() === 'k') { e.preventDefault(); setDialog(value => value === 'search' ? '' : 'search') }
-      if (e.key.toLowerCase() === 'i') { e.preventDefault(); setReview(''); setComposer(value => !value) }
+      if (e.key.toLowerCase() === 'i') { e.preventDefault(); dockTrigger.current = document.activeElement as HTMLElement | null; setReview(''); setComposer(value => !value) }
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
@@ -76,12 +78,26 @@ function App() {
   useEffect(() => {
     const compact = window.matchMedia('(max-width: 1000px)')
     const fit = (event: MediaQueryListEvent) => {
+      setCompact(event.matches)
       if (event.matches) { setComposer(false); setReview('') }
-      else setMenu(false)
     }
     compact.addEventListener('change', fit)
     return () => compact.removeEventListener('change', fit)
   }, [])
+  const compactDock = Boolean(compact && workspace?.initialized && (review || composer))
+  useEffect(() => {
+    if (!compactDock) return
+    dock.current?.querySelector<HTMLButtonElement>(review ? '[aria-label="Close review"]' : '[aria-label="Close composer"]')?.focus()
+  }, [compactDock, review])
+  useEffect(() => {
+    if (!compactDock) return
+    return () => {
+      requestAnimationFrame(() => {
+        const target = dockTrigger.current?.isConnected ? dockTrigger.current : document.querySelector<HTMLElement>('.dock-toggle')
+        target?.focus()
+      })
+    }
+  }, [compactDock])
 
   const refresh = useCallback(() => {
     const id = workspaceId.current
@@ -89,22 +105,24 @@ function App() {
   }, [])
   function openDialog(value: Dialog) { setError(''); setProfileOpen(false); setDialog(value) }
   function navigate(next: View) {
-    setView(next); setSelected(''); setMenu(false); setProfileOpen(false)
+    setView(next); setSelected(''); setProfileOpen(false)
     if (window.innerWidth <= 1000) { setComposer(false); setReview('') }
   }
   function pick(key: string) {
     if (key.startsWith('proposal:')) {
+      if (!compactDock) dockTrigger.current = document.activeElement as HTMLElement | null
       setReview(key.slice('proposal:'.length)); setReviewError('')
       return
     }
     if (key.startsWith('token:')) setView('tokens')
     if (key.startsWith('component:')) setView('components')
     if (key.startsWith('guideline:')) setView('guidelines')
-    setSelected(key); setMenu(false)
+    setSelected(key)
+    if (compact) { setComposer(false); setReview('') }
   }
   function selectWorkspace(state: Workspace) {
     workspaceId.current = state.repo.id
-    setWorkspace(state); setDialog(''); setView('overview'); setSelected(''); setReview(''); setMenu(false)
+    setWorkspace(state); setDialog(''); setView('overview'); setSelected(''); setReview('')
     if (!isExample(state.repo.id)) setBoot(current => current && ({ ...current, recent: [state.repo, ...current.recent.filter(repo => repo.id !== state.repo.id)].slice(0, 12) }))
   }
   const saveDraft = async (draft: Draft) => {
@@ -132,7 +150,11 @@ function App() {
   }
   async function saveProfile(next: Profile) { setProfile(await api.profile(next)) }
   function openEditor(kind: EntryKind, current?: Change) { setEdit({ kind, current }); openDialog('editor') }
-  function showComposer() { setReview(''); setComposer(true) }
+  function showComposer() {
+    if (!compactDock) dockTrigger.current = document.activeElement as HTMLElement | null
+    setReview(''); setComposer(true)
+  }
+  function closeDock() { if (review) setReview(''); else setComposer(false) }
   const uiSystem = workspace?.initialized && (workspace.repo.path === boot?.appRepo || isExample(workspace.repo.id)) ? workspace.system : starterSystem
 
   if (loadError) return <div className="boot"><Logo /><h1>Couldn’t open Declar</h1><Status error>{loadError}</Status><Button tone="primary" onClick={() => void load()}>Try again</Button></div>
@@ -141,9 +163,8 @@ function App() {
 
   return <div className="app">
     <style>{writeCss(uiSystem)}</style>
-    <header className="top-bar">
+    <header className="top-bar" inert={compactDock || undefined}>
       <div className="top-left">
-        <IconButton label="Toggle navigation" className="mobile-menu icon-button" onClick={() => setMenu(!menu)}><Menu size={19} /></IconButton>
         <button className="wordmark" onClick={() => navigate('overview')}><Logo size={27} /><span>Declar</span></button>
         <div className="top-separator" />
         <button className="workspace-switch" onClick={() => openDialog('workspace')}><FolderOpen size={15} /><span>{workspace.repo.name}</span><ChevronDown size={13} /></button>
@@ -153,21 +174,19 @@ function App() {
         <button className="global-search" onClick={() => openDialog('search')}><Search size={15} /><span>Search workspace</span><Shortcut keyName="K" /></button>
         <IconButton label="Help and shortcuts" className="top-help icon-button" onClick={() => openDialog('help')}><CircleHelp size={18} /></IconButton>
         <button className="avatar top-avatar" title="Profile menu" aria-label="Profile menu" onClick={() => setProfileOpen(!profileOpen)}>{profile.initials}</button>
-        {profileOpen && <div className="profile-menu"><strong>{profile.name}</strong><small>Local profile</small><button onClick={() => navigate('settings')}><Settings2 size={15} /> Profile and settings</button><button onClick={() => openDialog('workspace')}><ArrowLeftRight size={15} /> Switch workspace</button><button onClick={() => openDialog('help')}><CircleHelp size={15} /> Help and shortcuts</button></div>}
+        {profileOpen && <div className="profile-menu"><strong>{profile.name}</strong><small>Local profile</small><button onClick={() => navigate('settings')}><Settings2 size={15} /> Profile and settings</button><button onClick={() => navigate('library')}><LibraryBig size={15} /> Library</button><button onClick={() => openDialog('workspace')}><ArrowLeftRight size={15} /> Switch workspace</button><button onClick={() => openDialog('help')}><CircleHelp size={15} /> Help and shortcuts</button></div>}
       </div>
     </header>
     <div className={'workspace-layout' + ((review || composer) && workspace.initialized ? ' panel-open' : '')}>
-      <aside className={'sidebar' + (menu ? ' is-open' : '')}>
-        <button className="active-system" onClick={() => openDialog('workspace')}><span className="system-icon"><Box size={18} /></span><span><strong>{workspace.system.name}</strong><small>{isExample(workspace.repo.id) ? 'Example workspace' : 'Local workspace'}</small></span><ChevronsUpDown size={14} /></button>
-        <div className="nav-group"><div className="nav-label">Design system</div>{nav.map(({ id, icon: Icon }) => <button key={id} aria-current={view === id ? 'page' : undefined} className={view === id ? 'active' : ''} onClick={() => navigate(id)}><Icon size={17} /><span>{views[id]}</span>{id === 'changes' && pending > 0 && <em>{pending}</em>}</button>)}</div>
-        <div className="nav-group library-nav"><button aria-current={view === 'library' ? 'page' : undefined} className={view === 'library' ? 'active' : ''} onClick={() => navigate('library')}><LibraryBig size={17} /><span>Library</span></button></div>
-        <div className="sidebar-bottom"><div className="nav-group"><button aria-current={view === 'settings' ? 'page' : undefined} className={view === 'settings' ? 'active' : ''} onClick={() => navigate('settings')}><Settings2 size={17} /><span>Settings</span></button>
-          <button onClick={() => openDialog('help')}><CircleHelp size={17} /><span>Help and shortcuts</span></button></div>
-          <div className="sidebar-footer"><span className="status-dot" />{isExample(workspace.repo.id) ? 'Example mode' : 'Local workspace'}<code>v{boot.version}</code></div>
+      <main className="workspace-content" inert={compactDock || undefined}>
+        <div className="workbench-toolbar">
+          <span className="branch compact-branch"><GitBranch size={13} />{workspace.repo.branch}</span>
+          <nav className="system-navigation" aria-label="Design system">
+            {[...nav, { id: 'library', icon: LibraryBig } as const].map(({ id, icon: Icon }) => <button key={id} className={id === 'library' ? 'library-tab' : undefined} aria-current={view === id ? 'page' : undefined} onClick={() => navigate(id)}><Icon size={15} /><span>{views[id]}</span>{id === 'changes' && pending > 0 && <em>{pending}</em>}</button>)}
+          </nav>
+          {workspace.initialized && <Button className="dock-toggle" tone={composer && !review ? 'quiet' : 'secondary'} aria-pressed={composer && !review} onClick={() => { if (composer && !review) setComposer(false); else showComposer() }}><Sparkles size={15} /> Ask Declar</Button>}
         </div>
-      </aside>
-      <main className="workspace-content" ref={content}>
-        <div className="workspace-topline"><div><span>Design system</span><span className="crumb-sep">/</span><strong>{views[view]}</strong></div><IconButton label={composer && !review ? 'Hide Ask Declar' : 'Show Ask Declar'} onClick={() => { if (review) setReview(''); else setComposer(!composer) }}><PanelRight size={17} /></IconButton></div>
+        <div className="workbench-scroll" ref={content}>
         <div className="main-inner">
           {view === 'settings' ? <Settings boot={boot} profile={profile} save={saveProfile} /> :
            view === 'library' ? <Library openExample={() => selectWorkspace(example())} workspaceId={workspace.repo.id} /> :
@@ -176,21 +195,23 @@ function App() {
              try { const state = await api.init(workspace.repo.id, mode, name); setWorkspace(state); if (way === 'import') openDialog('import') }
              catch (issue) { setError((issue as Error).message) } finally { setBusy(false) }
            }} /> :
-           view === 'overview' ? <Overview workspace={workspace} openView={navigate} pick={pick} ask={showComposer} publish={() => openDialog('publish')} doExport={() => openDialog('export')} /> :
+           view === 'overview' ? <Overview workspace={workspace} openView={navigate} pick={pick} publish={() => openDialog('publish')} doExport={() => openDialog('export')} /> :
            view === 'changes' ? <Changes proposals={workspace.proposals} pick={pick} /> :
-           selected ? <Detail system={workspace.system} keyName={selected} back={() => setSelected('')} edit={change => openEditor(change.kind, change)} attach={showComposer} /> :
+           selected ? <Detail system={workspace.system} keyName={selected} back={() => setSelected('')} edit={change => openEditor(change.kind, change)} attach={showComposer} pick={pick} /> :
            <Entries key={view} system={workspace.system} kind={kindForView[view]} select={pick} add={() => openEditor(kindForView[view])} doImport={() => openDialog('import')} />}
         </div>
+        </div>
       </main>
-      {workspace.initialized && <div className={'panel-slot' + ((!composer || review) ? ' hidden' : '')}>
-        <Composer key={workspace.repo.id} workspace={workspace} profile={profile} selected={selected} close={() => setComposer(false)} openSource={pick} openProposal={id => pick('proposal:' + id)} refresh={refresh} settings={() => navigate('settings')} />
+      {workspace.initialized && <div ref={dock} className={'panel-slot' + ((!composer && !review) ? ' hidden' : '')}
+        role={compactDock ? 'dialog' : undefined} aria-modal={compactDock || undefined} aria-label={review ? 'Review change' : 'Ask Declar'} onKeyDown={e => { if (e.key === 'Escape' && compactDock) closeDock() }}>
+        <div className={'dock-content' + (review ? ' hidden' : '')}><Composer key={workspace.repo.id} workspace={workspace} profile={profile} selected={selected} close={closeDock} openSource={pick} openProposal={id => pick('proposal:' + id)} refresh={refresh} settings={() => navigate('settings')} /></div>
+        {review && <Review proposal={workspace.proposals.find(item => item.id === review)} revision={workspace.revision} openEntry={pick} close={closeDock} decide={action => void decide(action)} busy={busy} error={reviewError} />}
       </div>}
-      {workspace.initialized && review && <div className="panel-slot"><Review proposal={workspace.proposals.find(item => item.id === review)} revision={workspace.revision} close={() => setReview('')} decide={action => void decide(action)} busy={busy} error={reviewError} /></div>}
     </div>
     {toast && <div className="toast"><Status>{toast}</Status><IconButton label="Dismiss notification" onClick={() => setToast('')}><X size={15} /></IconButton></div>}
     {dialog === 'help' && <Help close={() => setDialog('')} />}
     {dialog === 'search' && <SearchDialog system={workspace.system} close={() => setDialog('')} select={key => { setDialog(''); pick(key) }} navigate={next => { setDialog(''); navigate(next) }} />}
-    {dialog === 'export' && <ExportDialog close={() => setDialog('')} download={format => { downloadFile(fileNames[format], api.export(workspace.system, format)); setDialog(''); setToast('Export downloaded.') }} />}
+    {dialog === 'export' && <ExportDialog workspace={workspace} close={() => setDialog('')} download={format => { downloadFile(fileNames[format], api.export(workspace.system, format)); setDialog(''); setToast('Export downloaded.') }} />}
     {dialog === 'publish' && <PublishDialog workspace={workspace} close={() => setDialog('')} />}
     {dialog === 'import' && <ImportDialog workspace={workspace} close={() => setDialog('')} save={draft => void saveDraft(draft)} error={error} busy={busy} />}
     {dialog === 'editor' && edit && <Editor kind={edit.kind} existing={edit.current} close={() => setDialog('')} save={draft => void saveDraft(draft)} error={error} busy={busy} />}

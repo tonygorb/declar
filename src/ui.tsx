@@ -17,6 +17,10 @@ export function Badge({ tone = 'neutral', children }: { tone?: 'success' | 'neut
   return <span className={'badge ' + tone}>{tone === 'success' && <span className="status-dot" />}{children}</span>
 }
 
+export function Revision({ value }: { value: string }) {
+  return <code title={value}>{value === 'example-start' ? value : value.slice(0, 8)}</code>
+}
+
 export function TextInput({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (value: string) => void; placeholder?: string }) {
   return <label className="field"><span>{label}</span><input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} /></label>
 }
