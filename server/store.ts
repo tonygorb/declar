@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { applyChanges, emptySystem, makeProposal, validateSystem, type Proposal, type System } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, type Profile, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
+import { formatLike } from './format.ts'
 
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
 export const systemFile = '.declar/system.json'
@@ -29,11 +30,12 @@ function read<T>(path: string, fallback: T): T {
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return fallback; throw error }
 }
 
-function write(path: string, data: unknown) {
+function write(path: string, data: unknown) { writeText(path, serialize(data)) }
+function writeText(path: string, text: string) {
   mkdirSync(dirname(path), { recursive: true })
   const temp = path + '.' + randomUUID() + '.tmp'
   try {
-    writeFileSync(temp, serialize(data), { mode: 0o600, flag: 'wx' })
+    writeFileSync(temp, text, { mode: 0o600, flag: 'wx' })
     renameSync(temp, path)
   } finally { rmSync(temp, { force: true }) }
 }
@@ -84,15 +86,24 @@ export function resolveRepo(id: string) {
   return current
 }
 
-export function readSystem(repo: Repo) {
+function readSource(repo: Repo) {
   const path = join(repo.path, systemFile)
   try {
     const raw = readFileSync(path, 'utf8')
-    return { system: validateSystem(JSON.parse(raw)), revision: digest(raw), initialized: true }
+    return { system: validateSystem(JSON.parse(raw)), revision: digest(raw), initialized: true, raw }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { system: emptySystem(repo.name), revision: 'empty', initialized: false }
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { system: emptySystem(repo.name), revision: 'empty', initialized: false, raw: undefined }
     throw error
   }
+}
+export function readSystem(repo: Repo) {
+  const { raw: _, ...source } = readSource(repo)
+  return source
+}
+
+// The shipped starter file, so a new starter system is written exactly as Declar ships it.
+function starterText() {
+  try { return readFileSync(new URL('../.declar/system.json', import.meta.url), 'utf8') } catch { return undefined }
 }
 
 const proposals = (repo: Repo) => read<Proposal[]>(area(repo, 'proposals.json'), [])
@@ -113,7 +124,7 @@ export function initSystem(repo: Repo, input: unknown) {
     if (readSystem(repo).initialized) throw new Error('This repo already has a design system.')
     const initial = z.object({ mode: z.enum(['blank', 'starter']), name: z.string().trim().max(120).optional() }).parse(input)
     const system = validateSystem({ ...(initial.mode === 'starter' ? starterSystem : emptySystem(repo.name)), ...(initial.name ? { name: initial.name } : {}) })
-    write(join(repo.path, systemFile), system)
+    writeText(join(repo.path, systemFile), formatLike(system, initial.mode === 'starter' ? starterText() : undefined))
   })
   return workspace(repo)
 }
@@ -139,11 +150,13 @@ export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reje
       if (source.revision !== item.base) throw new Error('The system changed since this proposal. Draft a new proposal from the current revision.')
       assertCanonicalPath(repo)
       const updated: System = applyChanges(source.system, item.changes)
-      item.appliedRevision = digest(serialize(updated))
+      // Keep the file's own layout so the diff, and the published PR, show only the approved changes.
+      const text = formatLike(updated, readSource(repo).raw)
+      item.appliedRevision = digest(text)
       // Record the intended revision before writing the system so an interrupted approval can be recognized.
       write(area(repo, 'proposals.json'), source.proposals)
       if (readSystem(repo).revision !== item.base) throw new Error('The system changed during approval.')
-      write(join(repo.path, systemFile), updated)
+      writeText(join(repo.path, systemFile), text)
       item.status = 'applied'
     }
     write(area(repo, 'proposals.json'), source.proposals)
