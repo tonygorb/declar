@@ -36,7 +36,7 @@ test('workspaces isolate drafts, reject stale edits, and persist applied and rej
   assert.equal(store.decideProposal(a, second.id, 'reject').proposals[0].status, 'rejected')
 })
 
-test('production HTTP serves the built app and denies foreign origins', async () => {
+test('loopback HTTP loads a workspace and denies foreign origins', async () => {
   const a = repo('http')
   const app = await serve(a, 0, false)
   try {
@@ -110,5 +110,28 @@ test('GitHub retry uses the pushed branch without touching unrelated staged edit
     assert.equal(git(a.path, 'rev-parse', 'HEAD'), head)
     assert.equal(git(a.path, 'diff', '--cached', '--name-only'), 'other.txt')
     assert.equal(readFileSync(join(a.path, 'other.txt'), 'utf8'), 'unrelated staged edit')
+  } finally { process.env.PATH = priorPath }
+})
+
+test('composer stops a run and preserves the original prompt for retry', async () => {
+  const a = repo('composer')
+  store.initSystem(a, { mode: 'starter' })
+  const { compose, stopRun } = await import('../server/composer.ts')
+  const bin = join(root, 'slow-bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'claude'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 })
+  const priorPath = process.env.PATH
+  process.env.PATH = bin + ':' + priorPath
+  const seen: string[] = []
+  try {
+    await compose(a, { provider: 'claude', text: 'Find the button.' }, event => {
+      seen.push(event.type)
+      if (event.type === 'thread' && event.thread.messages.length === 1) setTimeout(() => stopRun(a, event.thread.id), 100)
+    }, AbortSignal.timeout(3000))
+    assert.deepEqual(seen, ['thread', 'error', 'thread'])
+    const [thread] = store.threads(a)
+    assert.equal(thread.messages[0].text, 'Find the button.')
+    assert.equal(thread.messages[1].text, 'Stopped.')
+    assert.equal(thread.messages[1].error, true)
   } finally { process.env.PATH = priorPath }
 })

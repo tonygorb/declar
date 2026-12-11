@@ -3,6 +3,7 @@ import { createReadStream, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
+import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, type ExportFormat } from '../shared/system.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun } from './composer.ts'
@@ -33,7 +34,7 @@ const mime: Record<string, string> = { '.html': 'text/html', '.js': 'application
 
 export async function serve(current: Repo, port: number, dev: boolean) {
   rememberRepo(current)
-  const vite = dev ? await (await import('vite')).createServer({ root: project, server: { middlewareMode: true }, appType: 'spa' }) : undefined
+  let vite: ViteDevServer | undefined
   const server = createServer(async (req, res) => {
     try {
       const host = req.headers.host || ''
@@ -110,6 +111,11 @@ export async function serve(current: Repo, port: number, dev: boolean) {
       return json(res, { error: message || 'The request failed.' }, 400)
     }
   })
+  if (dev) {
+    vite = await (await import('vite')).createServer({
+      root: project, server: { middlewareMode: true, hmr: { server } }, appType: 'spa'
+    })
+  }
   await new Promise<void>((done, fail) => {
     server.once('error', fail)
     server.listen(port, '127.0.0.1', () => { server.removeListener('error', fail); done() })

@@ -33,3 +33,5 @@ On December 11, 2026, two fresh Claude Code sessions received the same request f
 The baseline returned native HTML. The connected answer imported `Button` and used the approved primary and secondary variants plus real CSS variables. It still used a native text field and incorrectly reported a gap even though `TextInput` was in the system. It also used a literal 1px border where the fixture had no border-width token. This was one smoke test, and the detached composer could not inspect product source files. It measures the effect of giving the composer this context under those conditions.
 
 A live [draft GitHub PR](https://github.com/tonygorb/declar/pull/1) records an approved change to `action.primary`. Declar created it from a temporary worktree with only the canonical system file in its diff. The unrelated local README edit stayed in the original checkout.
+
+Playwright also applied that color change in the resettable demo. The token specimen measured `#304ee2` before approval. After approval, the specimen, the workspace’s primary action, and the separate sample app’s Save changes button all measured `#253dbf`.

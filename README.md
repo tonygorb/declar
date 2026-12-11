@@ -16,7 +16,7 @@ npm run build:local
 npm start -- --repo /absolute/path/to/your-product
 ```
 
-Use the Declar checkout as the repo path to open the starter that powers Declar. Run `npm run dev` to work on Declar itself. The app listens on `127.0.0.1:4370`; choose another port with `--port`.
+Use the Declar checkout as the repo path to open the starter that powers Declar. Run `npm run dev` to work on Declar itself. The app listens on `127.0.0.1:4370` by default. Choose another port with `--port`.
 
 ## Connect your agents
 
