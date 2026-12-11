@@ -41,3 +41,21 @@ test('proposed changes cannot break existing aliases or shadow another CSS varia
   assert.match(writeCss(updated), /--action-primary: #263caf/)
   assert.match(writeCss(starterSystem), /--action-primary: #304ee2/)
 })
+
+test('finds components by role words and camelCase names, ranked by match', async () => {
+  const { searchSystem } = await import('../shared/system.ts')
+  for (const query of ['text field', 'name field', 'form input', 'TextInput', 'textbox']) {
+    assert.equal(searchSystem(starterSystem, query, 'component')[0]?.id, 'input', query)
+  }
+  assert.equal(searchSystem(starterSystem, 'dropdown', 'component')[0]?.id, 'select')
+  assert.equal(searchSystem(starterSystem, 'switch', 'component')[0]?.id, 'toggle')
+  assert.equal(searchSystem(starterSystem, 'border width', 'token')[0]?.id, 'border.width.default')
+  assert.deepEqual(searchSystem(starterSystem, 'zzz-nothing'), [])
+  assert.equal(searchSystem(starterSystem, '').length, Object.keys(starterSystem.tokens).length + Object.keys(starterSystem.components).length + Object.keys(starterSystem.guidelines).length)
+})
+
+test('ships border-width tokens as CSS variables', () => {
+  const css = writeCss(starterSystem)
+  assert.match(css, /--border-width-default: 1px;/)
+  assert.match(css, /--border-width-focus: 2px;/)
+})

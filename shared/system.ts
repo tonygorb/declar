@@ -91,15 +91,64 @@ export function makeProposal(draftInput: unknown, system: System, base: string, 
   }
 }
 
+// Role words agents use for an entry that its name may not contain.
+const synonymGroups = [
+  ['input', 'field', 'textfield', 'textbox', 'entry', 'form'],
+  ['button', 'action', 'cta', 'submit'],
+  ['select', 'dropdown', 'picker', 'combobox', 'choice', 'option'],
+  ['toggle', 'switch', 'checkbox', 'preference'],
+  ['badge', 'tag', 'chip', 'pill', 'status'],
+  ['card', 'tile', 'container'],
+  ['border', 'stroke', 'outline', 'hairline', 'divider', 'rule'],
+  ['radius', 'corner', 'rounded', 'rounding'],
+  ['spacing', 'gap', 'padding', 'margin', 'space'],
+  ['color', 'colour', 'fill'],
+  ['font', 'typeface', 'typography']
+]
+const stopWords = new Set(['a', 'an', 'and', 'or', 'the', 'of', 'for', 'to', 'in', 'on', 'with', 'by', 'is', 'use', 'using', 'my', 'our', 'need', 'want', 'component', 'components', 'token', 'tokens'])
+
+/** Lowercase words of a query or identifier, with camelCase and PascalCase split apart. */
+export function searchWords(text: string) {
+  return text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(word => word && !stopWords.has(word))
+}
+
+function expand(word: string) {
+  const stem = word.length > 3 && word.endsWith('s') ? word.slice(0, -1) : word
+  const group = synonymGroups.find(group => group.includes(word) || group.includes(stem))
+  return [...new Set([word, stem, ...(group ?? [])])]
+}
+
+/** The component name to import, taken from the example, such as TextInput from <TextInput />. */
+export function exportName(component: { example?: string; name: string }) {
+  return /^\s*<([A-Z][A-Za-z0-9]*)/.exec(component.example ?? '')?.[1] ?? component.name.replace(/(?:^|\s+)(\w)/g, (_, letter: string) => letter.toUpperCase())
+}
+
+/**
+ * Rank approved entries by how many query words, or their synonyms, they contain.
+ * Entries that match every word come first, then entries whose name or id matches.
+ */
 export function searchSystem(system: System, query: string, kind?: EntryKind) {
-  const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
-  return (Object.keys(section) as EntryKind[]).filter(key => !kind || key === kind).flatMap(key =>
+  const entries = (Object.keys(section) as EntryKind[]).filter(key => !kind || key === kind).flatMap(key =>
     Object.entries(system[section[key]]).map(([id, value]) => ({
       id, kind: key, name: 'name' in value ? value.name : id, value
-    }))).filter(entry => {
-    const haystack = JSON.stringify(entry).toLowerCase()
-    return words.every(word => haystack.includes(word))
-  })
+    })))
+  const words = [...new Set(searchWords(query))]
+  if (!words.length) return entries
+  return entries.map((entry, order) => {
+    const title = ' ' + searchWords(entry.id + ' ' + entry.name + ('example' in entry.value ? ' ' + exportName(entry.value) : '')).join(' ') + ' '
+    const raw = JSON.stringify(entry).toLowerCase()
+    const body = title + searchWords(JSON.stringify(entry.value)).join(' ') + ' ' + raw
+    let matched = 0
+    let named = 0
+    for (const word of words) {
+      const options = expand(word)
+      if (options.some(option => body.includes(option))) matched++
+      if (options.some(option => title.includes(' ' + option))) named++
+    }
+    return { entry, order, matched, named }
+  }).filter(result => result.matched > 0)
+    .sort((a, b) => Number(b.matched === words.length) - Number(a.matched === words.length) || b.named - a.named || b.matched - a.matched || a.order - b.order)
+    .map(result => result.entry)
 }
 
 export function hexColor(hex: string): z.infer<typeof color> {

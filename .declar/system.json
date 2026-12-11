@@ -180,6 +180,22 @@
       },
       "description": "Control geometry."
     },
+    "border.width.default": {
+      "type": "dimension",
+      "value": {
+        "value": 1,
+        "unit": "px"
+      },
+      "description": "Default border for controls, panels, and dividers. Use with `line.subtle`."
+    },
+    "border.width.focus": {
+      "type": "dimension",
+      "value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "description": "Focus outlines on interactive controls."
+    },
     "font.ui": {
       "type": "fontFamily",
       "value": [
@@ -208,7 +224,7 @@
     },
     "input": {
       "name": "Text input",
-      "description": "Collect one line of text with a visible label and an optional hint.",
+      "description": "Collect one line of text, such as a name or email, in a labeled text field with an optional hint. Import `TextInput`; do not use a native input.",
       "source": "src/ui.tsx",
       "example": "<TextInput label=\"Workspace name\" />",
       "story": "",

@@ -1,19 +1,27 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
-import { exportSystem, importTokens, proposalInput, searchSystem, type EntryKind } from '../shared/system.ts'
+import { cssName, exportName, exportSystem, importTokens, proposalInput, resolveToken, searchSystem, tokenValue, type EntryKind, type System } from '../shared/system.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { draftProposal, readSystem } from './store.ts'
 
 const kind = z.enum(['token', 'component', 'guideline'])
 const format = z.enum(['json', 'css', 'md'])
 export const toolSpecs = [
-  { name: 'search_system', description: 'Search the repo’s current approved tokens, components and guidelines.', input: z.object({ query: z.string().max(500), kind: kind.optional() }) },
+  { name: 'search_system', description: 'Search the repo’s approved tokens, components and guidelines by name or role, such as “text field”, “primary action” or “border width”. Results are ranked and include the import name, source, CSS variable and value. An empty query lists every entry of the kind. When nothing matches, the result lists every component and dimension token: check them before reporting a gap.', input: z.object({ query: z.string().max(500), kind: kind.optional() }) },
   { name: 'read_entry', description: 'Read an approved entry by its kind and identifier.', input: z.object({ id: z.string().max(160), kind }) },
   { name: 'export_system', description: 'Return approved DTCG tokens, CSS variables, or DESIGN.md as text.', input: z.object({ format }) },
   { name: 'propose_change', description: 'Store a design-system draft for a human to review in Declar. Does not apply or publish.', input: proposalInput },
   { name: 'propose_token_import', description: 'Validate a DTCG JSON object and draft the token import for review.', input: z.object({ tokens: z.record(z.string(), z.unknown()), rationale: z.string().max(4000) }) }
 ] as const
+
+/** A compact view of an entry so agents can choose without reading each one. */
+export function summarize(system: System, entry: ReturnType<typeof searchSystem>[number]) {
+  const { id, kind, name, value } = entry
+  if ('body' in value) return { id, kind, name, summary: value.body.slice(0, 280) }
+  if ('example' in value) return { id, kind, name, import: exportName(value), source: value.source, description: value.description, example: value.example }
+  return { id, kind, name, type: value.type, css: 'var(' + cssName(id) + ')', value: tokenValue(resolveToken(system.tokens, id)), description: value.description }
+}
 
 type ToolContext = { author: string; base?: string; onProposal?: (id: string) => void; onSource?: (key: string) => void }
 export function systemTool(repo: Repo, name: string, data: unknown, context: ToolContext): unknown {
@@ -26,7 +34,14 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
   switch (name) {
     case 'search_system': {
       const input = toolSpecs[0].input.parse(data)
-      return { system: system.name, revision, matches: searchSystem(system, input.query, input.kind).slice(0, 30).map(({ id, kind, name }) => ({ id, kind, name })) }
+      const matches = searchSystem(system, input.query, input.kind).slice(0, 30).map(entry => summarize(system, entry))
+      if (matches.length) return { system: system.name, revision, matches }
+      const catalog = searchSystem(system, '').filter(entry => entry.kind === 'component' || ('type' in entry.value && entry.value.type === 'dimension'))
+      return {
+        system: system.name, revision, matches,
+        note: 'No entry matched this query. Check these approved components and dimension tokens before reporting a gap. If none fits, propose a new entry instead of hard-coding a value.',
+        catalog: catalog.map(entry => summarize(system, entry))
+      }
     }
     case 'read_entry': {
       const input = toolSpecs[1].input.parse(data)
