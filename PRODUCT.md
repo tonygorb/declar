@@ -4,12 +4,13 @@ Declar is the source of truth that humans and agents use to build, reuse, and ma
 
 ## Product decisions
 
-- v0.1 is a free, AGPL-3.0-licensed local browser app launched from a Git repo, with a public, no-login sample workspace.
+- v0.1 is a free, open-source (AGPL-3.0) local browser app launched from a Git repo, with a public, no-login sample workspace.
 - A repo owns its system and the human owns approval. An agent can look up, export, or propose system changes. GitHub handles merge.
 - Claude Code leads the local composer, followed by Codex. Each owns its native sign-in. Cursor and Grok Build connect through external MCP. A future hosted product uses provider APIs.
 - The app uses warm neutral surfaces, ink text, cobalt accents, and live specimens. Navigation, specimen, and review remain in context.
 - Start with one theme, one system per repo, one installable starter, and DTCG token import. Link to existing component sources or stories. The local shell includes an editable profile, settings, help, and recent workspaces.
 - Defer hosted accounts, billing, desktop packaging, and live Figma or Storybook sync.
+- Everything Declar writes is AGPL-3.0 (12 Dec): the local app now, and the hosted version (accounts, multiplayer) later, so a hosted copy of Declar must share its source.
 
 ## Beta acceptance
 

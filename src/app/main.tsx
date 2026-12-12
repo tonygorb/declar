@@ -1,5 +1,5 @@
 // Declar's app, built from the design's Screens (beta build, step 2: the shell).
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './fonts.css'
 import { writeCss } from '../../shared/system.ts'
@@ -23,7 +23,7 @@ import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf,
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, Settings, Shortcuts, type Way } from './pages.tsx'
 import { areas, go, href, useRoute, type Area } from './route.ts'
 import { CouldntOpen, EngineBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
-import { AppShell, AreaBar, AreaMenu, Conversation, Engine, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded } from './shell.tsx'
+import { AppShell, AreaBar, AreaMenu, Conversation, EnginePicker, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded } from './shell.tsx'
 import './hub/components.css'
 import './overlay-scroll.ts'
 import './hub/screens.css'
@@ -70,12 +70,20 @@ function App() {
     void loadProjects(); loadConnections()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  // Once onboarded, the welcome and the first run are behind you: Back from Home lands on Home, not on the first question
+  useEffect(() => {
+    if (!boot?.onboarded || isPublic || (route.page !== 'welcome' && route.page !== 'first')) return
+    history.replaceState(null, '', href({ page: 'home' })); dispatchEvent(new HashChangeEvent('hashchange'))
+  }, [boot?.onboarded, route.page])
   const refresh = useCallback(async () => {
     if (!projectId) return
     try { setWorkspace(await api.workspace(projectId)); void loadProjects() } catch (e) { setLoadError((e as Error).message) }
   }, [projectId, loadProjects])
+  // Projects opened before show at once from memory while Declar reads them again (no loading flash between places)
+  const seen = useMemo(() => new Map<string, Workspace>(), [])
+  useEffect(() => { if (workspace) seen.set(workspace.repo.id, workspace) }, [workspace, seen])
   useEffect(() => {
-    setWorkspace(current => current?.repo.id === projectId ? current : undefined)
+    setWorkspace(current => current?.repo.id === projectId ? current : seen.get(projectId))
     if (!projectId) return
     const known = projects.find(p => p.id === projectId)
     // Opening a project remembers it, so it moves to the top of Projects
@@ -105,6 +113,15 @@ function App() {
   const files = useFileImport()
   // The open project's system file, the service and any agent at work are watched while the page is open (states.tsx)
   const watch = useWatch(projectId, workspace?.revision, route.page === 'project' && !!workspace && !workspace.library && !isExample(workspace.repo.id) && !isPublic)
+  // Real time: when Declar's record of the open project changes underneath the page (an agent's draft over MCP, an import's
+  // step, a change applied in another tab), the page and its conversation take it in on the next pulse, with no reload
+  const stamp = useRef('')
+  useEffect(() => {
+    const next = watch.stamp ? projectId + ':' + watch.stamp : ''
+    if (next && stamp.current && stamp.current !== next && stamp.current.startsWith(projectId + ':') && !conversation.busy) { void refresh(); void conversation.reload() }
+    if (next) stamp.current = next
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watch.stamp, projectId])
   const [found, setFound] = useState<{ file?: string; tokens: number }>()
   useEffect(() => { setFound(undefined); if (workspace && !workspace.initialized && !isExample(workspace.repo.id)) void importApi.scan(workspace.repo.id).then(setFound, () => undefined) }, [workspace?.repo.id, workspace?.initialized])
 
@@ -130,7 +147,7 @@ function App() {
   const folded = useFolded()
   const [phoneTab, setPhoneTab] = useState<'conv' | 'page'>('page')
   const [sheet, setSheet] = useState(false)
-  const engine = <Engine name={engines[profile.provider]} off={connections?.[profile.provider] && connections[profile.provider].state !== 'ready'} onClick={() => setProvider(profile.provider === 'claude' ? 'codex' : 'claude')} />
+  const engine = <EnginePicker value={profile.provider} connections={connections} options={(Object.keys(engines) as Provider[]).map(id => ({ id, name: engines[id] }))} onPick={setProvider} />
 
   const create = async (repo: Repo, way: Way | 'starter') => {
     // The Library and references have their own next step, in the repo the person picked
@@ -210,14 +227,23 @@ function App() {
     {overlay === 'connect' && connecting && <ConnectDialog projects={projects} initial={connecting} close={close} onDrafted={(repo, id) => { close(); void refresh(); go({ page: 'project', id: repo, area: 'changes', view: 'all', entry: id }) }} />}
     {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
   </>
-  const openNew = (way?: Way) => { if (way === 'code') return openCode(); setNewWay(way); setOverlay('new') }
+  // Each way in opens its own first step (D043): code and Check at the Import from code dialog, Figma at its import dialog,
+  // the Library at its page, references at their dialog. Only New project asks for the repo and the way together.
+  const openNew = (way?: Way) => {
+    if (way === 'code' || way === 'check') return openCode()
+    if (way === 'figma') { setOverlay(''); files.open(); return }
+    if (way === 'library') { setInto(undefined); setOverlay(''); go({ page: 'library' }); return }
+    if (way === 'references') { setInto(undefined); setOverlay('references'); return }
+    setNewWay(way); setOverlay('new')
+  }
 
   const sideFor = (on: 'home' | 'projects' | 'library' | 'search' | '', current?: string) =>
     <Sidebar on={on} projects={projects} current={current} account={account} accountOpen={overlay === 'account'}
       onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onSearch={() => { setSheet(false); setOverlay('search') }} />
   let screen: ReactNode
   if (route.page === 'welcome') screen = <Welcome onStart={() => go({ page: 'first', step: 1 })} />
-  else if (route.page === 'first') screen = <FirstRun connections={connections} provider={profile.provider} onProvider={setProvider}
+  else if (route.page === 'first') screen = <FirstRun connections={connections} provider={profile.provider} onProvider={setProvider} at={route.step}
+    go={(step, replace) => { const to = href({ page: 'first', step }); if (replace) history.replaceState(null, '', to); else location.hash = to; if (replace) dispatchEvent(new HashChangeEvent('hashchange')) }}
     onDone={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }) }}
     onOpen={(repo, start) => void create(repo, start === 'code' ? 'code' : start === 'starter' ? 'starter' : start as Way)} />
   else if (route.page === 'project') {
@@ -296,9 +322,9 @@ function App() {
       page = <><Notices repoId={workspace.repo.id} watch={watch} onReload={() => refresh()} onDisconnect={agent => void disconnect(workspace.repo.id, agent)} />{page}</>
       const projectOver = <>
         {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}
-        {overlay === 'project-menu' && <ProjectMenu close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
+        {overlay === 'project-menu' && <ProjectMenu onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
           onRemove={() => { setRemoving({ id: workspace.repo.id, name: workspace.system.name || workspace.repo.name }); setOverlay('remove') }} />}
-        {(overlay === 'settings' || overlay === 'rename') && <ProjectSettings workspace={workspace} close={close} saved={next => { setWorkspace(next); void loadProjects() }} focusName={overlay === 'rename'}
+        {(overlay === 'settings' || overlay === 'rename') && <ProjectSettings onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} workspace={workspace} close={close} saved={next => { setWorkspace(next); void loadProjects() }} focusName={overlay === 'rename'}
           onAddMode={() => { close(); areaUi.setDialog('add-mode') }} />}
         {overlay === 'export' && <Export workspace={workspace} close={close} />}
         {overlay === 'publish' && <PublishDialog workspace={workspace} thread={conversation.thread?.id} close={close} done={result => { close(); void refresh(); void conversation.reload(result.thread) }} />}

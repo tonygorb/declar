@@ -51,3 +51,66 @@ html, body { margin: 0; background: var(--page); }
 .np-o .rec { border-radius: 0; box-shadow: none; }
 .d-dialog:focus { outline: none; }
 .d-av { overflow: hidden; display: inline-block; flex: none; } .d-av img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* ---------- Beta review, round 1 (12 Dec 22:38) */
+/* The design's frames are fixed at 1440×900; the app fills the real window, so the welcome and the first run center in it */
+.d .ob { height: 100dvh; }
+/* Pages scroll: the design drew one screenful (overflow hidden); the page header and bar stay, the body moves under the bottom bar */
+.page > .body { overflow-y: auto; overscroll-behavior: contain; }
+/* The bottom bar is as tall as its pills, so a centered filter sits 16 px above the window's edge like the check pill */
+.fb { min-height: 32px; }
+/* Stacked rows never touch: hovered and current rows keep a 2 px gap (sidebar, menus, search, history) */
+.d-side .nv + .nv, .d-side .pj + .pj, .d-side .nv + .acct { margin-top: 2px; }
+.d-menu { gap: 2px; } .d-search .grp { display: grid; gap: 2px; } .hist { display: grid; gap: 2px; }
+/* Everything you can act on says so: a pointer and a quiet hover, no grow or pop */
+.d [role="button"], .d [role="radio"], .d [role="tab"], .d [role="menuitem"], .d select, .d label:has(> input[type="checkbox"]), .d summary { cursor: pointer; }
+.d :is(button, a, [role="button"]):is(:disabled, [aria-disabled="true"], .is-disabled) { cursor: default; }
+.pt .tr[role="button"] { cursor: pointer; } .pt .tr[role="button"]:hover:not(.sel) { background-color: var(--hover); }
+.d-engine { border-radius: var(--r-pill); height: 28px; } .d-engine:hover, .d-engine[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.d-sub:hover:not(.is-open) { background: var(--hover); }
+.d-wh .pjn:hover:not(.is-open) { background: var(--hover); }
+.ovk { cursor: pointer; } .ovk .t { transition: background-color .12s ease; } .ovk:hover .t { background: var(--hover); }
+.hist .r:hover:not(.on) { background: var(--hover); }
+.xh:hover, .ob .obyou:hover { color: var(--ink); }
+.ob .obyou:hover { background: var(--hover); }
+.d-rail .mark, .d-side .brand { cursor: pointer; }
+/* The agent picker's menu: as wide as its rows, above the button's right edge, each agent with its mark */
+.d-epick { position: relative; display: inline-flex; }
+.d-emenu { position: absolute; right: 0; bottom: calc(100% + 8px); width: max-content; min-width: 200px; z-index: 6; }
+.d-emenu .it svg.brand { flex: none; }
+/* An empty state's icon, sentence and action share one center line (they sat on the top edge with the button centered) */
+.d-empty { align-items: center; min-height: 64px; box-sizing: border-box; } .d-empty > .i { margin-top: 0; } .d-empty > span:not(.sp) { line-height: 20px; }
+/* The sidebar (outside a project) and the rail (inside one) line up: the mark at the same spot, each icon on the rail's
+   32 px row, so entering a project folds the sidebar to the rail without anything jumping (and the view transition morphs it) */
+.d-side .brand { padding: 0 2px; margin-bottom: 18px; color: inherit; } .d-side .brand .mark, .d-rail .mark { view-transition-name: d-logo; }
+.d-side .nv { height: 32px; padding: 0 6px; } .d-side .nv + .nv { margin-top: 4px; }
+.d-side, .d-rail { view-transition-name: d-nav; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; animation-timing-function: cubic-bezier(.2, 0, 0, 1); }
+::view-transition-group(d-nav), ::view-transition-group(d-logo) { animation-duration: 240ms; animation-timing-function: cubic-bezier(.2, 0, 0, 1); }
+::view-transition-old(d-nav), ::view-transition-new(d-nav) { height: 100%; overflow: hidden; object-fit: none; object-position: left top; }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
+/* First run (D012, 12 Dec): Declar's words stream in, each fading up out of a soft blur; the picks fade up after them */
+@keyframes d-word { from { opacity: 0; filter: blur(6px); transform: translateY(3px); } to { opacity: 1; filter: none; transform: none; } }
+@keyframes d-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.ob .sw { display: inline-block; animation: d-word 240ms cubic-bezier(.2, 0, 0, 1) both; }
+.ob .obin { display: grid; gap: 10px; animation: d-rise 240ms cubic-bezier(.2, 0, 0, 1) both; }
+.ob .obturn .d-meta, .ob .obyou { animation: d-rise 240ms cubic-bezier(.2, 0, 0, 1) both; }
+.obw .wc > * { animation: d-rise 320ms cubic-bezier(.2, 0, 0, 1) both; } .obw .wc > :nth-child(2) { animation-delay: 60ms; } .obw .wc > :nth-child(3) { animation-delay: 120ms; } .obw .wc > :nth-child(4) { animation-delay: 180ms; } .obw .wc > :nth-child(5) { animation-delay: 220ms; }
+.ob .obp { transition: width 480ms cubic-bezier(.2, 0, 0, 1); }
+@media (prefers-reduced-motion: reduce) { .ob .sw, .ob .obin, .ob .obturn .d-meta, .ob .obyou, .obw .wc > * { animation: none; } }
+.xh .xcaret { display: inline-grid; transition: transform 160ms cubic-bezier(.2, 0, 0, 1); } .xh[aria-expanded="true"] .xcaret { transform: rotate(90deg); }
+.arow button.xh:hover { color: var(--ink-2); } .arow button.xh:hover .i { color: var(--ink-3); }
+/* Declar's select (Add token's Group and Type, Add mode's Start from): a field that opens a menu under it, never the OS list */
+.d-select { position: relative; min-width: 0; }
+.d-select > .in { width: 100%; cursor: pointer; text-align: left; } .d-select > .in .v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-select > .in .i { color: var(--ink-3); } .d-select > .in:hover { background: var(--inset); } .d-select > .in[aria-expanded="true"] { background: var(--inset); }
+.d-smenu { position: absolute; left: 0; top: calc(100% + 4px); width: max(100%, 200px) !important; max-height: 280px; overflow-y: auto; z-index: 7; }
+.fl2 .in .d-ib.sm { width: 24px; height: 24px; margin-right: -6px; }
+/* A token row offers its actions where the pointer is: "…" shows on hover (and stays on the selected row); double-click edits */
+.pt .tr .rowmore { opacity: 0; transition: opacity .12s ease; } .pt .tr { position: relative; }
+.pt .tr:hover .rowmore, .pt .tr.sel .rowmore, .pt .tr .rowmore[aria-expanded="true"], .pt .tr .rowmore:focus-visible { opacity: 1; }
+.pt .tr .rowmore:hover { background: var(--inset); }
+/* A family or type style's value: the Ag sample and the stack on one line, the stack cut with an ellipsis */
+.vfam { display: flex; align-items: center; gap: 8px; min-width: 0; } .vfam .pill { flex: none; } .vfam > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A long list scrolls under its "New …" row, which stays in reach at the bottom of the menu */
+.d-smenu .new { position: sticky; bottom: -6px; margin: 0 -6px -6px; padding: 0 6px 6px; background: inherit; display: grid; gap: 2px; }

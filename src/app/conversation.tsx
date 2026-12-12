@@ -8,7 +8,7 @@ import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thre
 import { ChangeCard as Card } from './changes.tsx'
 import { api, isExample } from '../api.ts'
 import { Icon } from './icons.tsx'
-import { Engine, Mark, Popover, cx } from './shell.tsx'
+import { EnginePicker, Mark, Popover, cx } from './shell.tsx'
 import { droppedFiles, hasFiles } from './figma.tsx'
 
 export const engines: Record<Provider, 'Claude Code' | 'Codex'> = { claude: 'Claude Code', codex: 'Codex' }
@@ -196,7 +196,7 @@ export function Composer({ state, connections, placeholder, attached, setAttache
   onFiles?: (files: { file: File; path: string }[]) => void
 }) {
   const [text, setText] = useState('')
-  const [menu, setMenu] = useState<'' | 'engine' | 'chips'>('')
+  const [menu, setMenu] = useState<'' | 'chips'>('')
   const area = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
@@ -228,16 +228,10 @@ export function Composer({ state, connections, placeholder, attached, setAttache
       <button className="d-ib round" aria-label="Attach" title="Attach (⌘U)" onClick={() => picker.current?.click()} disabled={!onFiles || sample}><Icon name="plus" size={14} /></button>
       <input ref={picker} type="file" multiple hidden accept=".json,.zip,.fig,application/json" onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) onFiles?.(list.map(file => ({ file, path: file.name }))) }} />
       <span className="sp" />
-      <Engine name={engines[state.engine]} off={notReady} onClick={() => setMenu(menu === 'engine' ? '' : 'engine')} />
+      <EnginePicker value={state.engine} connections={connections} options={(Object.keys(engines) as Provider[]).map(id => ({ id, name: engines[id] }))}
+        onPick={id => { if (state.thread?.messages.length) state.fresh(); state.setEngine(id) }} />
       {state.busy ? <button className="d-btn stopb" onClick={state.stop}><Icon name="stop" size={12} />Stop</button>
         : <button className={cx('d-ib send', !canSend && 'is-disabled')} aria-label="Send" disabled={!canSend} onClick={submit}><Icon name="arrow-up" size={14} /></button>}
     </div>
-    {menu === 'engine' && <Popover className="d-menu" style={{ position: 'absolute', right: 8, bottom: 'calc(100% + 6px)', width: 220, zIndex: 6 }} close={close}>
-      {(Object.keys(engines) as Provider[]).map(id => <button key={id} className={cx('it', id === state.engine && 'on')} onClick={() => {
-        if (id !== state.engine) { if (state.thread?.messages.length) state.fresh(); state.setEngine(id) }
-        close()
-      }}><span>{engines[id]}</span><span className="sp" />{connections?.[id]?.state !== 'ready' && <small>{connections?.[id]?.state === 'unavailable' ? 'Not installed' : 'Not signed in'}</small>}
-        {id === state.engine ? <Icon name="check" size={14} /> : <span style={{ width: 14 }} />}</button>)}
-    </Popover>}
   </div>
 }

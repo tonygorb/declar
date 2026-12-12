@@ -1,5 +1,6 @@
 // Hash routes, one per place on the design's Sitemap: Home, Projects, Library, Settings, First run, and a project's areas.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 export const areas = {
   overview: { title: 'Overview' }, screens: { title: 'Screens' }, changes: { title: 'Changes' },
@@ -37,10 +38,24 @@ export function href(route: Route): string {
 }
 export const go = (route: Route) => { location.hash = href(route) }
 
+// Moving between places cross-fades (D012: fades 240 ms ease-out), and the sidebar and rail morph into each other
+// (view-transition-name d-nav, d-logo in app.css), with the View Transitions API where the browser has it and motion is welcome.
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
 export function useRoute() {
   const [route, setRoute] = useState(() => parse(location.hash))
+  const now = useRef(route)
+  now.current = route
   useEffect(() => {
-    const change = () => setRoute(parse(location.hash))
+    const change = () => {
+      const next = parse(location.hash)
+      // Cross-fade only when the page itself changes. Picking a row or a step inside a page swaps in place: a transition there
+      // would also hold the pointer for its 160 ms and swallow the second click of a double-click.
+      const { entry: _a, ...from } = now.current as Route & { entry?: string }
+      const { entry: _b, ...to } = next as Route & { entry?: string }
+      const same = JSON.stringify(from) === JSON.stringify(to) || (from.page === 'first' && to.page === 'first')
+      if (same || !document.startViewTransition || calm.matches || document.visibilityState !== 'visible') { setRoute(next); return }
+      document.startViewTransition(() => flushSync(() => setRoute(next)))
+    }
     addEventListener('hashchange', change)
     return () => removeEventListener('hashchange', change)
   }, [])

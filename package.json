@@ -25,6 +25,7 @@
     "@fontsource-variable/onest": "^5.3.2",
     "@modelcontextprotocol/sdk": "^1.27.0",
     "lucide-react": "^0.577.0",
+    "playwright-core": "^1.66.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-markdown": "^10.1.0",

@@ -58,12 +58,12 @@ export function StaleBanner({ onRedraft, busy }: { onRedraft: () => void; busy?:
 }
 
 // ---------- What the open page watches (sc-states-3): the service answering, the system file on disk, an agent at work
-type Pulse = { revision: string; problem?: string; agents: { id: string; name: string; recent: number; tool: string }[] }
-export type Watch = { offline: boolean; problem?: string; changed: boolean; agents: Pulse['agents']; retry: () => void; reloaded: () => void }
+type Pulse = { revision: string; stamp?: string; problem?: string; agents: { id: string; name: string; recent: number; tool: string }[] }
+export type Watch = { offline: boolean; problem?: string; stamp?: string; changed: boolean; agents: Pulse['agents']; retry: () => void; reloaded: () => void }
 const every = 3000
 
 export function useWatch(repoId: string, revision: string | undefined, active: boolean): Watch {
-  const [state, setState] = useState<{ offline: boolean; problem?: string; seen?: string; tick: number; agents: Pulse['agents'] }>({ offline: false, tick: 0, agents: [] })
+  const [state, setState] = useState<{ offline: boolean; problem?: string; seen?: string; stamp?: string; tick: number; agents: Pulse['agents'] }>({ offline: false, tick: 0, agents: [] })
   const [changed, setChanged] = useState(false)
   const last = useRef('')
   const poll = useCallback(async () => {
@@ -74,7 +74,7 @@ export function useWatch(repoId: string, revision: string | undefined, active: b
       if (!res.ok) setState(current => ({ offline: false, problem: data.error, tick: current.tick + 1, agents: [] }))
       else {
         const pulse = data as Pulse
-        setState(current => ({ offline: false, problem: pulse.problem, seen: pulse.revision, tick: current.tick + 1, agents: pulse.agents }))
+        setState(current => ({ offline: false, problem: pulse.problem, seen: pulse.revision, stamp: pulse.stamp, tick: current.tick + 1, agents: pulse.agents }))
       }
     } catch { setState(current => ({ ...current, offline: true })) }
   }, [repoId])
@@ -93,7 +93,7 @@ export function useWatch(repoId: string, revision: string | undefined, active: b
     if (last.current === state.seen) setChanged(true)
     last.current = state.seen
   }, [state.tick, state.seen, state.problem, revision])
-  return { offline: state.offline, problem: state.problem, changed, agents: state.agents, retry: () => void poll(), reloaded: () => { setChanged(false); last.current = '' } }
+  return { offline: state.offline, problem: state.problem, stamp: state.stamp, changed, agents: state.agents, retry: () => void poll(), reloaded: () => { setChanged(false); last.current = '' } }
 }
 
 // At the top of the page, above its bar: one notice at a time, the most important first

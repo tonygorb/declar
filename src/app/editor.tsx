@@ -11,7 +11,7 @@ import { api } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { areaOf, css, tokensIn } from './model.ts'
 import type { Area } from './route.ts'
-import { Dialog, Popover, cx } from './shell.tsx'
+import { Dialog, Popover, Select, cx } from './shell.tsx'
 
 const kinds: Record<string, string> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion' }
 
@@ -156,6 +156,7 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
   const groups = [...new Set(tokensIn(system, area).map(([key]) => key.includes('.') ? key.slice(0, key.indexOf('.')) : '').filter(Boolean))]
   const [type, setType] = useState(types[0])
   const [group, setGroup] = useState('')
+  const [making, setMaking] = useState(false)  // typing a new group's name instead of picking one
   const [name, setName] = useState('')
   const [values, setValues] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
@@ -170,14 +171,17 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
   const holder = type === 'color' ? '#304EE2 or {token.name}' : type === 'dimension' ? '12px' : type === 'fontWeight' ? '500' : 'Geist, system-ui'
   const pick = (mode: string) => type === 'color' ? swatchOf(system, values[mode] ?? '', mode || undefined) : undefined
   const pretty = (value: string) => ({ fontFamily: 'Font family', fontWeight: 'Font weight' } as Record<string, string>)[value] ?? value
+  const groupLabel = (g: string) => g[0].toUpperCase() + g.slice(1)
   return <Dialog title={title} width={460} close={close}>
-    <div className={cx('mv', !groups.length && 'n1')}>
-      {groups.length > 0 && <label className="fl2"><small>Group</small><div className="in"><select value={group} onChange={event => { setGroup(event.target.value); setError('') }} aria-label="Group">
-        <option value="">No group</option>{groups.map(g => <option key={g} value={g}>{g[0].toUpperCase() + g.slice(1)}</option>)}</select><Icon name="caret-down" size={12} /></div></label>}
+    <div className="mv">
+      <div className="fl2"><small>Group</small>{making
+        ? <div className="in"><input autoFocus value={group} onChange={event => { setGroup(event.target.value.toLowerCase().replace(/[^a-z0-9.-]/g, '')); setError('') }} placeholder="New group" aria-label="New group" spellCheck={false} />
+          <button type="button" className="d-ib sm" aria-label="Back to the groups" title="Back to the groups" onClick={() => { setMaking(false); setGroup('') }}><Icon name="x" size={12} /></button></div>
+        : <Select label="Group" value={group} onChange={value => { setGroup(value); setError('') }} options={[{ value: '', label: 'No group' }, ...groups.map(g => ({ value: g, label: groupLabel(g) }))]}
+          extra={{ label: 'New group…', onPick: () => { setMaking(true); setGroup('') } }} />}</div>
       <label className="fl2"><small>Name</small><div className="in">{group && <span className="pre">{group}.</span>}<input value={name} onChange={event => { setName(event.target.value); setError('') }} placeholder="name" aria-label="Name" spellCheck={false} /></div></label>
     </div>
-    {types.length > 1 && <label className="fl2"><small>Type</small><div className="in"><select value={type} onChange={event => { setType(event.target.value as typeof type); setValues({}); setError('') }} aria-label="Type">
-      {types.map(t => <option key={t} value={t}>{pretty(t)}</option>)}</select><Icon name="caret-down" size={12} /></div></label>}
+    {types.length > 1 && <div className="fl2"><small>Type</small><Select label="Type" value={type} onChange={value => { setType(value); setValues({}); setError('') }} options={types.map(t => ({ value: t, label: pretty(t) }))} /></div>}
     <div className={cx('mv', columns.length === 1 ? 'n1' : 'nm')}>{columns.map(mode => <label className="fl2" key={mode}><small>{mode || 'Value'}</small>
       <div className="in">{type === 'color' && <span className="esw" style={pick(mode) ? { background: pick(mode) } : undefined} />}
         <input value={values[mode] ?? ''} onChange={event => { setValues({ ...values, [mode]: event.target.value }); setError('') }} spellCheck={false} aria-label={mode || 'Value'}
@@ -204,7 +208,7 @@ export function AddModeDialog({ workspace, close, saved }: { workspace: Workspac
   return <Dialog title="Add mode" lede="Every token gets a value in the new mode. They start as copies, so nothing looks different until you change them." width={440} close={close}>
     <label className="fl2"><small>Name</small><div className="in"><input value={name} onChange={event => { setName(event.target.value); setError('') }} placeholder="High contrast" aria-label="Name" /></div></label>
     {modes.length > 0
-      ? <label className="fl2"><small>Start from</small><div className="in"><select value={from} onChange={event => setFrom(event.target.value)} aria-label="Start from">{modes.map(m => <option key={m}>{m}</option>)}</select><Icon name="caret-down" size={12} /></div></label>
+      ? <div className="fl2"><small>Start from</small><Select label="Start from" value={from} onChange={setFrom} options={modes.map(m => ({ value: m, label: m }))} /></div>
       : <label className="fl2"><small>What this system’s values are called now</small><div className="in"><input value={first} onChange={event => { setFirst(event.target.value); setError('') }} aria-label="Current mode" /></div></label>}
     {(error || attempt.error) && <p className="d-err">{error || attempt.error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>

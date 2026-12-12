@@ -70,11 +70,12 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
           <button className="d-btn primary" disabled={!!working} onClick={() => void act('on:' + agent.id, () => api.agentConnect(repoId, agent.id))}>{working === 'on:' + agent.id ? 'Connecting…' : agent.steps.length > 1 ? 'Install and connect' : 'Connect'}</button></div></div>}
     </div>
   }
-  const can = fold
-    ? <div className="arow"><button className="xh open" style={{ width: '100%' }} onClick={() => setFold(false)}><Icon name="caret-down" size={12} />What agents can do</button><div className="xbody"><div className="cando">
+  // One header in both states, so it stays where you clicked: the caret turns, the list opens under it, a second click folds it
+  const can = <div className="arow"><button className={cx('xh', fold && 'open')} style={{ width: '100%' }} aria-expanded={fold} onClick={() => setFold(!fold)}>
+    <span className="xcaret"><Icon name="caret-right" size={12} /></span>What agents can do: search, read and draft. Never apply or publish.</button>
+    {fold && <div className="xbody"><div className="cando">
       {['Search the system', 'Read any entry', 'Export it', 'Draft changes into Changes'].map(text => <span key={text}><Icon name="check" size={12} />{text}</span>)}
-      <span className="no"><Icon name="x" size={12} />Apply or publish</span></div></div></div>
-    : <div className="arow"><button className="xh" style={{ width: '100%' }} onClick={() => setFold(true)}><Icon name="caret-right" size={12} />What agents can do: search, read and draft. Never apply or publish.</button></div>
+      <span className="no"><Icon name="x" size={12} />Apply or publish</span></div></div>}</div>
   return <Dialog title="Connect an outside agent" icon="robot" width={560} close={close}
     lede="Let an agent you already use work with a project’s system. Its drafts wait in Changes for you.">
     <div className="repo"><span className="oi"><RepoTile /></span>

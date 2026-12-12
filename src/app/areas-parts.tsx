@@ -53,9 +53,10 @@ export function Table({ cols, labels, groups, selected, onSelect, onEdit, menu, 
     {group.rows.map(row => {
       const sel = selected === row.key
       return <div key={row.key} className={cx('tr', sel && 'sel')} tabIndex={onSelect ? 0 : undefined} role={onSelect ? 'button' : undefined} aria-pressed={onSelect ? sel : undefined}
-        onClick={onSelect ? () => onSelect(row.key) : undefined} onKeyDown={onSelect ? event => keys(event, row.key) : undefined}>
+        onClick={onSelect ? () => onSelect(row.key) : undefined} onKeyDown={onSelect ? event => keys(event, row.key) : undefined}
+        onDoubleClick={onEdit ? () => onEdit(row.key) : undefined} title={onEdit ? 'Double-click to edit' : undefined}>
         {row.cells}
-        {sel && menu && <><button className="rowmore" aria-label={'More for ' + row.key} aria-expanded={open === row.key} onClick={event => { event.stopPropagation(); setOpen(open === row.key ? '' : row.key) }}><Icon name="dots-three" /></button>
+        {menu && <><button className="rowmore" aria-label={'More for ' + row.key} aria-expanded={open === row.key} onClick={event => { event.stopPropagation(); setOpen(open === row.key ? '' : row.key) }}><Icon name="dots-three" /></button>
           {open === row.key && <div style={{ position: 'absolute', right: 8, top: 'calc(100% - 4px)', zIndex: 6 }} onClick={event => event.stopPropagation()}><Popover className="d-menu" style={{ width: 200 }} close={close}>{menu(row.key, close)}</Popover></div>}</>}
       </div>
     })}

@@ -46,4 +46,4 @@ Claude Code and Codex can register the same command with their MCP CLI. In Curso
 
 ## Contribute
 
-See [PRODUCT.md](PRODUCT.md) for product decisions and [AGENTS.md](AGENTS.md) for development and verification. Licensed AGPL-3.0. The font packages retain their upstream licenses.
+See [PRODUCT.md](PRODUCT.md) for product decisions and [AGENTS.md](AGENTS.md) for development and verification. Licensed under the GNU Affero General Public License v3.0 ([LICENSE](LICENSE)). The fonts, icons and Library systems keep their upstream licenses.

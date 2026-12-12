@@ -11,7 +11,7 @@ import { cssToResolver, readColor } from '../shared/css-tokens.ts'
 import { applyChanges, cssName, importChanges, importTokens, modesOf, resolveToken, tokenValue, type Change, type System, type Token } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
-import { browser, captureDir, devScript, routes, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
+import { browser, captureDir, devScript, heldPort, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
 
 // ---------- The repo's files
@@ -230,7 +230,18 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
   }
   run.status = 'starting'
   save(repo, run)
-  void startApp(repo, dev!, abort.signal).then(app => {
+  // The app may already be running (a terminal's npm run dev): use it instead of starting a second copy
+  const already = (found: string, text: string) => {
+    const current = importRun(repo)
+    if (!current || abort.signal.aborted) return
+    current.url = found
+    current.steps.push({ text, value: ':' + new URL(found).port })
+    current.status = 'capturing'
+    save(repo, current)
+    return capture(repo, abort.signal)
+  }
+  void runningApp(repo).then(found => found ? already(found, 'Found the app already running') : start(), () => start())
+  const start = () => startApp(repo, dev!, abort.signal).then(app => {
     const job = active.get(repo.id)
     if (!job || abort.signal.aborted) { app.stop(); return }
     job.app = app
@@ -240,7 +251,10 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
     current.status = 'capturing'
     save(repo, current)
     return capture(repo, abort.signal)
-  }, error => {
+  }, async error => {
+    // The port was taken: when what holds it answers, it's most likely this app, started before
+    const held = await heldPort((error as Error).message)
+    if (held) return already(held, 'Found the app already running')
     const current = importRun(repo)
     if (!current || abort.signal.aborted) return
     active.delete(repo.id)

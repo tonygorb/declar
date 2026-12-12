@@ -1,7 +1,7 @@
 // The app frame, drawn with the design's own markup and classes (tools/screens.py: sidebar, rail, appshell, conv, composer, shell;
 // tools/components.py: abar, area_menu, fbar, phead, toolbar). Class names stay the design's so hub/screens.css and
 // hub/components.css apply unchanged.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Project, ProviderState } from '../../shared/workspace.ts'
 import { AgentMark, Icon, Logo, type AgentName } from './icons.tsx'
 import { go, href, type Area, areas, viewsOf } from './route.ts'
@@ -21,7 +21,7 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
   const nv = (key: string, icon: string, text: string, to?: string, action?: () => void) =>
     <a className={cx('nv', on === key && 'on')} href={to} onClick={action ? e => { e.preventDefault(); action() } : undefined}><Icon name={icon} />{text}</a>
   return <nav className="d-side" aria-label="Declar">
-    <span className="brand"><span className="mark"><Logo size={14} /></span>Declar</span>
+    <a className="brand" href={href({ page: 'home' })} aria-label="Declar, Home"><span className="mark"><Logo size={14} /></span>Declar</a>
     {nv('search', 'magnifying-glass', 'Search', '#', onSearch)}
     {nv('home', 'house', 'Home', href({ page: 'home' }))}
     {nv('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
@@ -41,7 +41,7 @@ export function Rail({ on, account, onSearch, onAccount, onConversation, news }:
   const ri = (key: string, icon: string, title: string, to?: string, action?: () => void) =>
     <a className={cx('d-ri', on === key && 'on')} title={title} aria-label={title} href={to || '#'} onClick={action ? e => { e.preventDefault(); action() } : undefined}><Icon name={icon} /></a>
   return <nav className="d-rail" aria-label="Declar">
-    <span className="mark"><Logo size={14} /></span>
+    <a className="mark" href={href({ page: 'home' })} title="Home" aria-label="Declar, Home"><Logo size={14} /></a>
     <button className="d-ri conv" title="Conversation (⌘J)" aria-label="Conversation" onClick={onConversation}><Icon name="chat-teardrop-text" />{news && <i className="cdot" />}</button>
     {ri('search', 'magnifying-glass', 'Search (⌘K)', undefined, onSearch)}
     {ri('home', 'house', 'Home', href({ page: 'home' }))}
@@ -137,8 +137,53 @@ export function Conversation({ name, color, menuOpen, onMenu, historyOpen, onHis
 
 export const Mark = () => <span className="d-mk"><Logo size={9} /></span>
 
-export function Engine({ name, off, onClick }: { name: AgentName; off?: boolean; onClick?: () => void }) {
-  return <button className={cx('d-engine', off && 'off')} onClick={onClick} type="button"><AgentMark name={name} size={14} />{name}<Icon name="caret-down" size={12} /></button>
+export function Engine({ name, off, onClick, open }: { name: AgentName; off?: boolean; onClick?: () => void; open?: boolean }) {
+  return <button className={cx('d-engine', off && 'off')} onClick={onClick} type="button" aria-haspopup="menu" aria-expanded={open}><AgentMark name={name} size={14} />{name}<Icon name="caret-down" size={12} /></button>
+}
+
+// The agent picker in every composer (Home, a project, the first run): the button, and its menu of agents with their marks,
+// sized to its rows and anchored above the button's right edge. A row that isn't ready says why.
+export function EnginePicker<T extends string>({ value, options, onPick, connections }: {
+  value: T; options: { id: T; name: AgentName }[]; onPick: (id: T) => void; connections?: Partial<Record<string, ProviderState>>
+}) {
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  const current = options.find(o => o.id === value) ?? options[0]
+  const state = (id: string) => connections?.[id]
+  const off = !!state(value) && state(value)!.state !== 'ready'
+  return <span className="d-epick">
+    <Engine name={current.name} off={off} open={open} onClick={() => setOpen(!open)} />
+    {open && <Popover className="d-menu d-emenu" close={close}>
+      {options.map(o => {
+        const s = state(o.id)
+        return <button key={o.id} role="menuitemradio" aria-checked={o.id === value} className={cx('it', o.id === value && 'on')} onClick={() => { close(); if (o.id !== value) onPick(o.id) }}>
+          <AgentMark name={o.name} size={16} /><span>{o.name}</span><span className="sp" />
+          {s && s.state !== 'ready' && <small>{s.state === 'unavailable' ? 'Not installed' : 'Not signed in'}</small>}
+          {o.id === value ? <Icon name="check" size={14} /> : <span style={{ width: 14 }} />}</button>
+      })}
+    </Popover>}
+  </span>
+}
+
+// ---------- A select in Declar's own menu (the native one draws the OS's list): the field shows the value, the menu lists the
+// options with a check on the current one, and an optional last row adds a new option (New group…). Arrow keys step through.
+export function Select<T extends string>({ value, options, onChange, label, extra }: {
+  value: T; options: { value: T; label: string }[]; onChange: (value: T) => void; label: string; extra?: { label: string; onPick: () => void }
+}) {
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  const current = options.find(o => o.value === value)
+  const step = (by: number) => { const i = options.findIndex(o => o.value === value); const next = options[Math.max(0, Math.min(options.length - 1, i + by))]; if (next) onChange(next.value) }
+  return <div className="d-select">
+    <button type="button" className="in" aria-haspopup="listbox" aria-expanded={open} aria-label={label} onClick={() => setOpen(!open)}
+      onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); step(event.key === 'ArrowDown' ? 1 : -1) } }}>
+      <span className="v">{current?.label ?? ''}</span><Icon name="caret-down" size={12} /></button>
+    {open && <Popover className="d-menu d-smenu" close={close}>
+      {options.map(o => <button type="button" key={o.value} className={cx('it', o.value === value && 'on')} role="option" aria-selected={o.value === value} onClick={() => { close(); onChange(o.value) }}>
+        <span>{o.label}</span><span className="sp" />{o.value === value ? <Icon name="check" size={14} /> : <span style={{ width: 14 }} />}</button>)}
+      {extra && <div className="new"><div className="sep" /><button type="button" className="it" onClick={() => { close(); extra.onPick() }}><Icon name="plus" size={14} /><span>{extra.label}</span></button></div>}
+    </Popover>}
+  </div>
 }
 
 // ---------- Popovers and dialogs

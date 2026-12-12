@@ -19,11 +19,21 @@ export function Welcome({ onStart }: { onStart: () => void }) {
   </div>
 }
 
+// Declar's answer streams in (D012): each word fades up out of a soft blur, 240 ms ease-out, one after another. What you can
+// pick fades up once the words are in. Only a new turn animates; prefers-reduced-motion shows it at once (app.css).
+const WORD = 22
+function Words({ text, from = 0 }: { text: string; from?: number }) {
+  return <>{text.split(/(\s+)/).map((part, i) => /^\s+$/.test(part) ? part : <span key={i} className="sw" style={{ animationDelay: (from + i / 2) * WORD + 'ms' }}>{part}</span>)}</>
+}
+const wordsIn = (text: string) => text.split(/\s+/).filter(Boolean).length
+
 // Declar's turn: context in ink-2, a closing question on its own line (more._say)
 function Say({ text, children }: { text: string; children?: ReactNode }) {
   const match = /^(.*[.;])\s+([^.;]*\?)$/.exec(text)
-  return <div className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
-    <div className="d-ans">{match ? <><p className="ctx">{match[1]}</p><p className="q">{match[2]}</p></> : <p>{text}</p>}</div>{children}</div>
+  const after = wordsIn(text) * WORD + 120
+  return <div className="d-turn obturn"><div className="d-meta"><Mark /><b>Declar</b></div>
+    <div className="d-ans">{match ? <><p className="ctx"><Words text={match[1]} /></p><p className="q"><Words text={match[2]} from={wordsIn(match[1])} /></p></> : <p><Words text={text} /></p>}</div>
+    {children && <div className="obin" style={{ animationDelay: after + 'ms' }}>{children}</div>}</div>
 }
 const Pick = ({ label, children }: { label: string; children: ReactNode }) => <div className="pick"><span className="plab">{label}</span>{children}</div>
 const Pk = ({ mark, title, line, right, onClick, disabled }: { mark: ReactNode; title: string; line: string; right?: ReactNode; onClick?: () => void; disabled?: boolean }) =>
@@ -40,12 +50,15 @@ const starts: Record<Exclude<Start, 'starter'>, { title: string; line: string; m
   references: { title: 'Start from references', line: 'Screenshots or links; Declar drafts one system to review', mark: () => <Tile icon="images" color={tileColor.references} /> }
 }
 
-export function FirstRun({ connections, provider, onProvider, onDone, onOpen }: {
+// The step lives in the address (#/first/1 to 4), so the browser's Back and Forward move between the questions, and a
+// reload keeps the answers it can: the agent is the profile's, a repo has to be picked again.
+export function FirstRun({ connections, provider, onProvider, onDone, onOpen, at, go }: {
   connections?: Connections; provider: Provider; onProvider: (provider: Provider) => void
-  onDone: () => Promise<void>; onOpen: (repo: Repo, start: Start) => void
+  onDone: () => Promise<void>; onOpen: (repo: Repo, start: Start) => void; at: number; go: (step: number, replace?: boolean) => void
 }) {
-  const [step, setStep] = useState(0)
-  const [agent, setAgent] = useState<Provider>()
+  const step = Math.max(0, Math.min(3, at - 1))
+  const setStep = (next: number) => go(next + 1)
+  const [agent, setAgent] = useState<Provider | undefined>(() => at > 1 ? provider : undefined)
   const [repos, setRepos] = useState<(Repo & { modified: number })[]>()
   const [repo, setRepo] = useState<Workspace>()
   const [scan, setScan] = useState<Awaited<ReturnType<typeof api.scan>>>()
@@ -55,6 +68,13 @@ export function FirstRun({ connections, provider, onProvider, onDone, onOpen }: 
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => { void api.repos().then(setRepos).catch(() => setRepos([])) }, [])
+  // An answer the page no longer holds (a reload, a jump ahead) sends it back to the question that asks for it
+  useEffect(() => {
+    if (step >= 1 && !agent) setAgent(provider)
+    if (step >= 2 && !repo && !busy) go(2, true)
+    if (step >= 3 && start !== 'code') go(3, true)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step])
 
   const pickAgent = (id: Provider) => { setAgent(id); onProvider(id); setStep(1); setError('') }
   const openRepo = async (path: string) => {
@@ -94,7 +114,9 @@ export function FirstRun({ connections, provider, onProvider, onDone, onOpen }: 
     : scan?.file ? `${name} has no system file yet, but ${scan.file} holds ${plural(scan.colors, 'color')}${scan.modes.length > 1 ? ' and a ' + scan.modes.slice(1).join(' and ') + ' theme' : ''}. Last one: how do you want to start?`
       : `${name} has no system file yet, and I found no stylesheet variables to import. Last one: how do you want to start?`
 
-  const thread: ReactNode[] = [<Say key="q1" text={q1}>{step === 0 && <Pick label="Pick your agent">{engines.map(e => {
+  // Declar looks before it speaks: the working line until it knows which agents are here, then the question streams in once
+  const thread: ReactNode[] = !connections ? [<div key="look" className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
+    <div className="d-status-line"><span className="d-dots"><i /><i /><i /><i /></span>Looking for agents on {here}…</div></div>] : [<Say key="q1" text={q1}>{step === 0 && <Pick label="Pick your agent">{engines.map(e => {
     const s = connections?.[e.id]
     return <Pk key={e.id} mark={<AgentMark name={e.name} />} title={e.name} onClick={() => s?.state === 'ready' ? pickAgent(e.id) : void api.signIn(e.id)}
       line={s?.state === 'ready' ? `Found on ${here} · signed in with ${e.plan}` : s?.state === 'unavailable' ? `Not installed · runs on ${e.plan}` : `Not signed in · runs on ${e.plan}`}

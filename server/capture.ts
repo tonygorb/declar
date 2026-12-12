@@ -2,8 +2,8 @@
 // links on the first one, and photographs each in Light (and Dark when the system has it) with Playwright. In each
 // capture it marks what the page uses: the system's tokens (rules that read them, counted on visible elements), the
 // system's components, and values written out where a token fits (Check's findings), with where they sit on the image.
-import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -45,6 +45,45 @@ export function startApp(repo: Repo, dev: DevScript, signal: AbortSignal, timeou
   })
 }
 
+// ---------- An app that is already running
+// Before starting the dev script, Declar looks for the repo's own server already listening (the person often has npm run dev
+// open in a terminal): a process whose working folder is inside the repo and that answers on its port. lsof is on macOS and most
+// Linux; where it is missing, nothing is found and the dev script runs as before.
+export async function runningApp(repo: Repo): Promise<string | undefined> {
+  const listing = await out('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpn'])
+  if (!listing) return undefined
+  const ports = new Map<number, Set<number>>()
+  let pid = 0
+  for (const line of listing.split('\n')) {
+    if (line.startsWith('p')) pid = Number(line.slice(1))
+    else if (line.startsWith('n') && pid && pid !== process.pid) { const port = Number(/:(\d+)$/.exec(line)?.[1]); if (port) ports.set(pid, (ports.get(pid) ?? new Set()).add(port)) }
+  }
+  const root = realpath(repo.path)
+  for (const [owner, set] of ports) {
+    const cwd = /\nn(.+)/.exec('\n' + (await out('lsof', ['-a', '-p', String(owner), '-d', 'cwd', '-Fn']) ?? ''))?.[1]
+    if (!cwd || !(realpath(cwd) + '/').startsWith(root + '/')) continue
+    for (const port of [...set].sort((a, b) => a - b)) {
+      const url = 'http://localhost:' + port + '/'
+      if (await answers(url)) return url
+    }
+  }
+  return undefined
+}
+/** A port the dev script found taken: when what holds it answers like a web app, that is most likely this app, already running. */
+export async function heldPort(error: string): Promise<string | undefined> {
+  const port = /(?:EADDRINUSE :|Port )(\d{2,5})/.exec(error)?.[1]
+  if (!port) return undefined
+  const url = 'http://localhost:' + port + '/'
+  return await answers(url) ? url : undefined
+}
+async function answers(url: string) {
+  try { const res = await fetch(url, { signal: AbortSignal.timeout(2500) }); return res.status < 500 && /html/i.test(res.headers.get('content-type') ?? '') } catch { return false }
+}
+function realpath(path: string) { try { return realpathSync(path) } catch { return path } }
+function out(file: string, args: string[]) {
+  return new Promise<string | undefined>(done => execFile(file, args, { timeout: 4000, maxBuffer: 4_000_000 }, (error, stdout) => done(error && !stdout ? undefined : stdout)))
+}
+
 /** The line that says why a dev server stopped, shortened: EADDRINUSE :4370, or the last error line. */
 export function reason(output: string) {
   const inUse = /EADDRINUSE[^\d]*(?:[\w.:[\]]*?:)?(\d{2,5})/.exec(output)
@@ -64,19 +103,29 @@ async function waitFor(url: string, signal: AbortSignal) {
   throw new Error(url + ' didn’t answer')
 }
 
-// ---------- Playwright: Declar's own if installed, else the repo's (it's often there for tests)
+// ---------- The browser that takes the pictures (12 Dec: pixel-accurate captures without asking for Playwright)
+// Declar ships playwright-core (no browser download) and drives a Chromium the computer already has: Google Chrome, then
+// Microsoft Edge, both real Chromium, so a capture renders as the app does there. A Playwright install (Declar's own browsers,
+// or the repo's Playwright, often there for tests) is the next choice. Only with none of these does Declar say what to install.
 type Browser = { newContext: (options: object) => Promise<any>; close: () => Promise<void> }
 export async function browser(repo: Repo): Promise<Browser> {
-  const places = [import.meta.url, pathToFileURL(join(repo.path, 'package.json')).href]
-  let lastError = 'Playwright isn’t installed'
-  for (const place of places) for (const name of ['playwright', '@playwright/test', 'playwright-core']) {
+  const tries: { place: string; name: string; channel?: string }[] = [
+    { place: import.meta.url, name: 'playwright-core', channel: 'chrome' },
+    { place: import.meta.url, name: 'playwright-core', channel: 'msedge' },
+    { place: import.meta.url, name: 'playwright-core' },
+    ...['playwright', '@playwright/test', 'playwright-core'].map(name => ({ place: pathToFileURL(join(repo.path, 'package.json')).href, name }))
+  ]
+  let lastError = 'Declar needs Google Chrome or Microsoft Edge to photograph the pages.'
+  for (const item of tries) {
     let path: string
-    try { path = createRequire(place).resolve(name) } catch { continue }
+    try { path = createRequire(item.place).resolve(item.name) } catch { continue }
     const module = await import(pathToFileURL(path).href)
-    const chromium = (module.chromium ?? module.default?.chromium)
+    const chromium = module.chromium ?? module.default?.chromium
     if (!chromium) continue
-    try { return await chromium.launch({ headless: true }) } catch (error) {
-      lastError = /Executable doesn’t exist|Executable doesn't exist|install/i.test((error as Error).message) ? 'Playwright’s Chromium isn’t installed (npx playwright install chromium)' : (error as Error).message.split('\n')[0]
+    try { return await chromium.launch({ headless: true, ...(item.channel ? { channel: item.channel } : {}) }) } catch (error) {
+      if (item.channel) continue
+      const message = (error as Error).message
+      if (!/Executable doesn.t exist|install/i.test(message)) lastError = message.split('\n')[0]
     }
   }
   throw new Error(lastError)

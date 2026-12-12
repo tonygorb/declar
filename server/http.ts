@@ -3,16 +3,16 @@ import { chooseFolder, localRepos } from './folders.ts'
 import { adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, retryCapture, scan, startImport, stopImport } from './adopt.ts'
 import { codeOf, draftCodeTokens, fixFinding, lastCheck, noteDecision, runCheck } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { createReadStream, statSync } from 'node:fs'
+import { createReadStream, readdirSync, statSync } from 'node:fs'
 import { captureDir } from './capture.ts'
-import { basename, extname, resolve, sep } from 'node:path'
+import { basename, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun } from './composer.ts'
-import { dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { dataDir, dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, pullRequestState, updateFromMain } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand } from './agents.ts'
@@ -73,7 +73,9 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (!path.startsWith(resolve(dist) + sep)) return res.writeHead(404).end()
         try { if (!statSync(path).isFile()) return res.writeHead(404).end() }
         catch { return res.writeHead(404).end('Build the local app with npm run build:local.') }
-        res.writeHead(200, { 'Content-Type': mime[extname(path)] || 'application/octet-stream' })
+        // Vite names built assets by their content hash, so a browser keeps them for good; index.html is checked on each load
+        const cache = pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
+        res.writeHead(200, { 'Content-Type': mime[extname(path)] || 'application/octet-stream', 'Cache-Control': cache })
         return createReadStream(path).pipe(res)
       }
       if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current: opened() ?? { id: '', name: basename(startDir || ''), path: startDir || '', branch: '' }, ...(openError ? { openError } : {}), appRepo: resolve(project), ...getSettings(), dataPath, version: '0.1.0' })
@@ -116,7 +118,9 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           // What the page watches while it is open: the system file's revision (or why it can't be read) and any agent at work
           let revision = '', problem: string | undefined
           try { revision = readSystem(repo).revision } catch (error) { problem = (error instanceof z.ZodError ? error.message : (error as Error).message) }
-          return json(res, { revision, ...(problem ? { problem } : {}), agents: agentsActivity(repo) })
+          // stamp: when Declar's own record of the project last changed (changes, conversations, an import's run), so an open page
+          // takes in what an agent or a background step did without a reload
+          return json(res, { revision, stamp: dataStamp(repo), ...(problem ? { problem } : {}), agents: agentsActivity(repo) })
         }
         if (action === 'agents') return json(res, agentsStatus(repo, toolSpecs.map(tool => tool.name)))
         if (action === 'scan') return json(res, scan(repo))
@@ -224,4 +228,19 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Could not start Declar.')
   return { url: 'http://127.0.0.1:' + address.port, close: () => { server.close(); void vite?.close() } }
+}
+
+function dataStamp(repo: Parameters<typeof dataDir>[0]) {
+  let latest = 0
+  const walk = (dir: string, depth: number) => {
+    let names: string[] = []
+    try { names = readdirSync(dir) } catch { return }
+    for (const name of names) {
+      if (name === 'captures') continue
+      const path = join(dir, name)
+      try { const info = statSync(path); if (info.isDirectory()) { if (depth < 2) walk(path, depth + 1) } else if (info.mtimeMs > latest) latest = info.mtimeMs } catch { /* gone meanwhile */ }
+    }
+  }
+  walk(dataDir(repo), 0)
+  return String(Math.round(latest))
 }
