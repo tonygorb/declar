@@ -80,3 +80,9 @@ export const isBlank = (workspace: Workspace) => workspace.initialized && !Objec
   && !Object.keys(workspace.system.guidelines).length && !workspace.proposals.some(p => p.status === 'pending')
 /** The agent that runs inside Declar is called Declar (the person picks Claude Code or Codex to run it); other authors, such as an outside agent, keep their names. */
 export const authorName = (author: string) => author === 'Claude Code' || author === 'Codex' ? 'Declar' : author
+
+/** Next steps show only under Declar's latest reply, and go as soon as the person sends anything (D066 item 6, as in
+ * Claude.ai and ChatGPT): not under an older reply, not once a later message exists, not while an answer runs. */
+export function showsNext(messages: { role: string }[], index: number, running: boolean) {
+  return !running && messages[index]?.role === 'assistant' && index === messages.length - 1
+}

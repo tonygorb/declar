@@ -8,6 +8,7 @@ import { providerNames } from '../../shared/workspace.ts'
 import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { ChangeCard as Card } from './changes.tsx'
 import { api, isExample } from '../api.ts'
+import { showsNext } from './model.ts'
 import { Icon } from './icons.tsx'
 import { EnginePicker, Mark, Popover, cx } from './shell.tsx'
 import { openSettings } from './settings.tsx'
@@ -173,7 +174,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
         : message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>Declar couldn’t finish this answer.</span></div>
         : <div className="d-ans"><Markdown>{message.text}</Markdown></div>}
       {message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
-      {extra?.(message, 'after')}
+      {extra?.(showsNext(messages, index, !!run) ? message : { ...message, next: undefined }, 'after')}
       {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
     </div>
   })
