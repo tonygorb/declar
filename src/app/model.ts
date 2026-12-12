@@ -11,7 +11,7 @@ export function areaOf(key: string, token: Token): Area | undefined {
   // By name, as design systems name them (radius.md, r.object, rounded-lg; spacing.4, space.2, gap.sm). Other
   // dimensions (sizes, border widths) belong to no area the design draws yet.
   if (token.type === 'dimension' || token.type === 'number') {
-    if (/(^|[.-])(radius|radii|rounded|corner)|^r\./i.test(key)) return 'radius'
+    if (/(^|[.-])(radius|radii|rounded|corner)|[a-z]Radius|^r\./i.test(key)) return 'radius'
     if (/(^|[.-])(space|spacing|spacer|gap|gutter|inset|padding|margin)/i.test(key)) return 'spacing'
   }
   return undefined
