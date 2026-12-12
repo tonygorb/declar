@@ -66,7 +66,9 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
   for (const item of items) {
     for (const row of describe(system, item)) {
       const path = row.kind === 'code' ? row.name : systemFile
-      const words = row.kind === 'code' ? row.what : row.name + ' ' + (row.kind === 'token' ? row.what.replace(/ · [^·]* unchanged$/, '') : row.what.toLowerCase())
+      const token = row.kind === 'token' ? row.what.replace(/ · [^·]* unchanged$/, '') : ''
+      const one = /^([^:·→]+): .+ → (.+)$/.exec(token)  // one mode changed: "action.focus in Dark → action.text"
+      const words = row.kind === 'code' ? row.what : one ? row.name + ' in ' + one[1] + ' → ' + one[2] : row.name + ' ' + (row.kind === 'token' ? token : row.what.toLowerCase())
       what.set(path, [...(what.get(path) ?? []), words])
     }
   }

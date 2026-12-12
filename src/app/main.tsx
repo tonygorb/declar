@@ -23,7 +23,7 @@ import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf,
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, Settings, Shortcuts, type Way } from './pages.tsx'
 import { areas, go, href, useRoute, type Area } from './route.ts'
 import { CouldntOpen, EngineBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
-import { AppShell, AreaBar, AreaMenu, Conversation, Engine, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded } from './shell.tsx'
+import { AppShell, AreaBar, AreaMenu, Conversation, Engine, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts } from './shell.tsx'
 import './hub/components.css'
 import './overlay-scroll.ts'
 import './hub/screens.css'
@@ -344,6 +344,7 @@ function App() {
   return <div className={'d ' + frames}>
     <style>{themeCss}</style>
     {screen}
+    <Toasts />
   </div>
 }
 

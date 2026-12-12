@@ -50,7 +50,7 @@ export function PublishDialog({ workspace, thread, close, done }: { workspace: W
       : b.reason === 'no-gh' ? <a className="d-btn primary" href="https://cli.github.com" target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Get GitHub’s gh</a> : null
   } else if (update) {
     lead = <div className="repo"><span className="oi"><Icon name="git-pull-request" size={18} /></span><div><b>#{preview.open!.number} {preview.open!.title}</b><small>Open · {preview.slug} · into {preview.base}</small></div></div>
-    note = <div className="pnote">{files.length ? 'This adds to the open pull request: ' + plural(files.length, 'file') + ' change' + (files.length === 1 ? 's' : '') + '.' : 'The open pull request already has everything applied here.'}</div>
+    note = <div className="pnote">{files.length ? 'This updates the open pull request. It gains ' + plural(files.length, 'changed file') + '.' : 'The open pull request already has everything applied here.'}</div>
     action = <button className="d-btn primary" disabled={busy || !files.length} onClick={() => void go()}>{busy ? 'Updating…' : 'Update #' + preview.open!.number}</button>
   } else {
     const behind = preview.behind > 0

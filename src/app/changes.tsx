@@ -80,7 +80,7 @@ export function CompareStage({ stage, applied }: { stage: Stage; applied: boolea
 }
 
 // ---------- "What changes": one row per change; a row opens to its values or its diff
-function ChangeRows({ workspace, proposal, applied }: { workspace: Workspace; proposal: Proposal; applied: boolean }) {
+export function ChangeRows({ workspace, proposal, applied }: { workspace: Workspace; proposal: Proposal; applied: boolean }) {
   const [open, setOpen] = useState<number | undefined>(proposal.changes.findIndex(c => c.kind === 'code') >= 0 ? proposal.changes.findIndex(c => c.kind === 'code') : undefined)
   const rows = describe(workspace.system, proposal)
   // The line above and below each code edit, as the file reads (design sc-change)

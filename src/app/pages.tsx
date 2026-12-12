@@ -9,7 +9,7 @@ import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
 import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
-import { Dialog, Popover, cx } from './shell.tsx'
+import { Dialog, Popover, cx, toast } from './shell.tsx'
 import { droppedFiles, hasFiles } from './figma.tsx'
 import { Empty } from './states.tsx'
 
@@ -299,7 +299,7 @@ export function Export({ workspace, close }: { workspace: Workspace; close: () =
     { id: 'css' as const, title: 'CSS variables', line: modes.length ? `:root for ${modes[0]}, ${modes.slice(1).map(m => `[data-theme="${m.toLowerCase()}"]`).join(', ')} for ${modes.slice(1).join(', ')}` : ':root', mark: <Tile icon="file-css" color={tileColor.code} /> },
     { id: 'figma' as const, title: 'Figma variables', line: 'One file per mode, ready for Figma’s Import', mark: <Brand name="figma-color" size={18} /> }
   ]
-  const download = (name: string, data: string) => { const url = URL.createObjectURL(new Blob([data], { type: 'application/json;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }
+  const download = (name: string, data: string) => { const url = URL.createObjectURL(new Blob([data], { type: 'application/json;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); toast(<>Exported <b>{name}</b></>) }
   const run = () => {
     const one = mode === 'All' ? undefined : mode
     const slug = system.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tokens'
