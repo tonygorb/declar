@@ -8,6 +8,7 @@ import { AgentMark, Icon, type AgentName } from './icons.tsx'
 import { plural } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
+import { StaleBanner } from './states.tsx'
 import { Dialog, FloatBar, PageHead, Popover, cx } from './shell.tsx'
 
 const lastLine = (agent: AgentStatus) => agent.last ? 'Last call ' + ago(agent.last.at) + ': ' + agent.last.tool : agent.how
@@ -102,13 +103,15 @@ export function AgentsSection({ projects, onManage }: { projects: { id: string; 
 
 // ---------- A change an outside agent drafted (sc-agent-draft): why, what changes, and what the agent did first
 const show = (token: Token | null | undefined) => { if (!token) return ''; try { return cssValue(resolveToken({ x: token }, 'x') as Token) } catch { return '' } }
-export function AgentDraft({ workspace, proposal, onDecide, checks }: { workspace: Workspace; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; checks?: string }) {
+export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }: { workspace: Workspace; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; checks?: string; onRedraft: () => void }) {
   const [error, setError] = useState('')
   const origin = proposal.origin?.kind === 'agent' ? proposal.origin : undefined
   const agent = origin?.agent || proposal.author
   const pending = proposal.status === 'pending'
   const decide = (d: 'apply' | 'reject') => onDecide(d).catch(e => setError((e as Error).message))
-  const acts = pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button><button className="d-btn primary" onClick={() => void decide('apply')}>Apply change</button></>
+  // Apply stays off until the change is redrafted when the system moved on after it was drafted (sc-states, Out of date)
+  const stale = pending && proposal.base !== workspace.revision && proposal.base !== 'empty'
+  const acts = pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button><button className={cx('d-btn primary', stale && 'is-disabled')} aria-disabled={stale} onClick={() => { if (!stale) void decide('apply') }}>Apply change</button></>
   const tokens = proposal.changes.filter(c => c.kind === 'token').length
   const what = proposal.changes.map((change, i) => {
     const before = proposal.before[i]
@@ -122,8 +125,9 @@ export function AgentDraft({ workspace, proposal, onDecide, checks }: { workspac
   const status = <><span className={cx('d-status', !pending && proposal.status)}>{pending ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</span>
     <span className="dim">&nbsp;· from {agent}, {ago(proposal.created)}</span></>
   return <>
-    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: workspace.repo.id, area: 'changes' }) }} line={status} acts={acts || undefined} />
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: workspace.repo.id, area: 'changes' }) }} line={stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· from {agent}, {ago(proposal.created)}</span></> : status} acts={acts || undefined} />
     <div className="body">
+      {stale && <StaleBanner onRedraft={onRedraft} />}
       <div className="blk"><div className="why"><small>Why, from {agent}</small>{proposal.rationale}</div></div>
       <div className="blk"><h2 className="s">What changes<small>{tokens === proposal.changes.length ? plural(tokens, 'token') : plural(proposal.changes.length, 'change')}</small></h2>
         <div className="pfl">{what.map((w, i) => <div className="pfw" key={i}><div className="pf"><span className="pi"><Icon name={w.icon} size={14} /></span><b>{w.title}</b><small>{w.note}</small></div></div>)}</div></div>

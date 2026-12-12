@@ -5,3 +5,8 @@
 .arow .xbody .d-btn:disabled { opacity: .5; }
 .d-dialog[aria-label="Connect an outside agent"] .d-banner { margin: 0; }
 .arow .xbody .snip.sc { max-height: 260px; }
+/* A notice sits at the top of the page, above the bar and pushing it down (states.tsx Notices): the design's banner, whole-page */
+.d-notice { flex: none; width: min(800px, calc(100% - 64px)); margin: 12px auto -4px; }
+.d-notice .d-banner { margin: 0; }
+.d-notice .d-banner > span:not(.sp) { display: inline-flex; align-items: center; gap: 6px; }
+.d-ph + .d-banner, .body > .d-banner { margin-bottom: 24px; }

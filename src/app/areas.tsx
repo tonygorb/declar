@@ -9,6 +9,7 @@ import { removeTokenDraft } from '../../shared/edits.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Icon } from './icons.tsx'
+import { Empty } from './states.tsx'
 import { css, modesLine, plural, tokensIn } from './model.ts'
 import { go, type Area, type Route } from './route.ts'
 import { Dialog, PageHead, cx } from './shell.tsx'
@@ -134,7 +135,7 @@ function ColorOverview(p: AreaProps) {
   return <Frame p={p}>{p.bar}
     <PageHead title="Color" line={line} acts={<ModePick modes={modes} mode={mode} setMode={setMode} />} />
     <div className="body">{groups.length ? groups.map(group => <div key={group.id || 'other'}><h3 className="cgh">{group.name}<small>{group.rows.length}</small></h3><div className="cgr">{group.rows.map(swatch)}</div></div>)
-      : <div className="empty-note">No color tokens yet.</div>}</div></Frame>
+      : <Empty icon="palette" text="No color tokens yet." action="Add token" onAction={() => p.ui.setDialog('add-token:color')} />}</div></Frame>
 }
 
 // ---------- Tokens: Color and Typography, one column per mode
@@ -188,7 +189,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
     <PageHead title={title} line={line} tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setDialog('add-token:' + area)} add="Add token">
       {pending.tokens.size > 0 && <button className={cx('d-btn', showing && 'is-on')} aria-pressed={showing} onClick={() => setShowing(!showing)}><Icon name="eye" size={14} /><span className="lt">{showing ? 'Showing ' + pending.tokens.size + ' pending' : 'Show pending'}</span></button>}</Toolbar>} />
     <div className="body">
-      <Table cols={colsFor(shown.length, compact)} labels={shown.map(m => m || 'Value')} empty={q ? 'No tokens match.' : 'No ' + area + ' tokens yet.'}
+      <Table cols={colsFor(shown.length, compact)} labels={shown.map(m => m || 'Value')} empty={q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action="Add token" onAction={() => p.ui.setDialog('add-token:' + area)} />}
         groups={groups.filter(g => compact || filter === 'All' || g.name === filter).map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} onEdit={set} menu={menu} />
     </div></Frame>
 }
@@ -228,7 +229,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' }) {
   return <Frame p={p}>{p.bar}
     <PageHead title={title} line={[plural(entries.length, 'token'), pendingLine(pending.list.length)].filter(Boolean).join(' · ')}
       tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setDialog('add-token:' + area)} add="Add token" />} />
-    <div className="body">{rad}<Table cols={compact ? 'minmax(0,1fr) auto' : 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)'} labels={compact ? ['Value'] : ['Value', '']} empty={q ? 'No tokens match.' : 'No ' + area + ' tokens yet.'}
+    <div className="body">{rad}<Table cols={compact ? 'minmax(0,1fr) auto' : 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)'} labels={compact ? ['Value'] : ['Value', '']} empty={q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action="Add token" onAction={() => p.ui.setDialog('add-token:' + area)} />}
       groups={groups.map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} onEdit={set} menu={menu} /></div></Frame>
 }
 
@@ -254,7 +255,7 @@ function TypographyOverview(p: AreaProps) {
         return spec && <div className="row" key={key}><span className="s" style={{ fontFamily: spec.family, fontWeight: cssWeight(spec.weight), fontSize: Math.min(spec.size ?? 13, 32), lineHeight: 1.3 }}>{key}</span>
           <small>{weightText(spec.weight)} · {spec.size}px / {spec.lineHeight}</small></div>
       })}</div>}
-      {!entries.length && <div className="empty-note">No typography tokens yet.</div>}
+      {!entries.length && <Empty icon="text-aa" text="No typography tokens yet." action="Add token" onAction={() => p.ui.setDialog('add-token:typography')} />}
     </div></Frame>
 }
 

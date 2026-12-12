@@ -12,9 +12,9 @@ import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun } from './composer.ts'
-import { dataPath, decideProposal, draftProposal, forgetRepo, getRepo, getSettings, gitName, initSystem, projects, rememberRepo, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, gitName, initSystem, projects, rememberRepo, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { previewPublish, publish } from './publish.ts'
-import { agentIds, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand } from './agents.ts'
+import { agentIds, agentsActivity, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand } from './agents.ts'
 import { toolSpecs } from './tools.ts'
 import { afterApply, answerLibrary, duplicateLibrary, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
@@ -98,6 +98,12 @@ export async function serve(current: Repo, port: number, dev: boolean) {
       if (req.method === 'GET') {
         if (!action) return json(res, { ...workspace(repo), remote: remoteOf(repo), ...(libraryOf(repo) ? { library: libraryOf(repo) } : {}) })
         if (action === 'threads') return json(res, threads(repo))
+        if (action === 'pulse') {
+          // What the page watches while it is open: the system file's revision (or why it can't be read) and any agent at work
+          let revision = '', problem: string | undefined
+          try { revision = readSystem(repo).revision } catch (error) { problem = (error instanceof z.ZodError ? error.message : (error as Error).message) }
+          return json(res, { revision, ...(problem ? { problem } : {}), agents: agentsActivity(repo) })
+        }
         if (action === 'agents') return json(res, agentsStatus(repo, toolSpecs.map(tool => tool.name)))
         if (action === 'scan') return json(res, scan(repo))
         if (action === 'import') return json(res, { run: importRun(repo), detail: importDetail(repo) })

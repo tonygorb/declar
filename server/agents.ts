@@ -206,3 +206,14 @@ export function agentsOverview(toolNames: string[]) {
   }
   return agentIds.filter(id => rows.has(id)).map(id => ({ id, ...rows.get(id)! }))
 }
+
+/** Calls an agent made in the last two minutes, for the "agent at work" notice. */
+export function agentsActivity(repo: Repo) {
+  const mine = readCalls()[repo.path] ?? {}
+  const now = Date.now()
+  return agentIds.flatMap(id => {
+    const calls = mine[id]
+    const recent = (calls?.recent ?? []).filter(at => now - Date.parse(at) < 120_000).length
+    return calls && recent ? [{ id, name: agentNames[id], recent, tool: calls.tool }] : []
+  })
+}
