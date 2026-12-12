@@ -144,7 +144,8 @@ export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposa
   </div>
 }
 
-export function Thread({ state, workspace, onReview, onReject, onUndo, extra }: {
+export function Thread({ state, workspace, onReview, onReject, onUndo, extra, shown }: {
+  shown?: string  // the change whose page is open: its card says Pending instead of offering Reject and Review again
   state: ConversationState; workspace: Workspace; onReview: (id: string) => void; onReject: (id: string) => void; onUndo?: (id: string) => void
   // What a turn adds to its text (steps, a question, next steps): drawn by the flow that wrote it (library.tsx)
   extra?: (message: ChatMessage, where: 'before' | 'after') => ReactNode
@@ -164,7 +165,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra }: 
         : <div className="d-ans"><Markdown>{message.text}</Markdown></div>}
       {message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
       {extra?.(message, 'after')}
-      {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
+      {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
     </div>
   })
   if (run) {

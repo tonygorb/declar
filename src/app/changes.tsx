@@ -201,20 +201,22 @@ function when(iso: string) {
 }
 
 // ---------- The card under Declar's reply (change_card): the change itself, then one line of values and what it reaches
-export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo }: { workspace: Workspace; proposal: Proposal; onReview: () => void; onReject: () => void; onUndo: () => void }) {
+export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, shown }: { workspace: Workspace; proposal: Proposal; onReview: () => void; onReject: () => void; onUndo: () => void; shown?: boolean }) {
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" size={16} /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div>
     <span className="sp" /><button className="d-btn on-window" onClick={onUndo}>Undo</button></div>
   const applied = proposal.status === 'applied'
   const stage = stageOf(workspace.system, proposal, applied)
   const rows = describe(workspace.system, proposal)
   const st = statusOf(workspace.proposals, proposal)
-  const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
+  // A revert is drawn as the two colors side by side: what it reads now, and what it brings back
+  const reverted = !!proposal.revertOf
+  const [l1, l2] = applied ? ['Before', 'Now'] : reverted ? ['Now', 'Reverted'] : ['Now', 'After']
   const token = rows.find(r => r.kind === 'token')
   const measured = stage?.after?.measured
   const ok = measured && measured.lo >= measured.need
   return <div className="d-change enter">
     <div className="ch"><b>{stage ? stage.key : proposal.title}</b>{stage?.mode && <span className="dim" style={{ marginLeft: 6 }}>{stage.mode}</span>}<span className="sp" /></div>
-    {stage?.role === 'ring' && stage.now && stage.after ? <div className={cx('prev', !dark(stage.surface) && 'lt')} style={{ background: stage.surface }}>
+    {stage?.role === 'ring' && !reverted && stage.now && stage.after ? <div className={cx('prev', !dark(stage.surface) && 'lt')} style={{ background: stage.surface }}>
       <div className="pv"><Specimen stage={stage} side="now" small /><small><b>{l1}</b> {stage.now.measured ? rangeText(stage.now.measured) : ''}</small></div><Icon name="arrow-right" size={14} />
       <div className="pv"><Specimen stage={stage} side="after" small /><small><b>{l2}</b> {stage.after.measured ? rangeText(stage.after.measured) : ''}</small></div></div>
     : stage?.kind === 'color' && stage.now?.css && stage.after?.css ? <><div className="split"><span style={{ background: stage.now.css }} /><span style={{ background: stage.after.css }} /></div>
@@ -222,10 +224,10 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo }: 
         <div><small>{l2}</small><span>{stage.after.value}</span> <span className="dim">{stage.after.measured ? rangeText(stage.after.measured) : ''}</span></div></div></> : null}
     <div className="vline">{stage?.now && stage.after ? <>{stage.key} <s>{stage.now.value}</s> → {stage.after.value}</> : token ? token.name + ' · ' + token.what : proposal.title + ' · ' + touches(proposal)}</div>
     <div className="cf">
-      {measured ? <><Icon name={ok ? 'check' : 'warning'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : 'Below ' + measured.need + ' on ' + plural(measured.failing, 'surface')}</span></> : <span>{touches(proposal)}</span>}
+      {measured ? <><Icon name={ok ? 'check' : 'warning'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : 'Below ' + measured.need + ' on ' + plural(measured.failing, 'surface')}</span></> : <span>{touches(proposal)}</span>}
       <span className="sp" />
-      {proposal.status === 'pending' ? <><button className="d-btn quiet" onClick={onReject}>Reject</button><button className="d-btn primary" onClick={onReview}>Review</button></>
-        : <button className={cx('d-status', st.cls)} onClick={onReview} style={{ background: 'none' }}>{st.label}</button>}
+      {proposal.status === 'pending' && !shown ? <><button className="d-btn quiet" onClick={onReject}>Reject</button><button className="d-btn primary" onClick={onReview}>Review</button></>
+        : proposal.status === 'pending' ? <span className={cx('d-status', st.cls)}>{st.label}</span> : <button className={cx('d-status', st.cls)} onClick={onReview} style={{ background: 'none' }}>{st.label}</button>}
     </div>
   </div>
 }

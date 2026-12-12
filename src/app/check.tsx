@@ -48,6 +48,7 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
   }, [repo, refresh, showThread, run?.thread])
   const pendingFix = (finding: Finding) => {
     if (!run || !workspace) return undefined
+    if (finding.fixedBy && workspace.proposals.some(p => p.id === finding.fixedBy && p.status === 'pending')) return finding.fixedBy
     return Object.entries(run.fixes).find(([id, f]) => f.id === finding.id && workspace.proposals.some(p => p.id === id && p.status === 'pending'))?.[0]
   }
   return { run, running, error, start, fix, pendingFix, label: run ? (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') : undefined }

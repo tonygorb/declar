@@ -191,7 +191,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'pr-state') return json(res, await pullRequestState(repo))
         if (action === 'code-context') return json(res, codeContext(repo, z.object({ id: z.uuid() }).parse(payload).id))
         if (action === 'undo') return json(res, undoReject(repo, z.object({ id: z.uuid() }).parse(payload).id))
-        if (action === 'revert') return json(res, draftRevert(repo, z.object({ id: z.uuid() }).parse(payload).id, getSettings().profile.name))
+        if (action === 'revert') return json(res, draftRevert(repo, z.object({ id: z.uuid() }).parse(payload).id, 'Declar'))
         if (action === 'stop') {
           stopRun(repo, z.object({ thread: z.uuid() }).parse(payload).thread)
           return json(res, { stopped: true })
