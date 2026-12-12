@@ -1,5 +1,5 @@
 // Pieces the area pages share: the panel table (D022 blocks), the toolbar, the mode picker, the pending-change view.
-import { Fragment, useCallback, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { applyChanges, type System } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { Icon } from './icons.tsx'
@@ -100,3 +100,16 @@ export const Frame = ({ p, children, seg, on, onSeg }: { p: AreaProps; children:
   return <>{children}<FloatBar seg={seg} on={on} onSeg={onSeg} change={changeOf(pending.list, p.onReview)} /></>
 }
 
+
+// Under 900 a token row has no room for the word Pending: the struck old value and the arrow say it (regions.py)
+export function useNarrow() {
+  const query = '(max-width: 899px)'
+  const [narrow, setNarrow] = useState(() => matchMedia(query).matches)
+  useEffect(() => {
+    const list = matchMedia(query)
+    const change = () => setNarrow(list.matches)
+    list.addEventListener('change', change)
+    return () => list.removeEventListener('change', change)
+  }, [])
+  return narrow
+}

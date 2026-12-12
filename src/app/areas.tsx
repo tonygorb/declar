@@ -14,7 +14,7 @@ import { go, type Area, type Route } from './route.ts'
 import { Dialog, PageHead, cx } from './shell.tsx'
 import { AddModeDialog, AddTokenDialog, Editor } from './editor.tsx'
 import { ComponentPage, Components, GuidelinePage, Guidelines } from './areas-items.tsx'
-import { Frame, ModePick, More, Table, Toolbar, colsFor, copy, matches, pendingLine, pendingOf, type AreaProps, type AreaUi, type ProjectRoute } from './areas-parts.tsx'
+import { Frame, ModePick, More, Table, Toolbar, colsFor, useNarrow, copy, matches, pendingLine, pendingOf, type AreaProps, type AreaUi, type ProjectRoute } from './areas-parts.tsx'
 import './areas.css'
 
 export type { AreaProps, AreaUi, ProjectRoute }
@@ -146,6 +146,8 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('All')
   const [showing, setShowing] = useState(false)
+  const narrow = useNarrow()
+  const inline = showing || narrow
   const [phoneMode, setPhoneMode] = useState(modes[0] ?? '')
   const view = showing ? pending.view : system
   const base = tokensIn(system, area)
@@ -167,7 +169,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
     if (now && !next && showing) return <span className="cellpend"><span className="rm"><Value system={system} tokenKey={key} token={now} mode={m} first={first} /></span><span className="d-status">Pending</span></span>
     if (changedIn(key, m)) {
       const after = <Value system={pending.view} tokenKey={key} token={next} mode={m} first={first} plain />
-      return showing
+      return inline
         ? <span className="cellpend"><s className="old"><Value system={system} tokenKey={key} token={now} mode={m} first={first} plain /></s><Icon name="arrow-right" size={12} />{after}<span className="d-status">Pending</span></span>
         : <span className="cellpend"><Value system={system} tokenKey={key} token={now} mode={m} first={first} /><span className="d-status">Pending</span></span>
     }
