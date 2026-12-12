@@ -11,7 +11,7 @@ import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { Empty } from './states.tsx'
-import { css, modesLine, plural, tokensIn } from './model.ts'
+import { css, cssFlat, modesLine, plural, tokensIn } from './model.ts'
 import { areas, go, type Area, type Route } from './route.ts'
 import { Dialog, PageHead, cx } from './shell.tsx'
 import { AddModeDialog, AddTokenDialog, Editor } from './editor.tsx'
@@ -217,7 +217,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const set = (key: string) => p.ui.setEditing('token:' + key)
   const preview = (key: string) => {
     const token = system.tokens[key]
-    if (area === 'elevation') { const value = css(system, key); return value ? <span style={{ display: 'block', width: 40, height: 28, borderRadius: 6, background: 'var(--object)', boxShadow: value }} /> : null }
+    if (area === 'elevation') { const value = cssFlat(system, key); return value ? <span style={{ display: 'block', width: 40, height: 28, borderRadius: 6, background: 'var(--object)', boxShadow: value }} /> : null }
     if (area === 'motion') return null
     if (token.type === 'strokeStyle') return <span style={{ display: 'block', width: 96, height: 0, borderTop: '2px ' + (typeof token.value === 'string' && !isAlias(token.value) ? token.value : 'solid') + ' var(--ink-3)' }} />
     const value = px(key)
@@ -228,7 +228,9 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   }
   const rows = (group: Group<Entry>) => group.rows.map(([key, token]) => ({ key, cells: [
     <span className="k" key="k" title={key}>{key}</span>,
-    <span key="v" className="cellpend"><Value system={system} tokenKey={key} token={token} /> {(() => { const v = px(key); return isAlias(token.value) && v !== undefined ? <span className="m">{v}px</span> : null })()}{pending.tokens.has(key) && <span className="d-status">Pending</span>}</span>,
+    area === 'elevation' || area === 'motion'
+      ? <span key="v" className="vt" title={tokenValue(token)}><Value system={system} tokenKey={key} token={token} /></span>
+      : <span key="v" className="cellpend"><Value system={system} tokenKey={key} token={token} /> {(() => { const v = px(key); return isAlias(token.value) && v !== undefined ? <span className="m">{v}px</span> : null })()}{pending.tokens.has(key) && <span className="d-status">Pending</span>}</span>,
     ...(compact ? [] : [<span key="p">{preview(key)}</span>])] }))
   const menu = (key: string, close: () => void) => <>
     <button className="it" onClick={() => { close(); set(key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>

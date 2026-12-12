@@ -399,7 +399,9 @@ export function codeValues(sources: Source[]): CodeValues {
     for (const decl of all) {
       const at = { file: source.path, line: decl.line, selector: decl.selector }
       const reduced = decl.atRules.some(rule => /prefers-reduced-motion\s*:\s*reduce/i.test(rule))
-      if (reduced) { motion.push({ ...at, value: decl.property + ': ' + decl.value, kind: 'reduced', detail: '' }); continue }
+      // Keyframe steps (0%, 50%, to) are part of an animation, not rules of their own
+      if (decl.atRules.some(rule => /^@(-\w+-)?keyframes/i.test(rule))) continue
+      if (reduced) { if (!motion.some(m => m.kind === 'reduced' && m.file === at.file && m.line === at.line)) motion.push({ ...at, value: decl.property + ': ' + decl.value, kind: 'reduced', detail: '' }); continue }
       if (decl.property.startsWith('--')) continue
       // Values that read a token (var(...)) already come from the system
       if (decl.property === 'box-shadow' && !/^(none|inherit|initial|unset)$/i.test(decl.value) && !/var\(/.test(decl.value)) shadows.push({ ...at, value: decl.value })

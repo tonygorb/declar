@@ -23,6 +23,7 @@
 .pt .tr > span { display: inline-flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
 .pt .tr > span.blk { display: block; }
 .pt .tr .m { white-space: nowrap; }
+.pt .tr > span.vt { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pt .cellpend { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pt .sp-bar { max-width: 100%; }
 .pt .empty, .empty-note { padding: 24px 14px; font: var(--type-body); color: var(--ink-3); }
