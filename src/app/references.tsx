@@ -121,17 +121,25 @@ export function WorkStage({ sources, line, meta, pills }: { sources: ReactNode[]
     <p className="ws-line">{line}</p><div className="ws-meta">{meta}</div>
     <div className="ws-steps">{pills.map((pill, i) => <span key={i} className={pill.state}>{pill.state === 'd' ? <span className="ck"><Icon name="check-circle" size={14} /></span> : pill.state === 'n' ? <i className="spn" /> : <Icon name={pill.icon} size={14} />}{pill.label}</span>)}</div></div>
 }
-export function ReferencesWorking({ references, steps, line }: { references: Reference[]; steps: string[]; line: string }) {
-  const done = (reference: Reference) => steps.some(step => (step.startsWith('Read ') || step.startsWith('Looked at ') || step.startsWith('Could not read ')) && step.endsWith(shown(reference)))
-  const firstOpen = references.findIndex(reference => !done(reference))
-  const pills: StagePill[] = [...references.map((reference, i) => ({ icon: reference.kind === 'link' ? 'link-simple' : 'image', label: reference.kind === 'link' ? 'Read ' + shown(reference) : 'Looked at ' + shown(reference), state: done(reference) ? 'd' as const : i === firstOpen ? 'n' as const : '' as const })),
-    { icon: 'palette', label: 'Draft the system', state: firstOpen < 0 ? 'n' : '' }]
+/** Whether the references show shadows: a link's own facts say so; until they are read, any link might; a picture measures a palette only. */
+export function showsShadows(references: Reference[], facts?: unknown[]) {
+  const links = references.filter(reference => reference.kind === 'link')
+  if (!links.length) return false
+  if (!facts) return true
+  return facts.some(fact => ((fact as { shadows?: unknown[] }).shadows?.length ?? 0) > 0)
+}
+// The areas the draft is made in, as the design draws them (refs.py): Elevation only when the references show shadows
+export function ReferencesWorking({ references, facts, drafting, line }: { references: Reference[]; facts?: unknown[]; drafting: boolean; line: string }) {
+  const areas: { icon: string; label: string }[] = [{ icon: 'palette', label: 'Color' }, { icon: 'text-aa', label: 'Typography' }, { icon: 'arrows-out-line-horizontal', label: 'Spacing' }, { icon: 'corners-out', label: 'Radius' },
+    ...(showsShadows(references, facts) ? [{ icon: 'stack', label: 'Elevation' }] : [])]
+  const pills: StagePill[] = areas.map((area, i) => ({ ...area, state: drafting && i === 0 ? 'n' as const : '' as const }))
   return <WorkStage sources={references.map(reference => <Icon name={reference.kind === 'link' ? 'link-simple' : 'image'} size={20} />)} line={line}
     meta={<>From {plural(references.length, 'reference')} · nothing changes until you apply</>} pills={pills} />
 }
 
 // ---------- 3 · The draft (references-draft): the system it would be, on the Overview, with the change under Needs you
-export const draftAreas: Area[] = ['color', 'typography', 'spacing', 'radius']
+// A draft with no shadows leaves the Elevation card out (D055)
+export const draftAreasOf = (system: Workspace['system']): Area[] => ['color', 'typography', 'spacing', 'radius', ...(Object.values(system.tokens).some(token => token.type === 'shadow') ? ['elevation' as const] : [])]
 export function draftOf(workspace: Workspace): Proposal | undefined {
   return workspace.proposals.find(item => item.status === 'pending' && item.origin?.kind === 'references')
 }
@@ -142,7 +150,7 @@ export function DraftOverview({ workspace, proposal, onApply, applying }: { work
     <h2 className="ovs">Needs you</h2>
     <div className="pfl ovn"><div className="pfw"><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{proposal.title}</b><small>Pending change · by {proposal.author}, just now</small>
       <button className="d-btn primary" disabled={applying} onClick={onApply}>Apply</button></div></div></div>
-    <Overview workspace={concept} onReview={() => undefined} shown={draftAreas} heading="The draft" to={() => ''} />
+    <Overview workspace={concept} onReview={() => undefined} shown={draftAreasOf(system)} heading="The draft" to={() => ''} />
   </>
 }
 export const draftLine = (workspace: Workspace) => `No version yet · ${workspace.repo.branch} · ${plural(workspace.proposals.filter(item => item.status === 'pending').length, 'pending change')}`

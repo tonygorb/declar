@@ -37,6 +37,12 @@ test('what a page writes out is read as colors, fonts, radii and custom properti
   assert.deepEqual(facts.radii[0], { value: '12px', uses: 2 })
 })
 
+test('a page\'s shadows are read as the references\' elevation', () => {
+  const facts = extractFacts('https://example.com/', '<style>.a{box-shadow:0 1px 2px rgba(0,0,0,.1)} .b{box-shadow: 0 1px 2px rgba(0,0,0,.1)} .c{box-shadow:none} .d{box-shadow:var(--x)}</style>', ['.e{box-shadow:0 8px 24px rgba(0,0,0,.2) !important}'])
+  assert.deepEqual(facts.shadows, [{ value: '0 1px 2px rgba(0,0,0,.1)', uses: 2 }, { value: '0 8px 24px rgba(0,0,0,.2)', uses: 1 }])
+  assert.deepEqual(extractFacts('https://example.com/', '<style>.a{color:#fff}</style>', []).shadows, [])
+})
+
 test('Declar reads public web pages only', async () => {
   for (const bad of ['http://127.0.0.1/x', 'http://localhost:3000', 'https://10.0.0.5', 'http://169.254.169.254/latest', 'http://[::1]/', 'file:///etc/passwd', 'https://user:pw@example.com', 'ftp://example.com'])
     await assert.rejects(() => publicUrl(bad), /public|http|sign-in/i, bad)

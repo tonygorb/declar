@@ -10,6 +10,8 @@ export type LinkFacts = {
   variables: Record<string, string>
   fonts: { name: string; uses: number }[]
   radii: { value: string; uses: number }[]
+  /** box-shadow values the page writes out: the references' elevation */
+  shadows?: { value: string; uses: number }[]
   note?: string
 }
 
@@ -21,7 +23,7 @@ const bump = <T extends string>(counts: Map<T, number>, key: T) => counts.set(ke
 /** The colors, custom properties, fonts and radii a page's HTML and stylesheets write out. Pure, so it is tested without a network. */
 export function extractFacts(url: string, html: string, sheets: string[]): LinkFacts {
   const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map(m => m[1]).concat(sheets, [...html.matchAll(/style="([^"]*)"/gi)].map(m => m[1])).join('\n').replace(/\/\*[\s\S]*?\*\//g, '')
-  const colors = new Map<string, number>(), fonts = new Map<string, number>(), radii = new Map<string, number>()
+  const colors = new Map<string, number>(), fonts = new Map<string, number>(), radii = new Map<string, number>(), shadows = new Map<string, number>()
   for (const m of css.matchAll(/#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})\b/gi)) bump(colors, hex6(m[0]))
   for (const m of css.matchAll(/rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\s*(?:[,/]\s*([\d.]+%?))?\s*\)/gi)) {
     if (m[4] !== undefined && parseFloat(m[4]) < 1) continue
@@ -38,13 +40,14 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
   for (const m of html.matchAll(/fonts\.googleapis\.com\/css2?\?family=([^&"'>]+)/gi)) {
     for (const family of decodeURIComponent(m[1]).split('|')) bump(fonts, family.split(':')[0].replace(/\+/g, ' '))
   }
+  for (const m of css.matchAll(/(?<![\w-])box-shadow\s*:\s*([^;}]+)/gi)) { const value = m[1].replace(/\s*!important\s*$/i, '').replace(/\s+/g, ' ').trim(); if (value && !/^(none|inherit|initial|unset|revert)$/i.test(value) && !/^var\(/i.test(value)) bump(shadows, value) }
   for (const m of css.matchAll(/border-radius\s*:\s*(\d+(?:\.\d+)?(?:px|rem))/gi)) bump(radii, m[1])
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1].replace(/\s+/g, ' ').trim().slice(0, 120)
   const themeColor = /<meta[^>]+name=["']theme-color["'][^>]*content=["']([^"']+)["']/i.exec(html)?.[1]
   return {
     url, ...(title ? { title } : {}), ...(themeColor ? { themeColor } : {}),
     colors: top(colors, 16).map(([hex, uses]) => ({ hex, uses })), variables,
-    fonts: top(fonts, 5).map(([name, uses]) => ({ name, uses })), radii: top(radii, 5).map(([value, uses]) => ({ value, uses }))
+    fonts: top(fonts, 5).map(([name, uses]) => ({ name, uses })), radii: top(radii, 5).map(([value, uses]) => ({ value, uses })), shadows: top(shadows, 5).map(([value, uses]) => ({ value, uses }))
   }
 }
 

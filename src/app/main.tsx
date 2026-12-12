@@ -267,7 +267,7 @@ function App() {
       else if (area === 'overview' && lib) page = <>{bar}<PageHead title={workspace.system.name} line={libraryLine(lib)}
         acts={<a className="d-btn quiet" href={lib.source} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Source</a>} />
         <div className="body"><Overview workspace={workspace} onReview={review} shown={(['color', 'typography', 'spacing', 'radius', 'elevation', 'motion'] as Area[]).filter(a => n[a])} /></div>{compact && <div className="fb"><span className="fr">{publish}</span></div>}</>
-      else if (area === 'overview' && refsRun) page = <>{bar}<div className="body"><ReferencesWorking references={conversation.run?.references || conversation.thread?.references || []} steps={(conversation.run?.steps || []).map(step => step.text)}
+      else if (area === 'overview' && refsRun) page = <>{bar}<div className="body"><ReferencesWorking references={conversation.run?.references || conversation.thread?.references || []} facts={conversation.thread?.facts} drafting={!!conversation.run?.steps.some(step => /Drafting/.test(step.text))}
         line={conversation.run?.steps.some(step => /Drafting/.test(step.text)) ? 'Drafting the system' : 'Reading your references'} /></div></>
       else if (area === 'overview' && draft) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={draftLine(workspace)}
         acts={<button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button>} />
