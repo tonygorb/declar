@@ -123,6 +123,8 @@ export function libraryLine(entry: LibraryEntry) {
 /** The one open question of a change, as a card (the conversation's, and inline above Apply when the conversation is folded, D055) */
 export function QuestionCard({ workspace, question, onAnswer }: { workspace: Workspace; question: NonNullable<ChatMessage['question']>; onAnswer: (proposal: string, value: string) => void }) {
   const answered = question.answer
+  // Once the change is applied or rejected the question is done: the thread shows the answer and what happened (library-applied)
+  if (workspace.proposals.find(item => item.id === question.proposal)?.status !== 'pending') return null
   return <div className="qcard"><span className="cnt">Question {question.index ?? 1} of {question.of ?? 1}</span><span className="q">{question.text}</span>
     <div className="opts">{question.options.map(option => <button key={option.value} className={cx('opt', answered === option.value && 'on')} disabled={!!answered || workspace.proposals.find(item => item.id === question.proposal)?.status !== 'pending'}
       onClick={() => onAnswer(question.proposal, option.value)}>{option.label}{option.note && <small>{option.note}</small>}</button>)}</div></div>

@@ -42,6 +42,8 @@ export const version = (workspace: Workspace) => Math.max(1, 1 + workspace.propo
 export const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 export function modesLine(system: System) {
   const modes = modesOf(system)
+  // Many themes read as the first and a count (library-applied: "Light and 13 more themes")
+  if (modes.length > 4) return modes[0] + ' and ' + (modes.length - 1) + ' more themes'
   return modes.length > 1 ? modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : ''
 }
 // The facts line under a project's title (system.DESC): version, branch, modes, pending changes. Never an explanation.

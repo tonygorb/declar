@@ -181,7 +181,9 @@ function App() {
   }, [start, workspace, conversation])
   const applyDraft = async (id: string, say?: string) => {
     if (!workspace) return
+    const origin = workspace.proposals.find(item => item.id === id)?.origin?.kind
     setWorkspace(await api.decision(workspace.repo.id, id, 'apply', say)); void loadProjects(); void conversation.reload()
+    if (origin === 'library') go({ page: 'project', id: workspace.repo.id, area: 'overview' })  // library-applied: version 1 on the Overview
   }
   // Import from Figma or a tokens file: after Declar's steps, the change it made opens, and its conversation
   useEffect(() => {
@@ -277,7 +279,7 @@ function App() {
         line={conversation.run?.steps.some(step => /Drafting/.test(step.text)) ? 'Drafting the system' : 'Reading your references'} /></div></>
       else if (area === 'overview' && draft) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={draftLine(workspace)}
         acts={<button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button>} />
-        <div className="body"><DraftOverview workspace={workspace} proposal={draft} applying={false} onApply={() => void applyDraft(draft.id)} /></div><FloatBar /></>
+        <div className="body"><DraftOverview workspace={workspace} proposal={draft} applying={false} onApply={() => void applyDraft(draft.id, 'Apply')} /></div><FloatBar /></>
       else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} /></>
       else if (area === 'changes' && entry && isPlainChange(entry)) page = <>{bar}<ChangePage workspace={workspace} proposal={entry} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}
         onRevert={async () => { const next = await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); review(next.id) }} /></>
