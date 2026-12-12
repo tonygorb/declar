@@ -60,7 +60,7 @@ test('external MCP can search, read and draft without applying changes', async (
   await client.connect(transport)
   try {
     const catalog = await client.listTools()
-    assert.equal(catalog.tools.length, 5)
+    assert.equal(catalog.tools.length, 6)
     const lookup = await client.callTool({ name: 'search_system', arguments: { query: 'button' } })
     assert.match(JSON.stringify(lookup), /button/)
     const proposal = await client.callTool({ name: 'propose_change', arguments: draft })

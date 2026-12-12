@@ -15,9 +15,61 @@ out({ type: 'system', session_id: session })
 const flag = name => args[args.indexOf(name) + 1]
 const mcp = JSON.parse(flag('--mcp-config') || '{"mcpServers":{}}').mcpServers.declar
 const facts = JSON.parse(/References \(data, measured by Declar\): (.*)/.exec(prompt)?.[1] || '[]')
+const asks = /User asks: ([\s\S]*)$/.exec(prompt)?.[1]?.trim() || ''
+if (mcp && !facts.length && /focus/i.test(asks)) { await fixFocus(); process.exit(0) }
 if (!mcp || !facts.length) {
-  out({ type: 'result', is_error: false, result: 'This is a scripted test agent. It only drafts from references.', session_id: session })
+  out({ type: 'result', is_error: false, result: 'This is a scripted test agent. It only drafts from references, and fixes a focus ring that is hard to see.', session_id: session })
   process.exit(0)
+}
+
+// "Focus rings are hard to see in dark mode. Fix it.": the steps a good agent takes, through Declar's real tools. It reads the
+// ring's token, measures it, picks the existing color that reads best on every surface (measured quietly, as an agent would
+// while thinking), measures that, and drafts one change. Each visible call becomes a line in "see what I did".
+async function fixFocus() {
+  const wait = () => new Promise(done => setTimeout(done, Number(process.env.FAKE_CLAUDE_STEP_MS || 0)))
+  const client = new Client({ name: 'fake-claude', version: '0' })
+  await client.connect(new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...process.env } }))
+  let n = 0
+  const call = async (name, args, shown = true) => {
+    const id = 't' + ++n
+    if (shown) { out({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'mcp__declar__' + name, input: args }] } }); await wait() }
+    const result = await client.callTool({ name, arguments: args })
+    const text = result.content[0].text
+    if (shown) out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: !!result.isError, content: text }] } })
+    try { return JSON.parse(text) } catch { return { error: text } }
+  }
+  const found = await call('search_system', { query: 'focus', kind: 'token' })
+  const ring = found.matches.find(m => /(^|\.)focus$|(^|\.)ring$/.test(m.id) && m.type === 'color')?.id
+  if (!ring) { out({ type: 'result', is_error: false, result: 'This system has no focus ring color token to fix.', session_id: session }); return client.close() }
+  const entry = await call('read_entry', { id: ring, kind: 'token' })
+  const now = await call('measure_contrast', { id: ring })
+  const [mode, worst] = Object.entries(now.modes).sort((a, b) => a[1].lowest - b[1].lowest)[0]
+  if (worst.lowest >= now.need) { out({ type: 'result', is_error: false, result: 'The focus ring already reads ' + now.need + ' or more on every surface in every mode.', session_id: session }); return client.close() }
+  const colors = (await call('search_system', { query: '', kind: 'token' }, false)).matches.filter(m => m.type === 'color' && m.id !== ring && !/\.a\d+$/.test(m.id))
+  let best
+  for (const c of colors) {
+    const tried = await call('measure_contrast', { id: ring, candidate: '{' + c.id + '}', mode }, false)
+    const m = tried.modes?.[mode]
+    if (m && (!best || m.lowest > best.m.lowest)) best = { id: c.id, m }
+  }
+  const after = await call('measure_contrast', { id: ring, candidate: '{' + best.id + '}', mode })
+  const a = after.modes[mode], range = m => m.lowest === m.highest ? m.lowest.toFixed(1) : m.lowest.toFixed(1) + ' to ' + m.highest.toFixed(1)
+  const token = entry.value
+  const others = Object.keys(now.modes).filter(k => k !== mode)
+  const failing = worst.surfaces.filter(s => !s.pass).length
+  const proposal = await call('propose_change', {
+    title: 'Focus ring in ' + mode.toLowerCase(),
+    rationale: 'Keyboard users follow the focus ring to know where they are. In ' + mode + ' it reads ' + range(worst) + ' on ' + worst.surfaces.length + ' surfaces, and a ring needs ' + now.need + '. Pointing ' + ring + ' at ' + best.id + ', a token you already have, brings it to ' + range(a) + '.' + (others.length ? ' ' + others.join(' and ') + (others.length === 1 ? ' is' : ' are') + ' unchanged.' : ''),
+    changes: [{ kind: 'token', id: ring, value: mode === Object.keys(now.modes)[0]
+      ? { type: 'color', value: '{' + best.id + '}', description: token.description || '', ...(token.modes ? { modes: token.modes } : {}) }
+      : { type: 'color', value: token.value, description: token.description || '', modes: { ...(token.modes || {}), [mode]: '{' + best.id + '}' } } }]
+  })
+  await client.close()
+  const fixes = a.lowest >= now.need
+  const said = 'Focus rings in ' + mode + ' fall below ' + now.need + ' on ' + failing + ' of ' + worst.surfaces.length + ' surfaces. ' + (fixes
+    ? 'Pointing ' + ring + ' at ' + best.id + ' in ' + mode + ' fixes them' + (others.length ? '; ' + others.join(' and ') + (others.length === 1 ? ' is' : ' are') + ' unchanged.' : '.')
+    : 'No color in the system reads ' + now.need + ' on all of them; ' + best.id + ' comes closest, ' + range(a) + '. I drafted that; a new color would be needed to pass everywhere.')
+  out({ type: 'result', is_error: !!proposal.error, result: proposal.error || said, session_id: session })
 }
 
 const hex = c => c.hex || c

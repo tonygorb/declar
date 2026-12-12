@@ -7,16 +7,19 @@ export const defaultProfile: Profile = { name: 'Local user', initials: 'LU', the
 export type Repo = { id: string; path: string; name: string; branch: string; opened?: string }
 export type Workspace = { repo: Repo; initialized: boolean; system: System; revision: string; proposals: Proposal[]; remote?: string; library?: string }
 // What a turn can carry beyond its text: the steps Declar took, one question the person decides, and the next steps offered under the reply.
-export type TurnStep = { label: string; detail?: string }
+export type TurnStep = { label: string; detail?: string; bad?: boolean }
 export type TurnQuestion = { proposal: string; text: string; options: { value: string; label: string; note?: string }[]; answer?: string }
 export type TurnNext = { icon: string; label: string; action: string }
 // A reference the person gave to start from: a link, or an image read in the browser (its size and measured palette; the picture is not kept).
 export type Reference = { kind: 'link'; url: string } | { kind: 'image'; name: string; width: number; height: number; palette: { hex: string; share: number }[] }
-export type ChatMessage = { role: 'user' | 'assistant'; text: string; proposals?: string[]; sources?: string[]; error?: boolean; steps?: TurnStep[]; question?: TurnQuestion; next?: TurnNext[] }
+export type ChatMessage = { role: 'user' | 'assistant'; text: string; proposals?: string[]; sources?: string[]; error?: boolean; steps?: TurnStep[]; question?: TurnQuestion; next?: TurnNext[]
+  // An agent run's record: the steps it took ("see what I did") and how long it ran
+  log?: TurnStep[]; seconds?: number }
 export type Thread = { id: string; title: string; provider: Provider; session?: string; messages: ChatMessage[]; created: string; kind?: 'references' | 'library'; references?: Reference[]; facts?: unknown[] }
 export type ComposerEvent =
   | { type: 'delta'; text: string }
   | { type: 'activity'; text: string }
+  | { type: 'step'; step: TurnStep }
   | { type: 'proposal'; id: string }
   | { type: 'source'; key: string }
   | { type: 'session'; id: string }
