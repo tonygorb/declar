@@ -51,7 +51,7 @@ export const commandPath = () => join(binDir(), 'declar')
 export function commandScript() {
   const [major, minor] = process.versions.node.split('.').map(Number)
   const flags = major === 22 && minor < 18 ? ' --experimental-strip-types' : ''
-  return `#!/bin/sh\n# Installed by Declar. Runs Declar with the Node it was started with, so agents opened from the Dock find it.\nexec "${process.execPath}"${flags} "${cliPath}" "$@"\n`
+  return `#!/bin/sh\n# Installed by Declar: runs it with the Node that started it\nexec "${process.execPath}"${flags} "${cliPath}" "$@"\n`
 }
 export function commandState() {
   const path = commandPath()
@@ -81,7 +81,9 @@ function readJson(path: string): Parsed | undefined {
 }
 const cursorEntry = { command: 'declar', args: ['mcp', '--repo', '${workspaceFolder}'] }
 const claudeEntry = { type: 'stdio', command: 'declar', args: ['mcp', '--repo', '.'], env: {} }
-const jsonWith = (existing: Parsed | undefined, entry: unknown) => JSON.stringify({ ...existing, mcpServers: { ...existing?.mcpServers, [serverName]: entry } }, null, 2) + '\n'
+// Two-space JSON with short lists of values on one line, as the design draws the file
+const pretty = (value: unknown) => JSON.stringify(value, null, 2).replace(/\[\s+((?:"(?:[^"\\]|\\.)*"|[-\w.]+)(?:,\s+(?:"(?:[^"\\]|\\.)*"|[-\w.]+))*)\s+\]/g, (_all, list: string) => '[' + list.replace(/,\s+/g, ', ') + ']') + '\n'
+const jsonWith = (existing: Parsed | undefined, entry: unknown) => pretty({ ...existing, mcpServers: { ...existing?.mcpServers, [serverName]: entry } })
 const codexBlock = (repo: Repo) => `[mcp_servers.${serverName}]\ncommand = "declar"\nargs = ["mcp", "--repo", ${JSON.stringify(repo.path)}]\n`
 /** The table of [mcp_servers.declar] in a config.toml, if there is one: its text and the repo it points at. */
 function codexTable(text: string) {
@@ -182,7 +184,7 @@ export function disconnectAgent(repo: Repo, id: AgentId, toolNames: string[]) {
       const { mcpServers: _servers, ...others } = existing
       // The file only held Declar: remove it rather than leave an empty config in the repo
       if (!Object.keys(rest).length && !Object.keys(others).length) rmSync(spec.file)
-      else write(spec.file, JSON.stringify({ ...others, mcpServers: rest }, null, 2) + '\n')
+      else write(spec.file, pretty({ ...others, mcpServers: rest }))
     }
   }
   forgetCalls(repo.path, id)

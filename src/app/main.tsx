@@ -6,6 +6,7 @@ import { writeCss } from '../../shared/system.ts'
 import { starterSystem } from '../../shared/starter.ts'
 import { defaultProfile, type Boot, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic } from '../api.ts'
+import { AgentDraft, AgentsSection, ConnectDialog } from './agents.tsx'
 import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.tsx'
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
 import { ImportEmpty, ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, useImport } from './adopt.tsx'
@@ -22,9 +23,10 @@ import './hub/components.css'
 import './hub/screens.css'
 import './hub/frames.css'
 import './app.css'
+import './agents.css'
 import './phone.css'
 
-type Overlay = '' | 'search' | 'account' | 'shortcuts' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references'
+type Overlay = '' | 'search' | 'account' | 'shortcuts' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'connect'
 
 function App() {
   const route = useRoute()
@@ -43,6 +45,7 @@ function App() {
   const [convOpen, setConvOpen] = useState(false)
   const library = useLibrary()
   const [duplicating, setDuplicating] = useState<LibraryItem>()
+  const [connecting, setConnecting] = useState('')  // the project whose Connect dialog is open (a project's menu, or Settings)
   const [into, setInto] = useState<Repo>()  // the repo picked in New project, for the Library or references
   const [start, setStart] = useState<{ repo: string; references: Reference[] }>()
   const close = useCallback(() => setOverlay(''), [])
@@ -173,6 +176,7 @@ function App() {
     {overlay === 'duplicate' && duplicating && <DuplicateDialog entry={duplicating} initial={into} close={close}
       onDuplicated={(repo, proposal) => { close(); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: proposal.id }) }} />}
     {overlay === 'references' && <ReferencesDialog initial={into} close={close} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
+    {overlay === 'connect' && connecting && <ConnectDialog repoId={connecting} close={close} />}
     {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
   </>
   const openNew = (way?: Way) => { setNewWay(way); setOverlay('new') }
@@ -223,6 +227,7 @@ function App() {
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => void imports.start()} />}</>
       else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)} /><FloatBar checks={checker.label} /></>
+      else if (entry?.origin?.kind === 'agent') page = <>{bar}<AgentDraft workspace={workspace} proposal={entry} onDecide={decide(entry.id)} checks={checker.label} /></>
       else if (entry && isCodeChange(entry)) page = <>{bar}<CodeChange workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} checks={checker.label} /></>
       else if (area === 'overview' && lib) page = <>{bar}<PageHead title={workspace.system.name} line={libraryLine(lib)}
         acts={<a className="d-btn quiet" href={lib.source} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Source</a>} />
@@ -244,7 +249,7 @@ function App() {
       else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar checks={checker.label} /></>
       const projectOver = <>
         {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}
-        {overlay === 'project-menu' && <ProjectMenu close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
+        {overlay === 'project-menu' && <ProjectMenu close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')} onConnect={workspace.library || sample ? undefined : () => { setConnecting(workspace.repo.id); setOverlay('connect') }}
           onRemove={() => { setRemoving({ id: workspace.repo.id, name: workspace.system.name || workspace.repo.name }); setOverlay('remove') }} />}
         {(overlay === 'settings' || overlay === 'rename') && <ProjectSettings workspace={workspace} close={close} saved={next => { setWorkspace(next); void loadProjects() }} focusName={overlay === 'rename'}
           onAddMode={() => { close(); areaUi.setDialog('add-mode') }} />}
@@ -264,7 +269,8 @@ function App() {
     const top = route.page === 'settings' ? null : <NewProjectButton onClick={() => openNew()} />
     let body: ReactNode
     if (route.page === 'projects') body = <Projects projects={projects} onNew={() => openNew()} onRemove={p => { setRemoving({ id: p.id, name: p.title }); setOverlay('remove') }} />
-    else if (route.page === 'settings') body = <Settings connections={connections} profile={profile} setTheme={setTheme} refresh={loadConnections} />
+    else if (route.page === 'settings') body = <Settings connections={connections} profile={profile} setTheme={setTheme} refresh={loadConnections}
+      agents={<AgentsSection projects={projects} onManage={id => { setConnecting(id); setOverlay('connect') }} />} />
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
     else body = <Home engine={engine} onWay={way => openNew(way)} onPrompt={() => openNew('references')} />
     screen = compact
@@ -275,7 +281,7 @@ function App() {
   // Frame-scoped design styles (hub/frames.css): the screen and its open dialog opt in by frame id
   const frames = [route.page === 'welcome' && 'f-first-welcome', route.page === 'first' && 'f-first-launch f-first-run-done f-first-run-cases',
     route.page === 'project' && workspace && conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references') && 'f-references-working',
-    (overlay === 'settings' || overlay === 'rename') && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', overlay === 'shortcuts' && 'f-shortcuts', areaFrames(route, areaUi)].filter(Boolean).join(' ')
+    (overlay === 'settings' || overlay === 'rename') && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', overlay === 'connect' && 'f-connect-agent', overlay === 'shortcuts' && 'f-shortcuts', areaFrames(route, areaUi)].filter(Boolean).join(' ')
   return <div className={'d ' + frames}>
     <style>{themeCss}</style>
     {screen}

@@ -2,6 +2,7 @@ import { applyChanges, exportSystem, importTokens, modesOf, makeProposal, valida
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, type Boot, type ComposerEvent, type Connections, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import type { LibraryData, LibraryEntry } from '../server/library.ts'
+import type { AgentId, AgentsStatus, agentsOverview } from '../server/agents.ts'
 
 export const isPublic = import.meta.env.MODE === 'demo'
 const sampleRepo = { id: 'example', path: 'declar/example', name: 'declar/example', branch: 'main' }
@@ -100,6 +101,11 @@ export const api = {
   publish: (repo: string, input: PublishPreview) => request<{ url: string }>(scope(repo) + '/publish', {
     revision: input.revision, head: input.head, base: input.base, slug: input.slug
   }),
+  agents: (repo: string): Promise<AgentsStatus> => request(scope(repo) + '/agents'),
+  agentsOverview: (): Promise<ReturnType<typeof agentsOverview>> => isPublic ? Promise.resolve([]) : request('/api/agents'),
+  agentsInstall: (repo: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-install', {}),
+  agentConnect: (repo: string, agent: AgentId): Promise<AgentsStatus> => request(scope(repo) + '/agents-connect', { agent }),
+  agentDisconnect: (repo: string, agent: AgentId): Promise<AgentsStatus> => request(scope(repo) + '/agents-disconnect', { agent }),
   stop: (repo: string, thread: string) => request(scope(repo) + '/stop', { thread }),
   async compose(repo: string, payload: unknown, apply: (event: ComposerEvent) => void, signal: AbortSignal) {
     const res = await fetch(scope(repo) + '/compose', {

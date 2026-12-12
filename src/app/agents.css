@@ -1,0 +1,7 @@
+/* Outside agents: only what the design's connect frames don't draw (their rows are hub/frames.css, scoped f-connect-agent) */
+.d-dialog[aria-label="Connect an outside agent"] { gap: 20px; }
+.arow button.xh { border: 0; background: none; text-align: left; cursor: pointer; }
+.arow .xbody > div > small + .snip { margin-top: 0; }
+.arow .xbody .d-btn:disabled { opacity: .5; }
+.d-dialog[aria-label="Connect an outside agent"] .d-banner { margin: 0; }
+.arow .xbody .snip.sc { max-height: 260px; }

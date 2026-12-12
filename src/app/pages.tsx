@@ -85,7 +85,7 @@ export function AccountMenu({ github, close, onShortcuts, inRail }: { github?: s
 }
 
 // ---------- Settings (D027, Surf's Account page): one page of sections
-export function Settings({ connections, profile, setTheme, refresh }: { connections?: Connections; profile: Profile; setTheme: (theme: Profile['theme']) => void; refresh: () => void }) {
+export function Settings({ connections, profile, setTheme, refresh, agents }: { connections?: Connections; profile: Profile; setTheme: (theme: Profile['theme']) => void; refresh: () => void; agents?: ReactNode }) {
   const state = (s?: Connections['claude'], ok = 'Signed in') => s?.state === 'ready'
     ? <span className="sst"><Icon name="check-circle" size={14} />{s.account || ok}</span>
     : <span className="sst"><Icon name="warning" size={14} />{s?.state === 'unavailable' ? 'Not installed' : s ? 'Not signed in' : 'Checking…'}</span>
@@ -101,6 +101,7 @@ export function Settings({ connections, profile, setTheme, refresh }: { connecti
       {row(<AgentMark name="Codex" />, 'Codex', 'The other agent you can pick in the composer', state(connections?.codex), action(connections?.codex, 'codex', 'https://chatgpt.com/codex/settings'))}
       {row(<Brand name="github" />, 'GitHub', 'Publishes changes as pull requests', state(connections?.github), action(connections?.github, 'github', 'https://github.com/settings/applications'))}
     </div>
+    {agents}
     <h2>Appearance</h2><div className="sbox2">
       <div className="srow"><span className="tx"><b>Theme</b><small>Declar follows your Mac unless you pick one</small></span><span className="sp" />
         <span className="two">{theme('light', <><Icon name="sun" size={14} />Light</>)}{theme('dark', <><Icon name="moon" size={14} />Dark</>)}{theme('system', 'System')}</span></div>
@@ -229,10 +230,10 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
 export { factsLine, version }
 
 // ---------- Project menu (caret by the project's name)
-export function ProjectMenu({ close, onRename, onSettings, onReveal, onExport, onRemove }: { close: () => void; onRename: () => void; onSettings: () => void; onReveal: () => void; onExport: () => void; onRemove: () => void }) {
+export function ProjectMenu({ close, onRename, onSettings, onReveal, onExport, onRemove, onConnect }: { close: () => void; onRename: () => void; onSettings: () => void; onReveal: () => void; onExport: () => void; onRemove: () => void; onConnect?: () => void }) {
   const it = (icon: string, text: string, act: () => void, keys?: string) => <button className="it" onClick={() => { close(); act() }}><Icon name={icon} /><span>{text}</span>{keys && <><span className="sp" /><small>{keys}</small></>}</button>
   return <div style={{ position: 'absolute', left: 72, top: 58, zIndex: 5 }}><Popover className="d-menu" style={{ width: 220 }} close={close}>
-    {it('pencil-simple', 'Rename', onRename)}{it('gear-six', 'Project settings', onSettings, '⌘,')}{it('folder-simple', 'Show in Finder', onReveal)}{it('export', 'Export…', onExport)}
+    {it('pencil-simple', 'Rename', onRename)}{it('gear-six', 'Project settings', onSettings, '⌘,')}{it('folder-simple', 'Show in Finder', onReveal)}{it('export', 'Export…', onExport)}{onConnect && it('robot', 'Connect an outside agent…', onConnect)}
     <div className="sep" />{it('trash', 'Remove from Declar', onRemove)}
   </Popover></div>
 }
