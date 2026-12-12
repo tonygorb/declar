@@ -3,6 +3,9 @@ import { alias, color, isAlias, referencesIn, typographyParts, valueSchemas, val
 
 const id = z.string().min(1).max(160).regex(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/)
 const title = z.string().trim().min(1).max(120)
+// A file inside the repo: relative, no .. segments, not the system file
+const codePath = z.string().min(1).max(500).regex(/^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))(?!\.declar\/)[\w@.\/ +-]+$/)
+const codeEdit = z.object({ line: z.number().int().min(1), before: z.string().max(4000), after: z.string().max(4000) })
 const text = z.string().max(30000)
 export const modeName = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9][A-Za-z0-9 _-]*$/)
 
@@ -33,7 +36,10 @@ export const changeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('component'), id, value: componentSchema.nullable() }),
   z.object({ kind: z.literal('guideline'), id, value: guidelineSchema.nullable() }),
   // The system's whole list of modes. Values of a mode that leaves the list are dropped with it.
-  z.object({ kind: z.literal('modes'), id: z.literal('modes'), value: z.array(modeName).max(20).nullable() })
+  z.object({ kind: z.literal('modes'), id: z.literal('modes'), value: z.array(modeName).max(20).nullable() }),
+  // Edits to one file of the app's code (Check's fixes, Import from code): each line as it reads now and after. Applying
+  // checks every line still reads as it did, so nothing is overwritten. The system file itself doesn't change.
+  z.object({ kind: z.literal('code'), id: codePath, value: z.object({ edits: z.array(codeEdit).min(1).max(2000) }).nullable() })
 ])
 export const proposalInput = z.object({ title, rationale: z.string().trim().min(1).max(4000), changes: z.array(changeSchema).min(1).max(3000) })
 export const section = { token: 'tokens', component: 'components', guideline: 'guidelines' } as const
@@ -112,6 +118,7 @@ export function applyChanges(system: System, changes: Change[]): System {
   const next = structuredClone(system)
   const modesChanged = changes.some(change => change.kind === 'modes')
   for (const change of changes) {
+    if (change.kind === 'code') continue
     if (change.kind === 'modes') {
       if (change.value?.length) next.modes = change.value
       else delete next.modes
@@ -139,6 +146,7 @@ export function makeProposal(draftInput: unknown, system: System, base: string, 
     ...draft, base, author, id: crypto.randomUUID(), created: new Date().toISOString(), status: 'pending',
     before: draft.changes.map(change => {
       if (change.kind === 'modes') return system.modes ?? null
+      if (change.kind === 'code') return null
       const entries = system[section[change.kind]]
       return Object.hasOwn(entries, change.id) ? entries[change.id] : null
     })

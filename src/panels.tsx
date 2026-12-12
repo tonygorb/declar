@@ -140,6 +140,7 @@ export function Composer({ workspace, profile, selected, close, openSource, open
 function RevisionValue({ value, removed = false }: { value: Change['value']; removed?: boolean }) {
   if (value === null) return <p className="revision-copy">{removed ? 'Removed' : 'New entry'}</p>
   if (Array.isArray(value)) return <p className="revision-copy">Modes: {value.join(', ')}</p>
+  if ('edits' in value) return <p className="revision-copy">{value.edits.length} lines of code</p>
   if ('type' in value) return <div className="revision-copy">
     <div className="revision-token">
       {value.type === 'color' && typeof value.value !== 'string' && <span aria-hidden="true" style={{ background: tokenValue(value) }} />}

@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { applyChanges, emptySystem, makeProposal, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
+import { applyChanges, emptySystem, type Change, makeProposal, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 const cssColor = (token: ReturnType<typeof resolveToken>) => cssValue(token as Token)
@@ -163,13 +163,57 @@ export function draftProposal(repo: Repo, input: unknown, author: string, base?:
   })
 }
 
+// A pending change redrawn with new contents (Import from code, once a question is answered): same id, same base.
+export function reviseProposal(repo: Repo, id: string, input: unknown) {
+  return withLock(area(repo, 'system.lock'), () => {
+    const list = proposals(repo)
+    const index = list.findIndex(item => item.id === id)
+    if (index < 0 || list[index].status !== 'pending') throw new Error('This change has already been reviewed.')
+    const item = makeProposal(input, readSystem(repo).system, list[index].base, list[index].author)
+    list[index] = { ...item, id: list[index].id, created: list[index].created, base: list[index].base }
+    write(area(repo, 'proposals.json'), list)
+    return list[index]
+  })
+}
+// Declar's own records for a workspace (import runs, check runs), next to its proposals and threads; never in the repo.
+export const readData = <T>(repo: Repo, file: string, fallback: T) => read<T>(area(repo, file), fallback)
+export const writeData = (repo: Repo, file: string, data: unknown) => write(area(repo, file), data)
+export const dataDir = (repo: Repo) => join(dataPath, 'workspaces', repo.id)
+
+// The files a proposal's code changes edit, with their new text. Throws, before anything is written, when a line no longer
+// reads as it did when the change was drafted, or the path leaves the repo.
+function codeEdits(repo: Repo, changes: Change[]) {
+  const out = new Map<string, string>()
+  for (const change of changes) {
+    if (change.kind !== 'code' || !change.value) continue
+    const path = resolve(repo.path, change.id)
+    if (!path.startsWith(repo.path + '/') || realpathSync(path) !== path) throw new Error(change.id + ' must be a file inside this repository.')
+    const text = out.get(path) ?? readFileSync(path, 'utf8')
+    const eol = text.includes('\r\n') ? '\r\n' : '\n'
+    const lines = text.split(/\r?\n/)
+    for (const edit of change.value.edits) {
+      if (lines[edit.line - 1] !== edit.before) throw new Error(change.id + ' line ' + edit.line + ' changed since this was drafted. Run Check again.')
+      lines[edit.line - 1] = edit.after
+    }
+    out.set(path, lines.join(eol))
+  }
+  return out
+}
+function writeCode(repo: Repo, changes: Change[]) {
+  for (const [path, text] of codeEdits(repo, changes)) writeFileSync(path, text)
+}
+
 export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reject') {
   withLock(area(repo, 'system.lock'), () => {
     const source = workspace(repo)
     const item = source.proposals.find(p => p.id === id)
     if (!item || item.status !== 'pending') throw new Error('This proposal has already been reviewed or removed.')
     if (decision === 'reject') item.status = 'rejected'
-    else {
+    else if (item.changes.every(change => change.kind === 'code')) {
+      // Code only (a Check fix): the system file stays as it is; every line is checked before any file is written.
+      writeCode(repo, item.changes)
+      item.status = 'applied'
+    } else {
       if (source.revision !== item.base) throw new Error('The system changed since this proposal. Draft a new proposal from the current revision.')
       assertCanonicalPath(repo)
       const updated: System = applyChanges(source.system, item.changes)
@@ -179,7 +223,9 @@ export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reje
       // Record the intended revision before writing the system so an interrupted approval can be recognized.
       write(area(repo, 'proposals.json'), source.proposals)
       if (readSystem(repo).revision !== item.base) throw new Error('The system changed during approval.')
+      const edits = codeEdits(repo, item.changes)
       writeText(join(repo.path, systemFile), text)
+      for (const [path, lines] of edits) writeFileSync(path, lines)
       item.status = 'applied'
     }
     write(area(repo, 'proposals.json'), source.proposals)

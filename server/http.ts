@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process'
 import { chooseFolder, localRepos } from './folders.ts'
-import { adopt, scan } from './adopt.ts'
+import { adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, retryCapture, scan, startImport, stopImport } from './adopt.ts'
+import { fixFinding, lastCheck, runCheck } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createReadStream, statSync } from 'node:fs'
+import { captureDir } from './capture.ts'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
@@ -88,6 +90,16 @@ export async function serve(current: Repo, port: number, dev: boolean) {
         if (!action) return json(res, { ...workspace(repo), remote: remoteOf(repo) })
         if (action === 'threads') return json(res, threads(repo))
         if (action === 'scan') return json(res, scan(repo))
+        if (action === 'import') return json(res, { run: importRun(repo), detail: importDetail(repo) })
+        if (action === 'check') return json(res, lastCheck(repo))
+        if (action === 'capture') {
+          // A capture of the app's page, from Declar's data folder
+          const name = z.string().regex(/^[a-z0-9-]+\.png$/).parse(url.searchParams.get('file'))
+          const path = resolve(captureDir(dataPath, repo), name)
+          try { if (!statSync(path).isFile()) return res.writeHead(404).end() } catch { return res.writeHead(404).end() }
+          res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' })
+          return createReadStream(path).pipe(res)
+        }
         if (action === 'publish') return json(res, await previewPublish(repo))
         if (action === 'export') {
           const format = z.enum(['json', 'resolver', 'css', 'md']).parse(url.searchParams.get('format')) as ExportFormat
@@ -98,6 +110,14 @@ export async function serve(current: Repo, port: number, dev: boolean) {
         if (action === 'init') return json(res, initSystem(repo, payload))
         if (action === 'settings') return json(res, saveSettings(repo, payload))
         if (action === 'adopt') return json(res, adopt(repo, 'Declar'))
+        if (action === 'import-start') return json(res, startImport(repo))
+        if (action === 'import-answer') return json(res, answerImport(repo, z.object({ choice: z.enum(['run', 'url', 'skip']), url: z.string().max(2000).optional(), remember: z.boolean().optional() }).parse(payload)))
+        if (action === 'import-stop') return json(res, stopImport(repo))
+        if (action === 'import-retry') return json(res, retryCapture(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
+        if (action === 'import-again') return json(res, captureAgain(repo))
+        if (action === 'import-question') { const input = z.object({ id: z.string().max(200), answer: z.string().max(40) }).parse(payload); return json(res, answerQuestion(repo, input.id, input.answer)) }
+        if (action === 'check') return json(res, runCheck(repo, { thread: z.object({ thread: z.boolean().optional() }).parse(payload).thread }))
+        if (action === 'check-fix') return json(res, fixFinding(repo, z.object({ id: z.string().max(2000) }).parse(payload).id))
         if (action === 'reveal') {
           // Show in Finder: the platform's own file manager opens the repo folder.
           const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open'

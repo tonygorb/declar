@@ -1,0 +1,363 @@
+// Check (build step 7): an audit of a system against the code that uses it. Pure: the server hands it the system and the
+// repo's files. Four kinds of finding, each with where it is and, where one exists, the one change that fixes it:
+// - a value written out in the CSS where a token holds the same value ("12px written out where spacing.3 fits")
+// - text, or a focus ring, below WCAG contrast on a surface, per mode
+// - tokens nothing uses, and tokens that hold the same value as another
+import { contrast, distance, toRgb, type DtcgColor, type Rgb } from './color.ts'
+import { readColor } from './css-tokens.ts'
+import { cssName, modesOf, resolveToken, valueIn, type Draft, type System, type Token } from './system.ts'
+import { isAlias } from './tokens.ts'
+
+export type Source = { path: string; text: string }
+export type Area = 'Contrast' | 'Color' | 'Typography' | 'Spacing' | 'Radius' | 'Other'
+export const checkAreas: Area[] = ['Contrast', 'Color', 'Typography', 'Spacing', 'Radius', 'Other']
+export type Place = { file: string; line: number; selector: string; property: string; value: string; before: string; after: string }
+export type Pair = { fg: string; bg: string; mode: string; ratio: number; needs: number }
+export type Finding = {
+  id: string; kind: 'hard-coded' | 'contrast' | 'unused' | 'duplicate'; area: Area; title: string; sub: string
+  token?: string; literal?: string; places?: Place[]; pairs?: Pair[]; tokens?: string[]
+  /** What the one action does, named for it (D031): "Use spacing.3", "Remove 3 tokens", "Point space.3 at spacing.3" */
+  action?: string
+  /** Values like this one that Check left alone, with why (they aren't this area's) */
+  left?: { count: number; why: string }
+}
+export type CheckResult = { findings: Finding[]; clean: Area[]; files: number; tokens: number; modes: string[] }
+
+// ---------- Areas, as the project's areas split tokens (src/app/model.ts areaOf)
+export function areaOf(key: string, token: Pick<Token, 'type'>): Area {
+  if (token.type === 'color') return 'Color'
+  if (token.type === 'typography' || token.type === 'fontFamily' || token.type === 'fontWeight') return 'Typography'
+  if (token.type === 'dimension' || token.type === 'number') {
+    if (/(^|[.-])(radius|radii|rounded|corner)|^r\./i.test(key)) return 'Radius'
+    if (/(^|[.-])(space|spacing|spacer|gap|gutter|inset|padding|margin)/i.test(key)) return 'Spacing'
+  }
+  return 'Other'
+}
+
+// ---------- A stylesheet's declarations, with the line each starts on and the rule it sits in
+export type Declaration = { selector: string; property: string; value: string; line: number; atRules: string[] }
+export function declarations(css: string): Declaration[] {
+  // Comments become spaces, keeping line breaks, so line numbers stay true
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
+  const out: Declaration[] = []
+  const stack: string[] = []
+  let buf = '', bufLine = 1, line = 1, quote = '', paren = 0
+  const flush = () => {
+    const body = buf.trim()
+    const colon = body.indexOf(':')
+    const selector = [...stack].reverse().find(s => !s.startsWith('@')) ?? ''
+    if (colon > 0 && stack.length && selector) {
+      const property = body.slice(0, colon).trim().toLowerCase()
+      if (/^-?-?[a-z][\w-]*$/i.test(property)) out.push({ selector, property, value: body.slice(colon + 1).trim().replace(/\s*!important$/, ''), line: bufLine + (buf.match(/^\s*/)![0].match(/\n/g)?.length ?? 0), atRules: stack.filter(s => s.startsWith('@')) })
+    }
+    buf = ''; bufLine = line
+  }
+  for (const c of text) {
+    if (quote) { buf += c; if (c === quote) quote = ''; if (c === '\n') line++; continue }
+    if (c === '"' || c === "'") { quote = c; buf += c; continue }
+    if (c === '(') paren++
+    if (c === ')') paren--
+    if (c === '{' && !paren) { stack.push(buf.trim().replace(/\s+/g, ' ')); buf = ''; bufLine = line }
+    else if (c === '}' && !paren) { flush(); stack.pop() }
+    else if (c === ';' && !paren) flush()
+    else buf += c
+    if (c === '\n') line++
+  }
+  return out
+}
+
+// ---------- Values
+const pxOf = (value: unknown) => {
+  const v = value as { value: number; unit: string }
+  return v && typeof v === 'object' && typeof v.value === 'number' ? (v.unit === 'rem' ? v.value * 16 : v.value) : undefined
+}
+function resolved(system: System, key: string, mode?: string) {
+  try { return resolveToken(system.tokens, key, mode).value } catch { return undefined }
+}
+const rgbOf = (value: unknown) => value && typeof value === 'object' && 'colorSpace' in (value as object) ? toRgb(value as DtcgColor) : undefined
+const same = (a: Rgb, b: Rgb) => Math.round(a.r * 255) === Math.round(b.r * 255) && Math.round(a.g * 255) === Math.round(b.g * 255) && Math.round(a.b * 255) === Math.round(b.b * 255) && Math.abs(a.a - b.a) < 0.005
+
+const spacingProps = /^(margin|padding)(-(top|right|bottom|left|inline|block)(-(start|end))?)?$|^(row-|column-)?gap$|^inset(-(inline|block))?$/
+const radiusProps = /^border(-(top|bottom|start|end)-(left|right|start|end))?-radius$/
+const colorProps = /^(color|background|background-color|border(-(top|right|bottom|left|inline|block))?(-color)?|outline(-color)?|fill|stroke|caret-color|text-decoration-color|column-rule-color|accent-color)$/
+// Color literals inside a value: hex, and the CSS color functions Declar reads
+const colorLiteral = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\([^()]*\)/gi
+const pxLiteral = /(?<![\w.-])(\d+(?:\.\d+)?)(px|rem)\b/g
+
+const isTokenFile = (decl: Declaration) => decl.property.startsWith('--') || decl.atRules.some(rule => rule.startsWith('@theme'))
+
+/** How often each CSS variable is read with var() across the repo's files. */
+function usage(sources: Source[]) {
+  const used = new Map<string, number>()
+  for (const { text } of sources) for (const m of text.matchAll(/var\(\s*(--[\w-]+)/g)) used.set(m[1], (used.get(m[1]) ?? 0) + 1)
+  return used
+}
+/** Custom properties the repo's stylesheets define. */
+function defined(sources: Source[]) {
+  const names = new Set<string>()
+  for (const { path, text } of sources) if (/\.(css|scss|less)$/.test(path)) for (const m of text.matchAll(/(--[\w-]+)\s*:/g)) names.add(m[1])
+  return names
+}
+
+// ---------- Contrast: who is read on what. From the names design systems give pairs (card-foreground on card, on.primary
+// on primary), from rules that set both a text color and a background, and every text color the code uses on the page's
+// own background (html, body, :root). A focus ring is read against that background too.
+const surfaceName = /^(background|page|canvas|surface\.canvas|bg)$/i
+const focusName = /(^|[.-])focus([.-]ring)?$|^focus-ring$/i
+const skipName = /disabled|placeholder/i
+const varIn = (value: string) => [...value.matchAll(/var\(\s*(--[\w-]+)/g)].map(m => m[1])
+
+function pairs(system: System, sources: Source[]): { fg: string; bg: string; needs: 'text' | 'ring' }[] {
+  const colors = Object.keys(system.tokens).filter(key => system.tokens[key].type === 'color')
+  const byVar = new Map(colors.map(key => [cssName(key), key]))
+  const known = new Set(colors)
+  const out: { fg: string; bg: string; needs: 'text' | 'ring' }[] = []
+  const seen = new Set<string>()
+  const add = (fg: string, bg: string, needs: 'text' | 'ring') => { if (fg !== bg && !skipName.test(fg) && !seen.has(fg + '|' + bg)) { seen.add(fg + '|' + bg); out.push({ fg, bg, needs }) } }
+  for (const key of colors) {
+    const named = /^(.*?)[.-](foreground|fg)$/.exec(key)
+    if (named && known.has(named[1])) add(key, named[1], 'text')
+    if (key === 'foreground' && known.has('background')) add(key, 'background', 'text')
+    const on = /^on[.-](.+)$/.exec(key)
+    if (on) for (const bg of [on[1], on[1] + '.fill', on[1] + '-fill']) if (known.has(bg)) add(key, bg, 'text')
+  }
+  // Text colors are read on the page's own background: the one this stylesheet gives html, body or :root, or else the
+  // one the code uses most. A color named in a pair above, or a surface itself, isn't paired again.
+  const paired = new Set(out.map(pair => pair.fg))
+  const perFile: { text: Set<string>; focus: Set<string>; base: Set<string> }[] = []
+  const baseUse = new Map<string, number>()
+  for (const source of sources) {
+    if (!/\.(css|scss)$/.test(source.path)) continue
+    const file = { text: new Set<string>(), focus: new Set<string>(), base: new Set<string>() }
+    perFile.push(file)
+    const rules = new Map<string, { fg?: string; bg?: string }>()
+    for (const decl of declarations(source.text)) {
+      if (decl.property.startsWith('--')) continue
+      const tokens = varIn(decl.value).map(name => byVar.get(name)).filter((key): key is string => !!key)
+      if (!tokens.length) continue
+      const rule = rules.get(decl.selector) ?? {}
+      rules.set(decl.selector, rule)
+      if (decl.property === 'color') rule.fg = tokens[0]
+      if (decl.property === 'background' || decl.property === 'background-color') {
+        rule.bg = tokens[tokens.length - 1]
+        if (decl.selector.split(',').some(part => /^\s*(html|body|:root)\s*$/.test(part))) { file.base.add(rule.bg); baseUse.set(rule.bg, (baseUse.get(rule.bg) ?? 0) + 1) }
+      }
+      if (/focus/.test(decl.selector) && /^(outline|outline-color|box-shadow)$/.test(decl.property)) for (const key of tokens) file.focus.add(key)
+    }
+    for (const rule of rules.values()) {
+      if (rule.fg && rule.bg) add(rule.fg, rule.bg, 'text')
+      else if (rule.fg && !paired.has(rule.fg) && !surfaceName.test(rule.fg)) file.text.add(rule.fg)
+    }
+  }
+  const main = [...baseUse].sort((a, b) => b[1] - a[1])[0]?.[0] ?? colors.find(key => surfaceName.test(key))
+  for (const key of colors) if (focusName.test(key) && perFile[0]) perFile[0].focus.add(key)
+  for (const file of perFile) for (const bg of file.base.size ? file.base : main ? [main] : []) {
+    for (const fg of file.text) add(fg, bg, 'text')
+    for (const fg of file.focus) add(fg, bg, 'ring')
+  }
+  return out
+}
+
+export function check(system: System, sources: Source[], options: { level?: 'AA' | 'AAA' } = {}): CheckResult {
+  const findings: Finding[] = []
+  const modes = modesOf(system)
+  const level = options.level ?? system.contrast ?? 'AA'
+  const used = usage(sources)
+  const defs = defined(sources)
+  const keys = Object.keys(system.tokens)
+  // A token's variable can be written into the code when a stylesheet defines it, or the code already reads the system's
+  // variables from somewhere Check doesn't see (a tokens file generated at build or run time).
+  const runtime = keys.some(key => used.has(cssName(key)) && !defs.has(cssName(key)))
+  const available = (key: string) => runtime || defs.has(cssName(key)) || used.has(cssName(key))
+  // Tokens other tokens point at (a palette's steps) come first, then the ones the code reads most
+  const pointedAt = new Map<string, number>()
+  for (const token of Object.values(system.tokens)) for (const mode of [undefined, ...modes.slice(1)]) JSON.stringify(valueIn(token, mode)).replace(/\{([\w.-]+)\}/g, (_, key) => { pointedAt.set(key, (pointedAt.get(key) ?? 0) + 1); return '' })
+  const popularity = (key: string) => used.get(cssName(key)) ?? 0
+  const better = (a: string, b: string) => (pointedAt.get(b) ?? 0) - (pointedAt.get(a) ?? 0) || popularity(b) - popularity(a) || Number(!!system.tokens[b].description) - Number(!!system.tokens[a].description) || a.length - b.length || a.localeCompare(b)
+
+  // ---------- 1. Hard-coded values that a token holds
+  const byPx = new Map<string, Map<number, string[]>>([['Spacing', new Map()], ['Radius', new Map()]])
+  const colorTokens: [string, Rgb][] = []
+  for (const key of keys) {
+    const token = system.tokens[key]
+    const area = areaOf(key, token)
+    if (!available(key)) continue
+    if (area === 'Spacing' || area === 'Radius') {
+      const px = pxOf(resolved(system, key))
+      // Only tokens that hold the same value in every mode: swapping them in changes nothing on screen
+      if (px === undefined || px <= 0 || modes.slice(1).some(mode => pxOf(resolved(system, key, mode)) !== px)) continue
+      const list = byPx.get(area)!.get(px) ?? []
+      byPx.get(area)!.set(px, [...list, key])
+    }
+    if (token.type === 'color') { const rgb = rgbOf(resolved(system, key)); if (rgb) colorTokens.push([key, rgb]) }
+  }
+  const groups = new Map<string, { area: Area; token: string; literal: string; places: Place[]; dark: boolean }>()
+  const allPx = new Map<string, Map<string, number>>() // literal -> property kind -> count, for "left alone"
+  for (const source of sources) {
+    if (!/\.(css|scss)$/.test(source.path)) continue
+    const lines = source.text.split(/\r?\n/)
+    for (const decl of declarations(source.text)) {
+      if (isTokenFile(decl)) continue
+      const lineText = lines[decl.line - 1] ?? ''
+      // Edit only a declaration that sits on one line, exactly as written
+      const at = lineText.indexOf(decl.value)
+      const multiline = at < 0
+      const area: Area | undefined = spacingProps.test(decl.property) ? 'Spacing' : radiusProps.test(decl.property) ? 'Radius' : colorProps.test(decl.property) ? 'Color' : undefined
+      for (const m of decl.value.matchAll(pxLiteral)) {
+        const px = m[2] === 'rem' ? parseFloat(m[1]) * 16 : parseFloat(m[1])
+        const kinds = allPx.get(m[0]) ?? new Map<string, number>()
+        kinds.set(decl.property, (kinds.get(decl.property) ?? 0) + 1); allPx.set(m[0], kinds)
+        if (multiline || !area || area === 'Color' || decl.value.includes('calc(') || decl.value.startsWith('-')) continue
+        const candidates = byPx.get(area)?.get(px)
+        if (!candidates?.length) continue
+        const token = [...candidates].sort(better)[0]
+        record(area, token, m[0], source, decl, lineText, at, false)
+      }
+      if (area === 'Color' && !multiline) for (const m of decl.value.matchAll(colorLiteral)) {
+        const parsed = readColor(m[0]); const rgb = parsed && toRgb(parsed)
+        if (!rgb) continue
+        const matches = colorTokens.filter(([, value]) => same(value, rgb)).map(([key]) => key)
+        if (!matches.length) continue
+        const steady = (key: string) => !modes.slice(1).some(mode => { const other = rgbOf(resolved(system, key, mode)); return !!other && !same(other, rgb) })
+        const token = [...matches].sort((a, b) => Number(steady(b)) - Number(steady(a)) || better(a, b))[0]
+        const dark = modes.slice(1).some(mode => { const other = rgbOf(resolved(system, token, mode)); return !!other && !same(other, rgb) })
+        record('Color', token, m[0], source, decl, lineText, at, dark)
+      }
+    }
+  }
+  function record(area: Area, token: string, literal: string, source: Source, decl: Declaration, lineText: string, at: number, dark: boolean) {
+    const id = area + '|' + token + '|' + literal.toLowerCase()
+    const group = groups.get(id) ?? { area, token, literal, places: [], dark }
+    groups.set(id, group)
+    const existing = group.places.find(p => p.file === source.path && p.line === decl.line)
+    const replaceIn = (text: string) => text.replace(new RegExp('(?<![\\w.#-])' + literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'gi'), 'var(' + cssName(token) + ')')
+    const value = replaceIn(decl.value)
+    if (existing) return
+    group.places.push({ file: source.path, line: decl.line, selector: decl.selector, property: decl.property, value: decl.value, before: lineText, after: lineText.slice(0, at) + value + lineText.slice(at + decl.value.length) })
+  }
+  for (const group of groups.values()) {
+    const n = group.places.length
+    const files = [...new Set(group.places.map(p => p.file))]
+    const other = [...(allPx.get(group.literal)?.entries() ?? [])].filter(([prop]) => !(group.area === 'Spacing' ? spacingProps : radiusProps).test(prop)).reduce((sum, [, count]) => sum + count, 0)
+    findings.push({
+      id: 'hard-coded|' + group.token + '|' + group.literal.toLowerCase(), kind: 'hard-coded', area: group.area, token: group.token, literal: group.literal,
+      title: group.literal + ' written out where ' + group.token + ' fits',
+      sub: group.area + ' · ' + n + (n === 1 ? ' place' : ' places') + ' in ' + (files.length === 1 ? files[0] : files.length + ' files') + (group.dark ? ' · in Dark it would follow the token' : ''),
+      places: group.places, action: 'Use ' + group.token,
+      ...(group.area !== 'Color' && other ? { left: { count: other, why: 'not ' + group.area.toLowerCase() } } : {})
+    })
+  }
+
+  // ---------- 2. Contrast per mode (WCAG 2.2: text 4.5, or 7 at AAA; a focus ring against its surface 3)
+  const needsText = level === 'AAA' ? 7 : 4.5
+  const failing = new Map<string, Pair[]>()
+  for (const { fg, bg, needs } of pairs(system, sources)) {
+    for (const mode of modes.length ? modes : ['']) {
+      const m = mode && mode !== modes[0] ? mode : undefined
+      const f = rgbOf(resolved(system, fg, m)), b = rgbOf(resolved(system, bg, m))
+      if (!f || !b || b.a < 1) continue
+      const ratio = Math.floor(contrast(f, b) * 100) / 100
+      const need = needs === 'ring' ? 3 : needsText
+      if (ratio < need) failing.set(fg, [...(failing.get(fg) ?? []), { fg, bg, mode, ratio, needs: need }])
+    }
+  }
+  for (const [fg, list] of failing) {
+    const inModes = [...new Set(list.map(p => p.mode).filter(Boolean))]
+    const ratios = list.map(p => p.ratio)
+    const lo = Math.min(...ratios), hi = Math.max(...ratios)
+    const ring = list[0].needs === 3
+    const surfaces = [...new Set(list.map(p => p.bg))]
+    const where = inModes.length && inModes.length < Math.max(1, modes.length) ? ' in ' + inModes.join(' and ') : ''
+    findings.push({
+      id: 'contrast|' + fg, kind: 'contrast', area: 'Contrast', token: fg, pairs: list,
+      title: ring ? fg + ' too faint' + where : surfaces.length === 1 ? fg + ' on ' + surfaces[0] + ' too low' + where : fg + ' too low on ' + surfaces.length + ' surfaces' + where,
+      sub: 'Contrast · ' + (lo === hi ? lo : lo + ' to ' + hi) + ', ' + (ring ? 'a ring' : 'text') + ' needs ' + list[0].needs
+    })
+  }
+
+  // ---------- 3. Unused tokens: no var() reads them, and no other token points at them
+  const referenced = new Set<string>()
+  for (const token of Object.values(system.tokens)) for (const mode of [undefined, ...modes.slice(1)]) JSON.stringify(valueIn(token, mode)).replace(/\{([\w.-]+)\}/g, (_, key) => { referenced.add(key); return '' })
+  if (used.size) {
+    const unused = new Map<Area, string[]>()
+    for (const key of keys) {
+      if (used.has(cssName(key)) || referenced.has(key)) continue
+      // A typography token is read through its parts (--type-body-font-size)
+      if (system.tokens[key].type === 'typography' && [...used.keys()].some(name => name.startsWith(cssName(key) + '-'))) continue
+      const area = areaOf(key, system.tokens[key])
+      unused.set(area, [...(unused.get(area) ?? []), key])
+    }
+    for (const [area, list] of unused) findings.push({
+      id: 'unused|' + area, kind: 'unused', area, tokens: list,
+      title: list.length === 1 ? list[0] + ' isn’t used' : list.length + ' ' + area.toLowerCase() + ' tokens aren’t used',
+      sub: area + ' · no code reads ' + (list.length === 1 ? 'it' : 'them') + ' and no token points at ' + (list.length === 1 ? 'it' : 'them'),
+      action: list.length === 1 ? 'Remove token' : 'Remove ' + list.length + ' tokens'
+    })
+  }
+
+  // ---------- 4. Duplicates: two tokens that hold the same value in every mode, neither pointing at the other
+  const literalKeys = keys.filter(key => !isAlias(system.tokens[key].value))
+  const signature = (key: string) => JSON.stringify([system.tokens[key].type, areaOf(key, system.tokens[key]), ...(modes.length ? modes : ['']).map(mode => resolved(system, key, mode && mode !== modes[0] ? mode : undefined))])
+  const bySig = new Map<string, string[]>()
+  for (const key of literalKeys) { const sig = signature(key); bySig.set(sig, [...(bySig.get(sig) ?? []), key]) }
+  for (const list of bySig.values()) {
+    if (list.length < 2) continue
+    const [keep, ...rest] = [...list].sort(better)
+    const area = areaOf(keep, system.tokens[keep])
+    if (area === 'Other') continue
+    findings.push({
+      id: 'duplicate|' + list.sort().join('|'), kind: 'duplicate', area, token: keep, tokens: rest,
+      title: rest.join(', ') + (rest.length === 1 ? ' holds' : ' hold') + ' the same value as ' + keep,
+      sub: area + ' · ' + list.length + ' tokens, one value' + (modes.length > 1 ? ' in every mode' : ''),
+      action: 'Point ' + (rest.length === 1 ? rest[0] : rest.length + ' tokens') + ' at ' + keep
+    })
+  }
+
+  const order = (f: Finding) => checkAreas.indexOf(f.area) * 10 + ['contrast', 'hard-coded', 'duplicate', 'unused'].indexOf(f.kind)
+  findings.sort((a, b) => order(a) - order(b))
+  const withFindings = new Set(findings.map(f => f.area))
+  return { findings, clean: checkAreas.filter(area => area !== 'Other' && !withFindings.has(area)), files: sources.length, tokens: keys.length, modes }
+}
+
+/** The one change a finding's action drafts. Code edits for a hard-coded value; token changes for the rest. */
+export function fixFor(system: System, finding: Finding): Draft | undefined {
+  if (finding.kind === 'hard-coded' && finding.places?.length) {
+    const byFile = new Map<string, Place[]>()
+    for (const place of finding.places) byFile.set(place.file, [...(byFile.get(place.file) ?? []), place])
+    const n = finding.places.length
+    return {
+      title: 'Use ' + finding.token + ' for ' + finding.literal,
+      rationale: finding.literal + ' is written out in ' + n + (n === 1 ? ' place' : ' places') + ' where ' + finding.token + ' already holds ' + finding.literal + '. Pointing ' + (n === 1 ? 'it' : 'them') + ' at the token changes nothing on screen today' + (finding.sub.includes('Dark') ? ' in ' + modesOf(system)[0] + '; in the other modes ' + (n === 1 ? 'it follows' : 'they follow') + ' the token' : '') + ', and ' + (n === 1 ? 'it follows' : 'they follow') + ' ' + finding.token + ' from now on.',
+      changes: [...byFile].map(([file, places]) => ({ kind: 'code' as const, id: file, value: { edits: places.map(p => ({ line: p.line, before: p.before, after: p.after })) } }))
+    }
+  }
+  if (finding.kind === 'unused' && finding.tokens?.length) return {
+    title: finding.tokens.length === 1 ? 'Remove ' + finding.tokens[0] : 'Remove ' + finding.tokens.length + ' unused tokens',
+    rationale: 'No code reads ' + (finding.tokens.length === 1 ? finding.tokens[0] : 'these tokens') + ' and no token points at ' + (finding.tokens.length === 1 ? 'it' : 'them') + '.',
+    changes: finding.tokens.map(id => ({ kind: 'token' as const, id, value: null }))
+  }
+  if (finding.kind === 'duplicate' && finding.token && finding.tokens?.length) return {
+    title: 'Point ' + finding.tokens.join(', ') + ' at ' + finding.token,
+    rationale: finding.tokens.join(', ') + (finding.tokens.length === 1 ? ' holds' : ' hold') + ' the same value as ' + finding.token + ' in every mode. As an alias ' + (finding.tokens.length === 1 ? 'it keeps' : 'they keep') + ' that value and follows ' + finding.token + ' from now on.',
+    changes: finding.tokens.map(id => {
+      const token = system.tokens[id]
+      const { modes: _, ...rest } = token
+      return { kind: 'token' as const, id, value: { ...rest, value: '{' + finding.token + '}' } as Token }
+    })
+  }
+  return undefined
+}
+
+/** Near-identical colors (Import from code asks before merging them): pairs closer than a person can tell apart. */
+export function nearColors(system: Pick<System, 'tokens' | 'modes'>, limit = 0.012) {
+  const keys = Object.keys(system.tokens).filter(key => system.tokens[key].type === 'color' && !isAlias(system.tokens[key].value))
+  const modes = modesOf(system as System)
+  const rgb = (key: string, mode?: string) => rgbOf(resolved(system as System, key, mode))
+  const out: { a: string; b: string; distance: number }[] = []
+  for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) {
+    const d = Math.max(...(modes.length ? modes : ['']).map(mode => { const m = mode && mode !== modes[0] ? mode : undefined; const p = rgb(keys[i], m), q = rgb(keys[j], m); return p && q ? distance(p, q) : 1 }))
+    if (d > 0 && d < limit) out.push({ a: keys[i], b: keys[j], distance: d })
+  }
+  return out
+}
+export { distance }
