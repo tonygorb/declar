@@ -1,0 +1,3 @@
+#!/bin/sh
+# A stand-in for the claude CLI in tests: not signed in to anything, it answers `auth status` and runs one scripted turn.
+exec node "$(dirname "$0")/../fake-claude.mjs" "$@"

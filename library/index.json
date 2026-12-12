@@ -44,7 +44,7 @@
    "Dark dimmed high contrast"
   ],
   "aliases": 187,
-  "bytes": 65073,
+  "bytes": 65071,
   "description": "GitHub’s design system, from @primer/primitives 11.10.1 (MIT). Colors in 14 themes, text styles, spacing and radius. Shadows, borders, motion and deprecated names are not included."
  },
  {

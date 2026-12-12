@@ -203,7 +203,7 @@ export function Overview({ workspace, onReview, shown, heading = 'Areas', to }: 
   const n = counts(workspace)
   const colors = tokensIn(system, 'color').slice(0, 8).map(([key]) => css(system, key))
   const space = tokensIn(system, 'spacing').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined && v > 0).sort((a, b) => a - b).slice(0, 6)
-  const radii = tokensIn(system, 'radius').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined).sort((a, b) => a - b).slice(0, 3)
+  const radii = tokensIn(system, 'radius').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined).sort((a, b) => a - b).filter((v, i, all) => all.indexOf(v) === i).slice(0, 3)
   const font = fontOf(system)
   const [firstGuide] = Object.values(system.guidelines)
   const primary = roleColor(system, 'action.primary', 'var(--ink)'), quiet = roleColor(system, 'surface.quiet', 'var(--inset)'), ink = roleColor(system, 'ink.primary', 'var(--ink)')
@@ -222,7 +222,7 @@ export function Overview({ workspace, onReview, shown, heading = 'Areas', to }: 
       <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{item.title}</b><small>Pending change · by {item.author}, {ago(item.created)}</small>
         <button className="d-btn on-window" onClick={() => onReview(item.id)}>Review</button></div></div>)}</div></>}
     <h2 className="ovs">{heading}</h2>
-    <div className="ovg2">{cards.map(area => <a className="ovk" key={area} href={to ? to(area) : href({ page: 'project', id: repo.id, area })}>
+    <div className="ovg2">{cards.map(area => <a className="ovk" key={area} href={to ? to(area) || undefined : href({ page: 'project', id: repo.id, area })}>
       <div className="t">{spec[area]}</div><b>{area[0].toUpperCase() + area.slice(1)}</b><small>{plural(n[area] || 0, label[area])}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</small></a>)}</div>
   </>
 }

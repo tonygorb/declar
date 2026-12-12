@@ -1,0 +1,191 @@
+// The Library (design flow "Start from the Library", build step 9): a gallery of open systems, a system opened read-only on the same pages
+// a project has, Duplicate (asks for a repo), and the duplicate as one change with one question. Markup follows tools/library.py and
+// tools/screens.py (lcard, library); values come from the shipped systems (library/, built by scripts/library/build.ts).
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { LibraryData, LibraryEntry } from '../../server/library.ts'
+import { cssValue, resolveToken, type Proposal, type Token } from '../../shared/system.ts'
+import type { ChatMessage, Repo, Workspace } from '../../shared/workspace.ts'
+import { api } from '../api.ts'
+import './library.css'
+import { Icon, RepoTile } from './icons.tsx'
+import { areaOf, plural } from './model.ts'
+import { Dialog, Popover, cx } from './shell.tsx'
+
+export type LibraryItem = LibraryEntry & { workspace: string }
+const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
+
+export function useLibrary() {
+  const [items, setItems] = useState<LibraryItem[]>()
+  useEffect(() => { void (api.library() as Promise<LibraryItem[]>).then(setItems).catch(() => setItems([])) }, [])
+  return items
+}
+
+// A system's own mark in its brand color (Simple Icons, CC0); a near-black mark takes the ink so it shows in Dark too.
+export function Mark({ entry, size = 40 }: { entry: Pick<LibraryEntry, 'mark' | 'name'>; size?: number }) {
+  const hex = entry.mark.hex.replace('#', '')
+  const lum = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)).reduce((sum, v, i) => sum + v * [0.299, 0.587, 0.114][i], 0)
+  return <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={entry.name} fill={lum < 60 ? 'currentColor' : entry.mark.hex} style={{ flex: 'none' }}><path d={entry.mark.path} /></svg>
+}
+
+// ---------- The gallery (screens.library): search, a filter, one card per system
+export function LibraryPage({ items, onDuplicate }: { items?: LibraryItem[]; onDuplicate: (entry: LibraryItem) => void }) {
+  const [query, setQuery] = useState('')
+  const [kind, setKind] = useState('All')
+  const [menu, setMenu] = useState('')
+  const close = useCallback(() => setMenu(''), [])
+  const kinds = ['All', 'Product systems', 'Component libraries']
+  const q = query.trim().toLowerCase()
+  const shown = (items || []).filter(item => (kind === 'All' || item.kind + 's' === kind) && (!q || (item.name + ' ' + item.org + ' ' + item.kind).toLowerCase().includes(q)))
+  return <div className="ppage"><h1>Library</h1>
+    <p className="lsub">Design systems that teams publish openly. Duplicate one to start a project from it, then change anything.</p>
+    <div className="ltools">
+      <label className="d-search"><Icon name="magnifying-glass" size={14} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search systems" aria-label="Search systems" /></label>
+      <span className="d-seg2" role="group" aria-label="Kind of system">{kinds.map(name => <button key={name} className={name === kind ? 'on' : ''} aria-pressed={name === kind} onClick={() => setKind(name)}>{name}</button>)}</span>
+    </div>
+    {items && !shown.length && <p className="lnone">No system matches.</p>}
+    <div className="pgrid">{shown.map(item => <div className="gcard" key={item.id} style={{ position: 'relative' }}>
+      <div className="gt">
+        <a className="gl" href={'#/p/' + item.workspace} aria-label={'Open ' + item.name} />
+        <span className="gm"><Mark entry={item} /></span>
+        {!!item.strip.length && <span className="gs">{item.strip.slice(0, 4).map((color, i) => <i key={i} style={{ background: color }} />)}</span>}
+        <button className="d-btn primary dup" onClick={() => onDuplicate(item)}><Icon name="copy" size={14} />Duplicate</button>
+      </div>
+      <button className="d-ib more" aria-label={'More for ' + item.name} aria-expanded={menu === item.id} onClick={() => setMenu(menu === item.id ? '' : item.id)}><Icon name="dots-three" /></button>
+      {menu === item.id && <Popover className="d-menu" style={{ position: 'absolute', right: 8, top: 44, width: 220, zIndex: 5 }} close={close}>
+        <button className="it" onClick={() => { close(); onDuplicate(item) }}><Icon name="copy" /><span>Duplicate</span></button>
+        <a className="it" href={item.source} target="_blank" rel="noreferrer" onClick={close}><Icon name="arrow-square-out" /><span>View the source</span></a>
+      </Popover>}
+      <b>{item.name}</b><small>{item.org} · {item.kind}</small>
+    </div>)}</div>
+  </div>
+}
+
+// ---------- A repo to put things into: the same row New project uses, with Change (the repos Declar found, or any folder)
+export function useRepoChoice(initial?: Repo) {
+  const [repo, setRepo] = useState<Repo | undefined>(initial)
+  const [searched, setSearched] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { void api.repos().then(list => setRepo(current => current ?? list[0])).catch(e => setError(e.message)).finally(() => setSearched(true)) }, [])
+  const choose = async () => {
+    setError('')
+    try {
+      const picked = await api.chooseFolder()
+      if (!picked.path) return
+      setRepo((await api.open(picked.path)).repo)
+    } catch (e) { setError((e as Error).message) }
+  }
+  return { repo, choose, error, setError, searched }
+}
+export function RepoRow({ choice }: { choice: ReturnType<typeof useRepoChoice> }) {
+  const { repo } = choice
+  return <div className="repo"><span className="oi"><RepoTile /></span>
+    <div><b>{repo ? repo.name : choice.searched ? 'No repo yet' : 'Looking for repos…'}</b><small>{repo ? home(repo.path) + ' · Git · ' + repo.branch : 'Any folder with a Git repo'}</small></div>
+    <button className="d-btn on-window" onClick={() => void choice.choose()}>{repo ? 'Change' : 'Choose'}</button></div>
+}
+
+// ---------- Duplicate (library.duplicate): asks for the repo, then makes one pending change in it
+export function DuplicateDialog({ entry, initial, close, onDuplicated }: { entry: LibraryEntry; initial?: Repo; close: () => void; onDuplicated: (repo: Repo, proposal: Proposal) => void }) {
+  const choice = useRepoChoice(initial)
+  const [busy, setBusy] = useState(false)
+  const { counts } = entry
+  const themes = entry.modes.length > 1 ? ' in ' + entry.modes.length + ' themes' : ''
+  const run = async () => {
+    if (!choice.repo) return
+    setBusy(true); choice.setError('')
+    try {
+      const opened = await api.open(choice.repo.path)
+      const made = await api.duplicateLibrary(opened.repo.id, entry.id)
+      onDuplicated(opened.repo, made.proposal)
+    } catch (e) { choice.setError((e as Error).message); setBusy(false) }
+  }
+  return <Dialog title={'Duplicate ' + entry.name} icon="copy" close={close}
+    head={<>
+      <button className="dx" onClick={close} aria-label="Close"><Icon name="x" size={14} /></button>
+      <span className="dtile"><Mark entry={entry} size={22} /></span>
+      <div><h3>Duplicate {entry.name}</h3><p>{entry.name} becomes a new project in your repo. Change anything after; {entry.org}’s copy stays as it is.</p></div>
+    </>}>
+    <div className="dlab">Into</div>
+    <RepoRow choice={choice} />
+    <p className="dupsum">{plural(counts.color, 'color')}{themes}, {plural(counts.typography, 'type token')}, {counts.spacing} spacing and {counts.radius} radius values. Only the tokens come along, not components.</p>
+    <p className="dupnote">Next, you review every token. Nothing is saved until you apply.</p>
+    {choice.error && <p className="d-err">{choice.error}</p>}
+    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn primary" disabled={!choice.repo || busy} onClick={() => void run()}>Duplicate</button></div>
+  </Dialog>
+}
+
+// ---------- The facts line under a Library system's title (system.DESC)
+export function libraryLine(entry: LibraryEntry) {
+  const [first, ...rest] = entry.modes
+  const themes = first ? first + (rest.length ? ' and ' + plural(rest.length, 'more theme') : '') : ''
+  return [entry.org, themes, 'read-only, from ' + entry.package].filter(Boolean).join(' · ')
+}
+
+// ---------- What a turn shows beyond its text: the steps Declar took, one question, and what to do next (screens.nexts)
+export function turnExtras({ workspace, onAnswer, onNext, publish }: {
+  workspace: Workspace; onAnswer: (proposal: string, value: string) => void; onNext: (action: string, message: ChatMessage) => void; publish?: boolean
+}) {
+  return (message: ChatMessage, where: 'before' | 'after'): ReactNode => {
+    if (where === 'before') return message.steps?.length ? <ul className="d-steps">{message.steps.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul> : null
+    const question = message.question
+    const answered = question?.answer
+    const next = message.next?.filter(item => item.action !== 'publish' || publish)
+    const lead = message.next?.[0]?.action
+    return <>
+      {question && <div className="qcard"><span className="cnt">Question 1 of 1</span><span className="q">{question.text}</span>
+        <div className="opts">{question.options.map(option => <button key={option.value} className={cx('opt', answered === option.value && 'on')} disabled={!!answered || workspace.proposals.find(item => item.id === question.proposal)?.status !== 'pending'}
+          onClick={() => onAnswer(question.proposal, option.value)}>{option.label}{option.note && <small>{option.note}</small>}</button>)}</div></div>}
+      {!!next?.length && <div className="d-next">{next.map(item => <button key={item.action} className={cx('d-btn', item.action === lead ? 'primary' : 'on-window')} onClick={() => onNext(item.action, message)}><Icon name={item.icon} size={14} />{item.label}</button>)}</div>}
+    </>
+  }
+}
+
+// ---------- The duplicate as one change (library.proposal): the same plain group list as Import from Figma
+const rows = 40
+export function LibraryProposal({ workspace, proposal, onApply, onReject }: {
+  workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void
+}) {
+  const origin = proposal.origin?.kind === 'library' ? proposal.origin : undefined
+  const [data, setData] = useState<LibraryData & { entry: LibraryEntry }>()
+  const [open, setOpen] = useState('')
+  const [more, setMore] = useState<Record<string, boolean>>({})
+  useEffect(() => { if (origin) void api.librarySystem(origin.id).then(setData).catch(() => undefined) }, [origin?.id])
+  const tokens = useMemo(() => Object.fromEntries(proposal.changes.flatMap(change => change.kind === 'token' && change.value ? [[change.id, change.value]] : [])), [proposal])
+  const ids = Object.keys(tokens)
+  const modes = (proposal.changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined) ?? []
+  const groups = useMemo(() => {
+    // The system's own groups where it names them (Primer's semantic, component and syntax colors), then what is left by area
+    const named = Object.entries(data?.groups ?? {}).map(([name, list]) => [name, list.filter(id => tokens[id])] as [string, string[]]).filter(([, list]) => list.length)
+    const taken = new Set(named.flatMap(([, list]) => list))
+    const byArea: Record<string, string[]> = {}
+    for (const id of ids) if (!taken.has(id)) (byArea[areaOf(id, tokens[id] as Token) ?? 'other'] ??= []).push(id)
+    const title: Record<string, string> = { color: 'colors', typography: 'typography', spacing: 'spacing', radius: 'radius', other: 'other tokens' }
+    const order = ['semantic colors', 'component colors']
+    named.sort((a, b) => (order.indexOf(a[0]) + 1 || 9) - (order.indexOf(b[0]) + 1 || 9))
+    return [...named, ...Object.entries(byArea).map(([area, list]) => [title[area] || area, list] as [string, string[]])]
+  }, [data, tokens, ids])
+  const shade = (id: string) => { try { return cssValue(resolveToken(tokens as never, id, undefined) as Token) } catch { return '' } }
+  const display = (id: string) => { const token = tokens[id] as Token; return token.type === 'color' ? shade(id) : token.type === 'typography' ? 'Type style' : cssValue(token) }
+  const status = proposal.status === 'pending' ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'
+  const waiting = !!origin && !origin.themes && proposal.status === 'pending'
+  const name = origin ? (data?.entry.name || proposal.title.replace(/^Duplicate /, '')) : proposal.title
+  return <>
+    <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
+      <div className="row"><h1>{'Duplicate ' + name}</h1><div className="acts">
+        {proposal.status === 'pending' && <><button className="d-btn danger" onClick={onReject}>Reject</button>
+          <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? 'Answer the question first' : undefined} onClick={() => { if (!waiting) onApply() }}>Apply change</button></>}</div></div>
+      <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {plural(ids.length, 'token')}{modes.length > 1 ? ' · ' + modes.length + ' themes' : ''}</p></div>
+    <div className="body"><div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, all new</small></div>
+      <div className="gxs">{groups.map(([group, list]) => {
+        const shown = open === group
+        const strip = group === 'semantic colors' || group === 'colors' ? list.slice(0, 6) : []
+        return <div key={group} className={cx('gx', shown && 'open')}>
+          <button aria-expanded={shown} onClick={() => setOpen(shown ? '' : group)}><b>{group}</b>
+            {!!strip.length && <span className="st">{strip.map(id => <i key={id} style={{ background: shade(id) }} />)}</span>}
+            <span className="sp" /><small>{list.length}</small><Icon name="caret-right" size={14} /></button>
+          {shown && <div className="rows">{list.slice(0, more[group] ? list.length : rows).map(id => <div className="row" key={id}>
+            {(tokens[id] as Token).type === 'color' ? <i style={{ background: shade(id) }} /> : <span />}<span className="n">{id}</span><span className="v">{display(id)}</span></div>)}
+            {list.length > rows && !more[group] && <button className="d-btn quiet more" onClick={() => setMore({ ...more, [group]: true })}>Show all {list.length}</button>}</div>}
+        </div>
+      })}</div></div></div>
+  </>
+}

@@ -55,7 +55,7 @@ export function convert() {
   for (const [name, entry] of Object.entries(docs)) {
     const id = key('--' + name.replace(/\.original$/, ''))
     const group = (entry.$extensions?.['org.primer.figma']?.group || '').trim()
-    if (tokens[id] && group) (groups[group + ' colors'] ??= []).push(id)
+    if (tokens[id] && group) (groups[(group === 'component (internal)' ? 'internal component' : group) + ' colors'] ??= []).push(id)
   }
   const grouped = new Set(Object.values(groups).flat())
   const rest = Object.keys(tokens).filter(id => !grouped.has(id))

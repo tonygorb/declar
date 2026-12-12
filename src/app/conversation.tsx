@@ -36,6 +36,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
     const items = await api.threads(repo)
     setList(items)
     const next = items.find(item => item.id === select) || items.find(item => item.id === thread?.id)
+    setLast(undefined)
     if (next) { setThread(next); setEngine(next.provider) }
   }, [repo, thread])
   useEffect(() => { if (!thread) setEngine(provider) }, [provider, thread])
@@ -143,7 +144,7 @@ export function Thread({ state, workspace, onReview, onReject, extra }: {
         : <div className="d-ans"><Markdown>{message.text}</Markdown></div>}
       {showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
       {extra?.(message, 'after')}
-      {!message.next && message.proposals?.map(id => { const item = find(id); return item ? <ChangeCard key={id} proposal={item} onReview={() => onReview(id)} onReject={() => onReject(id)} /> : null })}
+      {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <ChangeCard key={id} proposal={item} onReview={() => onReview(id)} onReject={() => onReject(id)} /> : null })}
     </div>
   })
   if (run) {
