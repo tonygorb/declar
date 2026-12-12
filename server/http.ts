@@ -12,7 +12,7 @@ import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun } from './composer.ts'
-import { dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, gitName, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, pullRequestState, updateFromMain } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand } from './agents.ts'
@@ -76,7 +76,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         res.writeHead(200, { 'Content-Type': mime[extname(path)] || 'application/octet-stream' })
         return createReadStream(path).pipe(res)
       }
-      if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current: opened() ?? { id: '', name: basename(startDir || ''), path: startDir || '', branch: '' }, ...(openError ? { openError } : {}), appRepo: resolve(project), ...getSettings(), gitName: gitName(), dataPath, version: '0.1.0' })
+      if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current: opened() ?? { id: '', name: basename(startDir || ''), path: startDir || '', branch: '' }, ...(openError ? { openError } : {}), appRepo: resolve(project), ...getSettings(), dataPath, version: '0.1.0' })
       if (req.method === 'GET' && url.pathname === '/api/connections') return json(res, await connections())
       if (req.method === 'GET' && url.pathname === '/api/projects') return json(res, projects())
       if (req.method === 'GET' && url.pathname === '/api/agents') return json(res, agentsOverview(toolSpecs.map(tool => tool.name)))

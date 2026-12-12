@@ -50,3 +50,4 @@ html, body { margin: 0; background: var(--page); }
 /* frames.css carries system.py's .rec (a radius specimen); the New project row's "Recommended" keeps its own plain look */
 .np-o .rec { border-radius: 0; box-shadow: none; }
 .d-dialog:focus { outline: none; }
+.d-av { overflow: hidden; display: inline-block; flex: none; } .d-av img { display: block; width: 100%; height: 100%; object-fit: cover; }

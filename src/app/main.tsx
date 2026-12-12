@@ -60,9 +60,7 @@ function App() {
   useEffect(() => {
     void api.boot().then(result => {
       setBoot(result)
-      // Until the person names themselves, Declar uses git's user.name (never asks for it)
-      const named = result.profile.name === defaultProfile.name && result.gitName
-      setProfile(named ? { ...result.profile, name: result.gitName!, initials: result.gitName!.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() } : result.profile)
+      setProfile(result.profile)
       const onboarded = isPublic ? !!localStorage.getItem('declar-onboarded') : result.onboarded
       if (!onboarded && route.page !== 'welcome' && route.page !== 'first') go({ page: 'welcome' })
     }).catch(e => setLoadError((e as Error).message))
@@ -121,8 +119,9 @@ function App() {
     return () => removeEventListener('keydown', key)
   }, [workspace, conversation])
 
+  // Identity comes from GitHub only (D054): the login and avatar once connected, and nothing before that
   const github = connections?.github.state === 'ready' ? connections.github.account : undefined
-  const account = github || profile.name
+  const account = connections?.github.state === 'ready' ? connections.github : undefined
   const compact = useCompact()
   const [phoneTab, setPhoneTab] = useState<'conv' | 'page'>('page')
   const [sheet, setSheet] = useState(false)
@@ -199,18 +198,18 @@ function App() {
   const openNew = (way?: Way) => { setNewWay(way); setOverlay('new') }
 
   const sideFor = (on: 'home' | 'projects' | 'library' | 'search' | '', current?: string) =>
-    <Sidebar on={on} projects={projects} current={current} account={account} initials={profile.initials} accountOpen={overlay === 'account'}
+    <Sidebar on={on} projects={projects} current={current} account={account} accountOpen={overlay === 'account'}
       onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onSearch={() => { setSheet(false); setOverlay('search') }} />
   let screen: ReactNode
-  if (route.page === 'welcome') screen = <Welcome name={boot?.gitName || (profile.name !== defaultProfile.name ? profile.name : undefined)} onStart={() => go({ page: 'first', step: 1 })} />
-  else if (route.page === 'first') screen = <FirstRun initials={profile.initials} connections={connections} provider={profile.provider} onProvider={setProvider}
+  if (route.page === 'welcome') screen = <Welcome onStart={() => go({ page: 'first', step: 1 })} />
+  else if (route.page === 'first') screen = <FirstRun connections={connections} provider={profile.provider} onProvider={setProvider}
     onDone={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }) }}
     onOpen={(repo, start) => void create(repo, start === 'code' ? 'code' : start === 'starter' ? 'starter' : start as Way)} />
   else if (route.page === 'project') {
     const project = projects.find(p => p.id === route.id)
     const lib = workspace?.library ? library?.find(item => item.id === workspace.library) : undefined
     const color = lib?.strip[0] || project?.colors[0] || 'var(--ink-4)'
-    const rail = <Rail on={workspace?.library ? 'library' : ''} initials={profile.initials} onSearch={() => setOverlay('search')} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onConversation={() => setConvOpen(o => !o)} news={false} />
+    const rail = <Rail on={workspace?.library ? 'library' : ''} account={account} onSearch={() => setOverlay('search')} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onConversation={() => setConvOpen(o => !o)} news={false} />
     if (!workspace) screen = <ProjectShell rail={rail} left={null}>{loadError ? <><div className="d-pbar" /><CouldntOpen message={loadError} onRetry={() => location.reload()} /></> : <Loading id={route.id} area={route.area} view={route.view} />}</ProjectShell>
     else {
       const sample = isExample(workspace.repo.id)
@@ -290,7 +289,7 @@ function App() {
         {global}
       </>
       screen = compact
-        ? <PhoneShell tab={phoneTab} onTab={setPhoneTab} initials={profile.initials} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet}
+        ? <PhoneShell tab={phoneTab} onTab={setPhoneTab} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet}
             side={sideFor('', project?.id)} over={projectOver}>{phoneTab === 'conv' ? <div className="fill">{left}</div> : <div className="ppane">{page}</div>}</PhoneShell>
         : <div className={convOpen ? 'conv-open' : ''} style={{ display: 'contents' }}><ProjectShell rail={rail} left={left} over={projectOver}>{page}</ProjectShell></div>
     }
@@ -305,7 +304,7 @@ function App() {
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
     else body = boot?.openError && route.page === 'home' ? <CouldntOpen message={boot.openError} onRetry={() => void api.boot().then(setBoot)} /> : <Home engine={engine} onWay={way => openNew(way)} onPrompt={() => openNew('references')} onFiles={found => files.open(found)} />
     screen = compact
-      ? <PhoneShell initials={profile.initials} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
+      ? <PhoneShell account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
           <main className="apage">{top && <div className="d-top">{top}</div>}{body}</main></PhoneShell>
       : <AppShell side={side} top={top} over={global}>{body}</AppShell>
   }

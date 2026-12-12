@@ -10,11 +10,10 @@ import { Mark, cx } from './shell.tsx'
 const here = /Mac/.test(navigator.platform) ? 'this Mac' : 'this computer'
 const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
 
-export function Welcome({ name, onStart }: { name?: string; onStart: () => void }) {
-  const first = name?.trim().split(/\s+/)[0]
+export function Welcome({ onStart }: { onStart: () => void }) {
   return <div className="ob obw"><div className="top"><span className="sp" style={{ flex: 1 }} /></div>
     <div className="wc"><span className="obmark"><Logo size={30} /></span>
-      <h1>{first ? `Hi ${first}, welcome to Declar` : 'Welcome to Declar'}</h1>
+      <h1>Welcome to Declar</h1>
       <p>Your app's design system, kept in its repo. You and your agent change it; you approve every change.</p>
       <button className="d-btn primary big" onClick={onStart}>Get started</button><small>Three quick questions, about a minute</small></div>
   </div>
@@ -41,8 +40,8 @@ const starts: Record<Exclude<Start, 'starter'>, { title: string; line: string; m
   references: { title: 'Start from references', line: 'Screenshots or links; Declar drafts one system to review', mark: () => <Tile icon="images" color={tileColor.references} /> }
 }
 
-export function FirstRun({ connections, provider, onProvider, onDone, onOpen, initials }: {
-  initials: string; connections?: Connections; provider: Provider; onProvider: (provider: Provider) => void
+export function FirstRun({ connections, provider, onProvider, onDone, onOpen }: {
+  connections?: Connections; provider: Provider; onProvider: (provider: Provider) => void
   onDone: () => Promise<void>; onOpen: (repo: Repo, start: Start) => void
 }) {
   const [step, setStep] = useState(0)
@@ -123,7 +122,7 @@ export function FirstRun({ connections, provider, onProvider, onDone, onOpen, in
   const placeholder = ['Or name another agent', 'Or paste a repo path', 'Or describe the system you want', 'Ask about the result'][step]
   return <div className="ob" style={{ position: 'relative' }}>
     <i className="obp" style={{ width: pct + '%' }} />
-    <div className="top"><span className="mark"><Logo size={14} /></span><span className="sp" style={{ flex: 1 }} /><span className="d-av">{initials}</span></div>
+    <div className="top"><span className="mark"><Logo size={14} /></span><span className="sp" style={{ flex: 1 }} /></div>
     <div className="th2">{thread}{error && <div className="d-turn"><div className="d-note"><Icon name="x-circle" size={14} /><span>{error}</span></div></div>}</div>
     <div className="d-win d-comp cmp2"><div className="ta"><textarea rows={1} value={text} placeholder={placeholder} aria-label={placeholder} onChange={e => setText(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} /></div>
