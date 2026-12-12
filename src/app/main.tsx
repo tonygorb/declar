@@ -260,7 +260,7 @@ function App() {
       const area = route.area
       const n = counts(workspace)
       const publish = lib ? <button className="d-btn primary" onClick={() => { setDuplicating(lib); setOverlay('duplicate') }}><Icon name="copy" size={14} />Duplicate</button>
-        : <button className="d-btn primary" disabled={sample} onClick={() => setOverlay('publish')}>Publish</button>
+        : workspace.initialized ? <button className="d-btn primary" disabled={sample} onClick={() => setOverlay('publish')}>Publish</button> : null  // no system yet, nothing to publish (adopt frames)
       const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={compact ? null : publish} />
       let page: ReactNode
       const refsRun = conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references')

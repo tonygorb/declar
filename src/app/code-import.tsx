@@ -16,7 +16,8 @@ export function CodeImportDialog({ initial, close, onImport }: { initial?: Repo;
   const [busy, setBusy] = useState(false)
   // With no repo given, the one opened last
   useEffect(() => { if (!initial) void api.repos().then(list => setRepo(list[0]), e => setError((e as Error).message)) }, [initial])
-  useEffect(() => { setScan(undefined); if (repo) void api.scan(repo.id).then(setScan, e => setError((e as Error).message)) }, [repo])
+  // A repo found on disk is opened before it is read
+  useEffect(() => { setScan(undefined); if (repo) void api.open(repo.path).then(opened => api.scan(opened.repo.id)).then(setScan, e => setError((e as Error).message)) }, [repo])
   const change = async () => {
     setError('')
     try {

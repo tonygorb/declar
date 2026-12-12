@@ -119,7 +119,7 @@ export function ImportThread({ state, workspace, shown, onReview, onReject }: { 
   const version = 1 + workspace.proposals.filter(p => p.status === 'applied').length
   const ready = ended && !question && answered.length > 0 && proposal?.status === 'pending' && state.detail
   return <>
-    <div className="d-you">Import the styles in this repo.</div>
+    <div className="d-you">Import the styles already in this repo.</div>
     <div className="d-turn">
       <div className="d-meta"><Mark /><b>Declar</b>{!busy(run) && <span className="dim">{elapsed(run.started, run.finished)}</span>}</div>
       {ended ? <>

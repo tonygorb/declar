@@ -72,3 +72,6 @@ export function fontOf(system: System) {
   return undefined
 }
 export const roleColor = (system: System, role: string, fallback: string) => system.tokens[role]?.type === 'color' ? css(system, role) || fallback : fallback
+
+/** The agent that runs inside Declar is called Declar (the person picks Claude Code or Codex to run it); other authors, such as an outside agent, keep their names. */
+export const authorName = (author: string) => author === 'Claude Code' || author === 'Codex' ? 'Declar' : author

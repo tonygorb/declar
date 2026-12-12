@@ -6,7 +6,7 @@ import type { Reference, Repo, Workspace } from '../../shared/workspace.ts'
 import { Overview } from './pages.tsx'
 import { Icon } from './icons.tsx'
 import { RepoRow, useRepoChoice } from './library.tsx'
-import { plural } from './model.ts'
+import { authorName, plural } from './model.ts'
 import type { Area } from './route.ts'
 import { Dialog, cx } from './shell.tsx'
 
@@ -151,7 +151,7 @@ export function DraftOverview({ workspace, proposal, onApply, applying }: { work
   const concept = useMemo<Workspace>(() => ({ ...workspace, system, proposals: [] }), [workspace, system])
   return <>
     <h2 className="ovs">Needs you</h2>
-    <div className="pfl ovn"><div className="pfw"><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{proposal.title}</b><small>Pending change · by {proposal.author}, just now</small>
+    <div className="pfl ovn"><div className="pfw"><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{proposal.title}</b><small>Pending change · by {authorName(proposal.author)}, just now</small>
       <button className="d-btn primary" disabled={applying} onClick={onApply}>Apply</button></div></div></div>
     <Overview workspace={concept} onReview={() => undefined} shown={draftAreasOf(system)} heading="The draft" to={() => ''} />
   </>

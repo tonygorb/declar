@@ -165,7 +165,7 @@ export function startImport(repo: Repo) {
   }
   const proposal = draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${best.file}: ${plural(tokens.length, 'token')}${modes.length ? ' in ' + modes.join(' and ') : ''}.`, changes }, 'Declar')
   const thread: Thread = { id: randomUUID(), title: 'Import from code', provider: getSettings().profile.provider, created: new Date().toISOString(),
-    messages: [{ role: 'user', text: 'Import the styles in this repo.' }] }
+    messages: [{ role: 'user', text: 'Import the styles already in this repo.' }] }
   const dev = devScript(repo)
   const run: ImportRun = {
     thread: thread.id, started: thread.created, status: 'asking', steps, folder: home(repo.path), captures: [], proposal: proposal.id, questions, changes,

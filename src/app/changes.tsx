@@ -9,7 +9,7 @@ import type { Workspace } from '../../shared/workspace.ts'
 import { request } from '../api.ts'
 import { diffRows } from './check.tsx'
 import { Icon } from './icons.tsx'
-import { areaOf, plural } from './model.ts'
+import { areaOf, authorName, plural } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
 import { FloatBar, PageHead, cx } from './shell.tsx'
@@ -118,7 +118,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, ch
   const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className="d-btn primary" disabled={busy} onClick={() => run(() => onDecide('apply'))}>Apply change</button></>
     : applied ? (proposal.published?.state === 'merged' ? undefined : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>)
     : <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
-  const by = proposal.author === workspace.system.name ? 'you' : proposal.author
+  const by = proposal.author === workspace.system.name ? 'you' : authorName(proposal.author)
   const when = applied && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)
   const line = <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), when, applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
   const stage = stageOf(workspace.system, proposal, applied)
@@ -167,7 +167,7 @@ export function ChangesPage({ workspace, checks }: { workspace: Workspace; check
     const sub = rows.length === 1 || rows.every(r => r.kind === rows[0].kind) && rows.length <= 2 ? rows.map(r => r.kind === 'token' ? r.name + ' · ' + shortWhat(r.what) : r.name).join(', ') : touches(item)
     return <a className="li chl" key={item.id} href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: item.id })}>
       <div className="nm"><b>{item.title}</b><small title={sub}>{sub}</small></div>
-      <span className="c">{item.author} · {when(item.decided ?? item.created)}</span>
+      <span className="c">{authorName(item.author)} · {when(item.decided ?? item.created)}</span>
       <span className="r"><span className="cst2"><Icon name={st.icon} size={14} />{st.label}</span></span></a>
   }
   const pending = list.filter(item => item.status === 'pending'), earlier = list.filter(item => item.status !== 'pending')

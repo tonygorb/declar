@@ -149,7 +149,7 @@ test('Import from code reads globals.css, drafts one change and asks before it r
   assert.match(run.questions[0].text, /^Your CSS writes out 1 font size, 10px, and the system has no type tokens for them\.$/)
   const ws = store.workspace(repo)
   assert.equal(ws.proposals[0].title, 'Import the styles in this repo')
-  assert.equal(store.threads(repo)[0].messages[0].text, 'Import the styles in this repo.')
+  assert.equal(store.threads(repo)[0].messages[0].text, 'Import the styles already in this repo.')
   const detail = adopt.importDetail(repo)!
   assert.equal(detail.counts.colors, 31)
   assert.deepEqual(detail.areas.map(a => [a.area, a.rows.length]), [['Color', 31], ['Radius', 1]])
