@@ -1,0 +1,168 @@
+// Check (build step 7), from the design check() and tools/loop.py spacing_change(): the findings page
+// (filters by area, one row per finding with its one action, the evidence under its row, clean areas in one line), a
+// finding's fix as a change that edits the code, and the check status the Overview and the floating bar show.
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import type { CheckRun } from '../../server/check.ts'
+import type { Finding, Place } from '../../shared/check.ts'
+import type { Proposal } from '../../shared/system.ts'
+import type { Thread, Workspace } from '../../shared/workspace.ts'
+import { api, request } from '../api.ts'
+import './adopt.css'
+import { Icon } from './icons.tsx'
+import { plural } from './model.ts'
+import { ago } from './pages.tsx'
+import { href } from './route.ts'
+import { FloatBar, PageHead, cx } from './shell.tsx'
+
+const scope = (id: string) => '/api/workspace/' + id
+export const checkApi = {
+  last: (id: string) => request<CheckRun | null>(scope(id) + '/check'),
+  run: (id: string, thread: boolean) => request<CheckRun>(scope(id) + '/check', { thread }),
+  fix: (id: string, finding: string) => request<Proposal>(scope(id) + '/check-fix', { id: finding })
+}
+
+export function useCheck(workspace: Workspace | undefined, show: (thread: Thread) => void, refresh: () => void) {
+  const repo = workspace?.repo.id
+  const [run, setRun] = useState<CheckRun | null>()
+  const [running, setRunning] = useState(false)
+  const [error, setError] = useState('')
+  const live = !!repo && repo !== 'example' && !!workspace?.initialized
+  const revision = workspace?.revision
+  useEffect(() => { setRun(undefined); if (live) void checkApi.last(repo!).then(setRun, () => setRun(null)) }, [repo, live])
+  const showThread = useCallback(async (id?: string) => { if (!repo || !id) return; const t = (await api.threads(repo)).find(item => item.id === id); if (t) show(t) }, [repo, show])
+  const start = useCallback(async (thread: boolean) => {
+    if (!repo) return
+    setRunning(true); setError('')
+    try { const next = await checkApi.run(repo, thread); setRun(next); if (thread) await showThread(next.thread) } catch (e) { setError((e as Error).message) } finally { setRunning(false) }
+  }, [repo, showThread])
+  // The status stays true to the code: a system that changed since the last run is checked again, quietly
+  useEffect(() => { if (live && run && revision && run.revision !== revision && !running) void start(false) }, [live, run, revision, running, start])
+  const fix = useCallback(async (finding: string) => {
+    if (!repo) throw new Error('Open a project first.')
+    const proposal = await checkApi.fix(repo, finding)
+    setRun(await checkApi.last(repo))
+    refresh()
+    await showThread(run?.thread)
+    return proposal
+  }, [repo, refresh, showThread, run?.thread])
+  const pendingFix = (finding: Finding) => {
+    if (!run || !workspace) return undefined
+    return Object.entries(run.fixes).find(([id, f]) => f.id === finding.id && workspace.proposals.some(p => p.id === id && p.status === 'pending'))?.[0]
+  }
+  return { run, running, error, start, fix, pendingFix, label: run ? (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') : undefined }
+}
+export type CheckState = ReturnType<typeof useCheck>
+
+// ---------- The evidence under a finding's row
+function Evidence({ finding }: { finding: Finding }) {
+  if (finding.places) return <div className="dblk">{finding.places.slice(0, 40).map(p => <div className="dl one" key={p.file + p.line}>
+    <span className="no">{p.line}</span><span className="mk" /><code title={p.file}>{under(p.before.trim(), finding.literal!)}</code></div>)}
+    {finding.places.length > 40 && <div className="dl one"><span className="no" /><span className="mk" /><code className="dim">{plural(finding.places.length - 40, 'more place')}</code></div>}</div>
+  if (finding.pairs) return <div className="ckev">{finding.pairs.map((p, i) => <div className="row" key={i}><span>{p.fg} on {p.bg}</span><span className="dim">{p.mode || 'All modes'}</span><span className="dim">{p.ratio.toFixed(2)} of {p.needs}</span></div>)}</div>
+  return <div className="ckev">{(finding.tokens ?? []).map(key => <div className="row" key={key}><span>{key}</span><span /><span className="dim">{finding.kind === 'duplicate' ? 'same as ' + finding.token : 'not read'}</span></div>)}</div>
+}
+function under(text: string, literal: string): ReactNode {
+  const parts = text.split(new RegExp('(' + literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i'))
+  return parts.map((part, i) => i % 2 ? <u key={i}>{part}</u> : part)
+}
+
+export function CheckPage({ workspace, state, onReview }: { workspace: Workspace; state: CheckState; onReview: (id: string) => void }) {
+  const { run } = state
+  const [area, setArea] = useState('All')
+  const [open, setOpen] = useState('')
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const repo = workspace.repo.id
+  const up = { text: 'Overview', to: href({ page: 'project', id: repo, area: 'overview' }) }
+  const again = <button className="d-btn quiet" disabled={state.running} onClick={() => void state.start(true)}><Icon name="arrows-clockwise" size={14} />{run ? 'Check again' : 'Check'}</button>
+  if (!workspace.initialized) return <><PageHead title="Check" up={up} line="Check reads the system file. Import from code or start a system first." /><div className="body" /></>
+  if (!run) return <><PageHead title="Check" up={up} line={state.running ? 'Checking…' : state.error || 'Not checked yet'} acts={again} /><div className="body" /><FloatBar /></>
+  const areas = [...new Set(run.findings.map(f => f.area))]
+  const shown = run.findings.filter(f => area === 'All' || f.area === area)
+  const clean = run.clean
+  const act = async (finding: Finding) => {
+    const pending = state.pendingFix(finding)
+    if (pending) return onReview(pending)
+    setBusy(finding.id); setError('')
+    try { const proposal = await state.fix(finding.id); onReview(proposal.id) } catch (e) { setError((e as Error).message) } finally { setBusy('') }
+  }
+  const line = (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') + ' · checked ' + (ago(run.at) === 'just now' ? 'just now' : ago(run.at)) + ' on version ' + run.version
+  return <>
+    <PageHead title="Check" up={up} line={state.running ? 'Checking…' : line} acts={again} />
+    <div className="body">
+      <div className="ckf">
+        {run.findings.length > 0 && <span className="d-seg2" role="tablist">{['All', ...areas].map(a => <button key={a} role="tab" aria-selected={a === area} className={a === area ? 'on' : ''} onClick={() => setArea(a)}>{a}<small>{a === 'All' ? run.findings.length : run.findings.filter(f => f.area === a).length}</small></button>)}</span>}
+        {clean.length > 0 && <span className="ckc"><Icon name="check-circle" size={14} />{clean.length === 1 ? clean[0] + ' is clean' : clean.slice(0, -1).join(', ') + ' and ' + clean[clean.length - 1] + ' are clean'}</span>}
+      </div>
+      {shown.length > 0 && <div className="pfl ckl">{shown.map(f => {
+        const pending = state.pendingFix(f)
+        const label = pending ? 'Review fix' : f.action
+        return <div className="pfw fr" key={f.id}><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b title={f.title}>{f.title}</b><small title={f.sub}>{f.sub}</small>
+          {label && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f)}>{label}</button>}
+          <button className="cv cvb" aria-label={open === f.id ? 'Hide where' : 'Show where'} aria-expanded={open === f.id} onClick={() => setOpen(open === f.id ? '' : f.id)}><Icon name={open === f.id ? 'caret-up' : 'caret-down'} size={12} /></button></div>
+          {open === f.id && <div className="pfx"><Evidence finding={f} /></div>}</div>
+      })}</div>}
+      {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
+    </div>
+    <FloatBar checks={state.label} />
+  </>
+}
+
+// ---------- Needs you, on the Overview: findings after the pending changes, each with its one action
+export function FindingRows({ state, onReview }: { state: CheckState; onReview: (id: string) => void }) {
+  const [error, setError] = useState('')
+  if (!state.run?.findings.length) return null
+  const shown = state.run.findings.filter(f => f.action || state.pendingFix(f)).slice(0, 3)
+  const act = async (f: Finding) => {
+    const pending = state.pendingFix(f)
+    if (pending) return onReview(pending)
+    try { onReview((await state.fix(f.id)).id) } catch (e) { setError((e as Error).message) }
+  }
+  return <>{shown.map(f => <div className="pfw" key={f.id}><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b>{f.title}</b><small>Finding · {f.sub.replace(/^[A-Z][a-z]+ · /, '')}</small>
+    <button className="d-btn on-window" onClick={() => void act(f)}>{state.pendingFix(f) ? 'Review' : f.action}</button></div></div>)}
+    {error && <p className="d-err">{error}</p>}</>
+}
+
+// ---------- A change that edits the code (a Check fix), as the design's spacing-change: why, every line as a table, the full diff and what was left alone
+export function CodeChange({ workspace, proposal, finding, onDecide, checks }: { workspace: Workspace; proposal: Proposal; finding?: Finding; onDecide: (decision: 'apply' | 'reject') => Promise<void>; checks?: string }) {
+  const [open, setOpen] = useState('')
+  const [error, setError] = useState('')
+  const repo = workspace.repo.id
+  const edits = proposal.changes.flatMap(c => c.kind === 'code' && c.value ? c.value.edits.map(e => ({ file: c.id, ...e })) : [])
+  const files = [...new Set(edits.map(e => e.file))]
+  const pending = proposal.status === 'pending'
+  const decide = (d: 'apply' | 'reject') => onDecide(d).catch(e => setError((e as Error).message))
+  const acts = pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button><button className="d-btn primary" onClick={() => void decide('apply')}>Apply change</button></>
+  const status = <><span className={cx('d-status', !pending && proposal.status)}>{pending ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</span>
+    <span className="dim">&nbsp;· {plural(edits.length, 'line')} of code{proposal.status === 'applied' ? ' · version ' + (1 + workspace.proposals.filter(p => p.status === 'applied' && p.created <= proposal.created).length) : ''} · by {proposal.author}</span></>
+  const places = new Map((finding?.places ?? []).map(p => [p.file + ':' + p.line, p]))
+  const literal = finding?.literal
+  const token = finding?.token
+  const steady = !finding?.sub.includes('follow the token')
+  const cell = (p: Place | undefined, text: string, swap: boolean) => {
+    if (!p || !literal) return <span className={swap ? undefined : 'o'}>{text.trim()}</span>
+    const parts = p.value.split(new RegExp('(' + literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i'))
+    return <span className={swap ? undefined : 'o'}>{parts.map((part, i) => i % 2 ? <u key={i}>{swap ? token : part}</u> : part)}</span>
+  }
+  return <>
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} acts={acts || undefined} />
+    <div className="body">
+      <div className="blk"><div className="why">{proposal.rationale}</div></div>
+      <div className="blk"><h2 className="s">What changes<small>{plural(edits.length, 'line')}{finding ? steady ? ' · nothing moves on screen' : ' · other modes follow the token' : ''}</small></h2>
+        <div className="sptbl"><div className="h"><span>Line</span><span>Rule</span><span>Sets</span><span>Now</span><span>After</span></div>
+          {edits.map(e => { const p = places.get(e.file + ':' + e.line); return <div key={e.file + e.line}><span className="n">{e.line}</span><span className="r" title={files.length > 1 ? e.file : undefined}>{p?.selector ?? e.file}</span><span>{p?.property ?? ''}</span>{cell(p, e.before, false)}{cell(p, e.after, true)}</div> })}
+        </div></div>
+      <div className="pfl">
+        {files.map(file => { const n = edits.filter(e => e.file === file).length; return <div className="pfw" key={file}><div className="pf"><span className="pi"><Icon name={/\.(css|scss)$/.test(file) ? 'file-css' : 'file-code'} size={14} /></span><b>{file}</b><small>the full diff · +{n} −{n}</small>
+          <button className="cv cvb" aria-expanded={open === file} aria-label="Show the diff" onClick={() => setOpen(open === file ? '' : file)}><Icon name={open === file ? 'caret-up' : 'caret-down'} size={12} /></button></div>
+          {open === file && <div className="pfx"><div className="dblk">{edits.filter(e => e.file === file).flatMap(e => [
+            <div className="dl del" key={e.line + '-'}><span className="no">{e.line}</span><span className="no" /><span className="mk">−</span><code>{e.before}</code></div>,
+            <div className="dl add" key={e.line + '+'}><span className="no" /><span className="no">{e.line}</span><span className="mk">+</span><code>{e.after}</code></div>])}</div></div>}</div> })}
+        {finding?.left && <div className="pfw"><div className="pf"><span className="pi"><Icon name="eye-slash" size={14} /></span><b>Left as they are</b><small>{plural(finding.left.count, 'other ' + finding.literal + ' value')}: {finding.left.why}</small></div></div>}
+      </div>
+      {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
+    </div>
+    <FloatBar checks={checks} />
+  </>
+}
+export const isCodeChange = (proposal: Proposal) => proposal.changes.length > 0 && proposal.changes.every(c => c.kind === 'code')

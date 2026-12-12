@@ -196,7 +196,7 @@ export function RemoveProject({ name, close, onRemove }: { name: string; close: 
 }
 
 // ---------- Inside a project: Overview (system._overview_body): what needs you, then every area as a card
-export function Overview({ workspace, onReview }: { workspace: Workspace; onReview: (id: string) => void }) {
+export function Overview({ workspace, onReview, findings, flagged }: { workspace: Workspace; onReview: (id: string) => void; findings?: ReactNode; flagged?: Partial<Record<Area, number>> }) {
   const { system, repo } = workspace
   const pending = workspace.proposals.filter(item => item.status === 'pending')
   const n = counts(workspace)
@@ -217,12 +217,12 @@ export function Overview({ workspace, onReview }: { workspace: Workspace; onRevi
   const label: Record<string, string> = { color: 'token', typography: 'token', spacing: 'token', radius: 'token', components: 'component', guidelines: 'guideline' }
   const cards = (['color', 'typography', 'spacing', 'radius', 'components', 'guidelines'] as Area[])
   return <>
-    {!!pending.length && <><h2 className="ovs">Needs you</h2><div className="pfl ovn">{pending.map(item =>
+    {(!!pending.length || !!findings) && <><h2 className="ovs">Needs you</h2><div className="pfl ovn">{pending.map(item =>
       <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{item.title}</b><small>Pending change · by {item.author}, {ago(item.created)}</small>
-        <button className="d-btn on-window" onClick={() => onReview(item.id)}>Review</button></div></div>)}</div></>}
+        <button className="d-btn on-window" onClick={() => onReview(item.id)}>Review</button></div></div>)}{findings}</div></>}
     <h2 className="ovs">Areas</h2>
     <div className="ovg2">{cards.map(area => <a className="ovk" key={area} href={href({ page: 'project', id: repo.id, area })}>
-      <div className="t">{spec[area]}</div><b>{area[0].toUpperCase() + area.slice(1)}</b><small>{plural(n[area] || 0, label[area])}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</small></a>)}</div>
+      <div className="t">{spec[area]}</div><b>{area[0].toUpperCase() + area.slice(1)}{!!flagged?.[area] && <span className="w"><Icon name="warning" size={14} />{plural(flagged[area]!, 'finding')}</span>}</b><small>{plural(n[area] || 0, label[area])}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</small></a>)}</div>
   </>
 }
 export { factsLine, version }

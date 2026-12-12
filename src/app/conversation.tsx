@@ -63,7 +63,9 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   }, [repo, thread])
   const fresh = useCallback(() => { if (!active.current) { setThread(undefined); setLast(undefined) } }, [])
   const open = useCallback((id: string) => { const item = list.find(t => t.id === id); if (item && !active.current) { setThread(item); setEngine(item.provider); setLast(undefined) } }, [list])
-  return { list, thread, run, last, engine, setEngine, send, stop, fresh, open, busy: !!run }
+  // A thread Declar started itself (Import from code, Check) comes in from the server and opens
+  const show = useCallback((item: Thread) => { if (active.current) return; setThread(item); setList(items => [item, ...items.filter(t => t.id !== item.id)]); setLast(undefined) }, [])
+  return { list, thread, run, last, engine, setEngine, send, stop, fresh, open, show, busy: !!run }
 }
 export type ConversationState = ReturnType<typeof useConversation>
 
@@ -100,7 +102,8 @@ function RunLine({ seconds, steps }: { seconds: number; steps: Step[] }) {
 export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposal; onReview: () => void; onReject: () => void }) {
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div></div>
   const kinds = proposal.changes.reduce<Record<string, number>>((all, change) => ({ ...all, [change.kind]: (all[change.kind] || 0) + 1 }), {})
-  const what = Object.entries(kinds).map(([kind, n]) => n + ' ' + (kind === 'modes' ? 'mode list' : kind + (n === 1 ? '' : 's'))).join(', ')
+  const code = proposal.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits.length] as const] : [])
+  const what = code.length ? code.map(([file, n]) => n + (n === 1 ? ' line in ' : ' lines in ') + file).join(', ') : Object.entries(kinds).map(([kind, n]) => n + ' ' + (kind === 'modes' ? 'mode list' : kind + (n === 1 ? '' : 's'))).join(', ')
   return <div className="d-change enter">
     <div className="ch"><b>{proposal.title}</b><span className="sp" /></div>
     <div className="vline">{what}</div>
@@ -183,7 +186,7 @@ export function Composer({ state, connections, placeholder, attached, setAttache
       <button className="d-ib round" aria-label="Attach" title="Attach (⌘U)"><Icon name="plus" size={14} /></button>
       <span className="sp" />
       <Engine name={engines[state.engine]} off={notReady} onClick={() => setMenu(menu === 'engine' ? '' : 'engine')} />
-      {state.busy ? <button className="d-ib send" aria-label="Stop" onClick={state.stop}><Icon name="stop" size={14} /></button>
+      {state.busy ? <button className="d-btn stopb" onClick={state.stop}><Icon name="stop" size={12} />Stop</button>
         : <button className={cx('d-ib send', !canSend && 'is-disabled')} aria-label="Send" disabled={!canSend} onClick={submit}><Icon name="arrow-up" size={14} /></button>}
     </div>
     {menu === 'engine' && <Popover className="d-menu" style={{ position: 'absolute', right: 8, bottom: 'calc(100% + 6px)', width: 220, zIndex: 6 }} close={close}>

@@ -46,8 +46,20 @@ function color(text: string): unknown {
     const alpha = match[4] === undefined ? undefined : match[4].endsWith('%') ? parseFloat(match[4]) / 100 : parseFloat(match[4])
     return { colorSpace: 'srgb', components: [match[1], match[2], match[3]].map(n => Number((parseFloat(n) / 255).toFixed(6))), ...(alpha === undefined ? {} : { alpha }) }
   }
+  // oklch(), oklab() and hsl(), as shadcn/ui and Tailwind 4 write them; DTCG keeps each in its own color space.
+  match = /^(oklch|oklab|hsla?)\(\s*([-\d.]+%?|none)[\s,]+([-\d.]+%?|none)[\s,]+([-\d.]+(?:deg)?%?|none)(?:\s*[/,]\s*([\d.]+%?))?\s*\)$/i.exec(text)
+  if (match) {
+    const space = match[1].toLowerCase().replace('hsla', 'hsl')
+    const part = (raw: string, percent: number) => raw === 'none' ? 'none' : raw.endsWith('%') ? Number((parseFloat(raw) / 100 * percent).toFixed(6)) : parseFloat(raw)
+    // Percentages: oklch and oklab lightness 100% = 1, chroma, a and b 100% = 0.4; hsl keeps saturation and lightness 0 to 100.
+    const components = space === 'hsl' ? [part(match[2], 1), part(match[3], 100), part(match[4], 100)] : [part(match[2], 1), part(match[3], 0.4), part(match[4], space === 'oklab' ? 0.4 : 1)]
+    const alpha = match[5] === undefined ? undefined : match[5].endsWith('%') ? parseFloat(match[5]) / 100 : parseFloat(match[5])
+    return { colorSpace: space, components, ...(alpha === undefined ? {} : { alpha }) }
+  }
   return undefined
 }
+/** A CSS color literal as DTCG, or undefined (exported for Check). */
+export const readColor = (text: string) => { const value = color(text.trim()); return typeof value === 'object' ? value as { colorSpace: string; components: (number | 'none')[]; alpha?: number } : undefined }
 
 function dimension(text: string): unknown {
   const alias = ref(text)

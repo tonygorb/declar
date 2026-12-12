@@ -338,4 +338,9 @@
 /* used by: typography */
 :where(.f-typography) {
 .tyg{display:grid;grid-template-columns:1fr 1fr;gap:12px}.tyc{border-radius:var(--r-object);background:var(--window);padding:24px;display:grid;gap:12px}.tyc .big{font-size:72px;line-height:1;letter-spacing:-.02em}.tyc .abc{font-size:15px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tyc .ft{display:grid;gap:2px;margin-top:12px}.tyc .ft b{font:var(--type-body-strong)}.tyc .ft small{font:var(--type-label);color:var(--ink-3)}
+}/* used by: spacing-change (loop.py EXTRA) */
+:where(.f-spacing-change) {
+.sptbl { display: grid; margin-bottom: 12px; font: var(--type-body); } .sptbl > div { display: grid; grid-template-columns: 48px minmax(0,1.5fr) 120px minmax(0,1fr) minmax(0,1fr); gap: 12px; height: 40px; align-items: center; border-top: 1px solid var(--line); }
+.sptbl > div.h { border-top: 0; height: 32px; font: var(--type-label); color: var(--ink-3); } .sptbl span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sptbl .n { color: var(--ink-3); font-variant-numeric: tabular-nums; } .sptbl .r { font: var(--type-body-strong); } .sptbl .o { color: var(--ink-3); } .sptbl u { text-decoration: none; background: var(--inset); border-radius: 4px; padding: 0 3px; color: var(--ink); }
 }

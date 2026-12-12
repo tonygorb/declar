@@ -1,0 +1,50 @@
+/* Import from code and Check: native controls inside the design's markup (adopt.py, loop.py, screens.py check), nothing new */
+.qcard button.opt { width: 100%; text-align: left; }
+.qcard .opt:is(:hover, .on) { background: var(--inset); }
+.qcard .opt.on::before { box-shadow: inset 0 0 0 4.5px var(--ink); }
+.qcard .opt-url { display: flex; gap: 6px; }
+.qcard .opt-url input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border-radius: var(--r-inner); background: var(--window); font: var(--type-body); }
+.qcard label.chk { cursor: pointer; } .qcard label.chk input { position: absolute; opacity: 0; width: 0; height: 0; }
+.qcard label.chk.on i { box-shadow: inset 0 0 0 7px var(--ink); }
+.qcard label.chk:has(input:focus-visible) i { outline: 2px solid var(--ink); outline-offset: 2px; }
+.d-find input { flex: 1; min-width: 0; font: var(--type-body); }
+.d-find input::placeholder { color: var(--ink-3); }
+a.sitem { display: block; color: inherit; }
+.tile.wait .ph .phx { display: grid; gap: 8px; justify-items: center; align-content: center; text-align: center; padding: 0 16px; }
+.uses .u .hx2 i.nc { background: var(--inset); }
+.ckf .d-seg2 button { height: 32px; padding: 0 12px; border-radius: var(--r-pill); display: flex; align-items: center; font: var(--type-label-strong); color: var(--ink-3); }
+.ckf .d-seg2 button.on { background: var(--window); color: var(--ink); }
+.pf button.cvb { display: grid; color: var(--ink-3); }
+.pfw .pf > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ckev { display: grid; gap: 2px; padding: 4px 8px 8px; font: var(--type-label); color: var(--ink-2); }
+.ckev .row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; min-height: 28px; }
+.ckev .row .dim { font-variant-numeric: tabular-nums; }
+/* Phones and narrow pages: the capture's list goes under it, the summary cards wrap, tables scroll */
+/* frames.css loads after this file, so these are scoped under .d to win */
+.d .pt.imp { --cols: var(--wide); }
+.d .d-tbar .d-find { min-width: 0; }
+@media (max-width: 900px) { .d .one { grid-template-columns: minmax(0, 1fr); } .d .sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .d .sgrid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  /* phones: the import table keeps the token and its values; the code table keeps rule, now and after */
+  .d .pt.imp { --cols: minmax(0, 1fr) repeat(var(--n), minmax(0, 1fr)); }
+  .d .pt.imp .wide { display: none; }
+  .d .sptbl > div { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .d .sptbl > div > :nth-child(1), .d .sptbl > div > :nth-child(3) { display: none; }
+  .d .ckf { flex-wrap: wrap; row-gap: 8px; }
+  /* finding rows: the title wraps and the action drops under it */
+  .d .ckl .pf { height: auto; min-height: 52px; flex-wrap: wrap; row-gap: 8px; padding: 10px; }
+  .d .ckl .pf b { flex: 1 1 calc(100% - 64px); white-space: normal; }
+  .d .ckl .pf small { display: none; }
+  .d .ckl .pf .d-btn { margin-left: 24px; }
+}
+.pt.scroll, .sptbl { overflow-x: auto; }
+/* The floating bar's filter as buttons (components.css draws it with spans) */
+.fb .seg button { height: 26px; padding: 0 12px; border-radius: var(--r-pill); display: inline-flex; align-items: center; font: var(--type-label-strong); color: var(--ink-3); }
+.fb .seg button.on { background: var(--window); color: var(--ink); }
+.pt .tr .cell { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .pt .tr .cell .hx2 { display: flex; max-width: 100%; } .pt .tr .k { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hx2 i { flex: none; }
+/* long finding titles truncate instead of running out of the row */
+.pfl > .pfw { min-width: 0; }
+.ckl .pf b, .pfw .pf b { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
+.ckl .pf small, .pfw .pf small { flex-shrink: 2; }

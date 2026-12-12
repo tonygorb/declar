@@ -1,49 +1,419 @@
-// The deterministic half of Import from code: find the repo's stylesheet with the most custom properties and read it into
-// tokens with its modes (shared/css-tokens.ts). Naming and grouping beyond that is the agent's work (build step 6).
+// Import from code (D028 to D031, D043). Declar reads the repo's styles (the stylesheet with the most custom properties,
+// or a DTCG / Tokens Studio file if one holds more), drafts one pending change, asks before it runs anything, starts the
+// app with its dev script, captures its pages and marks what each uses. It asks only where it can't decide: near-identical
+// colors, and a mode the system doesn't have yet. Everything Declar keeps about a run sits in its data folder.
+import { randomUUID } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { cssToResolver } from '../shared/css-tokens.ts'
-import { importChanges, importTokens } from '../shared/system.ts'
-import type { Repo } from '../shared/workspace.ts'
-import { draftProposal, gitSync, readSystem } from './store.ts'
+import { check, nearColors, type Finding } from '../shared/check.ts'
+import { hexOf, toRgb, type DtcgColor } from '../shared/color.ts'
+import { cssToResolver, readColor } from '../shared/css-tokens.ts'
+import { applyChanges, cssName, importChanges, importTokens, modesOf, resolveToken, tokenValue, type Change, type System, type Token } from '../shared/system.ts'
+import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
+import type { Repo, Thread } from '../shared/workspace.ts'
+import { browser, captureDir, devScript, routes, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
+import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
 
-export type Scan = { file?: string; colors: number; tokens: number; modes: string[]; issues: string[] }
-
-function stylesheets(repo: Repo) {
+// ---------- The repo's files
+const skip = /(^|\/)(node_modules|dist|dist-local|build|out|vendor|\.next|\.nuxt|\.svelte-kit|coverage|tests?|__tests__|fixtures|__fixtures__|\.declar)\//
+export function repoFiles(repo: Repo, patterns: string[], limit = 2_000_000) {
   let files: string[]
-  try { files = gitSync(repo.path, 'ls-files', '--cached', '--others', '--exclude-standard', '*.css').split('\n').filter(Boolean) } catch { return [] }
-  return files.filter(file => !/(^|\/)(node_modules|dist|build|vendor|\.next|coverage)\//.test(file)).filter(file => {
-    try { return statSync(join(repo.path, file)).size < 2_000_000 } catch { return false }
-  })
+  try { files = gitSync(repo.path, 'ls-files', '--cached', '--others', '--exclude-standard', '--', ...patterns).split('\n').filter(Boolean) } catch { return [] }
+  return files.filter(file => !skip.test(file)).filter(file => { try { return statSync(join(repo.path, file)).size < limit } catch { return false } })
+}
+const sourcePatterns = ['*.css', '*.scss', '*.tsx', '*.jsx', '*.ts', '*.js', '*.vue', '*.svelte', '*.html', '*.astro']
+export function sources(repo: Repo) {
+  return repoFiles(repo, sourcePatterns, 1_000_000).filter(file => !/\.(test|spec|d)\.[jt]sx?$|\.config\.[jt]s$/.test(file)).map(path => ({ path, text: readFileSync(join(repo.path, path), 'utf8') }))
 }
 
-function read(repo: Repo) {
-  let best: { file: string; css: string; count: number } | undefined
-  for (const file of stylesheets(repo)) {
+// ---------- Where the styles are
+type Read = { file: string; kind: 'css' | 'dtcg' | 'tokens-studio'; document: unknown; modes: string[]; issues: string[]; count: number }
+function read(repo: Repo): Read | undefined {
+  let best: Read | undefined
+  for (const file of repoFiles(repo, ['*.css'])) {
     const css = readFileSync(join(repo.path, file), 'utf8')
     const count = (css.match(/--[\w-]+\s*:/g) || []).length
-    if (count && (!best || count > best.count)) best = { file, css, count }
+    if (!count || (best && count <= best.count)) continue
+    const { resolver, modes, issues } = cssToResolver(css, { name: repo.name })
+    best = { file, kind: 'css', document: resolver, modes, issues, count }
+  }
+  for (const file of repoFiles(repo, ['*.tokens.json', '*.tokens', 'tokens.json', '**/tokens.json', '**/tokens/*.json', '*.dtcg.json'], 5_000_000)) {
+    let json: unknown
+    try { json = JSON.parse(readFileSync(join(repo.path, file), 'utf8')) } catch { continue }
+    const kind = tokensFormat(json)
+    const count = kind ? countTokens(json) : 0
+    if (!kind || !count || (best && count <= best.count)) continue
+    if (kind === 'dtcg') best = { file, kind, document: json, modes: [], issues: [], count }
+    else { const converted = tokensStudioToDtcg(json, repo.name); best = { file, kind, document: converted.document, modes: converted.modes, issues: converted.issues, count } }
   }
   return best
 }
 
+export type Scan = { file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string }
 export function scan(repo: Repo): Scan {
   const best = read(repo)
-  if (!best) return { colors: 0, tokens: 0, modes: [], issues: [] }
-  const { resolver, modes, issues } = cssToResolver(best.css, { name: repo.name })
-  const result = importTokens(resolver, {}, { modes: modes.length ? modes : undefined })
+  const dev = devScript(repo)?.command
+  if (!best) return { colors: 0, tokens: 0, modes: [], issues: [], dev }
+  const result = importTokens(best.document, {}, { modes: best.modes.length ? best.modes : undefined })
   const colors = Object.values(result.tokens).filter(token => token.type === 'color').length
-  return { file: best.file, colors, tokens: Object.keys(result.tokens).length, modes: result.modes ?? modes, issues: [...issues, ...result.issues] }
+  return { file: best.file, kind: best.kind, colors, tokens: Object.keys(result.tokens).length, modes: result.modes ?? best.modes, issues: [...best.issues, ...result.issues], dev }
 }
 
-// One pending change with every token the stylesheet holds. Nothing is written to the repo until it's applied.
-export function adopt(repo: Repo, author: string) {
+function importOf(repo: Repo, system: System) {
   const best = read(repo)
-  if (!best) throw new Error('Declar found no colors, sizes or fonts to adopt here.')
+  if (!best) throw new Error('Declar found no colors, sizes or fonts to import here.')
+  const current = modesOf(system)
+  const result = importTokens(best.document, system.tokens, { modes: best.modes.length ? best.modes : current.length ? current : undefined })
+  return { best, result, changes: importChanges(result, system) }
+}
+
+// One pending change with every token the styles hold. Nothing is written to the repo until it's applied.
+export function adopt(repo: Repo, author: string) {
   const { system } = readSystem(repo)
-  const { resolver, modes } = cssToResolver(best.css, { name: repo.name })
-  const result = importTokens(resolver, system.tokens, { modes: modes.length ? modes : undefined })
-  const changes = importChanges(result, system)
+  const { best, result, changes } = importOf(repo, system)
   if (!changes.length) throw new Error('The system already has every token in ' + best.file + '.')
   return draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${best.file}: ${Object.keys(result.tokens).length} tokens${result.modes?.length ? ' in ' + result.modes.join(' and ') : ''}.`, changes }, author)
+}
+
+// ---------- The import run
+export type Step = { text: string; value: string; bad?: boolean }
+export type Capture = { id: string; name: string; path: string; mode: string; status: 'waiting' | 'capturing' | 'done' | 'failed'; error?: string; file?: string; marks?: Marks }
+export type Question = { id: string; kind: 'merge' | 'mode'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string }
+export type ImportRun = {
+  thread: string; started: string; finished?: string
+  status: 'asking' | 'starting' | 'capturing' | 'wont-start' | 'done' | 'stopped'
+  steps: Step[]; ask?: 'run' | 'url'; command?: string; folder: string; url?: string; error?: string; trusted?: boolean
+  captures: Capture[]; proposal?: string; questions: Question[]; changes: Change[]; summary: string
+  source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[] }
+}
+const runFile = 'import.json'
+const active = new Map<string, { abort: AbortController; app?: Running }>()
+export const importRun = (repo: Repo) => readData<ImportRun | null>(repo, runFile, null)
+const save = (repo: Repo, run: ImportRun) => { writeData(repo, runFile, run); return run }
+const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+const home = (path: string) => process.env.HOME && path.startsWith(process.env.HOME + '/') ? '~' + path.slice(process.env.HOME.length) : path
+
+/** Starts an import: reads the code, drafts the change, asks before it runs the app (or, trusted, starts it). */
+export function startImport(repo: Repo) {
+  if (active.has(repo.id)) throw new Error('An import is already running.')
+  const previous = importRun(repo)
+  const { system, initialized } = readSystem(repo)
+  const { best, result, changes } = importOf(repo, system)
+  if (!changes.length) throw new Error('The system already has every token in ' + best.file + '.')
+  const tokens = Object.entries(result.tokens)
+  const colors = tokens.filter(([, token]) => token.type === 'color').length
+  const steps: Step[] = [{ text: 'Read ' + best.file, value: best.kind === 'css' ? plural(colors, 'color') : plural(tokens.length, 'token') }]
+  const modes = result.modes ?? []
+  if (modes.length > 1) {
+    const others = modes.slice(1)
+    const values = tokens.filter(([, token]) => token.modes && others.some(mode => token.modes && mode in token.modes)).length
+    steps.push({ text: 'Found ' + (others.length === 1 ? 'a ' + others[0] + ' theme' : others.join(' and ') + ' themes') + (best.kind === 'css' ? ' in the CSS' : ' in the file'), value: plural(values, 'value') })
+  }
+  // Real doubts only (D028): colors a person can't tell apart, and a mode an existing system doesn't have
+  const questions: Question[] = []
+  const after = applyChanges(system, changes)
+  for (const pair of nearColors({ tokens: Object.fromEntries(tokens), modes: modes.length ? modes : undefined } as System).slice(0, 6)) {
+    const [keep, other] = [pair.a, pair.b].sort((a, b) => a.length - b.length || a.localeCompare(b))
+    questions.push({ id: 'merge:' + other, kind: 'merge', keys: [keep, other], text: other + ' and ' + keep + ' are near-identical: ' + swatch(after, other) + ' and ' + swatch(after, keep) + '. Point ' + other + ' at ' + keep + '?',
+      options: [{ id: 'merge', label: 'Point ' + other + ' at ' + keep, recommended: true }, { id: 'keep', label: 'Keep both' }] })
+  }
+  const newModes = initialized && modesOf(system).length ? modes.filter(mode => !modesOf(system).includes(mode)) : []
+  for (const mode of newModes) {
+    const n = tokens.filter(([, token]) => token.modes && mode in token.modes).length
+    questions.push({ id: 'mode:' + mode, kind: 'mode', mode, text: 'Your ' + (best.kind === 'css' ? 'CSS' : 'tokens file') + ' has a ' + mode + ' theme the system doesn’t know about: ' + plural(n, 'value') + '. Add ' + mode + ' as a mode?',
+      options: [{ id: 'add', label: 'Add ' + mode + ' as a mode', recommended: true }, { id: 'leave', label: 'Leave it in the ' + (best.kind === 'css' ? 'CSS' : 'file') }] })
+  }
+  const proposal = draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${best.file}: ${plural(tokens.length, 'token')}${modes.length ? ' in ' + modes.join(' and ') : ''}.`, changes }, 'Declar')
+  const thread: Thread = { id: randomUUID(), title: 'Import from code', provider: getSettings().profile.provider, created: new Date().toISOString(),
+    messages: [{ role: 'user', text: 'Import the styles in this repo.' }] }
+  const dev = devScript(repo)
+  const run: ImportRun = {
+    thread: thread.id, started: thread.created, status: 'asking', steps, folder: home(repo.path), captures: [], proposal: proposal.id, questions, changes,
+    summary: summary(best, result, system, questions), command: dev?.command, ask: dev ? 'run' : 'url', trusted: previous?.trusted,
+    source: { file: best.file, kind: best.kind, tokens: tokens.length, colors, modes }
+  }
+  saveThread(repo, thread)
+  save(repo, run)
+  if (dev && run.trusted) return answerImport(repo, { choice: 'run' })
+  return run
+}
+
+function swatch(system: System, key: string) {
+  try { const rgb = toRgb(resolveToken(system.tokens, key).value as DtcgColor); return rgb ? hexOf(rgb) : key } catch { return key }
+}
+
+function summary(best: Read, result: ReturnType<typeof importTokens>, system: System, questions: Question[]) {
+  const tokens = Object.entries(result.tokens)
+  const colors = tokens.filter(([, token]) => token.type === 'color')
+  const known = tokens.filter(([key]) => system.tokens[key]).length
+  const other = tokens.length - colors.length
+  const modes = result.modes ?? []
+  const lead = (best.kind === 'css' ? 'Your CSS defines ' : 'Your tokens file holds ') + plural(colors.length, 'color') + (other ? ' and ' + plural(other, 'other token') : '') + (modes.length > 1 ? ', in ' + modes.join(' and ') : '') + '.'
+  const plan = known ? ' ' + plural(known, 'is', 'are').replace(/^(\d+) /, '$1 of them ') + ' already tokens; the change adds ' + (tokens.length - known) + ' and updates the rest.' : ' I’d bring them in as ' + plural(tokens.length, 'token') + '.'
+  const ask = questions.length ? ' It’s one change on the right. ' + (questions.length === 1 ? 'One thing is yours to decide.' : questions.length + ' things are yours to decide.') : ' It’s one change on the right, with nothing to decide.'
+  return lead + plan + ask
+}
+
+function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
+  run.status = status
+  run.finished = new Date().toISOString()
+  active.delete(repo.id)
+  const thread = threads(repo).find(item => item.id === run.thread)
+  if (thread && !thread.messages.some(message => message.role === 'assistant')) {
+    thread.messages.push({ role: 'assistant', text: run.summary, proposals: run.proposal ? [run.proposal] : [] })
+    saveThread(repo, thread)
+  }
+  return save(repo, run)
+}
+
+/** The person's answer to Declar's ask: run the dev script, use an address, or skip screens. */
+export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'; url?: string; remember?: boolean }) {
+  const run = importRun(repo)
+  if (!run || (run.status !== 'asking' && run.status !== 'wont-start')) throw new Error('Declar isn’t waiting for an answer.')
+  if (input.remember) run.trusted = true
+  if (input.choice === 'skip') { run.steps.push({ text: 'Skipped screens', value: '' }); delete run.ask; return finish(repo, run, 'done') }
+  let url: URL | undefined
+  if (input.choice === 'url') {
+    try { url = new URL(input.url || '') } catch { throw new Error('Type the app’s address, like http://localhost:3000.') }
+    if (!/^https?:$/.test(url.protocol)) throw new Error('Type an http or https address.')
+  }
+  const dev = devScript(repo)
+  if (input.choice === 'run' && !dev) throw new Error('This repo has no dev script in package.json.')
+  const abort = new AbortController()
+  active.set(repo.id, { abort })
+  delete run.ask; delete run.error
+  if (url) {
+    run.url = url.href
+    run.status = 'capturing'
+    save(repo, run)
+    void capture(repo, abort.signal)
+    return run
+  }
+  run.status = 'starting'
+  save(repo, run)
+  void startApp(repo, dev!, abort.signal).then(app => {
+    const job = active.get(repo.id)
+    if (!job || abort.signal.aborted) { app.stop(); return }
+    job.app = app
+    const current = importRun(repo)!
+    current.url = app.url
+    current.steps.push({ text: 'Started ' + dev!.command + (current.trusted ? '' : ', as you allowed'), value: ':' + new URL(app.url).port })
+    current.status = 'capturing'
+    save(repo, current)
+    return capture(repo, abort.signal)
+  }, error => {
+    const current = importRun(repo)
+    if (!current || abort.signal.aborted) return
+    active.delete(repo.id)
+    current.steps.push({ text: dev!.command, value: (error as Error).message, bad: true })
+    current.status = 'wont-start'; current.ask = 'url'; current.error = (error as Error).message
+    save(repo, current)
+  })
+  return run
+}
+
+/** Probes for a capture: the system's variables (as it will be after the import), its components, Check's findings. */
+function probeFor(repo: Repo, run: ImportRun): { probe: Probe; findings: Finding[] } {
+  const { system } = readSystem(repo)
+  let after = system
+  try { const item = workspace(repo).proposals.find(p => p.id === run.proposal); if (item?.status === 'pending') after = applyChanges(system, item.changes) } catch { /* the system as it is */ }
+  const vars = Object.fromEntries(Object.keys(after.tokens).map(key => [cssName(key), key]))
+  const builtIn: Record<string, string> = { button: 'button, [role="button"], .btn, .button', input: 'input:not([type="hidden"]), textarea', select: 'select, [role="combobox"]', card: '[class*="card"]', badge: '[class*="badge"], [class*="tag"], [class*="chip"]', toggle: '[role="switch"], input[type="checkbox"]' }
+  const components = Object.values(after.components).map(c => ({ name: c.name, selector: builtIn[c.specimen ?? c.name.toLowerCase()] ?? '[class*="' + c.name.toLowerCase().replace(/[^a-z0-9-]/g, '') + '"]' }))
+  const findings = check(after, sources(repo)).findings.filter(f => f.kind === 'hard-coded')
+  return {
+    findings,
+    probe: { vars, components, findings: findings.map(f => ({ id: f.id, label: f.title, why: f.places![0].file + ':' + f.places![0].line + ' · ' + f.action, selectors: [...new Set(f.places!.map(p => p.selector))].slice(0, 20) })) }
+  }
+}
+
+async function capture(repo: Repo, signal: AbortSignal, only?: string) {
+  let run = importRun(repo)!
+  const dir = captureDir(dataPath, repo)
+  const { probe } = probeFor(repo, run)
+  const modes = run.source.modes.length > 1 ? run.source.modes : modesOf(readSystem(repo).system)
+  const first = modes[0] || 'Light'
+  const dark = modes.find(mode => /dark/i.test(mode))
+  let instance: Awaited<ReturnType<typeof browser>> | undefined
+  try {
+    instance = await browser(repo)
+    const context = await instance.newContext({ viewport, deviceScaleFactor: 1 })
+    if (!only) {
+      const page = await context.newPage()
+      await page.goto(run.url!, { waitUntil: 'load', timeout: 30000 })
+      const found = await routes(page, run.url!, 7)
+      await page.close()
+      run = importRun(repo)!
+      run.captures = found.map((route, index) => ({ id: 'p' + index + '-' + first.toLowerCase(), name: route.title || nameOf(route.path), path: route.path, mode: first, status: 'waiting' as const }))
+      if (dark && found[0]) run.captures.push({ id: 'p0-' + dark.toLowerCase(), name: (found[0].title || nameOf(found[0].path)) + ', ' + dark, path: found[0].path, mode: dark, status: 'waiting' })
+      save(repo, run)
+    }
+    for (const item of importRun(repo)!.captures) {
+      if (signal.aborted) break
+      if (only ? item.id !== only : item.status !== 'waiting') continue
+      update(repo, item.id, { status: 'capturing', error: undefined })
+      try {
+        const file = item.id + '.png'
+        const marks = await shoot(context, new URL(item.path, run.url!).href, join(dir, file), item.mode !== first, probe)
+        update(repo, item.id, { status: 'done', file, marks })
+      } catch (error) {
+        const message = (error as Error).message
+        update(repo, item.id, { status: 'failed', error: /Timeout/i.test(message) ? 'Still loading after 30s' : message.split('\n')[0].slice(0, 120) })
+      }
+    }
+    run = importRun(repo)!
+    const done = run.captures.filter(c => c.status === 'done').length
+    const failed = run.captures.filter(c => c.status === 'failed')
+    if (!only) run.steps.push({ text: 'Captured ' + done + ' of ' + plural(run.captures.length, 'page'), value: failed.length ? failed.map(c => c.name).join(', ') + ' failed' : '', bad: !!failed.length })
+  } catch (error) {
+    run = importRun(repo)!
+    const raw = (error as Error).message
+    const host = run.url ? new URL(run.url).host : 'The app'
+    const message = /Timeout/i.test(raw) ? host + ' timed out' : /ERR_CONNECTION_REFUSED/.test(raw) ? 'nothing answers at ' + host : raw.split('\n')[0].slice(0, 120)
+    run.steps.push({ text: 'Couldn’t capture the pages', value: message, bad: true })
+    for (const item of run.captures) if (item.status !== 'done') { item.status = 'failed'; item.error = message }
+  } finally {
+    await instance?.close().catch(() => undefined)
+    // The app stops when the capture ends, as Declar said it would
+    active.get(repo.id)?.app?.stop()
+  }
+  finish(repo, run, signal.aborted ? 'stopped' : 'done')
+}
+
+const nameOf = (path: string) => {
+  const last = path.replace(/^#?\//, '').split(/[/#?]/).filter(Boolean).pop()
+  return last ? last.replace(/[-_]+/g, ' ').replace(/^\w/, c => c.toUpperCase()) : 'Home'
+}
+function update(repo: Repo, id: string, patch: Partial<Capture>) {
+  const run = importRun(repo)!
+  const item = run.captures.find(c => c.id === id)
+  if (!item) return
+  Object.assign(item, patch)
+  for (const key of Object.keys(item) as (keyof Capture)[]) if (item[key] === undefined) delete item[key]
+  save(repo, run)
+}
+
+/** Stop: ends the app and the capture; what's captured stays. */
+export function stopImport(repo: Repo) {
+  const job = active.get(repo.id)
+  job?.abort.abort(); job?.app?.stop()
+  const run = importRun(repo)
+  if (!run || !job) return run
+  for (const item of run.captures) if (item.status === 'capturing' || item.status === 'waiting') { item.status = 'failed'; item.error = 'Stopped' }
+  run.steps.push({ text: 'Stopped', value: '' })
+  return finish(repo, run, 'stopped')
+}
+
+/** Capture one page again (Try again): starts the app again when Declar started it. */
+export function retryCapture(repo: Repo, id: string) {
+  if (active.has(repo.id)) throw new Error('Declar is already capturing.')
+  const run = importRun(repo)
+  if (!run || !run.captures.some(c => c.id === id)) throw new Error('That capture is gone. Capture again.')
+  const abort = new AbortController()
+  active.set(repo.id, { abort })
+  update(repo, id, { status: 'waiting', error: undefined })
+  save(repo, { ...importRun(repo)!, status: 'capturing' })
+  const dev = devScript(repo)
+  const started = run.steps.some(step => step.text.startsWith('Started '))
+  if (started && dev) void startApp(repo, dev, abort.signal).then(app => {
+    active.get(repo.id)!.app = app
+    save(repo, { ...importRun(repo)!, url: app.url })
+    return capture(repo, abort.signal, id)
+  }, error => { update(repo, id, { status: 'failed', error: (error as Error).message }); finish(repo, importRun(repo)!, 'done') })
+  else void capture(repo, abort.signal, id)
+  return importRun(repo)
+}
+
+/** Capture again: every page, with the same answer as before. */
+export function captureAgain(repo: Repo) {
+  if (active.has(repo.id)) throw new Error('Declar is already capturing.')
+  const run = importRun(repo)
+  if (!run) throw new Error('Import from code first.')
+  const started = run.steps.some(step => step.text.startsWith('Started '))
+  run.captures = []
+  run.steps = run.steps.filter(step => !/^(Started|Captured|Couldn’t capture|Skipped|Stopped)/.test(step.text) && !step.bad)
+  run.status = 'asking'
+  run.ask = started || !run.url ? 'run' : 'url'
+  save(repo, run)
+  if (started && devScript(repo)) return answerImport(repo, { choice: 'run' })
+  if (run.url) return answerImport(repo, { choice: 'url', url: run.url })
+  return run
+}
+
+/** An answer to one of Declar's questions redraws the pending change. */
+export function answerQuestion(repo: Repo, id: string, answer: string) {
+  const run = importRun(repo)
+  const question = run?.questions.find(q => q.id === id)
+  if (!run || !question || !question.options.some(o => o.id === answer)) throw new Error('That question is no longer open.')
+  question.answer = answer
+  let changes = structuredClone(run.changes)
+  for (const q of run.questions) {
+    if (q.kind === 'merge' && q.answer === 'merge' && q.keys) {
+      const change = changes.find(c => c.kind === 'token' && c.id === q.keys![1])
+      if (change && change.kind === 'token' && change.value) { const { modes: _, ...rest } = change.value; change.value = { ...rest, value: '{' + q.keys[0] + '}' } as Token }
+    }
+    if (q.kind === 'mode' && q.answer === 'leave' && q.mode) {
+      const current = modesOf(readSystem(repo).system)
+      changes = changes.flatMap((c): Change[] => {
+        if (c.kind === 'modes') { const left = (c.value ?? []).filter(m => m !== q.mode); return left.join('\n') === current.join('\n') ? [] : [{ ...c, value: left.length > 1 ? left : null }] }
+        if (c.kind === 'token' && c.value?.modes) { const modes = { ...c.value.modes } as Record<string, unknown>; delete modes[q.mode!]; const { modes: _, ...rest } = c.value; return [{ ...c, value: { ...rest, ...(Object.keys(modes).length ? { modes } : {}) } as Token }] }
+        return [c]
+      })
+    }
+  }
+  if (run.proposal) reviseProposal(repo, run.proposal, { title: 'Import the styles in this repo', rationale: workspace(repo).proposals.find(p => p.id === run.proposal)?.rationale ?? 'Import from code.', changes })
+  return save(repo, run)
+}
+
+// ---------- What the proposal page shows: the new tokens by area, each with its values, its variable and how often the code reads it
+export type ImportRow = { key: string; type: string; status: 'new' | 'changed'; values: string[]; swatches: (string | undefined)[]; variable: string; used: number; area: string }
+export function importDetail(repo: Repo) {
+  const run = importRun(repo)
+  const ws = workspace(repo)
+  const proposal = ws.proposals.find(p => p.id === run?.proposal)
+  if (!run || !proposal) return undefined
+  // Once applied, the system already holds these tokens: count against the system as it was before the change
+  const base = proposal.status === 'applied' ? applyChanges(ws.system, proposal.changes.map((change, i) => ({ ...change, value: proposal.before[i] }) as Change)) : ws.system
+  const after = applyChanges(base, proposal.changes)
+  const modes = modesOf(after)
+  const files = sources(repo)
+  const reads = new Map<string, number>()
+  for (const { text } of files) for (const m of text.matchAll(/var\(\s*(--[\w-]+)/g)) reads.set(m[1], (reads.get(m[1]) ?? 0) + 1)
+  const rows: ImportRow[] = []
+  for (const change of proposal.changes) {
+    if (change.kind !== 'token' || !change.value) continue
+    const token = after.tokens[change.id]
+    const before = base.tokens[change.id]
+    if (before && JSON.stringify(before) === JSON.stringify(token)) continue
+    const values = (modes.length ? modes : ['']).map((mode, i) => i === 0 ? tokenValue(token) : token.modes && mode in token.modes ? tokenValue(token, mode) : '')
+    const swatches = (modes.length ? modes : ['']).map((mode, i) => {
+      if (token.type !== 'color' || (i > 0 && !(token.modes && mode in token.modes))) return undefined
+      try { const rgb = toRgb(resolveToken(after.tokens, change.id, i ? mode : undefined).value as DtcgColor); return rgb ? 'rgba(' + [rgb.r, rgb.g, rgb.b].map(c => Math.round(c * 255)).join(',') + ',' + rgb.a + ')' : undefined } catch { return undefined }
+    })
+    rows.push({ key: change.id, type: token.type, status: before ? 'changed' : 'new', values, swatches, variable: cssName(change.id), used: reads.get(cssName(change.id)) ?? 0, area: areaName(change.id, token) })
+  }
+  // The colors written in the source file itself: distinct values
+  const literals = new Set<string>()
+  let text = ''
+  if (run.source.kind === 'css') try { text = readFileSync(join(repo.path, run.source.file), 'utf8') } catch { /* moved */ }
+  for (const m of text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\([^()]*\)/gi)) { const c = readColor(m[0]); const rgb = c && toRgb(c); if (rgb) literals.add(hexOf(rgb) + rgb.a.toFixed(2)) }
+  const sizes = new Set<string>(), radii = new Set<string>()
+  for (const { path, text: body } of files) if (/\.(css|scss)$/.test(path)) {
+    for (const m of body.matchAll(/font-size\s*:\s*([\d.]+(?:px|rem))/g)) sizes.add(m[1])
+    for (const m of body.matchAll(/border-radius\s*:\s*([\d.]+(?:px|rem))\s*[;}]/g)) radii.add(m[1])
+  }
+  const colorRows = rows.filter(r => r.type === 'color')
+  const known = Object.values(base.tokens).filter(t => t.type === 'color').length
+  return {
+    proposal: proposal.id, status: proposal.status, modes, source: run.source,
+    counts: { colors: colorRows.length, newColors: colorRows.filter(r => r.status === 'new').length, changedColors: colorRows.filter(r => r.status === 'changed').length, keptColors: known - colorRows.filter(r => r.status === 'changed').length, distinctColors: literals.size, typeTokens: rows.filter(r => r.area === 'Typography').length, fontSizes: sizes.size, radii: radii.size, radiusTokens: rows.filter(r => r.area === 'Radius').length, tokens: rows.length },
+    areas: ['Color', 'Typography', 'Spacing', 'Radius', 'Other'].map(area => ({ area, rows: rows.filter(r => r.area === area) })).filter(a => a.rows.length)
+  }
+}
+function areaName(key: string, token: Token) {
+  if (token.type === 'color') return 'Color'
+  if (token.type === 'typography' || token.type === 'fontFamily' || token.type === 'fontWeight') return 'Typography'
+  if (/(^|[.-])(radius|radii|rounded|corner)|^r\./i.test(key)) return 'Radius'
+  if (/(^|[.-])(space|spacing|spacer|gap|gutter|inset|padding|margin)/i.test(key)) return 'Spacing'
+  return 'Other'
 }

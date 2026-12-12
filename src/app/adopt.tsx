@@ -1,0 +1,317 @@
+// Import from code (build step 6), from the design: the import thread in the conversation (steps, the ask
+// before Declar runs anything, a labeled Stop, questions only where Declar can't decide), the project's Screens (every
+// captured page with its findings, one capture marked with what it uses) and the import's own proposal page.
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import type { Capture, ImportRow, ImportRun } from '../../server/adopt.ts'
+import { applyChanges, type Proposal, type System } from '../../shared/system.ts'
+import type { Thread, Workspace } from '../../shared/workspace.ts'
+import { api, request } from '../api.ts'
+import './adopt.css'
+import { ChangeCard } from './conversation.tsx'
+import { Icon } from './icons.tsx'
+import { css, plural } from './model.ts'
+import { href } from './route.ts'
+import { FloatBar, Mark, PageHead, cx } from './shell.tsx'
+
+export type ImportDetail = {
+  proposal: string; status: Proposal['status']; modes: string[]; source: ImportRun['source']
+  counts: { colors: number; newColors: number; changedColors: number; keptColors: number; distinctColors: number; typeTokens: number; fontSizes: number; radii: number; radiusTokens: number; tokens: number }
+  areas: { area: string; rows: ImportRow[] }[]
+}
+const scope = (id: string) => '/api/workspace/' + id
+export const importApi = {
+  get: (id: string) => request<{ run: ImportRun | null; detail?: ImportDetail }>(scope(id) + '/import'),
+  start: (id: string) => request<ImportRun>(scope(id) + '/import-start', {}),
+  answer: (id: string, input: { choice: 'run' | 'url' | 'skip'; url?: string; remember?: boolean }) => request<ImportRun>(scope(id) + '/import-answer', input),
+  stop: (id: string) => request<ImportRun>(scope(id) + '/import-stop', {}),
+  retry: (id: string, capture: string) => request<ImportRun>(scope(id) + '/import-retry', { id: capture }),
+  again: (id: string) => request<ImportRun>(scope(id) + '/import-again', {}),
+  question: (id: string, question: string, answer: string) => request<ImportRun>(scope(id) + '/import-question', { id: question, answer }),
+  scan: (id: string) => request<{ file?: string; tokens: number; colors: number; dev?: string }>(scope(id) + '/scan')
+}
+const busy = (run?: ImportRun | null) => run?.status === 'starting' || run?.status === 'capturing'
+export const captureSrc = (repo: string, item: Capture, run: ImportRun) => scope(repo) + '/capture?file=' + item.file + '&v=' + encodeURIComponent(run.finished || run.started)
+
+// ---------- State: the last import run of this project, polled while Declar works
+export function useImport(workspace: Workspace | undefined, show: (thread: Thread) => void, refresh: () => void) {
+  const repo = workspace?.repo.id
+  const [run, setRun] = useState<ImportRun | null>()
+  const [detail, setDetail] = useState<ImportDetail>()
+  const [error, setError] = useState('')
+  const shown = useRef('')
+  const load = useCallback(async () => {
+    if (!repo || repo === 'example') return
+    try { const next = await importApi.get(repo); setRun(next.run); setDetail(next.detail) } catch (e) { setError((e as Error).message) }
+  }, [repo])
+  useEffect(() => { setRun(undefined); setDetail(undefined); void load() }, [load])
+  useEffect(() => {
+    if (!busy(run)) return
+    const timer = setInterval(() => void load(), 900)
+    return () => clearInterval(timer)
+  }, [run, load])
+  // When a run ends, its change and its thread's reply are on the server: bring them in
+  const status = run?.status
+  useEffect(() => { if (status === 'done' || status === 'stopped') refresh() }, [status, refresh])
+  const open = useCallback(async (id: string) => {
+    if (!repo || shown.current === id) return
+    shown.current = id
+    const thread = (await api.threads(repo)).find(t => t.id === id)
+    if (thread) show(thread)
+  }, [repo, show])
+  // A run that's waiting or working shows its thread in the conversation
+  const waitingOn = run && (busy(run) || run.status === 'asking' || run.status === 'wont-start') ? run.thread : ''
+  useEffect(() => { if (waitingOn) void open(waitingOn) }, [waitingOn, open])
+  const act = (promise: Promise<unknown>) => promise.then(() => { setError(''); return load() }, e => setError((e as Error).message))
+  return {
+    run, detail, error, load,
+    start: async () => { if (!repo) return; setError(''); try { const next = await importApi.start(repo); setRun(next); shown.current = ''; await open(next.thread); refresh(); await load() } catch (e) { setError((e as Error).message) } },
+    answer: (input: Parameters<typeof importApi.answer>[1]) => repo && act(importApi.answer(repo, input)),
+    stop: () => repo && act(importApi.stop(repo)),
+    retry: (capture: string) => repo && act(importApi.retry(repo, capture)),
+    again: () => repo && act(importApi.again(repo)),
+    question: (id: string, answer: string) => repo && act(importApi.question(repo, id, answer).then(refresh)),
+    open
+  }
+}
+export type ImportState = ReturnType<typeof useImport>
+
+const elapsed = (from: string, to?: string) => {
+  const s = Math.max(1, Math.round(((to ? Date.parse(to) : Date.now()) - Date.parse(from)) / 1000))
+  return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's'
+}
+function useTick(on: boolean) {
+  const [, set] = useState(0)
+  useEffect(() => { if (!on) return; const t = setInterval(() => set(n => n + 1), 1000); return () => clearInterval(t) }, [on])
+}
+const Dots = () => <span className="d-dots"><i /><i /><i /><i /></span>
+const Steps = ({ steps }: { steps: ImportRun['steps'] }) => <ul className="d-steps">{steps.map((step, i) =>
+  <li key={i} className={step.bad ? 'bad' : undefined}><Icon name={step.bad ? 'x' : 'check'} size={12} /><span>{step.text}</span><span className="v">{step.value}</span></li>)}</ul>
+
+// ---------- The import thread, in the conversation
+export function ImportThread({ state, workspace, onReview, onReject }: { state: ImportState; workspace: Workspace; onReview: (id: string) => void; onReject: (id: string) => void }) {
+  const { run } = state
+  useTick(busy(run))
+  const [url, setUrl] = useState<string>()
+  const [remember, setRemember] = useState(false)
+  const [skipped, setSkipped] = useState(false)
+  const [open, setOpen] = useState(false)
+  if (!run) return null
+  const proposal = workspace.proposals.find(p => p.id === run.proposal)
+  const waiting = run.status === 'asking' || run.status === 'wont-start'
+  const ended = run.status === 'done' || run.status === 'stopped'
+  const capturing = run.captures.find(c => c.status === 'capturing')
+  const failed = run.captures.filter(c => c.status === 'failed' && c.error !== 'Stopped')
+  // Not one page loaded: the step says why
+  const nothing = !run.captures.some(c => c.status === 'done') && !failed.length ? run.steps.find(step => step.bad && step.text.startsWith('Couldn’t capture')) : undefined
+  const port = run.error && /:(\d{2,5})$/.exec(run.error)?.[1]
+  const urlField = <form className="opt-url" onSubmit={e => { e.preventDefault(); void state.answer({ choice: 'url', url: url || '' }) }}>
+    <input autoFocus value={url ?? ''} placeholder="http://localhost:3000" aria-label="The app’s address" onChange={e => setUrl(e.target.value)} />
+    <button className="d-btn primary" disabled={!url}>Capture</button></form>
+  const question = run.questions.find(q => !q.answer)
+  return <>
+    <div className="d-you">Import the styles in this repo.</div>
+    <div className="d-turn">
+      <div className="d-meta"><Mark /><b>Declar</b>{!busy(run) && <span className="dim">{elapsed(run.started, run.finished)}</span>}</div>
+      {ended ? <>
+        <div className="d-ans"><p>{run.summary}</p></div>
+        <button className="d-run" onClick={() => setOpen(!open)} aria-expanded={open}><b>{run.status === 'stopped' ? 'Stopped after ' : 'Done in '}{elapsed(run.started, run.finished)}</b><span>· {open ? 'hide steps' : 'see what I did'}</span><Icon name="caret-down" size={12} /></button>
+        {open && <Steps steps={run.steps} />}
+        {question && <div className="qcard">
+          <span className="cnt">Question {run.questions.indexOf(question) + 1} of {run.questions.length}</span>
+          <span className="q">{question.text}</span>
+          <div className="opts">{question.options.map(o => <button key={o.id} className="opt" onClick={() => void state.question(question.id, o.id)}>{o.label}{o.recommended && <small>Recommended</small>}</button>)}</div>
+        </div>}
+      </> : <Steps steps={run.steps} />}
+      {run.status === 'asking' && run.ask === 'run' && <div className="qcard">
+        <span className="cnt">Before I start the app</span>
+        <span className="q">To capture your screens I’ll run {run.command} in {run.folder}. It stays on this computer and stops when the capture ends.</span>
+        <div className="opts">
+          <button className="opt on" onClick={() => void state.answer({ choice: 'run', remember })}>Run {run.command}<small>Recommended</small></button>
+          {url === undefined ? <button className="opt" onClick={() => setUrl('')}>Use a running URL instead</button> : urlField}
+          <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Skip screens</button>
+        </div>
+        <label className={cx('chk', remember && 'on')}><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /><i />Don’t ask again for this project</label>
+      </div>}
+      {run.status === 'asking' && run.ask === 'url' && <div className="qcard">
+        <span className="cnt">Before I capture your screens</span>
+        <span className="q">This repo has no dev script in package.json. Is the app running somewhere?</span>
+        <div className="opts">{url === undefined ? <button className="opt on" onClick={() => setUrl('')}>Use a running URL<small>Recommended</small></button> : urlField}
+          <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Skip screens</button></div>
+      </div>}
+      {run.status === 'wont-start' && <>
+        <div className="d-ans"><p>I read the code but couldn’t start the app, so there are no screens yet.</p></div>
+        <div className="qcard"><span className="cnt">Question 1 of 1</span>
+          <span className="q">{run.command} stopped: {run.error?.replace(/^EADDRINUSE :(\d+)$/, 'port $1 is already in use')}. Is the app running somewhere already?</span>
+          <div className="opts">
+            {port && <button className="opt on" onClick={() => void state.answer({ choice: 'url', url: 'http://localhost:' + port })}>It’s at localhost:{port}<small>Recommended</small></button>}
+            {url === undefined ? <button className={cx('opt', !port && 'on')} onClick={() => setUrl('')}>Use another URL</button> : urlField}
+            <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Skip screens for now</button>
+          </div></div>
+      </>}
+      {busy(run) && <div className="d-status-line"><Dots />{run.status === 'starting' ? 'Starting ' + run.command : capturing ? 'Capturing ' + capturing.name : 'Finding your pages'}</div>}
+      {waiting && state.error && <div className="d-note"><Icon name="x-circle" size={14} /><span>{state.error}</span></div>}
+    </div>
+    {ended && !skipped && failed.length > 0 && <div className="d-turn">
+      <div className="d-meta"><Mark /><b>Declar</b></div>
+      <div className="d-ans"><p>{failed.length === 1 ? failed[0].name + (failed[0].error === 'Still loading after 30s' ? ' was still loading after 30 seconds' : ' couldn’t be captured: ' + failed[0].error) + ', so I left it out.' : plural(failed.length, 'page') + ' couldn’t be captured, so I left them out.'} Try {failed.length === 1 ? 'it' : 'them'} again, or carry on with the other {run.captures.length - failed.length}.</p></div>
+      <div className="d-sources">{failed.length === 1 ? <button className="d-btn" onClick={() => void state.retry(failed[0].id)}><Icon name="arrow-counter-clockwise" size={14} />Try {failed[0].name} again</button>
+        : <button className="d-btn" onClick={() => void state.again()}><Icon name="arrow-counter-clockwise" size={14} />Try them again</button>}
+        <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>
+    </div>}
+    {ended && !skipped && nothing && <div className="d-turn">
+      <div className="d-meta"><Mark /><b>Declar</b></div>
+      <div className="d-ans"><p>{/ timed out$/.test(nothing.value) ? 'The app at ' + nothing.value.replace(/ timed out$/, '') + ' was still loading after 30 seconds' : /^nothing answers/.test(nothing.value) ? 'N' + nothing.value.slice(1) : 'I couldn’t capture the pages: ' + nothing.value}, so there are no screens yet. Try again, or skip it; the change doesn’t need them.</p></div>
+      <div className="d-sources"><button className="d-btn" onClick={() => void state.again()}><Icon name="arrow-counter-clockwise" size={14} />Try again</button>
+        <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>
+    </div>}
+    {ended && proposal && <div className="d-turn">{<ChangeCard proposal={proposal} onReview={() => onReview(proposal.id)} onReject={() => onReject(proposal.id)} />}</div>}
+  </>
+}
+
+// ---------- Screens: the area that lists the captures
+const captureLine = (run?: ImportRun | null) => {
+  if (!run) return 'No captures yet'
+  const done = run.captures.filter(c => c.status === 'done').length
+  const modes = [...new Set(run.captures.filter(c => c.status === 'done').map(c => c.mode))]
+  const where = run.url ? ' · ' + new URL(run.url).host : ''
+  if (run.status === 'asking') return 'Waiting for your answer'
+  if (run.status === 'wont-start') return 'Waiting for the app'
+  if (run.status === 'starting') return 'Starting the app'
+  if (run.status === 'capturing') return run.captures.length ? done + ' of ' + run.captures.length + ' captured' + where : 'Finding your pages' + where
+  if (!run.captures.length) return 'No captures yet'
+  return (done < run.captures.length ? done + ' of ' + run.captures.length + ' captured' : plural(done, 'capture')) + (modes.length ? ' · ' + modes.join(' and ') : '')
+}
+const findingsLine = (n: number) => n ? plural(n, 'finding') : 'No findings'
+
+function Tile({ repo, run, item, to }: { repo: string; run: ImportRun; item: Capture; to?: string }) {
+  const n = item.marks?.findings.length ?? 0
+  if (item.status === 'done' && item.file) return <a className="sitem" href={to}>
+    <div className="tile"><img className="shot" src={captureSrc(repo, item, run)} alt={item.name} /></div>
+    <div className="meta"><b>{item.name}</b><span className={cx('f', n > 0 && 'has')}><Icon name={n ? 'warning' : 'check-circle'} size={14} />{findingsLine(n)}</span></div></a>
+  return <div className="sitem"><div className="tile wait"><div className="ph">
+    {item.status === 'failed' ? <span className="phx"><Icon name="x-circle" size={16} /><span>{item.error}</span></span> : item.status === 'capturing' ? 'Capturing' : ''}
+  </div></div><div className="meta"><b>{item.name}</b>{item.status === 'failed' && <span className="f has">Not captured</span>}</div></div>
+}
+
+export function ScreensPage({ workspace, state, checks, onImport }: { workspace: Workspace; state: ImportState; checks?: string; onImport: () => void }) {
+  const { run } = state
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('All')
+  const repo = workspace.repo.id
+  if (run === undefined) return <div className="body" />
+  const items = (run?.captures ?? []).filter(c => !query || c.name.toLowerCase().includes(query.toLowerCase()))
+    .filter(c => filter === 'All' || (filter === 'With findings' ? (c.marks?.findings.length ?? 0) > 0 : c.status === 'failed'))
+  const waiting = !run || run.status === 'asking' || run.status === 'wont-start' || run.status === 'starting' || (run.status === 'capturing' && !run.captures.length)
+  const failed = run?.captures.some(c => c.status === 'failed')
+  const total = run ? new Set(run.captures.flatMap(c => c.marks?.findings.map(f => f.id) ?? [])).size : 0
+  const tools = run && !waiting && run.captures.length > 0 && <div className="d-tbar">
+    <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={query} placeholder="Search screens" aria-label="Search screens" onChange={e => setQuery(e.target.value)} /></label>
+    <button className="d-btn" disabled={busy(run)} onClick={() => void state.again()}><Icon name="arrow-counter-clockwise" size={14} />Capture again</button></div>
+  return <>
+    <PageHead title="Screens" line={captureLine(run)} tools={tools || undefined} />
+    <div className="body">
+      {!run ? <div className="d-empty"><Icon name="app-window" /><span>Declar captures your app’s pages when it imports from code.</span><span className="sp" /><button className="d-btn on-window" onClick={onImport}>Import from code</button></div>
+        : waiting && !run.captures.length ? <div className="sgrid">{[0, 1, 2, 3].map(i => <div className="sitem" key={i}><div className="tile wait"><div className="ph" /></div><div className="meta"><b>&nbsp;</b></div></div>)}</div>
+        : !run.captures.length ? <div className="d-empty"><Icon name="app-window" /><span>{run.steps.some(s => s.text === 'Skipped screens') ? 'Screens were skipped for this import.' : 'No pages were captured.'}</span><span className="sp" /><button className="d-btn on-window" onClick={() => void state.again()}>Capture again</button></div>
+        : <div className="sgrid">{items.map(item => <Tile key={item.id} repo={repo} run={run} item={item} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}</div>}
+      {state.error && !waiting && <p className="d-err" style={{ marginTop: 16 }}>{state.error}</p>}
+    </div>
+    <FloatBar seg={run && !waiting && run.captures.length ? ['All', 'With findings', ...(failed ? ['Not captured'] : [])] : undefined} on={filter} onSeg={setFilter} checks={checks ?? (run && !waiting && run.captures.length ? findingsLine(total) : undefined)} />
+  </>
+}
+
+// ---------- One capture, marked with what it uses: components numbered, findings lettered (D031)
+export function ScreenPage({ workspace, state, id, checks, onFix }: { workspace: Workspace; state: ImportState; id: string; checks?: string; onFix: (ids: string[]) => Promise<void> }) {
+  const { run } = state
+  const [on, setOn] = useState('')
+  const [drafting, setDrafting] = useState(false)
+  const [error, setError] = useState('')
+  const repo = workspace.repo.id
+  const item = run?.captures.find(c => c.id === id)
+  if (!run || !item) return <><PageHead title="Screens" up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={run === undefined ? '' : 'This capture is gone. Capture again.'} /><div className="body" /></>
+  const marks = item.marks ?? { title: '', tokens: [], components: [], findings: [] }
+  const pending = workspace.proposals.find(p => p.id === run.proposal && p.status === 'pending')
+  const system: System = pending ? safeApply(workspace.system, pending) : workspace.system
+  const siblings = run.captures.filter(c => c.path === item.path && c.status === 'done')
+  const letter = (i: number) => String.fromCharCode(65 + i)
+  const canFix = workspace.initialized && !pending
+  const fix = async () => { setDrafting(true); setError(''); try { await onFix(marks.findings.map(f => f.id)) } catch (e) { setError((e as Error).message) } finally { setDrafting(false) } }
+  const acts = marks.findings.length > 0 && <button className="d-btn primary" disabled={!canFix || drafting} title={canFix ? undefined : 'Apply the import first'} onClick={() => void fix()}>Draft {plural(marks.findings.length, 'fix', 'fixes')}</button>
+  const top = marks.tokens.slice(0, 5)
+  return <>
+    <PageHead title={item.name} up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={item.mode + ' · ' + findingsLine(marks.findings.length)} acts={acts || undefined} />
+    <div className="body">
+      {item.status !== 'done' || !item.file ? <div className="tile wait"><div className="ph">{item.error || 'Capturing'}</div></div> : <div className="one">
+        <div className="tile"><div className="frame"><img className="shot" src={captureSrc(repo, item, run)} alt={item.name} />
+          {marks.components.map((c, i) => c.at && <span key={c.name} className={cx('pin', on === 'c' + i && 'on')} style={{ left: c.at.x + '%', top: c.at.y + '%' }}>{i + 1}</span>)}
+          {marks.findings.map((f, i) => f.at && <span key={f.id} className={cx('pin warn', on === 'f' + i && 'on')} style={{ left: f.at.x + '%', top: f.at.y + '%' }}>{letter(i)}</span>)}
+        </div></div>
+        <div className="uses">
+          {marks.components.length > 0 && <section><h4>Components<small>{marks.components.length}</small></h4>{marks.components.map((c, i) =>
+            <div className="u" key={c.name} onMouseEnter={() => setOn('c' + i)} onMouseLeave={() => setOn('')}><span className="pin">{i + 1}</span><span>{c.name}</span><span className="n">{c.count}</span></div>)}</section>}
+          <section><h4>Tokens<small>{marks.tokens.length}</small></h4>{top.map(t =>
+            <div className="u" key={t.key}>{system.tokens[t.key]?.type === 'color' ? <span className="hx2"><i style={{ background: css(system, t.key) }} /></span> : <span className="hx2"><i className="nc" /></span>}<span>{t.key}</span><span className="n">{t.count}</span></div>)}
+            {marks.tokens.length > top.length && <div className="u more"><span className="dim">{plural(marks.tokens.length - top.length, 'more token')}</span></div>}
+            {!marks.tokens.length && <div className="u"><span className="dim">No rule on this page reads a token</span></div>}</section>
+          {marks.findings.length > 0 && <section><h4>Findings<small>{marks.findings.length}</small></h4>{marks.findings.map((f, i) =>
+            <div className="u" key={f.id} onMouseEnter={() => setOn('f' + i)} onMouseLeave={() => setOn('')}><span className="pin warn">{letter(i)}</span><div className="tx">{f.label}<em className="wy">{f.why}</em></div></div>)}</section>}
+          {error && <p className="d-err">{error}</p>}
+        </div>
+      </div>}
+    </div>
+    <FloatBar seg={siblings.length > 1 ? siblings.map(c => c.mode) : undefined} on={item.mode} onSeg={mode => { const next = siblings.find(c => c.mode === mode); if (next) location.hash = href({ page: 'project', id: repo, area: 'screens', view: next.id }) }} checks={checks} />
+  </>
+}
+function safeApply(system: System, proposal: Proposal) { try { return applyChanges(system, proposal.changes) } catch { return system } }
+
+// ---------- The import's proposal: one change, grouped by area; questions only where Declar can't decide
+export function ImportProposal({ workspace, state, proposal, onDecide }: { workspace: Workspace; state: ImportState; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void> }) {
+  const { run, detail } = state
+  const [error, setError] = useState('')
+  const repo = workspace.repo.id
+  if (!run || !detail) return <div className="body" />
+  const open = run.questions.filter(q => !q.answer)
+  const c = detail.counts
+  const modes = detail.modes
+  const pending = proposal.status === 'pending'
+  const decide = (d: 'apply' | 'reject') => onDecide(d).catch(e => setError((e as Error).message))
+  const acts = pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button>
+    <button className={cx('d-btn primary', open.length > 0 && 'is-disabled')} disabled={open.length > 0} title={open.length ? 'Answer the ' + plural(open.length, 'question') + ' first' : undefined} onClick={() => void decide('apply')}>Apply change</button></>
+  const status = <><span className={cx('d-status', proposal.status !== 'pending' && proposal.status)}>{proposal.status === 'pending' ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</span>
+    <span className="dim">&nbsp;· {pending && open.length ? plural(open.length, 'question') + ' before you can apply' : plural(c.tokens, 'token') + ' from ' + detail.source.file + ' · by ' + proposal.author}</span></>
+  const kept = c.keptColors
+  const bar = c.colors + kept > 0 && <div className="flow39">
+    <div className="bar39">{kept > 0 && <i className="a" style={{ flex: kept }} />}{c.newColors > 0 && <i className="b" style={{ flex: c.newColors }} />}{c.changedColors > 0 && <i className="c" style={{ flex: c.changedColors }} />}</div>
+    <div className="lg39">{kept > 0 && <span><i className="a" /><b>{kept}</b> already tokens</span>}{c.newColors > 0 && <span><i className="b" /><b>{c.newColors}</b> become new tokens</span>}{c.changedColors > 0 && <span><i className="c" /><b>{c.changedColors}</b> change value</span>}
+      <span className="sp" /><span className="dim">{detail.source.kind === 'css' ? plural(c.distinctColors, 'distinct color') + ' in ' + detail.source.file : detail.source.file}</span></div></div>
+  const cols = 'minmax(0,1fr) ' + (modes.length > 1 ? modes.map(() => 'minmax(0,170px)').join(' ') : 'minmax(0,170px)') + ' minmax(0,0.8fr) 64px'
+  const head = ['Light', ...modes.slice(1)].map((m, i) => i === 0 ? (modes[0] || 'Value') : m)
+  return <>
+    <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} acts={acts || undefined} />
+    <div className="body">
+      <div className="sum">
+        <div><b>{c.colors}{detail.source.kind === 'css' && c.distinctColors > 0 && <s>{c.distinctColors} distinct</s>}</b><small>{c.changedColors ? c.newColors + ' new colors, ' + c.changedColors + ' changed' : 'color tokens'}</small></div>
+        <div><b>{Math.max(1, modes.length)}{modes.length > 1 && <s>{modes.join(' and ')}</s>}</b><small>{modes.length > 1 ? 'modes' : 'mode'}</small></div>
+        <div><b>{c.typeTokens}{c.fontSizes > 0 && <s>{c.fontSizes} sizes in the code</s>}</b><small>type tokens</small></div>
+        <div><b>{c.radiusTokens}{c.radii > 0 && <s>{c.radii} in the code</s>}</b><small>radius tokens</small></div>
+      </div>
+      {bar}
+      {run.questions.length > 0 && <section className="sec"><div className="sh"><h2>Questions</h2><small>{open.length ? open.length + ' open' : 'answered'}</small></div>
+        <div className="lines2 qs">{run.questions.map(q => <div key={q.id}><b><Icon name={q.answer ? 'check-circle' : 'circle-dashed'} size={14} />{q.kind === 'merge' ? q.keys!.join(' and ') : q.mode + ' as a mode'}</b>
+          <small>{q.answer ? q.options.find(o => o.id === q.answer)!.label + '.' : q.text + ' Answer in the conversation.'}</small></div>)}</div></section>}
+      {detail.areas.map(({ area, rows }) => <section className="sec" key={area}><div className="sh"><h2>{rows.some(r => r.status === 'changed') ? area : 'New tokens · ' + area}</h2><small>{plural(rows.length, 'token')}</small></div>
+        <div className="pt imp" style={{ ['--wide' as string]: cols, ['--n' as string]: Math.max(1, modes.length) }}>
+          <div className="th"><span>Token</span>{head.map(h => <span key={h}>{h}</span>)}<span className="wide">Now in the code</span><span className="r wide">Used</span></div>
+          {rows.map(row => <div className="tr" key={row.key}><span className="k">{row.key}{row.status === 'changed' && <small className="dim"> · changes</small>}</span>
+            {(modes.length > 1 ? modes : ['']).map((m, i) => <span key={m || i} className={cx('cell', i > 0 && 'dimhx')} title={row.values[i]}>{row.values[i] ? row.swatches[i] ? <span className="hx2"><i style={{ background: row.swatches[i] }} />{row.values[i]}</span> : row.values[i] : <span className="dim">Same</span>}</span>)}
+            <span className="code2 cell wide">{row.variable}</span><span className="m r wide">{row.used}</span></div>)}
+        </div></section>)}
+      {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
+    </div>
+  </>
+}
+
+export const ImportEmpty = ({ found, onImport, onStarter }: { found?: { file?: string; tokens: number }; onImport: () => void; onStarter: () => void }): ReactNode =>
+  <div className="d-empty"><Icon name="cube" /><span>{found?.file ? 'No system file in this repo yet. ' + found.file + ' holds ' + plural(found.tokens, 'token') + '.' : 'No system file in this repo yet.'}</span><span className="sp" />
+    {found?.file && <button className="d-btn primary" onClick={onImport}>Import from code</button>}
+    <button className="d-btn on-window" onClick={onStarter}>Start with Declar Starter</button></div>
