@@ -81,11 +81,28 @@ export function AreaMenu({ id, on, counts, close }: { id: string; on: Area; coun
 }
 
 // Floating at the bottom of the page (Surf): this view's filter, and the system's check status at the right.
+// The group filter scrolls sideways when its groups don't fit; a fade marks the edge that is cut (D055), the thumb is the overlay scrollbar (D040)
+function Seg({ seg, on, onSeg }: { seg: string[]; on?: string; onSeg?: (value: string) => void }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [cut, setCut] = useState('')
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const look = () => setCut((el.scrollLeft > 1 ? 'l' : '') + (el.scrollLeft + el.clientWidth < el.scrollWidth - 1 ? 'r' : ''))
+    look()
+    el.addEventListener('scroll', look, { passive: true })
+    const watch = new ResizeObserver(look); watch.observe(el)
+    return () => { el.removeEventListener('scroll', look); watch.disconnect() }
+  }, [seg.length])
+  // The picked group stays in view
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('button.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [on])
+  return <span className="seg" ref={ref} data-cut={cut || undefined}>{seg.map(s => <button key={s} className={s === on ? 'on' : ''} onClick={() => onSeg?.(s)}>{s}</button>)}</span>
+}
 export function FloatBar({ seg, on, onSeg, checks, change }: { seg?: string[]; on?: string; onSeg?: (value: string) => void; checks?: string; change?: { title: string; onReview: () => void } }) {
   const ok = checks === 'No findings'
   return <div className="fb">
     {change && <button className="ck fchg" onClick={change.onReview}><Icon name="chat-teardrop-text" size={14} /><span className="t">{change.title}</span><span className="dim">· ready</span><b>Review</b></button>}
-    {seg && <span className="seg">{seg.map(s => <button key={s} className={s === on ? 'on' : ''} onClick={() => onSeg?.(s)}>{s}</button>)}</span>}
+    {seg && <Seg seg={seg} on={on} onSeg={onSeg} />}
     <span className="fr">{checks && <span className="ck"><Icon name={ok ? 'check-circle' : 'warning'} size={14} />{checks}</span>}</span>
   </div>
 }

@@ -149,6 +149,10 @@ a.ctile:hover { background: var(--inset); }
 .fb .seg { max-width: calc(100% - 232px); overflow-x: auto; scrollbar-width: none; }
 .fb .seg::-webkit-scrollbar { display: none; }
 .fb .seg button { white-space: nowrap; flex: none; }
+/* A fade at the edge where the groups are cut (D055); the overlay thumb is drawn along the bottom edge (D040) */
+.fb .seg[data-cut] { --fade-l: 0px; --fade-r: 0px; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%); }
+.fb .seg[data-cut*="l"] { --fade-l: 24px; } .fb .seg[data-cut*="r"] { --fade-r: 24px; }
+.ovthumb.h { width: auto; height: 4px; } .ovthumb.h.wide, .ovthumb.h.drag { width: auto; height: 6px; }
 .f-entry .fb { right: 344px; }
 @media (max-width: 899px) { .f-entry .fb { right: 0; } }
 .d-dialog .fl2 { min-width: 0; }
