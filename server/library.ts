@@ -1,0 +1,192 @@
+// The Library: open design systems shipped with the app (library/*.json.gz, built by scripts/library/build.ts from each system's
+// published package). Duplicate turns one into a single pending change in a repo, with one question: which themes to keep.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { gunzipSync } from 'node:zlib'
+import type { Change, Draft, System } from '../shared/system.ts'
+import { modesOf, validateSystem } from '../shared/system.ts'
+import type { ChatMessage, Provider, Repo, Thread } from '../shared/workspace.ts'
+import { dataPath, draftProposal, proposalsOf, reviseProposal, saveThread, threads } from './store.ts'
+
+export type LibraryEntry = {
+  id: string; name: string; org: string; kind: string; package: string; license: string; source: string
+  mark: { path: string; hex: string; slug: string; license: string }
+  strip: string[]; font?: string
+  counts: { tokens: number; color: number; typography: number; spacing: number; radius: number }
+  modes: string[]; aliases: number; bytes: number; description: string
+}
+export type LibraryData = { system: System; groups: Record<string, string[]> }
+
+const dir = fileURLToPath(new URL('../library/', import.meta.url))
+let cachedIndex: LibraryEntry[] | undefined
+const cachedSystems = new Map<string, LibraryData>()
+
+export function libraryIndex(): LibraryEntry[] {
+  return cachedIndex ??= JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8')) as LibraryEntry[]
+}
+export function libraryEntry(id: string) {
+  const entry = libraryIndex().find(item => item.id === id)
+  if (!entry) throw new Error('That system is not in the Library.')
+  return entry
+}
+export function librarySystem(id: string): LibraryData {
+  libraryEntry(id)
+  let data = cachedSystems.get(id)
+  if (!data) {
+    const raw = JSON.parse(gunzipSync(readFileSync(join(dir, id + '.json.gz'))).toString()) as LibraryData
+    data = { system: validateSystem(raw.system), groups: raw.groups }
+    cachedSystems.set(id, data)
+  }
+  return data
+}
+
+/** The system with only its first two themes (Light and Dark); a system with fewer themes is returned as it is. */
+export function keepDefaultThemes(system: System): System {
+  const modes = modesOf(system)
+  if (modes.length <= 2) return system
+  const keep = new Set(modes.slice(1, 2))
+  const tokens = Object.fromEntries(Object.entries(system.tokens).map(([id, token]) => {
+    if (!token.modes) return [id, token]
+    const kept = Object.fromEntries(Object.entries(token.modes).filter(([mode]) => keep.has(mode)))
+    const { modes: _, ...rest } = token
+    return [id, Object.keys(kept).length ? { ...rest, modes: kept } : rest]
+  }))
+  return validateSystem({ ...system, modes: modes.slice(0, 2), tokens })
+}
+
+/** The one change: the system's modes, then every token, with the library's own words in the rationale. */
+export function libraryChange(id: string, themes: 'all' | 'default'): Draft {
+  const entry = libraryEntry(id)
+  const source = librarySystem(id).system
+  const system = themes === 'default' ? keepDefaultThemes(source) : source
+  const modes = modesOf(system)
+  const changes: Change[] = [
+    ...(modes.length ? [{ kind: 'modes' as const, id: 'modes' as const, value: modes }] : []),
+    ...Object.entries(system.tokens).map(([key, value]) => ({ kind: 'token' as const, id: key, value }))
+  ]
+  const { counts } = entry
+  return {
+    title: 'Duplicate ' + entry.name,
+    rationale: `${entry.name} from ${entry.package} (${entry.license}): ${counts.color} colors${modes.length ? ' in ' + modes.length + ' themes' : ''}, ${counts.typography} type tokens, ${counts.spacing} spacing and ${counts.radius} radius values. ${entry.description}`,
+    changes
+  }
+}
+
+const plural = (n: number, one: string) => n + ' ' + one + (n === 1 ? '' : 's')
+
+/** The question a system with several themes asks before it can be applied. */
+export function themesQuestion(entry: LibraryEntry, proposal: string): NonNullable<ChatMessage['question']> | undefined {
+  const modes = entry.modes
+  if (modes.length <= 2) return undefined
+  const words = [...new Set(modes.slice(2).map(mode => mode.replace(/^(Light|Dark) ?/, '').replace(/ ?high contrast$/, '').trim()).filter(Boolean))]
+  const highContrast = modes.some(mode => / high contrast$/.test(mode))
+  const list = [...words, ...(highContrast ? ['high contrast'] : [])]
+  const named = list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1] : list[0]
+  return {
+    proposal,
+    text: `${entry.name} has ${modes.length} themes: ${modes[0]} and ${modes[1]}, and versions for ${named}. Bring all ${modes.length}, or ${modes[0]} and ${modes[1]} only?`,
+    options: [{ value: 'all', label: 'All ' + modes.length + ' themes', note: 'Recommended' }, { value: 'default', label: modes[0] + ' and ' + modes[1] + ' only' }]
+  }
+}
+
+/** Duplicate a Library system into a repo: one pending change and the conversation that explains it. */
+export function duplicateLibrary(repo: Repo, id: string, provider: Provider, author: string) {
+  const entry = libraryEntry(id)
+  const thread: Thread = { id: randomUUID(), title: 'Duplicate ' + entry.name, provider, created: new Date().toISOString(), kind: 'library', messages: [] }
+  const asked = entry.modes.length > 2
+  const proposal = draftProposal(repo, libraryChange(id, 'all'), author, undefined, { kind: 'library', id, thread: thread.id, ...(asked ? {} : { themes: 'all' as const }) })
+  const { counts } = entry
+  thread.messages = [
+    { role: 'user', text: `Duplicate ${entry.name} into ${repo.name}.` },
+    {
+      role: 'assistant',
+      steps: [
+        { label: entry.modes.length ? 'Read the themes' : 'Read the tokens', detail: entry.modes.length ? `${plural(counts.color, 'color')} in ${entry.modes.length} themes` : plural(counts.color, 'color') },
+        { label: 'Read type, spacing and radius', detail: `${counts.typography}, ${counts.spacing} and ${counts.radius}` },
+        { label: 'Followed aliases', detail: `${entry.aliases} kept as aliases` }
+      ],
+      text: `${entry.name} is one change on the right, with aliases kept as aliases. ${asked ? 'One thing is yours to decide.' : 'Review it, then apply.'}`,
+      ...(asked ? { question: themesQuestion(entry, proposal.id) } : {})
+    }
+  ]
+  saveThread(repo, thread)
+  return { proposal, thread }
+}
+
+/** The answer to the themes question: set on the pending change, and written into the conversation. */
+export function answerLibrary(repo: Repo, proposalId: string, themes: 'all' | 'default') {
+  const proposal = proposalsOf(repo).find(item => item.id === proposalId)
+  if (!proposal || proposal.origin?.kind !== 'library') throw new Error('This change has no question to answer.')
+  const { origin } = proposal
+  const entry = libraryEntry(origin.id)
+  const draft = libraryChange(origin.id, themes)
+  const next = reviseProposal(repo, proposalId, item => ({ ...item, ...(themes !== origin.themes ? { changes: draft.changes, before: draft.changes.map(() => null) } : {}), origin: { ...origin, themes } }))
+  const thread = threads(repo).find(item => item.id === origin.thread)
+  if (thread) {
+    const label = themes === 'all' ? 'All ' + entry.modes.length + ' themes' : entry.modes[0] + ' and ' + entry.modes[1] + ' only'
+    const messages = thread.messages.map(message => message.question?.proposal === proposalId ? { ...message, question: { ...message.question, answer: themes } } : message)
+    saveThread(repo, { ...thread, messages: [...messages, { role: 'user', text: label }] })
+  }
+  return next
+}
+
+/** After a change from a Library or a references draft is applied, Declar says what happened in the same conversation. */
+export function afterApply(repo: Repo, proposalId: string, say?: string) {
+  const proposal = proposalsOf(repo).find(item => item.id === proposalId)
+  const origin = proposal?.origin
+  if (!proposal || !origin) return
+  const thread = threads(repo).find(item => item.id === origin.thread)
+  if (!thread) return
+  const tokens = proposal.changes.filter(change => change.kind === 'token' && change.value).length
+  const modes = proposal.changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined
+  const where = 'written to .declar/system.json'
+  let text: string
+  if (origin.kind === 'library') {
+    const entry = libraryEntry(origin.id)
+    text = `Applied${modes && modes.length > 1 ? ', with ' + (origin.themes === 'default' ? modes[0] + ' and ' + modes[1] : 'all ' + modes.length + ' themes') : ''}. ${repo.name} has its first version: ${plural(tokens, 'token')} from ${entry.name}, ${where}. Change anything now; Publish opens a pull request.`
+  } else {
+    text = `Applied. ${repo.name} has its first version: ${plural(tokens, 'token')}${modes && modes.length > 1 ? ' in ' + modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : ''}, ${where}. Publish opens a pull request.`
+  }
+  const messages: ChatMessage[] = [
+    ...(say ? [{ role: 'user' as const, text: say }] : []),
+    { role: 'assistant', text, next: [{ icon: 'git-pull-request', label: 'Publish version 1', action: 'publish' }, { icon: 'palette', label: 'Open Color', action: 'open:color' }] }
+  ]
+  saveThread(repo, { ...thread, messages: [...thread.messages.map(message => message.next ? { ...message, next: undefined } : message), ...messages] })
+}
+
+
+// ---------- A Library system opens as a read-only workspace (#147): the same pages, the conversation and the tools a project has.
+// Its folder lives in Declar's own data folder, not in a repo, so nothing here can be published or changed.
+const root = join(dataPath, 'library')
+export const libraryWorkspaceId = (id: string) => createHash('sha256').update('library:' + id).digest('hex').slice(0, 24)
+export const isLibraryRepo = (repo: Repo) => repo.path.startsWith(root + '/')
+export const libraryOf = (repo: Repo) => isLibraryRepo(repo) ? repo.path.slice(root.length + 1) : undefined
+
+/** The workspace for a Library system's id, written to disk on first use; undefined when the id is not a Library system's. */
+export function libraryRepo(workspaceId: string, provider: Provider = 'claude'): Repo | undefined {
+  const entry = libraryIndex().find(item => libraryWorkspaceId(item.id) === workspaceId)
+  if (!entry) return undefined
+  const repo: Repo = { id: workspaceId, name: entry.name, path: join(root, entry.id), branch: 'main' }
+  const file = join(repo.path, '.declar', 'system.json'), mark = join(repo.path, '.declar', 'package.txt')
+  if (!existsSync(file) || !existsSync(mark) || readFileSync(mark, 'utf8') !== entry.package) {
+    mkdirSync(join(repo.path, '.declar'), { recursive: true })
+    writeFileSync(file, JSON.stringify(librarySystem(entry.id).system, null, 2) + '\n')
+    writeFileSync(mark, entry.package)
+  }
+  if (!threads(repo).length) {
+    const { counts } = entry
+    const themes = entry.modes.length > 1 ? ` in ${entry.modes.length} themes` : ''
+    saveThread(repo, {
+      id: randomUUID(), title: 'About ' + entry.name, provider, created: new Date().toISOString(), kind: 'library',
+      messages: [{
+        role: 'assistant',
+        text: `This is ${entry.name} from ${entry.org}, read-only: ${plural(counts.color, 'color')}${themes}, ${plural(counts.typography, 'type token')}, ${counts.spacing} spacing and ${counts.radius} radius values. Ask me anything about it, or duplicate it into your repo to make it yours.`,
+        next: [{ icon: 'copy', label: 'Duplicate', action: 'duplicate' }, { icon: 'palette', label: 'Open Color', action: 'open:color' }]
+      }]
+    })
+  }
+  return repo
+}

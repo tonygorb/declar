@@ -12,6 +12,7 @@ import type { Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun } from './composer.ts'
 import { dataPath, decideProposal, draftProposal, forgetRepo, getRepo, getSettings, gitName, initSystem, projects, rememberRepo, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { previewPublish, publish } from './publish.ts'
+import { afterApply, answerLibrary, duplicateLibrary, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
 function json(res: ServerResponse, value: unknown, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
@@ -63,6 +64,9 @@ export async function serve(current: Repo, port: number, dev: boolean) {
       if (req.method === 'GET' && url.pathname === '/api/connections') return json(res, await connections())
       if (req.method === 'GET' && url.pathname === '/api/projects') return json(res, projects())
       if (req.method === 'GET' && url.pathname === '/api/repos') return json(res, localRepos())
+      if (req.method === 'GET' && url.pathname === '/api/library') return json(res, libraryIndex().map(entry => ({ ...entry, workspace: libraryWorkspaceId(entry.id) })))
+      const library = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)$/)
+      if (req.method === 'GET' && library) return json(res, { entry: libraryEntry(library[1]), ...librarySystem(library[1]) })
       if (req.method === 'POST' && url.pathname === '/api/choose-folder') return json(res, { path: await chooseFolder() })
       const payload = req.method === 'POST' ? await body(req) : undefined
       if (req.method === 'POST' && url.pathname === '/api/sign-in') {
@@ -82,10 +86,12 @@ export async function serve(current: Repo, port: number, dev: boolean) {
       }
       const route = url.pathname.match(/^\/api\/workspace\/([a-f0-9]{24})(?:\/([a-z-]+))?$/)
       if (!route) return json(res, { error: 'Unknown route.' }, 404)
-      const repo = resolveRepo(route[1])
+      const repo = libraryRepo(route[1], getSettings().profile.provider) ?? resolveRepo(route[1])
       const action = route[2]
+      // A Library system is read-only: its conversation can run, nothing else can change
+      if (req.method === 'POST' && libraryOf(repo) && action !== 'compose' && action !== 'stop') return json(res, { error: 'A Library system is read-only. Duplicate it to change it.' }, 403)
       if (req.method === 'GET') {
-        if (!action) return json(res, { ...workspace(repo), remote: remoteOf(repo) })
+        if (!action) return json(res, { ...workspace(repo), remote: remoteOf(repo), ...(libraryOf(repo) ? { library: libraryOf(repo) } : {}) })
         if (action === 'threads') return json(res, threads(repo))
         if (action === 'scan') return json(res, scan(repo))
         if (action === 'publish') return json(res, await previewPublish(repo))
@@ -107,8 +113,18 @@ export async function serve(current: Repo, port: number, dev: boolean) {
         if (action === 'import') { const { system } = workspace(repo); return json(res, importTokens(payload, system.tokens, { modes: modesOf(system) })) }
         if (action === 'draft') return json(res, draftProposal(repo, payload, getSettings().profile.name))
         if (action === 'decision') {
-          const input = z.object({ id: z.uuid(), decision: z.enum(['apply', 'reject']) }).parse(payload)
-          return json(res, decideProposal(repo, input.id, input.decision))
+          const input = z.object({ id: z.uuid(), decision: z.enum(['apply', 'reject']), say: z.string().max(80).optional() }).parse(payload)
+          const next = decideProposal(repo, input.id, input.decision)
+          if (input.decision === 'apply') afterApply(repo, input.id, input.say)
+          return json(res, next)
+        }
+        if (action === 'library') {
+          const input = z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload)
+          return json(res, duplicateLibrary(repo, input.id, getSettings().profile.provider, getSettings().profile.name))
+        }
+        if (action === 'library-answer') {
+          const input = z.object({ id: z.uuid(), themes: z.enum(['all', 'default']) }).parse(payload)
+          return json(res, answerLibrary(repo, input.id, input.themes))
         }
         if (action === 'publish') {
           const input = z.object({ revision: z.string(), head: z.string(), slug: z.string(), base: z.string() }).parse(payload)

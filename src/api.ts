@@ -1,6 +1,7 @@
 import { applyChanges, exportSystem, importTokens, modesOf, makeProposal, validateSystem, type Draft, type ExportFormat, type System } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, type Boot, type ComposerEvent, type Connections, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
+import type { LibraryData, LibraryEntry } from '../server/library.ts'
 
 export const isPublic = import.meta.env.MODE === 'demo'
 const sampleRepo = { id: 'example', path: 'declar/example', name: 'declar/example', branch: 'main' }
@@ -74,8 +75,13 @@ export const api = {
     saveExample({ ...state, proposals: [item, ...state.proposals] })
     return item
   },
-  decision: async (repo: string, id: string, decision: 'apply' | 'reject') => {
-    if (!isExample(repo)) return request<Workspace>(scope(repo) + '/decision', { id, decision })
+  // The Library: open systems shipped with the app. Duplicate makes one pending change (and its conversation) in a repo.
+  library: (): Promise<LibraryEntry[]> => isPublic ? Promise.resolve([]) : request('/api/library'),
+  librarySystem: (id: string): Promise<LibraryData & { entry: LibraryEntry }> => request('/api/library/' + id),
+  duplicateLibrary: (repo: string, id: string) => request<{ proposal: Workspace['proposals'][number]; thread: Thread }>(scope(repo) + '/library', { id }),
+  answerLibrary: (repo: string, id: string, themes: 'all' | 'default') => request<Workspace['proposals'][number]>(scope(repo) + '/library-answer', { id, themes }),
+  decision: async (repo: string, id: string, decision: 'apply' | 'reject', say?: string) => {
+    if (!isExample(repo)) return request<Workspace>(scope(repo) + '/decision', { id, decision, ...(say ? { say } : {}) })
     const state = example()
     const item = state.proposals.find(proposal => proposal.id === id && proposal.status === 'pending')
     if (!item) throw new Error('This proposal has already been reviewed.')

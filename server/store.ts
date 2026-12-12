@@ -152,16 +152,29 @@ export function initSystem(repo: Repo, input: unknown) {
   return workspace(repo)
 }
 
-export function draftProposal(repo: Repo, input: unknown, author: string, base?: string) {
+export function draftProposal(repo: Repo, input: unknown, author: string, base?: string, origin?: Proposal['origin']) {
   return withLock(area(repo, 'system.lock'), () => {
     const source = readSystem(repo)
     // A repo without a system file can take a change too; applying it writes the file (Import from code, first run).
     if (base && source.revision !== base) throw new Error('The system changed. Start a fresh proposal from the current revision.')
-    const item = makeProposal(input, source.system, source.revision, author)
+    const item = { ...makeProposal(input, source.system, source.revision, author), ...(origin ? { origin } : {}) }
     write(area(repo, 'proposals.json'), [item, ...proposals(repo)])
     return item
   })
 }
+
+/** Changes a pending proposal in place (its origin, its changes), for the one question a Library duplicate asks. */
+export function reviseProposal(repo: Repo, id: string, revise: (item: Proposal) => Proposal) {
+  return withLock(area(repo, 'system.lock'), () => {
+    const all = proposals(repo)
+    const index = all.findIndex(item => item.id === id)
+    if (index < 0 || all[index].status !== 'pending') throw new Error('This proposal has already been reviewed or removed.')
+    all[index] = revise(all[index])
+    write(area(repo, 'proposals.json'), all)
+    return all[index]
+  })
+}
+export const proposalsOf = proposals
 
 export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reject') {
   withLock(area(repo, 'system.lock'), () => {
@@ -170,6 +183,7 @@ export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reje
     if (!item || item.status !== 'pending') throw new Error('This proposal has already been reviewed or removed.')
     if (decision === 'reject') item.status = 'rejected'
     else {
+      if (item.origin?.kind === 'library' && !item.origin.themes) throw new Error('Answer the question first.')
       if (source.revision !== item.base) throw new Error('The system changed since this proposal. Draft a new proposal from the current revision.')
       assertCanonicalPath(repo)
       const updated: System = applyChanges(source.system, item.changes)
