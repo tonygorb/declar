@@ -123,7 +123,7 @@ function App() {
 
   // Identity comes from GitHub only (D054): the login and avatar once connected, and nothing before that
   const github = connections?.github.state === 'ready' ? connections.github.account : undefined
-  const account = connections?.github.state === 'ready' ? connections.github : undefined
+  const account = connections?.github.state === 'ready' ? connections.github : connections ? {} : undefined
   const compact = useCompact()
   const [phoneTab, setPhoneTab] = useState<'conv' | 'page'>('page')
   const [sheet, setSheet] = useState(false)
@@ -193,7 +193,7 @@ function App() {
 
   if (loadError && !boot) return <Center><p>Couldn’t open Declar.</p><p className="dim">{loadError}</p><button className="d-btn" onClick={() => location.reload()}>Try again</button></Center>
 
-  const accountMenu = overlay === 'account' && <AccountMenu github={github} close={close} onShortcuts={() => setOverlay('shortcuts')} inRail={route.page === 'project'} />
+  const accountMenu = overlay === 'account' && <AccountMenu github={github} close={close} onShortcuts={() => setOverlay('shortcuts')} inRail={route.page === 'project'} onConnect={() => void api.signIn('github').then(() => loadConnections())} />
   const global = <>
     {accountMenu}
     {overlay === 'search' && <Search close={close} projects={projects} workspace={workspace} threads={conversation.list} onEntry={onEntry} />}

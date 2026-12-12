@@ -62,6 +62,8 @@ function Evidence({ finding }: { finding: Finding }) {
   if (finding.pairs) return <div className="ckev">{finding.pairs.map((p, i) => <div className="row" key={i}><span>{p.fg} on {p.bg}</span><span className="dim">{p.mode || 'All modes'}</span><span className="dim">{p.ratio.toFixed(2)} of {p.needs}</span></div>)}</div>
   return <div className="ckev">{(finding.tokens ?? []).map(key => <div className="row" key={key}><span>{key}</span><span /><span className="dim">{finding.kind === 'duplicate' ? 'same as ' + finding.token : 'not read'}</span></div>)}</div>
 }
+/** "Color is clean", "Color and Spacing are clean", "Color, Typography, and Radius and borders are clean" (D055: the serial comma, since one area's name has an and) */
+export const cleanLine = (clean: string[]) => clean.length === 1 ? clean[0] + ' is clean' : clean.length === 2 ? clean[0] + ' and ' + clean[1] + ' are clean' : clean.slice(0, -1).join(', ') + ', and ' + clean[clean.length - 1] + ' are clean'
 function under(text: string, literal: string): ReactNode {
   const parts = text.split(new RegExp('(' + literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i'))
   return parts.map((part, i) => i % 2 ? <u key={i}>{part}</u> : part)
@@ -102,7 +104,7 @@ export function CheckPage({ workspace, state, onReview }: { workspace: Workspace
     <div className="body">
       <div className="ckf">
         {run.findings.length > 0 && <span className="d-seg2" role="tablist">{['All', ...areas].map(a => <button key={a} role="tab" aria-selected={a === area} className={a === area ? 'on' : ''} onClick={() => setArea(a)}>{a}<small>{a === 'All' ? run.findings.length : run.findings.filter(f => f.area === a).length}</small></button>)}</span>}
-        {clean.length > 0 && <span className="ckc"><Icon name="check-circle" size={14} />{clean.length === 1 ? clean[0] + ' is clean' : clean.slice(0, -1).join(', ') + ' and ' + clean[clean.length - 1] + ' are clean'}</span>}
+        {clean.length > 0 && <span className="ckc"><Icon name="check-circle" size={14} />{cleanLine(clean)}</span>}
       </div>
       {shown.length > 0 && <div className="pfl ckl">{shown.map(f => {
         const pending = state.pendingFix(f)

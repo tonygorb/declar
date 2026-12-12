@@ -8,7 +8,8 @@ import { go, href, type Area, areas, viewsOf } from './route.ts'
 
 // Identity comes from GitHub only (D054): the login and its avatar once GitHub is connected, and nothing before that.
 export type Account = Pick<ProviderState, 'account' | 'avatar'> | undefined
-export const Photo = ({ account }: { account: Account }) => account?.avatar ? <img src={account.avatar} alt="" referrerPolicy="no-referrer" /> : null
+// Before GitHub is connected (an account with no login) the circle is empty: a user icon, and the sidebar row reads Connect GitHub (D055). Undefined while Declar is still asking.
+export const Photo = ({ account }: { account: Account }) => account?.avatar ? <img src={account.avatar} alt="" referrerPolicy="no-referrer" /> : account && !account.account ? <Icon name="user" size={16} style={{ margin: '6px 0 0' }} /> : null
 
 export const cx = (...names: (string | false | undefined | null)[]) => names.filter(Boolean).join(' ')
 
@@ -29,7 +30,7 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
       <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} />{project.title}</a>)}
     <span className="sp" style={{ flex: 1 }} />
     {nv('library', 'books', 'Library', href({ page: 'library' }))}
-    <button className={cx('acct', accountOpen && 'is-open')} onClick={onAccount} aria-expanded={accountOpen} aria-label="Account"><span className="d-av"><Photo account={account} /></span>{account?.account}</button>
+    <button className={cx('acct', accountOpen && 'is-open')} onClick={onAccount} aria-expanded={accountOpen} aria-label="Account"><span className="d-av"><Photo account={account} /></span>{account && (account.account ?? 'Connect GitHub')}</button>
   </nav>
 }
 

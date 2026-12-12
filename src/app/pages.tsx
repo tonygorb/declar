@@ -80,10 +80,11 @@ export function Projects({ projects, onNew, onRemove }: { projects: Project[]; o
 }
 
 // ---------- Account menu (the account row): Settings, Guides, Keyboard shortcuts, Send feedback
-export function AccountMenu({ github, close, onShortcuts, inRail }: { github?: string; close: () => void; onShortcuts: () => void; inRail: boolean }) {
+export function AccountMenu({ github, close, onShortcuts, inRail, onConnect }: { github?: string; close: () => void; onShortcuts: () => void; inRail: boolean; onConnect: () => void }) {
   return <div className="acct-pop" style={{ position: 'absolute', left: inRail ? 64 : 12, bottom: inRail ? 12 : 64, zIndex: 5 }}>
     <Popover className="d-menu" style={{ width: 224 }} close={close}>
-      {github && <><div className="hd">Signed in to GitHub as {github}</div><div className="sep" /></>}
+      {github ? <><div className="hd">Signed in to GitHub as {github}</div><div className="sep" /></>
+        : <><button className="it" onClick={() => { close(); onConnect() }}><Icon name="github-logo" /><span>Connect GitHub</span></button><div className="sep" /></>}
       <a className="it" href={href({ page: 'settings' })} onClick={close}><Icon name="gear-six" /><span>Settings</span></a>
       <a className="it" href="https://github.com/tonygorb/declar#readme" target="_blank" rel="noreferrer" onClick={close}><Icon name="book-open" /><span>Guides</span></a>
       <button className="it" onClick={() => { close(); onShortcuts() }}><Icon name="question" /><span>Keyboard shortcuts</span></button>
