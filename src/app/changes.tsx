@@ -18,9 +18,12 @@ import './changes.css'
 import type { PublishPreview } from '../../server/publish.ts'
 
 const scope = (id: string) => '/api/workspace/' + id
+type Line = { a: number; b: number; text: string }
+type Context = { above?: Line; below?: Line }
 export const changesApi = {
   undo: (repo: string, id: string) => request<Workspace>(scope(repo) + '/undo', { id }),
   revert: (repo: string, id: string) => request<Proposal>(scope(repo) + '/revert', { id }),
+  context: (repo: string, id: string) => request<Context[][]>(scope(repo) + '/code-context', { id }),
   preview: (repo: string) => request<PublishPreview>(scope(repo) + '/publish'),
   publish: (repo: string, input: { title: string; digest: string; mode: 'new' | 'update'; update?: boolean; thread?: string }) => request<{ number: number; url: string; updated: boolean; thread: string }>(scope(repo) + '/publish', input),
   updateMain: (repo: string, thread?: string) => request<{ pulled: number; thread?: string }>(scope(repo) + '/update-main', thread ? { thread } : {}),
@@ -80,19 +83,24 @@ export function CompareStage({ stage, applied }: { stage: Stage; applied: boolea
 function ChangeRows({ workspace, proposal, applied }: { workspace: Workspace; proposal: Proposal; applied: boolean }) {
   const [open, setOpen] = useState<number | undefined>(proposal.changes.findIndex(c => c.kind === 'code') >= 0 ? proposal.changes.findIndex(c => c.kind === 'code') : undefined)
   const rows = describe(workspace.system, proposal)
+  // The line above and below each code edit, as the file reads (design sc-change)
+  const [around, setAround] = useState<Context[][]>()
+  const hasCode = proposal.changes.some(c => c.kind === 'code')
+  useEffect(() => { if (hasCode) void changesApi.context(workspace.repo.id, proposal.id).then(setAround, () => undefined) }, [hasCode, workspace.repo.id, proposal.id, proposal.status])
   return <div className="pfl">{rows.map(row => {
     const change = proposal.changes[row.index]
-    const detail = rowDetail(workspace, proposal, change, row, applied)
+    const detail = rowDetail(workspace, proposal, change, row, applied, around?.[row.index])
     const on = open === row.index
     return <div className="pfw" key={row.index}><div className="pf"><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.name}</b><small title={row.what}>{row.what}</small>
       {detail && <button className="cv cvb" aria-expanded={on} aria-label={on ? 'Hide' : 'Show'} onClick={() => setOpen(on ? undefined : row.index)}><Icon name={on ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
       {on && detail && <div className="pfx">{detail}</div>}</div>
   })}</div>
 }
-function rowDetail(workspace: Workspace, proposal: Proposal, change: Change, row: Row, applied: boolean): ReactNode {
+function rowDetail(workspace: Workspace, proposal: Proposal, change: Change, row: Row, applied: boolean, around?: Context[]): ReactNode {
   if (change.kind === 'code') {
     const edits = change.value?.edits ?? []
-    return <div className="dblk">{edits.flatMap(diffRows)}</div>
+    const context = (line: Line | undefined, key: string) => line && <div className="dl" key={key}><span className="no">{line.a}</span><span className="no">{line.b}</span><span className="mk" /><code>{line.text}</code></div>
+    return <div className="dblk">{edits.flatMap((edit, i) => [context(around?.[i]?.above, 'a' + i), ...diffRows(edit), context(around?.[i]?.below, 'b' + i)])}</div>
   }
   if (change.kind === 'guideline' || change.kind === 'component') {
     const before = proposal.before[row.index] as { name: string; description?: string; body?: string } | null

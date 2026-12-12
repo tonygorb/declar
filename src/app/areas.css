@@ -19,7 +19,7 @@
 .pt .tr > * { min-width: 0; }
 .pt .tr .k { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pt .rowmore { cursor: pointer; }
-.pt .old { color: var(--ink-3); }
+.pt .old { color: var(--ink-3); text-decoration: line-through; }
 .pt .tr > span { display: inline-flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
 .pt .tr > span.blk { display: block; }
 .pt .tr .m { white-space: nowrap; }

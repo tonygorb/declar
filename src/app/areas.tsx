@@ -176,7 +176,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
     if (changedIn(key, m)) {
       const after = <Value system={pending.view} tokenKey={key} token={next} mode={m} first={first} plain />
       return inline
-        ? <span className="cellpend"><s className="old"><Value system={system} tokenKey={key} token={now} mode={m} first={first} plain /></s><Icon name="arrow-right" size={12} />{after}<span className="d-status">Pending</span></span>
+        ? <span className="cellpend"><s className="old">{(() => { const raw = valueIn(now, m); return isAlias(raw) ? raw.slice(1, -1) : hex(tokenValue(now, m)) })()}</s><Icon name="arrow-right" size={12} />{after}<span className="d-status">Pending</span></span>
         : <span className="cellpend"><Value system={system} tokenKey={key} token={now} mode={m} first={first} /><span className="d-status">Pending</span></span>
     }
     return <Value system={showing ? view : system} tokenKey={key} token={(showing ? next : now) ?? token} mode={m} first={first} />

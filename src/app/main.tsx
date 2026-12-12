@@ -128,6 +128,16 @@ function App() {
   const account = connections?.github.state === 'ready' ? connections.github : connections ? {} : undefined
   const compact = useCompact()
   const folded = useFolded()
+  // The rail's conversation button shows a dot when Declar has said something new while the conversation is folded away (design: Rail, D041)
+  const said = conversation.list.reduce((n, t) => n + t.messages.length, 0) + (workspace?.proposals.length ?? 0)
+  const [seen, setSeen] = useState<Record<string, number>>({})
+  useEffect(() => {
+    if (!projectId || !conversation.loaded) return
+    const stored = Number(localStorage.getItem('declar-seen:' + projectId))
+    if (!folded || convOpen || !stored) { localStorage.setItem('declar-seen:' + projectId, String(said)); setSeen(all => ({ ...all, [projectId]: said })) }
+    else setSeen(all => all[projectId] === undefined ? { ...all, [projectId]: stored } : all)
+  }, [projectId, conversation.loaded, folded, convOpen, said])
+  const news = folded && !convOpen && seen[projectId] !== undefined && said > seen[projectId]
   const [phoneTab, setPhoneTab] = useState<'conv' | 'page'>('page')
   const [sheet, setSheet] = useState(false)
   const engine = <Engine name={engines[profile.provider]} off={connections?.[profile.provider] && connections[profile.provider].state !== 'ready'} onClick={() => setProvider(profile.provider === 'claude' ? 'codex' : 'claude')} />
@@ -224,7 +234,7 @@ function App() {
     const project = projects.find(p => p.id === route.id)
     const lib = workspace?.library ? library?.find(item => item.id === workspace.library) : undefined
     const color = lib?.strip[0] || project?.colors[0] || 'var(--ink-4)'
-    const rail = <Rail on={workspace?.library ? 'library' : 'projects'} account={account} onSearch={() => setOverlay('search')} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onConversation={() => setConvOpen(o => !o)} news={false} />
+    const rail = <Rail on={workspace?.library ? 'library' : 'projects'} account={account} onSearch={() => setOverlay('search')} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onConversation={() => setConvOpen(o => !o)} news={news} />
     if (!workspace) screen = <ProjectShell rail={rail} left={null}>{loadError ? <><div className="d-pbar" /><CouldntOpen message={loadError} onRetry={() => location.reload()} /></> : <Loading id={route.id} area={route.area} view={route.view} />}</ProjectShell>
     else {
       const sample = isExample(workspace.repo.id)
