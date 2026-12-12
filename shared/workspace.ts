@@ -6,8 +6,12 @@ export type Provider = typeof providers[number]
 export const providerNames = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', grok: 'Grok Build' } as const satisfies Record<Provider, string>
 // What each agent's own sign-in is, run in a terminal on the person's account
 export const signInCommands = { claude: 'claude auth login', codex: 'codex login', opencode: 'opencode auth login', grok: 'grok login', github: 'gh auth login --web' } as const
-export type Profile = { name: string; initials: string; theme: 'system' | 'light' | 'dark'; provider: Provider }
-export const defaultProfile: Profile = { name: 'Local user', initials: 'LU', theme: 'system', provider: 'claude' }
+// The name is Declar's own, asked in the first run and kept on this computer (D063); the photo is one the person added here.
+// GitHub is optional: it brings only its photo (when none is added here) and Publish.
+export type Profile = { name: string; initials: string; theme: 'system' | 'light' | 'dark'; provider: Provider; photo?: string }
+export const defaultProfile: Profile = { name: '', initials: '', theme: 'system', provider: 'claude' }
+/** The initial an avatar shows until a photo is added (D063): the name's first letter. */
+export const initialOf = (name: string) => [...name.trim().replace(/^@/, '')][0]?.toUpperCase() ?? ''
 
 export type Repo = { id: string; path: string; name: string; branch: string; opened?: string }
 export type Workspace = { repo: Repo; initialized: boolean; system: System; revision: string; proposals: Proposal[]; remote?: string; library?: string }
@@ -19,7 +23,7 @@ export type TurnNext = { icon: string; label: string; action: string }
 export type Reference = { kind: 'link'; url: string } | { kind: 'image'; name: string; width: number; height: number; palette: { hex: string; share: number }[] }
 export type ChatMessage = { role: 'user' | 'assistant'; text: string; proposals?: string[]; sources?: string[]; error?: boolean; steps?: TurnStep[]; question?: TurnQuestion; next?: TurnNext[]
   // An agent run's record: the steps it took ("see what I did") and how long it ran
-  log?: TurnStep[]; seconds?: number }
+  log?: TurnStep[]; seconds?: number; at?: string }
 export type Thread = { id: string; title: string; provider: Provider; session?: string; messages: ChatMessage[]; created: string; kind?: 'references' | 'library' | 'figma'; references?: Reference[]; facts?: unknown[] }
 export type ComposerEvent =
   | { type: 'delta'; text: string }
@@ -30,7 +34,7 @@ export type ComposerEvent =
   | { type: 'session'; id: string }
   | { type: 'thread'; thread: Thread }
   | { type: 'error'; text: string }
-export type ProviderState = { state: 'ready' | 'unavailable' | 'signed-out'; account?: string; avatar?: string }
+export type ProviderState = { state: 'ready' | 'unavailable' | 'signed-out'; account?: string; avatar?: string; off?: boolean }
 export type Connections = Record<Provider, ProviderState> & { github: ProviderState }
 export type Boot = { appRepo?: string; current: Repo; openError?: string; recent: Repo[]; profile: Profile; dataPath: string; version: string; onboarded?: boolean }
 // What a project card needs: the repo, and a glimpse of its system in its own values.

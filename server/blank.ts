@@ -30,14 +30,15 @@ export function createBlank(input: { path?: string }) {
   const repo = getRepo(path)
   rememberRepo(repo)
   initSystem(repo, { mode: 'blank', name: repo.name })
-  // Declar's first turn in the new system (sc-blank-overview): what it is, that it is tied to no stack, and the three ways on
+  // Declar's first turn in the new system (sc-blank-overview, D056 as redone on #172-#175): one sentence, and every way to
+  // start sits here only, never on the page as well
   const name = repo.name
   saveThread(repo, {
     id: randomUUID(), title: 'About ' + name, provider: getSettings().profile.provider, created: new Date().toISOString(),
     messages: [{
       role: 'assistant',
-      text: `${name} is empty. Describe the look you want and I’ll draft it as one change, or add tokens yourself in any area.\n\nIt isn’t tied to any stack. When you start an app, connect its agent to ${name} and it builds with these tokens in whatever the app uses.`,
-      next: [{ icon: 'sparkle', label: 'Describe the look', action: 'describe' }, { icon: 'images', label: 'Start from references', action: 'references' }, { icon: 'app-window', label: 'Connect an app', action: 'connect-app' }]
+      text: `${name} is empty. Tell me the look you want and I’ll draft it as one change, or start another way.`,
+      next: [{ icon: 'images', label: 'Start from references', action: 'references' }, { icon: 'plus', label: 'Add tokens', action: 'open:color' }, { icon: 'app-window', label: 'Connect an app', action: 'connect-app' }]
     }]
   })
   return workspace(repo)

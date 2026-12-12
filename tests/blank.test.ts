@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -9,6 +9,12 @@ const root = mkdtempSync(join(tmpdir(), 'declar-blank-'))
 process.env.HOME = join(root, 'home')
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 mkdirSync(process.env.HOME, { recursive: true })
+// A fake `grok` that writes ./.grok/config.toml the way `grok mcp add --scope project` does
+const bin = join(root, 'bin')
+mkdirSync(bin, { recursive: true })
+writeFileSync(join(bin, 'grok'), '#!/bin/sh\nf=.grok/config.toml\nif [ "$2" = add ]; then mkdir -p .grok; printf \'[mcp_servers.%s]\\ncommand = "%s"\\nargs = [\\n    "mcp",\\n    "--repo",\\n    "%s",\\n]\\n\' "$3" "$7" "${10}" >> "$f"; fi\nif [ "$2" = remove ]; then : > "$f"; fi\n')
+chmodSync(join(bin, 'grok'), 0o755)
+process.env.PATH = bin + ':' + process.env.PATH
 const { createBlank } = await import('../server/blank.ts')
 const agents = await import('../server/agents.ts')
 const { threads } = await import('../server/store.ts')
@@ -21,7 +27,7 @@ test('A blank system gets its own Git folder, an empty system and Declar’s fir
   assert.deepEqual(Object.keys(made.system.tokens), [])
   const [first] = threads(made.repo)
   assert.match(first.messages[0].text, /^my-system is empty\./)
-  assert.deepEqual(first.messages[0].next?.map(n => n.action), ['describe', 'references', 'connect-app'])
+  assert.deepEqual(first.messages[0].next?.map(n => n.action), ['references', 'open:color', 'connect-app'])
   assert.throws(() => createBlank({ path: join(root, 'my-system') }), /already has files/)
 })
 
@@ -30,16 +36,15 @@ test('An app connects to the system: its settings go in the app, pointing at the
   const app = join(root, 'studio')
   mkdirSync(join(app, '.declar'), { recursive: true }); writeFileSync(join(app, '.declar', 'system.json'), '{}')
   assert.equal(agents.agentsStatus(system, [], app).app?.ownSystem, true)
-  const on = agents.connectAgent(system, 'cursor', [], app)
-  assert.equal(on.agents.find(a => a.id === 'cursor')?.state, 'waiting')
-  const config = JSON.parse(readFileSync(join(app, '.cursor', 'mcp.json'), 'utf8'))
-  assert.deepEqual(config.mcpServers.declar.args, ['mcp', '--repo', system.path])
-  assert.deepEqual(on.apps.map(a => [a.name, a.agent, a.found]), [['studio', 'cursor', true]])
+  const on = agents.connectAgent(system, 'grok', [], app)
+  assert.equal(on.agents.find(a => a.id === 'grok')?.state, 'waiting')
+  assert.ok(readFileSync(join(app, '.grok', 'config.toml'), 'utf8').includes('"' + system.path + '"'))
+  assert.deepEqual(on.apps.map(a => [a.name, a.agent, a.found]), [['studio', 'grok', true]])
   const moved = join(root, 'studio-2')
   renameSync(app, moved)
   assert.equal(agents.agentsStatus(system, []).apps[0].found, false)
   assert.equal(agents.moveApp(system, app, moved, []).apps[0].found, true)
-  const off = agents.disconnectAgent(system, 'cursor', [], moved)
+  const off = agents.disconnectAgent(system, 'grok', [], moved)
   assert.equal(off.apps.length, 0)
-  assert.equal(existsSync(join(moved, '.cursor', 'mcp.json')), false)
+  assert.equal(existsSync(join(moved, '.grok', 'config.toml')), false)
 })

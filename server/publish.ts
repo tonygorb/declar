@@ -35,6 +35,8 @@ export async function slugOf(repo: Repo) {
 }
 
 async function signedIn(repo: Repo): Promise<Blocked | undefined> {
+  // Disconnected in Settings › Profile: Publish waits until GitHub is connected again
+  if (getSettings().githubOff) return { reason: 'signed-out', text: 'GitHub is disconnected in Settings. Connect it to publish; your change stays saved here.' }
   try { await gh(repo, ['api', 'user', '--jq', '.login'], 10000); return undefined }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { reason: 'no-gh', text: 'Declar opens pull requests with GitHub’s own command-line tool, gh, which isn’t on this computer. Your change stays saved here.' }

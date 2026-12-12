@@ -122,9 +122,13 @@ html, body { margin: 0; background: var(--page); }
 .d-smenu .new { position: sticky; bottom: -6px; margin: 0 -6px -6px; padding: 0 6px 6px; background: inherit; display: grid; gap: 2px; }
 /* Sidebar and rail share every icon's place, to the pixel, so folding one into the other moves nothing but the labels:
    nav icons at x 20 (rail's 32px buttons at x 12), Library's row and the avatar on the rail's rows at the bottom (16px edge, 4px gap) */
-.d-side { padding-bottom: 16px; }
-.d-side .acct { height: 28px; padding: 0 2px; margin-top: 4px; gap: 10px; }
+/* The account row (D057, #190 #195, design): a rounded row around a rounded-square avatar, 4px of air on
+   every side of it; the avatar keeps the rail's spot (the pill starts 2px left of the column, the sidebar's bottom padding is 12px) */
+.d-side { padding-bottom: 12px; }
+.d-side .acct { height: 36px; margin: 4px -2px 0; padding: 0 12px 0 4px; gap: 10px; border-radius: var(--r-inner); }
 .d-side .nv + .acct { margin-top: 4px; }
+.d-side .acct .d-av { flex: none; }
+.d-av { border-radius: var(--radius-8); }
 /* A disabled control doesn't answer the pointer: its hover keeps its resting fill */
 .d .d-btn:is(:disabled, .is-disabled, [aria-disabled="true"]):hover { background: var(--window); }
 .d .d-btn.primary:is(:disabled, .is-disabled, [aria-disabled="true"]):hover { background: var(--primary-fill); }
@@ -134,3 +138,11 @@ html, body { margin: 0; background: var(--page); }
 .tw { position: fixed; z-index: 20; left: 0; right: 0; bottom: 12px; display: flex; justify-content: center; pointer-events: none; }
 .tw .d-toast { pointer-events: auto; box-shadow: var(--elev-float); padding-right: 14px; } .tw .d-toast b { font: var(--type-body-strong); }
 .busy-note { font: var(--type-label); color: var(--ink-3); margin: var(--space-2) var(--space-1) 0; }
+
+/* The empty system (sc-blank-overview, design blank_overview): centered in the page, nothing moving.
+   --space-1-5 6, -2-5 10, -6 24; --radius-12 12; --type-dialog 500 18px/24px. */
+.bs { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; padding: 0 24px; }
+.bs-v { display: flex; gap: 10px; margin-bottom: 24px; }
+.bs-v i { width: 56px; height: 56px; border-radius: 12px; border: 1px dashed var(--ink-4); display: grid; place-items: center; font: 500 22px/1 var(--sans); font-style: normal; color: var(--ink-4); box-sizing: border-box; }
+.bs-v i.sw { border-radius: 50%; } .bs-v i.co { border-radius: 4px 20px 4px 4px; }
+.bs h2 { margin: 0; font: 500 18px/24px var(--sans); color: var(--ink); } .bs p { margin: 6px 0 0; font: var(--type-body); color: var(--ink-3); max-width: 360px; text-wrap: balance; }

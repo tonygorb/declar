@@ -222,8 +222,10 @@
 .arow .sp { flex: 1; } .cst2 { display: inline-flex; align-items: center; gap: 6px; font: var(--type-label-strong); white-space: nowrap; }
 .xh { display: flex; align-items: center; gap: 6px; padding: 0 12px 12px 60px; font: var(--type-label); color: var(--ink-3); } .xh .i { color: var(--ink-4); }
 .arow:not(:has(.ah)) .xh { padding: 12px 14px; } .xh.open { padding-bottom: 6px !important; }
-.xbody { padding: 0 12px 12px 60px; display: grid; gap: 8px; } .arow:not(:has(.ah)) .xbody { padding-left: 14px; } .xbody small { font: var(--type-label); color: var(--ink-3); }
-.snip.sc { background: var(--page); max-height: 112px; overflow: auto; box-shadow: inset 0 0 0 1px var(--black-a8); }
+/* D062 (#186): an open row reads as one block, a hairline under its head, the command with its copy button inside the code box */
+.xbody { margin: 0 12px; padding: 12px 0; border-top: 1px solid var(--line); display: grid; gap: 8px; } .xbody small { font: var(--type-label); color: var(--ink-3); }
+.snip.sc { position: relative; background: var(--page); max-height: 112px; overflow: auto; padding-right: 44px; box-shadow: inset 0 0 0 1px var(--black-a8); }
+.snip.sc .cp { position: absolute; top: 6px; right: 6px; color: var(--ink-3); }
 .xacts { display: flex; justify-content: flex-end; }
 .cando { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; font: var(--type-label); color: var(--ink-2); } .cando span { display: inline-flex; align-items: center; gap: 6px; } .cando .i { color: var(--positive); } .cando .no .i { color: var(--ink-3); }
 }

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { providerNames, providers, type Provider } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
+import type { AgentId } from '../../server/agents.ts'
 import { Brand, Icon } from './icons.tsx'
 import { areas, type Area } from './route.ts'
 import { AreaBar } from './shell.tsx'
@@ -120,4 +121,4 @@ export function Notices({ repoId, watch, onReload, onDisconnect }: { repoId: str
   return <div className="d-notice" role="status" data-repo={repoId}>{note}</div>
 }
 
-export const disconnect = (repoId: string, agent: string) => api.agentDisconnect(repoId, agent as 'cursor' | 'claude-code' | 'codex')
+export const disconnect = (repoId: string, agent: string) => api.agentDisconnect(repoId, agent as AgentId)

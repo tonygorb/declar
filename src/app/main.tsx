@@ -19,10 +19,10 @@ import { FirstRun, Welcome } from './firstrun.tsx'
 import { Icon } from './icons.tsx'
 import { GuidesPage } from './guides.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, QuestionCard, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
-import { counts, factsLine, home, isBlank, plural } from './model.ts'
+import { counts, factsLine, isBlank } from './model.ts'
 import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, startText } from './references.tsx'
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, type Way } from './pages.tsx'
-import { SettingsWindow, type SettingsTab } from './settings.tsx'
+import { SettingsWindow, ShortcutsDialog, type SettingsTab } from './settings.tsx'
 import { areas, go, href, useRoute, type Area } from './route.ts'
 import { CouldntOpen, EngineBanner, GitHubBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
 import { AppShell, AreaBar, AreaMenu, Conversation, EnginePicker, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts } from './shell.tsx'
@@ -34,7 +34,7 @@ import './app.css'
 import './agents.css'
 import './phone.css'
 
-type Overlay = '' | 'search' | 'account' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import'
+type Overlay = '' | 'search' | 'account' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import' | 'shortcuts'
 
 function App() {
   const route = useRoute()
@@ -114,6 +114,7 @@ function App() {
   }, [profile.theme])
   const own = workspace?.initialized && (workspace.repo.path === boot?.appRepo || isExample(workspace.repo.id)) && workspace.system.tokens.ink ? workspace.system : starterSystem
   const themeCss = useMemo(() => writeCss(own), [own])
+  const saveProfile = (next: Profile) => { setProfile(next); void api.profile(next).then(setProfile) }
   const setTheme = (theme: Profile['theme']) => { const next = { ...profile, theme }; setProfile(next); void api.profile(next) }
   const setProvider = (provider: Provider) => { const next = { ...profile, provider }; setProfile(next); void api.profile(next) }
 
@@ -133,10 +134,6 @@ function App() {
     if (next) stamp.current = next
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watch.stamp, projectId])
-  // How many apps read a blank system, for its Overview line; looked up again when Connect an app closes
-  const [usedBy, setUsedBy] = useState(0)
-  const blankId = workspace && !workspace.library && isBlank(workspace) ? workspace.repo.id : ''
-  useEffect(() => { if (blankId && overlay !== 'connect-app') void api.agents(blankId).then(s => setUsedBy(new Set(s.apps.map(a => a.path)).size), () => setUsedBy(0)) }, [blankId, overlay])
   const [found, setFound] = useState<{ file?: string; tokens: number }>()
   useEffect(() => { setFound(undefined); if (workspace && !workspace.initialized && !isExample(workspace.repo.id)) void importApi.scan(workspace.repo.id).then(setFound, () => undefined) }, [workspace?.repo.id, workspace?.initialized])
 
@@ -146,18 +143,22 @@ function App() {
       if (!(e.metaKey || e.ctrlKey)) return
       const k = e.key.toLowerCase()
       if (k === 'k') { e.preventDefault(); setOverlay(o => o === 'search' ? '' : 'search') }
-      else if (k === '/') { e.preventDefault(); setPrefs('Shortcuts') }
+      else if (k === '/') { e.preventDefault(); setOverlay(o => o === 'shortcuts' ? '' : 'shortcuts') }
       else if (k === ',') { e.preventDefault(); setPrefs('Profile') }
+      // ⌘\ opens the open project's settings, so ⌘, stays Settings (D062)
+      else if (k === '\\' && workspace && route.page === 'project') { e.preventDefault(); setOverlay(o => o === 'settings' ? '' : 'settings') }
       else if (k === 'j' && workspace) { e.preventDefault(); setConvOpen(o => !o) }
       else if (k === 'n' && workspace) { e.preventDefault(); conversation.fresh(); setFocus(f => f + 1) }
     }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
-  }, [workspace, conversation])
+  }, [workspace, conversation, route.page])
 
-  // Identity comes from GitHub only (D054): the login and avatar once connected, and nothing before that
+  // The name is Declar's own (D063); the photo is the one added here, else GitHub's once connected. GitHub is optional.
   const github = connections?.github.state === 'ready' ? connections.github.account : undefined
-  const account = connections?.github.state === 'ready' ? connections.github : connections ? {} : undefined
+  // The name leads (D063); someone onboarded before Declar asked for a name shows their GitHub login until they add one
+  const gh = connections?.github.state === 'ready' ? connections.github : undefined
+  const account = boot ? { name: profile.name || (gh?.account ? '@' + gh.account : ''), photo: profile.photo || gh?.avatar } : undefined
   const compact = useCompact()
   const folded = useFolded()
   // The rail's conversation button shows a dot when Declar has said something new while the conversation is folded away (design: Rail, D041)
@@ -240,11 +241,13 @@ function App() {
 
   if (loadError && !boot) return <Center><p>Couldn’t open Declar.</p><p className="dim">{loadError}</p><button className="d-btn" onClick={() => location.reload()}>Try again</button></Center>
 
-  const accountMenu = overlay === 'account' && <AccountMenu github={github} close={close} onSettings={() => setPrefs('Profile')} onShortcuts={() => setPrefs('Shortcuts')} inRail={route.page === 'project'} onConnect={() => void api.signIn('github').then(() => loadConnections())} />
+  const accountMenu = overlay === 'account' && <AccountMenu github={github} close={close} onSettings={() => setPrefs('Profile')} onShortcuts={() => setOverlay('shortcuts')} inRail={route.page === 'project'} onConnect={() => void api.signIn('github').then(() => loadConnections())} />
   const global = <>
     {accountMenu}
     {overlay === 'search' && <Search close={close} projects={projects} workspace={workspace} threads={conversation.list} onEntry={onEntry} />}
-    {prefs && <SettingsWindow tab={prefs} onTab={setPrefs} close={closePrefs} connections={connections} profile={profile} setTheme={setTheme} refresh={loadConnections} version={boot?.version ?? ''}
+    {overlay === 'shortcuts' && <ShortcutsDialog close={close} />}
+    {prefs && <SettingsWindow tab={prefs} onTab={setPrefs} close={closePrefs} connections={connections} profile={profile} saveProfile={saveProfile} setTheme={setTheme} refresh={loadConnections} version={boot?.version ?? ''}
+      onOpenChange={(project, proposal) => go({ page: 'project', id: project, area: 'changes', view: 'all', entry: proposal })}
       outside={<AgentsSection projects={projects} onManage={id => { setConnecting(id); setOverlay('connect') }} />} />}
     {overlay === 'new' && <NewProject close={close} initialWay={newWay} onBlank={async path => { const made = await api.createBlank(path); await loadProjects(); setOverlay(''); go({ page: 'project', id: made.repo.id, area: 'overview' }) }} onCreate={(repo, way) => way === 'code' ? Promise.resolve(openCode(repo)) : create(repo, way)} />}
     {overlay === 'code-import' && <CodeImportDialog initial={codeRepo} close={close} onImport={importCode} />}
@@ -272,6 +275,7 @@ function App() {
   let screen: ReactNode
   if (route.page === 'welcome') screen = <Welcome onStart={() => go({ page: 'first', step: 1 })} />
   else if (route.page === 'first') screen = <FirstRun connections={connections} provider={profile.provider} onProvider={setProvider} at={route.step}
+    you={profile.name} onName={name => saveProfile({ ...profile, name })}
     go={(step, replace) => { const to = href({ page: 'first', step }); if (replace) history.replaceState(null, '', to); else location.hash = to; if (replace) dispatchEvent(new HashChangeEvent('hashchange')) }}
     onDone={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }) }}
     onOpen={(repo, start) => void create(repo, start === 'code' ? 'code' : start === 'starter' ? 'starter' : start as Way)} />
@@ -344,10 +348,12 @@ function App() {
         onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
       else if (area === 'changes' && !route.entry) page = <>{bar}<ChangesPage workspace={workspace} checks={checker.label} /></>
       else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} /></>
-      // A blank system (sc-blank-overview): what it is and where it lives, every area at Nothing yet, no findings
-      else if (area === 'overview' && blank) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={'Empty · ' + home(workspace.repo.path) + ' · ' + (usedBy ? 'used by ' + plural(usedBy, 'app') : 'not used by an app yet')} />
-        <div className="body"><EngineBanner provider={profile.provider} connections={connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />
-          <Overview workspace={workspace} onReview={review} empty /></div>
+      // A blank system (sc-blank-overview, D056 as redone on #172-#175): Primer's Blankslate, the system's own parts drawn
+      // empty, the name and one line, no buttons. Every way to start sits in the conversation only.
+      else if (area === 'overview' && blank) page = <>{bar}
+        <div className="body"><EngineBanner provider={profile.provider} connections={connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /></div>
+        <div className="bs"><div className="bs-v" aria-hidden="true"><i className="sw" /><i>Aa</i><i className="co" /></div>
+          <h2>{(workspace.system.name || workspace.repo.name) + ' is empty'}</h2><p>Describe the look in the conversation and Declar drafts every area as one change.</p></div>
         <FloatBar checks="No findings" /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={factsLine(workspace)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={() => { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }}><Icon name="list-checks" size={14} />Check</button><button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button></>} />

@@ -1,37 +1,40 @@
-// Settings is a window with tabs (D060, design, frames sc-settings*): opened from the account menu or ⌘, over
-// whatever page is open. The tab list on the left, the tab's rows on the right in the settings row language (sbox2/srow).
-// Real data only: GitHub's login, each agent's own sign-in state, Declar's own conversations; no invented numbers.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { providerNames, providers, type Connections, type Profile, type Provider, type ProviderState } from '../../shared/workspace.ts'
+// Settings is a window with tabs (D060, D062, D063; design, frames sc-settings*): opened from the account menu
+// or ⌘, over whatever page is open. The tab list on the left; the tab's rows sit straight on the pane with one 1px line
+// between them, no cards (#177-181). Real data only: the name kept here, GitHub's login, each agent's own sign-in
+// state and its own reported limits, Declar's own runs; no invented numbers.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { initialOf, providerNames, providers, type Connections, type Profile, type Provider, type ProviderState } from '../../shared/workspace.ts'
+import type { Limits, Run } from '../../server/usage.ts'
 import { api } from '../api.ts'
-import { AgentMark, Brand, Icon, Logo } from './icons.tsx'
-import { plural } from './model.ts'
+import { AgentMark, Brand, Icon, Logo, Tile } from './icons.tsx'
+import { ago } from './pages.tsx'
 import { cx } from './shell.tsx'
 import './settings.css'
 
 export const settingsTabs = [['user-circle', 'Profile'], ['robot', 'Agents'], ['gauge', 'Usage'], ['plugs-connected', 'Outside agents'],
-  ['paint-brush', 'Appearance'], ['keyboard', 'Shortcuts'], ['info', 'About']] as const
+  ['paint-brush', 'Appearance'], ['info', 'About']] as const
 export type SettingsTab = typeof settingsTabs[number][1]
 /** Opens the window from anywhere (a link inside the conversation, the engine banner): the shell listens for it. */
 export const openSettings = (tab: SettingsTab = 'Profile') => dispatchEvent(new CustomEvent('declar:settings', { detail: tab }))
 
 // Each agent's line (settings.agents), where it is managed once signed in, and where to get it when it isn't installed
-const agentLine: Record<Provider, string> = { claude: 'Runs on your Claude plan', codex: 'Runs on your ChatGPT plan', opencode: 'Any model provider, or local models with Ollama', grok: 'Signs in with your xAI account' }
+const agentLine: Record<Provider, string> = { claude: 'Runs on your Claude plan', codex: 'Runs on your ChatGPT plan', opencode: 'Any provider, or local models with Ollama', grok: 'Runs on your xAI account' }
 const manage: Record<Provider, string> = { claude: 'https://claude.ai/settings', codex: 'https://chatgpt.com/codex/settings', opencode: 'https://opencode.ai/docs/providers/', grok: 'https://docs.grok.com/build' }
 const install: Record<Provider, string> = { claude: 'https://docs.anthropic.com/en/docs/claude-code/setup', codex: 'https://developers.openai.com/codex/cli', opencode: 'https://opencode.ai/docs/', grok: 'https://docs.grok.com/build' }
-const usagePage: Partial<Record<Provider, string>> = { claude: 'https://claude.ai/settings/usage', codex: 'https://chatgpt.com/codex/settings/usage' }
+const plan: Partial<Record<Provider, string>> = { claude: 'Your Claude plan', codex: 'Your ChatGPT plan' }
 
-const ok = (text: string) => <span className="sst"><Icon name="check-circle" size={14} />{text}</span>
-const warn = (text: string) => <span className="sst"><Icon name="warning" size={14} />{text}</span>
-const muted = (text: string) => <span className="muted">{text}</span>
-const link = (text: ReactNode, url: string, cls = 'on-window') => <a className={cx('d-btn sbtn2', cls)} href={url} target="_blank" rel="noreferrer">{text}</a>
-const row = (mark: ReactNode, name: string, line: string, state: ReactNode, act: ReactNode) =>
-  <div className="srow"><span className="lgt">{mark}</span><span className="tx"><b>{name}</b><small>{line}</small></span><span className="sp" />{state}{act}</div>
-const plain = (name: string, line: string, right: ReactNode) => <div className="srow"><span className="tx"><b>{name}</b><small>{line}</small></span><span className="sp" />{right}</div>
+// ---------- The settings row language without cards (settings.py row/plain/sl), shared with Outside agents
+export const ok = (text: string) => <span className="st"><Icon name="check-circle" size={14} />{text}</span>
+export const warn = (text: string) => <span className="st w"><Icon name="warning" size={14} />{text}</span>
+export const muted = (text: string) => <span className="st mu">{text}</span>
+export const Rows = ({ children }: { children: ReactNode }) => <div className="sl">{children}</div>
+export const Row = ({ mark, name, line, state, act, className }: { mark?: ReactNode; name: ReactNode; line: ReactNode; state?: ReactNode; act?: ReactNode; className?: string }) =>
+  <div className={cx('r', className)}>{mark && <span className="mk">{mark}</span>}<span className="tx"><b>{name}</b><small>{line}</small></span><span className="sp" />{state}{act}</div>
+const link = (text: ReactNode, url: string, cls = '') => <a className={cx('d-btn', cls)} href={url} target="_blank" rel="noreferrer">{text}</a>
 
-export function SettingsWindow({ tab, onTab, close, connections, profile, setTheme, refresh, version, outside }: {
-  tab: SettingsTab; onTab: (tab: SettingsTab) => void; close: () => void; connections?: Connections; profile: Profile
-  setTheme: (theme: Profile['theme']) => void; refresh: () => void; version: string; outside: ReactNode
+export function SettingsWindow({ tab, onTab, close, connections, profile, saveProfile, setTheme, refresh, version, outside, onOpenChange }: {
+  tab: SettingsTab; onTab: (tab: SettingsTab) => void; close: () => void; connections?: Connections; profile: Profile; saveProfile: (next: Profile) => void
+  setTheme: (theme: Profile['theme']) => void; refresh: () => void; version: string; outside: ReactNode; onOpenChange: (project: string, proposal: string) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -42,31 +45,27 @@ export function SettingsWindow({ tab, onTab, close, connections, profile, setThe
   }, [close])
   const signIn = (tool: Provider | 'github') => void api.signIn(tool).then(refresh)
   const body: Record<SettingsTab, () => ReactNode> = {
-    Profile: () => { const github = connections?.github; return <div className="sbox2">{github?.state === 'ready'
-      ? row(<Brand name="github" />, github.account || 'GitHub', 'Your name and avatar come from GitHub', ok('Connected'), link('Manage', 'https://github.com/settings/applications'))
-      : row(<Brand name="github" />, 'GitHub', 'Your name and avatar come from GitHub', github ? warn('Not connected') : muted('Checking…'),
-        <button className="d-btn primary sbtn2" disabled={!github} onClick={() => signIn('github')}>Connect GitHub</button>)}</div> },
-    Agents: () => <><div className="sbox2">{providers.map(id => {
+    Profile: () => <ProfileTab profile={profile} saveProfile={saveProfile} github={connections?.github} refresh={refresh} />,
+    Agents: () => <><Rows>{providers.map(id => {
       const s: ProviderState | undefined = connections?.[id]
       const state = !s ? muted('Checking…') : s.state === 'ready' ? ok(profile.provider === id ? 'In use' : 'Signed in') : s.state === 'unavailable' ? muted('Not installed') : warn('Not signed in')
       const act = !s ? null : s.state === 'ready' ? link('Manage', manage[id]) : s.state === 'unavailable' ? link('Install', install[id])
-        : <button className="d-btn primary sbtn2" onClick={() => signIn(id)}>Sign in</button>
-      return <div key={id} style={{ display: 'contents' }}>{row(<AgentMark name={providerNames[id]} />, providerNames[id], agentLine[id], state, act)}</div>
-    })}</div><h4>Pick the one in use from the composer. Each agent runs on its own sign-in; Declar never sees your password.</h4></>,
-    Usage: () => <Usage connections={connections} signIn={signIn} />,
+        : <button className="d-btn primary" onClick={() => signIn(id)}>Sign in</button>
+      return <Row key={id} mark={<AgentMark name={providerNames[id]} />} name={providerNames[id]} line={agentLine[id]} state={state} act={act} />
+    })}</Rows><p className="note">Pick the one in use from the composer. Each agent signs in on its own; Declar never sees a password.</p></>,
+    Usage: () => <Usage connections={connections} onOpenChange={(project, proposal) => { close(); onOpenChange(project, proposal) }} />,
     'Outside agents': () => outside,
     Appearance: () => {
-      const theme = (value: Profile['theme'], label: ReactNode) => <button className={profile.theme === value ? 'on' : ''} onClick={() => setTheme(value)}>{label}</button>
-      return <div className="sbox2">{plain('Theme', 'Declar follows your Mac unless you pick one',
-        <span className="two">{theme('light', <><Icon name="sun" size={14} />Light</>)}{theme('dark', <><Icon name="moon" size={14} />Dark</>)}{theme('system', 'System')}</span>)}</div>
+      const theme = (value: Profile['theme'], label: ReactNode) => <button className={profile.theme === value ? 'on' : ''} aria-pressed={profile.theme === value} onClick={() => setTheme(value)}>{label}</button>
+      return <Rows><Row name="Theme" line="Declar follows your Mac unless you pick one"
+        act={<span className="two">{theme('light', <><Icon name="sun" size={14} />Light</>)}{theme('dark', <><Icon name="moon" size={14} />Dark</>)}{theme('system', 'System')}</span>} /></Rows>
     },
-    Shortcuts: () => <ShortcutColumns />,
-    About: () => <><div className="abt"><span className="lm"><Logo size={22} /></span><div><b>Declar</b><small>Version {version}</small></div></div>
-      <div className="sbox2">
-        {plain('Updates', 'New versions are published on GitHub', link('Check for updates', 'https://github.com/tonygorb/declar/releases'))}
-        {plain('License', 'AGPL-3.0, open source', link('View', 'https://github.com/tonygorb/declar/blob/main/LICENSE'))}
-        {plain('Source', 'github.com/tonygorb/declar', link(<><Icon name="arrow-square-out" size={14} />Open</>, 'https://github.com/tonygorb/declar'))}
-      </div></>
+    About: () => <><div className="who"><span className="av on"><Logo size={26} /></span><div><b>Declar</b><small>Version {version}</small></div></div>
+      <Rows>
+        <Row name="Updates" line="New versions are published on GitHub" act={link('Check for updates', 'https://github.com/tonygorb/declar/releases')} />
+        <Row name="License" line="AGPL-3.0, open source" act={link('View', 'https://github.com/tonygorb/declar/blob/main/LICENSE')} />
+        <Row name="Source" line="github.com/tonygorb/declar" act={link(<><Icon name="arrow-square-out" size={14} />Open</>, 'https://github.com/tonygorb/declar')} />
+      </Rows></>
   }
   return <div className="scrim" onPointerDown={event => { if (event.target === event.currentTarget) close() }}>
     <div ref={box} className="swin" role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1}>
@@ -79,33 +78,173 @@ export function SettingsWindow({ tab, onTab, close, connections, profile, setThe
   </div>
 }
 
-// Usage (sc-settings-usage): each agent's plan limits stay on its own page (Check opens it), and Declar's own runs this week
-function Usage({ connections, signIn }: { connections?: Connections; signIn: (tool: Provider) => void }) {
-  const [runs, setRuns] = useState<{ title: string; provider: Provider }[]>()
-  useEffect(() => { void api.runsWeek().then(setRuns, () => setRuns([])) }, [])
-  const limit = (id: 'claude' | 'codex', line: string, signedOut: string) => {
-    const s = connections?.[id]
-    return row(<AgentMark name={providerNames[id]} />, providerNames[id], s?.state === 'ready' ? line : signedOut,
-      s?.state === 'ready' ? muted('Not checked yet') : muted(s?.state === 'unavailable' ? 'Not installed' : s ? 'Not signed in' : 'Checking…'),
-      s?.state === 'ready' ? link('Check', usagePage[id]!) : s?.state === 'signed-out' ? <button className="d-btn on-window sbtn2" onClick={() => signIn(id)}>Sign in</button> : null)
+// ---------- Profile (sc-settings, sc-settings-profile; D063): a name and photo kept on this computer; GitHub is optional
+/** A photo the person picks, cut to a 128px square in the browser, so only a small image is kept. */
+async function squarePhoto(file: File) {
+  const bitmap = await createImageBitmap(file)
+  const side = Math.min(bitmap.width, bitmap.height), size = 128
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = size
+  canvas.getContext('2d')!.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, size, size)
+  return canvas.toDataURL('image/jpeg', 0.86)
+}
+function ProfileTab({ profile, saveProfile, github, refresh }: { profile: Profile; saveProfile: (next: Profile) => void; github?: ProviderState; refresh: () => void }) {
+  const [name, setName] = useState(profile.name)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const file = useRef<HTMLInputElement>(null)
+  useEffect(() => setName(profile.name), [profile.name])
+  const connected = github?.state === 'ready'
+  const photo = profile.photo || (connected ? github?.avatar : undefined)
+  const commit = () => { const next = name.trim(); if (next !== profile.name) saveProfile({ ...profile, name: next }) }
+  const pick = async (picked?: File) => {
+    if (!picked) return
+    setError('')
+    try { saveProfile({ ...profile, photo: await squarePhoto(picked) }) } catch { setError('Declar couldn’t read that image. Try a PNG or JPEG.') }
   }
-  const used = [...new Set((runs ?? []).map(run => run.provider))].map(id => providerNames[id])
-  const on = used.length === 1 ? (runs!.length > 1 ? 'all on ' : 'on ') + used[0] : used.length ? 'on ' + used.slice(0, -1).join(', ') + ' and ' + used.at(-1) : ''
-  return <><h4 style={{ marginTop: 0 }}>Plan limits</h4>
-    <div className="sbox2">{limit('claude', 'Session and weekly limits, from Claude Code', 'Sign in to see your Claude plan’s limits')}{limit('codex', 'Session and weekly limits, from Codex', 'Sign in to see your ChatGPT plan’s limits')}</div>
-    <h4>Declar</h4>
-    <div className="sbox2">{plain('Runs this week', !runs ? 'Counting…' : runs.length ? runs.slice(0, 4).map(run => run.title).join(', ') + (runs.length > 4 ? ' and ' + plural(runs.length - 4, 'more') : '') : 'No conversations in the last seven days',
-      <span className="sst">{runs?.length ? runs.length + ' · ' + on : runs ? '0' : ''}</span>)}</div></>
+  // Disconnect stops Declar using GitHub (Publish waits); gh stays signed in for everything else. Connect turns it back on,
+  // or opens GitHub's own sign-in when gh isn't signed in.
+  const setGithub = async (on: boolean) => {
+    setBusy(true); setError('')
+    try {
+      const next = await api.github(!on)
+      if (on && next.github.state !== 'ready') await api.signIn('github')
+    } catch (e) { setError((e as Error).message) } finally { setBusy(false); refresh() }
+  }
+  return <>
+    <div className="who"><span className={cx('av', !photo && profile.name && 'on')}>{photo ? <img src={photo} alt="" referrerPolicy="no-referrer" /> : profile.name ? initialOf(profile.name) : <Icon name="user" size={28} />}</span>
+      <div><b className={cx(!profile.name && 'dim')}>{profile.name || 'No name yet'}</b><small>{connected && github?.account ? '@' + github.account + ' on GitHub' : 'Shown next to the changes you make'}</small></div>
+      <span className="sp" /><button className="d-btn" onClick={() => file.current?.click()}>{photo ? 'Change photo' : 'Add photo'}</button>
+      <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={event => { void pick(event.target.files?.[0]); event.target.value = '' }} /></div>
+    <Rows><Row name="Name" line={connected ? 'Shown next to your changes, kept on this computer' : 'Kept on this computer'}
+      act={<input className="d-field nm" value={name} placeholder="Your name" aria-label="Name" maxLength={70} onChange={event => setName(event.target.value)} onBlur={commit} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />} /></Rows>
+    <h4>{connected ? 'GitHub' : 'GitHub · optional'}</h4>
+    <Rows>{connected
+      ? <Row mark={<Brand name="github" size={18} />} name={'Signed in as ' + (github?.account ?? '')} line="Publish opens pull requests from this account" state={ok('Connected')}
+        act={<button className="d-btn" disabled={busy} onClick={() => void setGithub(false)}>Disconnect</button>} />
+      : <Row mark={<Brand name="github" size={18} />} name="GitHub" line="Only Publish needs it, to open pull requests" state={muted(github ? 'Not connected' : 'Checking…')}
+        act={<button className="d-btn" disabled={busy || !github || github.state === 'unavailable'} title={github?.state === 'unavailable' ? 'Declar connects through GitHub’s gh command, which isn’t installed' : undefined} onClick={() => void setGithub(true)}>Connect</button>} />}</Rows>
+    <p className="note">{connected ? 'Disconnect and your changes stay in your folder; Publish waits until you connect again.' : 'Without GitHub, applied changes stay in your folder. Commit them yourself, or Export the system.'}</p>
+    {error && <p className="d-err">{error}</p>}
+  </>
 }
 
-/** The shortcut groups (more.shortcut_cols), shared by Settings › Shortcuts. ⌘/ opens this tab. */
-export function ShortcutColumns() {
+// ---------- Usage (sc-settings-usage, -runs, -run; D063): Runs first, then one tab per agent that is set up on this computer
+const took = (seconds: number) => seconds < 60 ? seconds + 's' : seconds < 3600 ? Math.floor(seconds / 60) + 'm ' + (seconds % 60) + 's' : Math.floor(seconds / 3600) + 'h ' + Math.round((seconds % 3600) / 60) + 'm'
+function when(iso: string) {
+  const at = new Date(iso), minutes = Math.round((Date.now() - at.getTime()) / 60000)
+  if (minutes < 1) return 'Just now'
+  if (minutes < 60) return minutes + ' min ago'
+  const today = new Date(); today.setHours(0, 0, 0, 0)
+  if (at >= today) return Math.round(minutes / 60) === 1 ? '1 hour ago' : Math.round(minutes / 60) + ' hours ago'
+  if (at.getTime() >= today.getTime() - 86_400_000) return 'Yesterday'
+  return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+const WEEKS = 40
+function Heat({ runs }: { runs: Run[] }) {
+  const { cols, labels } = useMemo(() => {
+    const day = (d: Date) => d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate()
+    const count = new Map<string, number>()
+    for (const run of runs) { const key = day(new Date(run.at)); count.set(key, (count.get(key) ?? 0) + 1) }
+    const today = new Date(); today.setHours(0, 0, 0, 0)
+    const first = new Date(today); first.setDate(today.getDate() - today.getDay() - (WEEKS - 1) * 7)
+    const cols: string[][] = [], labels: { at: number; text: string }[] = []
+    let month = -1
+    for (let w = 0; w < WEEKS; w++) {
+      const start = new Date(first); start.setDate(first.getDate() + w * 7)
+      if (start.getMonth() !== month && start.getDate() <= 7) { labels.push({ at: w / WEEKS * 100, text: start.toLocaleDateString('en-US', { month: 'short' }) }); month = start.getMonth() }
+      cols.push(Array.from({ length: 7 }, (_, i) => {
+        const d = new Date(start); d.setDate(start.getDate() + i)
+        if (d > today) return 'fut'
+        const n = count.get(day(d)) ?? 0
+        return n === 0 ? 'l0' : n === 1 ? 'l1' : n < 4 ? 'l2' : 'l3'
+      }))
+    }
+    return { cols, labels }
+  }, [runs])
+  return <div className="heat"><div className="hm">{labels.map(l => <small key={l.at} style={{ left: l.at.toFixed(2) + '%' }}>{l.text}</small>)}</div>
+    <div className="hg">{cols.map((col, i) => <span key={i}>{col.map((level, j) => <i key={j} className={level} />)}</span>)}</div>
+    <div className="hl"><span className="sp" /><small>Less</small><i className="l0" /><i className="l1" /><i className="l2" /><i className="l3" /><small>More</small></div></div>
+}
+
+function Usage({ connections, onOpenChange }: { connections?: Connections; onOpenChange: (project: string, proposal: string) => void }) {
+  const [view, setView] = useState<'Runs' | Provider>('Runs')
+  const [runs, setRuns] = useState<Run[]>()
+  const [open, setOpen] = useState<Run>()
+  useEffect(() => { void api.runs().then(setRuns, () => setRuns([])) }, [])
+  // An agent you have set up is one that is installed on this computer
+  const agents = providers.filter(id => connections?.[id] && connections[id].state !== 'unavailable')
+  if (open) {
+    const status = (s: string) => s[0].toUpperCase() + s.slice(1)
+    return <>
+      <button className="gup2" onClick={() => setOpen(undefined)}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Runs</button>
+      <div className="rh"><b>{open.title}</b><small><AgentMark name={providerNames[open.provider]} size={14} />{[providerNames[open.provider], open.project.title, open.kind, took(open.seconds), when(open.at)].join(' · ')}</small></div>
+      {open.asked && <><h4>Asked</h4><p className="qt">{open.asked}</p></>}
+      {open.steps.length > 0 && <><h4>Steps</h4><div className="utab">{open.steps.map((step, i) =>
+        <div key={i} className={cx('ut st3', step.bad && 'bad')}><span><Icon name={step.bad ? 'warning' : 'check'} size={14} />{step.label}</span><span className="nm">{step.detail}</span></div>)}</div></>}
+      {open.made.length > 0 && <><h4>Made</h4><Rows>{open.made.map(made => <Row key={made.id} mark={<Tile icon="git-diff" color="#52525B" size={16} />} name={made.title} line={made.line}
+        state={<span className="st"><span className="d-status">{status(made.status)}</span></span>} act={<button className="d-btn" onClick={() => onOpenChange(open.project.id, made.id)}>Open</button>} />)}</Rows></>}
+      <p className="note">No commands run, no files written.</p>
+    </>
+  }
+  const tabs = <div className="utabs" role="tablist" aria-label="Usage">
+    <button role="tab" aria-selected={view === 'Runs'} className={cx(view === 'Runs' && 'on')} onClick={() => setView('Runs')}><Icon name="list-bullets" size={14} />Runs</button>
+    {agents.map(id => <button key={id} role="tab" aria-selected={view === id} className={cx(view === id && 'on')} onClick={() => setView(id)}><AgentMark name={providerNames[id]} size={14} />{providerNames[id]}</button>)}</div>
+  if (view !== 'Runs') return <>{tabs}<AgentLimits key={view} provider={view} /></>
+  const since = Date.now() - WEEKS * 7 * 86_400_000
+  const recent = (runs ?? []).filter(run => Date.parse(run.at) >= since)
+  return <>{tabs}
+    <div className="uh"><small>{!runs ? 'Counting…' : (recent.length === 1 ? '1 run' : recent.length + ' runs') + ' in the last ' + WEEKS + ' weeks' + (recent.length ? ' · ' + took(recent.reduce((n, run) => n + run.seconds, 0)) + ' in all' : '')}</small></div>
+    <Heat runs={recent} />
+    {runs && (runs.length ? <div className="utab"><div className="ut hd"><span>Run</span><span>Agent</span><span className="nm">Took</span><span className="nm">When</span><span /></div>
+      {runs.map(run => <button key={run.id} className="ut" onClick={() => setOpen(run)}><span><b>{run.title}</b><small>{run.project.title} · {run.kind}</small></span>
+        <span className="ag2"><AgentMark name={providerNames[run.provider]} size={14} />{providerNames[run.provider]}</span>
+        <span className="nm">{took(run.seconds)}</span><span className="nm">{when(run.at)}</span><span className="cv"><Icon name="caret-right" size={14} /></span></button>)}</div>
+      : <p className="note">Each time Declar runs your agent, the run shows here: what you asked, what it did and how long it took.</p>)}
+  </>
+}
+
+function AgentLimits({ provider }: { provider: Provider }) {
+  const [limits, setLimits] = useState<Limits>()
+  const [loading, setLoading] = useState(true)
+  const load = () => { setLoading(true); void api.limits(provider).then(setLimits, e => setLimits({ provider, meters: [], error: (e as Error).message })).finally(() => setLoading(false)) }
+  useEffect(load, [provider])
+  const name = providerNames[provider]
+  const source = plan[provider] ? plan[provider] + ' · from ' + name + '’s own limits' : name
+  const updated = limits?.updated ? ' · updated ' + ago(limits.updated) : ''
+  const reset = (meter: Limits['meters'][number]) => meter.reset ?? (meter.resetsAt ? 'Resets ' + resetText(meter.resetsAt) : '')
+  return <>
+    <div className="uh"><small>{loading ? 'Asking ' + name + '…' : source + updated}</small><span className="sp" />
+      {plan[provider] && <button className="d-btn quiet" disabled={loading} onClick={load}><Icon name="arrows-clockwise" size={14} />Refresh</button>}</div>
+    {limits && limits.meters.length > 0 && <Rows>{limits.meters.map(meter => <div key={meter.label} className="r mt"><span className="tx"><b>{meter.label}</b><small>{reset(meter)}</small></span><span className="sp" />
+      <span className="bar"><i style={{ width: Math.min(100, meter.pct) + '%' }} /></span><span className="pc">{Math.round(meter.pct)}% used</span></div>)}</Rows>}
+    {!loading && limits && !limits.meters.length && <p className="note">{limits.error ?? name + ' doesn’t report plan limits to Declar.'}</p>}
+  </>
+}
+function resetText(iso: string) {
+  const at = new Date(iso), today = new Date()
+  const time = at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  return at.toDateString() === today.toDateString() ? time : at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', ' + time
+}
+
+// ---------- Keyboard shortcuts (sc-shortcuts): its own dialog again (#180), from the account menu or ⌘/
+export function ShortcutsDialog({ close }: { close: () => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    addEventListener('keydown', key); box.current?.focus()
+    return () => removeEventListener('keydown', key)
+  }, [close])
   const k = (text: string, ...keys: string[]) => <div className="kr" key={text}><span>{text}</span><span className="k">{keys.map((key, i) => <i key={i}>{key}</i>)}</span></div>
   const g = (title: string, rows: ReactNode[]) => <section><h4>{title}</h4><div className="kb">{rows}</div></section>
-  return <div className="kc">
-    <div>{g('Anywhere', [k('Search', '⌘', 'K'), k('New conversation', '⌘', 'N'), k('Show or hide the conversation', '⌘', 'J'), k('Settings', '⌘', ','), k('Keyboard shortcuts', '⌘', '/')])}
-      {g('Conversation', [k('Send', '↵'), k('New line', '⇧', '↵'), k('Stop Declar', 'Esc'), k('Attach a file', '⌘', 'U')])}</div>
-    <div>{g('Tokens', [k('Move between rows', '↑', '↓'), k('Add to the conversation', '↵'), k('Edit', 'E'), k('Copy the value', '⌘', 'C')])}
-      {g('Changes', [k('Apply', '⌘', '↵'), k('Reject', '⌘', '⌫'), k('Publish', '⌘', '⇧', 'P')])}</div>
+  return <div className="scrim" onPointerDown={event => { if (event.target === event.currentTarget) close() }}>
+    <div ref={box} className="d-dialog kdlg" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabIndex={-1}>
+      <div className="kh"><h3>Keyboard shortcuts</h3><span className="sp" /><button className="d-ib" aria-label="Close" onClick={close}><Icon name="x" /></button></div>
+      <div className="kc">
+        <div>{g('Anywhere', [k('Search', '⌘', 'K'), k('New conversation', '⌘', 'N'), k('Show or hide the conversation', '⌘', 'J'), k('Settings', '⌘', ','), k('Keyboard shortcuts', '⌘', '/')])}
+          {g('Conversation', [k('Send', '↵'), k('New line', '⇧', '↵'), k('Stop Declar', 'Esc'), k('Attach a file', '⌘', 'U')])}</div>
+        <div>{g('Tokens', [k('Move between rows', '↑', '↓'), k('Add to the conversation', '↵'), k('Edit', 'E'), k('Copy the value', '⌘', 'C')])}
+          {g('Changes', [k('Apply', '⌘', '↵'), k('Reject', '⌘', '⌫'), k('Publish', '⌘', '⇧', 'P')])}</div>
+      </div>
+    </div>
   </div>
 }

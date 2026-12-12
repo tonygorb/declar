@@ -2,14 +2,16 @@
 // tools/components.py: abar, area_menu, fbar, phead, toolbar). Class names stay the design's so hub/screens.css and
 // hub/components.css apply unchanged.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Project, ProviderState } from '../../shared/workspace.ts'
+import { initialOf, type Project, type ProviderState } from '../../shared/workspace.ts'
 import { AgentMark, Icon, Logo, type AgentName } from './icons.tsx'
 import { go, href, type Area, areas, viewsOf } from './route.ts'
 
-// Identity comes from GitHub only (D054): the login and its avatar once GitHub is connected, and nothing before that.
-export type Account = Pick<ProviderState, 'account' | 'avatar'> | undefined
-// Before GitHub is connected (an account with no login) the circle is empty: a user icon, and the sidebar row reads Connect GitHub (D055). Undefined while Declar is still asking.
-export const Photo = ({ account }: { account: Account }) => account?.avatar ? <img src={account.avatar} alt="" referrerPolicy="no-referrer" /> : account && !account.account ? <Icon name="user" size={16} style={{ margin: '6px 0 0' }} /> : null
+// The name is Declar's own and leads everywhere (D063): asked in the first run, kept on this computer. The avatar is a rounded
+// square with the name's initial until a photo is added (here, or GitHub's once connected); with no name yet, a user icon.
+export type Account = { name: string; photo?: string } | undefined
+export const Photo = ({ account }: { account: Account }) => !account ? null
+  : account.photo ? <img src={account.photo} alt="" referrerPolicy="no-referrer" />
+  : account.name ? <>{initialOf(account.name)}</> : <Icon name="user" size={16} style={{ margin: '6px 0 0' }} />
 
 export const cx = (...names: (string | false | undefined | null)[]) => names.filter(Boolean).join(' ')
 
@@ -30,7 +32,7 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
       <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} />{project.title}</a>)}
     <span className="sp" style={{ flex: 1 }} />
     {nv('library', 'books', 'Library', href({ page: 'library' }))}
-    <button className={cx('acct', accountOpen && 'is-open')} onClick={onAccount} aria-expanded={accountOpen} aria-label="Account"><span className="d-av"><Photo account={account} /></span>{account && (account.account ?? 'Connect GitHub')}</button>
+    <button className={cx('acct', accountOpen && 'is-open')} onClick={onAccount} aria-expanded={accountOpen} aria-label="Account"><span className="d-av"><Photo account={account} /></span>{account && (account.name || 'Not signed in')}</button>
   </nav>
 }
 

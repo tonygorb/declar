@@ -1,5 +1,5 @@
 // First run (design flow "First run", tools/more.py first_launch): a welcome that asks nothing, then one conversation with
-// three questions (agent, repo, how to start) and the result as area cards. Modeled on Surf's walked onboarding.
+// four questions (your name, agent, repo, how to start; #199, D057) and the result as area cards. Modeled on Surf's walked onboarding.
 import { useEffect, useState, type ReactNode } from 'react'
 import { providerNames, providers, type Connections, type Provider, type Repo, type Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
@@ -18,7 +18,7 @@ export function Welcome({ onStart }: { onStart: () => void }) {
     <div className="wc"><span className="obmark"><Logo size={30} /></span>
       <h1>Welcome to Declar</h1>
       <p>Your app's design system, kept in its repo. You and your agent change it; you approve every change.</p>
-      <button className="d-btn primary big" onClick={onStart}>Get started</button><small>Three quick questions, about a minute</small></div>
+      <button className="d-btn primary big" onClick={onStart}>Get started</button></div>
   </div>
 }
 
@@ -53,15 +53,16 @@ const starts: Record<Exclude<Start, 'starter'>, { title: string; line: string; m
   references: { title: 'Start from references', line: 'Screenshots or links; Declar drafts one system to review', mark: () => <Tile icon="images" color={tileColor.references} /> }
 }
 
-// The step lives in the address (#/first/1 to 4), so the browser's Back and Forward move between the questions, and a
-// reload keeps the answers it can: the agent is the profile's, a repo has to be picked again.
-export function FirstRun({ connections, provider, onProvider, onDone, onOpen, at, go }: {
-  connections?: Connections; provider: Provider; onProvider: (provider: Provider) => void
+// The step lives in the address (#/first/1 to 5), so the browser's Back and Forward move between the questions, and a
+// reload keeps the answers it can: the name and the agent are the profile's, a repo has to be picked again.
+// Step -1 is the name (design first-name), 0 the agent, 1 the repo, 2 the way in, 3 the result.
+export function FirstRun({ connections, provider, onProvider, you, onName, onDone, onOpen, at, go }: {
+  connections?: Connections; provider: Provider; onProvider: (provider: Provider) => void; you: string; onName: (name: string) => void
   onDone: () => Promise<void>; onOpen: (repo: Repo, start: Start) => void; at: number; go: (step: number, replace?: boolean) => void
 }) {
-  const step = Math.max(0, Math.min(3, at - 1))
-  const setStep = (next: number) => go(next + 1)
-  const [agent, setAgent] = useState<Provider | undefined>(() => at > 1 ? provider : undefined)
+  const step = Math.max(-1, Math.min(3, at - 2))
+  const setStep = (next: number) => go(next + 2)
+  const [agent, setAgent] = useState<Provider | undefined>(() => at > 2 ? provider : undefined)
   const [repos, setRepos] = useState<(Repo & { modified: number })[]>()
   const [repo, setRepo] = useState<Workspace>()
   const [scan, setScan] = useState<Awaited<ReturnType<typeof api.scan>>>()
@@ -73,9 +74,10 @@ export function FirstRun({ connections, provider, onProvider, onDone, onOpen, at
   useEffect(() => { void api.repos().then(setRepos).catch(() => setRepos([])) }, [])
   // An answer the page no longer holds (a reload, a jump ahead) sends it back to the question that asks for it
   useEffect(() => {
+    if (step >= 0 && !you.trim()) go(1, true)
     if (step >= 1 && !agent) setAgent(provider)
-    if (step >= 2 && !repo && !busy) go(2, true)
-    if (step >= 3 && start !== 'code') go(3, true)
+    if (step >= 2 && !repo && !busy) go(3, true)
+    if (step >= 3 && start !== 'code') go(4, true)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step])
 
@@ -101,14 +103,16 @@ export function FirstRun({ connections, provider, onProvider, onDone, onOpen, at
   const send = () => {
     const value = text.trim(); if (!value) return
     setText('')
-    if (step === 0) { const id = engines.find(e => new RegExp(e.id === 'claude' ? 'claude' : e.id, 'i').test(value))?.id; if (id) pickAgent(id); else setError('Declar runs Claude Code, Codex, OpenCode or Grok Build today. Pick one above.') }
+    if (step === -1) { onName(value.slice(0, 70)); setStep(0); setError('') }
+    else if (step === 0) { const id = engines.find(e => new RegExp(e.id === 'claude' ? 'claude' : e.id, 'i').test(value))?.id; if (id) pickAgent(id); else setError('Declar runs Claude Code, Codex, OpenCode or Grok Build today. Pick one above.') }
     else if (step === 1) void openRepo(value.replace(/^~(?=\/)/, ''))
   }
 
   const ready = engines.filter(e => connections?.[e.id]?.state === 'ready')
   const names = ready.map(e => e.name), listed = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]
   const found = ready.length > 1 ? `I found ${listed} on ${here}, ${ready.length === 2 ? 'both' : 'all'} signed in.` : ready.length === 1 ? `I found ${listed} on ${here}, signed in.` : connections ? `I didn’t find a signed-in agent on ${here} yet.` : `Looking for agents on ${here}.`
-  const q1 = `First, your agent. ${found} I run the one you pick on your own plan. Which one?`
+  const q0 = 'Hi, I’m Declar. I’ll look after your app’s design system with you. What should I call you?'
+  const q1 = `Thanks, ${you.trim()}. Next, your agent. ${found} I run the one you pick on your own plan. Which one?`
   const agentName = agent ? engines.find(e => e.id === agent)!.name : ''
   const q2 = `${agentName} it is, on your own sign-in. Next, your app: I keep its system inside its Git repo. Which repo?`
   const name = repo?.repo.name || ''
@@ -118,14 +122,16 @@ export function FirstRun({ connections, provider, onProvider, onDone, onOpen, at
       : `${name} has no system file yet, and I found no stylesheet variables to import. Last one: how do you want to start?`
 
   // Declar looks before it speaks: the working line until it knows which agents are here, then the question streams in once
-  const thread: ReactNode[] = !connections ? [<div key="look" className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
+  const thread: ReactNode[] = [<Say key="q0" text={q0} />]
+  if (step >= 0) thread.push(<You key="a0" text={you.trim()} onClick={() => setStep(-1)} />)
+  if (step >= 0) thread.push(...(!connections ? [<div key="look" className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
     <div className="d-status-line"><span className="d-dots"><i /><i /><i /><i /></span>Looking for agents on {here}…</div></div>] : [<Say key="q1" text={q1}>{step === 0 && <Pick label="Pick your agent">{engines.map(e => {
     const s = connections?.[e.id]
     return <Pk key={e.id} mark={<AgentMark name={e.name} />} title={e.name} onClick={() => s?.state === 'ready' ? pickAgent(e.id) : void api.signIn(e.id)}
       line={e.id === 'opencode' ? (s?.state === 'ready' ? `Found on ${here} · ` : '') + 'Any model provider, or local models with Ollama'
         : s?.state === 'ready' ? `Found on ${here} · signed in with ${e.plan}` : s?.state === 'unavailable' ? `Not installed · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}` : `Not signed in · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}`}
       right={s?.state === 'ready' ? <Ok text="Ready" /> : <span className="d-btn on-window">{s?.state === 'unavailable' ? 'Install' : 'Sign in'}</span>} />
-  })}</Pick>}</Say>]
+  })}</Pick>}</Say>]))
   if (step >= 1 && agent) {
     thread.push(<You key="a1" text={agentName} onClick={() => setStep(0)} />)
     thread.push(<Say key="q2" text={q2}>{step === 1 && <Pick label={`Repos on ${here}`}>
@@ -144,8 +150,8 @@ export function FirstRun({ connections, provider, onProvider, onDone, onOpen, at
     thread.push(<You key="a3" text="Import from code" onClick={() => setStep(2)} />)
     thread.push(<Result key="r" busy={busy} result={result} scan={scan} name={name} onOpen={async () => { await onDone(); onOpen(repo!.repo, 'code') }} />)
   }
-  const pct = [8, 34, 62, 100][step]
-  const placeholder = ['Or name another agent or model', 'Or paste a repo path', 'Or describe the system you want', 'Ask about the result'][step]
+  const pct = [4, 8, 34, 62, 100][step + 1]
+  const placeholder = ['Your name', 'Or name another agent or model', 'Or paste a repo path', 'Or describe the system you want', 'Ask about the result'][step + 1]
   return <div className="ob" style={{ position: 'relative' }}>
     <i className="obp" style={{ width: pct + '%' }} />
     <div className="top"><span className="mark"><Logo size={14} /></span><span className="sp" style={{ flex: 1 }} /></div>

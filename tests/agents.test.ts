@@ -21,6 +21,13 @@ if [ "$2" = add ]; then printf '[mcp_servers.%s]\\ncommand = "%s"\\nargs = ["mcp
 if [ "$2" = remove ]; then : > "$f"; fi
 `)
 chmodSync(join(bin, 'codex'), 0o755)
+// A fake `grok` that writes ./.grok/config.toml the way `grok mcp add --scope project` does (one value a line)
+writeFileSync(join(bin, 'grok'), `#!/bin/sh
+f=.grok/config.toml
+if [ "$2" = add ]; then mkdir -p .grok; printf '[mcp_servers.%s]\\ncommand = "%s"\\nargs = [\\n    "mcp",\\n    "--repo",\\n    "%s",\\n]\\nenabled = true\\n' "$3" "$7" "\${10}" >> "$f"; fi
+if [ "$2" = remove ]; then : > "$f"; fi
+`)
+chmodSync(join(bin, 'grok'), 0o755)
 process.env.PATH = bin + ':' + process.env.PATH
 const store = await import('../server/store.ts')
 const agents = await import('../server/agents.ts')
@@ -45,28 +52,22 @@ test('the declar command is a script with this Node’s absolute path', () => {
   assert.equal(agents.commandState().installed, true)
 })
 
-test('Connect writes Cursor’s config, keeps other servers, and Disconnect takes only Declar out', () => {
-  assert.equal(state('cursor').state, 'off')
-  mkdirSync(join(path, '.cursor'))
-  writeFileSync(join(path, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'x' } } }))
-  const plan = state('cursor').steps.at(-1)!
-  assert.ok(plan.kind === 'write' && plan.text.includes('${workspaceFolder}') && plan.text.includes('"other"'))
-  assert.equal(agents.connectAgent(repo, 'cursor', tools).agents[2].state, 'waiting')
-  const config = JSON.parse(readFileSync(join(path, '.cursor', 'mcp.json'), 'utf8'))
-  assert.deepEqual(config.mcpServers.declar, { command: 'declar', args: ['mcp', '--repo', '${workspaceFolder}'] })
-  assert.ok(config.mcpServers.other)
-  agents.disconnectAgent(repo, 'cursor', tools)
-  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(path, '.cursor', 'mcp.json'), 'utf8')).mcpServers), ['other'])
-  writeFileSync(join(path, '.cursor', 'mcp.json'), '{ not json')
-  assert.match(state('cursor').error || '', /isn’t valid JSON/)
-  assert.throws(() => agents.connectAgent(repo, 'cursor', tools), /isn’t valid JSON/)
-  rmSync(join(path, '.cursor'), { recursive: true })
+test('Connect runs grok mcp add for Grok Build, and Disconnect takes the config out', () => {
+  assert.equal(state('grok').state, 'off')
+  assert.equal(state('grok').manual, 'grok mcp add declar --scope project \\\n  -- declar mcp --repo .')
+  const plan = state('grok').steps.at(-1)!
+  assert.ok(plan.kind === 'run' && plan.command === 'grok mcp add declar --scope project -- declar mcp --repo .')
+  assert.equal(agents.connectAgent(repo, 'grok', tools).agents[2].state, 'waiting')
+  assert.match(readFileSync(join(path, '.grok', 'config.toml'), 'utf8'), /\[mcp_servers\.declar\][\s\S]*"--repo",\s*"\."/)
+  agents.disconnectAgent(repo, 'grok', tools)
+  assert.equal(existsSync(join(path, '.grok')), false, 'an empty config and its folder go')
+  assert.equal(state('grok').state, 'off')
 })
 
 test('an outside agent’s call connects it, and its proposal is a pending change by that agent', async () => {
-  agents.connectAgent(repo, 'cursor', tools)
-  assert.equal(state('cursor').state, 'waiting')
-  const client = new Client({ name: 'cursor-vscode', version: '1.0.0' })
+  agents.connectAgent(repo, 'grok', tools)
+  assert.equal(state('grok').state, 'waiting')
+  const client = new Client({ name: 'grok', version: '1.0.0' })
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp', '--repo', path], env: { ...process.env } as Record<string, string> }))
   try {
     const listed = await client.listTools()
@@ -78,21 +79,21 @@ test('an outside agent’s call connects it, and its proposal is a pending chang
     assert.ok(!made.isError)
     const [proposal] = store.workspace(repo).proposals
     assert.equal(proposal.status, 'pending')
-    assert.equal(proposal.author, 'Cursor')
-    assert.deepEqual(proposal.origin, { kind: 'agent', agent: 'Cursor', calls: ['searched the system', 'read ' + id] })
+    assert.equal(proposal.author, 'Grok Build')
+    assert.deepEqual(proposal.origin, { kind: 'agent', agent: 'Grok Build', calls: ['searched the system', 'read ' + id] })
     // It can't apply or publish: no tool does, and the system is unchanged
     assert.equal(store.workspace(repo).system.guidelines.note, undefined)
   } finally { await client.close() }
-  const now = state('cursor')
+  const now = state('grok')
   assert.equal(now.state, 'connected')
   assert.equal(now.last?.tool, 'propose_change')
   assert.equal(now.recent, 3)
   assert.equal(agents.agentsOverview(tools).length, 0, 'Settings lists projects Declar has opened')
   store.rememberRepo(repo)
-  assert.deepEqual(agents.agentsOverview(tools).map(row => [row.id, row.projects[0].state]), [['cursor', 'connected']])
+  assert.deepEqual(agents.agentsOverview(tools).map(row => [row.id, row.projects[0].state]), [['grok', 'connected']])
   // Another agent's calls count for that agent only
-  agents.disconnectAgent(repo, 'cursor', tools)
-  assert.equal(state('cursor').state, 'off')
+  agents.disconnectAgent(repo, 'grok', tools)
+  assert.equal(state('grok').state, 'off')
 })
 
 test('Declar’s own conversation is not an outside agent', async () => {
@@ -107,9 +108,12 @@ test('Claude Code gets .mcp.json and Codex gets its config, each as its own tool
   const claude = JSON.parse(readFileSync(join(path, '.mcp.json'), 'utf8')).mcpServers.declar
   assert.equal(claude.command, 'declar')
   assert.deepEqual(claude.args, ['mcp', '--repo', '.'])
-  assert.equal(state('claude-code').manual, 'claude mcp add --scope project declar -- declar mcp --repo .')
-  // The repo's path is its real one (on macOS the temp folder /var is a link to /private/var)
-  assert.equal(state('codex').manual, `codex mcp add declar -- declar mcp --repo ${realpathSync(path)}`)
+  // By hand, as the design draws them (sc-connect-codex): run in the repo's folder
+  assert.equal(state('claude-code').manual, 'claude mcp add declar --scope project \\\n  -- declar mcp --repo .')
+  assert.equal(state('codex').manual, 'codex mcp add declar \\\n  -- declar mcp --repo "$PWD"')
+  // Connect runs it with the repo's real path (on macOS the temp folder /var is a link to /private/var)
+  const codexStep = state('codex').steps.at(-1)!
+  assert.ok(codexStep.kind === 'run' && codexStep.command === `codex mcp add declar -- declar mcp --repo ${realpathSync(path)}`)
   assert.equal(agents.connectAgent(repo, 'codex', tools).agents[1].state, 'waiting')
   assert.match(readFileSync(join(process.env.CODEX_HOME!, 'config.toml'), 'utf8'), /\[mcp_servers\.declar\][\s\S]*"--repo", "[^"]+\/app"/)
   agents.disconnectAgent(repo, 'codex', tools)
@@ -119,7 +123,7 @@ test('Claude Code gets .mcp.json and Codex gets its config, each as its own tool
 })
 
 test('the AGENTS.md line is a change you review; Declar never writes the file itself', () => {
-  assert.equal(state('cursor').state, 'off')
+  assert.equal(state('grok').state, 'off')
   assert.equal(agents.agentsStatus(repo, tools).agentsMd.state, 'none')
   assert.throws(() => agents.draftAgentsLine(repo), /no AGENTS\.md/)
   writeFileSync(join(path, 'AGENTS.md'), '# Agents\n\n- Run the tests.\n')

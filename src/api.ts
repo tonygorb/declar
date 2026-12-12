@@ -3,6 +3,7 @@ import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, type Boot, type ComposerEvent, type Connections, type Profile, type Project, type Provider, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import type { LibraryData, LibraryEntry } from '../server/library.ts'
 import type { AgentId, AgentsStatus, agentsOverview } from '../server/agents.ts'
+import type { Limits, Run } from '../server/usage.ts'
 
 export const isPublic = import.meta.env.MODE === 'demo'
 const sampleRepo = { id: 'example', path: 'declar/example', name: 'declar/example', branch: 'main' }
@@ -105,7 +106,9 @@ export const api = {
   agentsAppMove: (repo: string, from: string, to?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-app-move', { from, to }),
   blankPlace: () => request<{ path: string; name: string }>('/api/blank'),
   createBlank: (path?: string) => request<Workspace>('/api/blank', { path }),
-  runsWeek: (): Promise<{ title: string; provider: Provider }[]> => isPublic ? Promise.resolve([]) : request('/api/runs-week'),
+  runs: (): Promise<Run[]> => isPublic ? Promise.resolve([]) : request('/api/runs'),
+  limits: (provider: Provider): Promise<Limits> => isPublic ? Promise.resolve({ provider, meters: [] }) : request('/api/usage/' + provider),
+  github: (off: boolean): Promise<Connections> => request('/api/github', { off }),
   agentsOverview: (): Promise<ReturnType<typeof agentsOverview>> => isPublic ? Promise.resolve([]) : request('/api/agents'),
   agentsLine: (repo: string): Promise<{ id: string }> => request(scope(repo) + '/agents-line', {}),
   agentsInstall: (repo: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-install', {}),

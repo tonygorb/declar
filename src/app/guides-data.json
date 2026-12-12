@@ -1,0 +1,392 @@
+{
+ "groups": [
+  [
+   "Get started",
+   [
+    {
+     "icon": "terminal-window",
+     "color": "#52525B",
+     "title": "Start Declar",
+     "line": "One command in a terminal, no account"
+    },
+    {
+     "icon": "plus",
+     "color": "#52525B",
+     "title": "Start a design system",
+     "line": "The six ways in, and which one fits"
+    },
+    {
+     "icon": "app-window",
+     "color": "#2563EB",
+     "title": "Start blank, then connect an app",
+     "line": "A system before its app exists"
+    }
+   ]
+  ],
+  [
+   "Bring a system in",
+   [
+    {
+     "icon": "file-code",
+     "color": "#2563EB",
+     "title": "Import from code",
+     "line": "The styles and tokens your app already has"
+    },
+    {
+     "icon": null,
+     "color": "figma",
+     "title": "Import from Figma",
+     "line": "A .fig file or a variables export, read on this computer"
+    },
+    {
+     "icon": "images",
+     "color": "#9333EA",
+     "title": "Start from references",
+     "line": "Links or images become one draft"
+    },
+    {
+     "icon": "books",
+     "color": "#EA580C",
+     "title": "Start from the Library",
+     "line": "Duplicate an open system and make it yours"
+    }
+   ]
+  ],
+  [
+   "Work on it",
+   [
+    {
+     "icon": "sparkle",
+     "color": "var(--ink)",
+     "title": "Ask Declar to fix something",
+     "line": "Every fix is a change you review"
+    },
+    {
+     "icon": "seal-check",
+     "color": "#16A34A",
+     "title": "Check your system",
+     "line": "Findings by area, each with its fix"
+    },
+    {
+     "icon": "git-pull-request",
+     "color": "#52525B",
+     "title": "Publish to GitHub",
+     "line": "A pull request with the system file and the code it touches"
+    },
+    {
+     "icon": "export",
+     "color": "#52525B",
+     "title": "Export",
+     "line": "DTCG JSON, CSS variables or Figma variables"
+    }
+   ]
+  ],
+  [
+   "Agents",
+   [
+    {
+     "icon": "robot",
+     "color": "#52525B",
+     "title": "Connect an outside agent",
+     "line": "Claude Code, Codex or Grok Build search, read and draft through Declar"
+    }
+   ]
+  ]
+ ],
+ "guides": {
+  "Start Declar": {
+   "lead": "Open Declar with one command, then answer three questions in the conversation.",
+   "steps": [
+    {
+     "title": "Run one command",
+     "text": "In a terminal, in your app's folder. Declar opens in your browser. No account.",
+     "shot": "first-terminal",
+     "command": "npx declar"
+    },
+    {
+     "title": "Pick your agent",
+     "text": "Declar runs the agent you already use, on its own sign-in: Claude Code, Codex, OpenCode or Grok Build.",
+     "shot": "first-launch",
+     "command": ""
+    },
+    {
+     "title": "Choose how to start",
+     "text": "Declar reads the repo first and recommends a start that fits what it found.",
+     "shot": "first-run-way",
+     "command": ""
+    }
+   ]
+  },
+  "Start a design system": {
+   "lead": "Every system starts on Home: describe the look, drop a file, or pick one of six ways in.",
+   "steps": [
+    {
+     "title": "Open Home",
+     "text": "Write what you want in the composer, or drop a .fig or tokens file on it.",
+     "shot": "home",
+     "command": ""
+    },
+    {
+     "title": "Pick a way in",
+     "text": "Start blank, Import from code, Import from Figma, Start from the Library, Start from references, or Check an existing system.",
+     "shot": "new-project",
+     "command": ""
+    }
+   ]
+  },
+  "Start blank, then connect an app": {
+   "lead": "Make a design system before its app exists, then let the app's agent build with it.",
+   "steps": [
+    {
+     "title": "Make a blank project",
+     "text": "In New project, pick Blank and name it. Declar saves it in its own folder, ~/Projects/my-system.",
+     "shot": "new-project-blank",
+     "command": ""
+    },
+    {
+     "title": "Describe the look",
+     "text": "Ask in the conversation or start from references. Declar drafts it as one change you review.",
+     "shot": "blank-overview",
+     "command": ""
+    },
+    {
+     "title": "Connect your app",
+     "text": "Choose the app's folder and the agent you build it with. Or run this in the app's folder:",
+     "shot": "connect-app",
+     "command": "claude mcp add declar --scope project \\\n  -- declar mcp --repo ~/Projects/my-system"
+    },
+    {
+     "title": "Build",
+     "text": "The agent uses my-system's tokens in whatever the app is written in. Its drafts wait in Changes.",
+     "shot": "connect-app-done",
+     "command": ""
+    }
+   ]
+  },
+  "Import from code": {
+   "lead": "Turn the styles your app already has into a system, and see them on its real screens.",
+   "steps": [
+    {
+     "title": "Choose the repo",
+     "text": "Declar reads its styles and tokens files. A loose tokens file dropped on Home works too.",
+     "shot": "code-import",
+     "command": ""
+    },
+    {
+     "title": "Let it run the app",
+     "text": "To capture your screens Declar asks before running the dev script. It stays on this computer.",
+     "shot": "adopt-permission",
+     "command": ""
+    },
+    {
+     "title": "Review the proposal",
+     "text": "One change, grouped by area. Declar asks only where it has a real doubt.",
+     "shot": "adopt-proposal",
+     "command": ""
+    },
+    {
+     "title": "Apply",
+     "text": "Answer the open questions, then apply. The system becomes version 1.",
+     "shot": "adopt-proposal-ready",
+     "command": ""
+    }
+   ]
+  },
+  "Import from Figma": {
+   "lead": "Bring Figma variables, modes and text styles in. The file is read on this computer.",
+   "steps": [
+    {
+     "title": "Drop the file",
+     "text": "A .fig file or a variables export, on Home or in New project.",
+     "shot": "figma-import",
+     "command": ""
+    },
+    {
+     "title": "Declar reads it",
+     "text": "Variables, modes, sizes and type, following every alias.",
+     "shot": "figma-working",
+     "command": ""
+    },
+    {
+     "title": "Review and apply",
+     "text": "One proposal by area. Nothing changes until you apply it.",
+     "shot": "figma-proposal",
+     "command": ""
+    },
+    {
+     "title": "Every mode, one column each",
+     "text": "After Apply, each mode is a column in the token tables.",
+     "shot": "figma-tokens",
+     "command": ""
+    }
+   ]
+  },
+  "Start from references": {
+   "lead": "Paste links or drop images, and Declar drafts one system from them.",
+   "steps": [
+    {
+     "title": "Add references",
+     "text": "Paste a website link or drop an image, as many as you like.",
+     "shot": "references",
+     "command": ""
+    },
+    {
+     "title": "Declar drafts",
+     "text": "It takes color, type and shape from each reference and says what came from where.",
+     "shot": "references-working",
+     "command": ""
+    },
+    {
+     "title": "Review the draft",
+     "text": "The draft shows as your system. Apply it, or redo colors or type.",
+     "shot": "references-draft",
+     "command": ""
+    },
+    {
+     "title": "Applied",
+     "text": "The draft becomes version 1.",
+     "shot": "references-applied",
+     "command": ""
+    }
+   ]
+  },
+  "Start from the Library": {
+   "lead": "Open a published system, read it, and duplicate it into your repo.",
+   "steps": [
+    {
+     "title": "Open a system",
+     "text": "Every Library system opens read-only, on the same pages as your own.",
+     "shot": "library-system",
+     "command": ""
+    },
+    {
+     "title": "Duplicate it",
+     "text": "Pick the repo it goes into. The original stays as it is.",
+     "shot": "library-duplicate",
+     "command": ""
+    },
+    {
+     "title": "Review it as one change",
+     "text": "Declar asks one question where the system needs a choice, such as which themes to keep.",
+     "shot": "library-proposal",
+     "command": ""
+    }
+   ]
+  },
+  "Ask Declar to fix something": {
+   "lead": "Say what's wrong. Declar drafts the fix as a change; nothing moves until you apply it.",
+   "steps": [
+    {
+     "title": "Ask",
+     "text": "Describe the problem in the conversation. Declar shows each step as it works.",
+     "shot": "color-running",
+     "command": ""
+    },
+    {
+     "title": "Review the change",
+     "text": "Before and after, why, and every value it touches.",
+     "shot": "change",
+     "command": ""
+    },
+    {
+     "title": "Apply, or revert later",
+     "text": "An applied change stays reversible with Revert.",
+     "shot": "change-applied",
+     "command": ""
+    },
+    {
+     "title": "See every change",
+     "text": "Changes lists what is pending, applied, published and rejected.",
+     "shot": "changes",
+     "command": ""
+    }
+   ]
+  },
+  "Check your system": {
+   "lead": "Declar checks contrast, spacing and the rest, and drafts a fix for each finding.",
+   "steps": [
+    {
+     "title": "Run Check",
+     "text": "From the project, or ask in the conversation.",
+     "shot": "check-working",
+     "command": ""
+    },
+    {
+     "title": "Read the findings",
+     "text": "Filtered by area, each with where it is and its fix.",
+     "shot": "check",
+     "command": ""
+    },
+    {
+     "title": "Fix with one change",
+     "text": "A fix is a change like any other. Review it, then apply.",
+     "shot": "spacing-change",
+     "command": ""
+    }
+   ]
+  },
+  "Publish to GitHub": {
+   "lead": "Applied changes go to GitHub as a draft pull request, with the code they touch.",
+   "steps": [
+    {
+     "title": "Publish",
+     "text": "Title, repo and every file, each opening its diff.",
+     "shot": "publish-focus",
+     "command": ""
+    },
+    {
+     "title": "Pull request opened",
+     "text": "Nothing changes on main until you merge it on GitHub.",
+     "shot": "publish-focus-done",
+     "command": ""
+    },
+    {
+     "title": "After the merge",
+     "text": "Declar picks up main's new commits with Update from main.",
+     "shot": "after-pr",
+     "command": ""
+    }
+   ]
+  },
+  "Export": {
+   "lead": "Take the system out as DTCG JSON, CSS variables or Figma variables.",
+   "steps": [
+    {
+     "title": "Choose the format and modes",
+     "text": "From the project menu, Export.",
+     "shot": "export",
+     "command": ""
+    },
+    {
+     "title": "Exported",
+     "text": "The files land where you chose.",
+     "shot": "export-done",
+     "command": ""
+    }
+   ]
+  },
+  "Connect an outside agent": {
+   "lead": "Let Claude Code, Codex or Grok Build search, read and draft through Declar.",
+   "steps": [
+    {
+     "title": "Open Outside agents",
+     "text": "In Settings.",
+     "shot": "settings-agents",
+     "command": ""
+    },
+    {
+     "title": "Connect",
+     "text": "One click adds Declar to the agent's settings in your repo. Or run this in the repo's folder:",
+     "shot": "connect-codex",
+     "command": "codex mcp add declar \\\n  -- declar mcp --repo \"$PWD\""
+    },
+    {
+     "title": "Connected",
+     "text": "Its drafts wait in Changes. It never applies or publishes.",
+     "shot": "connect-agent-done",
+     "command": ""
+    }
+   ]
+  }
+ }
+}

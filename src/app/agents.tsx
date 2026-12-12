@@ -1,5 +1,5 @@
 // Outside agents (design flow "Outside agents"): the Connect dialog, Settings' list of connected agents, and a change an agent drafted.
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { cssValue, resolveToken, type Proposal, type Token } from '../../shared/system.ts'
 import { stageOf } from '../../shared/changes.ts'
 import { ChangeRows, CompareStage } from './changes.tsx'
@@ -13,9 +13,10 @@ import { ago } from './pages.tsx'
 import { href } from './route.ts'
 import { StaleBanner } from './states.tsx'
 import { Dialog, FloatBar, PageHead, Popover, cx } from './shell.tsx'
+import { Row, Rows, muted, ok } from './settings.tsx'
 
 // Each agent's own install page, for "How to install" when it isn't on this computer
-const installUrl: Record<AgentId, string> = { 'claude-code': 'https://code.claude.com/docs/en/setup', codex: 'https://github.com/openai/codex', cursor: 'https://cursor.com/downloads' }
+const installUrl: Record<AgentId, string> = { 'claude-code': 'https://code.claude.com/docs/en/setup', codex: 'https://github.com/openai/codex', grok: 'https://docs.grok.com/build' }
 const lastLine = (agent: AgentStatus, forApp?: boolean) => agent.last ? 'Last call ' + ago(agent.last.at) + ': ' + agent.last.tool : forApp ? agent.how.replace(' the repo', ' your app’s folder') : agent.how
 
 // ---------- Connect an outside agent (sc-connect-agent, -claude-code, -codex, -agent-done)
@@ -75,23 +76,23 @@ export function ConnectDialog({ projects, initial, close, onDrafted, forApp, onE
         <span className="tx"><b>{agent.name}</b><small>{line}</small></span><span className="sp" /><span className="art">{right}</span>
         <button className={cx('d-ib xt', mode === 'hand' && 'on')} title="Set up by hand" aria-label="Set up by hand" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}><Icon name={mode === 'hand' ? 'caret-up' : 'caret-down'} size={14} /></button></div>
       {mode === 'hand' && <div className="xbody">
-        <small>{agent.id === 'cursor' ? 'By hand: add this to .cursor/mcp.json in ' + place : 'By hand: run this in ' + folder}</small>
-        <div className="snip sc">{agent.manual}</div>
-        <div className="xacts">{agent.state !== 'off' && <button className="d-btn quiet" disabled={!!working} onClick={() => void act('off:' + agent.id, () => api.agentDisconnect(repoId, agent.id, forApp ? app : undefined))}>Disconnect</button>}
-          <button className="d-btn" onClick={() => copy(agent.id, agent.manual)}><Icon name={copied === agent.id ? 'check' : 'copy'} size={14} />{copied === agent.id ? 'Copied' : 'Copy'}</button></div></div>}
+        <small>Or run this in {folder}</small>
+        <div className="snip sc">{agent.manual}<button className="d-ib cp" title={copied === agent.id ? 'Copied' : 'Copy'} aria-label="Copy" onClick={() => copy(agent.id, agent.manual)}><Icon name={copied === agent.id ? 'check' : 'copy'} size={14} /></button></div>
+        {agent.state !== 'off' && <div className="xacts"><button className="d-btn quiet" disabled={!!working} onClick={() => void act('off:' + agent.id, () => api.agentDisconnect(repoId, agent.id, forApp ? app : undefined))}>Disconnect</button></div>}</div>}
       {mode === 'confirm' && <div className="xbody">
         {agent.steps.map((step, i) => <div key={i} style={{ display: 'grid', gap: 6 }}>
           <small>{step.kind === 'install' ? 'Declar installs the declar command at ' + step.file + ', which runs it with your Node'
-            : step.kind === 'write' ? 'Declar writes ' + step.file + (agent.id === 'cursor' ? ' in ' + place : ' in ' + place + ', as ' + agent.name + ' would')
+            : step.kind === 'write' ? 'Declar writes ' + step.file + ' in ' + place + ', as ' + agent.name + ' would'
             : 'Declar runs this in ' + folder + '. ' + agent.name + ' writes ' + step.file}</small>
           <div className="snip sc">{step.kind === 'run' ? step.command : step.text.trimEnd()}</div></div>)}
         <div className="xacts"><button className="d-btn quiet" onClick={() => setOpen(undefined)}>Cancel</button>
           <button className="d-btn primary" disabled={!!working} onClick={() => void act('on:' + agent.id, () => api.agentConnect(repoId, agent.id, forApp ? app : undefined))}>{working === 'on:' + agent.id ? 'Connecting…' : agent.steps.length > 1 ? 'Install and connect' : 'Connect'}</button></div></div>}
     </div>
   }
-  // One header in both states, so it stays where you clicked: the caret turns, the list opens under it, a second click folds it
-  const can = <div className="arow"><button className={cx('xh', fold && 'open')} style={{ width: '100%' }} aria-expanded={fold} onClick={() => setFold(!fold)}>
-    <span className="xcaret"><Icon name="caret-right" size={12} /></span>What agents can do: search, read and draft. Never apply or publish.</button>
+  // What agents can do is a row like the agents' (#185): the same caret button on the right, down closed, up on a gray fill open
+  const can = <div className={cx('arow', fold && 'open')}><div className="ah"><span className="btile"><Icon name="shield-check" size={18} /></span>
+    <span className="tx"><b>What agents can do</b><small>Search, read and draft. Never apply or publish.</small></span><span className="sp" />
+    <button className={cx('d-ib xt', fold && 'on')} aria-label="What agents can do" aria-expanded={fold} onClick={() => setFold(!fold)}><Icon name={fold ? 'caret-up' : 'caret-down'} size={14} /></button></div>
     {fold && <div className="xbody"><div className="cando">
       {['Search the system', 'Read any entry', 'Export it', 'Draft changes into Changes'].map(text => <span key={text}><Icon name="check" size={12} />{text}</span>)}
       <span className="no"><Icon name="x" size={12} />Apply or publish</span></div></div>}</div>
@@ -147,24 +148,20 @@ export function ConnectDialog({ projects, initial, close, onDrafted, forApp, onE
   </Dialog>
 }
 
-// ---------- Settings: Outside agents (sc-settings), one row for each agent that works in a project
+// ---------- Settings: Outside agents (sc-settings-agents), one row for each agent that works in a project, no cards (D062)
 export function AgentsSection({ projects, onManage }: { projects: { id: string; title: string }[]; onManage: (repo: string) => void }) {
   const [rows, setRows] = useState<Awaited<ReturnType<typeof api.agentsOverview>>>()
   useEffect(() => { void api.agentsOverview().then(setRows, () => setRows([])) }, [])
   if (!rows) return null
-  const row = (mark: ReactNode, name: string, line: string, state: ReactNode, action: ReactNode) =>
-    <div className="srow" key={name}><span className="lgt">{mark}</span><span className="tx"><b>{name}</b><small>{line}</small></span><span className="sp" />{state}{action}</div>
-  return <><div className="sbox2">
-    {rows.length ? rows.map(agent => {
-      const first = agent.projects[0]
-      const last = agent.projects.map(p => p.last).filter(Boolean).sort().at(-1)
-      const names = agent.projects.map(p => p.title).join(', ')
-      return row(<AgentMark name={agent.name as AgentName} />, agent.name, 'Works in ' + names + ' through MCP' + (agent.id === 'cursor' ? ' in Cursor' : ' from your terminal') + (last ? ' · last call ' + ago(last) : ''),
-        agent.projects.some(p => p.state === 'connected') ? <span className="sst"><Icon name="check-circle" size={14} />Connected</span> : <span className="sst"><Icon name="clock" size={14} />Waiting</span>,
-        <button className="d-btn on-window sbtn2" onClick={() => onManage(first.id)}>Manage</button>)
-    }) : row(<span className="lgi"><Icon name="robot" size={18} /></span>, 'No outside agents yet', 'Claude Code, Codex or Cursor can search, read and draft in your projects through Declar',
-      null, <button className="d-btn primary sbtn2" disabled={!projects.length} title={projects.length ? undefined : 'Open a project first'} onClick={() => projects[0] && onManage(projects[0].id)}>Connect an agent</button>)}
-  </div>{rows.length > 0 && <div style={{ marginTop: 12 }}><button className="d-btn on-window sbtn2" disabled={!projects.length} onClick={() => projects[0] && onManage(projects[0].id)}>Connect an agent</button></div>}</>
+  const connect = (primary: boolean) => <button className={cx('d-btn', primary && 'primary')} disabled={!projects.length} title={projects.length ? undefined : 'Open a project first'} onClick={() => projects[0] && onManage(projects[0].id)}><Icon name="plus" size={14} />Connect an agent</button>
+  if (!rows.length) return <><p className="note" style={{ margin: '0 0 16px' }}>Let an agent you code with use your system.</p>{connect(true)}</>
+  return <><Rows>{rows.map(agent => {
+    const last = agent.projects.map(p => p.last).filter(Boolean).sort().at(-1)
+    const names = agent.projects.map(p => p.title).join(', ')
+    return <Row key={agent.id} mark={<AgentMark name={agent.name as AgentName} />} name={agent.name} line={'Uses ' + names + ' from your terminal' + (last ? ' · last call ' + ago(last) : '')}
+      state={agent.projects.some(p => p.state === 'connected') ? ok('Connected') : muted('Waiting for its first call')}
+      act={<button className="d-btn" onClick={() => onManage(agent.projects[0].id)}>Manage</button>} />
+  })}</Rows><div style={{ marginTop: 16 }}>{connect(false)}</div></>
 }
 
 // ---------- A change an outside agent drafted (sc-agent-draft): why, what changes, and what the agent did first
@@ -190,7 +187,7 @@ export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }:
       <div className="blk"><div className="why"><small>Why, from {agent}</small>{proposal.rationale}</div></div>
       <div className="blk"><h2 className="s">What changes<small>{tokens === proposal.changes.length ? plural(tokens, 'token') : plural(proposal.changes.length, 'change')}</small></h2>
         <ChangeRows workspace={workspace} proposal={proposal} applied={proposal.status === 'applied'} /></div>
-      <div className="via"><AgentMark name={agent as AgentName} size={14} />{agent}{agent === 'Cursor' ? ', working in Cursor,' : agent === 'Claude Code' || agent === 'Codex' ? ', working in your terminal,' : ''} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>
+      <div className="via"><AgentMark name={agent as AgentName} size={14} />{agent}{agent === 'Cursor' ? ', working in Cursor,' : agent === 'Claude Code' || agent === 'Codex' || agent === 'Grok Build' ? ', working in your terminal,' : ''} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
     <FloatBar checks={checks} />

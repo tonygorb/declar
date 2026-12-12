@@ -13,11 +13,12 @@ import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import { providers, signInCommands, type Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun } from './composer.ts'
-import { codeContext, dataDir, dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { codeContext, dataDir, dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, pullRequestState, updateFromMain } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
 import { toolSpecs } from './tools.ts'
+import { allRuns, limitsOf } from './usage.ts'
 import { afterApply, answerLibrary, duplicateLibrary, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
 function json(res: ServerResponse, value: unknown, status = 200) {
@@ -83,14 +84,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'GET' && url.pathname === '/api/connections') return json(res, await connections())
       if (req.method === 'GET' && url.pathname === '/api/projects') return json(res, projects())
       if (req.method === 'GET' && url.pathname === '/api/agents') return json(res, agentsOverview(toolSpecs.map(tool => tool.name)))
-      // Settings › Usage (sc-settings-usage): Declar's own conversations started in the last seven days, in every project, newest first
-      if (req.method === 'GET' && url.pathname === '/api/runs-week') {
-        const since = Date.now() - 7 * 86_400_000
-        const runs = projects().flatMap(project => { try { return threads(project) } catch { return [] } })
-          .filter(thread => Date.parse(thread.created) >= since && thread.messages.some(message => message.role === 'assistant'))
-          .sort((a, b) => Date.parse(b.created) - Date.parse(a.created)).map(thread => ({ title: thread.title, provider: thread.provider }))
-        return json(res, runs)
-      }
+      // Settings › Usage (sc-settings-usage, D063): Declar's agent runs in every project, and an agent's limits as it reports them
+      if (req.method === 'GET' && url.pathname === '/api/runs') return json(res, allRuns())
+      const limits = url.pathname.match(/^\/api\/usage\/([a-z]+)$/)
+      if (req.method === 'GET' && limits) return json(res, await limitsOf(z.enum(providers).parse(limits[1])))
       if (req.method === 'GET' && url.pathname === '/api/repos') return json(res, localRepos())
       if (req.method === 'GET' && url.pathname === '/api/library') return json(res, libraryIndex().map(entry => ({ ...entry, workspace: libraryWorkspaceId(entry.id) })))
       const library = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)$/)
@@ -109,6 +106,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'POST' && url.pathname === '/api/onboarded') { setOnboarded(); return json(res, { onboarded: true }) }
       if (req.method === 'POST' && url.pathname === '/api/forget') return json(res, forgetRepo(z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload).id))
       if (req.method === 'POST' && url.pathname === '/api/profile') return json(res, setProfile(payload))
+      if (req.method === 'POST' && url.pathname === '/api/github') { setGithubOff(z.object({ off: z.boolean() }).parse(payload).off); return json(res, await connections()) }
       if (req.method === 'GET' && url.pathname === '/api/blank') return json(res, blankPlace())
       if (req.method === 'POST' && url.pathname === '/api/blank') return json(res, createBlank(z.object({ path: z.string().min(1).max(4096).optional() }).parse(payload)))
       if (req.method === 'POST' && url.pathname === '/api/workspace/open') {
@@ -170,7 +168,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'import-start') return json(res, startImport(repo))
         if (action === 'import-answer') return json(res, answerImport(repo, z.object({ choice: z.enum(['run', 'url', 'skip']), url: z.string().max(2000).optional(), remember: z.boolean().optional() }).parse(payload)))
         if (action === 'import-stop') return json(res, stopImport(repo))
-        if (action === 'figma') return json(res, startUpload(repo, uploads.parse(payload).files, getSettings().profile.provider, getSettings().profile.name))
+        if (action === 'figma') return json(res, startUpload(repo, uploads.parse(payload).files, getSettings().profile.provider, getSettings().profile.name || 'You'))
         if (action === 'figma-answer') { const input = z.object({ id: z.uuid(), ask: z.enum(['modes', 'hidden']), value: z.string().max(20) }).parse(payload); return json(res, answerUpload(repo, input.id, input.ask, input.value)) }
         if (action === 'import-retry') return json(res, retryCapture(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
         if (action === 'import-again') return json(res, captureAgain(repo))
@@ -185,7 +183,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           return json(res, { revealed: true })
         }
         if (action === 'import') { const { system } = workspace(repo); return json(res, importTokens(payload, system.tokens, { modes: modesOf(system) })) }
-        if (action === 'draft') return json(res, draftProposal(repo, payload, getSettings().profile.name))
+        if (action === 'draft') return json(res, draftProposal(repo, payload, getSettings().profile.name || 'You'))
         if (action === 'decision') {
           const input = z.object({ id: z.uuid(), decision: z.enum(['apply', 'reject']), say: z.string().max(80).optional() }).parse(payload)
           const next = decideProposal(repo, input.id, input.decision)
@@ -195,7 +193,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         }
         if (action === 'library') {
           const input = z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload)
-          return json(res, duplicateLibrary(repo, input.id, getSettings().profile.provider, getSettings().profile.name))
+          return json(res, duplicateLibrary(repo, input.id, getSettings().profile.provider, getSettings().profile.name || 'You'))
         }
         if (action === 'library-answer') {
           const input = z.object({ id: z.uuid(), themes: z.enum(['all', 'default']) }).parse(payload)

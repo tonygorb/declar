@@ -1,24 +1,25 @@
-// Outside agents (Cursor, Claude Code, Codex) that work in a project through Declar's MCP server (design flow "Outside agents").
+// Outside agents (Claude Code, Codex, Grok Build) that work in a project through Declar's MCP server (design flow "Outside agents").
 // Connect writes the agent's own config; the config calls the `declar` command, which Declar installs once as a small script.
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { dataPath, draftProposal, projects, readData, workspace, writeData } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
 
-export type AgentId = 'claude-code' | 'codex' | 'cursor'
-export const agentNames: Record<AgentId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', cursor: 'Cursor' }
+// Cursor became Grok Build on 30 Nov 2026 (D062): Grok Build stands where Cursor stood
+export type AgentId = 'claude-code' | 'codex' | 'grok'
+export const agentNames: Record<AgentId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', grok: 'Grok Build' }
 export const agentIds = Object.keys(agentNames) as AgentId[]
 const serverName = 'declar'
 // Source runs server/cli.ts; the published package runs the bundled dist-cli/cli.js
 const cliPath = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url))
 
-/** Which agent an MCP client is, from the name it announces (cursor-vscode, claude-code, codex-mcp-client). */
+/** Which agent an MCP client is, from the name it announces (claude-code, codex-mcp-client, grok). */
 export function agentOf(client?: string): AgentId | undefined {
   const name = (client || '').toLowerCase()
-  return name.includes('cursor') ? 'cursor' : name.includes('claude') ? 'claude-code' : name.includes('codex') ? 'codex' : undefined
+  return name.includes('grok') ? 'grok' : name.includes('claude') ? 'claude-code' : name.includes('codex') ? 'codex' : undefined
 }
 
 // ---------- What each agent has called, kept per computer in Declar's data folder
@@ -82,7 +83,6 @@ function readJson(path: string): Parsed | undefined {
   try { const value = JSON.parse(readFileSync(path, 'utf8')); if (value && typeof value === 'object' && !Array.isArray(value)) return value } catch { /* below */ }
   throw new Error(tilde(path) + ' isn’t valid JSON, so Declar won’t change it. Fix or remove the file, then try again.')
 }
-const cursorEntry = { command: 'declar', args: ['mcp', '--repo', '${workspaceFolder}'] }
 const claudeEntry = { type: 'stdio', command: 'declar', args: ['mcp', '--repo', '.'], env: {} }
 // Two-space JSON with short lists of values on one line, as the design draws the file
 const pretty = (value: unknown) => JSON.stringify(value, null, 2).replace(/\[\s+((?:"(?:[^"\\]|\\.)*"|[-\w.]+)(?:,\s+(?:"(?:[^"\\]|\\.)*"|[-\w.]+))*)\s+\]/g, (_all, list: string) => '[' + list.replace(/,\s+/g, ', ') + ']') + '\n'
@@ -95,6 +95,7 @@ function codexTable(text: string) {
   const rest = text.slice(start)
   const end = rest.slice(1).search(/^\[/m)
   const table = end < 0 ? rest : rest.slice(0, end + 1)
+  // args may span lines (grok writes one value a line)
   const repo = table.match(/^args\s*=\s*\[[^\]]*"--repo"\s*,\s*"((?:[^"\\]|\\.)*)"/m)?.[1]
   return { start, length: table.length, repo: repo === undefined ? undefined : JSON.parse('"' + repo + '"') as string }
 }
@@ -144,29 +145,34 @@ export function draftAgentsLine(repo: Repo) {
 const pointsAt = (entry: unknown, path: string) => Array.isArray((entry as { args?: unknown })?.args) && ((entry as { args: unknown[] }).args).includes(path)
 function specOf(repo: Repo, id: AgentId, app?: string) {
   const dir = app ?? repo.path, where = app ? 'your app’s folder' : 'the repo'
-  const cursorFile = join(dir, '.cursor', 'mcp.json'), claudeFile = join(dir, '.mcp.json'), codexFile = join(codexHome(), 'config.toml')
-  const cursorMine = app ? { command: 'declar', args: ['mcp', '--repo', repo.path] } : cursorEntry
+  const grokFile = join(dir, '.grok', 'config.toml'), claudeFile = join(dir, '.mcp.json'), codexFile = join(codexHome(), 'config.toml')
   const claudeMine = app ? { ...claudeEntry, args: ['mcp', '--repo', repo.path] } : claudeEntry
   const isMine = (entry: unknown) => !!entry && (!app || pointsAt(entry, repo.path))
-  if (id === 'cursor') {
-    const existing = readJson(cursorFile)
-    return { file: cursorFile, shown: '.cursor/mcp.json', installed: true, configured: isMine(existing?.mcpServers?.[serverName]), other: undefined as string | undefined,
-      how: 'Adds .cursor/mcp.json to ' + where, manual: jsonWith(undefined, cursorMine).trimEnd(), step: { kind: 'write', file: '.cursor/mcp.json', text: jsonWith(existing, cursorMine) } as Step }
+  const target = app ? homeArg(repo.path) : '.'
+  if (id === 'grok') {
+    // docs.grok.com/build/features/mcp-servers: --scope project writes .grok/config.toml in the folder it runs in
+    let text = ''
+    try { text = readFileSync(grokFile, 'utf8') } catch { /* none yet */ }
+    const table = codexTable(text)
+    const command = 'grok mcp add declar --scope project \\\n  -- declar mcp --repo ' + target
+    return { file: grokFile, shown: '.grok/config.toml', installed: have('grok'), configured: !!table && (!app || table.repo === repo.path), other: undefined as string | undefined,
+      how: 'Adds .grok/config.toml to ' + where, manual: command, step: { kind: 'run', command: command.replace(' \\\n ', ''), file: '.grok/config.toml' } as Step }
   }
   if (id === 'claude-code') {
     const existing = readJson(claudeFile)
-    const command = 'claude mcp add --scope project declar -- declar mcp --repo ' + (app ? homeArg(repo.path) : '.')
+    const command = 'claude mcp add declar --scope project \\\n  -- declar mcp --repo ' + target
     return { file: claudeFile, shown: '.mcp.json', installed: have('claude'), configured: isMine(existing?.mcpServers?.[serverName]), other: undefined,
       how: 'Adds .mcp.json to ' + where, manual: command,
-      step: have('claude') ? { kind: 'run', command, file: '.mcp.json' } as Step : { kind: 'write', file: '.mcp.json', text: jsonWith(existing, claudeMine) } as Step }
+      step: have('claude') ? { kind: 'run', command: command.replace(' \\\n ', ''), file: '.mcp.json' } as Step : { kind: 'write', file: '.mcp.json', text: jsonWith(existing, claudeMine) } as Step }
   }
   let text = ''
   try { text = readFileSync(codexFile, 'utf8') } catch { /* none yet */ }
   const table = codexTable(text)
-  const command = `codex mcp add declar -- declar mcp --repo ${shell(repo.path)}`
+  // By hand it is run in the repo's folder, so "$PWD" is the repo (the design's command); Connect runs it with the path itself
+  const command = 'codex mcp add declar \\\n  -- declar mcp --repo ' + (app ? homeArg(repo.path) : '"$PWD"')
   return { file: codexFile, shown: '~/.codex/config.toml', installed: have('codex'), configured: table?.repo === repo.path,
     other: table && table.repo !== repo.path ? 'Set up for ' + (table.repo ? tilde(table.repo) : 'another folder') + '. Connect moves it here.' : undefined,
-    how: 'Adds Declar to ~/.codex/config.toml', manual: command, step: { kind: 'run', command, file: '~/.codex/config.toml' } as Step }
+    how: 'Adds Declar to ~/.codex/config.toml', manual: command, step: { kind: 'run', command: `codex mcp add declar -- declar mcp --repo ${shell(repo.path)}`, file: '~/.codex/config.toml' } as Step }
 }
 
 export function agentsStatus(repo: Repo, toolNames: string[], app?: string): AgentsStatus {
@@ -220,8 +226,12 @@ export function connectAgent(repo: Repo, id: AgentId, toolNames: string[], app?:
   const dir = app ?? repo.path
   if (!spec.installed) throw new Error(agentNames[id] + ' isn’t installed on this computer.')
   if (!commandState().installed) installCommand()
-  if (id === 'cursor') write(spec.file, (spec.step as { text: string }).text)
-  else if (id === 'claude-code') {
+  if (id === 'grok') {
+    if (!spec.configured) {
+      if (app && existsSync(spec.file) && codexTable(readFileSync(spec.file, 'utf8'))) run('grok', ['mcp', 'remove', serverName, '--scope', 'project'], dir)
+      run('grok', ['mcp', 'add', serverName, '--scope', 'project', '--', 'declar', 'mcp', '--repo', app ? repo.path : '.'], dir)
+    }
+  } else if (id === 'claude-code') {
     if (!spec.configured) {
       if (spec.step.kind === 'run') {
         // Another declar entry in the app (an older system) is replaced, as Connect says
@@ -241,7 +251,14 @@ export function connectAgent(repo: Repo, id: AgentId, toolNames: string[], app?:
 export function disconnectAgent(repo: Repo, id: AgentId, toolNames: string[], app?: string) {
   if (app && !existsSync(app)) { unlink(repo, app, id); return agentsStatus(repo, toolNames) }
   const spec = specOf(repo, id, app)
-  if (id === 'codex') {
+  if (id === 'grok') {
+    if (existsSync(spec.file) && codexTable(readFileSync(spec.file, 'utf8'))) {
+      if (have('grok')) run('grok', ['mcp', 'remove', serverName, '--scope', 'project'], app ?? repo.path)
+      else { const text = readFileSync(spec.file, 'utf8'), table = codexTable(text)!; write(spec.file, text.slice(0, table.start) + text.slice(table.start + table.length)) }
+      // The file only held Declar: remove it (and its folder) rather than leave an empty config in the repo
+      if (!readFileSync(spec.file, 'utf8').trim()) { rmSync(spec.file); try { rmdirSync(dirname(spec.file)) } catch { /* the folder holds more */ } }
+    }
+  } else if (id === 'codex') {
     if (spec.configured) {
       if (have('codex')) run('codex', ['mcp', 'remove', serverName], app ?? repo.path)
       else { const text = readFileSync(spec.file, 'utf8'), table = codexTable(text)!; write(spec.file, text.slice(0, table.start) + text.slice(table.start + table.length)) }

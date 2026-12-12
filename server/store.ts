@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
 import { applyChanges, emptySystem, type Change, makeProposal, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
-import { defaultProfile, providers, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
+import { defaultProfile, initialOf, providers, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 const cssColor = (token: ReturnType<typeof resolveToken>) => cssValue(token as Token)
 import { formatLike } from './format.ts'
 import { describe, revertDraft } from '../shared/changes.ts'
@@ -62,8 +62,12 @@ function withLock<T>(path: string, action: () => T): T {
 }
 
 const settingsPath = join(dataPath, 'settings.json')
-type Settings = { profile: Profile; recent: Repo[]; onboarded?: boolean }
-const settings = () => read<Settings>(settingsPath, { profile: defaultProfile, recent: [] })
+type Settings = { profile: Profile; recent: Repo[]; onboarded?: boolean; githubOff?: boolean }
+// Before D063 an unnamed profile was saved as "Local user" (LU); that placeholder reads as no name yet
+const settings = () => {
+  const value = read<Settings>(settingsPath, { profile: defaultProfile, recent: [] })
+  return value.profile.name === 'Local user' && value.profile.initials === 'LU' ? { ...value, profile: { ...value.profile, name: '', initials: '' } } : value
+}
 
 export function rememberRepo(repo: Repo) {
   withLock(join(dataPath, 'settings.lock'), () => {
@@ -91,8 +95,15 @@ export function remoteOf(repo: Repo) {
     return url.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/)?.[1]
   } catch { return undefined }
 }
+/** Disconnect in Settings › Profile: Declar stops using GitHub (Publish waits) without signing gh out for anything else. */
+export function setGithubOff(off: boolean) {
+  withLock(join(dataPath, 'settings.lock'), () => write(settingsPath, { ...settings(), githubOff: off || undefined }))
+}
 export function setProfile(input: unknown) {
-  const profile = z.object({ name: z.string().trim().min(1).max(70), initials: z.string().trim().min(1).max(4), theme: z.enum(['system', 'light', 'dark']), provider: z.enum(providers) }).parse(input)
+  const parsed = z.object({ name: z.string().trim().max(70), theme: z.enum(['system', 'light', 'dark']), provider: z.enum(providers),
+    // A photo added on this computer, already cut to a small square in the browser
+    photo: z.string().max(400_000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/).optional() }).parse(input)
+  const profile: Profile = { ...parsed, initials: initialOf(parsed.name) }
   withLock(join(dataPath, 'settings.lock'), () => write(settingsPath, { ...settings(), profile }))
   return profile
 }

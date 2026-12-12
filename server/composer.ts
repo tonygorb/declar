@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { exportSystem, searchSystem, section, type EntryKind } from '../shared/system.ts'
 import { providers, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
-import { dataPath, decideProposal, readSystem, updateProposal, saveThread, threads } from './store.ts'
+import { dataPath, decideProposal, getSettings, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { label, readLink } from './references.ts'
 import { isLibraryRepo } from './library.ts'
 import { closeProcess, command, jsonProcess } from './process.ts'
@@ -66,7 +66,8 @@ export async function connections(): Promise<Connections> {
     status('grok', ['about'], raw => /^\s*User Email\s+\S/m.test(raw) || !!process.env.XAI_API_KEY ? { state: 'ready' } : { state: 'signed-out' }),
     status('gh', ['api', 'user', '--jq', '.login, .avatar_url'], raw => { const [account, avatar] = raw.split(/\s+/); return { state: 'ready', account, ...(avatar?.startsWith('https://') ? { avatar } : {}) } })
   ])
-  return { claude, codex, opencode, grok, github }
+  // Disconnected in Settings: Declar leaves GitHub alone (gh stays signed in for everything else)
+  return { claude, codex, opencode, grok, github: getSettings().githubOff && github.state === 'ready' ? { state: 'signed-out', off: true } : github }
 }
 
 type Emit = (event: ComposerEvent) => void
@@ -381,7 +382,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   const controller = new AbortController()
   const signal = AbortSignal.any([controller.signal, disconnected, AbortSignal.timeout(180000)])
   runs.set(id, controller)
-  const answer = { role: 'assistant' as const, text: '', proposals: [] as string[], sources: [] as string[], error: false, next: undefined as ChatMessage['next'], log: [] as TurnStep[], seconds: 0 }
+  const answer = { role: 'assistant' as const, text: '', proposals: [] as string[], sources: [] as string[], error: false, next: undefined as ChatMessage['next'], log: [] as TurnStep[], seconds: 0, at: '' }
   const started = Date.now()
   const previous = thread.messages.slice(-8).map(message => ({ role: message.role, text: message.text.slice(0, 2500) }))
   thread.messages.push({ role: 'user', text: input.text })
@@ -449,6 +450,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     if (cwd) rmSync(cwd, { recursive: true, force: true })
     // Only the latest draft keeps its next steps
     answer.seconds = Math.max(1, Math.round((Date.now() - started) / 1000))
+    answer.at = new Date().toISOString() // when the run ended, for Settings › Usage's runs
     for (const message of thread.messages) if (message.next) message.next = undefined
     thread.messages.push(answer.next ? answer : { ...answer, next: undefined })
     saveThread(repo, thread)
