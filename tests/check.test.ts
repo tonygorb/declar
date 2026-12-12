@@ -136,7 +136,9 @@ test('Import from code reads globals.css, drafts one change and asks before it r
   const repo = shadcnRepo('import')
   store.rememberRepo(repo)
   const found = adopt.scan(repo)
-  assert.deepEqual({ ...found, issues: undefined }, { file: 'app/globals.css', kind: 'css', colors: 31, tokens: 32, modes: ['Light', 'Dark'], issues: undefined, dev: 'npm run dev' })
+  assert.deepEqual({ ...found, issues: undefined, summary: undefined }, { file: 'app/globals.css', kind: 'css', colors: 31, tokens: 32, modes: ['Light', 'Dark'], issues: undefined, dev: 'npm run dev', summary: undefined })
+  // The dialog's one sentence: the colors the file writes, and where its Dark theme lives
+  assert.match(found.summary!, /^app\/globals\.css uses \d+ colors, with a Dark theme under \.dark\.$/)
   const run = adopt.startImport(repo)
   assert.equal(run.status, 'asking')
   assert.equal(run.ask, 'run')
@@ -176,4 +178,17 @@ test('Check’s fix edits the code when applied, and refuses a line that changed
   const next = fixFinding(repo, badge.id)
   writeFileSync(join(repo.path, 'app/app.css'), readFileSync(join(repo.path, 'app/app.css'), 'utf8').replace('#f5f5f5', '#eeeeee'))
   assert.throws(() => store.decideProposal(repo, next.id, 'apply'), /changed since this was drafted/)
+})
+
+test('a Dark theme the system does not have yet becomes a question that says where it lives and how many values it holds', () => {
+  const repo = shadcnRepo('import-mode')
+  mkdirSync(join(repo.path, '.declar'), { recursive: true })
+  const color = (v: number) => ({ type: 'color', value: { colorSpace: 'srgb', components: [v, v, v] } })
+  writeFileSync(join(repo.path, '.declar/system.json'), JSON.stringify({ version: 2, name: 'import-mode', description: '', modes: ['Light'], tokens: { background: color(1) }, components: {}, guidelines: {} }))
+  store.rememberRepo(repo)
+  const run = adopt.startImport(repo)
+  const question = run.questions.find(q => q.kind === 'mode')!
+  assert.equal(question.where, '.dark')
+  assert.ok(question.values! > 0)
+  assert.equal(run.questions.length, 1)
 })
