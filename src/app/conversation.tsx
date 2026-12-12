@@ -63,7 +63,9 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   }, [repo, thread])
   const fresh = useCallback(() => { if (!active.current) { setThread(undefined); setLast(undefined) } }, [])
   const open = useCallback((id: string) => { const item = list.find(t => t.id === id); if (item && !active.current) { setThread(item); setEngine(item.provider); setLast(undefined) } }, [list])
-  return { list, thread, run, last, engine, setEngine, send, stop, fresh, open, busy: !!run }
+  // A thread Declar started itself (Import from code, Check) comes in from the server and opens
+  const show = useCallback((item: Thread) => { if (active.current) return; setThread(item); setList(items => [item, ...items.filter(t => t.id !== item.id)]); setLast(undefined) }, [])
+  return { list, thread, run, last, engine, setEngine, send, stop, fresh, open, show, busy: !!run }
 }
 export type ConversationState = ReturnType<typeof useConversation>
 
@@ -183,7 +185,7 @@ export function Composer({ state, connections, placeholder, attached, setAttache
       <button className="d-ib round" aria-label="Attach" title="Attach (⌘U)"><Icon name="plus" size={14} /></button>
       <span className="sp" />
       <Engine name={engines[state.engine]} off={notReady} onClick={() => setMenu(menu === 'engine' ? '' : 'engine')} />
-      {state.busy ? <button className="d-ib send" aria-label="Stop" onClick={state.stop}><Icon name="stop" size={14} /></button>
+      {state.busy ? <button className="d-btn stopb" onClick={state.stop}><Icon name="stop" size={12} />Stop</button>
         : <button className={cx('d-ib send', !canSend && 'is-disabled')} aria-label="Send" disabled={!canSend} onClick={submit}><Icon name="arrow-up" size={14} /></button>}
     </div>
     {menu === 'engine' && <Popover className="d-menu" style={{ position: 'absolute', right: 8, bottom: 'calc(100% + 6px)', width: 220, zIndex: 6 }} close={close}>

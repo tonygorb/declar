@@ -7,6 +7,8 @@ import { starterSystem } from '../../shared/starter.ts'
 import { defaultProfile, type Boot, type Connections, type Profile, type Project, type Provider, type Repo, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic } from '../api.ts'
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
+import { ImportEmpty, ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, useImport } from './adopt.tsx'
+import { CheckPage, CodeChange, FindingRows, isCodeChange, useCheck } from './check.tsx'
 import { FirstRun, Welcome } from './firstrun.tsx'
 import { Icon } from './icons.tsx'
 import { counts, factsLine } from './model.ts'
@@ -81,6 +83,10 @@ function App() {
   const setProvider = (provider: Provider) => { const next = { ...profile, provider }; setProfile(next); void api.profile(next) }
 
   const conversation = useConversation(workspace, profile.provider, refresh)
+  const imports = useImport(workspace, conversation.show, refresh)
+  const checker = useCheck(workspace, conversation.show, refresh)
+  const [found, setFound] = useState<{ file?: string; tokens: number }>()
+  useEffect(() => { setFound(undefined); if (workspace && !workspace.initialized && !isExample(workspace.repo.id)) void importApi.scan(workspace.repo.id).then(setFound, () => undefined) }, [workspace?.repo.id, workspace?.initialized])
 
   // Keyboard (the shortcuts sheet)
   useEffect(() => {
@@ -107,10 +113,10 @@ function App() {
   const create = async (repo: Repo, way: Way | 'starter') => {
     const opened = await api.open(repo.path)
     if (way === 'starter' && !opened.initialized) await api.init(opened.repo.id, 'starter', opened.repo.name)
-    if (way === 'code' && !opened.initialized) await api.adopt(opened.repo.id).catch(() => undefined)
+    if (way === 'code' && !opened.initialized) await importApi.start(opened.repo.id).catch(() => undefined)
     await loadProjects()
     setOverlay('')
-    go({ page: 'project', id: opened.repo.id, area: way === 'code' ? 'changes' : 'overview' })
+    go({ page: 'project', id: opened.repo.id, area: way === 'code' ? 'screens' : 'overview' })
   }
   const remove = async (id: string) => {
     await api.forget(id)
@@ -156,25 +162,35 @@ function App() {
     if (!workspace) screen = <ProjectShell rail={rail} left={null}><div className="d-pbar" /><div className="body"><p className="dim" style={{ paddingTop: 32 }}>{loadError || 'Opening your system…'}</p></div></ProjectShell>
     else {
       const sample = isExample(workspace.repo.id)
+      const importing = (imports.run?.status === 'starting' || imports.run?.status === 'capturing') && conversation.thread?.id === imports.run.thread
+      const decide = (id: string) => async (decision: 'apply' | 'reject') => { setWorkspace(await api.decision(workspace.repo.id, id, decision)); void loadProjects(); await checker.start(false); const t = (await api.threads(workspace.repo.id)).find(item => item.id === conversation.thread?.id); if (t) conversation.show(t) }
+      const entry = route.area === 'changes' && route.entry ? workspace.proposals.find(p => p.id === route.entry) : undefined
       const left = <>
         <Conversation name={workspace.system.name || workspace.repo.name} color={color} menuOpen={overlay === 'project-menu'} onMenu={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}
           historyOpen={overlay === 'history'} onHistory={() => setOverlay(o => o === 'history' ? '' : 'history')} onNew={() => { conversation.fresh(); setFocus(f => f + 1) }}>
-          <Thread state={conversation} workspace={workspace} onReview={review} onReject={id => void reject(id)} />
+          {imports.run && conversation.thread?.id === imports.run.thread ? <ImportThread state={imports} workspace={workspace} onReview={review} onReject={id => void reject(id)} />
+            : <Thread state={conversation} workspace={workspace} onReview={review} onReject={id => void reject(id)} />}
         </Conversation>
-        <Composer state={conversation} connections={connections} placeholder={conversation.thread ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
+        <Composer state={importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : conversation} connections={connections} placeholder={conversation.thread ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
       </>
       const area = route.area
       const n = counts(workspace)
       const publish = <button className="d-btn primary" disabled={sample}>Publish</button>
       const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={compact ? null : publish} />
       let page: ReactNode
-      if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={factsLine(workspace)}
-        acts={<><button className="d-btn quiet"><Icon name="list-checks" size={14} />Check</button><button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button></>} />
+      if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onReview={review} /></>
+      else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label}
+        onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => void imports.start()} />}</>
+      else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)} /><FloatBar checks={checker.label} /></>
+      else if (entry && isCodeChange(entry)) page = <>{bar}<CodeChange workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} checks={checker.label} /></>
+      else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={factsLine(workspace)}
+        acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={() => { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }}><Icon name="list-checks" size={14} />Check</button><button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button></>} />
         <div className="body">{workspace.initialized || workspace.proposals.some(p => p.status === 'pending')
-          ? <Overview workspace={workspace} onReview={review} />
-          : <div className="d-empty"><Icon name="cube" /><span>No system file in this repo yet.</span><span className="sp" /><button className="d-btn on-window" onClick={() => void api.init(workspace.repo.id, 'starter', workspace.repo.name).then(setWorkspace)}>Start with Declar Starter</button></div>}</div>
-        <FloatBar /></>
-      else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar /></>
+          ? <Overview workspace={workspace} onReview={review} findings={checker.run?.findings.length ? <FindingRows state={checker} onReview={review} /> : undefined}
+            flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = f.area.toLowerCase() as Area; return a in areas ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />
+          : <ImportEmpty found={found} onImport={() => { void imports.start(); go({ page: 'project', id: workspace.repo.id, area: 'screens' }) }} onStarter={() => void api.init(workspace.repo.id, 'starter', workspace.repo.name).then(setWorkspace)} />}</div>
+        <FloatBar checks={checker.label} /></>
+      else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar checks={checker.label} /></>
       const projectOver = <>
         {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}
         {overlay === 'project-menu' && <ProjectMenu close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
@@ -206,7 +222,7 @@ function App() {
   }
   // Frame-scoped design styles (hub/frames.css): the screen and its open dialog opt in by frame id
   const frames = [route.page === 'welcome' && 'f-first-welcome', route.page === 'first' && 'f-first-launch f-first-run-done f-first-run-cases',
-    (overlay === 'settings' || overlay === 'rename') && 'f-properties', overlay === 'export' && 'f-export', overlay === 'shortcuts' && 'f-shortcuts'].filter(Boolean).join(' ')
+    (overlay === 'settings' || overlay === 'rename') && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', overlay === 'shortcuts' && 'f-shortcuts'].filter(Boolean).join(' ')
   return <div className={'d ' + frames}>
     <style>{themeCss}</style>
     {screen}

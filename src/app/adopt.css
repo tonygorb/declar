@@ -1,0 +1,31 @@
+/* Import from code and Check: native controls inside the design's markup (adopt.py, loop.py, screens.py check), nothing new */
+.qcard button.opt { width: 100%; text-align: left; }
+.qcard .opt:is(:hover, .on) { background: var(--inset); }
+.qcard .opt.on::before { box-shadow: inset 0 0 0 4.5px var(--ink); }
+.qcard .opt-url { display: flex; gap: 6px; }
+.qcard .opt-url input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border-radius: var(--r-inner); background: var(--window); font: var(--type-body); }
+.qcard label.chk { cursor: pointer; } .qcard label.chk input { position: absolute; opacity: 0; width: 0; height: 0; }
+.qcard label.chk.on i { box-shadow: inset 0 0 0 7px var(--ink); }
+.qcard label.chk:has(input:focus-visible) i { outline: 2px solid var(--ink); outline-offset: 2px; }
+.d-steps li.bad .i { color: var(--danger); }
+.d-find input { flex: 1; min-width: 0; font: var(--type-body); }
+.d-find input::placeholder { color: var(--ink-3); }
+a.sitem { display: block; color: inherit; }
+.tile.wait .ph .phx { display: grid; gap: 8px; justify-items: center; align-content: center; text-align: center; padding: 0 16px; }
+.uses .u .hx2 i.nc { background: var(--inset); }
+.ckf .d-seg2 button { height: 32px; padding: 0 12px; border-radius: var(--r-pill); display: flex; align-items: center; font: var(--type-label-strong); color: var(--ink-3); }
+.ckf .d-seg2 button.on { background: var(--window); color: var(--ink); }
+.pf button.cvb { display: grid; color: var(--ink-3); }
+.pfw .pf > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ckev { display: grid; gap: 2px; padding: 4px 8px 8px; font: var(--type-label); color: var(--ink-2); }
+.ckev .row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; min-height: 28px; }
+.ckev .row .dim { font-variant-numeric: tabular-nums; }
+/* Phones and narrow pages: the capture's list goes under it, the summary cards wrap, tables scroll */
+@media (max-width: 900px) { .one { grid-template-columns: minmax(0, 1fr); } .sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .sgrid { grid-template-columns: minmax(0, 1fr); } }
+.pt.scroll, .sptbl { overflow-x: auto; }
+/* The floating bar's filter as buttons (components.css draws it with spans) */
+.fb .seg button { height: 26px; padding: 0 12px; border-radius: var(--r-pill); display: inline-flex; align-items: center; font: var(--type-label-strong); color: var(--ink-3); }
+.fb .seg button.on { background: var(--window); color: var(--ink); }
+.pt .tr .cell { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .pt .tr .cell .hx2 { display: flex; max-width: 100%; } .pt .tr .k { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hx2 i { flex: none; }

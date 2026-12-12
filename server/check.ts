@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import { check, fixFor, type CheckResult, type Finding } from '../shared/check.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
-import { sources } from './adopt.ts'
+import { importRun, sources } from './adopt.ts'
 import { draftProposal, getSettings, readData, readSystem, saveThread, threads, workspace, writeData } from './store.ts'
 
 export type CheckRun = CheckResult & { at: string; seconds: number; revision: string; version: number; thread?: string; fixes: Record<string, Finding> }
@@ -62,4 +62,27 @@ export function fixFinding(repo: Repo, id: string) {
     saveThread(repo, thread)
   }
   return proposal
+}
+
+/** After a change from Check or Import from code is applied or rejected, Declar says what happened in that thread. */
+export function noteDecision(repo: Repo, id: string, decision: 'apply' | 'reject') {
+  const run = lastCheck(repo)
+  const imported = importRun(repo)
+  const finding = run?.fixes[id]
+  const threadId = finding ? run!.thread : imported?.proposal === id ? imported.thread : undefined
+  const thread = threads(repo).find(t => t.id === threadId)
+  if (!thread) return
+  const ws = workspace(repo)
+  const version = 1 + ws.proposals.filter(p => p.status === 'applied').length
+  let text: string
+  if (decision === 'reject') text = 'Rejected. Nothing changed.'
+  else if (finding?.places) text = 'Applied. The ' + plural(finding.places.length, 'place') + ' now read ' + finding.token + ', as version ' + version + '.' + (finding.sub.includes('follow the token') ? '' : ' Nothing looks different.') + ' Publishing opens it as a pull request.'
+  else if (finding) text = 'Applied, as version ' + version + '.'
+  else {
+    const captures = imported!.captures.filter(c => c.status === 'done')
+    const findings = new Set(captures.flatMap(c => c.marks?.findings.map(f => f.id) ?? [])).size
+    text = 'Applied, as version ' + version + '.' + (captures.length ? ' Screens shows where each token is used, with ' + plural(findings, 'finding') + ' across ' + plural(captures.length, 'capture') + '.' : '') + ' Publishing opens a pull request.'
+  }
+  thread.messages.push({ role: 'assistant', text })
+  saveThread(repo, thread)
 }

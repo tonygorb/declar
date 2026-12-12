@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { chooseFolder, localRepos } from './folders.ts'
 import { adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, retryCapture, scan, startImport, stopImport } from './adopt.ts'
-import { fixFinding, lastCheck, runCheck } from './check.ts'
+import { fixFinding, lastCheck, noteDecision, runCheck } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createReadStream, statSync } from 'node:fs'
 import { captureDir } from './capture.ts'
@@ -128,7 +128,9 @@ export async function serve(current: Repo, port: number, dev: boolean) {
         if (action === 'draft') return json(res, draftProposal(repo, payload, getSettings().profile.name))
         if (action === 'decision') {
           const input = z.object({ id: z.uuid(), decision: z.enum(['apply', 'reject']) }).parse(payload)
-          return json(res, decideProposal(repo, input.id, input.decision))
+          const decided = decideProposal(repo, input.id, input.decision)
+          noteDecision(repo, input.id, input.decision)
+          return json(res, decided)
         }
         if (action === 'publish') {
           const input = z.object({ revision: z.string(), head: z.string(), slug: z.string(), base: z.string() }).parse(payload)
