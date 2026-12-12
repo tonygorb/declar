@@ -137,7 +137,7 @@ export function answerLibrary(repo: Repo, proposalId: string, themes: 'all' | 'd
 export function afterApply(repo: Repo, proposalId: string, say?: string) {
   const proposal = proposalsOf(repo).find(item => item.id === proposalId)
   const origin = proposal?.origin
-  if (!proposal || !origin || origin.kind === 'figma') return
+  if (!proposal || !origin || origin.kind === 'figma' || origin.kind === 'agent') return
   const thread = threads(repo).find(item => item.id === origin.thread)
   if (!thread) return
   const tokens = proposal.changes.filter(change => change.kind === 'token' && change.value).length

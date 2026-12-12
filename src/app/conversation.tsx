@@ -181,8 +181,8 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra }: 
       <div className="d-meta"><Mark /><b>Declar</b></div>
       {last.live && <div className="d-ans"><Markdown>{last.live}</Markdown></div>}
       {last.stopped ? <div className="d-note dim">Stopped.</div>
-        : <div className="d-note"><Icon name="x-circle" size={14} /><span>Declar couldn’t finish this answer.</span>
-          <button className="d-btn on-window" onClick={() => last.text && void state.send(last.text, [])}><Icon name="arrow-counter-clockwise" size={14} />Retry</button></div>}
+        : <div className="d-note"><Icon name="x-circle" size={14} /><span>{last.error ? 'Declar stopped: ' + last.error.replace(/\.$/, '') + '. Nothing was applied.' : 'Declar couldn’t finish this answer.'}</span>
+          <button className="d-btn on-window" onClick={() => last.text && void state.send(last.text, [])}><Icon name="arrow-counter-clockwise" size={14} />Try again</button></div>}
     </div>)
   }
   return <>{turns}</>

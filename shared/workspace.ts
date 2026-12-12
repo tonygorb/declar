@@ -27,6 +27,6 @@ export type ComposerEvent =
   | { type: 'error'; text: string }
 export type ProviderState = { state: 'ready' | 'unavailable' | 'signed-out'; account?: string }
 export type Connections = { claude: ProviderState; codex: ProviderState; github: ProviderState }
-export type Boot = { appRepo?: string; current: Repo; recent: Repo[]; profile: Profile; dataPath: string; version: string; onboarded?: boolean; gitName?: string }
+export type Boot = { appRepo?: string; current: Repo; openError?: string; recent: Repo[]; profile: Profile; dataPath: string; version: string; onboarded?: boolean; gitName?: string }
 // What a project card needs: the repo, and a glimpse of its system in its own values.
 export type Project = Repo & { title: string; initialized: boolean; colors: string[]; font?: string; pending: number; remote?: string }

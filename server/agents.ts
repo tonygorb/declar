@@ -1,0 +1,250 @@
+// Outside agents (Cursor, Claude Code, Codex) that work in a project through Declar's MCP server (design flow "Outside agents").
+// Connect writes the agent's own config; the config calls the `declar` command, which Declar installs once as a small script.
+import { spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { delimiter, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { dataPath, draftProposal, projects, workspace } from './store.ts'
+import type { Repo } from '../shared/workspace.ts'
+
+export type AgentId = 'cursor' | 'claude-code' | 'codex'
+export const agentNames: Record<AgentId, string> = { cursor: 'Cursor', 'claude-code': 'Claude Code', codex: 'Codex' }
+export const agentIds = Object.keys(agentNames) as AgentId[]
+const serverName = 'declar'
+const cliPath = fileURLToPath(new URL('./cli.ts', import.meta.url))
+
+/** Which agent an MCP client is, from the name it announces (cursor-vscode, claude-code, codex-mcp-client). */
+export function agentOf(client?: string): AgentId | undefined {
+  const name = (client || '').toLowerCase()
+  return name.includes('cursor') ? 'cursor' : name.includes('claude') ? 'claude-code' : name.includes('codex') ? 'codex' : undefined
+}
+
+// ---------- What each agent has called, kept per computer in Declar's data folder
+type Calls = { since: string; last: string; tool: string; count: number; recent: string[] }
+const callsFile = () => join(dataPath, 'agents.json')
+function readCalls(): Record<string, Partial<Record<AgentId, Calls>>> {
+  try { return JSON.parse(readFileSync(callsFile(), 'utf8')) } catch { return {} }
+}
+function writeCalls(all: ReturnType<typeof readCalls>) {
+  mkdirSync(dataPath, { recursive: true })
+  const temp = callsFile() + '.' + process.pid + '.tmp'
+  writeFileSync(temp, JSON.stringify(all, null, 2) + '\n')
+  renameSync(temp, callsFile())
+}
+export function recordCall(repoPath: string, agent: AgentId, tool: string) {
+  const all = readCalls()
+  const now = new Date().toISOString()
+  const mine = all[repoPath] ??= {}
+  const before = mine[agent]
+  mine[agent] = { since: before?.since ?? now, last: now, tool, count: (before?.count ?? 0) + 1, recent: [...(before?.recent ?? []), now].slice(-50) }
+  writeCalls(all)
+}
+function forgetCalls(repoPath: string, agent: AgentId) {
+  const all = readCalls()
+  if (all[repoPath]?.[agent]) { delete all[repoPath][agent]; writeCalls(all) }
+}
+
+// ---------- The declar command: ~/.local/bin/declar runs server/cli.ts with this Node's absolute path
+const binDir = () => join(homedir(), '.local', 'bin')
+export const commandPath = () => join(binDir(), 'declar')
+export function commandScript() {
+  const [major, minor] = process.versions.node.split('.').map(Number)
+  const flags = major === 22 && minor < 18 ? ' --experimental-strip-types' : ''
+  return `#!/bin/sh\n# Installed by Declar: runs it with the Node that started it\nexec "${process.execPath}"${flags} "${cliPath}" "$@"\n`
+}
+export function commandState() {
+  const path = commandPath()
+  let current = false
+  try { current = readFileSync(path, 'utf8') === commandScript() } catch { /* not installed */ }
+  const onPath = (process.env.PATH || '').split(delimiter).includes(binDir())
+  return { installed: current, exists: existsSync(path), path, dir: binDir(), onPath }
+}
+export function installCommand() {
+  mkdirSync(binDir(), { recursive: true })
+  writeFileSync(commandPath(), commandScript())
+  chmodSync(commandPath(), 0o755)
+  return commandState()
+}
+
+// ---------- Each agent's config, written the way its own tool writes it
+const have = (tool: string) => spawnSync('sh', ['-c', 'command -v ' + tool], { stdio: 'ignore' }).status === 0
+const shell = (text: string) => /^[\w@%+=:,./-]+$/.test(text) ? text : "'" + text.replace(/'/g, "'\\''") + "'"
+const codexHome = () => process.env.CODEX_HOME || join(homedir(), '.codex')
+const tilde = (path: string) => path.startsWith(homedir() + '/') ? '~' + path.slice(homedir().length) : path
+
+type Parsed = { mcpServers?: Record<string, unknown> } & Record<string, unknown>
+function readJson(path: string): Parsed | undefined {
+  if (!existsSync(path)) return undefined
+  try { const value = JSON.parse(readFileSync(path, 'utf8')); if (value && typeof value === 'object' && !Array.isArray(value)) return value } catch { /* below */ }
+  throw new Error(tilde(path) + ' isn’t valid JSON, so Declar won’t change it. Fix or remove the file, then try again.')
+}
+const cursorEntry = { command: 'declar', args: ['mcp', '--repo', '${workspaceFolder}'] }
+const claudeEntry = { type: 'stdio', command: 'declar', args: ['mcp', '--repo', '.'], env: {} }
+// Two-space JSON with short lists of values on one line, as the design draws the file
+const pretty = (value: unknown) => JSON.stringify(value, null, 2).replace(/\[\s+((?:"(?:[^"\\]|\\.)*"|[-\w.]+)(?:,\s+(?:"(?:[^"\\]|\\.)*"|[-\w.]+))*)\s+\]/g, (_all, list: string) => '[' + list.replace(/,\s+/g, ', ') + ']') + '\n'
+const jsonWith = (existing: Parsed | undefined, entry: unknown) => pretty({ ...existing, mcpServers: { ...existing?.mcpServers, [serverName]: entry } })
+const codexBlock = (repo: Repo) => `[mcp_servers.${serverName}]\ncommand = "declar"\nargs = ["mcp", "--repo", ${JSON.stringify(repo.path)}]\n`
+/** The table of [mcp_servers.declar] in a config.toml, if there is one: its text and the repo it points at. */
+function codexTable(text: string) {
+  const start = text.search(/^\[mcp_servers\.declar\]\s*$/m)
+  if (start < 0) return undefined
+  const rest = text.slice(start)
+  const end = rest.slice(1).search(/^\[/m)
+  const table = end < 0 ? rest : rest.slice(0, end + 1)
+  const repo = table.match(/^args\s*=\s*\[[^\]]*"--repo"\s*,\s*"((?:[^"\\]|\\.)*)"/m)?.[1]
+  return { start, length: table.length, repo: repo === undefined ? undefined : JSON.parse('"' + repo + '"') as string }
+}
+
+type Step = { kind: 'install'; file: string; text: string } | { kind: 'write'; file: string; text: string } | { kind: 'run'; command: string; file: string }
+export type AgentStatus = {
+  id: AgentId; name: string; installed: boolean; configured: boolean; state: 'off' | 'waiting' | 'connected'
+  how: string; manual: string; steps: Step[]; other?: string; error?: string
+  last?: { at: string; tool: string }; since?: string; recent: number
+}
+// Agents read AGENTS.md; Declar offers one line that points them to it, as a change you review (never written directly).
+// 'offer': AGENTS.md exists and doesn't mention Declar; 'drafted': that change is waiting; 'has': it already does; 'none': no AGENTS.md.
+export type AgentsMd = { state: 'none' | 'offer' | 'drafted' | 'has'; proposal?: string }
+export type AgentsStatus = { repo: string; command: ReturnType<typeof commandState>; agents: AgentStatus[]; tools: string[]; agentsMd: AgentsMd }
+const agentsLine = 'Use Declar’s MCP server (the declar command) to look up design tokens, components and guidelines before changing UI, and propose changes through it instead of editing .declar/system.json.'
+function agentsFile(repo: Repo) {
+  let text: string
+  try { text = readFileSync(join(repo.path, 'AGENTS.md'), 'utf8') } catch { return undefined }
+  return text
+}
+function agentsMd(repo: Repo): AgentsMd {
+  const text = agentsFile(repo)
+  if (text === undefined) return { state: 'none' }
+  let waiting: string | undefined
+  try { waiting = workspace(repo).proposals.find(item => item.status === 'pending' && item.changes.some(change => change.kind === 'code' && change.id === 'AGENTS.md'))?.id } catch { /* an unreadable system file shows on its own */ }
+  if (waiting) return { state: 'drafted', proposal: waiting }
+  return { state: /declar/i.test(text) ? 'has' : 'offer' }
+}
+export function draftAgentsLine(repo: Repo) {
+  const current = agentsMd(repo)
+  if (current.state === 'drafted') return { id: current.proposal! }
+  if (current.state !== 'offer') throw new Error(current.state === 'none' ? 'This repo has no AGENTS.md, and Declar only edits one that exists.' : 'AGENTS.md already mentions Declar.')
+  const lines = agentsFile(repo)!.split(/\r?\n/)
+  // The line goes where the file ends: onto its empty last line when it ends with a newline (so the table shows one added line)
+  const last = lines.length - 1
+  const lastText = lines.slice(0, last).reverse().find(line => line.trim()) ?? ''
+  const bullet = lastText.startsWith('- ') ? '- ' : ''
+  const edit = lines[last] === '' ? { line: last + 1, before: '', after: bullet + agentsLine + '\n' } : { line: last + 1, before: lines[last], after: lines[last] + '\n' + bullet + agentsLine }
+  const proposal = draftProposal(repo, { title: 'Tell agents about Declar', rationale: 'Agents read AGENTS.md first. One line points them to the design system through Declar, so they look tokens up instead of guessing and send changes for review.',
+    changes: [{ kind: 'code', id: 'AGENTS.md', value: { edits: [edit] } }] }, 'Declar')
+  return { id: proposal.id }
+}
+
+function specOf(repo: Repo, id: AgentId) {
+  const cursorFile = join(repo.path, '.cursor', 'mcp.json'), claudeFile = join(repo.path, '.mcp.json'), codexFile = join(codexHome(), 'config.toml')
+  if (id === 'cursor') {
+    const existing = readJson(cursorFile)
+    return { file: cursorFile, shown: '.cursor/mcp.json', installed: true, configured: !!existing?.mcpServers?.[serverName], other: undefined as string | undefined,
+      how: 'Adds .cursor/mcp.json to the repo', manual: jsonWith(undefined, cursorEntry).trimEnd(), step: { kind: 'write', file: '.cursor/mcp.json', text: jsonWith(existing, cursorEntry) } as Step }
+  }
+  if (id === 'claude-code') {
+    const existing = readJson(claudeFile)
+    const command = 'claude mcp add --scope project declar -- declar mcp --repo .'
+    return { file: claudeFile, shown: '.mcp.json', installed: have('claude'), configured: !!existing?.mcpServers?.[serverName], other: undefined,
+      how: 'Adds .mcp.json to the repo', manual: command,
+      step: have('claude') ? { kind: 'run', command, file: '.mcp.json' } as Step : { kind: 'write', file: '.mcp.json', text: jsonWith(existing, claudeEntry) } as Step }
+  }
+  let text = ''
+  try { text = readFileSync(codexFile, 'utf8') } catch { /* none yet */ }
+  const table = codexTable(text)
+  const command = `codex mcp add declar -- declar mcp --repo ${shell(repo.path)}`
+  return { file: codexFile, shown: '~/.codex/config.toml', installed: have('codex'), configured: table?.repo === repo.path,
+    other: table && table.repo !== repo.path ? 'Set up for ' + (table.repo ? tilde(table.repo) : 'another folder') + '. Connect moves it here.' : undefined,
+    how: 'Adds Declar to ~/.codex/config.toml', manual: command, step: { kind: 'run', command, file: '~/.codex/config.toml' } as Step }
+}
+
+export function agentsStatus(repo: Repo, toolNames: string[]): AgentsStatus {
+  const command = commandState()
+  const mine = readCalls()[repo.path] ?? {}
+  const now = Date.now()
+  const agents = agentIds.map((id): AgentStatus => {
+    let spec: ReturnType<typeof specOf>
+    try { spec = specOf(repo, id) } catch (error) {
+      return { id, name: agentNames[id], installed: true, configured: false, state: 'off', how: '', manual: '', steps: [], error: (error as Error).message, recent: 0 }
+    }
+    const calls = mine[id]
+    const state = spec.configured && calls ? 'connected' : spec.configured ? 'waiting' : 'off'
+    const install: Step[] = command.installed ? [] : [{ kind: 'install', file: tilde(command.path), text: commandScript() }]
+    return { id, name: agentNames[id], installed: spec.installed, configured: spec.configured, state, how: spec.how, manual: spec.manual, other: spec.other,
+      steps: [...install, spec.step], ...(calls ? { last: { at: calls.last, tool: calls.tool }, since: calls.since } : {}),
+      recent: (calls?.recent ?? []).filter(at => now - Date.parse(at) < 120_000).length }
+  })
+  return { repo: repo.id, command, agents, tools: toolNames, agentsMd: agentsMd(repo) }
+}
+
+function run(command: string, args: string[], cwd: string) {
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout: 20_000 })
+  if (result.error) throw new Error(command + ' couldn’t run: ' + result.error.message)
+  if (result.status !== 0) throw new Error((result.stderr || result.stdout || command + ' failed.').trim().split('\n').slice(-2).join(' '))
+}
+const write = (path: string, text: string) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text) }
+
+export function connectAgent(repo: Repo, id: AgentId, toolNames: string[]) {
+  const spec = specOf(repo, id)
+  if (!spec.installed) throw new Error(agentNames[id] + ' isn’t installed on this computer.')
+  if (!commandState().installed) installCommand()
+  if (id === 'cursor') write(spec.file, (spec.step as { text: string }).text)
+  else if (id === 'claude-code') {
+    if (!spec.configured) {
+      if (spec.step.kind === 'run') run('claude', ['mcp', 'add', '--scope', 'project', serverName, '--', 'declar', 'mcp', '--repo', '.'], repo.path)
+      else write(spec.file, (spec.step as { text: string }).text)
+    }
+  } else {
+    if (spec.other) { try { run('codex', ['mcp', 'remove', serverName], repo.path) } catch { /* a stale entry; add replaces it */ } }
+    if (!spec.configured) run('codex', ['mcp', 'add', serverName, '--', 'declar', 'mcp', '--repo', repo.path], repo.path)
+  }
+  return agentsStatus(repo, toolNames)
+}
+
+export function disconnectAgent(repo: Repo, id: AgentId, toolNames: string[]) {
+  const spec = specOf(repo, id)
+  if (id === 'codex') {
+    if (spec.configured) {
+      if (have('codex')) run('codex', ['mcp', 'remove', serverName], repo.path)
+      else { const text = readFileSync(spec.file, 'utf8'), table = codexTable(text)!; write(spec.file, text.slice(0, table.start) + text.slice(table.start + table.length)) }
+    }
+  } else {
+    const existing = readJson(spec.file)
+    if (existing?.mcpServers?.[serverName]) {
+      const { [serverName]: _gone, ...rest } = existing.mcpServers
+      const { mcpServers: _servers, ...others } = existing
+      // The file only held Declar: remove it rather than leave an empty config in the repo
+      if (!Object.keys(rest).length && !Object.keys(others).length) rmSync(spec.file)
+      else write(spec.file, pretty({ ...others, mcpServers: rest }))
+    }
+  }
+  forgetCalls(repo.path, id)
+  return agentsStatus(repo, toolNames)
+}
+
+/** Settings: every agent that works in any project Declar knows, with the projects it works in. */
+export function agentsOverview(toolNames: string[]) {
+  const rows = new Map<AgentId, { name: string; projects: { id: string; title: string; state: 'waiting' | 'connected'; last?: string }[] }>()
+  for (const project of projects()) {
+    let status: AgentsStatus
+    try { status = agentsStatus(project, toolNames) } catch { continue }
+    for (const agent of status.agents) {
+      if (agent.state === 'off') continue
+      const row = rows.get(agent.id) ?? { name: agent.name, projects: [] }
+      row.projects.push({ id: project.id, title: project.title || project.name, state: agent.state, last: agent.last?.at })
+      rows.set(agent.id, row)
+    }
+  }
+  return agentIds.filter(id => rows.has(id)).map(id => ({ id, ...rows.get(id)! }))
+}
+
+/** Calls an agent made in the last two minutes, for the "agent at work" notice. */
+export function agentsActivity(repo: Repo) {
+  const mine = readCalls()[repo.path] ?? {}
+  const now = Date.now()
+  return agentIds.flatMap(id => {
+    const calls = mine[id]
+    const recent = (calls?.recent ?? []).filter(at => now - Date.parse(at) < 120_000).length
+    return calls && recent ? [{ id, name: agentNames[id], recent, tool: calls.tool }] : []
+  })
+}

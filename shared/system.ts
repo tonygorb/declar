@@ -59,6 +59,8 @@ export type Proposal = Draft & {
   origin?: { kind: 'library'; id: string; thread: string; themes?: 'all' | 'default' } | { kind: 'references'; thread: string }
     // Import from Figma or a tokens file: the questions it asks (all modes or the first two; hidden variables or not) and their answers
     | { kind: 'figma'; thread: string; asks: ('modes' | 'hidden')[]; answers: { modes?: 'all' | 'default'; hidden?: 'keep' | 'leave' } }
+    // A change an outside agent (Cursor, Claude Code, Codex) drafted through Declar's MCP server; `calls` is what it did first, in words.
+    | { kind: 'agent'; agent: string; calls: string[] }
   // When it was applied or rejected; the pull request it went out in (Publish); the applied change it reverts (Revert)
   decided?: string
   published?: { number: number; url: string; state: 'open' | 'merged' | 'closed'; branch?: string }

@@ -1,0 +1,20 @@
+/* Outside agents: only what the design's connect frames don't draw (their rows are hub/frames.css, scoped f-connect-agent) */
+.d-dialog[aria-label="Connect an outside agent"] { gap: 20px; }
+.arow button.xh { border: 0; background: none; text-align: left; cursor: pointer; }
+.arow .xbody > div > small + .snip { margin-top: 0; }
+.arow .xbody .d-btn:disabled { opacity: .5; }
+.d-dialog[aria-label="Connect an outside agent"] .d-banner { margin: 0; }
+.arow .xbody .snip.sc { max-height: 260px; }
+/* A notice sits at the top of the page, above the bar and pushing it down (states.tsx Notices): the design's banner, whole-page */
+.d-notice { flex: none; width: min(800px, calc(100% - 64px)); margin: 12px auto -4px; }
+.d-notice .d-banner { margin: 0; }
+.d-notice .d-banner > span:not(.sp) { display: inline-flex; align-items: center; gap: 6px; }
+.d-ph + .d-banner, .body > .d-banner { margin-bottom: 24px; }
+.arow .art { display: inline-flex; align-items: center; gap: 10px; }
+/* Compact windows: the state goes under the name, so neither is cut */
+.phone .arow .ah { flex-wrap: wrap; row-gap: 8px; }
+.phone .arow .ah > .sp { display: none; }
+.phone .arow .ah .tx { order: 1; flex: 1 1 0; min-width: 0; }
+.phone .arow .ah .xt { order: 2; }
+.phone .arow .ah .art { order: 3; flex-basis: 100%; padding-left: 46px; justify-content: space-between; }
+.phone .arow .xbody { padding-left: 12px; }

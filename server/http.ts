@@ -5,16 +5,18 @@ import { fixFinding, lastCheck, noteDecision, runCheck } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createReadStream, statSync } from 'node:fs'
 import { captureDir } from './capture.ts'
-import { extname, resolve, sep } from 'node:path'
+import { basename, extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun } from './composer.ts'
-import { dataPath, decideProposal, draftProposal, forgetRepo, getRepo, getSettings, gitName, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, gitName, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, pullRequestState, updateFromMain } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, readUpload, startUpload } from './figma.ts'
+import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand } from './agents.ts'
+import { toolSpecs } from './tools.ts'
 import { afterApply, answerLibrary, duplicateLibrary, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
 function json(res: ServerResponse, value: unknown, status = 200) {
@@ -42,8 +44,16 @@ const dist = fileURLToPath(new URL('../dist-local/', import.meta.url))
 const project = fileURLToPath(new URL('../', import.meta.url))
 const mime: Record<string, string> = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml' }
 
-export async function serve(current: Repo, port: number, dev: boolean) {
-  rememberRepo(current)
+// `current` is the repo Declar was started in. When the folder isn't a Git repo, Declar still opens (the sidebar stays usable),
+// says why on Home, and looks again each time Boot is asked, so running `git init` there and pressing Try again works.
+export async function serve(current: Repo | undefined, port: number, dev: boolean, startDir?: string) {
+  if (current) rememberRepo(current)
+  let openError = ''
+  const opened = () => {
+    if (current || !startDir) return current
+    try { current = getRepo(startDir); rememberRepo(current); openError = '' } catch (error) { openError = (error as Error).message }
+    return current
+  }
   let vite: ViteDevServer | undefined
   const server = createServer(async (req, res) => {
     try {
@@ -66,9 +76,10 @@ export async function serve(current: Repo, port: number, dev: boolean) {
         res.writeHead(200, { 'Content-Type': mime[extname(path)] || 'application/octet-stream' })
         return createReadStream(path).pipe(res)
       }
-      if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current, appRepo: resolve(project), ...getSettings(), gitName: gitName(), dataPath, version: '0.1.0' })
+      if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current: opened() ?? { id: '', name: basename(startDir || ''), path: startDir || '', branch: '' }, ...(openError ? { openError } : {}), appRepo: resolve(project), ...getSettings(), gitName: gitName(), dataPath, version: '0.1.0' })
       if (req.method === 'GET' && url.pathname === '/api/connections') return json(res, await connections())
       if (req.method === 'GET' && url.pathname === '/api/projects') return json(res, projects())
+      if (req.method === 'GET' && url.pathname === '/api/agents') return json(res, agentsOverview(toolSpecs.map(tool => tool.name)))
       if (req.method === 'GET' && url.pathname === '/api/repos') return json(res, localRepos())
       if (req.method === 'GET' && url.pathname === '/api/library') return json(res, libraryIndex().map(entry => ({ ...entry, workspace: libraryWorkspaceId(entry.id) })))
       const library = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)$/)
@@ -101,6 +112,13 @@ export async function serve(current: Repo, port: number, dev: boolean) {
       if (req.method === 'GET') {
         if (!action) return json(res, { ...workspace(repo), remote: remoteOf(repo), ...(libraryOf(repo) ? { library: libraryOf(repo) } : {}) })
         if (action === 'threads') return json(res, threads(repo))
+        if (action === 'pulse') {
+          // What the page watches while it is open: the system file's revision (or why it can't be read) and any agent at work
+          let revision = '', problem: string | undefined
+          try { revision = readSystem(repo).revision } catch (error) { problem = (error instanceof z.ZodError ? error.message : (error as Error).message) }
+          return json(res, { revision, ...(problem ? { problem } : {}), agents: agentsActivity(repo) })
+        }
+        if (action === 'agents') return json(res, agentsStatus(repo, toolSpecs.map(tool => tool.name)))
         if (action === 'scan') return json(res, scan(repo))
         if (action === 'import') return json(res, { run: importRun(repo), detail: importDetail(repo) })
         if (action === 'check') return json(res, lastCheck(repo))
@@ -120,6 +138,12 @@ export async function serve(current: Repo, port: number, dev: boolean) {
         }
       }
       if (req.method === 'POST') {
+        if (action === 'agents-line') return json(res, draftAgentsLine(repo))
+        if (action === 'agents-install') { installCommand(); return json(res, agentsStatus(repo, toolSpecs.map(tool => tool.name))) }
+        if (action === 'agents-connect' || action === 'agents-disconnect') {
+          const agent = z.object({ agent: z.enum(agentIds as [string, ...string[]]) }).parse(payload).agent as (typeof agentIds)[number]
+          return json(res, (action === 'agents-connect' ? connectAgent : disconnectAgent)(repo, agent, toolSpecs.map(tool => tool.name)))
+        }
         if (action === 'init') return json(res, initSystem(repo, payload))
         if (action === 'settings') return json(res, saveSettings(repo, payload))
         if (action === 'adopt') return json(res, adopt(repo, 'Declar'))

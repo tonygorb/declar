@@ -3,6 +3,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import { modesOf, type System } from '../../shared/system.ts'
 import { Icon } from './icons.tsx'
+import { Empty } from './states.tsx'
 import { css, fontOf, plural } from './model.ts'
 import { go, href } from './route.ts'
 import { Frame, ModePick, More, Table, Toolbar, copy, matches, pendingLine, pendingOf, type AreaProps } from './areas-parts.tsx'
@@ -55,7 +56,7 @@ export function Components(p: AreaProps) {
       ? <div className="ctiles">{shown.map(([id, item]) => <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
         <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} example={item.example} /></div>
         <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}<small>{item.source}</small></div></a>)}</div>
-      : <div className="empty-note">{q ? 'No components match.' : 'No components yet.'}</div>}</div></Frame>
+      : q ? <Empty icon="magnifying-glass" text={'No components match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="cube" text="No components yet." action="Add component" onAction={() => p.ui.setEditing('component:new')} />}</div></Frame>
 }
 
 export function ComponentPage(p: AreaProps & { id: string }) {
@@ -98,7 +99,7 @@ export function Guidelines(p: AreaProps) {
   return <Frame p={p}>{p.bar}
     <PageHeadShim title="Guidelines" line={[plural(all.length, 'guideline'), pendingLine(pending.list.length)].filter(Boolean).join(' · ')}
       tools={<Toolbar placeholder="Search guidelines" q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setEditing('guideline:new')} add="Add guideline" />} />
-    <div className="body"><div className="glist2"><Table cols={p.compact ? 'minmax(0,1fr)' : '200px minmax(0,1fr)'} labels={[]} empty={q ? 'No guidelines match.' : 'No guidelines yet.'}
+    <div className="body"><div className="glist2"><Table cols={p.compact ? 'minmax(0,1fr)' : '200px minmax(0,1fr)'} labels={[]} empty={q ? <Empty icon="magnifying-glass" text={'No guidelines match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="book-open" text="No guidelines yet." action="Add guideline" onAction={() => p.ui.setEditing('guideline:new')} />}
       groups={rows.length ? [{ name: '', rows }] : []} selected="" onSelect={id => go({ ...route, view: id, entry: undefined })} /></div></div></Frame>
 }
 

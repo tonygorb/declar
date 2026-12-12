@@ -117,6 +117,9 @@ function readSource(repo: Repo) {
     return { system: validateSystem(JSON.parse(raw)), revision: digest(raw), initialized: true, raw }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { system: emptySystem(repo.name), revision: 'empty', initialized: false, raw: undefined }
+    // The file is there but isn't a system: say so in one sentence, with what is wrong (the page offers Try again)
+    if (error instanceof SyntaxError) throw new Error(systemFile + ' isn’t valid JSON: ' + error.message.replace(/\s+/g, ' ').slice(0, 160))
+    if (error instanceof z.ZodError) throw new Error(systemFile + ' isn’t a valid system: ' + error.issues.slice(0, 2).map(issue => (issue.path.join('.') || 'file') + ' — ' + issue.message).join('; '))
     throw error
   }
 }

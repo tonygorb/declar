@@ -14,10 +14,15 @@ try {
   if (action === 'help') {
     process.stdout.write('Usage: declar open [--repo PATH] [--port PORT] | declar mcp [--repo PATH] | declar export <json|css|md>\n')
   } else {
-    const repo = getRepo(values.repo || process.cwd())
+    // Opening outside a Git repo still opens Declar, which says why on Home; the other commands need the repo
+    const folder = values.repo || process.cwd()
+    let repo: ReturnType<typeof getRepo> | undefined
+    try { repo = getRepo(folder) } catch (error) { if (action !== 'open') throw error }
     if (action === 'mcp') {
-      await (await import('./tools.ts')).startMcp(repo, { author: values.author || 'External agent', base: values.revision })
+      if (!repo) throw new Error('This folder isn’t a Git repo.')
+      await (await import('./tools.ts')).startMcp(repo, { author: values.author, base: values.revision })
     } else if (action === 'export' && format && Object.hasOwn(exportSystem, format)) {
+      if (!repo) throw new Error('This folder isn’t a Git repo.')
       const state = readSystem(repo)
       if (!state.initialized) throw new Error('Create a design system first.')
       process.stdout.write(exportSystem[format as keyof typeof exportSystem](state.system))
@@ -25,7 +30,7 @@ try {
       if (!values.dev && !existsSync(new URL('../dist-local/index.html', import.meta.url))) throw new Error('Run npm run build:local before opening Declar.')
       const port = Number(values.port ?? 4370)
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Enter a valid port.')
-      const { url } = await (await import('./http.ts')).serve(repo, port, Boolean(values.dev))
+      const { url } = await (await import('./http.ts')).serve(repo, port, Boolean(values.dev), folder)
       console.log('Declar is running at ' + url)
       if (!values['no-browser']) {
         const browser = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open'
