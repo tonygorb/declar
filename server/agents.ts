@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { dataPath, projects } from './store.ts'
+import { dataPath, draftProposal, projects, workspace } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
 
 export type AgentId = 'cursor' | 'claude-code' | 'codex'
@@ -102,7 +102,38 @@ export type AgentStatus = {
   how: string; manual: string; steps: Step[]; other?: string; error?: string
   last?: { at: string; tool: string }; since?: string; recent: number
 }
-export type AgentsStatus = { repo: string; command: ReturnType<typeof commandState>; agents: AgentStatus[]; tools: string[] }
+// Agents read AGENTS.md; Declar offers one line that points them to it, as a change you review (never written directly).
+// 'offer': AGENTS.md exists and doesn't mention Declar; 'drafted': that change is waiting; 'has': it already does; 'none': no AGENTS.md.
+export type AgentsMd = { state: 'none' | 'offer' | 'drafted' | 'has'; proposal?: string }
+export type AgentsStatus = { repo: string; command: ReturnType<typeof commandState>; agents: AgentStatus[]; tools: string[]; agentsMd: AgentsMd }
+const agentsLine = 'Use Declar’s MCP server (the declar command) to look up design tokens, components and guidelines before changing UI, and propose changes through it instead of editing .declar/system.json.'
+function agentsFile(repo: Repo) {
+  let text: string
+  try { text = readFileSync(join(repo.path, 'AGENTS.md'), 'utf8') } catch { return undefined }
+  return text
+}
+function agentsMd(repo: Repo): AgentsMd {
+  const text = agentsFile(repo)
+  if (text === undefined) return { state: 'none' }
+  let waiting: string | undefined
+  try { waiting = workspace(repo).proposals.find(item => item.status === 'pending' && item.changes.some(change => change.kind === 'code' && change.id === 'AGENTS.md'))?.id } catch { /* an unreadable system file shows on its own */ }
+  if (waiting) return { state: 'drafted', proposal: waiting }
+  return { state: /declar/i.test(text) ? 'has' : 'offer' }
+}
+export function draftAgentsLine(repo: Repo) {
+  const current = agentsMd(repo)
+  if (current.state === 'drafted') return { id: current.proposal! }
+  if (current.state !== 'offer') throw new Error(current.state === 'none' ? 'This repo has no AGENTS.md, and Declar only edits one that exists.' : 'AGENTS.md already mentions Declar.')
+  const lines = agentsFile(repo)!.split(/\r?\n/)
+  // The line goes where the file ends: onto its empty last line when it ends with a newline (so the table shows one added line)
+  const last = lines.length - 1
+  const lastText = lines.slice(0, last).reverse().find(line => line.trim()) ?? ''
+  const bullet = lastText.startsWith('- ') ? '- ' : ''
+  const edit = lines[last] === '' ? { line: last + 1, before: '', after: bullet + agentsLine + '\n' } : { line: last + 1, before: lines[last], after: lines[last] + '\n' + bullet + agentsLine }
+  const proposal = draftProposal(repo, { title: 'Tell agents about Declar', rationale: 'Agents read AGENTS.md first. One line points them to the design system through Declar, so they look tokens up instead of guessing and send changes for review.',
+    changes: [{ kind: 'code', id: 'AGENTS.md', value: { edits: [edit] } }] }, 'Declar')
+  return { id: proposal.id }
+}
 
 function specOf(repo: Repo, id: AgentId) {
   const cursorFile = join(repo.path, '.cursor', 'mcp.json'), claudeFile = join(repo.path, '.mcp.json'), codexFile = join(codexHome(), 'config.toml')
@@ -143,7 +174,7 @@ export function agentsStatus(repo: Repo, toolNames: string[]): AgentsStatus {
       steps: [...install, spec.step], ...(calls ? { last: { at: calls.last, tool: calls.tool }, since: calls.since } : {}),
       recent: (calls?.recent ?? []).filter(at => now - Date.parse(at) < 120_000).length }
   })
-  return { repo: repo.id, command, agents, tools: toolNames }
+  return { repo: repo.id, command, agents, tools: toolNames, agentsMd: agentsMd(repo) }
 }
 
 function run(command: string, args: string[], cwd: string) {

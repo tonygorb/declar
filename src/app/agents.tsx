@@ -14,7 +14,7 @@ import { Dialog, FloatBar, PageHead, Popover, cx } from './shell.tsx'
 const lastLine = (agent: AgentStatus) => agent.last ? 'Last call ' + ago(agent.last.at) + ': ' + agent.last.tool : agent.how
 
 // ---------- Connect an outside agent (sc-connect-agent, -claude-code, -codex, -agent-done)
-export function ConnectDialog({ repoId, close }: { repoId: string; close: () => void }) {
+export function ConnectDialog({ repoId, close, onDrafted }: { repoId: string; close: () => void; onDrafted: (proposal: string) => void }) {
   const [status, setStatus] = useState<AgentsStatus>()
   const [open, setOpen] = useState<{ id: AgentId; mode: 'confirm' | 'hand' }>()
   const [menu, setMenu] = useState<AgentId>()
@@ -47,7 +47,7 @@ export function ConnectDialog({ repoId, close }: { repoId: string; close: () => 
     const line = agent.error || (agent.state === 'off' && !agent.installed ? agent.name + ' isn’t installed on this computer' : agent.state === 'off' && agent.other ? agent.other : lastLine(agent))
     return <div className={cx('arow', mode && 'open')} key={agent.id}>
       <div className="ah"><span className="btile"><AgentMark name={agent.name as AgentName} /></span>
-        <span className="tx"><b>{agent.name}</b><small>{line}</small></span><span className="sp" />{right}
+        <span className="tx"><b>{agent.name}</b><small>{line}</small></span><span className="sp" /><span className="art">{right}</span>
         <button className={cx('d-ib xt', mode === 'hand' && 'on')} title="Set up by hand" aria-label="Set up by hand" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}><Icon name={mode === 'hand' ? 'caret-up' : 'caret-down'} size={14} /></button></div>
       {mode === 'hand' && <div className="xbody">
         <small>{agent.id === 'cursor' ? 'By hand: add this to .cursor/mcp.json in the repo' : agent.id === 'claude-code' ? 'By hand: run this in the repo’s folder' : 'By hand: run this anywhere; it names this repo'}</small>
@@ -76,6 +76,9 @@ export function ConnectDialog({ repoId, close }: { repoId: string; close: () => 
       <span>{status.command.exists ? 'The declar command points somewhere else.' : 'The declar command isn’t installed yet.'} Declar adds a small script that runs it with your Node, so agents opened from the Dock find it too.</span><span className="sp" />
       <button className="d-btn on-window" disabled={!!working} onClick={() => void act('install', () => api.agentsInstall(repoId))}>{status.command.exists ? 'Update command' : 'Install command'}</button></div>}
     {status?.command.installed && !status.command.onPath && <div className="d-banner"><Icon name="warning" size={14} /><span>{status.command.dir.replace(/^\/(Users|home)\/[^/]+/, '~')} isn’t on this shell’s PATH. Agents started from a terminal need it there.</span></div>}
+    {status && status.agents.some(agent => agent.state !== 'off') && (status.agentsMd.state === 'offer' || status.agentsMd.state === 'drafted') && <div className="d-banner"><Icon name="file-text" size={14} />
+      <span>Agents read AGENTS.md first. {status.agentsMd.state === 'drafted' ? 'A line that points them to Declar is waiting in Changes.' : 'Declar can draft one line that points them to Declar. You review it, and it ships with your next Publish.'}</span><span className="sp" />
+      <button className="d-btn on-window" disabled={!!working} onClick={() => { if (status.agentsMd.state === 'drafted') onDrafted(status.agentsMd.proposal!); else void (async () => { setWorking('line'); setError(''); try { onDrafted((await api.agentsLine(repoId)).id) } catch (e) { setError((e as Error).message); setWorking('') } })() }}>{status.agentsMd.state === 'drafted' ? 'Review it' : 'Draft the line'}</button></div>}
     {can}
     {error && <p className="d-err">{error}</p>}
   </Dialog>

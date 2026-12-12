@@ -179,7 +179,7 @@ function App() {
     {overlay === 'duplicate' && duplicating && <DuplicateDialog entry={duplicating} initial={into} close={close}
       onDuplicated={(repo, proposal) => { close(); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: proposal.id }) }} />}
     {overlay === 'references' && <ReferencesDialog initial={into} close={close} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
-    {overlay === 'connect' && connecting && <ConnectDialog repoId={connecting} close={close} />}
+    {overlay === 'connect' && connecting && <ConnectDialog repoId={connecting} close={close} onDrafted={id => { close(); void refresh(); go({ page: 'project', id: connecting, area: 'changes', view: 'all', entry: id }) }} />}
     {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
   </>
   const openNew = (way?: Way) => { setNewWay(way); setOverlay('new') }

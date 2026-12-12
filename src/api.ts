@@ -103,6 +103,7 @@ export const api = {
   }),
   agents: (repo: string): Promise<AgentsStatus> => request(scope(repo) + '/agents'),
   agentsOverview: (): Promise<ReturnType<typeof agentsOverview>> => isPublic ? Promise.resolve([]) : request('/api/agents'),
+  agentsLine: (repo: string): Promise<{ id: string }> => request(scope(repo) + '/agents-line', {}),
   agentsInstall: (repo: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-install', {}),
   agentConnect: (repo: string, agent: AgentId): Promise<AgentsStatus> => request(scope(repo) + '/agents-connect', { agent }),
   agentDisconnect: (repo: string, agent: AgentId): Promise<AgentsStatus> => request(scope(repo) + '/agents-disconnect', { agent }),

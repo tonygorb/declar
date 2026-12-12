@@ -10,3 +10,11 @@
 .d-notice .d-banner { margin: 0; }
 .d-notice .d-banner > span:not(.sp) { display: inline-flex; align-items: center; gap: 6px; }
 .d-ph + .d-banner, .body > .d-banner { margin-bottom: 24px; }
+.arow .art { display: inline-flex; align-items: center; gap: 10px; }
+/* Compact windows: the state goes under the name, so neither is cut */
+.phone .arow .ah { flex-wrap: wrap; row-gap: 8px; }
+.phone .arow .ah > .sp { display: none; }
+.phone .arow .ah .tx { order: 1; flex: 1 1 0; min-width: 0; }
+.phone .arow .ah .xt { order: 2; }
+.phone .arow .ah .art { order: 3; flex-basis: 100%; padding-left: 46px; justify-content: space-between; }
+.phone .arow .xbody { padding-left: 12px; }

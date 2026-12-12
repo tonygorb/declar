@@ -14,7 +14,7 @@ import type { Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun } from './composer.ts'
 import { dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, gitName, initSystem, projects, rememberRepo, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { previewPublish, publish } from './publish.ts'
-import { agentIds, agentsActivity, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand } from './agents.ts'
+import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand } from './agents.ts'
 import { toolSpecs } from './tools.ts'
 import { afterApply, answerLibrary, duplicateLibrary, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
@@ -131,6 +131,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         }
       }
       if (req.method === 'POST') {
+        if (action === 'agents-line') return json(res, draftAgentsLine(repo))
         if (action === 'agents-install') { installCommand(); return json(res, agentsStatus(repo, toolSpecs.map(tool => tool.name))) }
         if (action === 'agents-connect' || action === 'agents-disconnect') {
           const agent = z.object({ agent: z.enum(agentIds as [string, ...string[]]) }).parse(payload).agent as (typeof agentIds)[number]
