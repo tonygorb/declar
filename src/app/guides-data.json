@@ -95,13 +95,19 @@
  ],
  "guides": {
   "Start Declar": {
-   "lead": "Open Declar with one command, then answer three questions in the conversation.",
+   "lead": "Open Declar with one command, then answer four questions in the conversation.",
    "steps": [
     {
      "title": "Run one command",
      "text": "In a terminal, in your app's folder. Declar opens in your browser. No account.",
      "shot": "first-terminal",
      "command": "npx declar"
+    },
+    {
+     "title": "Tell Declar your name",
+     "text": "Declar asks first. Your name shows next to the changes you make; GitHub is optional.",
+     "shot": "first-name",
+     "command": ""
     },
     {
      "title": "Pick your agent",

@@ -13,26 +13,36 @@ a.gr:hover { background: var(--hover); }
 .gr b { display: block; font: var(--type-body-strong); } .gr small { font: var(--type-label); color: var(--ink-3); } .gr .cv { margin-left: auto; color: var(--ink-4); }
 .gup { display: inline-flex; align-items: center; gap: 6px; font: var(--type-label); color: var(--ink-3); margin-bottom: 12px; text-decoration: none; }
 .gup:hover { color: var(--ink); }
-/* A guide (sc-guide-<slug>, guides.py GCSS): back to Guides, a header with the guide's tile, then each step with its text on the
-   left and the screen it happens on at the right (Stripe's and Linear's docs). --space-6 24, -8 32, -10 40, -16 64; --radius-14 14. */
-.gread { width: min(1040px, 100% - 48px); margin: 0 auto; padding: 20px 0 64px; }
+/* A guide (sc-guide-<slug>, guides.py GCSS, #207): one 720 reading column (Stripe's and Mintlify's docs): the numbered steps
+   on a line down the left, text, then the picture full width; a picture opens large in a lightbox (Medium's zoom).
+   --space-1-5 6, -2 8, -2-5 10, -3 12, -3-5 14, -4 16, -5 20, -6 24, -8 32, -10 40, -16 64; --radius-12 12. */
+.gread { width: min(720px, 100% - 48px); margin: 0 auto; padding: 20px 0 64px; }
 .gread .gup { margin-bottom: 24px; }
-.gread .hd { display: flex; gap: 16px; align-items: flex-start; padding-bottom: 32px; border-bottom: 1px solid var(--line); }
-.gread .hd .oi.big { width: 48px; height: 48px; display: grid; place-items: center; flex: none; border-radius: var(--radius-14); }
-.gread .hd .oi.br.big { background: var(--page); box-shadow: inset 0 0 0 1px var(--black-a8); } .gread .hd .oi.big .ft2 { width: 48px; height: 48px; border-radius: var(--radius-14); }
-.gread .hd .oi.br.big { border-radius: var(--radius-14); }
+.gread .hd { display: grid; gap: 16px; padding-bottom: 32px; }
+.gread .hd .oi.big { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; }
+.gread .hd .oi.big .ft2 { width: 40px; height: 40px; border-radius: 12px; }
+.gread .hd .oi.br.big { background: var(--page); box-shadow: inset 0 0 0 1px var(--black-a8); }
+.gread .hd .oi.ink .ft2 svg { color: var(--page) !important; }
 .gread h1 { margin: 0; font: var(--type-page); letter-spacing: var(--track-display); }
-.gread .lead { margin: 6px 0 0; font: var(--type-body); color: var(--ink-3); max-width: 560px; text-wrap: pretty; }
-.gstep { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 40px; padding: 32px 0; border-bottom: 1px solid var(--line); }
-.gstep .n { font: var(--type-label-strong); color: var(--ink-3); } .gstep b { display: block; margin-top: 4px; font: var(--type-heading); }
-.gstep p { margin: 8px 0 0; font: var(--type-reading, var(--type-body)); color: var(--ink-2); text-wrap: pretty; }
-.gstep .snip { position: relative; margin-top: 12px; border-radius: var(--r-inner); background: var(--window); padding: 12px 40px 12px 14px; font: var(--type-label); color: var(--ink-2); white-space: pre; line-height: 18px; overflow-x: auto; }
-.gstep .snip .d-ib { position: absolute; top: 6px; right: 6px; color: var(--ink-3); }
-.gshot { width: 100%; max-width: 660px; aspect-ratio: 1440 / 900; border-radius: var(--r-object); overflow: hidden; box-shadow: 0 0 0 1px var(--line), var(--elev-card); background: var(--page); }
-.gshot img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.gshot .k, [data-theme="dark"] .gshot .l { display: none; } [data-theme="dark"] .gshot .k { display: block; }
-.gread .gnext { margin-top: 32px; } .gread .gnext h2 { margin: 0 0 10px; font: var(--type-label-strong); color: var(--ink-3); } .gread .gnext .gl { grid-template-columns: 1fr 1fr; }
-/* Narrower than the two columns fit: the screen goes under its text, and Next stacks */
-@media (max-width: 1100px) { .gstep { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
-@media (max-width: 760px) { .gread { width: calc(100% - 40px); } .gread .gnext .gl { grid-template-columns: minmax(0, 1fr); } .gstep .snip { white-space: pre-wrap; overflow-wrap: anywhere; } }
+.gread .lead { margin: 8px 0 0; font: var(--type-reading, var(--type-body)); color: var(--ink-2); text-wrap: pretty; }
+.st3 { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 16px; padding-bottom: 40px; }
+.st3::after { content: ""; position: absolute; left: 13.5px; top: 36px; bottom: 8px; width: 1px; background: var(--line); } .st3:last-of-type::after { display: none; }
+.st3 .n { width: 28px; height: 28px; border-radius: 50%; background: var(--inset); display: grid; place-items: center; font: var(--type-label-strong); font-variant-numeric: tabular-nums; }
+.st3 h2 { margin: 2px 0 0; font: var(--type-heading); }
+.st3 p { margin: 6px 0 0; font: var(--type-reading, var(--type-body)); color: var(--ink-2); text-wrap: pretty; }
+.st3 .snip { position: relative; margin-top: 12px; border-radius: var(--r-inner); background: var(--window); padding: 12px 40px 12px 14px; font: var(--type-label); color: var(--ink-2); white-space: pre; line-height: 18px; }
+.st3 .snip .d-ib { position: absolute; top: 6px; right: 6px; color: var(--ink-3); }
+.shot { position: relative; display: block; margin-top: 16px; padding: 0; border: 0; width: 100%; aspect-ratio: 1440 / 900; border-radius: var(--r-object); overflow: hidden; box-shadow: 0 0 0 1px var(--line), var(--elev-card); background: var(--page); cursor: zoom-in; }
+.shot img, .lbx .pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.shot .k, .lbx .k, [data-theme="dark"] .shot .l, [data-theme="dark"] .lbx .l { display: none; } [data-theme="dark"] .shot .k, [data-theme="dark"] .lbx .k { display: block; }
+.shot .zm { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: var(--r-inner); background: var(--object); box-shadow: var(--elev-card); display: grid; place-items: center; color: var(--ink-2); opacity: 0; transition: opacity .15s; }
+.shot:hover .zm, .shot:focus-visible .zm { opacity: 1; }
+.gread .gnext { margin-top: 16px; } .gread .gnext h2 { margin: 0 0 10px; font: var(--type-label-strong); color: var(--ink-3); } .gread .gnext .gl { grid-template-columns: 1fr 1fr; }
+/* The picture, opened (sc-guide-picture): a dark scrim, the picture at 1152 by 720, its step as caption, a close button */
+.lbx { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; cursor: zoom-out; }
+.lbx .pic { width: min(1152px, 100vw - 64px, (100dvh - 120px) * 1.6); aspect-ratio: 1440 / 900; border-radius: var(--r-object); overflow: hidden; background: var(--page); box-shadow: 0 24px 64px rgba(0, 0, 0, .4); cursor: default; }
+.lbx .cap { font: var(--type-body); color: rgba(255, 255, 255, .72); } .lbx .cap b { font-weight: 500; color: #fff; }
+.lbx .cl { position: absolute; top: 16px; right: 16px; width: 36px; height: 36px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .12); color: #fff; display: grid; place-items: center; cursor: pointer; }
+/* Phone: Next stacks, the command wraps, the picture opens edge to edge less a margin */
+@media (max-width: 760px) { .gread { width: calc(100% - 40px); } .gread .gnext .gl { grid-template-columns: minmax(0, 1fr); } .st3 .snip { white-space: pre-wrap; overflow-wrap: anywhere; } .lbx .pic { width: calc(100vw - 24px); } }
 @media (max-width: 760px) { .gpage { width: calc(100% - 40px); } }

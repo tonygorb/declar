@@ -15,8 +15,14 @@ const views: Partial<Record<Area, { id: string; title: string }[]>> = {
 }
 export const viewsOf = (area: Area) => views[area]
 
+// Settings is a page with its own address per tab (D064): #/settings/usage, and Connect in place at #/settings/outside-agents/connect
+export const settingsSlugs = { profile: 'Profile', agents: 'Agents', usage: 'Usage', 'outside-agents': 'Outside agents', appearance: 'Appearance', about: 'About' } as const
+export type SettingsSlug = keyof typeof settingsSlugs
+export const slugOf = (tab: string) => (Object.keys(settingsSlugs) as SettingsSlug[]).find(slug => settingsSlugs[slug] === tab) ?? 'profile'
+
 export type Route =
-  | { page: 'home' | 'projects' | 'library' | 'settings' | 'welcome' }
+  | { page: 'home' | 'projects' | 'library' | 'welcome' }
+  | { page: 'settings'; tab: SettingsSlug; sub?: string }
   | { page: 'first'; step: number }
   | { page: 'guides'; guide?: string }
   | { page: 'project'; id: string; area: Area; view?: string; entry?: string }
@@ -29,7 +35,8 @@ export function parse(hash: string): Route {
   }
   if (parts[0] === 'guides') return { page: 'guides', guide: parts[1] }
   if (parts[0] === 'first') return { page: 'first', step: Number(parts[1]) || 1 }
-  if (parts[0] === 'projects' || parts[0] === 'library' || parts[0] === 'settings' || parts[0] === 'welcome') return { page: parts[0] }
+  if (parts[0] === 'settings') return { page: 'settings', tab: parts[1] && parts[1] in settingsSlugs ? parts[1] as SettingsSlug : 'profile', ...(parts[2] ? { sub: parts[2] } : {}) }
+  if (parts[0] === 'projects' || parts[0] === 'library' || parts[0] === 'welcome') return { page: parts[0] }
   return { page: 'home' }
 }
 
@@ -37,6 +44,7 @@ export function href(route: Route): string {
   if (route.page === 'project') return '#/' + ['p', route.id, route.area, route.view, route.entry].filter(Boolean).map(x => encodeURIComponent(x!)).join('/')
   if (route.page === 'first') return '#/first/' + route.step
   if (route.page === 'guides') return '#/guides' + (route.guide ? '/' + encodeURIComponent(route.guide) : '')
+  if (route.page === 'settings') return '#/settings/' + route.tab + (route.sub ? '/' + route.sub : '')
   return route.page === 'home' ? '#/' : '#/' + route.page
 }
 export const go = (route: Route) => { location.hash = href(route) }

@@ -7,7 +7,7 @@ import { Overview } from './pages.tsx'
 import { Icon } from './icons.tsx'
 import { RepoRow, useRepoChoice } from './library.tsx'
 import { authorName, plural } from './model.ts'
-import type { Area } from './route.ts'
+import { href, type Area } from './route.ts'
 import { Dialog, cx } from './shell.tsx'
 
 const maxReferences = 8
@@ -164,9 +164,18 @@ export function DraftOverview({ workspace, proposal, onApply, applying }: { work
     <h2 className="ovs">Needs you</h2>
     <div className="pfl ovn"><div className="pfw"><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{proposal.title}</b><small>Pending change · by {authorName(proposal.author)}, just now</small>
       <button className="d-btn primary" disabled={applying} onClick={onApply}>Apply</button></div></div></div>
-    <Overview workspace={concept} onReview={() => undefined} shown={draftAreasOf(system)} heading="The draft" to={() => ''} />
+    <Overview workspace={concept} onReview={() => undefined} shown={draftAreasOf(system)} heading="The draft"
+      to={area => href({ page: 'project', id: workspace.repo.id, area, ...(area === 'color' || area === 'typography' ? { view: 'tokens' } : {}) })} />
   </>
 }
+/** The workspace as the draft would leave it, for its areas read-only before Apply (sc-references-draft-color) */
+export const draftWorkspace = (workspace: Workspace, proposal: Proposal): Workspace => {
+  let system = workspace.system
+  try { system = applyChanges(workspace.system, proposal.changes) } catch { /* shown as is */ }
+  return { ...workspace, system, proposals: [] }
+}
+/** "Draft · not applied · Light and Dark" */
+export const draftStatus = (modes: string[]) => <><span className="d-status">Draft</span>{'\u00a0· not applied' + (modes.length ? ' · ' + (modes.length > 1 ? modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : modes[0]) : '')}</>
 export const draftLine = (workspace: Workspace) => `No version yet · ${workspace.repo.branch} · ${plural(workspace.proposals.filter(item => item.status === 'pending').length, 'pending change')}`
 
 /** What the person asks for, in their words: "Start from a.com, b.com and c.png." */

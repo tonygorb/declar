@@ -12,6 +12,8 @@ export type AreaUi = { editing: string; setEditing: (value: string) => void; dia
 export type AreaProps = {
   workspace: Workspace; route: ProjectRoute; bar: ReactNode; compact: boolean; ui: AreaUi
   onEntry: (key: string) => void; onExport: () => void; onReview: (id: string) => void; onRefresh: () => Promise<void>
+  /** A draft's area, before Apply (sc-references-draft-color): values only, no way to add or edit */
+  readOnly?: boolean
 }
 
 // ---------- Pending changes: the system with every pending proposal applied, and what differs
@@ -97,7 +99,7 @@ export const matches = (q: string, ...texts: string[]) => !q.trim() || texts.som
 
 
 export const Frame = ({ p, children, seg, on, onSeg }: { p: AreaProps; children: ReactNode; seg?: string[]; on?: string; onSeg?: (value: string) => void }) => {
-  return <>{children}<FloatBar seg={seg} on={on} onSeg={onSeg} /></>
+  return <>{children}{!p.readOnly && <FloatBar seg={seg} on={on} onSeg={onSeg} />}</>
 }
 
 

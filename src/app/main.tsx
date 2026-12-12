@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './fonts.css'
-import { writeCss } from '../../shared/system.ts'
+import { modesOf, writeCss } from '../../shared/system.ts'
 import { starterSystem } from '../../shared/starter.ts'
 import { defaultProfile, type Boot, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic } from '../api.ts'
@@ -20,12 +20,12 @@ import { Icon } from './icons.tsx'
 import { GuidesPage } from './guides.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, QuestionCard, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
 import { counts, factsLine, isBlank } from './model.ts'
-import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, startText } from './references.tsx'
+import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, draftStatus, draftWorkspace, startText } from './references.tsx'
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, type Way } from './pages.tsx'
-import { SettingsWindow, ShortcutsDialog, type SettingsTab } from './settings.tsx'
-import { areas, go, href, useRoute, type Area } from './route.ts'
+import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
+import { areas, go, href, settingsSlugs, useRoute, type Area } from './route.ts'
 import { CouldntOpen, EngineBanner, GitHubBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
-import { AppShell, AreaBar, AreaMenu, Conversation, EnginePicker, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts } from './shell.tsx'
+import { AppShell, AreaBar, AreaMenu, Conversation, DraftHead, EnginePicker, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts } from './shell.tsx'
 import './hub/components.css'
 import './overlay-scroll.ts'
 import './hub/screens.css'
@@ -58,15 +58,9 @@ function App() {
   const [start, setStart] = useState<{ repo: string; references: Reference[] }>()
   const [codeRepo, setCodeRepo] = useState<Repo>()  // the repo the Import from code dialog opens on
   const close = useCallback(() => setOverlay(''), [])
-  // Settings is a window over whatever page is open (D060): ⌘, the account menu, #/settings, or a link that asks for one tab
-  const [prefs, setPrefs] = useState<SettingsTab | ''>('')
-  const closePrefs = useCallback(() => setPrefs(''), [])
-  useEffect(() => {
-    const open = (event: Event) => setPrefs((event as CustomEvent<SettingsTab>).detail || 'Profile')
-    addEventListener('declar:settings', open)
-    return () => removeEventListener('declar:settings', open)
-  }, [])
-  useEffect(() => { if (route.page === 'settings') { setPrefs('Profile'); location.replace(href({ page: 'home' })) } }, [route.page])
+  // Settings is a page (D064): Back to app returns to the page it was opened from, kept for the tab's life so a reload keeps it
+  useEffect(() => { if (route.page !== 'settings') sessionStorage.setItem('declar:from', location.hash || '#/') }, [route])
+  const backToApp = useCallback(() => { location.hash = sessionStorage.getItem('declar:from') || href({ page: 'home' }) }, [])
   const projectId = route.page === 'project' ? route.id : ''
 
   const loadProjects = useCallback(() => api.projects().then(setProjects).catch(() => undefined), [])
@@ -144,7 +138,7 @@ function App() {
       const k = e.key.toLowerCase()
       if (k === 'k') { e.preventDefault(); setOverlay(o => o === 'search' ? '' : 'search') }
       else if (k === '/') { e.preventDefault(); setOverlay(o => o === 'shortcuts' ? '' : 'shortcuts') }
-      else if (k === ',') { e.preventDefault(); setPrefs('Profile') }
+      else if (k === ',') { e.preventDefault(); openSettings('Profile') }
       // ⌘\ opens the open project's settings, so ⌘, stays Settings (D062)
       else if (k === '\\' && workspace && route.page === 'project') { e.preventDefault(); setOverlay(o => o === 'settings' ? '' : 'settings') }
       else if (k === 'j' && workspace) { e.preventDefault(); setConvOpen(o => !o) }
@@ -241,14 +235,11 @@ function App() {
 
   if (loadError && !boot) return <Center><p>Couldn’t open Declar.</p><p className="dim">{loadError}</p><button className="d-btn" onClick={() => location.reload()}>Try again</button></Center>
 
-  const accountMenu = overlay === 'account' && <AccountMenu github={github} close={close} onSettings={() => setPrefs('Profile')} onShortcuts={() => setOverlay('shortcuts')} inRail={route.page === 'project'} onConnect={() => void api.signIn('github').then(() => loadConnections())} />
+  const accountMenu = overlay === 'account' && <AccountMenu github={github} close={close} onSettings={() => { close(); openSettings('Profile') }} onShortcuts={() => setOverlay('shortcuts')} inRail={route.page === 'project'} onConnect={() => void api.signIn('github').then(() => loadConnections())} />
   const global = <>
     {accountMenu}
     {overlay === 'search' && <Search close={close} projects={projects} workspace={workspace} threads={conversation.list} onEntry={onEntry} />}
     {overlay === 'shortcuts' && <ShortcutsDialog close={close} />}
-    {prefs && <SettingsWindow tab={prefs} onTab={setPrefs} close={closePrefs} connections={connections} profile={profile} saveProfile={saveProfile} setTheme={setTheme} refresh={loadConnections} version={boot?.version ?? ''}
-      onOpenChange={(project, proposal) => go({ page: 'project', id: project, area: 'changes', view: 'all', entry: proposal })}
-      outside={<AgentsSection projects={projects} onManage={id => { setConnecting(id); setOverlay('connect') }} />} />}
     {overlay === 'new' && <NewProject close={close} initialWay={newWay} onBlank={async path => { const made = await api.createBlank(path); await loadProjects(); setOverlay(''); go({ page: 'project', id: made.repo.id, area: 'overview' }) }} onCreate={(repo, way) => way === 'code' ? Promise.resolve(openCode(repo)) : create(repo, way)} />}
     {overlay === 'code-import' && <CodeImportDialog initial={codeRepo} close={close} onImport={importCode} />}
     {overlay === 'duplicate' && duplicating && <DuplicateDialog entry={duplicating} initial={into} close={close}
@@ -256,7 +247,6 @@ function App() {
     {overlay === 'references' && <ReferencesDialog initial={into} close={close} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
     {files.dialog && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
     {overlay === 'connect-app' && workspace && <ConnectDialog forApp projects={projects} initial={workspace.repo.id} close={close} onExport={() => setOverlay('export')} onDrafted={() => undefined} />}
-    {overlay === 'connect' && connecting && <ConnectDialog projects={projects} initial={connecting} close={close} onDrafted={(repo, id) => { close(); void refresh(); go({ page: 'project', id: repo, area: 'changes', view: 'all', entry: id }) }} />}
     {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
   </>
   // Each way in opens its own first step (D043): code and Check at the Import from code dialog, Figma at its import dialog,
@@ -271,7 +261,7 @@ function App() {
 
   const sideFor = (on: 'home' | 'projects' | 'library' | 'search' | '', current?: string) =>
     <Sidebar on={on} projects={projects} current={current} account={account} accountOpen={overlay === 'account'}
-      onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onAddName={() => setPrefs('Profile')} onSearch={() => { setSheet(false); setOverlay('search') }} />
+      onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onAddName={() => openSettings('Profile')} onSearch={() => { setSheet(false); setOverlay('search') }} />
   let screen: ReactNode
   if (route.page === 'welcome') screen = <Welcome onStart={() => go({ page: 'first', step: 1 })} />
   else if (route.page === 'first') screen = <FirstRun connections={connections} provider={profile.provider} onProvider={setProvider} at={route.step}
@@ -326,12 +316,14 @@ function App() {
       </>
       const area = route.area
       const n = counts(workspace)
-      const publish = lib ? <button className="d-btn primary" onClick={() => { setDuplicating(lib); setOverlay('duplicate') }}><Icon name="copy" size={14} />Duplicate</button>
+      const draft = draftOf(workspace)
+      // An area of the draft, before Apply (sc-references-draft-color): Apply draft sits where Publish does
+      const draftArea = !!draft && isAreaPage(area)
+      const publish = draftArea ? <button className="d-btn primary" onClick={() => void applyDraft(draft.id, 'Apply')}>Apply draft</button> : lib ? <button className="d-btn primary" onClick={() => { setDuplicating(lib); setOverlay('duplicate') }}><Icon name="copy" size={14} />Duplicate</button>
         : workspace.initialized ? <button className="d-btn primary" disabled={sample || allMerged(workspace)} onClick={() => setOverlay('publish')}>Publish</button> : null
       const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={compact ? null : publish} />
       let page: ReactNode
       const refsRun = conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references')
-      const draft = draftOf(workspace)
       if (fileRun) page = <>{bar}<div className="body"><ImportWorking run={fileRun} /></div></>
       else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onReview={review} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label}
@@ -366,6 +358,11 @@ function App() {
             flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = (Object.keys(areas) as Area[]).find(key => areas[key].title === f.area); return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />
           : <ImportEmpty found={found} onImport={() => openCode(workspace.repo)} onStarter={() => void api.init(workspace.repo.id, 'starter', workspace.repo.name).then(setWorkspace)} />}</div>
         <FloatBar checks={checker.label} /></>
+      else if (draft && draftArea) {
+        const concept = draftWorkspace(workspace, draft)
+        page = <DraftHead.Provider value={{ up: { text: 'The draft', to: href({ page: 'project', id: workspace.repo.id, area: 'overview' }) }, line: draftStatus(modesOf(concept.system)) }}>
+          <AreaPage readOnly workspace={concept} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={() => undefined} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh} /></DraftHead.Provider>
+      }
       else if (isAreaPage(area)) page = <AreaPage workspace={workspace} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh} />
       else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar checks={checker.label} /></>
       if (watch.problem) page = <><div className="d-pbar" /><CouldntOpen message={watch.problem} onRetry={() => { watch.retry(); void refresh() }} /></>
@@ -389,11 +386,23 @@ function App() {
     }
   } else {
     const on = route.page === 'home' ? 'home' : route.page === 'projects' ? 'projects' : route.page === 'library' ? 'library' : ''
-    const side = sideFor(overlay === 'search' ? 'search' : on)
-    // Guides has no New project button (sc-guides, sc-guide)
-    const top = route.page === 'guides' ? undefined : <NewProjectButton onClick={() => openNew()} />
+    // On Settings its tabs take the sidebar's place (D064, Linear style): one menu on the left
+    const side = route.page === 'settings' ? <SettingsSide tab={route.tab} onBack={backToApp} /> : sideFor(overlay === 'search' ? 'search' : on)
+    // Guides and Settings have no New project button (sc-guides, sc-guide, sc-settings)
+    const top = route.page === 'guides' || route.page === 'settings' ? undefined : <NewProjectButton onClick={() => openNew()} />
     let body: ReactNode
-    if (route.page === 'projects') body = <Projects projects={projects} onNew={() => openNew()} onRemove={p => { setRemoving({ id: p.id, name: p.title }); setOverlay('remove') }} />
+    if (route.page === 'settings' && route.tab === 'outside-agents' && route.sub === 'connect') {
+      // Connect an outside agent opens in place, under a way back to the list (sc-connect-agent): no dialog on top
+      const repo = connecting && projects.some(p => p.id === connecting) ? connecting : projects[0]?.id
+      body = <SettingsPane title="Connect an outside agent" back={{ label: 'Outside agents', to: href({ page: 'settings', tab: 'outside-agents' }) }}>
+        {repo ? <ConnectDialog projects={projects} initial={repo} close={() => go({ page: 'settings', tab: 'outside-agents' })}
+          onDrafted={(id, proposal) => { void refresh(); go({ page: 'project', id, area: 'changes', view: 'all', entry: proposal }) }} />
+          : <p className="note">Open a project first. An agent’s config goes in a project’s repo.</p>}</SettingsPane>
+    }
+    else if (route.page === 'settings') body = <SettingsPage tab={settingsSlugs[route.tab]} connections={connections} profile={profile} saveProfile={saveProfile} setTheme={setTheme} refresh={loadConnections} version={boot?.version ?? ''}
+      onOpenChange={(project, proposal) => go({ page: 'project', id: project, area: 'changes', view: 'all', entry: proposal })}
+      outside={<AgentsSection projects={projects} onManage={id => { setConnecting(id); go({ page: 'settings', tab: 'outside-agents', sub: 'connect' }) }} />} />
+    else if (route.page === 'projects') body = <Projects projects={projects} onNew={() => openNew()} onRemove={p => { setRemoving({ id: p.id, name: p.title }); setOverlay('remove') }} />
     else if (route.page === 'guides') body = <GuidesPage guide={route.guide} />
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
     else body = boot?.openError && route.page === 'home' ? <CouldntOpen message={boot.openError} onRetry={() => void api.boot().then(setBoot)} /> : <Home engine={engine} onWay={way => openNew(way)} onPrompt={() => openNew('references')} onFiles={found => files.open(found)} />
@@ -406,7 +415,7 @@ function App() {
   const frames = [route.page === 'welcome' && 'f-first-welcome', route.page === 'first' && 'f-first-launch f-first-run-done f-first-run-cases',
     route.page === 'project' && route.area === 'overview' && route.view === 'check' && checker.running && 'f-check-working',
     route.page === 'project' && workspace && conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references') && 'f-references-working',
-    (overlay === 'settings' || overlay === 'rename') && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', (overlay === 'connect' || overlay === 'connect-app') && 'f-connect-agent', areaFrames(route, areaUi)].filter(Boolean).join(' ')
+    (overlay === 'settings' || overlay === 'rename') && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', (overlay === 'connect-app' || (route.page === 'settings' && route.sub === 'connect')) && 'f-connect-agent', areaFrames(route, areaUi)].filter(Boolean).join(' ')
   return <div className={'d ' + frames}>
     <style>{themeCss}</style>
     {screen}

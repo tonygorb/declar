@@ -1,9 +1,9 @@
 // The app frame, drawn with the design's own markup and classes (tools/screens.py: sidebar, rail, appshell, conv, composer, shell;
 // tools/components.py: abar, area_menu, fbar, phead, toolbar). Class names stay the design's so hub/screens.css and
 // hub/components.css apply unchanged.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { initialOf, type Project, type ProviderState } from '../../shared/workspace.ts'
-import { AgentMark, Icon, Logo, type AgentName } from './icons.tsx'
+import { AgentMark, Icon, Logo, Wordmark, type AgentName } from './icons.tsx'
 import { go, href, type Area, areas, viewsOf } from './route.ts'
 
 // The name is Declar's own and leads everywhere (D063): asked in the first run, kept on this computer. The avatar is a rounded
@@ -23,7 +23,7 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
   const nv = (key: string, icon: string, text: string, to?: string, action?: () => void) =>
     <a className={cx('nv', on === key && 'on')} href={to} onClick={action ? e => { e.preventDefault(); action() } : undefined}><Icon name={icon} />{text}</a>
   return <nav className="d-side" aria-label="Declar">
-    <a className="brand" href={href({ page: 'home' })} aria-label="Declar, Home"><span className="mark"><Logo size={14} /></span>Declar</a>
+    <a className="brand" href={href({ page: 'home' })} aria-label="Declar, Home"><span className="mark"><Logo size={14} /></span><Wordmark /></a>
     {nv('search', 'magnifying-glass', 'Search', '#', onSearch)}
     {nv('home', 'house', 'Home', href({ page: 'home' }))}
     {nv('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
@@ -117,7 +117,12 @@ export function FloatBar({ seg, on, onSeg, checks, change }: { seg?: string[]; o
 }
 
 // A large title in the centered page column, a short factual line, the page's own actions, then the toolbar.
+/** An area of a draft, before Apply (sc-references-draft-color): every area's head gets the way back to the draft and the draft's status line */
+export const DraftHead = createContext<{ up: { text: string; to: string }; line: ReactNode } | null>(null)
 export function PageHead({ title, line, acts, up, tools }: { title: string; line?: ReactNode; acts?: ReactNode; up?: { text: string; to: string }; tools?: ReactNode }) {
+  const draft = useContext(DraftHead)
+  // As drawn: the area's name, no search or filters, values only
+  if (draft) { up = draft.up; line = draft.line; title = title.replace(/ tokens$/, ''); tools = undefined }
   return <>
     <div className="d-ph">{up && <a className="up" href={up.to}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />{up.text}</a>}
       <div className="row"><h1>{title}</h1><div className="acts">{acts}</div></div>

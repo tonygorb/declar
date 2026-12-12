@@ -1,8 +1,9 @@
-// Settings is a window with tabs (D060, D062, D063; design, frames sc-settings*): opened from the account menu
-// or ⌘, over whatever page is open. The tab list on the left; the tab's rows sit straight on the pane with one 1px line
-// between them, no cards (#177-181). Real data only: the name kept here, GitHub's login, each agent's own sign-in
+// Settings is a page (D064 and its Linear-style addendum; design side()/app(), frames sc-settings*): opened from
+// the account menu or ⌘, at #/settings/:tab. Its tabs take the sidebar's place under "Back to app"; the tab's content is centered
+// at 720 under its name. The rows sit straight on the page with one 1px line between them, no cards (#177-181). Real data only: the name kept here, GitHub's login, each agent's own sign-in
 // state and its own reported limits, Declar's own runs; no invented numbers.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { href, settingsSlugs, slugOf, type SettingsSlug } from './route.ts'
 import { initialOf, providerNames, providers, type Connections, type Profile, type Provider, type ProviderState } from '../../shared/workspace.ts'
 import type { Limits, Run } from '../../server/usage.ts'
 import { api } from '../api.ts'
@@ -14,8 +15,18 @@ import './settings.css'
 export const settingsTabs = [['user-circle', 'Profile'], ['robot', 'Agents'], ['gauge', 'Usage'], ['plugs-connected', 'Outside agents'],
   ['paint-brush', 'Appearance'], ['info', 'About']] as const
 export type SettingsTab = typeof settingsTabs[number][1]
-/** Opens the window from anywhere (a link inside the conversation, the engine banner): the shell listens for it. */
-export const openSettings = (tab: SettingsTab = 'Profile') => dispatchEvent(new CustomEvent('declar:settings', { detail: tab }))
+/** Opens Settings at a tab from anywhere (⌘, the account menu, the engine banner): it is a page with its own address */
+export const openSettings = (tab: SettingsTab = 'Profile') => { location.hash = href({ page: 'settings', tab: slugOf(tab) }) }
+
+// ---------- The Settings sidebar (settings.side): Back to app, then the tabs, in the app sidebar's place
+export function SettingsSide({ tab, onBack }: { tab: SettingsSlug; onBack: () => void }) {
+  return <nav className="d-side" aria-label="Settings">
+    <a className="nv back" href="#" onClick={event => { event.preventDefault(); onBack() }}><Icon name="arrow-left" />Back to app</a>
+    <span className="lbl st0">Settings</span>
+    {settingsTabs.map(([icon, name]) => <a key={name} className={cx('nv', settingsSlugs[tab] === name && 'on')} aria-current={settingsSlugs[tab] === name ? 'page' : undefined}
+      href={href({ page: 'settings', tab: slugOf(name) })}><Icon name={icon} />{name}</a>)}
+  </nav>
+}
 
 // Each agent's line (settings.agents), where it is managed once signed in, and where to get it when it isn't installed
 const agentLine: Record<Provider, string> = { claude: 'Runs on your Claude plan', codex: 'Runs on your ChatGPT plan', opencode: 'Any provider, or local models with Ollama', grok: 'Runs on your xAI account' }
@@ -32,19 +43,15 @@ export const Row = ({ mark, name, line, state, act, className }: { mark?: ReactN
   <div className={cx('r', className)}>{mark && <span className="mk">{mark}</span>}<span className="tx"><b>{name}</b><small>{line}</small></span><span className="sp" />{state}{act}</div>
 const link = (text: ReactNode, url: string, cls = '') => <a className={cx('d-btn', cls)} href={url} target="_blank" rel="noreferrer">{text}</a>
 
-export function SettingsWindow({ tab, onTab, close, connections, profile, saveProfile, setTheme, refresh, version, outside, onOpenChange }: {
-  tab: SettingsTab; onTab: (tab: SettingsTab) => void; close: () => void; connections?: Connections; profile: Profile; saveProfile: (next: Profile) => void
+/** A Settings page's content: centered at 720, headed by the tab's name, or by what opened in place under a way back (settings.window) */
+export function SettingsPane({ title, back, children }: { title: string; back?: { label: string; to: string }; children: ReactNode }) {
+  return <div className="spg"><div className="spane">{back && <a className="gup2" href={back.to}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />{back.label}</a>}<h1>{title}</h1>{children}</div></div>
+}
+
+export function SettingsPage({ tab, connections, profile, saveProfile, setTheme, refresh, version, outside, onOpenChange }: {
+  tab: SettingsTab; connections?: Connections; profile: Profile; saveProfile: (next: Profile) => void
   setTheme: (theme: Profile['theme']) => void; refresh: () => void; version: string; outside: ReactNode; onOpenChange: (project: string, proposal: string) => void
 }) {
-  // On phones the tabs are one sideways-scrolling row; a fade marks a cut edge (round 3 rule, D055)
-  const [navRef, navCut] = useEdgeCut<HTMLElement>(settingsTabs.length)
-  const box = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.querySelector('.d-dialog')) close() }
-    addEventListener('keydown', key)
-    box.current?.focus()
-    return () => removeEventListener('keydown', key)
-  }, [close])
   const signIn = (tool: Provider | 'github') => void api.signIn(tool).then(refresh)
   const body: Record<SettingsTab, () => ReactNode> = {
     Profile: () => <ProfileTab profile={profile} saveProfile={saveProfile} github={connections?.github} refresh={refresh} />,
@@ -55,7 +62,7 @@ export function SettingsWindow({ tab, onTab, close, connections, profile, savePr
         : <button className="d-btn primary" onClick={() => signIn(id)}>Sign in</button>
       return <Row key={id} mark={<AgentMark name={providerNames[id]} />} name={providerNames[id]} line={agentLine[id]} state={state} act={act} />
     })}</Rows><p className="note">Pick the one in use from the composer. Each agent signs in on its own; Declar never sees a password.</p></>,
-    Usage: () => <Usage connections={connections} onOpenChange={(project, proposal) => { close(); onOpenChange(project, proposal) }} />,
+    Usage: () => <Usage connections={connections} onOpenChange={onOpenChange} />,
     'Outside agents': () => outside,
     Appearance: () => {
       const theme = (value: Profile['theme'], label: ReactNode) => <button className={profile.theme === value ? 'on' : ''} aria-pressed={profile.theme === value} onClick={() => setTheme(value)}>{label}</button>
@@ -69,15 +76,7 @@ export function SettingsWindow({ tab, onTab, close, connections, profile, savePr
         <Row name="Source" line="github.com/tonygorb/declar" act={link(<><Icon name="arrow-square-out" size={14} />Open</>, 'https://github.com/tonygorb/declar')} />
       </Rows></>
   }
-  return <div className="scrim" onPointerDown={event => { if (event.target === event.currentTarget) close() }}>
-    <div ref={box} className="swin" role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1}>
-      <nav className="snav" ref={navRef} data-cut={navCut} role="tablist" aria-label="Settings"><h3>Settings</h3>
-        {settingsTabs.map(([icon, name]) => <button key={name} role="tab" aria-selected={tab === name} className={cx(tab === name && 'on')} onClick={() => onTab(name)}>
-          <Icon name={icon} />{name}</button>)}</nav>
-      <div className="spane" role="tabpanel" aria-label={tab}><button className="d-ib x" aria-label="Close" onClick={close}><Icon name="x" /></button>
-        <h2>{tab}</h2>{body[tab]()}</div>
-    </div>
-  </div>
+  return <SettingsPane title={tab}>{body[tab]()}</SettingsPane>
 }
 
 // ---------- Profile (sc-settings, sc-settings-profile; D063): a name and photo kept on this computer; GitHub is optional

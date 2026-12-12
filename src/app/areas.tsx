@@ -139,7 +139,7 @@ function ColorOverview(p: AreaProps) {
   return <Frame p={p}>{p.bar}
     <PageHead title="Color" line={line} acts={<ModePick modes={modes} mode={mode} setMode={setMode} />} />
     <div className="body">{groups.length ? groups.map(group => <div key={group.id || 'other'}><h3 className="cgh">{group.name}<small>{group.rows.length}</small></h3><div className="cgr">{group.rows.map(swatch)}</div></div>)
-      : <Empty icon="palette" text="No color tokens yet." action={p.workspace.library ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:color')} />}</div></Frame>
+      : <Empty icon="palette" text="No color tokens yet." action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:color')} />}</div></Frame>
 }
 
 // ---------- Tokens: Color and Typography, one column per mode
@@ -200,11 +200,11 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
   const line = [plural(base.length, 'token'), paged ? 'showing ' + limit : area === 'color' ? (columns.many && !compact ? modes.length + ' modes, ' + columns.shown.length + ' shown' : modesLine(system)) : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const seg = compact ? (modes.length > 1 ? modes : undefined) : allGroups.length > 1 ? ['All', ...allGroups.map(g => g.name)] : undefined
   return <Frame p={p} seg={seg} on={compact ? phoneMode : filter} onSeg={compact ? setPhoneMode : setFilter}>{p.bar}
-    <PageHead title={title} line={line} tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<>{!compact && <ModesShown state={columns} label="Modes" />}<More onExport={p.onExport} /></>} onAdd={p.workspace.library ? undefined : () => p.ui.setDialog('add-token:' + area)} add="Add token">
+    <PageHead title={title} line={line} tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<>{!compact && <ModesShown state={columns} label="Modes" />}<More onExport={p.onExport} /></>} onAdd={(p.readOnly || p.workspace.library) ? undefined : () => p.ui.setDialog('add-token:' + area)} add="Add token">
       {pending.tokens.size > 0 && <button className={cx('d-btn', showing && 'is-on')} aria-pressed={showing} onClick={() => { const g = allGroups.find(group => group.rows.some(([key]) => pending.tokens.has(key))); if (!showing && g && !compact) setFilter(g.name); setShowing(!showing) }}><Icon name="eye" size={14} /><span className="lt">{showing ? 'Showing ' + pending.tokens.size + ' pending' : 'Show pending'}</span></button>}</Toolbar>} />
     <div className="body">
-      <SideScroll on={columns.all && !compact} n={shown.length}><Table cols={colsFor(shown.length, compact)} labels={shown.map(m => m || 'Value')} empty={q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action={p.workspace.library ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:' + area)} />}
-        groups={page.map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} {...(p.workspace.library ? {} : { onEdit: set, menu })} /></SideScroll>
+      <SideScroll on={columns.all && !compact} n={shown.length}><Table cols={colsFor(shown.length, compact)} labels={shown.map(m => m || 'Value')} empty={q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:' + area)} />}
+        groups={page.map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} {...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu })} /></SideScroll>
       {paged && <div className="more50"><button className="d-btn quiet" onClick={() => setMore(Math.ceil(limit / 50) + 1)}>Show 50 more</button></div>}
       {showing && !compact && filter !== 'All' && groups.some(g => g.name === filter && g.rows.some(([key]) => pending.tokens.has(key))) && <p className="pendnote">Showing the group with the pending change. The other {plural(base.length - (groups.find(g => g.name === filter)?.rows.length ?? 0), 'token is', 'tokens are')} unchanged.</p>}
     </div></Frame>
@@ -273,12 +273,12 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
       none && area === 'motion' && motion.length ? [motion.filter(m => m.kind === 'animation').length && plural(motion.filter(m => m.kind === 'animation').length, 'animation'), motion.filter(m => m.kind === 'transition').length && plural(motion.filter(m => m.kind === 'transition').length, 'transition')].filter(Boolean).join(', ') + ' in the code' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
     : [plural(entries.length, 'token'), area === 'radius' && !borderTokens ? 'no border tokens yet' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const empty = q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} />
-    : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action={p.workspace.library ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:' + area)} />
+    : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:' + area)} />
   // Elevation and Motion are drawn by Declar's conversation for now: the dialog adds dimension tokens only
   const tools = none && (area === 'elevation' || area === 'motion') ? undefined
-    : <Toolbar placeholder={'Search ' + (area === 'radius' ? 'radius and borders' : area)} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={!p.workspace.library && (area === 'spacing' || area === 'radius') ? () => p.ui.setDialog('add-token:' + area) : undefined} add="Add token" />
+    : <Toolbar placeholder={'Search ' + (area === 'radius' ? 'radius and borders' : area)} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={!(p.readOnly || p.workspace.library) && (area === 'spacing' || area === 'radius') ? () => p.ui.setDialog('add-token:' + area) : undefined} add="Add token" />
   const table = <Table cols={compact ? 'minmax(0,1fr) auto' : 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)'} labels={compact ? ['Value'] : ['Value', '']} empty={empty}
-    groups={groups.map(g => ({ name: g.name, rows: rows(g) }))} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, ...(p.workspace.library ? {} : { onEdit: set, menu }) })} />
+    groups={groups.map(g => ({ name: g.name, rows: rows(g) }))} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, ...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu }) })} />
   return <Frame p={p}>{p.bar}
     <PageHead title={title} line={line} tools={tools} />
     <div className="body">{rad}
@@ -314,7 +314,7 @@ function TypographyOverview(p: AreaProps) {
         return spec && <div className="row" key={key}><span className="s" style={{ fontFamily: spec.family, fontWeight: cssWeight(spec.weight), fontSize: Math.min(spec.size ?? 13, 32), lineHeight: 1.3 }}>{key}</span>
           <small>{weightText(spec.weight)} · {spec.size}px / {spec.lineHeight}</small></div>
       })}</div>}
-      {!entries.length && <Empty icon="text-aa" text="No typography tokens yet." action={p.workspace.library ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:typography')} />}
+      {!entries.length && <Empty icon="text-aa" text="No typography tokens yet." action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:typography')} />}
     </div></Frame>
 }
 

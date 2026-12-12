@@ -2,7 +2,7 @@
 // opened from the account menu. guides-data.json is the design's GROUPS and G exported word for word (tools/guides.py), so the
 // rows, steps and commands never drift from the design. Each step shows the real screen it happens on: the design draws it as a live
 // frame; the app ships a capture of that same frame, Light and Dark (public/guides, research/build-questions.md).
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import data from './guides-data.json'
 import { Brand, Icon, Tile } from './icons.tsx'
 import { href } from './route.ts'
@@ -30,18 +30,35 @@ function Snip({ command }: { command: string }) {
   return <div className="snip">{command}<button className="d-ib" aria-label={copied ? 'Copied' : 'Copy'} title={copied ? 'Copied' : 'Copy'} onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={14} /></button></div>
 }
 
+const Picture = ({ shot }: { shot: string }) => <><img className="l" src={`guides/${shot}.webp`} alt="" loading="lazy" /><img className="k" src={`guides/${shot}.dark.webp`} alt="" loading="lazy" /></>
+/** A picture, opened (sc-guide-picture): Esc, a click outside it or the close button shuts it */
+function Lightbox({ shot, n, title, close }: { shot: string; n: number; title: string; close: () => void }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close() } }
+    addEventListener('keydown', key, true)
+    return () => removeEventListener('keydown', key, true)
+  }, [close])
+  return <div className="lbx" role="dialog" aria-modal="true" aria-label={'Step ' + n + ', ' + title} onClick={e => { if (!(e.target as HTMLElement).closest('.pic')) close() }}>
+    <button className="cl" title="Close" aria-label="Close" autoFocus><Icon name="x" /></button>
+    <div className="pic"><Picture shot={shot} /></div>
+    <div className="cap"><b>Step {n}</b> · {title}</div></div>
+}
+
 export function GuidesPage({ guide }: { guide?: string }) {
   const item = guide ? flat.find(row => slug(row.title) === guide) : undefined
+  const [open, setOpen] = useState<number>()
+  useEffect(() => { setOpen(undefined) }, [guide])
   if (item) {
     const { lead, steps } = guides[item.title]
     const k = flat.indexOf(item)
     // Next: the two guides after this one in the list, wrapping, so every page leads on
     const next = [1, 2].map(j => flat[(k + j) % flat.length])
     return <div className="gread">
+      {open !== undefined && steps[open] && <Lightbox shot={steps[open].shot} n={open + 1} title={steps[open].title} close={() => setOpen(undefined)} />}
       <a className="gup" href={href({ page: 'guides' })}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Guides</a>
       <div className="hd"><Mark icon={item.icon} color={item.color} big /><div><h1>{item.title}</h1><p className="lead">{lead}</p></div></div>
-      {steps.map((step, i) => <section key={step.title} className="gstep"><div><span className="n">Step {i + 1}</span><b>{step.title}</b><p>{step.text}</p>{step.command && <Snip command={step.command} />}</div>
-        <div className="gshot"><img className="l" src={`guides/${step.shot}.webp`} alt="" loading="lazy" /><img className="k" src={`guides/${step.shot}.dark.webp`} alt="" loading="lazy" /></div></section>)}
+      {steps.map((step, i) => <section key={step.title} className="st3"><span className="n">{i + 1}</span><div><h2>{step.title}</h2><p>{step.text}</p>{step.command && <Snip command={step.command} />}
+        <button className="shot" aria-label={'Open the picture of step ' + (i + 1)} onClick={() => setOpen(i)}><Picture shot={step.shot} /><span className="zm"><Icon name="arrows-out-simple" size={14} /></span></button></div></section>)}
       <div className="gnext"><h2>Next</h2><div className="gl">{next.map(row => <GuideRow key={row.title} item={row} />)}</div></div>
     </div>
   }

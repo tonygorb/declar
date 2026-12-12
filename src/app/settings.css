@@ -1,18 +1,18 @@
 /* Settings window (D060, D062, D063), from the design CSS with its tokens written out (the app's token set
    predates D052's half steps): --space-0-5 2, -1 4, -1-5 6, -2 8, -2-5 10, -3 12, -4 16, -5 20, -6 24, -7 28. No cards: rows sit
    straight on the pane with one 1px line between them (#177-181). */
-.swin { width: 880px; height: 620px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); border-radius: var(--r-window); background: var(--page);
-  box-shadow: var(--elev-dialog, 0 24px 64px rgba(0,0,0,.18)); display: grid; grid-template-columns: 216px 1fr; overflow: hidden; outline: none; }
-.snav { background: var(--window); padding: 16px 10px; display: flex; flex-direction: column; gap: 2px; }
-.snav h3 { margin: 4px 10px 12px; font-weight: 500; font-size: 18px; line-height: 24px; }
-.snav button { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: var(--r-inner); font: var(--type-body); color: var(--ink-2); text-align: left; flex: none; }
-.snav button .i { color: var(--ink-3); }
-.snav button:hover:not(.on) { background: var(--hover); color: var(--ink); }
-.snav button.on { background: var(--inset); color: var(--ink); font-weight: 500; } .snav button.on .i { color: var(--ink); }
-.spane { position: relative; padding: 24px 28px; overflow: auto; }
-.spane > .x { position: absolute; top: 16px; right: 16px; }
-.spane h2 { margin: 0 0 16px; font: var(--type-heading); letter-spacing: var(--track-heading); }
-.spane h4 { margin: 28px 0 0; font: var(--type-label-strong); color: var(--ink-3); } .spane h2 + h4 { margin-top: 0; }
+/* Settings is a page (D064, settings.py PCSS): its tabs take the sidebar's place under Back to app; content centered at 720 */
+.d-side .nv.back { margin-bottom: 12px; color: var(--ink-2); } .d-side .nv.back .i { color: var(--ink-3); }
+.d-side .lbl.st0 { margin-top: 8px; }
+.spg { width: min(720px, 100% - 48px); margin: 0 auto; padding: 20px 0 64px; }
+.spg h1 { margin: 0 0 28px; font: var(--type-page); letter-spacing: var(--track-display); }
+.spg .gup2 + h1 { margin-top: 4px; }
+.spg .spane { padding: 0; overflow: visible; }
+.spg .lede { margin: -20px 0 24px; font: var(--type-body); color: var(--ink-3); text-wrap: pretty; }
+/* Connect an outside agent, in place (sc-connect-agent): the lede, the repo, the agents, What agents can do */
+.cdpage { display: grid; gap: 20px; } .cdpage > .lede { margin-bottom: 0; }
+.cdpage > .repo { padding: 10px 12px; } .cdpage > .repo > div { flex: 1; }
+.spane h4 { margin: 28px 0 0; font: var(--type-label-strong); color: var(--ink-3); } .spane h1 + h4 { margin-top: 0; }
 .sl .r { display: flex; align-items: center; gap: 12px; min-height: 64px; border-top: 1px solid var(--line); } .sl .r:first-child { border-top: 0; }
 .sl .mk { width: 32px; height: 32px; border-radius: var(--r-inner); background: var(--window); display: grid; place-items: center; color: var(--ink-2); flex: none; }
 .sl .mk:has(.ft2) { width: auto; height: auto; background: none; }
@@ -40,7 +40,7 @@
 .utabs { display: inline-flex; flex-wrap: nowrap; gap: 2px; padding: 2px; margin-bottom: 16px; border-radius: var(--r-pill); background: var(--window); max-width: 100%; overflow-x: auto; }
 .utabs button { height: 28px; padding: 0 10px; border-radius: var(--r-pill); display: inline-flex; align-items: center; gap: 6px; font: var(--type-label-strong); color: var(--ink-3); white-space: nowrap; flex: none; }
 .utabs button:hover:not(.on) { color: var(--ink); } .utabs button.on { background: var(--object); color: var(--ink); box-shadow: var(--elev-card); }
-.spane .uh { display: flex; align-items: center; min-height: 32px; margin: -8px 0 8px; } .spane .uh small { font: var(--type-label); color: var(--ink-3); } .spane .uh .sp { flex: 1; }
+.spane .uh { display: flex; align-items: center; margin: -8px 0 8px; } .spane .uh small { font: var(--type-label); color: var(--ink-3); } .spane .uh .sp { flex: 1; }
 .sl .r.mt { min-height: 56px; } .sl .bar { width: 200px; height: 6px; border-radius: var(--r-pill); background: var(--inset); overflow: hidden; flex: none; }
 .sl .bar i { display: block; height: 100%; border-radius: inherit; background: var(--ink); }
 .sl .pc { width: 72px; text-align: right; font: var(--type-label-strong); font-variant-numeric: tabular-nums; color: var(--ink-2); flex: none; }
@@ -69,13 +69,10 @@ button.ut { width: 100%; padding: 0; background: none; } button.ut:hover { backg
 .kdlg .kr { display: flex; align-items: center; justify-content: space-between; height: 34px; font: var(--type-body); }
 .kdlg .kr .k { display: flex; gap: 4px; }
 .kdlg .kr .k i { font-style: normal; min-width: 24px; height: 24px; padding: 0 6px; border-radius: var(--radius-6); background: var(--window); color: var(--ink); display: grid; place-items: center; font: var(--type-label-strong); }
-/* Tablet and phone: the window fills the screen less a margin, and the tabs run across the top */
+/* Phone: the page's content runs full width less the margin; the tabs are in the sidebar sheet */
 @media (max-width: 760px) {
-  .swin { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .snav { flex-direction: row; overflow-x: auto; padding: 10px; scrollbar-width: none; }
-  .snav h3 { display: none; }
-  .spane { padding: 20px 16px; } .spane > .x { top: 12px; right: 12px; }
-  .spane h2 { margin-right: 40px; }
+  .spg { width: 100%; box-sizing: border-box; min-width: 0; padding: 20px 16px 48px; }
+  .hg { grid-auto-columns: minmax(0, 1fr); }
   .sl .r { flex-wrap: wrap; row-gap: 8px; padding: 12px 0; }
   .sl .r > .sp { flex-basis: 0; }
   .spane .d-field.nm { width: 100%; }
@@ -86,10 +83,9 @@ button.ut { width: 100%; padding: 0; background: none; } button.ut:hover { backg
 }
 
 /* On a phone the window is a bottom sheet like every other dialog (phone.css, phones.py publish) */
-.phone .scrim > .swin, .phone .scrim > .kdlg { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-width: none; height: 90dvh; max-height: 90dvh;
+.phone .scrim > .kdlg { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-width: none; height: auto; max-height: 90dvh;
   border-radius: 20px 20px 0 0; padding-bottom: env(safe-area-inset-bottom); }
-.phone .scrim > .kdlg { height: auto; }
 
 /* A fade at the edge where a sideways row of tabs is cut (D055), as the bottom bar's group filter */
-.snav[data-cut], .utabs[data-cut] { --fade-l: 0px; --fade-r: 0px; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%); }
-.snav[data-cut*="l"], .utabs[data-cut*="l"] { --fade-l: 24px; } .snav[data-cut*="r"], .utabs[data-cut*="r"] { --fade-r: 24px; }
+.utabs[data-cut] { --fade-l: 0px; --fade-r: 0px; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%); }
+.utabs[data-cut*="l"] { --fade-l: 24px; } .utabs[data-cut*="r"] { --fade-r: 24px; }

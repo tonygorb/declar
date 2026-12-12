@@ -23,6 +23,7 @@ const lastLine = (agent: AgentStatus, forApp?: boolean) => agent.last ? 'Last ca
 const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
 // Connect an app (sc-connect-app, -done, -cases, D056) is the same dialog with an app folder: the agent's settings go in the app's
 // folder and point at this system, so an app in any stack builds with it.
+/** Connect an outside agent opens in place inside Settings › Outside agents (D064: no dialog on a dialog); Connect an app (forApp) stays a dialog (D056). */
 export function ConnectDialog({ projects, initial, close, onDrafted, forApp, onExport }: { projects: Project[]; initial: string; close: () => void; onDrafted: (repo: string, proposal: string) => void; forApp?: boolean; onExport?: () => void }) {
   // The agent's config goes in one repo, so the dialog names it first (Publish's repo row)
   const [repoId, setRepoId] = useState(initial)
@@ -128,8 +129,7 @@ export function ConnectDialog({ projects, initial, close, onDrafted, forApp, onE
       {error && <p className="d-err">{error}</p>}
     </Dialog>
   }
-  return <Dialog title="Connect an outside agent" icon="robot" width={560} close={close}
-    lede="Let an agent you already use work with a project’s system. Its drafts wait in Changes for you.">
+  return <div className="cdpage"><p className="lede">Let an agent you already use work with a project’s system. Its drafts wait in Changes for you.</p>
     <div className="repo"><span className="oi"><RepoTile /></span>
       <div><b>{project?.title || project?.name}</b><small>{project ? home(project.path) : ''} · the agent’s config goes in this repo</small></div>
       {projects.length > 1 && <span style={{ position: 'relative' }}><button className="d-btn on-window" aria-label="Change repo" aria-expanded={picking} onClick={() => setPicking(!picking)}><Icon name="caret-down" size={12} /></button>
@@ -145,7 +145,7 @@ export function ConnectDialog({ projects, initial, close, onDrafted, forApp, onE
       <button className="d-btn on-window" disabled={!!working} onClick={() => { if (status.agentsMd.state === 'drafted') onDrafted(repoId, status.agentsMd.proposal!); else void (async () => { setWorking('line'); setError(''); try { onDrafted(repoId, (await api.agentsLine(repoId)).id) } catch (e) { setError((e as Error).message); setWorking('') } })() }}>{status.agentsMd.state === 'drafted' ? 'Review it' : 'Draft the line'}</button></div>}
     {can}
     {error && <p className="d-err">{error}</p>}
-  </Dialog>
+  </div>
 }
 
 // ---------- Settings: Outside agents (sc-settings-agents), one row for each agent that works in a project, no cards (D062)
