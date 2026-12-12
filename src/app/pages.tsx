@@ -250,10 +250,10 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
 export { factsLine, version }
 
 // ---------- Project menu (caret by the project's name)
-export function ProjectMenu({ close, onRename, onSettings, onReveal, onExport, onRemove, onConnect }: { close: () => void; onRename: () => void; onSettings: () => void; onReveal: () => void; onExport: () => void; onRemove: () => void; onConnect?: () => void }) {
+export function ProjectMenu({ close, onRename, onSettings, onReveal, onExport, onRemove }: { close: () => void; onRename: () => void; onSettings: () => void; onReveal: () => void; onExport: () => void; onRemove: () => void }) {
   const it = (icon: string, text: string, act: () => void, keys?: string) => <button className="it" onClick={() => { close(); act() }}><Icon name={icon} /><span>{text}</span>{keys && <><span className="sp" /><small>{keys}</small></>}</button>
   return <div style={{ position: 'absolute', left: 72, top: 58, zIndex: 5 }}><Popover className="d-menu" style={{ width: 220 }} close={close}>
-    {it('pencil-simple', 'Rename', onRename)}{it('gear-six', 'Project settings', onSettings, '⌘,')}{it('folder-simple', 'Show in Finder', onReveal)}{it('export', 'Export…', onExport)}{onConnect && it('robot', 'Connect an outside agent…', onConnect)}
+    {it('pencil-simple', 'Rename', onRename)}{it('gear-six', 'Project settings', onSettings, '⌘,')}{it('folder-simple', 'Show in Finder', onReveal)}{it('export', 'Export…', onExport)}
     <div className="sep" />{it('trash', 'Remove from Declar', onRemove)}
   </Popover></div>
 }

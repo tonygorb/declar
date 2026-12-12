@@ -29,6 +29,7 @@ a.sitem { display: block; color: inherit; }
   /* phones: the import table keeps the token and its values; the code table keeps rule, now and after */
   .d .pt.imp { --cols: minmax(0, 1fr) repeat(var(--n), minmax(0, 1fr)); }
   .d .pt.imp .wide { display: none; }
+  .d .phone .pt.imp .tr, .d .phone .pt.imp .gh { grid-template-columns: var(--cols); gap: 12px; }
   .d .sptbl > div { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); }
   .d .sptbl > div > :nth-child(1), .d .sptbl > div > :nth-child(3) { display: none; }
   .d .ckf { flex-wrap: wrap; row-gap: 8px; }

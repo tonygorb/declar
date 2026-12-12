@@ -84,10 +84,6 @@ export function forgetRepo(id: string) {
 export function setOnboarded() {
   withLock(join(dataPath, 'settings.lock'), () => write(settingsPath, { ...settings(), onboarded: true }))
 }
-// The name the welcome greets, from git's own config. Declar never asks for it.
-export function gitName() {
-  try { return gitSync(homedir(), 'config', '--global', 'user.name') || undefined } catch { return undefined }
-}
 // owner/name when origin is on GitHub, so Project settings can say where Publish goes.
 export function remoteOf(repo: Repo) {
   try {

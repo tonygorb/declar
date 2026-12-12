@@ -2,15 +2,19 @@
 // tools/components.py: abar, area_menu, fbar, phead, toolbar). Class names stay the design's so hub/screens.css and
 // hub/components.css apply unchanged.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Project } from '../../shared/workspace.ts'
+import type { Project, ProviderState } from '../../shared/workspace.ts'
 import { AgentMark, Icon, Logo, type AgentName } from './icons.tsx'
 import { go, href, type Area, areas, viewsOf } from './route.ts'
+
+// Identity comes from GitHub only (D054): the login and its avatar once GitHub is connected, and nothing before that.
+export type Account = Pick<ProviderState, 'account' | 'avatar'> | undefined
+export const Photo = ({ account }: { account: Account }) => account?.avatar ? <img src={account.avatar} alt="" referrerPolicy="no-referrer" /> : null
 
 export const cx = (...names: (string | false | undefined | null)[]) => names.filter(Boolean).join(' ')
 
 // ---------- Outside a project (D027, Surf): the open sidebar
-export function Sidebar({ on, projects, current, account, initials, accountOpen, onAccount, onSearch }: {
-  on: 'home' | 'projects' | 'library' | 'search' | ''; projects: Project[]; current?: string; account: string; initials: string
+export function Sidebar({ on, projects, current, account, accountOpen, onAccount, onSearch }: {
+  on: 'home' | 'projects' | 'library' | 'search' | ''; projects: Project[]; current?: string; account: Account
   accountOpen: boolean; onAccount: () => void; onSearch: () => void
 }) {
   const nv = (key: string, icon: string, text: string, to?: string, action?: () => void) =>
@@ -25,13 +29,13 @@ export function Sidebar({ on, projects, current, account, initials, accountOpen,
       <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} />{project.title}</a>)}
     <span className="sp" style={{ flex: 1 }} />
     {nv('library', 'books', 'Library', href({ page: 'library' }))}
-    <button className={cx('acct', accountOpen && 'is-open')} onClick={onAccount} aria-expanded={accountOpen}><span className="d-av">{initials}</span>{account}</button>
+    <button className={cx('acct', accountOpen && 'is-open')} onClick={onAccount} aria-expanded={accountOpen} aria-label="Account"><span className="d-av"><Photo account={account} /></span>{account?.account}</button>
   </nav>
 }
 
 // ---------- Inside a project (D027): the sidebar folds to icons
-export function Rail({ on, initials, onSearch, onAccount, onConversation, news }: {
-  on: 'home' | 'projects' | 'library' | 'search' | ''; initials: string; onSearch: () => void; onAccount: () => void; onConversation: () => void; news: boolean
+export function Rail({ on, account, onSearch, onAccount, onConversation, news }: {
+  on: 'home' | 'projects' | 'library' | 'search' | ''; account: Account; onSearch: () => void; onAccount: () => void; onConversation: () => void; news: boolean
 }) {
   const ri = (key: string, icon: string, title: string, to?: string, action?: () => void) =>
     <a className={cx('d-ri', on === key && 'on')} title={title} aria-label={title} href={to || '#'} onClick={action ? e => { e.preventDefault(); action() } : undefined}><Icon name={icon} /></a>
@@ -43,7 +47,7 @@ export function Rail({ on, initials, onSearch, onAccount, onConversation, news }
     {ri('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
     <span className="sp" />
     {ri('library', 'books', 'Library', href({ page: 'library' }))}
-    <button className="d-av" onClick={onAccount} aria-label="Account">{initials}</button>
+    <button className="d-av" onClick={onAccount} aria-label="Account"><Photo account={account} /></button>
   </nav>
 }
 
@@ -172,8 +176,8 @@ export function useCompact() {
   return compact
 }
 
-export function PhoneShell({ tab, onTab, initials, onAccount, sheet, onSheet, side, children, over }: {
-  tab?: 'conv' | 'page'; onTab?: (tab: 'conv' | 'page') => void; initials: string; onAccount: () => void
+export function PhoneShell({ tab, onTab, account, onAccount, sheet, onSheet, side, children, over }: {
+  tab?: 'conv' | 'page'; onTab?: (tab: 'conv' | 'page') => void; account: Account; onAccount: () => void
   sheet: boolean; onSheet: (open: boolean) => void; side: ReactNode; children: ReactNode; over?: ReactNode
 }) {
   useEffect(() => {
@@ -192,7 +196,7 @@ export function PhoneShell({ tab, onTab, initials, onAccount, sheet, onSheet, si
         <button role="tab" aria-selected={tab === 'page'} className={tab === 'page' ? 'on' : ''} onClick={() => onTab?.('page')}>Page</button>
       </span>}
       <span className="sp" />
-      <button className="d-av" onClick={onAccount} aria-label="Account">{initials}</button>
+      <button className="d-av" onClick={onAccount} aria-label="Account"><Photo account={account} /></button>
     </div>
     {children}
     {sheet && <><div className="sheet-scrim" onPointerDown={() => onSheet(false)} /><div className="side-sheet">{side}</div></>}

@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { dataPath, draftProposal, projects, workspace } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
 
-export type AgentId = 'cursor' | 'claude-code' | 'codex'
-export const agentNames: Record<AgentId, string> = { cursor: 'Cursor', 'claude-code': 'Claude Code', codex: 'Codex' }
+export type AgentId = 'claude-code' | 'codex' | 'cursor'
+export const agentNames: Record<AgentId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', cursor: 'Cursor' }
 export const agentIds = Object.keys(agentNames) as AgentId[]
 const serverName = 'declar'
 const cliPath = fileURLToPath(new URL('./cli.ts', import.meta.url))

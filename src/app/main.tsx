@@ -10,6 +10,7 @@ import { AgentDraft, AgentsSection, ConnectDialog } from './agents.tsx'
 import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.tsx'
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
 import { ImportEmpty, ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, useImport } from './adopt.tsx'
+import { CodeImportDialog } from './code-import.tsx'
 import { CheckPage, CodeChange, FindingRows, isCodeChange, useCheck } from './check.tsx'
 import { ChangePage, ChangesPage, changesApi, isPlainChange } from './changes.tsx'
 import { PublishDialog } from './publish.tsx'
@@ -30,7 +31,7 @@ import './app.css'
 import './agents.css'
 import './phone.css'
 
-type Overlay = '' | 'search' | 'account' | 'shortcuts' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect'
+type Overlay = '' | 'search' | 'account' | 'shortcuts' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'code-import'
 
 function App() {
   const route = useRoute()
@@ -52,6 +53,7 @@ function App() {
   const [connecting, setConnecting] = useState('')  // the project whose Connect dialog is open (a project's menu, or Settings)
   const [into, setInto] = useState<Repo>()  // the repo picked in New project, for the Library or references
   const [start, setStart] = useState<{ repo: string; references: Reference[] }>()
+  const [codeRepo, setCodeRepo] = useState<Repo>()  // the repo the Import from code dialog opens on
   const close = useCallback(() => setOverlay(''), [])
   const projectId = route.page === 'project' ? route.id : ''
 
@@ -60,9 +62,7 @@ function App() {
   useEffect(() => {
     void api.boot().then(result => {
       setBoot(result)
-      // Until the person names themselves, Declar uses git's user.name (never asks for it)
-      const named = result.profile.name === defaultProfile.name && result.gitName
-      setProfile(named ? { ...result.profile, name: result.gitName!, initials: result.gitName!.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() } : result.profile)
+      setProfile(result.profile)
       const onboarded = isPublic ? !!localStorage.getItem('declar-onboarded') : result.onboarded
       if (!onboarded && route.page !== 'welcome' && route.page !== 'first') go({ page: 'welcome' })
     }).catch(e => setLoadError((e as Error).message))
@@ -121,8 +121,9 @@ function App() {
     return () => removeEventListener('keydown', key)
   }, [workspace, conversation])
 
+  // Identity comes from GitHub only (D054): the login and avatar once connected, and nothing before that
   const github = connections?.github.state === 'ready' ? connections.github.account : undefined
-  const account = github || profile.name
+  const account = connections?.github.state === 'ready' ? connections.github : undefined
   const compact = useCompact()
   const [phoneTab, setPhoneTab] = useState<'conv' | 'page'>('page')
   const [sheet, setSheet] = useState(false)
@@ -140,6 +141,15 @@ function App() {
     setOverlay('')
     go({ page: 'project', id: opened.repo.id, area: way === 'code' ? 'screens' : 'overview' })
   }
+  // Import from code starts at its dialog; Import there opens the repo and starts the import
+  const importCode = async (repo: Repo) => {
+    const opened = await api.open(repo.path)
+    await importApi.start(opened.repo.id)
+    await loadProjects()
+    setOverlay('')
+    go({ page: 'project', id: opened.repo.id, area: 'screens' })
+  }
+  const openCode = (repo?: Repo) => { setCodeRepo(repo); setOverlay('code-import') }
   const remove = async (id: string) => {
     await api.forget(id)
     await loadProjects()
@@ -188,29 +198,30 @@ function App() {
     {accountMenu}
     {overlay === 'search' && <Search close={close} projects={projects} workspace={workspace} threads={conversation.list} onEntry={onEntry} />}
     {overlay === 'shortcuts' && <Shortcuts close={close} />}
-    {overlay === 'new' && <NewProject close={close} initialWay={newWay} onCreate={create} />}
+    {overlay === 'new' && <NewProject close={close} initialWay={newWay} onCreate={(repo, way) => way === 'code' ? Promise.resolve(openCode(repo)) : create(repo, way)} />}
+    {overlay === 'code-import' && <CodeImportDialog initial={codeRepo} close={close} onImport={importCode} />}
     {overlay === 'duplicate' && duplicating && <DuplicateDialog entry={duplicating} initial={into} close={close}
       onDuplicated={(repo, proposal) => { close(); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: proposal.id }) }} />}
     {overlay === 'references' && <ReferencesDialog initial={into} close={close} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
     {files.dialog && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
-    {overlay === 'connect' && connecting && <ConnectDialog repoId={connecting} close={close} onDrafted={id => { close(); void refresh(); go({ page: 'project', id: connecting, area: 'changes', view: 'all', entry: id }) }} />}
+    {overlay === 'connect' && connecting && <ConnectDialog projects={projects} initial={connecting} close={close} onDrafted={(repo, id) => { close(); void refresh(); go({ page: 'project', id: repo, area: 'changes', view: 'all', entry: id }) }} />}
     {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
   </>
-  const openNew = (way?: Way) => { setNewWay(way); setOverlay('new') }
+  const openNew = (way?: Way) => { if (way === 'code') return openCode(); setNewWay(way); setOverlay('new') }
 
   const sideFor = (on: 'home' | 'projects' | 'library' | 'search' | '', current?: string) =>
-    <Sidebar on={on} projects={projects} current={current} account={account} initials={profile.initials} accountOpen={overlay === 'account'}
+    <Sidebar on={on} projects={projects} current={current} account={account} accountOpen={overlay === 'account'}
       onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onSearch={() => { setSheet(false); setOverlay('search') }} />
   let screen: ReactNode
-  if (route.page === 'welcome') screen = <Welcome name={boot?.gitName || (profile.name !== defaultProfile.name ? profile.name : undefined)} onStart={() => go({ page: 'first', step: 1 })} />
-  else if (route.page === 'first') screen = <FirstRun initials={profile.initials} connections={connections} provider={profile.provider} onProvider={setProvider}
+  if (route.page === 'welcome') screen = <Welcome onStart={() => go({ page: 'first', step: 1 })} />
+  else if (route.page === 'first') screen = <FirstRun connections={connections} provider={profile.provider} onProvider={setProvider}
     onDone={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }) }}
     onOpen={(repo, start) => void create(repo, start === 'code' ? 'code' : start === 'starter' ? 'starter' : start as Way)} />
   else if (route.page === 'project') {
     const project = projects.find(p => p.id === route.id)
     const lib = workspace?.library ? library?.find(item => item.id === workspace.library) : undefined
     const color = lib?.strip[0] || project?.colors[0] || 'var(--ink-4)'
-    const rail = <Rail on={workspace?.library ? 'library' : ''} initials={profile.initials} onSearch={() => setOverlay('search')} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onConversation={() => setConvOpen(o => !o)} news={false} />
+    const rail = <Rail on={workspace?.library ? 'library' : ''} account={account} onSearch={() => setOverlay('search')} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onConversation={() => setConvOpen(o => !o)} news={false} />
     if (!workspace) screen = <ProjectShell rail={rail} left={null}>{loadError ? <><div className="d-pbar" /><CouldntOpen message={loadError} onRetry={() => location.reload()} /></> : <Loading id={route.id} area={route.area} view={route.view} />}</ProjectShell>
     else {
       const sample = isExample(workspace.repo.id)
@@ -233,7 +244,7 @@ function App() {
       const left = <>
         <Conversation name={workspace.system.name || workspace.repo.name} color={color} menuOpen={overlay === 'project-menu'} onMenu={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}
           historyOpen={overlay === 'history'} onHistory={() => setOverlay(o => o === 'history' ? '' : 'history')} onNew={() => { conversation.fresh(); setFocus(f => f + 1) }}>
-          {fileRun ? <ImportRunThread run={fileRun} /> : imports.run && conversation.thread?.id === imports.run.thread ? <ImportThread state={imports} workspace={workspace} onReview={review} onReject={id => void reject(id)} />
+          {fileRun ? <ImportRunThread run={fileRun} /> : imports.run && conversation.thread?.id === imports.run.thread ? <ImportThread state={imports} workspace={workspace} shown={entry?.id} onReview={review} onReject={id => void reject(id)} />
           : <Thread state={conversation} workspace={workspace} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} />}
         </Conversation>
         <Composer state={importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={connections} placeholder={lib ? 'Ask about ' + lib.name : conversation.thread ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
@@ -249,7 +260,7 @@ function App() {
       if (fileRun) page = <>{bar}<div className="body"><ImportWorking run={fileRun} /></div></>
       else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onReview={review} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label}
-        onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => void imports.start()} />}</>
+        onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)} />}</>
       else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)} /><FloatBar checks={checker.label} /></>
       else if (entry?.origin?.kind === 'agent') page = <>{bar}<AgentDraft workspace={workspace} proposal={entry} onDecide={decide(entry.id)} checks={checker.label} onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} /></>
       else if (entry && isCodeChange(entry)) page = <>{bar}<CodeChange workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} checks={checker.label} /></>
@@ -271,7 +282,7 @@ function App() {
         <div className="body"><EngineBanner provider={profile.provider} connections={connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{workspace.initialized || workspace.proposals.some(p => p.status === 'pending')
           ? <Overview workspace={workspace} onReview={review} findings={checker.run?.findings.length ? <FindingRows state={checker} onReview={review} /> : undefined}
             flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = (Object.keys(areas) as Area[]).find(key => areas[key].title === f.area); return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />
-          : <ImportEmpty found={found} onImport={() => { void imports.start(); go({ page: 'project', id: workspace.repo.id, area: 'screens' }) }} onStarter={() => void api.init(workspace.repo.id, 'starter', workspace.repo.name).then(setWorkspace)} />}</div>
+          : <ImportEmpty found={found} onImport={() => openCode(workspace.repo)} onStarter={() => void api.init(workspace.repo.id, 'starter', workspace.repo.name).then(setWorkspace)} />}</div>
         <FloatBar checks={checker.label} /></>
       else if (isAreaPage(area)) page = <AreaPage workspace={workspace} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} />
       else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar checks={checker.label} /></>
@@ -279,7 +290,7 @@ function App() {
       page = <><Notices repoId={workspace.repo.id} watch={watch} onReload={() => refresh()} onDisconnect={agent => void disconnect(workspace.repo.id, agent)} />{page}</>
       const projectOver = <>
         {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}
-        {overlay === 'project-menu' && <ProjectMenu close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')} onConnect={workspace.library || sample ? undefined : () => { setConnecting(workspace.repo.id); setOverlay('connect') }}
+        {overlay === 'project-menu' && <ProjectMenu close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
           onRemove={() => { setRemoving({ id: workspace.repo.id, name: workspace.system.name || workspace.repo.name }); setOverlay('remove') }} />}
         {(overlay === 'settings' || overlay === 'rename') && <ProjectSettings workspace={workspace} close={close} saved={next => { setWorkspace(next); void loadProjects() }} focusName={overlay === 'rename'}
           onAddMode={() => { close(); areaUi.setDialog('add-mode') }} />}
@@ -290,7 +301,7 @@ function App() {
         {global}
       </>
       screen = compact
-        ? <PhoneShell tab={phoneTab} onTab={setPhoneTab} initials={profile.initials} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet}
+        ? <PhoneShell tab={phoneTab} onTab={setPhoneTab} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet}
             side={sideFor('', project?.id)} over={projectOver}>{phoneTab === 'conv' ? <div className="fill">{left}</div> : <div className="ppane">{page}</div>}</PhoneShell>
         : <div className={convOpen ? 'conv-open' : ''} style={{ display: 'contents' }}><ProjectShell rail={rail} left={left} over={projectOver}>{page}</ProjectShell></div>
     }
@@ -305,12 +316,13 @@ function App() {
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
     else body = boot?.openError && route.page === 'home' ? <CouldntOpen message={boot.openError} onRetry={() => void api.boot().then(setBoot)} /> : <Home engine={engine} onWay={way => openNew(way)} onPrompt={() => openNew('references')} onFiles={found => files.open(found)} />
     screen = compact
-      ? <PhoneShell initials={profile.initials} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
+      ? <PhoneShell account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
           <main className="apage">{top && <div className="d-top">{top}</div>}{body}</main></PhoneShell>
       : <AppShell side={side} top={top} over={global}>{body}</AppShell>
   }
   // Frame-scoped design styles (hub/frames.css): the screen and its open dialog opt in by frame id
   const frames = [route.page === 'welcome' && 'f-first-welcome', route.page === 'first' && 'f-first-launch f-first-run-done f-first-run-cases',
+    route.page === 'project' && route.area === 'overview' && route.view === 'check' && checker.running && 'f-check-working',
     route.page === 'project' && workspace && conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references') && 'f-references-working',
     (overlay === 'settings' || overlay === 'rename') && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', overlay === 'connect' && 'f-connect-agent', overlay === 'shortcuts' && 'f-shortcuts', areaFrames(route, areaUi)].filter(Boolean).join(' ')
   return <div className={'d ' + frames}>

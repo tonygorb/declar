@@ -58,7 +58,7 @@ export async function connections(): Promise<Connections> {
       return value.loggedIn ? { state: 'ready' } : { state: 'signed-out' }
     }),
     status('codex', ['login', 'status'], () => ({ state: 'ready' })),
-    status('gh', ['api', 'user', '--jq', '.login'], raw => ({ state: 'ready', account: raw }))
+    status('gh', ['api', 'user', '--jq', '.login, .avatar_url'], raw => { const [account, avatar] = raw.split(/\s+/); return { state: 'ready', account, ...(avatar?.startsWith('https://') ? { avatar } : {}) } })
   ])
   return { claude, codex, github }
 }
