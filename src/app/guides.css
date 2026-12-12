@@ -15,14 +15,14 @@ a.gr:hover { background: var(--hover); }
 .gup:hover { color: var(--ink); }
 /* A guide (sc-guide-<slug>, guides.py GCSS): back to Guides, a header with the guide's tile, then each step with its text on the
    left and the screen it happens on at the right (Stripe's and Linear's docs). --space-6 24, -8 32, -10 40, -16 64; --radius-14 14. */
-.rd { width: min(1040px, 100% - 48px); margin: 0 auto; padding: 20px 0 64px; }
-.rd .gup { margin-bottom: 24px; }
-.rd .hd { display: flex; gap: 16px; align-items: flex-start; padding-bottom: 32px; border-bottom: 1px solid var(--line); }
-.rd .hd .oi.big { width: 48px; height: 48px; display: grid; place-items: center; flex: none; border-radius: var(--radius-14); }
-.rd .hd .oi.br.big { background: var(--page); box-shadow: inset 0 0 0 1px var(--black-a8); } .rd .hd .oi.big .ft2 { width: 48px; height: 48px; border-radius: var(--radius-14); }
-.rd .hd .oi.br.big { border-radius: var(--radius-14); }
-.rd h1 { margin: 0; font: var(--type-page); letter-spacing: var(--track-display); }
-.rd .lead { margin: 6px 0 0; font: var(--type-body); color: var(--ink-3); max-width: 560px; text-wrap: pretty; }
+.gread { width: min(1040px, 100% - 48px); margin: 0 auto; padding: 20px 0 64px; }
+.gread .gup { margin-bottom: 24px; }
+.gread .hd { display: flex; gap: 16px; align-items: flex-start; padding-bottom: 32px; border-bottom: 1px solid var(--line); }
+.gread .hd .oi.big { width: 48px; height: 48px; display: grid; place-items: center; flex: none; border-radius: var(--radius-14); }
+.gread .hd .oi.br.big { background: var(--page); box-shadow: inset 0 0 0 1px var(--black-a8); } .gread .hd .oi.big .ft2 { width: 48px; height: 48px; border-radius: var(--radius-14); }
+.gread .hd .oi.br.big { border-radius: var(--radius-14); }
+.gread h1 { margin: 0; font: var(--type-page); letter-spacing: var(--track-display); }
+.gread .lead { margin: 6px 0 0; font: var(--type-body); color: var(--ink-3); max-width: 560px; text-wrap: pretty; }
 .gstep { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 40px; padding: 32px 0; border-bottom: 1px solid var(--line); }
 .gstep .n { font: var(--type-label-strong); color: var(--ink-3); } .gstep b { display: block; margin-top: 4px; font: var(--type-heading); }
 .gstep p { margin: 8px 0 0; font: var(--type-reading, var(--type-body)); color: var(--ink-2); text-wrap: pretty; }
@@ -31,8 +31,8 @@ a.gr:hover { background: var(--hover); }
 .gshot { width: 100%; max-width: 660px; aspect-ratio: 1440 / 900; border-radius: var(--r-object); overflow: hidden; box-shadow: 0 0 0 1px var(--line), var(--elev-card); background: var(--page); }
 .gshot img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .gshot .k, [data-theme="dark"] .gshot .l { display: none; } [data-theme="dark"] .gshot .k { display: block; }
-.rd .gnext { margin-top: 32px; } .rd .gnext h2 { margin: 0 0 10px; font: var(--type-label-strong); color: var(--ink-3); } .rd .gnext .gl { grid-template-columns: 1fr 1fr; }
+.gread .gnext { margin-top: 32px; } .gread .gnext h2 { margin: 0 0 10px; font: var(--type-label-strong); color: var(--ink-3); } .gread .gnext .gl { grid-template-columns: 1fr 1fr; }
 /* Narrower than the two columns fit: the screen goes under its text, and Next stacks */
 @media (max-width: 1100px) { .gstep { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
-@media (max-width: 760px) { .rd { width: calc(100% - 40px); } .rd .gnext .gl { grid-template-columns: minmax(0, 1fr); } .gstep .snip { white-space: pre-wrap; overflow-wrap: anywhere; } }
+@media (max-width: 760px) { .gread { width: calc(100% - 40px); } .gread .gnext .gl { grid-template-columns: minmax(0, 1fr); } .gstep .snip { white-space: pre-wrap; overflow-wrap: anywhere; } }
 @media (max-width: 760px) { .gpage { width: calc(100% - 40px); } }

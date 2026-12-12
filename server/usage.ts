@@ -1,8 +1,8 @@
 // Settings › Usage (sc-settings-usage, -runs, -run; D063): Declar's own runs, and each agent's plan limits as the agent
 // reports them. Nothing here is estimated: a limit Declar can't read from the agent is not shown.
 import { execFile } from 'node:child_process'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { Provider, Thread } from '../shared/workspace.ts'
@@ -51,16 +51,46 @@ export type Meter = { label: string; pct: number; reset?: string; resetsAt?: str
 export type Limits = { provider: Provider; meters: Meter[]; updated?: string; error?: string }
 
 /** Claude Code's own /usage, run without a session (`claude -p /usage` answers locally and spends nothing). */
-export function parseClaudeUsage(text: string): Meter[] {
+export function parseClaudeUsage(text: string, now = Date.now()): Meter[] {
   return text.split('\n').flatMap(line => {
     const m = /^\s*(Current [^:]+):\s*(\d+(?:\.\d+)?)% used(?:.*?·\s*resets\s+(.+?))?\s*$/i.exec(line)
     if (!m) return []
-    const reset = m[3]?.replace(/\s*\([^)]*\)\s*$/, '')
-    return [{ label: m[1], pct: Number(m[2]), ...(reset ? { reset: 'Resets ' + reset } : {}) }]
+    if (!m[3]) return [{ label: m[1], pct: Number(m[2]) }]
+    // The reset as a time, so the window shows it in the frame's format in the person's own time zone; as printed if it won't parse
+    const at = resetAt(m[3], now)
+    return [{ label: m[1], pct: Number(m[2]), ...(at ? { resetsAt: at } : { reset: 'Resets ' + m[3].replace(/\s*\([^)]*\)\s*$/, '') }) }]
   })
 }
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+/** The UTC offset of an IANA zone at a moment, in minutes. */
+function offsetIn(zone: string, ms: number) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
+    .formatToParts(new Date(ms)).map(p => [p.type, p.value]))
+  return (Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute) - Math.floor(ms / 60_000) * 60_000) / 60_000
+}
+/** "Dec 19 at 12:59pm (Asia/Jerusalem)" or "3am (Asia/Jerusalem)": the next such moment after now, as an ISO time. */
+export function resetAt(text: string, now = Date.now()): string | undefined {
+  const m = /^(?:([A-Za-z]{3})[a-z]*\s+(\d{1,2})\s+at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*(?:\(([^)]+)\))?$/i.exec(text.trim())
+  if (!m) return undefined
+  const zone = m[6] || Intl.DateTimeFormat().resolvedOptions().timeZone
+  try { offsetIn(zone, now) } catch { return undefined }
+  const hour = (+m[3] % 12) + (m[5].toLowerCase() === 'pm' ? 12 : 0), minute = +(m[4] ?? 0)
+  const month = m[1] ? MONTHS.indexOf(m[1].toLowerCase()) : -1
+  if (m[1] && month < 0) return undefined
+  const local = (y: number, mo: number, d: number) => { const guess = Date.UTC(y, mo, d, hour, minute); return guess - offsetIn(zone, guess - offsetIn(zone, guess) * 60_000) * 60_000 }
+  const today = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(new Date(now))
+  const part = (type: string) => +today.find(p => p.type === type)!.value
+  let at = m[1] ? local(part('year'), month, +m[2]) : local(part('year'), part('month') - 1, part('day'))
+  if (at < now - 60_000) at = m[1] ? local(part('year') + 1, month, +m[2]) : at + 86_400_000
+  return new Date(at).toISOString()
+}
 async function claudeLimits(): Promise<Limits> {
-  const { stdout } = await run('claude', ['-p', '/usage', '--output-format', 'json'], { timeout: 45_000, maxBuffer: 4 << 20 })
+  // In an empty folder with no settings, hooks, MCP servers or tools, so no project's configuration runs (as the composer does)
+  const cwd = mkdtempSync(join(tmpdir(), 'declar-usage-'))
+  let stdout: string
+  try {
+    stdout = (await run('claude', ['-p', '/usage', '--output-format', 'json', '--setting-sources', '', '--strict-mcp-config', '--tools', ''], { cwd, timeout: 45_000, maxBuffer: 4 << 20 })).stdout
+  } finally { rmSync(cwd, { recursive: true, force: true }) }
   const meters = parseClaudeUsage(String(JSON.parse(stdout).result ?? ''))
   return { provider: 'claude', meters, updated: new Date().toISOString(), ...(meters.length ? {} : { error: 'Claude Code didn’t report its limits.' }) }
 }

@@ -10,11 +10,13 @@ process.env.DECLAR_DATA_DIR = join(root, 'data')
 process.env.CODEX_HOME = join(root, 'codex')
 const { limitsOf, parseClaudeUsage, parseCodexLog, runsOf } = await import('../server/usage.ts')
 
-test('Claude Code’s /usage lines become meters, with the time zone dropped from the reset', () => {
-  const meters = parseClaudeUsage('Current session: 4% used · resets 3am (Asia/Jerusalem)\nCurrent week (all models): 12% used · day 1 of 7 · resets Dec 19 at 1pm (Asia/Jerusalem)\nSomething else')
+test('Claude Code’s /usage lines become meters, each reset a time to show in the person’s own zone', () => {
+  const now = Date.parse('2026-12-12T23:15:00Z')
+  const meters = parseClaudeUsage('Current session: 4% used · resets 3am (Asia/Jerusalem)\nCurrent week (all models): 12% used · day 1 of 7 · resets Dec 19 at 12:59pm (Asia/Jerusalem)\nCurrent week (Fable): 0% used · resets whenever\nSomething else', now)
   assert.deepEqual(meters, [
-    { label: 'Current session', pct: 4, reset: 'Resets 3am' },
-    { label: 'Current week (all models)', pct: 12, reset: 'Resets Dec 19 at 1pm' }
+    { label: 'Current session', pct: 4, resetsAt: '2026-12-13T01:00:00.000Z' },
+    { label: 'Current week (all models)', pct: 12, resetsAt: '2026-12-19T10:59:00.000Z' },
+    { label: 'Current week (Fable)', pct: 0, reset: 'Resets whenever' }
   ])
 })
 

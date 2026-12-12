@@ -87,7 +87,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       // Settings › Usage (sc-settings-usage, D063): Declar's agent runs in every project, and an agent's limits as it reports them
       if (req.method === 'GET' && url.pathname === '/api/runs') return json(res, allRuns())
       const limits = url.pathname.match(/^\/api\/usage\/([a-z]+)$/)
-      if (req.method === 'GET' && limits) return json(res, await limitsOf(z.enum(providers).parse(limits[1])))
+      // POST, so a page on another site can't start the agent with a simple GET (POSTs carry an Origin, checked above)
+      if (req.method === 'POST' && limits) return json(res, await limitsOf(z.enum(providers).parse(limits[1])))
       if (req.method === 'GET' && url.pathname === '/api/repos') return json(res, localRepos())
       if (req.method === 'GET' && url.pathname === '/api/library') return json(res, libraryIndex().map(entry => ({ ...entry, workspace: libraryWorkspaceId(entry.id) })))
       const library = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)$/)

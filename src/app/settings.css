@@ -32,14 +32,15 @@
 .who b.dim { color: var(--ink-3); } .who .sp { flex: 1; }
 .spane .d-err { margin: 12px 0 0; }
 /* Appearance */
-.two { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--window); }
-.two button { height: 26px; padding: 0 12px; border-radius: var(--r-pill); display: inline-flex; align-items: center; gap: 6px; font: var(--type-label-strong); color: var(--ink-3); }
-.two button:hover:not(.on) { color: var(--ink); } .two button.on { background: var(--object); color: var(--ink); box-shadow: var(--elev-card); }
+
+.spane .two { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--window); }
+.spane .two button { height: 26px; padding: 0 12px; border-radius: var(--r-pill); display: inline-flex; align-items: center; gap: 6px; font: var(--type-label-strong); color: var(--ink-3); }
+.spane .two button:hover:not(.on) { color: var(--ink); } .spane .two button.on { background: var(--object); color: var(--ink); box-shadow: var(--elev-card); }
 /* Usage: tabs, the header line with Refresh, limits as bars, Runs as activity squares and a table, a run opened in place */
 .utabs { display: inline-flex; flex-wrap: nowrap; gap: 2px; padding: 2px; margin-bottom: 16px; border-radius: var(--r-pill); background: var(--window); max-width: 100%; overflow-x: auto; }
 .utabs button { height: 28px; padding: 0 10px; border-radius: var(--r-pill); display: inline-flex; align-items: center; gap: 6px; font: var(--type-label-strong); color: var(--ink-3); white-space: nowrap; flex: none; }
 .utabs button:hover:not(.on) { color: var(--ink); } .utabs button.on { background: var(--object); color: var(--ink); box-shadow: var(--elev-card); }
-.uh { display: flex; align-items: center; min-height: 32px; margin: -8px 0 8px; } .uh small { font: var(--type-label); color: var(--ink-3); } .uh .sp { flex: 1; }
+.spane .uh { display: flex; align-items: center; min-height: 32px; margin: -8px 0 8px; } .spane .uh small { font: var(--type-label); color: var(--ink-3); } .spane .uh .sp { flex: 1; }
 .sl .r.mt { min-height: 56px; } .sl .bar { width: 200px; height: 6px; border-radius: var(--r-pill); background: var(--inset); overflow: hidden; flex: none; }
 .sl .bar i { display: block; height: 100%; border-radius: inherit; background: var(--ink); }
 .sl .pc { width: 72px; text-align: right; font: var(--type-label-strong); font-variant-numeric: tabular-nums; color: var(--ink-2); flex: none; }
@@ -62,12 +63,12 @@ button.ut { width: 100%; padding: 0; background: none; } button.ut:hover { backg
 .ut.st3 .i { color: var(--positive); } .ut.st3.bad .i { color: var(--warn); }
 /* Keyboard shortcuts (sc-shortcuts, more.shortcut_cols): its own dialog, two columns, keycaps, no cards and no lines */
 .d-dialog.kdlg { width: 680px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow: auto; outline: none; }
-.kh { display: flex; align-items: center; } .kh .sp { flex: 1; }
+.kdlg .kh { display: flex; align-items: center; } .kdlg .kh .sp { flex: 1; }
 .kc { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; } .kc > div { display: grid; gap: 28px; align-content: start; }
 .kc h4 { margin: 0 0 6px; font: var(--type-label-strong); color: var(--ink-3); }
-.kr { display: flex; align-items: center; justify-content: space-between; height: 34px; font: var(--type-body); }
-.kr .k { display: flex; gap: 4px; }
-.kr .k i { font-style: normal; min-width: 24px; height: 24px; padding: 0 6px; border-radius: var(--radius-6); background: var(--window); color: var(--ink); display: grid; place-items: center; font: var(--type-label-strong); }
+.kdlg .kr { display: flex; align-items: center; justify-content: space-between; height: 34px; font: var(--type-body); }
+.kdlg .kr .k { display: flex; gap: 4px; }
+.kdlg .kr .k i { font-style: normal; min-width: 24px; height: 24px; padding: 0 6px; border-radius: var(--radius-6); background: var(--window); color: var(--ink); display: grid; place-items: center; font: var(--type-label-strong); }
 /* Tablet and phone: the window fills the screen less a margin, and the tabs run across the top */
 @media (max-width: 760px) {
   .swin { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
@@ -88,3 +89,7 @@ button.ut { width: 100%; padding: 0; background: none; } button.ut:hover { backg
 .phone .scrim > .swin, .phone .scrim > .kdlg { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-width: none; height: 90dvh; max-height: 90dvh;
   border-radius: 20px 20px 0 0; padding-bottom: env(safe-area-inset-bottom); }
 .phone .scrim > .kdlg { height: auto; }
+
+/* A fade at the edge where a sideways row of tabs is cut (D055), as the bottom bar's group filter */
+.snav[data-cut], .utabs[data-cut] { --fade-l: 0px; --fade-r: 0px; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%); }
+.snav[data-cut*="l"], .utabs[data-cut*="l"] { --fade-l: 24px; } .snav[data-cut*="r"], .utabs[data-cut*="r"] { --fade-r: 24px; }

@@ -16,9 +16,9 @@ export const Photo = ({ account }: { account: Account }) => !account ? null
 export const cx = (...names: (string | false | undefined | null)[]) => names.filter(Boolean).join(' ')
 
 // ---------- Outside a project (D027, Surf): the open sidebar
-export function Sidebar({ on, projects, current, account, accountOpen, onAccount, onSearch }: {
+export function Sidebar({ on, projects, current, account, accountOpen, onAccount, onAddName, onSearch }: {
   on: 'home' | 'projects' | 'library' | 'search' | ''; projects: Project[]; current?: string; account: Account
-  accountOpen: boolean; onAccount: () => void; onSearch: () => void
+  accountOpen: boolean; onAccount: () => void; onAddName: () => void; onSearch: () => void
 }) {
   const nv = (key: string, icon: string, text: string, to?: string, action?: () => void) =>
     <a className={cx('nv', on === key && 'on')} href={to} onClick={action ? e => { e.preventDefault(); action() } : undefined}><Icon name={icon} />{text}</a>
@@ -32,7 +32,9 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
       <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} />{project.title}</a>)}
     <span className="sp" style={{ flex: 1 }} />
     {nv('library', 'books', 'Library', href({ page: 'library' }))}
-    <button className={cx('acct', accountOpen && 'is-open')} onClick={onAccount} aria-expanded={accountOpen} aria-label="Account"><span className="d-av"><Photo account={account} /></span>{account && (account.name || 'Not signed in')}</button>
+    {/* The name; with none, the GitHub login; with neither, Add your name, which opens Profile (build-questions, 12 Dec 23:15) */}
+    {account && !account.name ? <button className="acct" onClick={onAddName}><span className="d-av"><Photo account={account} /></span>Add your name</button>
+      : <button className={cx('acct', accountOpen && 'is-open')} onClick={onAccount} aria-expanded={accountOpen} aria-label="Account"><span className="d-av"><Photo account={account} /></span>{account?.name}</button>}
   </nav>
 }
 
@@ -84,8 +86,9 @@ export function AreaMenu({ id, on, counts, close }: { id: string; on: Area; coun
 
 // Floating at the bottom of the page (Surf): this view's filter, and the system's check status at the right.
 // The group filter scrolls sideways when its groups don't fit; a fade marks the edge that is cut (D055), the thumb is the overlay scrollbar (D040)
-function Seg({ seg, on, onSeg }: { seg: string[]; on?: string; onSeg?: (value: string) => void }) {
-  const ref = useRef<HTMLSpanElement>(null)
+/** Which edges of a sideways-scrolling row are cut ('l', 'r', both or none), for the fade at a cut edge (D055) */
+export function useEdgeCut<T extends HTMLElement>(count: number) {
+  const ref = useRef<T>(null)
   const [cut, setCut] = useState('')
   useEffect(() => {
     const el = ref.current
@@ -95,10 +98,14 @@ function Seg({ seg, on, onSeg }: { seg: string[]; on?: string; onSeg?: (value: s
     el.addEventListener('scroll', look, { passive: true })
     const watch = new ResizeObserver(look); watch.observe(el)
     return () => { el.removeEventListener('scroll', look); watch.disconnect() }
-  }, [seg.length])
+  }, [count])
+  return [ref, cut || undefined] as const
+}
+function Seg({ seg, on, onSeg }: { seg: string[]; on?: string; onSeg?: (value: string) => void }) {
+  const [ref, cut] = useEdgeCut<HTMLSpanElement>(seg.length)
   // The picked group stays in view
   useEffect(() => { ref.current?.querySelector<HTMLElement>('button.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [on])
-  return <span className="seg" ref={ref} data-cut={cut || undefined}>{seg.map(s => <button key={s} className={s === on ? 'on' : ''} onClick={() => onSeg?.(s)}>{s}</button>)}</span>
+  return <span className="seg" ref={ref} data-cut={cut}>{seg.map(s => <button key={s} className={s === on ? 'on' : ''} onClick={() => onSeg?.(s)}>{s}</button>)}</span>
 }
 export function FloatBar({ seg, on, onSeg, checks, change }: { seg?: string[]; on?: string; onSeg?: (value: string) => void; checks?: string; change?: { title: string; onReview: () => void } }) {
   const ok = checks === 'No findings'

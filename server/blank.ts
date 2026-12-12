@@ -38,7 +38,7 @@ export function createBlank(input: { path?: string }) {
     messages: [{
       role: 'assistant',
       text: `${name} is empty. Tell me the look you want and I’ll draft it as one change, or start another way.`,
-      next: [{ icon: 'images', label: 'Start from references', action: 'references' }, { icon: 'plus', label: 'Add tokens', action: 'open:color' }, { icon: 'app-window', label: 'Connect an app', action: 'connect-app' }]
+      next: [{ icon: 'images', label: 'Start from references', action: 'references' }, { icon: 'plus', label: 'Add tokens', action: 'add-token:color' }, { icon: 'app-window', label: 'Connect an app', action: 'connect-app' }]
     }]
   })
   return workspace(repo)

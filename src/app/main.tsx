@@ -271,7 +271,7 @@ function App() {
 
   const sideFor = (on: 'home' | 'projects' | 'library' | 'search' | '', current?: string) =>
     <Sidebar on={on} projects={projects} current={current} account={account} accountOpen={overlay === 'account'}
-      onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onSearch={() => { setSheet(false); setOverlay('search') }} />
+      onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onAddName={() => setPrefs('Profile')} onSearch={() => { setSheet(false); setOverlay('search') }} />
   let screen: ReactNode
   if (route.page === 'welcome') screen = <Welcome onStart={() => go({ page: 'first', step: 1 })} />
   else if (route.page === 'first') screen = <FirstRun connections={connections} provider={profile.provider} onProvider={setProvider} at={route.step}
@@ -298,6 +298,8 @@ function App() {
         else if (action === 'describe') setFocus(f => f + 1)
         else if (action === 'references') { setInto(workspace.repo); setOverlay('references') }
         else if (action === 'connect-app') setOverlay('connect-app')
+        // Add tokens on a blank system: Color › Tokens with Add token open (sc-add-token), since there are no rows yet
+        else if (action === 'add-token:color') { go({ page: 'project', id: workspace.repo.id, area: 'color', view: 'tokens' }); areaUi.setDialog('add-token:color') }
         else if (action.startsWith('open:')) go({ page: 'project', id: workspace.repo.id, area: action.slice(5) as Area })
         else if (action === 'apply') { const draft = draftOf(workspace); if (draft) void applyDraft(draft.id, 'Apply') }
         else if (action.startsWith('ask:')) void conversation.send(action.slice(4), [])

@@ -37,7 +37,7 @@ export function GuidesPage({ guide }: { guide?: string }) {
     const k = flat.indexOf(item)
     // Next: the two guides after this one in the list, wrapping, so every page leads on
     const next = [1, 2].map(j => flat[(k + j) % flat.length])
-    return <div className="rd">
+    return <div className="gread">
       <a className="gup" href={href({ page: 'guides' })}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Guides</a>
       <div className="hd"><Mark icon={item.icon} color={item.color} big /><div><h1>{item.title}</h1><p className="lead">{lead}</p></div></div>
       {steps.map((step, i) => <section key={step.title} className="gstep"><div><span className="n">Step {i + 1}</span><b>{step.title}</b><p>{step.text}</p>{step.command && <Snip command={step.command} />}</div>

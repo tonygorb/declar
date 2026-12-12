@@ -8,7 +8,7 @@ import type { Limits, Run } from '../../server/usage.ts'
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, Logo, Tile } from './icons.tsx'
 import { ago } from './pages.tsx'
-import { cx } from './shell.tsx'
+import { cx, useEdgeCut } from './shell.tsx'
 import './settings.css'
 
 export const settingsTabs = [['user-circle', 'Profile'], ['robot', 'Agents'], ['gauge', 'Usage'], ['plugs-connected', 'Outside agents'],
@@ -36,6 +36,8 @@ export function SettingsWindow({ tab, onTab, close, connections, profile, savePr
   tab: SettingsTab; onTab: (tab: SettingsTab) => void; close: () => void; connections?: Connections; profile: Profile; saveProfile: (next: Profile) => void
   setTheme: (theme: Profile['theme']) => void; refresh: () => void; version: string; outside: ReactNode; onOpenChange: (project: string, proposal: string) => void
 }) {
+  // On phones the tabs are one sideways-scrolling row; a fade marks a cut edge (round 3 rule, D055)
+  const [navRef, navCut] = useEdgeCut<HTMLElement>(settingsTabs.length)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.querySelector('.d-dialog')) close() }
@@ -69,7 +71,7 @@ export function SettingsWindow({ tab, onTab, close, connections, profile, savePr
   }
   return <div className="scrim" onPointerDown={event => { if (event.target === event.currentTarget) close() }}>
     <div ref={box} className="swin" role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1}>
-      <nav className="snav" role="tablist" aria-label="Settings"><h3>Settings</h3>
+      <nav className="snav" ref={navRef} data-cut={navCut} role="tablist" aria-label="Settings"><h3>Settings</h3>
         {settingsTabs.map(([icon, name]) => <button key={name} role="tab" aria-selected={tab === name} className={cx(tab === name && 'on')} onClick={() => onTab(name)}>
           <Icon name={icon} />{name}</button>)}</nav>
       <div className="spane" role="tabpanel" aria-label={tab}><button className="d-ib x" aria-label="Close" onClick={close}><Icon name="x" /></button>
@@ -170,6 +172,7 @@ function Usage({ connections, onOpenChange }: { connections?: Connections; onOpe
   const [view, setView] = useState<'Runs' | Provider>('Runs')
   const [runs, setRuns] = useState<Run[]>()
   const [open, setOpen] = useState<Run>()
+  const [tabsRef, tabsCut] = useEdgeCut<HTMLDivElement>(providers.length)
   useEffect(() => { void api.runs().then(setRuns, () => setRuns([])) }, [])
   // An agent you have set up is one that is installed on this computer
   const agents = providers.filter(id => connections?.[id] && connections[id].state !== 'unavailable')
@@ -186,15 +189,16 @@ function Usage({ connections, onOpenChange }: { connections?: Connections; onOpe
       <p className="note">No commands run, no files written.</p>
     </>
   }
-  const tabs = <div className="utabs" role="tablist" aria-label="Usage">
+  const tabs = <div className="utabs" ref={tabsRef} data-cut={tabsCut} role="tablist" aria-label="Usage">
     <button role="tab" aria-selected={view === 'Runs'} className={cx(view === 'Runs' && 'on')} onClick={() => setView('Runs')}><Icon name="list-bullets" size={14} />Runs</button>
     {agents.map(id => <button key={id} role="tab" aria-selected={view === id} className={cx(view === id && 'on')} onClick={() => setView(id)}><AgentMark name={providerNames[id]} size={14} />{providerNames[id]}</button>)}</div>
   if (view !== 'Runs') return <>{tabs}<AgentLimits key={view} provider={view} /></>
   const since = Date.now() - WEEKS * 7 * 86_400_000
   const recent = (runs ?? []).filter(run => Date.parse(run.at) >= since)
   return <>{tabs}
-    <div className="uh"><small>{!runs ? 'Counting…' : (recent.length === 1 ? '1 run' : recent.length + ' runs') + ' in the last ' + WEEKS + ' weeks' + (recent.length ? ' · ' + took(recent.reduce((n, run) => n + run.seconds, 0)) + ' in all' : '')}</small></div>
+    <div className="uh"><small>{!runs ? ' ' : (recent.length === 1 ? '1 run' : recent.length + ' runs') + ' in the last ' + WEEKS + ' weeks' + (recent.length ? ' · ' + took(recent.reduce((n, run) => n + run.seconds, 0)) + ' in all' : '')}</small></div>
     <Heat runs={recent} />
+    {!runs && <div className="skel" aria-busy="true" aria-label="Reading the runs"><i /><i /><i /></div>}
     {runs && (runs.length ? <div className="utab"><div className="ut hd"><span>Run</span><span>Agent</span><span className="nm">Took</span><span className="nm">When</span><span /></div>
       {runs.map(run => <button key={run.id} className="ut" onClick={() => setOpen(run)}><span><b>{run.title}</b><small>{run.project.title} · {run.kind}</small></span>
         <span className="ag2"><AgentMark name={providerNames[run.provider]} size={14} />{providerNames[run.provider]}</span>
@@ -213,10 +217,12 @@ function AgentLimits({ provider }: { provider: Provider }) {
   const updated = limits?.updated ? ' · updated ' + ago(limits.updated) : ''
   const reset = (meter: Limits['meters'][number]) => meter.reset ?? (meter.resetsAt ? 'Resets ' + resetText(meter.resetsAt) : '')
   return <>
-    <div className="uh"><small>{loading ? 'Asking ' + name + '…' : source + updated}</small><span className="sp" />
+    <div className="uh"><small>{loading ? source : source + updated}</small><span className="sp" />
       {plan[provider] && <button className="d-btn quiet" disabled={loading} onClick={load}><Icon name="arrows-clockwise" size={14} />Refresh</button>}</div>
     {limits && limits.meters.length > 0 && <Rows>{limits.meters.map(meter => <div key={meter.label} className="r mt"><span className="tx"><b>{meter.label}</b><small>{reset(meter)}</small></span><span className="sp" />
       <span className="bar"><i style={{ width: Math.min(100, meter.pct) + '%' }} /></span><span className="pc">{Math.round(meter.pct)}% used</span></div>)}</Rows>}
+    {/* Loading (sc-states-2): the tab keeps its shape and the rows fill in, no words of its own */}
+    {loading && !limits?.meters.length && <div className="skel" aria-busy="true" aria-label={'Reading ' + name + '’s limits'}><i /><i /></div>}
     {!loading && limits && !limits.meters.length && <p className="note">{limits.error ?? name + ' doesn’t report plan limits to Declar.'}</p>}
   </>
 }

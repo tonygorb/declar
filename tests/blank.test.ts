@@ -27,7 +27,7 @@ test('A blank system gets its own Git folder, an empty system and Declar’s fir
   assert.deepEqual(Object.keys(made.system.tokens), [])
   const [first] = threads(made.repo)
   assert.match(first.messages[0].text, /^my-system is empty\./)
-  assert.deepEqual(first.messages[0].next?.map(n => n.action), ['references', 'open:color', 'connect-app'])
+  assert.deepEqual(first.messages[0].next?.map(n => n.action), ['references', 'add-token:color', 'connect-app'])
   assert.throws(() => createBlank({ path: join(root, 'my-system') }), /already has files/)
 })
 
