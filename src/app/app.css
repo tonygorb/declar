@@ -85,7 +85,7 @@ html, body { margin: 0; background: var(--page); }
 /* The sidebar (outside a project) and the rail (inside one) line up: the mark at the same spot, each icon on the rail's
    32 px row, so entering a project folds the sidebar to the rail without anything jumping (and the view transition morphs it) */
 .d-side .brand { padding: 0 2px; margin-bottom: 18px; color: inherit; } .d-side .brand .mark, .d-rail .mark { view-transition-name: d-logo; }
-.d-side .nv { height: 32px; padding: 0 6px; } .d-side .nv + .nv { margin-top: 4px; }
+.d-side .nv { height: 32px; padding: 0 8px; } .d-side .nv + .nv { margin-top: 4px; }
 .d-side, .d-rail { view-transition-name: d-nav; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; animation-timing-function: cubic-bezier(.2, 0, 0, 1); }
 ::view-transition-group(d-nav), ::view-transition-group(d-logo) { animation-duration: 240ms; animation-timing-function: cubic-bezier(.2, 0, 0, 1); }
@@ -116,3 +116,8 @@ html, body { margin: 0; background: var(--page); }
 .vfam { display: flex; align-items: center; gap: 8px; min-width: 0; } .vfam .pill { flex: none; } .vfam > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A long list scrolls under its "New …" row, which stays in reach at the bottom of the menu */
 .d-smenu .new { position: sticky; bottom: -6px; margin: 0 -6px -6px; padding: 0 6px 6px; background: inherit; display: grid; gap: 2px; }
+/* Sidebar and rail share every icon's place, to the pixel, so folding one into the other moves nothing but the labels:
+   nav icons at x 20 (rail's 32px buttons at x 12), Library's row and the avatar on the rail's rows at the bottom (16px edge, 4px gap) */
+.d-side { padding-bottom: 16px; }
+.d-side .acct { height: 28px; padding: 0 2px; margin-top: 4px; gap: 10px; }
+.d-side .nv + .acct { margin-top: 4px; }
