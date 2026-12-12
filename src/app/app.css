@@ -56,7 +56,9 @@ html, body { margin: 0; background: var(--page); }
 /* The design's frames are fixed at 1440×900; the app fills the real window, so the welcome and the first run center in it */
 .d .ob { height: 100dvh; }
 /* Pages scroll: the design drew one screenful (overflow hidden); the page header and bar stay, the body moves under the bottom bar */
-.page > .body { overflow-y: auto; overscroll-behavior: contain; }
+/* The page scrolls at the pane's right edge, as in Finder, Figma and Linear: the scroller spans the whole pane and the
+   880px column is kept by padding, not by a narrow box (a narrow box put the scrollbar beside the content) */
+:where(.page) > .body { overflow-y: auto; overscroll-behavior: contain; max-width: none; padding-left: max(40px, calc((100% - 880px) / 2 + 40px)); padding-right: max(40px, calc((100% - 880px) / 2 + 40px)); }
 /* The bottom bar is as tall as its pills, so a centered filter sits 16 px above the window's edge like the check pill */
 .fb { min-height: 32px; }
 /* Stacked rows never touch: hovered and current rows keep a 2 px gap (sidebar, menus, search, history) */
