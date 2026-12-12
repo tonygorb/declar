@@ -9,7 +9,8 @@ import { isAlias, referencesIn, type TokenType } from './tokens.ts'
 import { tokensFormat, tokensStudioToDtcg } from './tokens-file.ts'
 import { readColor, readValue } from './css-tokens.ts'
 
-export type TokenFile = { name: string; text: string; collection?: string }
+/** One JSON file; `from` names the zip or folder it came in, when it came in one. */
+export type TokenFile = { name: string; text: string; collection?: string; from?: string }
 export type Read = {
   kind: 'figma' | 'tokens'
   format: string
@@ -232,18 +233,17 @@ export function readFigma(files: TokenFile[]): Read {
   const byGroup = new Map<string, string[]>()
   for (const id of Object.keys(kept)) { const g = groupOf.get(id)!; byGroup.set(g, [...(byGroup.get(g) ?? []), id]) }
   return {
-    kind: 'figma', format: 'Figma variables export', title: titleOf(files, collections), modes, tokens: kept, groups: [...byGroup],
+    kind: 'figma', format: 'Figma variables export', title: titleOf(files), modes, tokens: kept, groups: [...byGroup],
     hidden: hidden.filter(id => kept[id]), deprecated: 0, variables,
     skipped: [...skipped].map(([what, count]) => ({ what, count })),
     collections: collections.map(c => ({ name: c.name, named: c.named, modes: c.modes, variables: c.vars.size })), issues
   }
 }
 
-/** The zip or folder names when the files came in one, otherwise the file names. */
-function titleOf(files: TokenFile[], collections: Collection[]) {
-  const named = collections.filter(c => c.hint).map(c => c.name)
-  if (named.length === collections.length) return list(named)
-  return files.length > 2 ? files[0].name + ' and ' + (files.length - 1) + ' more' : list(files.map(file => file.name))
+/** What was dropped: each zip or folder once, and each loose file. */
+function titleOf(files: TokenFile[]) {
+  const names = [...new Set(files.map(file => file.from ?? file.name))]
+  return names.length > 2 ? names[0] + ' and ' + (names.length - 1) + ' more' : list(names)
 }
 
 /** Drops a token that does not resolve in every mode (an alias whose target stayed out), until the rest is a valid system. */

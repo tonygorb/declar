@@ -26,8 +26,8 @@ export function decodeUploads(uploads: Upload[]): { files: TokenFile[]; fig?: st
     if (isZip(bytes)) {
       const entries = unzip(bytes)
       if (entries.some(entry => entry.name === 'canvas.fig')) return { files: [], fig: upload.name }
-      for (const entry of entries) if (/\.json$/i.test(entry.name)) files.push({ name: entry.name.split('/').pop()!, text: new TextDecoder().decode(entry.data), collection: upload.name.replace(/\.zip$/i, '') })
-    } else files.push({ name: upload.name, text: new TextDecoder().decode(bytes), ...(folder ? { collection: folder } : {}) })
+      for (const entry of entries) if (/\.json$/i.test(entry.name)) files.push({ name: entry.name.split('/').pop()!, text: new TextDecoder().decode(entry.data), collection: upload.name.replace(/\.zip$/i, ''), from: upload.name })
+    } else files.push({ name: upload.name, text: new TextDecoder().decode(bytes), ...(folder ? { collection: folder, from: folder } : {}) })
   }
   return { files }
 }

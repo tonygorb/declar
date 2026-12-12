@@ -63,6 +63,10 @@ test('a collection Figma zipped (Export modes) is read from the zip, its name fr
   assert.equal(Object.keys(read.tokens).length, 72)
   assert.equal(aliasCount(read.tokens), 0)
   assert.match(read.issues.join(' '), /144 values point to variables in a collection that isn’t in these files/)
+  // The title names what was dropped: the zip, then a loose file beside it
+  assert.equal(read.title, 'origin.zip')
+  const mixed = decodeUploads([upload('lightspark-origin/origin.zip'), upload('lightspark-origin/primitives/Value.tokens.json', 'Value.tokens.json')])
+  assert.equal(readDropped(mixed.files).title, 'origin.zip and Value.tokens.json')
 })
 
 test('same-collection aliases ({bg.primary}) and variables hidden from publishing', () => {

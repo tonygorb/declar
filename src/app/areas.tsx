@@ -184,7 +184,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
     <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key], modes[0])) }}><Icon name="copy" /><span>Copy value</span></button>
     <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
   const title = area === 'color' ? 'Color tokens' : 'Typography tokens'
-  const line = [plural(base.length, 'token'), area === 'color' ? modesLine(system) + (columns.many && !compact ? ', ' + columns.shown.length + ' shown' : '') : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const line = [plural(base.length, 'token'), area === 'color' ? (columns.many && !compact ? modes.length + ' modes, ' + columns.shown.length + ' shown' : modesLine(system)) : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const seg = compact ? (modes.length > 1 ? modes : undefined) : allGroups.length > 1 ? ['All', ...allGroups.map(g => g.name)] : undefined
   return <Frame p={p} seg={seg} on={compact ? phoneMode : filter} onSeg={compact ? setPhoneMode : setFilter}>{p.bar}
     <PageHead title={title} line={line} tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<>{!compact && <ModesShown state={columns} label="Modes" />}<More onExport={p.onExport} /></>} onAdd={() => p.ui.setDialog('add-token:' + area)} add="Add token">
