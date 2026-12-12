@@ -3,7 +3,7 @@
 // finding's fix as a change that edits the code, and the check status the Overview and the floating bar show.
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { CheckEvent, CheckRun } from '../../server/check.ts'
-import { checkSteps, type Finding, type Place } from '../../shared/check.ts'
+import { checkAreas, checkSteps, type Area, type Finding, type Place } from '../../shared/check.ts'
 import { modesOf, type Proposal } from '../../shared/system.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
 import { api, request, stream } from '../api.ts'
@@ -20,9 +20,9 @@ const scope = (id: string) => '/api/workspace/' + id
 export const checkApi = {
   last: (id: string) => request<CheckRun | null>(scope(id) + '/check'),
   /** Runs Check, telling each step as it starts and ends; resolves with the run */
-  async run(id: string, thread: boolean, onStep: (label: string, state: StagePill['state']) => void) {
+  async run(id: string, thread: boolean, onStep: (label: string, state: StagePill['state']) => void, retry = false) {
     let run: CheckRun | undefined
-    await stream<CheckEvent>(scope(id) + '/check', { thread }, event => {
+    await stream<CheckEvent>(scope(id) + '/check', { thread, retry }, event => {
       if (event.type === 'error') throw new Error(event.text)
       if (event.type === 'step') onStep(event.label, event.state)
       else run = event.run
@@ -43,14 +43,15 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
   const revision = workspace?.revision
   useEffect(() => { setRun(undefined); if (live) void checkApi.last(repo!).then(setRun, () => setRun(null)) }, [repo, live])
   const showThread = useCallback(async (id?: string) => { if (!repo || !id) return; const t = (await api.threads(repo)).find(item => item.id === id); if (t) show(t) }, [repo, show])
-  const start = useCallback(async (thread: boolean) => {
+  const start = useCallback(async (thread: boolean, retry = false) => {
     if (!repo) return
     setRunning(true); setError('')
-    // Every step waits until the server says it started (sc-check-working: real progress, never paced)
-    setSteps(workspace ? checkSteps(workspace.system).map(step => ({ label: step.label, state: '' })) : [])
+    // Every step waits until the server says it started (sc-check-working: real progress, never paced). Try again shows only the steps it re-runs.
+    const failed = retry ? run?.failed?.map(f => f.label) : undefined
+    setSteps(workspace ? checkSteps(workspace.system).filter(step => !failed?.length || failed.includes(step.label)).map(step => ({ label: step.label, state: '' })) : [])
     const onStep = (label: string, state: StagePill['state']) => setSteps(list => list.map(step => step.label === label ? { ...step, state } : step))
-    try { const next = await checkApi.run(repo, thread, onStep); setRun(next); if (thread) await showThread(next.thread) } catch (e) { setError((e as Error).message) } finally { setRunning(false) }
-  }, [repo, showThread, workspace])
+    try { const next = await checkApi.run(repo, thread, onStep, retry); setRun(next); if (thread) await showThread(next.thread) } catch (e) { setError((e as Error).message) } finally { setRunning(false) }
+  }, [repo, showThread, workspace, run?.failed])
   // The status stays true to the code: a system that changed since the last run is checked again, quietly
   useEffect(() => { if (live && run && revision && run.revision !== revision && !running) void start(false) }, [live, run, revision, running, start])
   const fix = useCallback(async (finding: string) => {
@@ -114,8 +115,11 @@ export function CheckPage({ workspace, state, onReview }: { workspace: Workspace
       meta={<>{workspace.repo.name} · version {version(workspace)} · nothing changes while Declar checks</>} pills={pills} /></div>
   }
   if (!run) return <><PageHead title="Check" up={up} line={state.running ? 'Checking…' : state.error || 'Not checked yet'} acts={again} /><div className="body" /><FloatBar /></>
-  const areas = [...new Set(run.findings.map(f => f.area))]
+  // An area that couldn't be checked keeps its filter and shows one row (never a finding, never clean)
+  const failed = run.failed ?? []
+  const areas = [...new Set([...run.findings.map(f => f.area), ...failed.flatMap(f => f.areas)])].sort((a, b) => checkAreas.indexOf(a) - checkAreas.indexOf(b))
   const shown = run.findings.filter(f => area === 'All' || f.area === area)
+  const notChecked = failed.filter(f => area === 'All' || f.areas.includes(area as Area))
   const clean = run.clean
   const act = async (finding: Finding) => {
     const pending = state.pendingFix(finding)
@@ -128,11 +132,12 @@ export function CheckPage({ workspace, state, onReview }: { workspace: Workspace
     <PageHead title="Check" up={up} line={state.running ? 'Checking…' : line} acts={again} />
     <div className="body">
       <div className="ckf">
-        {run.findings.length > 0 && <span className="d-seg2" role="tablist">{['All', ...areas].map(a => <button key={a} role="tab" aria-selected={a === area} className={a === area ? 'on' : ''} onClick={() => setArea(a)}>{a}<small>{a === 'All' ? run.findings.length : run.findings.filter(f => f.area === a).length}</small></button>)}</span>}
-        {run.findings.length > 0 && clean.length > 0 && <span className="ckc"><Icon name="check-circle" size={14} />{cleanLine(clean)}</span>}
+        {run.findings.length + failed.length > 0 && <span className="d-seg2" role="tablist">{['All', ...areas].map(a => <button key={a} role="tab" aria-selected={a === area} className={a === area ? 'on' : ''} onClick={() => setArea(a)}>{a}{(n => n > 0 || a === 'All' ? <small>{n}</small> : null)(a === 'All' ? run.findings.length : run.findings.filter(f => f.area === a).length)}</button>)}</span>}
+        {run.findings.length + failed.length > 0 && clean.length > 0 && <span className="ckc"><Icon name="check-circle" size={14} />{cleanLine(clean)}</span>}
       </div>
-      {run.findings.length === 0 && <Empty icon="check-circle" text={nothingFound(workspace, run.paths)} />}
-      {shown.length > 0 && <div className="pfl ckl">{shown.map(f => {
+      {run.findings.length + failed.length === 0 && <Empty icon="check-circle" text={nothingFound(workspace, run.paths)} />}
+      {shown.length + notChecked.length > 0 && <div className="pfl ckl">{notChecked.map(f => <div className="pfw fr" key={'failed|' + f.label}><div className="pf"><span className="pi"><Icon name="x-circle" size={14} /></span><b>{f.label} wasn’t checked</b><small title={f.reason}>{f.reason}</small>
+        <button className="d-btn on-window" disabled={state.running} onClick={() => void state.start(false, true)}>Try again</button></div></div>)}{shown.map(f => {
         const pending = state.pendingFix(f)
         const label = pending ? 'Review fix' : f.action
         return <div className="pfw fr" key={f.id}><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b title={f.title}>{f.title}</b><small title={f.sub}>{f.sub}</small>

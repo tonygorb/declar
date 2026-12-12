@@ -3,12 +3,15 @@
 import { randomUUID } from 'node:crypto'
 import { codeTokensDraft, typeScaleDraft, type CodeArea } from '../shared/code-tokens.ts'
 import { applyChanges } from '../shared/system.ts'
-import { check, checkSteps, codeValues, fixFor, joinSteps, unsteppedAreas, type Area, type CheckResult, type CodeValues, type Finding } from '../shared/check.ts'
+import { check, checkSteps, codeValues, fixFor, joinSteps, unsteppedAreas, type Area, type CheckResult, type CheckStep, type CodeValues, type Finding } from '../shared/check.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
 import { afterImportApplied, importRun, sources } from './adopt.ts'
 import { draftProposal, getSettings, readData, readSystem, saveThread, threads, workspace, writeData } from './store.ts'
 
-export type CheckRun = CheckResult & { at: string; seconds: number; revision: string; version: number; thread?: string; fixes: Record<string, Finding>; failed?: string[] }
+export type CheckRun = CheckResult & { at: string; seconds: number; revision: string; version: number; thread?: string; fixes: Record<string, Finding>
+  /** Steps that couldn't run: never counted as findings, never clean, each with its reason and a Try again that re-runs only it */
+  failed?: { label: string; areas: Area[]; reason: string }[] }
+export type CheckOptions = { thread?: boolean; retry?: boolean; checkStep?: (step: CheckStep) => CheckResult }
 /** What the work stage hears while Check runs (sc-check-working): a step starts, ends, or fails; then the run. */
 export type CheckEvent = { type: 'step'; label: string; state: 'n' | 'd' | 'e' } | { type: 'done'; run: CheckRun } | { type: 'error'; text: string }
 const file = 'check.json'
@@ -21,21 +24,37 @@ export function lastCheck(repo: Repo) {
 }
 
 /** Check, step by step: each step yields as it starts and as it ends, a failed step is reported and skipped, then the run. */
-function* steps(repo: Repo, options: { thread?: boolean }): Generator<CheckEvent, CheckRun> {
+function* steps(repo: Repo, options: CheckOptions): Generator<CheckEvent, CheckRun> {
   const started = Date.now()
   const { system, initialized, revision } = readSystem(repo)
   if (!initialized) throw new Error('Check reads the system file. Import from code or start a system first.')
   const code = sources(repo)
+  const previous = lastCheck(repo)
+  // Try again re-runs only the steps that failed, on the same system; anything else is a whole run
+  const retrying = options.retry && previous?.failed?.length && previous.revision === revision ? previous.failed.map(f => f.label) : undefined
+  const runStep = options.checkStep ?? ((step: CheckStep) => check(system, code, { only: { areas: step.areas, mode: step.mode } }))
   const parts: CheckResult[] = []
-  const failed: string[] = [], failedAreas: Area[] = []
-  for (const step of checkSteps(system)) {
+  const failed: NonNullable<CheckRun['failed']> = []
+  if (retrying && previous) {
+    // The last run's findings stand, except the retried steps' own (for contrast in one mode, only that mode's pairs)
+    const redo = checkSteps(system).filter(step => retrying.includes(step.label))
+    const kept = previous.findings.flatMap(finding => {
+      const step = redo.find(item => item.areas.includes(finding.area))
+      if (!step) return [finding]
+      if (finding.kind !== 'contrast' || step.mode === undefined) return []
+      const pairs = finding.pairs!.filter(pair => !redo.some(item => item.mode === pair.mode))
+      return pairs.length ? [{ ...finding, pairs }] : []
+    })
+    parts.push({ findings: kept, clean: [], files: previous.files, paths: previous.paths, tokens: previous.tokens, modes: previous.modes })
+  }
+  for (const step of checkSteps(system).filter(step => !retrying || retrying.includes(step.label))) {
     yield { type: 'step', label: step.label, state: 'n' }
-    try { parts.push(check(system, code, { only: { areas: step.areas, mode: step.mode } })); yield { type: 'step', label: step.label, state: 'd' } }
-    catch { failed.push(step.label); failedAreas.push(...step.areas); yield { type: 'step', label: step.label, state: 'e' } }
+    try { parts.push(runStep(step)); yield { type: 'step', label: step.label, state: 'd' } }
+    catch (error) { failed.push({ label: step.label, areas: step.areas, reason: (error as Error).message || 'it stopped with no reason given' }); yield { type: 'step', label: step.label, state: 'e' } }
   }
   // Unused and duplicate tokens in the areas no step names
-  try { parts.push(check(system, code, { only: { areas: unsteppedAreas } })) } catch { /* nothing to show for them */ }
-  const result = joinSteps(system, code, parts, failedAreas)
+  if (!retrying) try { parts.push(check(system, code, { only: { areas: unsteppedAreas } })) } catch { /* nothing to show for them */ }
+  const result = joinSteps(system, code, parts, failed.flatMap(f => f.areas))
   const ws = workspace(repo)
   // A contrast failure a pending change already fixes: the row says Review fix, and Declar says so
   for (const finding of result.findings) {
@@ -43,22 +62,24 @@ function* steps(repo: Repo, options: { thread?: boolean }): Generator<CheckEvent
     const fix = ws.proposals.find(p => p.status === 'pending' && p.changes.some(c => c.kind === 'token') && (() => { try { return !check(applyChanges(system, p.changes), code).findings.some(g => g.id === finding.id) } catch { return false } })())
     if (fix) finding.fixedBy = fix.id
   }
-  const previous = lastCheck(repo)
   const run: CheckRun = { ...result, ...(failed.length ? { failed } : {}), at: new Date().toISOString(), seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), revision, version: 1 + ws.proposals.filter(p => p.status === 'applied').length, fixes: previous?.fixes ?? {}, thread: previous?.thread }
-  if (options.thread) {
-    const thread: Thread = { id: randomUUID(), title: 'Check the system', provider: getSettings().profile.provider, created: run.at, messages: [{ role: 'user', text: 'Check the system.' }, { role: 'assistant', text: answer(run) }] }
+  const reply = { role: 'assistant' as const, text: answer(run), ...(failed.length ? { next: [{ icon: 'arrows-clockwise', label: 'Try again', action: 'check-retry' }] } : {}) }
+  const asked = retrying && run.thread ? threads(repo).find(t => t.id === run.thread) : undefined
+  if (asked) saveThread(repo, { ...asked, messages: [...asked.messages, { role: 'user', text: 'Try again.' }, reply] })
+  else if (options.thread) {
+    const thread: Thread = { id: randomUUID(), title: 'Check the system', provider: getSettings().profile.provider, created: run.at, messages: [{ role: 'user', text: 'Check the system.' }, reply] }
     saveThread(repo, thread)
     run.thread = thread.id
   }
   writeData(repo, file, run)
   return run
 }
-export function runCheck(repo: Repo, options: { thread?: boolean } = {}): CheckRun {
+export function runCheck(repo: Repo, options: CheckOptions = {}): CheckRun {
   const run = steps(repo, options)
   for (let next = run.next(); ; next = run.next()) if (next.done) return next.value
 }
 /** The same run, telling the work stage as each step starts and ends (no pacing: the next step starts once the last one is told). */
-export async function runCheckLive(repo: Repo, options: { thread?: boolean }, tell: (event: CheckEvent) => void) {
+export async function runCheckLive(repo: Repo, options: CheckOptions, tell: (event: CheckEvent) => void) {
   const run = steps(repo, options)
   for (let next = run.next(); ; next = run.next()) {
     if (next.done) { tell({ type: 'done', run: next.value }); return next.value }
@@ -69,6 +90,11 @@ export async function runCheckLive(repo: Repo, options: { thread?: boolean }, te
 
 // Declar's reply: how many, the kinds, and what the first action does. Nothing changes until a change is applied.
 function answer(run: CheckRun) {
+  // One sentence per step that couldn't run, after the findings (D042: its Try again is the next step under the reply)
+  const couldnt = (run.failed ?? []).map(f => ' I couldn’t check ' + f.label + ': ' + f.reason.replace(/[.\s]+$/, '') + '.').join('')
+  return (found(run) + couldnt).trim()
+}
+function found(run: CheckRun) {
   if (!run.findings.length) return 'No findings. ' + plural(run.tokens, 'token') + ' checked against ' + plural(run.files, 'file') + (run.modes.length > 1 ? ', in ' + run.modes.join(' and ') : '') + '.'
   const kinds = [
     [run.findings.filter(f => f.kind === 'contrast').length, 'contrast'],

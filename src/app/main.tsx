@@ -302,6 +302,8 @@ function App() {
         else if (action === 'add-token:color') { go({ page: 'project', id: workspace.repo.id, area: 'color', view: 'tokens' }); areaUi.setDialog('add-token:color') }
         else if (action.startsWith('open:')) go({ page: 'project', id: workspace.repo.id, area: action.slice(5) as Area })
         else if (action === 'apply') { const draft = draftOf(workspace); if (draft) void applyDraft(draft.id, 'Apply') }
+        // Check's Try again: re-runs only the areas that couldn't be checked, and Declar answers in the same conversation
+        else if (action === 'check-retry') void checker.start(false, true).then(() => conversation.reload())
         else if (action.startsWith('ask:')) void conversation.send(action.slice(4), [])
         else if (action.startsWith('url:')) open(action.slice(4), '_blank', 'noopener')
         else if (action === 'publish') setOverlay('publish')

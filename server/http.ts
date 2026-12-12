@@ -176,10 +176,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'import-question') { const input = z.object({ id: z.string().max(200), answer: z.string().max(40) }).parse(payload); return json(res, answerQuestion(repo, input.id, input.answer)) }
         if (action === 'check') {
           // One line per step as it starts and ends (sc-check-working), then the run
-          const thread = z.object({ thread: z.boolean().optional() }).parse(payload).thread
+          const { thread, retry } = z.object({ thread: z.boolean().optional(), retry: z.boolean().optional() }).parse(payload)
           res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' })
           res.flushHeaders()
-          try { await runCheckLive(repo, { thread }, event => { if (!res.destroyed) res.write(JSON.stringify(event) + '\n') }) }
+          try { await runCheckLive(repo, { thread, retry }, event => { if (!res.destroyed) res.write(JSON.stringify(event) + '\n') }) }
           catch (error) { if (!res.destroyed) res.write(JSON.stringify({ type: 'error', text: (error as Error).message }) + '\n') }
           return res.end()
         }

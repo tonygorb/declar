@@ -4,7 +4,7 @@ import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { check, checkSteps, declarations, fixFor, joinSteps, unsteppedAreas } from '../shared/check.ts'
+import { check, checkSteps, declarations, fixFor, joinSteps, unsteppedAreas, type CheckStep } from '../shared/check.ts'
 import { cssToResolver } from '../shared/css-tokens.ts'
 import { importTokens, validateSystem, emptySystem, type System } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
@@ -199,6 +199,50 @@ test('Check tells each step as it starts and ends, in order, then the run', asyn
   const labels = checkSteps(store.readSystem(repo).system).map(step => step.label)
   assert.deepEqual(events, [...labels.flatMap(label => [label + ':n', label + ':d']), 'done'])
   assert.deepEqual(run.findings, runCheck(repo).findings)
+})
+
+test('a step that fails: its pill errs, Check goes on, Declar names it with Try again, and Try again re-runs only it', async () => {
+  const repo = shadcnRepo('failing')
+  store.rememberRepo(repo)
+  store.decideProposal(repo, adopt.adopt(repo, 'Declar').id, 'apply')
+  const whole = runCheck(repo)
+  const system = store.readSystem(repo).system
+  const code = adopt.sources(repo)
+  const breaking = (label: string) => (step: CheckStep) => {
+    if (step.label === label) throw new Error('the stylesheet could not be read')
+    return check(system, code, { only: { areas: step.areas, mode: step.mode } })
+  }
+  const events: string[] = []
+  const run = await runCheckLive(repo, { thread: true, checkStep: breaking('Spacing') }, event => events.push(event.type === 'step' ? event.label + ':' + event.state : event.type))
+  assert.ok(events.includes('Spacing:e') && events.includes('Radius and borders:d'))
+  assert.deepEqual(run.failed, [{ label: 'Spacing', areas: ['Spacing'], reason: 'the stylesheet could not be read' }])
+  assert.ok(!run.clean.includes('Spacing'))
+  assert.ok(!run.findings.some(f => f.area === 'Spacing'))
+  const reply = store.threads(repo).find(t => t.id === run.thread)!.messages[1]
+  assert.match(reply.text, / I couldn’t check Spacing: the stylesheet could not be read\.$/)
+  assert.deepEqual(reply.next, [{ icon: 'arrows-clockwise', label: 'Try again', action: 'check-retry' }])
+  // Try again runs Spacing alone and puts its findings back; the rest stands as it was
+  const again: string[] = []
+  const fixed = await runCheckLive(repo, { retry: true }, event => again.push(event.type === 'step' ? event.label + ':' + event.state : event.type))
+  assert.deepEqual(again, ['Spacing:n', 'Spacing:d', 'done'])
+  assert.equal(fixed.failed, undefined)
+  assert.deepEqual(fixed.findings, whole.findings)
+  assert.deepEqual(fixed.clean, whole.clean)
+  const thread = store.threads(repo).find(t => t.id === run.thread)!
+  assert.deepEqual(thread.messages.slice(2).map(m => m.role), ['user', 'assistant'])
+  assert.ok(!thread.messages[3].text.includes('couldn’t'))
+})
+
+test('Try again for contrast in one mode keeps the other mode’s pairs', async () => {
+  const repo = shadcnRepo('failing-dark')
+  store.rememberRepo(repo)
+  store.decideProposal(repo, adopt.adopt(repo, 'Declar').id, 'apply')
+  const system = store.readSystem(repo).system
+  const code = adopt.sources(repo)
+  const whole = runCheck(repo)
+  await runCheckLive(repo, { checkStep: step => { if (step.label === 'Contrast in Dark') throw new Error('no'); return check(system, code, { only: { areas: step.areas, mode: step.mode } }) } }, () => undefined)
+  const fixed = await runCheckLive(repo, { retry: true }, () => undefined)
+  assert.deepEqual(fixed.findings, whole.findings)
 })
 
 test('Check’s fix edits the code when applied, and refuses a line that changed', () => {
