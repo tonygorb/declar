@@ -101,6 +101,8 @@ export function ImportThread({ state, workspace, onReview, onReject }: { state: 
   const ended = run.status === 'done' || run.status === 'stopped'
   const capturing = run.captures.find(c => c.status === 'capturing')
   const failed = run.captures.filter(c => c.status === 'failed' && c.error !== 'Stopped')
+  // Not one page loaded: the step says why
+  const nothing = !run.captures.some(c => c.status === 'done') && !failed.length ? run.steps.find(step => step.bad && step.text.startsWith('Couldn’t capture')) : undefined
   const port = run.error && /:(\d{2,5})$/.exec(run.error)?.[1]
   const urlField = <form className="opt-url" onSubmit={e => { e.preventDefault(); void state.answer({ choice: 'url', url: url || '' }) }}>
     <input autoFocus value={url ?? ''} placeholder="http://localhost:3000" aria-label="The app’s address" onChange={e => setUrl(e.target.value)} />
@@ -139,7 +141,7 @@ export function ImportThread({ state, workspace, onReview, onReject }: { state: 
       {run.status === 'wont-start' && <>
         <div className="d-ans"><p>I read the code but couldn’t start the app, so there are no screens yet.</p></div>
         <div className="qcard"><span className="cnt">Question 1 of 1</span>
-          <span className="q">{run.command} stopped: {run.error}. Is the app running somewhere already?</span>
+          <span className="q">{run.command} stopped: {run.error?.replace(/^EADDRINUSE :(\d+)$/, 'port $1 is already in use')}. Is the app running somewhere already?</span>
           <div className="opts">
             {port && <button className="opt on" onClick={() => void state.answer({ choice: 'url', url: 'http://localhost:' + port })}>It’s at localhost:{port}<small>Recommended</small></button>}
             {url === undefined ? <button className={cx('opt', !port && 'on')} onClick={() => setUrl('')}>Use another URL</button> : urlField}
@@ -152,7 +154,14 @@ export function ImportThread({ state, workspace, onReview, onReject }: { state: 
     {ended && !skipped && failed.length > 0 && <div className="d-turn">
       <div className="d-meta"><Mark /><b>Declar</b></div>
       <div className="d-ans"><p>{failed.length === 1 ? failed[0].name + (failed[0].error === 'Still loading after 30s' ? ' was still loading after 30 seconds' : ' couldn’t be captured: ' + failed[0].error) + ', so I left it out.' : plural(failed.length, 'page') + ' couldn’t be captured, so I left them out.'} Try {failed.length === 1 ? 'it' : 'them'} again, or carry on with the other {run.captures.length - failed.length}.</p></div>
-      <div className="d-sources">{failed.length === 1 && <button className="d-btn" onClick={() => void state.retry(failed[0].id)}><Icon name="arrow-counter-clockwise" size={14} />Try {failed[0].name} again</button>}
+      <div className="d-sources">{failed.length === 1 ? <button className="d-btn" onClick={() => void state.retry(failed[0].id)}><Icon name="arrow-counter-clockwise" size={14} />Try {failed[0].name} again</button>
+        : <button className="d-btn" onClick={() => void state.again()}><Icon name="arrow-counter-clockwise" size={14} />Try them again</button>}
+        <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>
+    </div>}
+    {ended && !skipped && nothing && <div className="d-turn">
+      <div className="d-meta"><Mark /><b>Declar</b></div>
+      <div className="d-ans"><p>{/ timed out$/.test(nothing.value) ? 'The app at ' + nothing.value.replace(/ timed out$/, '') + ' was still loading after 30 seconds' : /^nothing answers/.test(nothing.value) ? 'N' + nothing.value.slice(1) : 'I couldn’t capture the pages: ' + nothing.value}, so there are no screens yet. Try again, or skip it; the change doesn’t need them.</p></div>
+      <div className="d-sources"><button className="d-btn" onClick={() => void state.again()}><Icon name="arrow-counter-clockwise" size={14} />Try again</button>
         <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>
     </div>}
     {ended && proposal && <div className="d-turn">{<ChangeCard proposal={proposal} onReview={() => onReview(proposal.id)} onReject={() => onReject(proposal.id)} />}</div>}

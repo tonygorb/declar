@@ -267,7 +267,9 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
     if (!only) run.steps.push({ text: 'Captured ' + done + ' of ' + plural(run.captures.length, 'page'), value: failed.length ? failed.map(c => c.name).join(', ') + ' failed' : '', bad: !!failed.length })
   } catch (error) {
     run = importRun(repo)!
-    const message = (error as Error).message.split('\n')[0].slice(0, 120)
+    const raw = (error as Error).message
+    const host = run.url ? new URL(run.url).host : 'The app'
+    const message = /Timeout/i.test(raw) ? host + ' timed out' : /ERR_CONNECTION_REFUSED/.test(raw) ? 'nothing answers at ' + host : raw.split('\n')[0].slice(0, 120)
     run.steps.push({ text: 'Couldn’t capture the pages', value: message, bad: true })
     for (const item of run.captures) if (item.status !== 'done') { item.status = 'failed'; item.error = message }
   } finally {

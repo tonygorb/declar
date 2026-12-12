@@ -7,7 +7,6 @@
 .qcard label.chk { cursor: pointer; } .qcard label.chk input { position: absolute; opacity: 0; width: 0; height: 0; }
 .qcard label.chk.on i { box-shadow: inset 0 0 0 7px var(--ink); }
 .qcard label.chk:has(input:focus-visible) i { outline: 2px solid var(--ink); outline-offset: 2px; }
-.d-steps li.bad .i { color: var(--danger); }
 .d-find input { flex: 1; min-width: 0; font: var(--type-body); }
 .d-find input::placeholder { color: var(--ink-3); }
 a.sitem { display: block; color: inherit; }
