@@ -2,7 +2,7 @@
 // A Figma variables export, a .fig, or a loose tokens file dropped on the composer opens one plain dialog: the file, one sentence of what
 // it holds, the repo it goes into, Review tokens. Declar reads the files on this computer (server/figma.ts), shows its steps on the
 // work stage, and the import is one pending change with its questions; Apply writes the system through the proposal path.
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { type Proposal, type Token } from '../../shared/system.ts'
 import type { Repo, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
@@ -153,7 +153,7 @@ function useSeconds() {
 }
 
 // ---------- 3 · The proposal (figma-proposal): one plain list, each group with its count, open it to see its tokens
-export function FileImportProposal({ workspace, proposal, onApply, onReject }: { workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void }) {
+export function FileImportProposal({ workspace, proposal, onApply, onReject, question }: { workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void; question?: ReactNode }) {
   const compact = useCompact()
   const origin = proposal.origin?.kind === 'figma' ? proposal.origin : undefined
   const [detail, setDetail] = useState<Detail>()
@@ -177,7 +177,7 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject }: {
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
       <div className="row"><h1>{proposal.title}</h1><div className="acts">{decide}</div></div>
       <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {plural(ids.length, noun)}{modes.length > 1 ? ' · ' + modes.length + ' modes' : ''}</p></div>
-    <div className="body"><div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {changed ? plural(ids.length - changed, 'new token') + ', ' + changed + ' changed' : 'all new'}</small></div>
+    <div className="body">{question}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {changed ? plural(ids.length - changed, 'new token') + ', ' + changed + ' changed' : 'all new'}</small></div>
       <GroupList groups={groups} tokens={tokens} strip={group => group === firstColors}
         tag={group => hiddenAsk >= 0 && groups.find(([name]) => name === group)?.[1].some(id => hidden.has(id)) ? <span className="qq">Question {hiddenAsk + 1}</span> : null} /></div></div>
     {compact && decide && <div className="fb"><span className="fr">{decide}</span></div>}

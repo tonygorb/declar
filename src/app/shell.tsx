@@ -166,6 +166,17 @@ export function Dialog({ title, lede, icon, width = 520, danger, close, children
 // (tools/regions.py phone, phone_sidebar; tools/phones.py): a top bar with the sidebar button, the Conversation / Page
 // tabs inside a project, and the account; the sidebar opens as a sheet from the left over a dimmed page.
 const compactQuery = '(max-width: 599px)'
+/** The conversation is folded into the rail under 1120 (and on phones) */
+export function useFolded() {
+  const [folded, setFolded] = useState(() => matchMedia('(max-width: 1119px)').matches)
+  useEffect(() => {
+    const list = matchMedia('(max-width: 1119px)')
+    const change = () => setFolded(list.matches)
+    list.addEventListener('change', change)
+    return () => list.removeEventListener('change', change)
+  }, [])
+  return folded
+}
 export function useCompact() {
   const [compact, setCompact] = useState(() => matchMedia(compactQuery).matches)
   useEffect(() => {

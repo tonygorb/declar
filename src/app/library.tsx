@@ -120,6 +120,14 @@ export function libraryLine(entry: LibraryEntry) {
   return [entry.org, themes, 'read-only, from ' + entry.package].filter(Boolean).join(' · ')
 }
 
+/** The one open question of a change, as a card (the conversation's, and inline above Apply when the conversation is folded, D055) */
+export function QuestionCard({ workspace, question, onAnswer }: { workspace: Workspace; question: NonNullable<ChatMessage['question']>; onAnswer: (proposal: string, value: string) => void }) {
+  const answered = question.answer
+  return <div className="qcard"><span className="cnt">Question {question.index ?? 1} of {question.of ?? 1}</span><span className="q">{question.text}</span>
+    <div className="opts">{question.options.map(option => <button key={option.value} className={cx('opt', answered === option.value && 'on')} disabled={!!answered || workspace.proposals.find(item => item.id === question.proposal)?.status !== 'pending'}
+      onClick={() => onAnswer(question.proposal, option.value)}>{option.label}{option.note && <small>{option.note}</small>}</button>)}</div></div>
+}
+
 // ---------- What a turn shows beyond its text: the steps Declar took, one question, and what to do next (screens.nexts)
 export function turnExtras({ workspace, onAnswer, onNext, publish }: {
   workspace: Workspace; onAnswer: (proposal: string, value: string) => void; onNext: (action: string, message: ChatMessage) => void; publish?: boolean
@@ -127,13 +135,10 @@ export function turnExtras({ workspace, onAnswer, onNext, publish }: {
   return (message: ChatMessage, where: 'before' | 'after'): ReactNode => {
     if (where === 'before') return message.steps?.length ? <ul className="d-steps">{message.steps.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul> : null
     const question = message.question
-    const answered = question?.answer
     const next = message.next?.filter(item => item.action !== 'publish' || publish)
     const lead = message.next?.[0]?.action
     return <>
-      {question && <div className="qcard"><span className="cnt">Question {question.index ?? 1} of {question.of ?? 1}</span><span className="q">{question.text}</span>
-        <div className="opts">{question.options.map(option => <button key={option.value} className={cx('opt', answered === option.value && 'on')} disabled={!!answered || workspace.proposals.find(item => item.id === question.proposal)?.status !== 'pending'}
-          onClick={() => onAnswer(question.proposal, option.value)}>{option.label}{option.note && <small>{option.note}</small>}</button>)}</div></div>}
+      {question && <QuestionCard workspace={workspace} question={question} onAnswer={onAnswer} />}
       {!!next?.length && <div className="d-next">{next.map(item => <button key={item.action} className={cx('d-btn', item.action === lead ? 'primary' : 'on-window')} onClick={() => onNext(item.action, message)}><Icon name={item.icon} size={14} />{item.label}</button>)}</div>}
     </>
   }
@@ -141,8 +146,8 @@ export function turnExtras({ workspace, onAnswer, onNext, publish }: {
 
 // ---------- The duplicate as one change (library.proposal): the same plain group list as Import from Figma
 const rows = 40
-export function LibraryProposal({ workspace, proposal, onApply, onReject }: {
-  workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void
+export function LibraryProposal({ workspace, proposal, onApply, onReject, question }: {
+  workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void; question?: ReactNode
 }) {
   const compact = useCompact()
   const origin = proposal.origin?.kind === 'library' ? proposal.origin : undefined
@@ -171,7 +176,7 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject }: {
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
       <div className="row"><h1>{'Duplicate ' + name}</h1><div className="acts">{decide}</div></div>
       <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {plural(ids.length, 'token')}{modes.length > 1 ? ' · ' + modes.length + ' themes' : ''}</p></div>
-    <div className="body"><div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, all new</small></div>
+    <div className="body">{question}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, all new</small></div>
       <GroupList groups={groups} tokens={tokens as Record<string, Token>} strip={group => group === 'semantic colors' || group === 'colors'} /></div></div>
     {compact && decide && <div className="fb"><span className="fr">{decide}</span></div>}
   </>

@@ -17,13 +17,13 @@ import { PublishDialog } from './publish.tsx'
 import { FileImportProposal, ImportDialog, ImportRunThread, ImportWorking, fileImportApi, useFileImport } from './figma.tsx'
 import { FirstRun, Welcome } from './firstrun.tsx'
 import { Icon } from './icons.tsx'
-import { DuplicateDialog, LibraryPage, LibraryProposal, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
+import { DuplicateDialog, LibraryPage, LibraryProposal, QuestionCard, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
 import { counts, factsLine } from './model.ts'
 import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, startText } from './references.tsx'
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, Settings, Shortcuts, type Way } from './pages.tsx'
 import { areas, go, href, useRoute, type Area } from './route.ts'
 import { CouldntOpen, EngineBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
-import { AppShell, AreaBar, AreaMenu, Conversation, Engine, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact } from './shell.tsx'
+import { AppShell, AreaBar, AreaMenu, Conversation, Engine, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded } from './shell.tsx'
 import './hub/components.css'
 import './hub/screens.css'
 import './hub/frames.css'
@@ -125,6 +125,7 @@ function App() {
   const github = connections?.github.state === 'ready' ? connections.github.account : undefined
   const account = connections?.github.state === 'ready' ? connections.github : connections ? {} : undefined
   const compact = useCompact()
+  const folded = useFolded()
   const [phoneTab, setPhoneTab] = useState<'conv' | 'page'>('page')
   const [sheet, setSheet] = useState(false)
   const engine = <Engine name={engines[profile.provider]} off={connections?.[profile.provider] && connections[profile.provider].state !== 'ready'} onClick={() => setProvider(profile.provider === 'claude' ? 'codex' : 'claude')} />
@@ -239,7 +240,10 @@ function App() {
         else if (action === 'update-main') void changesApi.updateMain(workspace.repo.id, conversation.thread?.id).then(r => { void refresh(); void conversation.reload(r.thread) }, e => alert((e as Error).message))
       }
       const fromFile = (id: string) => workspace.proposals.find(item => item.id === id)?.origin?.kind === 'figma'
-      const extras = turnExtras({ workspace, publish: !sample, onAnswer: (id, value) => void (fromFile(id) ? fileImportApi.answer(workspace.repo.id, id, value === 'keep' || value === 'leave' ? 'hidden' : 'modes', value) : api.answerLibrary(workspace.repo.id, id, value as 'all' | 'default')).then(() => { void refresh(); void conversation.reload() }), onNext: nextStep })
+      const answerQuestion = (id: string, value: string) => void (fromFile(id) ? fileImportApi.answer(workspace.repo.id, id, value === 'keep' || value === 'leave' ? 'hidden' : 'modes', value) : api.answerLibrary(workspace.repo.id, id, value as 'all' | 'default')).then(() => { void refresh(); void conversation.reload() })
+      // With the conversation folded away, the change's open question shows on its page, above Apply (D055)
+      const inline = (id: string) => { const open = folded ? conversation.list.flatMap(t => t.messages).find(m => m.question?.proposal === id && !m.question.answer)?.question : undefined; return open && <QuestionCard workspace={workspace} question={open} onAnswer={answerQuestion} /> }
+      const extras = turnExtras({ workspace, publish: !sample, onAnswer: answerQuestion, onNext: nextStep })
       const fileRun = files.run?.repo === workspace.repo.id ? files.run : undefined
       const left = <>
         <Conversation name={workspace.system.name || workspace.repo.name} color={color} menuOpen={overlay === 'project-menu'} onMenu={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}
@@ -272,11 +276,11 @@ function App() {
       else if (area === 'overview' && draft) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={draftLine(workspace)}
         acts={<button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button>} />
         <div className="body"><DraftOverview workspace={workspace} proposal={draft} applying={false} onApply={() => void applyDraft(draft.id)} /></div><FloatBar /></>
-      else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} /></>
+      else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} /></>
       else if (area === 'changes' && entry && isPlainChange(entry)) page = <>{bar}<ChangePage workspace={workspace} proposal={entry} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}
         onRevert={async () => { const next = await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); review(next.id) }} /></>
       else if (area === 'changes' && !route.entry) page = <>{bar}<ChangesPage workspace={workspace} checks={checker.label} onMerged={() => { void refresh(); void conversation.reload() }} /></>
-      else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} /></>
+      else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={factsLine(workspace)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={() => { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }}><Icon name="list-checks" size={14} />Check</button><button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button></>} />
         <div className="body"><EngineBanner provider={profile.provider} connections={connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{workspace.initialized || workspace.proposals.some(p => p.status === 'pending')
