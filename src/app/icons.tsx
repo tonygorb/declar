@@ -14,7 +14,7 @@ const fills = load(import.meta.glob('./hub/icons-fill/*.svg', { query: '?raw', i
 const brands = load(import.meta.glob('./hub/brands/*.svg', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)
 
 export type IconName = string
-export function Icon({ name, size = 16, style, title }: { name: IconName; size?: 16 | 14 | 12 | 20 | 18 | 13; style?: React.CSSProperties; title?: string }) {
+export function Icon({ name, size = 16, style, title }: { name: IconName; size?: 16 | 14 | 12 | 20 | 18 | 13 | 22 | 28; style?: React.CSSProperties; title?: string }) {
   if (name === 'logo') return <Logo size={size} />
   const icon = icons[name]
   if (!icon) throw new Error('Missing icon ' + name)

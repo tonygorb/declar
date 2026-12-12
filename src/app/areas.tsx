@@ -12,10 +12,12 @@ import { api } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { Empty } from './states.tsx'
 import { css, modesLine, plural, tokensIn } from './model.ts'
-import { go, type Area, type Route } from './route.ts'
+import { areas, go, type Area, type Route } from './route.ts'
 import { Dialog, PageHead, cx } from './shell.tsx'
 import { AddModeDialog, AddTokenDialog, Editor } from './editor.tsx'
 import { ComponentPage, Components, GuidelinePage, Guidelines } from './areas-items.tsx'
+import { BorderTiles, EmptyRow, MotionTiles, ShadowTiles, bordersEmpty, elevationEmpty, motionEmpty, motionIn, shadowsIn } from './areas-code.tsx'
+import { useCode, whereOf } from './code.ts'
 import { Frame, ModePick, More, Table, Toolbar, colsFor, useNarrow, copy, matches, pendingLine, pendingOf, type AreaProps, type AreaUi, type ProjectRoute } from './areas-parts.tsx'
 import './areas.css'
 
@@ -33,7 +35,7 @@ export function useAreaUi(route: Route): AreaUi {
 // Frame-scoped design styles (hub/frames.css) the open area needs: the docked editor makes room (entry), Color's swatches, Typography's specimens
 export function areaFrames(route: Route, ui: AreaUi) {
   if (route.page !== 'project') return ''
-  return [ui.editing && 'f-entry', route.area === 'color' && (route.view ?? 'overview') === 'overview' && 'f-color', route.area === 'typography' && 'f-typography',
+  return [ui.editing && 'f-entry', route.area === 'radius' && 'f-radius', route.area === 'elevation' && 'f-elevation', route.area === 'motion' && 'f-motion', route.area === 'color' && (route.view ?? 'overview') === 'overview' && 'f-color', route.area === 'typography' && 'f-typography',
     ui.dialog.startsWith('add-token') && 'f-add-token'].filter(Boolean).join(' ')
 }
 
@@ -50,8 +52,8 @@ function groupRows<T>(rows: T[], by: (row: T) => string, label: (id: string) => 
 const byName = (key: string) => head(key)
 const nameOf = (id: string) => upper(id)
 const typeGroup = (token: Token) => token.type === 'fontFamily' ? 'Families' : token.type === 'fontWeight' ? 'Weights' : 'Styles'
-export const isAreaPage = (area: Area) => ['color', 'typography', 'spacing', 'radius', 'components', 'guidelines'].includes(area)
-export const kindLabel: Partial<Record<Area, string>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius' }
+export const isAreaPage = (area: Area) => ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'components', 'guidelines'].includes(area)
+export const kindLabel: Partial<Record<Area, string>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion' }
 
 // ---------- Values the way people read them
 const toPx = (dimension: { value: number; unit: string }) => dimension.unit === 'rem' ? dimension.value * 16 : dimension.value
@@ -104,7 +106,7 @@ function Page(p: AreaProps) {
   const view = p.route.view
   if (area === 'color') return view === 'tokens' ? <TokensPage {...p} area="color" /> : view === 'contrast' ? <ContrastPage {...p} /> : <ColorOverview {...p} />
   if (area === 'typography') return view === 'tokens' ? <TokensPage {...p} area="typography" /> : <TypographyOverview {...p} />
-  if (area === 'spacing' || area === 'radius') return <ScalePage {...p} area={area} />
+  if (area === 'spacing' || area === 'radius' || area === 'elevation' || area === 'motion') return <ScalePage {...p} area={area} />
   if (area === 'components') return view ? <ComponentPage {...p} id={view} /> : <Components {...p} />
   return view ? <GuidelinePage {...p} id={view} /> : <Guidelines {...p} />
 }
@@ -197,25 +199,32 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
     </div></Frame>
 }
 
-// ---------- Spacing and Radius: one page each, the scale drawn, then the tokens (D039)
-function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' }) {
+// ---------- Spacing, Radius and borders, Elevation and Motion: one page each, the scale drawn, then the tokens (D039, D053).
+// Where a system has no tokens for an area, the page opens empty and lists what the repo's CSS writes out.
+const isCorner = (key: string) => /(^|[.-])(radius|radii|rounded|corner)|[a-z]Radius|^r\./i.test(key)
+function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | 'motion' }) {
   const { workspace, route, area, compact } = p
   const { system } = workspace
   const pending = pendingOf(workspace)
+  const code = useCode(workspace)
   const [q, setQ] = useState('')
   const entries = tokensIn(system, area)
-  const px = (key: string) => { const token = concrete(system, key); const v = token?.value as { value: number; unit: string } | number | undefined; return v === undefined ? undefined : typeof v === 'number' ? v : toPx(v) }
+  const px = (key: string) => { const token = concrete(system, key); const v = token?.value as { value: number; unit: string } | number | undefined; return v === undefined || typeof v === 'object' && !('unit' in v) ? undefined : typeof v === 'number' ? v : toPx(v) }
   const shown = entries.filter(([key, token]) => matches(q, key, tokenValue(token)))
-  const sizes = shown.map(([key]) => px(key))
+  const corners = shown.filter(([key]) => isCorner(key))
   const groups = groupRows(shown, ([key]) => head(key), nameOf)
   const onSelect = (key: string) => { if (route.entry !== key) go({ ...route, entry: key }); p.onEntry('token:' + key) }
   const set = (key: string) => p.ui.setEditing('token:' + key)
   const preview = (key: string) => {
+    const token = system.tokens[key]
+    if (area === 'elevation') { const value = css(system, key); return value ? <span style={{ display: 'block', width: 40, height: 28, borderRadius: 6, background: 'var(--object)', boxShadow: value }} /> : null }
+    if (area === 'motion') return null
+    if (token.type === 'strokeStyle') return <span style={{ display: 'block', width: 96, height: 0, borderTop: '2px ' + (typeof token.value === 'string' && !isAlias(token.value) ? token.value : 'solid') + ' var(--ink-3)' }} />
     const value = px(key)
     if (value === undefined) return null
-    return area === 'radius'
-      ? <span style={{ display: 'block', width: 28, height: 28, borderRadius: value, background: 'var(--inset)', boxShadow: 'inset 0 0 0 1px var(--ink-4)' }} />
-      : <span className="sp-bar" style={{ display: 'block', width: Math.min(value * 3, 320) }} />
+    if (area === 'radius' && isCorner(key)) return <span style={{ display: 'block', width: 28, height: 28, borderRadius: value, background: 'var(--inset)', boxShadow: 'inset 0 0 0 1px var(--ink-4)' }} />
+    if (area === 'radius') return <span style={{ display: 'block', width: 96, height: Math.max(value, 1), background: 'var(--ink-3)' }} />
+    return <span className="sp-bar" style={{ display: 'block', width: Math.min(value * 3, 320) }} />
   }
   const rows = (group: Group<Entry>) => group.rows.map(([key, token]) => ({ key, cells: [
     <span className="k" key="k" title={key}>{key}</span>,
@@ -225,15 +234,37 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' }) {
     <button className="it" onClick={() => { close(); set(key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
     <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key])) }}><Icon name="copy" /><span>Copy value</span></button>
     <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
-  const rad = area === 'radius' && shown.length > 0 && <div className="rads">{shown.map(([key], i) => sizes[i] === undefined ? null :
-    <div key={key} style={{ display: 'grid', gap: 10, justifyItems: 'start' }}><span className="rad" style={{ borderRadius: sizes[i] }} />
-      <span><b style={{ font: 'var(--type-body-strong)', display: 'block' }}>{key}</b><small style={{ font: 'var(--type-label)', color: 'var(--ink-3)' }}>{sizes[i]}px</small></span></div>)}</div>
-  const title = area === 'spacing' ? 'Spacing' : 'Radius'
+  const rad = area === 'radius' && corners.length > 0 && <div className="rads">{corners.map(([key]) => { const size = px(key); return size === undefined ? null :
+    <div key={key} style={{ display: 'grid', gap: 10, justifyItems: 'start' }}><span className="rad" style={{ borderRadius: size }} />
+      <span><b style={{ font: 'var(--type-body-strong)', display: 'block' }}>{key}</b><small style={{ font: 'var(--type-label)', color: 'var(--ink-3)' }}>{size}px</small></span></div> })}</div>
+  const title = areas[area].title
+  const none = entries.length === 0
+  const shadows = shadowsIn(code), motion = motionIn(code)
+  const borderTokens = entries.some(([key]) => !isCorner(key))
+  const borders = code?.borders ?? []
+  const where = (items: { file: string }[]) => whereOf(items)
+  // The line under the title: how many tokens, and for an empty area what the code holds instead
+  const line = area === 'elevation' || area === 'motion'
+    ? [none ? 'No tokens yet' : plural(entries.length, 'token'), none && area === 'elevation' && shadows.length ? plural(shadows.length, 'shadow') + ' in the code' : '',
+      none && area === 'motion' && motion.length ? [motion.filter(m => m.kind === 'animation').length && plural(motion.filter(m => m.kind === 'animation').length, 'animation'), motion.filter(m => m.kind === 'transition').length && plural(motion.filter(m => m.kind === 'transition').length, 'transition')].filter(Boolean).join(', ') + ' in the code' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+    : [plural(entries.length, 'token'), area === 'radius' && !borderTokens ? 'no border tokens yet' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const empty = q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} />
+    : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action="Add token" onAction={() => p.ui.setDialog('add-token:' + area)} />
+  // Elevation and Motion are drawn by Declar's conversation for now: the dialog adds dimension tokens only
+  const tools = none && (area === 'elevation' || area === 'motion') ? undefined
+    : <Toolbar placeholder={'Search ' + (area === 'radius' ? 'radius and borders' : area)} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={area === 'spacing' || area === 'radius' ? () => p.ui.setDialog('add-token:' + area) : undefined} add="Add token" />
+  const table = <Table cols={compact ? 'minmax(0,1fr) auto' : 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)'} labels={compact ? ['Value'] : ['Value', '']} empty={empty}
+    groups={groups.map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} onEdit={set} menu={menu} />
   return <Frame p={p}>{p.bar}
-    <PageHead title={title} line={[plural(entries.length, 'token'), pendingLine(pending.list.length)].filter(Boolean).join(' · ')}
-      tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setDialog('add-token:' + area)} add="Add token" />} />
-    <div className="body">{rad}<Table cols={compact ? 'minmax(0,1fr) auto' : 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)'} labels={compact ? ['Value'] : ['Value', '']} empty={q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action="Add token" onAction={() => p.ui.setDialog('add-token:' + area)} />}
-      groups={groups.map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} onEdit={set} menu={menu} /></div></Frame>
+    <PageHead title={title} line={line} tools={tools} />
+    <div className="body">{rad}
+      {area === 'elevation' && none && !q ? <>{shadows.length > 0 ? <EmptyRow icon="stack" text={elevationEmpty(shadows)} action="Make tokens from them" /> : <Empty icon="stack" text={elevationEmpty(shadows)} />}<ShadowTiles shadows={shadows} /></>
+        : area === 'motion' && none && !q ? <>{motion.length > 0 ? <EmptyRow icon="wave-sine" text={motionEmpty(motion)} action="Draft motion tokens" /> : <Empty icon="wave-sine" text={motionEmpty(motion)} />}<MotionTiles motion={code?.motion ?? []} /></>
+          : table}
+      {area === 'radius' && !borderTokens && !q && borders.length > 0 && <>
+        <div style={{ marginTop: 40 }} /><EmptyRow icon="square" text={bordersEmpty(borders, code!.borderPlaces, borders.map(b => ({ file: b.first.file })))} action="Make tokens from them" />
+        <BorderTiles borders={borders} where={where(borders.map(b => ({ file: b.first.file })))} /></>}
+    </div></Frame>
 }
 
 // ---------- Typography, Overview: one specimen per family, then the type styles in use

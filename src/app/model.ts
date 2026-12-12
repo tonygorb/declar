@@ -4,14 +4,18 @@ import type { Workspace } from '../../shared/workspace.ts'
 import type { Area } from './route.ts'
 
 type Entry = [string, Token]
-// A token's area. Color, Typography, Spacing and Radius are the areas the design draws (D039 split Dimension into Spacing and Radius).
+// A token's area. The areas the design draws (D039, D053): Color, Typography, Spacing, Radius and borders, Elevation, Motion.
 export function areaOf(key: string, token: Token): Area | undefined {
   if (token.type === 'color') return 'color'
   if (token.type === 'typography' || token.type === 'fontFamily' || token.type === 'fontWeight') return 'typography'
-  // By name, as design systems name them (radius.md, r.object, rounded-lg; spacing.4, space.2, gap.sm). Other
-  // dimensions (sizes, border widths) belong to no area the design draws yet.
+  if (token.type === 'shadow') return 'elevation'
+  if (token.type === 'duration' || token.type === 'cubicBezier' || token.type === 'transition') return 'motion'
+  if (token.type === 'border' || token.type === 'strokeStyle') return 'radius'
+  // By name, as design systems name them (radius.md, r.object, rounded-lg, border.width.thin; spacing.4, space.2, gap.sm).
+  // Other dimensions (sizes) belong to no area the design draws.
   if (token.type === 'dimension' || token.type === 'number') {
     if (/(^|[.-])(radius|radii|rounded|corner)|[a-z]Radius|^r\./i.test(key)) return 'radius'
+    if (/(^|[.-])(border|stroke|outline)([.-]|$)|[a-z]Border(Width)?$/i.test(key)) return 'radius'
     if (/(^|[.-])(space|spacing|spacer|gap|gutter|inset|padding|margin)/i.test(key)) return 'spacing'
   }
   return undefined
@@ -25,6 +29,7 @@ export function counts(workspace: Workspace): Partial<Record<Area, number>> {
   return {
     changes: pending || undefined, color: tokensIn(system, 'color').length, typography: tokensIn(system, 'typography').length,
     spacing: tokensIn(system, 'spacing').length, radius: tokensIn(system, 'radius').length,
+    elevation: tokensIn(system, 'elevation').length, motion: tokensIn(system, 'motion').length,
     components: Object.keys(system.components).length, guidelines: Object.keys(system.guidelines).length
   }
 }

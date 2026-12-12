@@ -13,7 +13,7 @@ import { areaOf, css, tokensIn } from './model.ts'
 import type { Area } from './route.ts'
 import { Dialog, Popover, cx } from './shell.tsx'
 
-const kinds: Record<string, string> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius' }
+const kinds: Record<string, string> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion' }
 
 // A color's swatch from what was typed: a hex, or a reference followed to its value
 function swatchOf(system: System, text: string, mode?: string) {

@@ -7,7 +7,8 @@ import type { Connections, Profile, Project, Repo, Thread, Workspace } from '../
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
-import { go, href, type Area } from './route.ts'
+import { go, href, areas, type Area } from './route.ts'
+import { useCode } from './code.ts'
 import { Dialog, Popover, cx } from './shell.tsx'
 import { droppedFiles, hasFiles } from './figma.tsx'
 import { Empty } from './states.tsx'
@@ -212,6 +213,9 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   const colors = tokensIn(system, 'color').slice(0, 8).map(([key]) => css(system, key))
   const space = tokensIn(system, 'spacing').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined && v > 0).sort((a, b) => a - b).slice(0, 6)
   const radii = tokensIn(system, 'radius').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined).sort((a, b) => a - b).filter((v, i, all) => all.indexOf(v) === i).slice(0, 3)
+  const code = useCode(workspace)
+  const shadows = tokensIn(system, 'elevation').map(([key]) => css(system, key)).filter(Boolean).slice(0, 3)
+  const durations = tokensIn(system, 'motion').filter(([, token]) => token.type === 'duration').map(([key]) => css(system, key)).filter(Boolean).slice(0, 3)
   const font = fontOf(system)
   const [firstGuide] = Object.values(system.guidelines)
   const primary = roleColor(system, 'action.primary', 'var(--ink)'), quiet = roleColor(system, 'surface.quiet', 'var(--inset)'), ink = roleColor(system, 'ink.primary', 'var(--ink)')
@@ -220,18 +224,27 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
     typography: n.typography ? <span style={{ font: `500 44px/1 ${font || 'var(--sans)'}`, letterSpacing: '-.03em' }}>Aa</span> : null,
     spacing: space.length ? <span className="ovb">{space.map((v, i) => <span key={i}><i style={{ width: Math.min(v * 2, 72) }} /><em>{v}</em></span>)}</span> : null,
     radius: radii.length ? <span className="ovr">{radii.map((v, i) => <span key={i}><i style={{ borderRadius: v }} /><em>{v}</em></span>)}</span> : null,
+    elevation: shadows.length ? <span style={{ display: 'flex', gap: 16 }}>{shadows.map((v, i) => <i key={i} style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--page)', boxShadow: v }} />)}</span>
+      : <span className="ove"><Icon name="stack" size={22} /><em>No tokens yet</em></span>,
+    motion: n.motion ? <span className="ove"><Icon name="wave-sine" size={22} /><em>{durations.join(' · ') || plural(n.motion, 'token')}</em></span>
+      : <span className="ove"><Icon name="wave-sine" size={22} /><em>No tokens yet</em></span>,
     components: n.components ? <span className="ovc"><span className="b1" style={{ background: primary }}>Save changes</span><span className="b2" style={{ background: quiet, color: ink }}>Cancel</span></span> : null,
     guidelines: firstGuide ? <span className="ovg"><b>{firstGuide.name}</b><span>{firstGuide.body.split(/(?<=\.)\s/)[0]}</span></span> : null
   }
-  const label: Record<string, string> = { color: 'token', typography: 'token', spacing: 'token', radius: 'token', components: 'component', guidelines: 'guideline' }
-  const cards = shown ?? (['color', 'typography', 'spacing', 'radius', 'components', 'guidelines'] as Area[])
+  const label: Record<string, string> = { color: 'token', typography: 'token', spacing: 'token', radius: 'token', elevation: 'token', motion: 'token', components: 'component', guidelines: 'guideline' }
+  // An area with no tokens yet says what the code writes out for it ("0 tokens · 9 shadows in the code", D053)
+  const inCode: Partial<Record<Area, string>> = {
+    elevation: code?.shadows.length ? plural(code.shadows.length, 'shadow') + ' in the code' : '',
+    motion: [code?.motion.filter(m => m.kind === 'animation').length ? plural(code!.motion.filter(m => m.kind === 'animation').length, 'animation') : '', code?.motion.filter(m => m.kind === 'transition').length ? plural(code!.motion.filter(m => m.kind === 'transition').length, 'transition') : ''].filter(Boolean).join(', ').replace(/^(.+)$/, '$1 in the code').replace(/^ in the code$/, '')
+  }
+  const cards = shown ?? (['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'components', 'guidelines'] as Area[])
   return <>
     {(!!pending.length || !!findings) && <><h2 className="ovs">Needs you</h2><div className="pfl ovn">{pending.map(item =>
       <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{item.title}</b><small>Pending change · by {item.author}, {ago(item.created)}</small>
         <button className="d-btn on-window" onClick={() => onReview(item.id)}>Review</button></div></div>)}{findings}</div></>}
     <h2 className="ovs">{heading}</h2>
     <div className="ovg2">{cards.map(area => <a className="ovk" key={area} href={to ? to(area) || undefined : href({ page: 'project', id: repo.id, area })}>
-      <div className="t">{spec[area]}</div><b>{area[0].toUpperCase() + area.slice(1)}{!!flagged?.[area] && <span className="w"><Icon name="warning" size={14} />{plural(flagged[area]!, 'finding')}</span>}</b><small>{plural(n[area] || 0, label[area])}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</small></a>)}</div>
+      <div className="t">{spec[area]}</div><b>{areas[area].title}{!!flagged?.[area] && <span className="w"><Icon name="warning" size={14} />{plural(flagged[area]!, 'finding')}</span>}</b><small>{plural(n[area] || 0, label[area])}{!n[area] && !to && inCode[area] ? ' · ' + inCode[area] : ''}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</small></a>)}</div>
   </>
 }
 export { factsLine, version }
@@ -279,7 +292,7 @@ export function Export({ workspace, close }: { workspace: Workspace; close: () =
   const [mode, setMode] = useState('All')
   const pending = workspace.proposals.some(item => item.status === 'pending')
   const n = counts(workspace)
-  const includes = [n.color && plural(n.color, 'color'), n.typography && plural(n.typography, 'type token'), n.spacing && n.spacing + ' spacing', n.radius && n.radius + ' radius'].filter(Boolean).join(', ')
+  const includes = [n.color && plural(n.color, 'color'), n.typography && plural(n.typography, 'type token'), n.spacing && n.spacing + ' spacing', n.radius && n.radius + ' radius', n.elevation && n.elevation + ' elevation', n.motion && n.motion + ' motion'].filter(Boolean).join(', ')
   const rows = [
     { id: 'dtcg' as const, title: 'DTCG JSON', line: modes.length ? `One file, ${modes.join(' and ')} as sets (DTCG 2025.10)` : 'One file (DTCG 2025.10)', mark: <Tile icon="brackets-curly" color={tileColor.tokens} /> },
     { id: 'css' as const, title: 'CSS variables', line: modes.length ? `:root for ${modes[0]}, ${modes.slice(1).map(m => `[data-theme="${m.toLowerCase()}"]`).join(', ')} for ${modes.slice(1).join(', ')}` : ':root', mark: <Tile icon="file-css" color={tileColor.code} /> },

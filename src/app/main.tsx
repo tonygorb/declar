@@ -255,7 +255,7 @@ function App() {
       else if (entry && isCodeChange(entry)) page = <>{bar}<CodeChange workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} checks={checker.label} /></>
       else if (area === 'overview' && lib) page = <>{bar}<PageHead title={workspace.system.name} line={libraryLine(lib)}
         acts={<a className="d-btn quiet" href={lib.source} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Source</a>} />
-        <div className="body"><Overview workspace={workspace} onReview={review} shown={(['color', 'typography', 'spacing', 'radius'] as Area[]).filter(a => n[a])} /></div>{compact && <div className="fb"><span className="fr">{publish}</span></div>}</>
+        <div className="body"><Overview workspace={workspace} onReview={review} shown={(['color', 'typography', 'spacing', 'radius', 'elevation', 'motion'] as Area[]).filter(a => n[a])} /></div>{compact && <div className="fb"><span className="fr">{publish}</span></div>}</>
       else if (area === 'overview' && refsRun) page = <>{bar}<div className="body"><ReferencesWorking references={conversation.run?.references || conversation.thread?.references || []} steps={(conversation.run?.steps || []).map(step => step.text)}
         line={conversation.run?.steps.some(step => /Drafting/.test(step.text)) ? 'Drafting the system' : 'Reading your references'} /></div></>
       else if (area === 'overview' && draft) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={draftLine(workspace)}
@@ -270,7 +270,7 @@ function App() {
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={() => { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }}><Icon name="list-checks" size={14} />Check</button><button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button></>} />
         <div className="body"><EngineBanner provider={profile.provider} connections={connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{workspace.initialized || workspace.proposals.some(p => p.status === 'pending')
           ? <Overview workspace={workspace} onReview={review} findings={checker.run?.findings.length ? <FindingRows state={checker} onReview={review} /> : undefined}
-            flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = f.area.toLowerCase() as Area; return a in areas ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />
+            flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = (Object.keys(areas) as Area[]).find(key => areas[key].title === f.area); return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />
           : <ImportEmpty found={found} onImport={() => { void imports.start(); go({ page: 'project', id: workspace.repo.id, area: 'screens' }) }} onStarter={() => void api.init(workspace.repo.id, 'starter', workspace.repo.name).then(setWorkspace)} />}</div>
         <FloatBar checks={checker.label} /></>
       else if (isAreaPage(area)) page = <AreaPage workspace={workspace} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} />

@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react'
 
 export const areas = {
   overview: { title: 'Overview' }, screens: { title: 'Screens' }, changes: { title: 'Changes' },
-  color: { title: 'Color' }, typography: { title: 'Typography' }, spacing: { title: 'Spacing' }, radius: { title: 'Radius' },
-  components: { title: 'Components' }, guidelines: { title: 'Guidelines' }
+  color: { title: 'Color' }, typography: { title: 'Typography' }, spacing: { title: 'Spacing' }, radius: { title: 'Radius and borders' },
+  elevation: { title: 'Elevation' }, motion: { title: 'Motion' }, components: { title: 'Components' }, guidelines: { title: 'Guidelines' }
 } as const
 export type Area = keyof typeof areas
 // An area's views sit centered in the bar (components.VIEWS)

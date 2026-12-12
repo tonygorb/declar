@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { chooseFolder, localRepos } from './folders.ts'
 import { adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, retryCapture, scan, startImport, stopImport } from './adopt.ts'
-import { fixFinding, lastCheck, noteDecision, runCheck } from './check.ts'
+import { codeOf, fixFinding, lastCheck, noteDecision, runCheck } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createReadStream, statSync } from 'node:fs'
 import { captureDir } from './capture.ts'
@@ -122,6 +122,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'scan') return json(res, scan(repo))
         if (action === 'import') return json(res, { run: importRun(repo), detail: importDetail(repo) })
         if (action === 'check') return json(res, lastCheck(repo))
+        if (action === 'code') return json(res, codeOf(repo))
         if (action === 'figma') return json(res, importFileDetail(repo, z.uuid().parse(url.searchParams.get('proposal'))))
         if (action === 'capture') {
           // A capture of the app's page, from Declar's data folder

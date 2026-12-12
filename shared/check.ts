@@ -9,8 +9,10 @@ import { cssName, modesOf, resolveToken, valueIn, type Draft, type System, type 
 import { isAlias } from './tokens.ts'
 
 export type Source = { path: string; text: string }
-export type Area = 'Contrast' | 'Color' | 'Typography' | 'Spacing' | 'Radius' | 'Other'
-export const checkAreas: Area[] = ['Contrast', 'Color', 'Typography', 'Spacing', 'Radius', 'Other']
+export type Area = 'Contrast' | 'Color' | 'Typography' | 'Spacing' | 'Radius and borders' | 'Elevation' | 'Motion' | 'Other'
+export const checkAreas: Area[] = ['Contrast', 'Color', 'Typography', 'Spacing', 'Radius and borders', 'Elevation', 'Motion', 'Other']
+// Check reads values from the code for these areas; Elevation and Motion have no check of their own yet, so they are never reported clean
+const notChecked: Area[] = ['Other', 'Elevation', 'Motion']
 export type Place = { file: string; line: number; selector: string; property: string; value: string; before: string; after: string }
 export type Pair = { fg: string; bg: string; mode: string; ratio: number; needs: number }
 export type Finding = {
@@ -27,8 +29,12 @@ export type CheckResult = { findings: Finding[]; clean: Area[]; files: number; t
 export function areaOf(key: string, token: Pick<Token, 'type'>): Area {
   if (token.type === 'color') return 'Color'
   if (token.type === 'typography' || token.type === 'fontFamily' || token.type === 'fontWeight') return 'Typography'
+  if (token.type === 'shadow') return 'Elevation'
+  if (token.type === 'duration' || token.type === 'cubicBezier' || token.type === 'transition') return 'Motion'
+  if (token.type === 'border' || token.type === 'strokeStyle') return 'Radius and borders'
   if (token.type === 'dimension' || token.type === 'number') {
-    if (/(^|[.-])(radius|radii|rounded|corner)|^r\./i.test(key)) return 'Radius'
+    if (/(^|[.-])(radius|radii|rounded|corner)|^r\./i.test(key)) return 'Radius and borders'
+    if (/(^|[.-])(border|stroke|outline)([.-]|$)/i.test(key)) return 'Radius and borders'
     if (/(^|[.-])(space|spacing|spacer|gap|gutter|inset|padding|margin)/i.test(key)) return 'Spacing'
   }
   return 'Other'
@@ -176,13 +182,13 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   const better = (a: string, b: string) => (pointedAt.get(b) ?? 0) - (pointedAt.get(a) ?? 0) || popularity(b) - popularity(a) || Number(!!system.tokens[b].description) - Number(!!system.tokens[a].description) || a.length - b.length || a.localeCompare(b)
 
   // ---------- 1. Hard-coded values that a token holds
-  const byPx = new Map<string, Map<number, string[]>>([['Spacing', new Map()], ['Radius', new Map()]])
+  const byPx = new Map<string, Map<number, string[]>>([['Spacing', new Map()], ['Radius and borders', new Map()]])
   const colorTokens: [string, Rgb][] = []
   for (const key of keys) {
     const token = system.tokens[key]
     const area = areaOf(key, token)
     if (!available(key)) continue
-    if (area === 'Spacing' || area === 'Radius') {
+    if (area === 'Spacing' || (area === 'Radius and borders' && /(^|[.-])(radius|radii|rounded|corner)|^r\./i.test(key))) {
       const px = pxOf(resolved(system, key))
       // Only tokens that hold the same value in every mode: swapping them in changes nothing on screen
       if (px === undefined || px <= 0 || modes.slice(1).some(mode => pxOf(resolved(system, key, mode)) !== px)) continue
@@ -202,7 +208,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
       // Edit only a declaration that sits on one line, exactly as written
       const at = lineText.indexOf(decl.value)
       const multiline = at < 0
-      const area: Area | undefined = spacingProps.test(decl.property) ? 'Spacing' : radiusProps.test(decl.property) ? 'Radius' : colorProps.test(decl.property) ? 'Color' : undefined
+      const area: Area | undefined = spacingProps.test(decl.property) ? 'Spacing' : radiusProps.test(decl.property) ? 'Radius and borders' : colorProps.test(decl.property) ? 'Color' : undefined
       for (const m of decl.value.matchAll(pxLiteral)) {
         const px = m[2] === 'rem' ? parseFloat(m[1]) * 16 : parseFloat(m[1])
         const kinds = allPx.get(m[0]) ?? new Map<string, number>()
@@ -244,7 +250,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
       title: group.literal + ' written out where ' + group.token + ' fits',
       sub: group.area + ' · ' + n + (n === 1 ? ' place' : ' places') + ' in ' + (files.length === 1 ? files[0] : files.length + ' files') + (group.dark ? ' · in Dark it would follow the token' : ''),
       places: group.places, action: 'Use ' + group.token,
-      ...(group.area !== 'Color' && other ? { left: { count: other, why: 'not ' + group.area.toLowerCase() } } : {})
+      ...(group.area !== 'Color' && other ? { left: { count: other, why: 'not ' + (group.area === 'Spacing' ? 'spacing' : 'radius') } } : {})
     })
   }
 
@@ -318,7 +324,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   const order = (f: Finding) => checkAreas.indexOf(f.area) * 10 + ['contrast', 'hard-coded', 'duplicate', 'unused'].indexOf(f.kind)
   findings.sort((a, b) => order(a) - order(b))
   const withFindings = new Set(findings.map(f => f.area))
-  return { findings, clean: checkAreas.filter(area => area !== 'Other' && !withFindings.has(area)), files: sources.length, tokens: keys.length, modes }
+  return { findings, clean: checkAreas.filter(area => !notChecked.includes(area) && !withFindings.has(area)), files: sources.length, tokens: keys.length, modes }
 }
 
 /** The one change a finding's action drafts. Code edits for a hard-coded value; token changes for the rest. */
@@ -363,3 +369,66 @@ export function nearColors(system: Pick<System, 'tokens' | 'modes'>, limit = 0.0
   return out
 }
 export { distance }
+
+// ---------- What the code writes out for the areas a system may have no tokens for yet: shadows, motion, borders.
+// Read with the same stylesheet reader as Check (declarations), so a line number here is the line Check reports.
+export type CodeShadow = { file: string; line: number; selector: string; value: string }
+export type CodeMotion = { file: string; line: number; selector: string; value: string; kind: 'animation' | 'transition' | 'reduced'; /** "0.9s linear, repeats" */ detail: string }
+export type CodeBorder = { id: string; title: string; width: number; style: string; places: number; first: { file: string; line: number }; lines: number[]; selectors: string[]; files: string[]; color?: { value: string; count: number } }
+export type CodeValues = { shadows: CodeShadow[]; motion: CodeMotion[]; borders: CodeBorder[]; borderPlaces: number }
+
+const cssFiles = (sources: Source[]) => sources.filter(source => /\.(css|scss)$/.test(source.path))
+const trim = (n: number) => String(Math.round(n * 1000) / 1000)
+function timeText(value: string) {
+  const m = /(?<![\w.-])(\d*\.?\d+)(ms|s)\b/.exec(value)
+  return m ? (m[2] === 'ms' ? trim(parseFloat(m[1])) + 'ms' : trim(parseFloat(m[1])) + 's') : ''
+}
+const timing = /\b(linear|ease-in-out|ease-in|ease-out|ease|step-start|step-end|steps\([^)]*\)|cubic-bezier\([^)]*\))/
+function motionDetail(value: string) {
+  const parts = [timeText(value), timing.exec(value)?.[1]].filter(Boolean).join(' ')
+  return parts + (/\binfinite\b/.test(value) ? (parts ? ', ' : '') + 'repeats' : '')
+}
+
+export function codeValues(sources: Source[]): CodeValues {
+  const shadows: CodeShadow[] = [], motion: CodeMotion[] = []
+  const found = new Map<string, { width: number; style: string; places: { file: string; line: number; selector: string; color?: string }[] }>()
+  for (const source of cssFiles(sources)) {
+    const all = declarations(source.text)
+    const offset = new Map<string, string>()
+    for (const decl of all) if (decl.property === 'outline-offset') offset.set(decl.selector, decl.value)
+    for (const decl of all) {
+      const at = { file: source.path, line: decl.line, selector: decl.selector }
+      const reduced = decl.atRules.some(rule => /prefers-reduced-motion\s*:\s*reduce/i.test(rule))
+      if (reduced) { motion.push({ ...at, value: decl.property + ': ' + decl.value, kind: 'reduced', detail: '' }); continue }
+      if (decl.property.startsWith('--')) continue
+      // Values that read a token (var(...)) already come from the system
+      if (decl.property === 'box-shadow' && !/^(none|inherit|initial|unset)$/i.test(decl.value) && !/var\(/.test(decl.value)) shadows.push({ ...at, value: decl.value })
+      if (decl.property === 'animation' && !/^(none|inherit|initial|unset)$/i.test(decl.value) && !/var\(/.test(decl.value)) motion.push({ ...at, value: decl.value, kind: 'animation', detail: motionDetail(decl.value) })
+      if (decl.property === 'transition' && !/^(none|inherit|initial|unset)$/i.test(decl.value) && !/var\(/.test(decl.value)) motion.push({ ...at, value: decl.value, kind: 'transition', detail: motionDetail(decl.value) })
+      const border = /^border(-(top|right|bottom|left|inline|block)(-(start|end))?)?$/.test(decl.property), outline = decl.property === 'outline'
+      if (!border && !outline) continue
+      const width = /(?<![\w.-])(\d*\.?\d+)px\b/.exec(decl.value)
+      const style = /\b(solid|dashed|dotted|double|groove|ridge|inset|outset)\b/.exec(decl.value)?.[1]
+      if (!width || !style || parseFloat(width[1]) === 0) continue
+      const w = parseFloat(width[1])
+      const color = /var\(\s*(--[\w-]+)|#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\([^()]*\)/i.exec(decl.value)
+      const gap = outline ? offset.get(decl.selector) : undefined
+      const id = outline ? trim(w) + 'px outline' + (gap && parseFloat(gap) ? ', offset ' + trim(parseFloat(gap)) + 'px' : '') : trim(w) + 'px ' + style
+      const group = found.get(id) ?? { width: w, style: outline ? 'outline' : style, places: [] }
+      found.set(id, group)
+      group.places.push({ ...at, color: color ? color[1] ?? color[0] : undefined })
+    }
+  }
+  const borders: CodeBorder[] = [...found].map(([id, group]) => {
+    const tally = new Map<string, number>()
+    for (const place of group.places) if (place.color) tally.set(place.color, (tally.get(place.color) ?? 0) + 1)
+    const top = [...tally].sort((a, b) => b[1] - a[1])[0]
+    const first = [...group.places].sort((a, b) => a.line - b.line)[0]
+    return {
+      id, title: id, width: group.width, style: group.style, places: group.places.length, first: { file: first.file, line: first.line },
+      lines: [...new Set(group.places.map(place => place.line))].sort((a, b) => a - b), selectors: [...new Set(group.places.map(place => place.selector))],
+      files: [...new Set(group.places.map(place => place.file))], ...(top ? { color: { value: top[0], count: top[1] } } : {})
+    }
+  }).sort((a, b) => b.places - a.places || a.id.localeCompare(b.id))
+  return { shadows, motion, borders, borderPlaces: borders.reduce((sum, border) => sum + border.places, 0) }
+}

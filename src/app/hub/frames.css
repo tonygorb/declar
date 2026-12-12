@@ -344,3 +344,15 @@
 .sptbl > div.h { border-top: 0; height: 32px; font: var(--type-label); color: var(--ink-3); } .sptbl span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sptbl .n { color: var(--ink-3); font-variant-numeric: tabular-nums; } .sptbl .r { font: var(--type-body-strong); } .sptbl .o { color: var(--ink-3); } .sptbl u { text-decoration: none; background: var(--inset); border-radius: 4px; padding: 0 3px; color: var(--ink); }
 }
+/* used by: overview, phone-overview, add-mode, export, properties (an area with no tokens yet) */
+.ove{display:grid;justify-items:center;gap:8px;color:var(--ink-3)}.ove em{font-style:normal;font:var(--type-label)}
+/* used by: elevation, motion, radius (the code's own values under an empty area) */
+:where(.f-elevation, .f-motion, .f-radius) {
+.ovs{display:flex;align-items:baseline;gap:8px;font:var(--type-heading);margin:40px 0 12px}.ovs small{font:var(--type-label);color:var(--ink-3)}
+.ovg2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 16px}.ovk{display:grid;gap:2px;align-content:start;min-width:0}
+.ovk .t{height:148px;border-radius:var(--r-object);background:var(--window);display:grid;place-items:center;margin-bottom:10px}
+.ovk b{font:var(--type-body-strong)}.ovk small{font:var(--type-label);color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shv{display:block;width:96px;height:64px;border-radius:10px;background:var(--object)}
+.spn0{display:block;width:24px;height:24px;border-radius:50%;border:2.5px solid var(--line);border-top-color:var(--ink);animation:sp0 .9s linear infinite}
+}
+@keyframes sp0{to{transform:rotate(360deg)}}
