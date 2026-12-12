@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { check, declarations, fixFor } from '../shared/check.ts'
+import { cssToResolver } from '../shared/css-tokens.ts'
+import { importTokens, validateSystem, emptySystem, type System } from '../shared/system.ts'
+import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
+
+const root = mkdtempSync(join(tmpdir(), 'declar-check-'))
+process.env.DECLAR_DATA_DIR = join(root, 'data')
+const store = await import('../server/store.ts')
+const adopt = await import('../server/adopt.ts')
+const { runCheck, fixFinding } = await import('../server/check.ts')
+after(() => rmSync(root, { recursive: true, force: true }))
+
+const globals = readFileSync(new URL('./fixtures/shadcn/globals.css', import.meta.url), 'utf8')
+// The app's own stylesheet: what shadcn/ui's components look like written out, with a few values typed by hand
+const appCss = `.card { background: var(--card); color: var(--card-foreground); border-radius: 10px; padding: 24px; }
+.badge {
+  background: #f5f5f5;
+  color: #171717;
+  border-radius: 9999px;
+}
+.footer { color: #737373; font-size: 10px; }
+`
+function shadcnSystem(): System {
+  const { resolver, modes } = cssToResolver(globals)
+  const result = importTokens(resolver, {}, { modes })
+  return validateSystem({ ...emptySystem('shadcn'), modes, tokens: result.tokens })
+}
+
+test('reads declarations with their rule and line', () => {
+  const found = declarations(appCss)
+  const radius = found.find(d => d.selector === '.badge' && d.property === 'border-radius')!
+  assert.equal(radius.line, 5)
+  assert.equal(radius.value, '9999px')
+  assert.equal(found.filter(d => d.selector === '.card').length, 4)
+})
+
+test("values written out where a shadcn/ui token fits, with file, line and the edit", () => {
+  const system = shadcnSystem()
+  const result = check(system, [{ path: 'app/globals.css', text: globals }, { path: 'app/app.css', text: appCss }])
+  const radius = result.findings.find(f => f.kind === 'hard-coded' && f.token === 'radius')!
+  assert.equal(radius.title, '10px written out where radius fits')
+  assert.deepEqual(radius.places!.map(p => [p.file, p.line, p.selector]), [['app/app.css', 1, '.card']])
+  assert.match(radius.places![0].after, /border-radius: var\(--radius\);/)
+  // #171717 is oklch(0.205 0 0): primary in Light. In Dark primary is light, so the finding says the swap follows the token there.
+  const ink = result.findings.find(f => f.literal === '#171717')!
+  assert.equal(ink.token, 'primary')
+  assert.match(ink.sub, /in Dark it would follow the token/)
+  assert.equal(ink.places![0].line, 4)
+  // 10px in a font size isn't a radius: left alone, and counted
+  assert.deepEqual(radius.left, { count: 1, why: 'not radius' })
+  const draft = fixFor(system, radius)!
+  assert.equal(draft.title, 'Use radius for 10px')
+  assert.deepEqual(draft.changes, [{ kind: 'code', id: 'app/app.css', value: { edits: [{ line: 1, before: appCss.split('\n')[0], after: radius.places![0].after }] } }])
+})
+
+test('contrast per mode, from name pairs and the page background', () => {
+  const system = shadcnSystem()
+  const files = [{ path: 'app/globals.css', text: globals }, { path: 'app/app.css', text: appCss }]
+  // shadcn/ui's own muted-foreground on muted, oklch(0.556 0 0) on oklch(0.97 0 0), is 4.33 in Light: under AA's 4.5
+  const muted = check(system, files).findings.find(f => f.kind === 'contrast' && f.token === 'muted.foreground')!
+  assert.deepEqual(muted.pairs, [{ fg: 'muted.foreground', bg: 'muted', mode: 'Light', ratio: 4.33, needs: 4.5 }])
+  assert.equal(muted.title, 'muted.foreground on muted too low in Light')
+  assert.equal(check(system, files).findings.filter(f => f.kind === 'contrast').length, 1)
+  // Darker in Dark too: both modes fail, and the title stops naming one
+  system.tokens['muted.foreground'].modes = { Dark: { colorSpace: 'oklch', components: [0.4, 0, 0] } }
+  const both = check(system, files).findings.find(f => f.kind === 'contrast' && f.token === 'muted.foreground')!
+  assert.deepEqual(both.pairs!.map(p => p.mode), ['Light', 'Dark'])
+  assert.equal(both.title, 'muted.foreground on muted too low')
+  assert.equal(both.sub, 'Contrast · 1.64 to 4.33, text needs 4.5')
+})
+
+test('unused and duplicate tokens, each with the change that fixes it', () => {
+  const system = shadcnSystem()
+  const result = check(system, [{ path: 'app/globals.css', text: globals }, { path: 'app/app.css', text: appCss }])
+  // globals.css's @theme block reads every variable, so nothing is unused
+  assert.equal(result.findings.filter(f => f.kind === 'unused').length, 0)
+  const unused = check(system, [{ path: 'app/app.css', text: appCss }]).findings.find(f => f.kind === 'unused' && f.area === 'Color')!
+  assert.ok(unused.tokens!.includes('chart.1'))
+  assert.equal(fixFor(system, unused)!.changes.find(c => c.id === 'chart.1')!.value, null)
+  // card and popover hold background's values in Light and Dark
+  const dup = result.findings.find(f => f.kind === 'duplicate' && f.tokens?.includes('popover'))!
+  assert.ok(dup)
+  const alias = fixFor(system, dup)!.changes[0]
+  assert.equal(alias.kind, 'token')
+  assert.match(JSON.stringify(alias.value), /"value":"\{/)
+})
+
+test('Declar’s own repo: 12px written out where spacing.3 fits in src/styles.css', () => {
+  const repoRoot = new URL('..', import.meta.url).pathname
+  const system = JSON.parse(readFileSync(join(repoRoot, '.declar/system.json'), 'utf8'))
+  const result = check(validateSystem(system), [{ path: 'src/styles.css', text: readFileSync(join(repoRoot, 'src/styles.css'), 'utf8') }])
+  const twelve = result.findings.find(f => f.kind === 'hard-coded' && f.literal === '12px' && f.area === 'Spacing')!
+  assert.equal(twelve.token, 'spacing.3')
+  assert.ok(twelve.places!.some(p => p.selector === '.section-heading' && p.property === 'gap'))
+})
+
+test('Tokens Studio files become DTCG, each theme a mode', () => {
+  const studio = {
+    global: { color: { white: { value: '#ffffff', type: 'color' }, ink: { value: '#111111', type: 'color' } }, space: { '3': { value: '12', type: 'spacing' } } },
+    light: { bg: { value: '{color.white}', type: 'color' } },
+    dark: { bg: { value: '{color.ink}', type: 'color' } },
+    $themes: [{ name: 'Light', selectedTokenSets: { global: 'source', light: 'enabled' } }, { name: 'Dark', selectedTokenSets: { global: 'source', dark: 'enabled' } }],
+    $metadata: { tokenSetOrder: ['global', 'light', 'dark'] }
+  }
+  assert.equal(tokensFormat(studio), 'tokens-studio')
+  assert.equal(countTokens(studio), 5)
+  const { document, modes } = tokensStudioToDtcg(studio)
+  assert.deepEqual(modes, ['Light', 'Dark'])
+  const result = importTokens(document, {}, { modes })
+  assert.deepEqual(result.issues, [])
+  assert.equal(result.tokens.bg.value, '{color.white}')
+  assert.deepEqual(result.tokens.bg.modes, { Dark: '{color.ink}' })
+  assert.deepEqual(result.tokens['space.3'].value, { value: 12, unit: 'px' })
+})
+
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+function shadcnRepo(name: string) {
+  const path = join(root, name)
+  mkdirSync(join(path, 'app'), { recursive: true })
+  git(path, 'init', '-b', 'main')
+  copyFileSync(new URL('./fixtures/shadcn/globals.css', import.meta.url), join(path, 'app/globals.css'))
+  writeFileSync(join(path, 'app/app.css'), appCss)
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name, scripts: { dev: 'vite' } }))
+  return store.getRepo(path)
+}
+
+test('Import from code reads globals.css, drafts one change and asks before it runs the dev script', () => {
+  const repo = shadcnRepo('import')
+  store.rememberRepo(repo)
+  const found = adopt.scan(repo)
+  assert.deepEqual({ ...found, issues: undefined }, { file: 'app/globals.css', kind: 'css', colors: 31, tokens: 32, modes: ['Light', 'Dark'], issues: undefined, dev: 'npm run dev' })
+  const run = adopt.startImport(repo)
+  assert.equal(run.status, 'asking')
+  assert.equal(run.ask, 'run')
+  assert.equal(run.command, 'npm run dev')
+  assert.deepEqual(run.steps.map(s => s.text), ['Read app/globals.css', 'Found a Dark theme in the CSS'])
+  assert.deepEqual(run.questions, [])
+  const ws = store.workspace(repo)
+  assert.equal(ws.proposals[0].title, 'Import the styles in this repo')
+  assert.equal(store.threads(repo)[0].messages[0].text, 'Import the styles in this repo.')
+  const detail = adopt.importDetail(repo)!
+  assert.equal(detail.counts.colors, 31)
+  assert.deepEqual(detail.areas.map(a => [a.area, a.rows.length]), [['Color', 31], ['Radius', 1]])
+  const skipped = adopt.answerImport(repo, { choice: 'skip' })
+  assert.equal(skipped.status, 'done')
+  assert.match(store.threads(repo)[0].messages[1].text, /^Your CSS defines 31 colors and 1 other token, in Light and Dark\./)
+})
+
+test('Check’s fix edits the code when applied, and refuses a line that changed', () => {
+  const repo = shadcnRepo('fix')
+  store.rememberRepo(repo)
+  const proposal = adopt.adopt(repo, 'Declar')
+  store.decideProposal(repo, proposal.id, 'apply')
+  const run = runCheck(repo, { thread: true })
+  const radius = run.findings.find(f => f.kind === 'hard-coded' && f.token === 'radius')!
+  const fix = fixFinding(repo, radius.id)
+  assert.equal(fix.changes[0].kind, 'code')
+  const thread = store.threads(repo).find(t => t.id === run.thread)!
+  assert.equal(thread.messages.length, 4)
+  assert.deepEqual(thread.messages[3].proposals, [fix.id])
+  const system = readFileSync(join(repo.path, '.declar/system.json'), 'utf8')
+  store.decideProposal(repo, fix.id, 'apply')
+  assert.match(readFileSync(join(repo.path, 'app/app.css'), 'utf8').split('\n')[0], /border-radius: var\(--radius\)/)
+  assert.equal(readFileSync(join(repo.path, '.declar/system.json'), 'utf8'), system)
+  assert.equal(runCheck(repo).findings.some(f => f.id === radius.id), false)
+  // A second fix drafted, then the line edited by hand: applying refuses
+  const badge = runCheck(repo).findings.find(f => f.literal === '#f5f5f5')!
+  const next = fixFinding(repo, badge.id)
+  writeFileSync(join(repo.path, 'app/app.css'), readFileSync(join(repo.path, 'app/app.css'), 'utf8').replace('#f5f5f5', '#eeeeee'))
+  assert.throws(() => store.decideProposal(repo, next.id, 'apply'), /changed since this was drafted/)
+})
