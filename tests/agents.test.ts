@@ -51,7 +51,7 @@ test('Connect writes Cursor’s config, keeps other servers, and Disconnect take
   writeFileSync(join(path, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'x' } } }))
   const plan = state('cursor').steps.at(-1)!
   assert.ok(plan.kind === 'write' && plan.text.includes('${workspaceFolder}') && plan.text.includes('"other"'))
-  assert.equal(agents.connectAgent(repo, 'cursor', tools).agents[0].state, 'waiting')
+  assert.equal(agents.connectAgent(repo, 'cursor', tools).agents[2].state, 'waiting')
   const config = JSON.parse(readFileSync(join(path, '.cursor', 'mcp.json'), 'utf8'))
   assert.deepEqual(config.mcpServers.declar, { command: 'declar', args: ['mcp', '--repo', '${workspaceFolder}'] })
   assert.ok(config.mcpServers.other)
@@ -103,13 +103,13 @@ test('Declar’s own conversation is not an outside agent', async () => {
 })
 
 test('Claude Code gets .mcp.json and Codex gets its config, each as its own tool writes it', () => {
-  assert.equal(agents.connectAgent(repo, 'claude-code', tools).agents[1].state, 'waiting')
+  assert.equal(agents.connectAgent(repo, 'claude-code', tools).agents[0].state, 'waiting')
   const claude = JSON.parse(readFileSync(join(path, '.mcp.json'), 'utf8')).mcpServers.declar
   assert.equal(claude.command, 'declar')
   assert.deepEqual(claude.args, ['mcp', '--repo', '.'])
   assert.equal(state('claude-code').manual, 'claude mcp add --scope project declar -- declar mcp --repo .')
   assert.equal(state('codex').manual, `codex mcp add declar -- declar mcp --repo ${path}`)
-  assert.equal(agents.connectAgent(repo, 'codex', tools).agents[2].state, 'waiting')
+  assert.equal(agents.connectAgent(repo, 'codex', tools).agents[1].state, 'waiting')
   assert.match(readFileSync(join(process.env.CODEX_HOME!, 'config.toml'), 'utf8'), /\[mcp_servers\.declar\][\s\S]*"--repo", "[^"]+\/app"/)
   agents.disconnectAgent(repo, 'codex', tools)
   assert.equal(state('codex').state, 'off')

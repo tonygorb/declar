@@ -192,7 +192,7 @@ function App() {
       onDuplicated={(repo, proposal) => { close(); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: proposal.id }) }} />}
     {overlay === 'references' && <ReferencesDialog initial={into} close={close} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
     {files.dialog && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
-    {overlay === 'connect' && connecting && <ConnectDialog repoId={connecting} close={close} onDrafted={id => { close(); void refresh(); go({ page: 'project', id: connecting, area: 'changes', view: 'all', entry: id }) }} />}
+    {overlay === 'connect' && connecting && <ConnectDialog projects={projects} initial={connecting} close={close} onDrafted={(repo, id) => { close(); void refresh(); go({ page: 'project', id: repo, area: 'changes', view: 'all', entry: id }) }} />}
     {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
   </>
   const openNew = (way?: Way) => { setNewWay(way); setOverlay('new') }
@@ -278,7 +278,7 @@ function App() {
       page = <><Notices repoId={workspace.repo.id} watch={watch} onReload={() => refresh()} onDisconnect={agent => void disconnect(workspace.repo.id, agent)} />{page}</>
       const projectOver = <>
         {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}
-        {overlay === 'project-menu' && <ProjectMenu close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')} onConnect={workspace.library || sample ? undefined : () => { setConnecting(workspace.repo.id); setOverlay('connect') }}
+        {overlay === 'project-menu' && <ProjectMenu close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
           onRemove={() => { setRemoving({ id: workspace.repo.id, name: workspace.system.name || workspace.repo.name }); setOverlay('remove') }} />}
         {(overlay === 'settings' || overlay === 'rename') && <ProjectSettings workspace={workspace} close={close} saved={next => { setWorkspace(next); void loadProjects() }} focusName={overlay === 'rename'}
           onAddMode={() => { close(); areaUi.setDialog('add-mode') }} />}

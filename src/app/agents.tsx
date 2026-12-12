@@ -4,7 +4,8 @@ import { cssValue, resolveToken, type Proposal, type Token } from '../../shared/
 import type { Workspace } from '../../shared/workspace.ts'
 import type { AgentId, AgentStatus, AgentsStatus } from '../../server/agents.ts'
 import { api } from '../api.ts'
-import { AgentMark, Icon, type AgentName } from './icons.tsx'
+import type { Project } from '../../shared/workspace.ts'
+import { AgentMark, Icon, RepoTile, type AgentName } from './icons.tsx'
 import { plural } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
@@ -14,7 +15,12 @@ import { Dialog, FloatBar, PageHead, Popover, cx } from './shell.tsx'
 const lastLine = (agent: AgentStatus) => agent.last ? 'Last call ' + ago(agent.last.at) + ': ' + agent.last.tool : agent.how
 
 // ---------- Connect an outside agent (sc-connect-agent, -claude-code, -codex, -agent-done)
-export function ConnectDialog({ repoId, close, onDrafted }: { repoId: string; close: () => void; onDrafted: (proposal: string) => void }) {
+const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
+export function ConnectDialog({ projects, initial, close, onDrafted }: { projects: Project[]; initial: string; close: () => void; onDrafted: (repo: string, proposal: string) => void }) {
+  // The agent's config goes in one repo, so the dialog names it first (Publish's repo row)
+  const [repoId, setRepoId] = useState(initial)
+  const [picking, setPicking] = useState(false)
+  const project = projects.find(p => p.id === repoId)
   const [status, setStatus] = useState<AgentsStatus>()
   const [open, setOpen] = useState<{ id: AgentId; mode: 'confirm' | 'hand' }>()
   const [menu, setMenu] = useState<AgentId>()
@@ -23,7 +29,7 @@ export function ConnectDialog({ repoId, close, onDrafted }: { repoId: string; cl
   const [copied, setCopied] = useState('')
   const [fold, setFold] = useState(false)
   const load = useCallback(() => api.agents(repoId).then(setStatus).catch(e => setError((e as Error).message)), [repoId])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { setStatus(undefined); setOpen(undefined); setMenu(undefined); void load() }, [load])
   // Waiting turns to Connected on the agent's first call, so the dialog keeps looking while an agent is set up
   const looking = !!status?.agents.some(agent => agent.state !== 'off')
   useEffect(() => { if (!looking) return; const timer = setInterval(() => void load(), 2500); return () => clearInterval(timer) }, [looking, load])
@@ -50,7 +56,7 @@ export function ConnectDialog({ repoId, close, onDrafted }: { repoId: string; cl
         <span className="tx"><b>{agent.name}</b><small>{line}</small></span><span className="sp" /><span className="art">{right}</span>
         <button className={cx('d-ib xt', mode === 'hand' && 'on')} title="Set up by hand" aria-label="Set up by hand" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}><Icon name={mode === 'hand' ? 'caret-up' : 'caret-down'} size={14} /></button></div>
       {mode === 'hand' && <div className="xbody">
-        <small>{agent.id === 'cursor' ? 'By hand: add this to .cursor/mcp.json in the repo' : agent.id === 'claude-code' ? 'By hand: run this in the repo’s folder' : 'By hand: run this anywhere; it names this repo'}</small>
+        <small>{agent.id === 'cursor' ? 'By hand: add this to .cursor/mcp.json in the repo' : agent.id === 'claude-code' ? 'By hand: run this in the repo’s folder' : 'By hand: run this in the repo’s folder'}</small>
         <div className="snip sc">{agent.manual}</div>
         <div className="xacts">{agent.state !== 'off' && <button className="d-btn quiet" disabled={!!working} onClick={() => void act('off:' + agent.id, () => api.agentDisconnect(repoId, agent.id))}>Disconnect</button>}
           <button className="d-btn" onClick={() => copy(agent.id, agent.manual)}><Icon name={copied === agent.id ? 'check' : 'copy'} size={14} />{copied === agent.id ? 'Copied' : 'Copy'}</button></div></div>}
@@ -70,7 +76,12 @@ export function ConnectDialog({ repoId, close, onDrafted }: { repoId: string; cl
       <span className="no"><Icon name="x" size={12} />Apply or publish</span></div></div></div>
     : <div className="arow"><button className="xh" style={{ width: '100%' }} onClick={() => setFold(true)}><Icon name="caret-right" size={12} />What agents can do: search, read and draft. Never apply or publish.</button></div>
   return <Dialog title="Connect an outside agent" icon="robot" width={560} close={close}
-    lede="Let an agent you already use work with declar’s system. Its drafts wait in Changes for you.">
+    lede="Let an agent you already use work with a project’s system. Its drafts wait in Changes for you.">
+    <div className="repo"><span className="oi"><RepoTile /></span>
+      <div><b>{project?.title || project?.name}</b><small>{project ? home(project.path) : ''} · the agent’s config goes in this repo</small></div>
+      <span style={{ position: 'relative' }}><button className="d-btn on-window" aria-label="Change repo" aria-expanded={picking} disabled={projects.length < 2} onClick={() => setPicking(!picking)}><Icon name="caret-down" size={12} /></button>
+        {picking && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 36, width: 220, zIndex: 3 }} close={() => setPicking(false)}>
+          {projects.map(p => <button key={p.id} className="it" onClick={() => { setRepoId(p.id); setPicking(false) }}><Icon name={p.id === repoId ? 'check' : 'folder-simple'} /><span>{p.title || p.name}</span></button>)}</Popover>}</span></div>
     <div className="alist" data-cdlg="1">{status ? status.agents.map(row) : <div className="d-banner"><span className="d-dots"><i /><i /><i /><i /></span><span>Looking at this repo…</span></div>}</div>
     {status && !status.command.installed && !open && <div className="d-banner"><Icon name="terminal-window" size={14} />
       <span>{status.command.exists ? 'The declar command points somewhere else.' : 'The declar command isn’t installed yet.'} Declar adds a small script that runs it with your Node, so agents opened from the Dock find it too.</span><span className="sp" />
@@ -78,7 +89,7 @@ export function ConnectDialog({ repoId, close, onDrafted }: { repoId: string; cl
     {status?.command.installed && !status.command.onPath && <div className="d-banner"><Icon name="warning" size={14} /><span>{status.command.dir.replace(/^\/(Users|home)\/[^/]+/, '~')} isn’t on this shell’s PATH. Agents started from a terminal need it there.</span></div>}
     {status && status.agents.some(agent => agent.state !== 'off') && (status.agentsMd.state === 'offer' || status.agentsMd.state === 'drafted') && <div className="d-banner"><Icon name="file-text" size={14} />
       <span>Agents read AGENTS.md first. {status.agentsMd.state === 'drafted' ? 'A line that points them to Declar is waiting in Changes.' : 'Declar can draft one line that points them to Declar. You review it, and it ships with your next Publish.'}</span><span className="sp" />
-      <button className="d-btn on-window" disabled={!!working} onClick={() => { if (status.agentsMd.state === 'drafted') onDrafted(status.agentsMd.proposal!); else void (async () => { setWorking('line'); setError(''); try { onDrafted((await api.agentsLine(repoId)).id) } catch (e) { setError((e as Error).message); setWorking('') } })() }}>{status.agentsMd.state === 'drafted' ? 'Review it' : 'Draft the line'}</button></div>}
+      <button className="d-btn on-window" disabled={!!working} onClick={() => { if (status.agentsMd.state === 'drafted') onDrafted(repoId, status.agentsMd.proposal!); else void (async () => { setWorking('line'); setError(''); try { onDrafted(repoId, (await api.agentsLine(repoId)).id) } catch (e) { setError((e as Error).message); setWorking('') } })() }}>{status.agentsMd.state === 'drafted' ? 'Review it' : 'Draft the line'}</button></div>}
     {can}
     {error && <p className="d-err">{error}</p>}
   </Dialog>
@@ -96,11 +107,11 @@ export function AgentsSection({ projects, onManage }: { projects: { id: string; 
       const first = agent.projects[0]
       const last = agent.projects.map(p => p.last).filter(Boolean).sort().at(-1)
       const names = agent.projects.map(p => p.title).join(', ')
-      return row(<AgentMark name={agent.name as AgentName} />, agent.name, 'Works in ' + names + ' through MCP' + (last ? ' · last call ' + ago(last) : ''),
+      return row(<AgentMark name={agent.name as AgentName} />, agent.name, 'Works in ' + names + ' through MCP' + (agent.id === 'claude-code' ? ' from your terminal' : '') + (last ? ' · last call ' + ago(last) : ''),
         agent.projects.some(p => p.state === 'connected') ? <span className="sst"><Icon name="check-circle" size={14} />Connected</span> : <span className="sst"><Icon name="clock" size={14} />Waiting</span>,
         <button className="d-btn on-window sbtn2" onClick={() => onManage(first.id)}>Manage</button>)
-    }) : row(<Icon name="robot" size={20} />, 'No outside agent connected', 'Cursor, Claude Code or Codex can read a system and draft changes',
-      <span className="sst" />, <button className="d-btn primary sbtn2" disabled={!projects.length} title={projects.length ? undefined : 'Open a project first'} onClick={() => projects[0] && onManage(projects[0].id)}>Connect</button>)}
+    }) : row(<span className="lgi"><Icon name="robot" size={18} /></span>, 'No outside agents yet', 'Claude Code, Codex or Cursor can search, read and draft in your projects through Declar',
+      null, <button className="d-btn primary sbtn2" disabled={!projects.length} title={projects.length ? undefined : 'Open a project first'} onClick={() => projects[0] && onManage(projects[0].id)}>Connect an agent</button>)}
   </div></>
 }
 
@@ -134,7 +145,7 @@ export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }:
       <div className="blk"><div className="why"><small>Why, from {agent}</small>{proposal.rationale}</div></div>
       <div className="blk"><h2 className="s">What changes<small>{tokens === proposal.changes.length ? plural(tokens, 'token') : plural(proposal.changes.length, 'change')}</small></h2>
         <div className="pfl">{what.map((w, i) => <div className="pfw" key={i}><div className="pf"><span className="pi"><Icon name={w.icon} size={14} /></span><b>{w.title}</b><small>{w.note}</small></div></div>)}</div></div>
-      <div className="via"><Icon name="cursor-click" size={14} />{agent} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>
+      <div className="via"><AgentMark name={agent as AgentName} size={14} />{agent}{agent === 'Claude Code' ? ', working in your terminal,' : ''} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
     <FloatBar checks={checks} />
