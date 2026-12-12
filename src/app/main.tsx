@@ -6,6 +6,7 @@ import { writeCss } from '../../shared/system.ts'
 import { starterSystem } from '../../shared/starter.ts'
 import { defaultProfile, type Boot, type Connections, type Profile, type Project, type Provider, type Repo, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic } from '../api.ts'
+import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.tsx'
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
 import { FirstRun, Welcome } from './firstrun.tsx'
 import { Icon } from './icons.tsx'
@@ -23,6 +24,7 @@ type Overlay = '' | 'search' | 'account' | 'shortcuts' | 'new' | 'remove' | 'pro
 
 function App() {
   const route = useRoute()
+  const areaUi = useAreaUi(route)
   const [boot, setBoot] = useState<Boot>()
   const [profile, setProfile] = useState<Profile>(defaultProfile)
   const [connections, setConnections] = useState<Connections>()
@@ -174,15 +176,17 @@ function App() {
           ? <Overview workspace={workspace} onReview={review} />
           : <div className="d-empty"><Icon name="cube" /><span>No system file in this repo yet.</span><span className="sp" /><button className="d-btn on-window" onClick={() => void api.init(workspace.repo.id, 'starter', workspace.repo.name).then(setWorkspace)}>Start with Declar Starter</button></div>}</div>
         <FloatBar /></>
+      else if (isAreaPage(area)) page = <AreaPage workspace={workspace} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} />
       else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar /></>
       const projectOver = <>
         {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}
         {overlay === 'project-menu' && <ProjectMenu close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
           onRemove={() => { setRemoving({ id: workspace.repo.id, name: workspace.system.name || workspace.repo.name }); setOverlay('remove') }} />}
         {(overlay === 'settings' || overlay === 'rename') && <ProjectSettings workspace={workspace} close={close} saved={next => { setWorkspace(next); void loadProjects() }} focusName={overlay === 'rename'}
-          onAddMode={() => { close(); go({ page: 'project', id: workspace.repo.id, area: 'color', view: 'tokens' }) }} />}
+          onAddMode={() => { close(); areaUi.setDialog('add-mode') }} />}
         {overlay === 'export' && <Export workspace={workspace} close={close} />}
         {overlay === 'history' && <History threads={conversation.list} current={conversation.thread?.id} close={close} open={conversation.open} />}
+        <AreaOver workspace={workspace} route={route} ui={areaUi} refresh={refresh} onReview={review} compact={compact} />
         {global}
       </>
       screen = compact
@@ -206,7 +210,7 @@ function App() {
   }
   // Frame-scoped design styles (hub/frames.css): the screen and its open dialog opt in by frame id
   const frames = [route.page === 'welcome' && 'f-first-welcome', route.page === 'first' && 'f-first-launch f-first-run-done f-first-run-cases',
-    (overlay === 'settings' || overlay === 'rename') && 'f-properties', overlay === 'export' && 'f-export', overlay === 'shortcuts' && 'f-shortcuts'].filter(Boolean).join(' ')
+    (overlay === 'settings' || overlay === 'rename') && 'f-properties', overlay === 'export' && 'f-export', overlay === 'shortcuts' && 'f-shortcuts', areaFrames(route, areaUi)].filter(Boolean).join(' ')
   return <div className={'d ' + frames}>
     <style>{themeCss}</style>
     {screen}

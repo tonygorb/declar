@@ -1,0 +1,211 @@
+// Editing in the app (design: sc-entry, sc-add-token, sc-add-mode): the docked panel (Figma's Edit variable, D042), and the Add token
+// and Add mode dialogs. Saving never writes the repo: it drafts a pending change, the same proposal an agent's edit is, which the
+// person then applies in Changes.
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { addModeDraft, addTokenDraft, componentDraft, editTokenDraft, guidelineDraft, isEditable, parseValue, valueToText, type ComponentFields } from '../../shared/edits.ts'
+import { contrastPairs, ratioText } from '../../shared/contrast.ts'
+import { applyChanges, cssName, modesOf, type Draft, type System, type Token } from '../../shared/system.ts'
+import { valueText } from '../../shared/tokens.ts'
+import type { Workspace } from '../../shared/workspace.ts'
+import { api } from '../api.ts'
+import { Icon } from './icons.tsx'
+import { areaOf, css, tokensIn } from './model.ts'
+import type { Area } from './route.ts'
+import { Dialog, Popover, cx } from './shell.tsx'
+
+const kinds: Record<string, string> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius' }
+
+// A color's swatch from what was typed: a hex, or a reference followed to its value
+function swatchOf(system: System, text: string, mode?: string) {
+  try {
+    const value = parseValue('color', text)
+    return typeof value === 'string' ? css(system, value.slice(1, -1), mode) : valueText('color', value, () => '', true)
+  } catch { return undefined }
+}
+
+async function save(workspace: Workspace, draft: Draft | undefined, saved: () => Promise<void>, fail: (text: string) => void, busy: (on: boolean) => void) {
+  if (!draft) return
+  busy(true)
+  try { await api.draft(workspace.repo.id, draft); await saved() } catch (error) { fail((error as Error).message); busy(false) }
+}
+
+// ---------- The panel
+export function Editor({ workspace, entry, close, saved, onReview }: { workspace: Workspace; entry: string; close: () => void; saved: () => Promise<void>; onReview: (id: string) => void }) {
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [close])
+  const [kind, id] = [entry.slice(0, entry.indexOf(':')), entry.slice(entry.indexOf(':') + 1)]
+  if (kind === 'token' && workspace.system.tokens[id]) return <TokenEditor workspace={workspace} id={id} close={close} saved={saved} onReview={onReview} />
+  if (kind === 'component') return <ComponentEditor workspace={workspace} id={id} close={close} saved={saved} />
+  if (kind === 'guideline') return <GuidelineEditor workspace={workspace} id={id} close={close} saved={saved} />
+  return null
+}
+
+function Shell({ title, small, close, menu, children, foot }: { title: string; small?: string; close: () => void; menu?: ReactNode; children: ReactNode; foot: ReactNode }) {
+  return <div className="d-editor tp" role="complementary" aria-label={'Edit ' + title}>
+    <div className="top"><b title={title}>{title}</b>{small && <small>{small}</small>}{menu}<button className="d-ib" aria-label="Close" onClick={close}><Icon name="x" /></button></div>
+    <div className="body">{children}</div>
+    <div className="foot">{foot}</div>
+  </div>
+}
+
+function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Workspace; id: string; close: () => void; saved: () => Promise<void>; onReview: (id: string) => void }) {
+  const { system } = workspace
+  const token = system.tokens[id]
+  const modes = modesOf(system)
+  const columns = modes.length ? modes : ['']
+  const editable = isEditable(token.type)
+  const [description, setDescription] = useState(token.description)
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(columns.map(mode => [mode, valueToText(token, mode || undefined)])))
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const result = useMemo(() => {
+    try { return { draft: editTokenDraft(system, id, { description, values }), error: '' } } catch (e) { return { draft: undefined, error: (e as Error).message } }
+  }, [system, id, description, values])
+  const next = useMemo(() => { try { return result.draft ? applyChanges(system, result.draft.changes) : system } catch { return system } }, [system, result.draft])
+  const pairs = useMemo(() => contrastPairs(next).filter(pair => pair.fg === id), [next, id])
+  const pending = workspace.proposals.filter(item => item.status === 'pending' && item.changes.some(change => change.kind === 'token' && change.id === id))
+  const area = areaOf(id, token)
+  const label = (mode: string) => mode || 'Value'
+  return <Shell title={id} small={area ? kinds[area] : token.type} close={close}
+    menu={<span style={{ position: 'relative', display: 'inline-flex' }}><button className="d-ib" aria-label="More" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="dots-three" /></button>
+      {menu && <div style={{ position: 'absolute', right: 0, top: 'calc(100% + 4px)', zIndex: 6 }}><Popover className="d-menu" style={{ width: 200 }} close={() => setMenu(false)}>
+        <button className="it" onClick={() => { setMenu(false); void navigator.clipboard?.writeText(id) }}><Icon name="copy" /><span>Copy name</span></button></Popover></div>}</span>}
+    foot={<>{(error || result.error) && <span className="perr">{error || result.error}</span>}
+      <button className="d-btn quiet" onClick={close}>Cancel</button>
+      <button className="d-btn primary" disabled={!result.draft || busy} onClick={() => void save(workspace, result.draft, saved, setError, setBusy)}>Save as change</button></>}>
+    <div className="lbl">Name</div><div className="d-field ro" title="A name is how code refers to the token, so it stays">{id}</div>
+    <div className="lbl">Description</div>
+    <label className="d-field"><input value={description} onChange={event => { setDescription(event.target.value); setError('') }} placeholder="What this token is for" aria-label="Description" /></label>
+    <div className="lbl">Value</div>
+    {editable
+      ? <div className="d-props c1">{columns.map(mode => {
+        const swatch = token.type === 'color' ? swatchOf(system, values[mode] ?? '', mode || undefined) : undefined
+        return <label className="d-prop" key={mode}>{modes.length > 0 && <small>{mode}</small>}{token.type === 'color' && <span className="d-sw" style={swatch ? { background: swatch } : undefined} />}
+          <input value={values[mode] ?? ''} placeholder={mode && mode !== modes[0] ? 'Same as ' + modes[0] : ''} aria-label={label(mode)} spellCheck={false}
+            onChange={event => { setValues({ ...values, [mode]: event.target.value }); setError('') }} /></label>
+      })}</div>
+      : <div className="d-props c1">{columns.map(mode => <div className="d-prop wide" key={mode}>{modes.length > 0 && <small>{mode}</small>}<span className="ro" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{valueToText(token, mode || undefined)}</span></div>)}
+        <small className="ro" style={{ font: 'var(--type-label)' }}>Declar edits this kind of value through the conversation. Ask it for the change.</small></div>}
+    {pending.length > 0 && <div className="d-banner" style={{ margin: '8px 0 0' }}><Icon name="git-diff" size={14} /><span>Pending: {pending[0].title}</span><span className="sp" style={{ flex: 1 }} />
+      <button className="d-btn on-window" onClick={() => onReview(pending[0].id)}>Review</button></div>}
+    {pairs.length > 0 && <><div className="lbl">Contrast · {pairs[0].kind === 'ring' ? 'a ring needs 3' : 'text needs ' + pairs[0].need}</div>
+      <div className="ctr2 cols" style={{ '--n': columns.length } as React.CSSProperties}>
+        <span className="h" />{columns.map(mode => <span className="h n" key={mode}>{mode}</span>)}
+        {pairs.map(pair => <PairRow key={pair.bg} pair={pair} columns={columns} />)}</div></>}
+    <div className="lbl">Code</div><div className="d-props c1"><div className="d-prop"><small>CSS</small>var({cssName(id)})</div></div>
+  </Shell>
+}
+function PairRow({ pair, columns }: { pair: ReturnType<typeof contrastPairs>[number]; columns: string[] }) {
+  return <>
+    <span title={pair.bg}>On {pair.bg.includes('.') ? pair.bg.slice(pair.bg.indexOf('.') + 1) : pair.bg}</span>
+    {columns.map(mode => { const m = pair.modes[mode]; return <span className={cx('n', m && !m.pass && 'bad')} key={mode}>{m && !m.pass && <Icon name="x-circle" size={12} />}{m ? ratioText(m.ratio) : '—'}</span> })}
+  </>
+}
+
+function ComponentEditor({ workspace, id, close, saved }: { workspace: Workspace; id: string; close: () => void; saved: () => Promise<void> }) {
+  const { system } = workspace
+  const isNew = id === 'new'
+  const before = isNew ? undefined : system.components[id]
+  const [fields, setFields] = useState<ComponentFields>({ name: before?.name ?? '', description: before?.description ?? '', source: before?.source ?? '', example: before?.example ?? '', story: before?.story ?? '' })
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const result = useMemo(() => {
+    try { return { draft: componentDraft(system, isNew ? undefined : id, fields), error: '' } } catch (e) { return { draft: undefined, error: fields.name || !isNew ? (e as Error).message : '' } }
+  }, [system, id, isNew, fields])
+  const set = (field: keyof ComponentFields) => (event: { target: { value: string } }) => { setFields({ ...fields, [field]: event.target.value }); setError('') }
+  return <Shell title={isNew ? 'New component' : before?.name ?? id} small="Component" close={close}
+    foot={<>{(error || result.error) && <span className="perr">{error || result.error}</span>}<button className="d-btn quiet" onClick={close}>Cancel</button>
+      <button className="d-btn primary" disabled={!result.draft || busy} onClick={() => void save(workspace, result.draft, saved, setError, setBusy)}>Save as change</button></>}>
+    <div className="lbl">Name</div><label className="d-field"><input value={fields.name} onChange={set('name')} aria-label="Name" /></label>
+    <div className="lbl">Description</div><label className="d-field area"><textarea value={fields.description} onChange={set('description')} aria-label="Description" /></label>
+    <div className="lbl">Source file</div><label className="d-field"><input value={fields.source} onChange={set('source')} placeholder="src/ui.tsx" aria-label="Source file" /></label>
+    <div className="lbl">Code example</div><label className="d-field area"><textarea value={fields.example} onChange={set('example')} aria-label="Code example" /></label>
+    <div className="lbl">Storybook link</div><label className="d-field"><input value={fields.story} onChange={set('story')} placeholder="https://" aria-label="Storybook link" spellCheck={false} /></label>
+  </Shell>
+}
+
+function GuidelineEditor({ workspace, id, close, saved }: { workspace: Workspace; id: string; close: () => void; saved: () => Promise<void> }) {
+  const { system } = workspace
+  const isNew = id === 'new'
+  const before = isNew ? undefined : system.guidelines[id]
+  const [fields, setFields] = useState({ name: before?.name ?? '', body: before?.body ?? '' })
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const result = useMemo(() => {
+    try { return { draft: guidelineDraft(system, isNew ? undefined : id, fields), error: '' } } catch (e) { return { draft: undefined, error: fields.name || !isNew ? (e as Error).message : '' } }
+  }, [system, id, isNew, fields])
+  return <Shell title={isNew ? 'New guideline' : before?.name ?? id} small="Guideline" close={close}
+    foot={<>{(error || result.error) && <span className="perr">{error || result.error}</span>}<button className="d-btn quiet" onClick={close}>Cancel</button>
+      <button className="d-btn primary" disabled={!result.draft || busy} onClick={() => void save(workspace, result.draft, saved, setError, setBusy)}>Save as change</button></>}>
+    <div className="lbl">Name</div><label className="d-field"><input value={fields.name} onChange={event => { setFields({ ...fields, name: event.target.value }); setError('') }} aria-label="Name" /></label>
+    <div className="lbl">Guideline</div><label className="d-field area" style={{ minHeight: 280 }}><textarea style={{ minHeight: 260 }} value={fields.body} onChange={event => { setFields({ ...fields, body: event.target.value }); setError('') }} aria-label="Guideline" /></label>
+    <small className="ro" style={{ font: 'var(--type-label)' }}>Written in Markdown.</small>
+  </Shell>
+}
+
+// ---------- Add token (more.add_token): group, name, a value per mode
+export function AddTokenDialog({ workspace, area, close, saved }: { workspace: Workspace; area: Area; close: () => void; saved: () => Promise<void> }) {
+  const { system } = workspace
+  const modes = modesOf(system)
+  const columns = modes.length ? modes : ['']
+  const types = area === 'color' ? ['color' as const] : area === 'typography' ? ['fontFamily' as const, 'fontWeight' as const] : ['dimension' as const]
+  const groups = [...new Set(tokensIn(system, area).map(([key]) => key.includes('.') ? key.slice(0, key.indexOf('.')) : '').filter(Boolean))]
+  const [type, setType] = useState(types[0])
+  const [group, setGroup] = useState(groups[0] ?? '')
+  const [name, setName] = useState('')
+  const [values, setValues] = useState<Record<string, string>>({})
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const key = (group ? group + '.' : '') + name.trim()
+  const attempt = useMemo(() => {
+    try { return { draft: addTokenDraft(system, { key, type, description: '', values }), error: '' } } catch (e) { return { draft: undefined, error: name.trim() || Object.values(values).some(Boolean) ? (e as Error).message : '' } }
+  }, [system, key, type, values, name])
+  const title = area === 'color' ? 'Add color token' : area === 'typography' ? 'Add typography token' : 'Add ' + area + ' token'
+  const holder = type === 'color' ? '#304EE2 or {token.name}' : type === 'dimension' ? '12px' : type === 'fontWeight' ? '500' : 'Geist, system-ui'
+  const pick = (mode: string) => type === 'color' ? swatchOf(system, values[mode] ?? '', mode || undefined) : undefined
+  const pretty = (value: string) => ({ fontFamily: 'Font family', fontWeight: 'Font weight' } as Record<string, string>)[value] ?? value
+  return <Dialog title={title} width={460} close={close}>
+    <div className={cx('mv', !groups.length && 'n1')}>
+      {groups.length > 0 && <label className="fl2"><small>Group</small><div className="in"><select value={group} onChange={event => { setGroup(event.target.value); setError('') }} aria-label="Group">
+        {groups.map(g => <option key={g} value={g}>{g[0].toUpperCase() + g.slice(1)}</option>)}<option value="">No group</option></select><Icon name="caret-down" size={12} /></div></label>}
+      <label className="fl2"><small>Name</small><div className="in">{group && <span className="pre">{group}.</span>}<input value={name} onChange={event => { setName(event.target.value); setError('') }} placeholder="name" aria-label="Name" spellCheck={false} /></div></label>
+    </div>
+    {types.length > 1 && <label className="fl2"><small>Type</small><div className="in"><select value={type} onChange={event => { setType(event.target.value as typeof type); setValues({}); setError('') }} aria-label="Type">
+      {types.map(t => <option key={t} value={t}>{pretty(t)}</option>)}</select><Icon name="caret-down" size={12} /></div></label>}
+    <div className={cx('mv', columns.length === 1 ? 'n1' : 'nm')}>{columns.map(mode => <label className="fl2" key={mode}><small>{mode || 'Value'}</small>
+      <div className="in">{type === 'color' && <span className="esw" style={pick(mode) ? { background: pick(mode) } : undefined} />}
+        <input value={values[mode] ?? ''} onChange={event => { setValues({ ...values, [mode]: event.target.value }); setError('') }} spellCheck={false} aria-label={mode || 'Value'}
+          placeholder={mode && mode !== columns[0] ? 'Same as ' + columns[0] : holder} /></div></label>)}</div>
+    <p className="note">Saving makes a change you review.</p>
+    {(error || attempt.error) && <p className="d-err">{error || attempt.error}</p>}
+    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
+      <button className="d-btn primary" disabled={!attempt.draft || busy} onClick={() => void save(workspace, attempt.draft, saved, setError, setBusy)}>Save as change</button></div>
+  </Dialog>
+}
+
+// ---------- Add mode (more.add_mode): every token gets a value in the new mode, starting from another mode's
+export function AddModeDialog({ workspace, close, saved }: { workspace: Workspace; close: () => void; saved: () => Promise<void> }) {
+  const { system } = workspace
+  const modes = modesOf(system)
+  const [name, setName] = useState('')
+  const [from, setFrom] = useState(modes[0] ?? '')
+  const [first, setFirst] = useState('Light')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const attempt = useMemo(() => {
+    try { return { draft: addModeDraft(system, { name, from: modes.length ? from : undefined, first: modes.length ? undefined : first }), error: '' } } catch (e) { return { draft: undefined, error: name.trim() ? (e as Error).message : '' } }
+  }, [system, name, from, first, modes.length])
+  return <Dialog title="Add mode" lede="Every token gets a value in the new mode. They start as copies, so nothing looks different until you change them." width={440} close={close}>
+    <label className="fl2"><small>Name</small><div className="in"><input value={name} onChange={event => { setName(event.target.value); setError('') }} placeholder="High contrast" aria-label="Name" /></div></label>
+    {modes.length > 0
+      ? <label className="fl2"><small>Start from</small><div className="in"><select value={from} onChange={event => setFrom(event.target.value)} aria-label="Start from">{modes.map(m => <option key={m}>{m}</option>)}</select><Icon name="caret-down" size={12} /></div></label>
+      : <label className="fl2"><small>What this system’s values are called now</small><div className="in"><input value={first} onChange={event => { setFirst(event.target.value); setError('') }} aria-label="Current mode" /></div></label>}
+    {(error || attempt.error) && <p className="d-err">{error || attempt.error}</p>}
+    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
+      <button className="d-btn primary" disabled={!attempt.draft || busy} onClick={() => void save(workspace, attempt.draft, saved, setError, setBusy)}>Save as change</button></div>
+  </Dialog>
+}

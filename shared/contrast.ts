@@ -22,7 +22,7 @@ function oklabToLinear(l: number, a: number, b: number) {
   const l_ = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3, m_ = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3, s_ = (l - 0.0894841775 * a - 1.2914855480 * b) ** 3
   return [4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_, -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_, -0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_]
 }
-const polar = (c: number, h: number) => [c * Math.cos(h * Math.PI / 180), c * Math.sin(h * Math.PI / 180)]
+const polar = (c: number, h: number): [number, number] => [c * Math.cos(h * Math.PI / 180), c * Math.sin(h * Math.PI / 180)]
 
 /** A DTCG color as gamma-encoded sRGB (0 to 1) and alpha. Spaces this does not convert (a98, prophoto, rec2020, xyz) give undefined. */
 export function toRgba(value: ColorValue): Rgba | undefined {
@@ -44,9 +44,9 @@ export function toRgba(value: ColorValue): Rgba | undefined {
       return [0, 1, 2].map(i => clamp(hue[i] * (1 - white - black) + white)).concat(alpha) as Rgba
     }
     case 'lab': linear = labToLinear(a, b, c); break
-    case 'lch': linear = labToLinear(a, ...polar(b, c) as [number]); break
+    case 'lch': linear = labToLinear(a, ...polar(b, c)); break
     case 'oklab': linear = oklabToLinear(a, b, c); break
-    case 'oklch': linear = oklabToLinear(a, ...polar(b, c) as [number]); break
+    case 'oklch': linear = oklabToLinear(a, ...polar(b, c)); break
     case 'display-p3': linear = mul(xyzD65ToLinear, mul(p3ToXyz, [decode(a), decode(b), decode(c)])); break
     default: return undefined
   }

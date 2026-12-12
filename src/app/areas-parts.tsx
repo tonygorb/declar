@@ -1,0 +1,102 @@
+// Pieces the area pages share: the panel table (D022 blocks), the toolbar, the mode picker, the pending-change view.
+import { Fragment, useCallback, useState, type CSSProperties, type ReactNode } from 'react'
+import { applyChanges, type System } from '../../shared/system.ts'
+import type { Workspace } from '../../shared/workspace.ts'
+import { Icon } from './icons.tsx'
+import type { Route } from './route.ts'
+import { FloatBar, Popover, cx } from './shell.tsx'
+import { plural } from './model.ts'
+
+export type ProjectRoute = Extract<Route, { page: 'project' }>
+export type AreaUi = { editing: string; setEditing: (value: string) => void; dialog: string; setDialog: (value: string) => void }
+export type AreaProps = {
+  workspace: Workspace; route: ProjectRoute; bar: ReactNode; compact: boolean; ui: AreaUi
+  onEntry: (key: string) => void; onExport: () => void; onReview: (id: string) => void
+}
+
+// ---------- Pending changes: the system with every pending proposal applied, and what differs
+export type Pending = { view: System; tokens: Set<string>; components: Set<string>; guidelines: Set<string>; list: Workspace['proposals'] }
+export function pendingOf(workspace: Workspace): Pending {
+  const list = workspace.proposals.filter(item => item.status === 'pending')
+  let view = workspace.system
+  for (const item of list) { try { view = applyChanges(view, item.changes) } catch { /* a conflicting proposal shows in Changes, not here */ } }
+  const differs = (a: Record<string, unknown>, b: Record<string, unknown>) => new Set([...Object.keys(a), ...Object.keys(b)].filter(key => JSON.stringify(a[key]) !== JSON.stringify(b[key])))
+  const { system } = workspace
+  return { view, list, tokens: differs(system.tokens, view.tokens), components: differs(system.components, view.components), guidelines: differs(system.guidelines, view.guidelines) }
+}
+export const pendingLine = (n: number) => n ? plural(n, 'pending change') : ''
+export const changeOf = (list: Workspace['proposals'], onReview: (id: string) => void) =>
+  list.length ? { title: list.length === 1 ? list[0].title : plural(list.length, 'pending change'), onReview: () => onReview(list[0].id) } : undefined
+
+export const copy = (text: string) => { void navigator.clipboard?.writeText(text) }
+
+// ---------- The panel table (system.ptable): a block per group, the mode names over their columns, no header row (D022)
+export type Cells = { key: string; cells: ReactNode[]; removed?: boolean }
+export type TableProps = { cols: string; labels: string[]; groups: { name: string; rows: Cells[] }[]; selected?: string; onSelect?: (key: string) => void
+  onEdit?: (key: string) => void; menu?: (key: string, close: () => void) => ReactNode; empty?: string }
+export function Table({ cols, labels, groups, selected, onSelect, onEdit, menu, empty }: TableProps) {
+  const [open, setOpen] = useState('')
+  const close = useCallback(() => setOpen(''), [])
+  const keys = (event: React.KeyboardEvent<HTMLDivElement>, key: string) => {
+    if (event.target !== event.currentTarget) return
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect?.(key) }
+    else if (event.key === 'e' && onEdit && !event.metaKey && !event.ctrlKey) { event.preventDefault(); onEdit(key) }
+    else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const rows = [...event.currentTarget.closest('.pt')!.querySelectorAll<HTMLElement>('.tr[tabindex]')]
+      rows[rows.indexOf(event.currentTarget) + (event.key === 'ArrowDown' ? 1 : -1)]?.focus()
+    }
+  }
+  if (!groups.length) return <div className="pt"><div className="empty">{empty ?? 'Nothing here yet.'}</div></div>
+  return <div className="pt" style={{ '--cols': cols } as CSSProperties}>{groups.map(group => <Fragment key={group.name}>
+    {group.name && <div className="gh"><span>{group.name}<small>{group.rows.length}</small></span>{labels.map((label, i) => <span className="hl" key={i}>{label}</span>)}</div>}
+    {group.rows.map(row => {
+      const sel = selected === row.key
+      return <div key={row.key} className={cx('tr', sel && 'sel')} tabIndex={onSelect ? 0 : undefined} role={onSelect ? 'button' : undefined} aria-pressed={onSelect ? sel : undefined}
+        onClick={onSelect ? () => onSelect(row.key) : undefined} onKeyDown={onSelect ? event => keys(event, row.key) : undefined}>
+        {row.cells}
+        {sel && menu && <><button className="rowmore" aria-label={'More for ' + row.key} aria-expanded={open === row.key} onClick={event => { event.stopPropagation(); setOpen(open === row.key ? '' : row.key) }}><Icon name="dots-three" /></button>
+          {open === row.key && <div style={{ position: 'absolute', right: 8, top: 'calc(100% - 4px)', zIndex: 6 }} onClick={event => event.stopPropagation()}><Popover className="d-menu" style={{ width: 200 }} close={close}>{menu(row.key, close)}</Popover></div>}</>}
+      </div>
+    })}
+  </Fragment>)}</div>
+}
+
+// ---------- Toolbar: a search that works, the page's own controls, then the one add action
+export function Toolbar({ placeholder, q, setQ, more, children, onAdd, add }: { placeholder: string; q: string; setQ: (value: string) => void; more?: ReactNode; children?: ReactNode; onAdd?: () => void; add?: string }) {
+  return <div className="d-tbar">
+    <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={q} onChange={event => setQ(event.target.value)} placeholder={placeholder} aria-label={placeholder} /></label>
+    {children}{more}
+    {onAdd && <button className="d-btn" onClick={onAdd}><Icon name="plus" size={14} /><span className="lt">{add}</span></button>}
+  </div>
+}
+// Import, Export and Check live with the project; from here the menu reaches Export
+export function More({ onExport }: { onExport: () => void }) {
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  return <span style={{ position: 'relative', display: 'inline-flex' }}>
+    <button className="d-ib" title="More" aria-label="More" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="dots-three" /></button>
+    {open && <div style={{ position: 'absolute', right: 0, top: 'calc(100% + 4px)', zIndex: 6 }}><Popover className="d-menu" style={{ width: 200 }} close={close}>
+      <button className="it" onClick={() => { close(); onExport() }}><Icon name="export" /><span>Export…</span></button></Popover></div>}
+  </span>
+}
+export function ModePick({ modes, mode, setMode }: { modes: string[]; mode: string; setMode: (mode: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  if (modes.length < 2) return null
+  return <span style={{ position: 'relative', display: 'inline-flex' }}>
+    <button className="d-btn" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="circle-half" size={14} />{mode}<Icon name="caret-down" size={12} /></button>
+    {open && <div style={{ position: 'absolute', right: 0, top: 'calc(100% + 4px)', zIndex: 6 }}><Popover className="d-menu" style={{ width: 200 }} close={close}>
+      {modes.map(m => <button className={cx('it', m === mode && 'on')} key={m} onClick={() => { setMode(m); close() }}><span>{m}</span><span className="sp" style={{ flex: 1 }} />{m === mode && <Icon name="check" size={14} />}</button>)}</Popover></div>}
+  </span>
+}
+
+export const colsFor = (n: number, compact: boolean) => compact ? 'minmax(0,1fr) auto' : n === 2 ? 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)' : 'minmax(160px,1fr) ' + Array(Math.max(n, 1)).fill('minmax(0,260px)').join(' ')
+export const matches = (q: string, ...texts: string[]) => !q.trim() || texts.some(text => text.toLowerCase().includes(q.trim().toLowerCase()))
+
+
+export const Frame = ({ p, children, seg, on, onSeg }: { p: AreaProps; children: ReactNode; seg?: string[]; on?: string; onSeg?: (value: string) => void }) => {
+  const pending = pendingOf(p.workspace)
+  return <>{children}<FloatBar seg={seg} on={on} onSeg={onSeg} change={changeOf(pending.list, p.onReview)} /></>
+}
+

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addModeDraft, addTokenDraft, editTokenDraft, parseValue, removeTokenDraft, valueToText } from '../shared/edits.ts'
+import { addModeDraft, addTokenDraft, componentDraft, editTokenDraft, guidelineDraft, parseValue, removeTokenDraft, slugOf, valueToText } from '../shared/edits.ts'
 import { applyChanges, hexColor, makeProposal, validateSystem, emptySystem, valueIn } from '../shared/system.ts'
 
 const color = (hex: string, description = '') => ({ type: 'color' as const, value: hexColor(hex), description })
@@ -100,4 +100,24 @@ test('a system with one implicit mode names it when it gains a second', () => {
 test('removing a token that another token refers to is refused', () => {
   assert.throws(() => removeTokenDraft(system, 'action.primary'), /Unknown token action.primary/)
   assert.equal(removeTokenDraft(system, 'space.2').changes[0].kind, 'token')
+})
+
+test('components and guidelines draft edits and additions', () => {
+  const base = validateSystem({
+    ...system, components: { button: { name: 'Button', description: 'Use a button to act.', source: 'src/ui.tsx', example: '<Button />', story: '' } },
+    guidelines: { 'action-hierarchy': { name: 'Action hierarchy', body: 'One primary action per region.' } }
+  })
+  const fields = { name: 'Button', description: 'Use a button to perform an action.', source: 'src/ui.tsx', example: '<Button />', story: '' }
+  const edit = componentDraft(base, 'button', fields)!
+  assert.equal(edit.title, 'Edit Button'); assert.equal(edit.rationale, 'Changed description of Button.')
+  assert.equal(applyChanges(base, edit.changes).components.button.description, fields.description)
+  assert.equal(componentDraft(base, 'button', { ...fields, description: 'Use a button to act.' }), undefined)
+  assert.equal(componentDraft(base, undefined, { ...fields, name: 'Text input' })!.changes[0].id, 'text-input')
+  assert.throws(() => componentDraft(base, undefined, fields), /already a component called Button/)
+  assert.throws(() => componentDraft(base, 'button', { ...fields, story: 'nope' }), /http/)
+  assert.throws(() => componentDraft(base, undefined, { ...fields, name: ' ' }), /Name the component/)
+  const guide = guidelineDraft(base, 'action-hierarchy', { name: 'Action hierarchy', body: 'One primary action.' })!
+  assert.equal(applyChanges(base, guide.changes).guidelines['action-hierarchy'].body, 'One primary action.')
+  assert.equal(guidelineDraft(base, undefined, { name: 'Color roles', body: 'Use roles.' })!.changes[0].id, 'color-roles')
+  assert.equal(slugOf(' Focus & keyboard! '), 'focus-keyboard')
 })

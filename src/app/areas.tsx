@@ -1,0 +1,322 @@
+// The project's areas as real pages (design flow "Areas", tools/system.py): Color, Typography, Spacing and Radius with their
+// overviews and token tables (D022 blocks, one column per mode), Color's Contrast, and the docked editor (D042).
+// Components and Guidelines are in areas-items.tsx. Everything reads the repo's own system file.
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { modesOf, resolveToken, tokenValue, valueIn, type System, type Token } from '../../shared/system.ts'
+import { isAlias } from '../../shared/tokens.ts'
+import { contrastPairs, needed, type Pair } from '../../shared/contrast.ts'
+import { removeTokenDraft } from '../../shared/edits.ts'
+import type { Workspace } from '../../shared/workspace.ts'
+import { api } from '../api.ts'
+import { Icon } from './icons.tsx'
+import { css, modesLine, plural, tokensIn } from './model.ts'
+import { go, type Area, type Route } from './route.ts'
+import { Dialog, PageHead, cx } from './shell.tsx'
+import { AddModeDialog, AddTokenDialog, Editor } from './editor.tsx'
+import { ComponentPage, Components, GuidelinePage, Guidelines } from './areas-items.tsx'
+import { Frame, ModePick, More, Table, Toolbar, colsFor, copy, matches, pendingLine, pendingOf, type AreaProps, type AreaUi, type ProjectRoute } from './areas-parts.tsx'
+import './areas.css'
+
+export type { AreaProps, AreaUi, ProjectRoute }
+type Entry = [string, Token]
+
+// ---------- State the shell keeps for the areas: what is being edited, and which dialog is open
+export function useAreaUi(route: Route): AreaUi {
+  const [editing, setEditing] = useState('')
+  const [dialog, setDialog] = useState('')
+  const place = route.page === 'project' ? route.id + '/' + route.area + '/' + (route.view ?? '') : ''
+  useEffect(() => { setEditing('') }, [place])
+  return useMemo(() => ({ editing, setEditing, dialog, setDialog }), [editing, dialog])
+}
+// Frame-scoped design styles (hub/frames.css) the open area needs: the docked editor makes room (entry), Color's swatches, Typography's specimens
+export function areaFrames(route: Route, ui: AreaUi) {
+  if (route.page !== 'project') return ''
+  return [ui.editing && 'f-entry', route.area === 'color' && (route.view ?? 'overview') === 'overview' && 'f-color', route.area === 'typography' && 'f-typography',
+    ui.dialog.startsWith('add-token') && 'f-add-token'].filter(Boolean).join(' ')
+}
+
+// ---------- Naming and grouping
+const head = (key: string) => key.includes('.') ? key.slice(0, key.indexOf('.')) : ''
+const upper = (text: string) => text ? text[0].toUpperCase() + text.slice(1) : 'Other'
+type Group<T> = { id: string; name: string; rows: T[] }
+function groupRows<T>(rows: T[], by: (row: T) => string, label: (id: string) => string): Group<T>[] {
+  const found = new Map<string, T[]>()
+  for (const row of rows) { const id = by(row); found.set(id, [...(found.get(id) ?? []), row]) }
+  const out = [...found].map(([id, items]) => ({ id, name: label(id), rows: items }))
+  return [...out.filter(group => group.id), ...out.filter(group => !group.id)]
+}
+const byName = (key: string) => head(key)
+const nameOf = (id: string) => upper(id)
+const typeGroup = (token: Token) => token.type === 'fontFamily' ? 'Families' : token.type === 'fontWeight' ? 'Weights' : 'Styles'
+export const isAreaPage = (area: Area) => ['color', 'typography', 'spacing', 'radius', 'components', 'guidelines'].includes(area)
+export const kindLabel: Partial<Record<Area, string>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius' }
+
+// ---------- Values the way people read them
+const toPx = (dimension: { value: number; unit: string }) => dimension.unit === 'rem' ? dimension.value * 16 : dimension.value
+function concrete(system: System, key: string, mode?: string) { try { return resolveToken(system.tokens, key, mode) } catch { return undefined } }
+const familyCss = (value: unknown) => [value].flat().map(name => /^(serif|sans-serif|monospace|system-ui|ui-[a-z-]+|cursive|fantasy)$/.test(String(name)) ? String(name) : '"' + String(name).replace(/"/g, '') + '"').join(', ')
+// A type style's parts, with references followed
+export function typeSpec(system: System, key: string, mode?: string) {
+  const token = concrete(system, key, mode)
+  if (!token || token.type !== 'typography') return undefined
+  const value = token.value as Record<string, unknown>
+  const part = (item: unknown) => isAlias(item) ? concrete(system, item.slice(1, -1), mode)?.value : item
+  const size = part(value.fontSize) as { value: number; unit: string } | undefined
+  return { family: familyCss(part(value.fontFamily)), size: size ? toPx(size) : undefined, weight: part(value.fontWeight) as number | string, lineHeight: part(value.lineHeight) as number }
+}
+// Hex colors read in capitals, as the design draws them
+const hex = (text: string) => /^#[0-9a-f]{6,8}$/i.test(text) ? text.toUpperCase() : text
+const weightText = (weight: unknown) => String(weight)
+const cssWeight = (weight: unknown) => typeof weight === 'number' ? weight : ({ thin: 100, hairline: 100, 'extra-light': 200, light: 300, normal: 400, regular: 400, book: 400, medium: 500, 'semi-bold': 600, bold: 700, 'extra-bold': 800, black: 900, heavy: 900 } as Record<string, number>)[String(weight)] ?? 400
+
+const Alias = ({ name, color }: { name: string; color?: string }) =>
+  <span className="d-alias">{color ? <span className="d-sw" style={{ background: color }} /> : <Icon name="link-simple" size={12} />}{name}</span>
+
+// One cell: a token's value in a mode
+function Value({ system, tokenKey, token, mode, first }: { system: System; tokenKey: string; token: Token; mode?: string; first?: string }) {
+  if (mode && mode !== first && !(token.modes && Object.hasOwn(token.modes, mode))) return <span className="m">Same as {first}</span>
+  const raw = valueIn(token, mode)
+  const alias = isAlias(raw) ? raw.slice(1, -1) : undefined
+  if (token.type === 'color') {
+    const color = css(system, tokenKey, mode)
+    return alias ? <Alias name={alias} color={color} /> : <span className="hx"><i style={{ background: color }} />{hex(tokenValue(token, mode))}</span>
+  }
+  if (token.type === 'fontFamily') {
+    return <span><span className="pill" style={{ fontFamily: css(system, tokenKey, mode) }}>Ag</span> {alias ? <Alias name={alias} /> : <span className="m">{tokenValue(token, mode)}</span>}</span>
+  }
+  if (token.type === 'typography') {
+    const spec = typeSpec(system, tokenKey, mode)
+    return <span><span className="pill" style={spec ? { fontFamily: spec.family, fontWeight: cssWeight(spec.weight) } : undefined}>Ag</span>
+      {spec ? <span className="m">{weightText(spec.weight)} · {spec.size}px</span> : <span className="m">{tokenValue(token, mode)}</span>}</span>
+  }
+  return alias ? <Alias name={alias} /> : <span className="m">{tokenValue(token, mode)}</span>
+}
+
+// ---------- The page the area shows
+export function AreaPage(p: AreaProps) {
+  const { area, view } = p.route
+  return <Page key={area + '/' + (view ?? '')} {...p} />
+}
+function Page(p: AreaProps) {
+  const { area } = p.route
+  const view = p.route.view
+  if (area === 'color') return view === 'tokens' ? <TokensPage {...p} area="color" /> : view === 'contrast' ? <ContrastPage {...p} /> : <ColorOverview {...p} />
+  if (area === 'typography') return view === 'tokens' ? <TokensPage {...p} area="typography" /> : <TypographyOverview {...p} />
+  if (area === 'spacing' || area === 'radius') return <ScalePage {...p} area={area} />
+  if (area === 'components') return view ? <ComponentPage {...p} id={view} /> : <Components {...p} />
+  return view ? <GuidelinePage {...p} id={view} /> : <Guidelines {...p} />
+}
+// ---------- Color, Overview: swatches by group, one mode at a time (the picker; 2 or 12 modes read the same)
+function ColorOverview(p: AreaProps) {
+  const { system } = p.workspace
+  const modes = modesOf(system)
+  const [mode, setMode] = useState(modes[0] ?? '')
+  const [copied, setCopied] = useState('')
+  const pending = pendingOf(p.workspace)
+  const entries = tokensIn(system, 'color')
+  const groups = groupRows(entries, ([key]) => head(key), nameOf)
+  const timer = useRef<number>(0)
+  const grab = (key: string, text: string) => { copy(text); setCopied(key); clearTimeout(timer.current); timer.current = window.setTimeout(() => setCopied(''), 1200) }
+  const swatch = ([key, token]: Entry) => {
+    const color = css(system, key, mode || undefined)
+    const raw = valueIn(token, mode || undefined)
+    const text = hex(tokenValue(token, mode || undefined))
+    const changed = pending.tokens.has(key) && pending.view.tokens[key] && modes.filter(m => JSON.stringify(valueIn(token, m)) !== JSON.stringify(valueIn(pending.view.tokens[key], m)))
+    return <div className={cx('csw', copied === key && 'is-copied')} key={key}>
+      <button className="t1" style={{ background: color }} aria-label={'Copy ' + key + ' ' + text} onClick={() => grab(key, isAlias(raw) ? color : text)}>
+        <span className="cp"><span className="go"><Icon name="copy" size={12} />{text}</span><span className="ok"><Icon name="check" size={12} />Copied</span></span></button>
+      <div className="cm"><div><b title={key}>{key}</b>{isAlias(raw) ? <small>→ {raw.slice(1, -1)}</small> : <small className="v" onClick={() => grab(key, text)}>{text}</small>}
+        {!!changed && changed.length > 0 && <span className="pd"><Icon name="circle-dashed" size={12} />Pending in {changed.join(', ')}</span>}</div>
+        {modes.length > 1 && <span className="ms">{modes.map(m => <i key={m} className={m === mode ? 'on' : ''} title={m} style={{ background: css(system, key, m) }} />)}</span>}</div>
+    </div>
+  }
+  const line = [plural(entries.length, 'token'), modes.length > 1 ? plural(modes.length, 'mode') : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  return <Frame p={p}>{p.bar}
+    <PageHead title="Color" line={line} acts={<ModePick modes={modes} mode={mode} setMode={setMode} />} />
+    <div className="body">{groups.length ? groups.map(group => <div key={group.id || 'other'}><h3 className="cgh">{group.name}<small>{group.rows.length}</small></h3><div className="cgr">{group.rows.map(swatch)}</div></div>)
+      : <div className="empty-note">No color tokens yet.</div>}</div></Frame>
+}
+
+// ---------- Tokens: Color and Typography, one column per mode
+function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
+  const { workspace, route, area, compact } = p
+  const { system } = workspace
+  const modes = modesOf(system)
+  const pending = pendingOf(workspace)
+  const [q, setQ] = useState('')
+  const [filter, setFilter] = useState('All')
+  const [showing, setShowing] = useState(false)
+  const [phoneMode, setPhoneMode] = useState(modes[0] ?? '')
+  const view = showing ? pending.view : system
+  const base = tokensIn(system, area)
+  // A pending change can add or remove a token: shown only while "Show pending" is on
+  const added = showing ? tokensIn(pending.view, area).filter(([key]) => !system.tokens[key]) : []
+  const entries: Entry[] = [...base, ...added].filter(([key, token]) => matches(q, key, tokenValue(token)))
+  const grouper = area === 'color' ? { by: ([key]: Entry) => head(key), label: nameOf } : { by: ([, token]: Entry) => typeGroup(token), label: (id: string) => id }
+  const groups = groupRows(entries, grouper.by, grouper.label)
+  const allGroups = groupRows([...base, ...added], grouper.by, grouper.label)
+  const shown = compact && modes.length > 1 ? [phoneMode] : modes.length ? modes : ['']
+  const first = modes[0]
+  const onSelect = (key: string) => { if (route.entry !== key) go({ ...route, entry: key }); p.onEntry('token:' + key) }
+  const changedIn = (key: string, mode?: string) => !!system.tokens[key] && !!pending.view.tokens[key] && JSON.stringify(valueIn(system.tokens[key], mode)) !== JSON.stringify(valueIn(pending.view.tokens[key], mode))
+  const cell = ([key, token]: Entry, mode: string) => {
+    const now = system.tokens[key]
+    const next = pending.view.tokens[key]
+    const m = mode || undefined
+    if (!now && next) return <span className="cellpend"><Value system={pending.view} tokenKey={key} token={next} mode={m} first={first} /><span className="d-status">Pending</span></span>
+    if (now && !next && showing) return <span className="cellpend"><span className="rm"><Value system={system} tokenKey={key} token={now} mode={m} first={first} /></span><span className="d-status">Pending</span></span>
+    if (changedIn(key, m)) {
+      const after = <Value system={pending.view} tokenKey={key} token={next} mode={m} first={first} />
+      return showing
+        ? <span className="cellpend"><s className="old"><Value system={system} tokenKey={key} token={now} mode={m} first={first} /></s><Icon name="arrow-right" size={12} />{after}<span className="d-status">Pending</span></span>
+        : <span className="cellpend"><Value system={system} tokenKey={key} token={now} mode={m} first={first} /><span className="d-status">Pending</span></span>
+    }
+    return <Value system={showing ? view : system} tokenKey={key} token={(showing ? next : now) ?? token} mode={m} first={first} />
+  }
+  const rows = (group: Group<Entry>) => group.rows.map(entry => ({ key: entry[0], removed: false, cells: [<span className="k" key="k" title={entry[0]}>{entry[0]}</span>, ...shown.map(mode => <span key={mode || 'v'}>{cell(entry, mode)}</span>)] }))
+  const set = (key: string) => p.ui.setEditing('token:' + key)
+  const menu = (key: string, close: () => void) => <>
+    <button className="it" onClick={() => { close(); set(key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
+    <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key], modes[0])) }}><Icon name="copy" /><span>Copy value</span></button>
+    <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
+  const title = area === 'color' ? 'Color tokens' : 'Typography tokens'
+  const line = [plural(base.length, 'token'), area === 'color' ? modesLine(system) : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const seg = compact ? (modes.length > 1 ? modes : undefined) : allGroups.length > 1 ? ['All', ...allGroups.map(g => g.name)] : undefined
+  return <Frame p={p} seg={seg} on={compact ? phoneMode : filter} onSeg={compact ? setPhoneMode : setFilter}>{p.bar}
+    <PageHead title={title} line={line} tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setDialog('add-token:' + area)} add="Add token">
+      {pending.tokens.size > 0 && <button className={cx('d-btn', showing && 'is-on')} aria-pressed={showing} onClick={() => setShowing(!showing)}><Icon name="eye" size={14} /><span className="lt">{showing ? 'Showing ' + pending.tokens.size + ' pending' : 'Show pending'}</span></button>}</Toolbar>} />
+    <div className="body">
+      <Table cols={colsFor(shown.length, compact)} labels={shown.map(m => m || 'Value')} empty={q ? 'No tokens match.' : 'No ' + area + ' tokens yet.'}
+        groups={groups.filter(g => compact || filter === 'All' || g.name === filter).map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} onEdit={set} menu={menu} />
+    </div></Frame>
+}
+
+// ---------- Spacing and Radius: one page each, the scale drawn, then the tokens (D039)
+function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' }) {
+  const { workspace, route, area, compact } = p
+  const { system } = workspace
+  const pending = pendingOf(workspace)
+  const [q, setQ] = useState('')
+  const entries = tokensIn(system, area)
+  const px = (key: string) => { const token = concrete(system, key); const v = token?.value as { value: number; unit: string } | number | undefined; return v === undefined ? undefined : typeof v === 'number' ? v : toPx(v) }
+  const shown = entries.filter(([key, token]) => matches(q, key, tokenValue(token)))
+  const sizes = shown.map(([key]) => px(key))
+  const groups = groupRows(shown, ([key]) => head(key), nameOf)
+  const onSelect = (key: string) => { if (route.entry !== key) go({ ...route, entry: key }); p.onEntry('token:' + key) }
+  const set = (key: string) => p.ui.setEditing('token:' + key)
+  const preview = (key: string) => {
+    const value = px(key)
+    if (value === undefined) return null
+    return area === 'radius'
+      ? <span style={{ display: 'block', width: 28, height: 28, borderRadius: value, background: 'var(--inset)', boxShadow: 'inset 0 0 0 1px var(--ink-4)' }} />
+      : <span className="sp-bar" style={{ display: 'block', width: Math.min(value * 3, 320) }} />
+  }
+  const rows = (group: Group<Entry>) => group.rows.map(([key, token]) => ({ key, cells: [
+    <span className="k" key="k" title={key}>{key}</span>,
+    <span key="v" className="cellpend"><Value system={system} tokenKey={key} token={token} /> {(() => { const v = px(key); return isAlias(token.value) && v !== undefined ? <span className="m">{v}px</span> : null })()}{pending.tokens.has(key) && <span className="d-status">Pending</span>}</span>,
+    ...(compact ? [] : [<span key="p">{preview(key)}</span>])] }))
+  const menu = (key: string, close: () => void) => <>
+    <button className="it" onClick={() => { close(); set(key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
+    <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key])) }}><Icon name="copy" /><span>Copy value</span></button>
+    <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
+  const rad = area === 'radius' && shown.length > 0 && <div className="rads">{shown.map(([key], i) => sizes[i] === undefined ? null :
+    <div key={key} style={{ display: 'grid', gap: 10, justifyItems: 'start' }}><span className="rad" style={{ borderRadius: sizes[i] }} />
+      <span><b style={{ font: 'var(--type-body-strong)', display: 'block' }}>{key}</b><small style={{ font: 'var(--type-label)', color: 'var(--ink-3)' }}>{sizes[i]}px</small></span></div>)}</div>
+  const title = area === 'spacing' ? 'Spacing' : 'Radius'
+  return <Frame p={p}>{p.bar}
+    <PageHead title={title} line={[plural(entries.length, 'token'), pendingLine(pending.list.length)].filter(Boolean).join(' · ')}
+      tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setDialog('add-token:' + area)} add="Add token" />} />
+    <div className="body">{rad}<Table cols={compact ? 'minmax(0,1fr) auto' : 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)'} labels={compact ? ['Value'] : ['Value', '']} empty={q ? 'No tokens match.' : 'No ' + area + ' tokens yet.'}
+      groups={groups.map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} onEdit={set} menu={menu} /></div></Frame>
+}
+
+// ---------- Typography, Overview: one specimen per family, then the type styles in use
+function TypographyOverview(p: AreaProps) {
+  const { system } = p.workspace
+  const pending = pendingOf(p.workspace)
+  const entries = tokensIn(system, 'typography')
+  const families = entries.filter(([, token]) => token.type === 'fontFamily')
+  const styles = entries.filter(([, token]) => token.type === 'typography')
+  const sample = 'The quick brown fox jumps over the lazy dog 0123456789'
+  return <Frame p={p}>{p.bar}
+    <PageHead title="Typography" line={[plural(entries.length, 'token'), pendingLine(pending.list.length)].filter(Boolean).join(' · ')} />
+    <div className="body">
+      {!!families.length && <div className="tyg">{families.map(([key, token]) => {
+        const family = css(system, key)
+        const names = [concrete(system, key)?.value].flat().filter(Boolean).map(String)
+        return <div className="tyc" key={key}><span className="big" style={{ fontFamily: family }}>Aa</span><span className="abc" style={{ fontFamily: family }}>{sample}</span>
+          <div className="ft"><b>{key}</b><small>{[names[0], token.description].filter(Boolean).join(' · ')}</small></div></div>
+      })}</div>}
+      {!!styles.length && <div className="tys">{styles.map(([key]) => {
+        const spec = typeSpec(system, key)
+        return spec && <div className="row" key={key}><span className="s" style={{ fontFamily: spec.family, fontWeight: cssWeight(spec.weight), fontSize: Math.min(spec.size ?? 13, 40), lineHeight: 1.3 }}>{key}</span>
+          <small>{weightText(spec.weight)} · {spec.size}px / {spec.lineHeight}</small></div>
+      })}</div>}
+      {!entries.length && <div className="empty-note">No typography tokens yet.</div>}
+    </div></Frame>
+}
+
+// ---------- Color, Contrast: the system's own text, surface and focus-ring colors, measured in every mode
+function ContrastPage(p: AreaProps) {
+  const { system } = p.workspace
+  const modes = modesOf(system)
+  const columns = modes.length ? modes : ['']
+  const pairs = useMemo(() => contrastPairs(system), [system])
+  const [q, setQ] = useState('')
+  const [filter, setFilter] = useState('All')
+  const level = system.contrast ?? 'AA'
+  const failsIn = (pair: Pair) => columns.filter(mode => pair.modes[mode] && !pair.modes[mode]!.pass)
+  const failing = pairs.filter(pair => failsIn(pair).length)
+  const failModes = columns.filter(mode => pairs.some(pair => pair.modes[mode] && !pair.modes[mode]!.pass))
+  const shown = pairs.filter(pair => matches(q, pair.fg, pair.bg) && (filter === 'All' || (filter === 'Failing') === !!failsIn(pair).length))
+  const pending = pendingOf(p.workspace)
+  const cell = (pair: Pair, mode: string) => {
+    const m = pair.modes[mode]
+    if (!m) return <span className="m">Not measured</span>
+    const bg = css(system, pair.bg, mode || undefined), fg = css(system, pair.fg, mode || undefined)
+    const swatch = pair.kind === 'ring' ? <span className="aa" style={{ background: bg, boxShadow: `inset 0 0 0 2px ${fg}` }} /> : <span className="aa" style={{ background: bg, color: fg }}>Aa</span>
+    return <span className="cr">{swatch}<span className="v">{m.ratio >= 21 ? '21' : (Math.floor(m.ratio * 10 + 1e-9) / 10).toFixed(1)}</span>
+      {m.pass ? <span className="lv">{m.level}</span> : <span className="lv fail"><Icon name="x-circle" size={12} />Fails</span>}</span>
+  }
+  const rows = shown.map(pair => ({ key: pair.fg + '|' + pair.bg, cells: [
+    <span className="blk" key="n"><span className="k" style={{ display: 'block' }}>{pair.fg}</span><span className="m" style={{ font: 'var(--type-label)' }}>on {pair.bg}</span></span>,
+    ...(p.compact ? [<span className="blk" key="m">{columns.map(mode => <span key={mode} style={{ display: 'block', font: 'var(--type-label)' }}><span className="m">{mode ? mode + ' ' : ''}</span>{pair.modes[mode] ? ((Math.floor(pair.modes[mode]!.ratio * 10 + 1e-9) / 10).toFixed(1)) + ' ' : ''}
+      {pair.modes[mode] && (pair.modes[mode]!.pass ? pair.modes[mode]!.level : 'Fails')}</span>)}</span>] : columns.map(mode => <span key={mode}>{cell(pair, mode)}</span>))] }))
+  const line = pairs.length ? [`Text needs ${needed('text', level)}, focus rings 3`, failing.length ? plural(failing.length, 'pair') + ' fail' : 'every pair passes', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : ''
+  return <Frame p={p} seg={['All', 'Failing', 'Passing']} on={filter} onSeg={setFilter}>{p.bar}
+    <PageHead title="Color contrast" line={line} tools={<Toolbar placeholder="Search pairs" q={q} setQ={setQ} />} />
+    <div className="body">
+      {!!failing.length && <div className="d-banner"><Icon name="warning" size={14} /><span>{plural(failing.length, 'pair')} fail{failing.length === 1 ? 's' : ''}{failModes.length ? ' in ' + failModes.join(' and ') : ''}.</span></div>}
+      {pairs.length
+        ? <Table cols={colsFor(columns.length, p.compact)} labels={p.compact ? ['Contrast'] : columns.map(m => m || 'Value')} groups={rows.length ? [{ name: 'Pairs', rows }] : []} empty="No pairs match." />
+        : <div className="empty-note">No text, surface or focus-ring colors to compare. Declar finds them by name: ink, text or foreground on surface, canvas or background, and anything named focus.</div>}
+    </div></Frame>
+}
+
+// ---------- The docked editor and the dialogs (rendered inside the project shell)
+export function AreaOver({ workspace, route, ui, refresh, onReview, compact }: { workspace: Workspace; route: Route; ui: AreaUi; refresh: () => Promise<void>; onReview: (id: string) => void; compact: boolean }) {
+  if (route.page !== 'project') return null
+  const done = async () => { await refresh(); ui.setEditing(''); ui.setDialog('') }
+  const [dialogKind, dialogArg] = [ui.dialog.slice(0, ui.dialog.indexOf(':') < 0 ? undefined : ui.dialog.indexOf(':')), ui.dialog.includes(':') ? ui.dialog.slice(ui.dialog.indexOf(':') + 1) : '']
+  return <>
+    {ui.editing && <>{compact && <div className="dock-scrim" onPointerDown={() => ui.setEditing('')} />}
+      <div className="dock"><Editor key={ui.editing} workspace={workspace} entry={ui.editing} close={() => ui.setEditing('')} saved={done} onReview={onReview} /></div></>}
+    {dialogKind === 'add-token' && <AddTokenDialog workspace={workspace} area={dialogArg as Area} close={() => ui.setDialog('')} saved={done} />}
+    {dialogKind === 'add-mode' && <AddModeDialog workspace={workspace} close={() => ui.setDialog('')} saved={done} />}
+    {dialogKind === 'remove-token' && <RemoveToken workspace={workspace} id={dialogArg} close={() => ui.setDialog('')} saved={done} />}
+  </>
+}
+function RemoveToken({ workspace, id, close, saved }: { workspace: Workspace; id: string; close: () => void; saved: () => Promise<void> }) {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const { system } = workspace
+  const users = Object.entries(system.tokens).filter(([, token]) => JSON.stringify(token).includes('{' + id + '}')).map(([key]) => key)
+  const save = async () => {
+    setBusy(true)
+    try { await api.draft(workspace.repo.id, removeTokenDraft(system, id)); await saved() } catch (e) { setError((e as Error).message); setBusy(false) }
+  }
+  return <Dialog title={'Remove ' + id} lede={users.length ? plural(users.length, 'token') + ' still refer to it: ' + users.slice(0, 3).join(', ') + (users.length > 3 ? ' and more' : '') + '. Change those first.' : 'This makes a change you review. Nothing is removed until you apply it.'} icon="trash" danger close={close}>
+    {error && <p className="d-err">{error}</p>}
+    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn primary" disabled={busy || users.length > 0} onClick={() => void save()}>Save as change</button></div>
+  </Dialog>
+}

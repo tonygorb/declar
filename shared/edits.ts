@@ -1,7 +1,7 @@
 // Manual edits as proposals: what a person types in the editor panel, the Add token and Add mode dialogs, turned into a
 // draft the same way an agent's is. Nothing is written to the repo until the person applies the change.
 import { isAlias, valueText, type TokenType } from './tokens.ts'
-import { applyChanges, hexColor, modeName, modesOf, tokenSchema, valueIn, type Change, type Draft, type System, type Token } from './system.ts'
+import { applyChanges, componentSchema, guidelineSchema, hexColor, modeName, modesOf, tokenSchema, valueIn, type Change, type Draft, type System, type Token } from './system.ts'
 import { readValue } from './css-tokens.ts'
 
 /** The types the editor panel can write. The rest (typography, shadow, border, transition, gradient, stroke style) show their value and change only the description. */
@@ -17,7 +17,7 @@ const fail = (message: string): never => { throw new Error(message) }
 export function parseValue(type: TokenType, input: string): unknown {
   const text = input.trim()
   if (!text) fail('Enter a value.')
-  if (isAlias(text)) return text
+  if (isAlias(text as unknown)) return text
   if (/^\{.*\}$/.test(text)) fail('A reference is written {token.name}.')
   switch (type) {
     case 'color': {
@@ -151,6 +151,47 @@ export function addModeDraft(system: System, input: { name: string; from?: strin
 export function removeTokenDraft(system: System, key: string): Draft {
   if (!system.tokens[key]) fail('There is no token ' + key + '.')
   const draft: Draft = { title: 'Remove ' + key, rationale: 'Removes ' + key + '.', changes: [{ kind: 'token', id: key, value: null }] }
+  applyChanges(system, draft.changes)
+  return draft
+}
+
+// ---------- Components and guidelines
+export const slugOf = (name: string) => name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+
+export type ComponentFields = { name: string; description: string; source: string; example: string; story: string }
+const componentFields = ['name', 'description', 'source', 'example', 'story'] as const
+
+/** The draft for editing a component, or for adding one when `id` is not in the system yet (its id is made from the name). */
+export function componentDraft(system: System, id: string | undefined, fields: ComponentFields): Draft | undefined {
+  const before = id ? system.components[id] : undefined
+  const key = id ?? slugOf(fields.name)
+  if (!key) fail('Name the component.')
+  if (!before && Object.hasOwn(system.components, key)) fail('There is already a component called ' + system.components[key].name + '.')
+  const parsed = componentSchema.safeParse({ ...before, ...fields, name: fields.name.trim(), story: fields.story.trim() })
+  if (!parsed.success) fail(parsed.error.issues.some(issue => issue.path[0] === 'story') ? 'The Storybook link must start with http:// or https://.' : 'Name the component.')
+  const after = parsed.data!
+  if (before && same(before, after)) return undefined
+  const changed = componentFields.filter(field => !before || before[field] !== after[field])
+  const draft: Draft = before
+    ? { title: 'Edit ' + before.name, rationale: 'Changed ' + changed.join(', ') + ' of ' + before.name + '.', changes: [{ kind: 'component', id: key, value: after }] }
+    : { title: 'Add ' + after.name, rationale: 'Adds the ' + after.name + ' component.', changes: [{ kind: 'component', id: key, value: after }] }
+  applyChanges(system, draft.changes)
+  return draft
+}
+
+export type GuidelineFields = { name: string; body: string }
+export function guidelineDraft(system: System, id: string | undefined, fields: GuidelineFields): Draft | undefined {
+  const before = id ? system.guidelines[id] : undefined
+  const key = id ?? slugOf(fields.name)
+  if (!key) fail('Name the guideline.')
+  if (!before && Object.hasOwn(system.guidelines, key)) fail('There is already a guideline called ' + system.guidelines[key].name + '.')
+  const parsed = guidelineSchema.safeParse({ name: fields.name.trim(), body: fields.body })
+  if (!parsed.success) fail('Name the guideline.')
+  const after = parsed.data!
+  if (before && same(before, after)) return undefined
+  const draft: Draft = before
+    ? { title: 'Edit ' + before.name, rationale: 'Changed ' + (['name', 'body'] as const).filter(field => before[field] !== after[field]).join(' and ') + ' of ' + before.name + '.', changes: [{ kind: 'guideline', id: key, value: after }] }
+    : { title: 'Add ' + after.name, rationale: 'Adds the ' + after.name + ' guideline.', changes: [{ kind: 'guideline', id: key, value: after }] }
   applyChanges(system, draft.changes)
   return draft
 }

@@ -76,9 +76,10 @@ export function AreaMenu({ id, on, counts, close }: { id: string; on: Area; coun
 }
 
 // Floating at the bottom of the page (Surf): this view's filter, and the system's check status at the right.
-export function FloatBar({ seg, on, onSeg, checks }: { seg?: string[]; on?: string; onSeg?: (value: string) => void; checks?: string }) {
+export function FloatBar({ seg, on, onSeg, checks, change }: { seg?: string[]; on?: string; onSeg?: (value: string) => void; checks?: string; change?: { title: string; onReview: () => void } }) {
   const ok = checks === 'No findings'
   return <div className="fb">
+    {change && <button className="ck fchg" onClick={change.onReview}><Icon name="chat-teardrop-text" size={14} />{change.title}<span className="dim">· ready</span><b>Review</b></button>}
     {seg && <span className="seg">{seg.map(s => <button key={s} className={s === on ? 'on' : ''} onClick={() => onSeg?.(s)}>{s}</button>)}</span>}
     <span className="fr">{checks && <span className="ck"><Icon name={ok ? 'check-circle' : 'warning'} size={14} />{checks}</span>}</span>
   </div>
