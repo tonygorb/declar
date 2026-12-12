@@ -24,6 +24,10 @@
 .pt .tr > span.blk { display: block; }
 .pt .tr .m { white-space: nowrap; }
 .pt .tr > span.vt { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt .tr > span.vt .m { display: block; overflow: hidden; text-overflow: ellipsis; }
+/* The empty line under Elevation, Motion and Radius and borders: the action wraps under the text on a narrow window */
+.d-empty.ee { flex-wrap: wrap; }
+.d-empty.ee > span:not(.sp) { flex: 1 1 200px; min-width: 0; }
 .pt .cellpend { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pt .sp-bar { max-width: 100%; }
 .pt .empty, .empty-note { padding: 24px 14px; font: var(--type-body); color: var(--ink-3); }

@@ -1,7 +1,7 @@
 // Check on a repo: runs the audit (shared/check.ts) on the system and the repo's code, remembers the last run, turns a
 // finding into one pending change, and keeps the conversation that asked for it.
 import { randomUUID } from 'node:crypto'
-import { check, codeValues, fixFor, type CheckResult, type CodeValues, type Finding } from '../shared/check.ts'
+import { check, codeValues, fixFor, type Area, type CheckResult, type CodeValues, type Finding } from '../shared/check.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
 import { importRun, sources } from './adopt.ts'
 import { draftProposal, getSettings, readData, readSystem, saveThread, threads, workspace, writeData } from './store.ts'
@@ -9,7 +9,12 @@ import { draftProposal, getSettings, readData, readSystem, saveThread, threads, 
 export type CheckRun = CheckResult & { at: string; seconds: number; revision: string; version: number; thread?: string; fixes: Record<string, Finding> }
 const file = 'check.json'
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
-export const lastCheck = (repo: Repo) => readData<CheckRun | null>(repo, file, null)
+// A run saved before D053 names the area "Radius"; it is "Radius and borders" now
+const renamed = (area: string) => (area === 'Radius' ? 'Radius and borders' : area) as Area
+export function lastCheck(repo: Repo) {
+  const run = readData<CheckRun | null>(repo, file, null)
+  return run && { ...run, clean: run.clean.map(renamed), findings: run.findings.map(f => ({ ...f, area: renamed(f.area) })) }
+}
 
 export function runCheck(repo: Repo, options: { thread?: boolean } = {}): CheckRun {
   const started = Date.now()

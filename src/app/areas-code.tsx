@@ -13,7 +13,7 @@ const count = (n: number, one: string, many = one + 's') => (n === 0 ? 'no' : n 
 // The app's one empty pattern (d-empty): a mark, one line, the one action that fills it. Making tokens from the code's values has no
 // behavior in the design yet, so the button is drawn and waits.
 export function EmptyRow({ icon, text, action }: { icon: string; text: string; action?: string }) {
-  return <div className="d-empty" style={{ alignItems: 'center', padding: '12px 12px 12px 16px' }}><Icon name={icon} style={{ margin: 0 }} /><span>{text}</span><span className="sp" style={{ flex: 1 }} />
+  return <div className="d-empty ee" style={{ alignItems: 'center', padding: '12px 12px 12px 16px' }}><Icon name={icon} style={{ margin: 0 }} /><span>{text}</span><span className="sp" style={{ flex: 1 }} />
     {action && <button className="d-btn on-window" disabled>{action}</button>}</div>
 }
 
