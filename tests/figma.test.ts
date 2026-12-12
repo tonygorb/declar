@@ -126,7 +126,7 @@ test('the import is one pending change: its questions, then Apply writes the sys
   const { proposal, thread, steps } = startUpload(r, [upload('spectrum/color-palette.json')], 'claude', 'Tom Green')
   assert.equal(proposal.title, 'Import color-palette.json')
   assert.deepEqual(proposal.origin, { kind: 'figma', thread: thread.id, asks: ['modes'], answers: {} })
-  assert.deepEqual(steps, [{ label: 'Read the tokens', detail: '441 in 3 modes' }, { label: 'Followed aliases', detail: '0 kept as aliases' }])
+  assert.deepEqual(steps, [{ label: 'Read the tokens', detail: '441 in 3 modes' }], 'no alias step when the file has no aliases')
   assert.equal(thread.messages[1].question?.text, 'color-palette.json has 3 modes. Bring all 3, or start with Light and Dark?')
   assert.equal(importDetail(r, proposal.id).groups.length > 10, true)
   assert.throws(() => store.decideProposal(r, proposal.id, 'apply'), /Answer the questions first/)

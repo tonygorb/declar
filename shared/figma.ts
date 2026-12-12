@@ -55,7 +55,7 @@ export function isSpectrum(input: unknown) {
 
 // ---------- Figma's variables export
 type FigmaVar = { path: string[]; type: string; scopes: string[]; hidden: boolean; description: string; values: Map<string, Json>; id?: string }
-type Collection = { name: string; hint?: string; modes: string[]; vars: Map<string, FigmaVar>; ids: Map<string, string> }
+type Collection = { name: string; named: boolean; hint?: string; modes: string[]; vars: Map<string, FigmaVar>; ids: Map<string, string> }
 
 const geometric = new Set(['CORNER_RADIUS', 'WIDTH_HEIGHT', 'GAP', 'STROKE_FLOAT', 'FONT_SIZE', 'LINE_HEIGHT', 'LETTER_SPACING', 'PARAGRAPH_SPACING', 'PARAGRAPH_INDENT', 'EFFECT_FLOAT'])
 const weightScopes = new Set(['FONT_WEIGHT', 'FONT_STYLE'])
@@ -148,7 +148,7 @@ export function readFigma(files: TokenFile[]): Read {
     const named = group[0].file.collection
       ?? aliasData.find(data => ids.has(String(data.targetVariableId)))?.targetVariableSetName
       ?? aliasData.find(data => names.has(String(data.targetVariableName)) && groups.filter(other => other.some(item => item.vars.some(v => v.path.join('/') === data.targetVariableName))).length === 1)?.targetVariableSetName
-    return { name: typeof named === 'string' && named ? named : 'Collection ' + (index + 1), hint: group[0].file.collection, modes, vars, ids: new Map() }
+    return { name: typeof named === 'string' && named ? named : 'Collection ' + (index + 1), named: typeof named === 'string' && !!named, hint: group[0].file.collection, modes, vars, ids: new Map() }
   })
   // 3 · The system's modes: the collection with the most modes. Light leads when there is one, as the first mode is the default.
   const primary = collections.reduce<Collection | undefined>((best, c) => !best || c.modes.length > best.modes.length ? c : best, undefined)
@@ -222,7 +222,8 @@ export function readFigma(files: TokenFile[]): Read {
       const parsed = tokenSchema.safeParse({ type, value: values[0], ...(Object.keys(others).length ? { modes: others } : {}), description: v.description })
       if (!parsed.success) { issues.push(v.path.join('/') + ' has a value Declar can’t read.'); continue }
       tokens[id] = parsed.data
-      groupOf.set(id, collections.length > 1 ? c.name : v.path[0])
+      // A collection is a group when there are several and it has a name; otherwise its own top groups are
+      groupOf.set(id, collections.length > 1 && c.named ? c.name : v.path[0])
       if (v.hidden) hidden.push(id)
     }
   }

@@ -8,6 +8,7 @@ import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thre
 import { api, isExample } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { Engine, Mark, Popover, cx } from './shell.tsx'
+import { droppedFiles, hasFiles } from './figma.tsx'
 
 export const engines: Record<Provider, 'Claude Code' | 'Codex'> = { claude: 'Claude Code', codex: 'Codex' }
 
@@ -171,20 +172,26 @@ export function Thread({ state, workspace, onReview, onReject, extra }: {
 }
 
 // Chips sit above what you type: entries you attached (up to 15). Two show; the rest fold into +N.
-export function Composer({ state, connections, placeholder, attached, setAttached, focusKey, sample }: {
+export function Composer({ state, connections, placeholder, attached, setAttached, focusKey, sample, onFiles }: {
   state: ConversationState; connections?: Connections; placeholder: string; attached: { key: string; name: string }[]
   setAttached: (items: { key: string; name: string }[]) => void; focusKey: number; sample: boolean
+  // A Figma export or a tokens file dropped here, or picked with +, opens the import dialog (figma.tsx)
+  onFiles?: (files: { file: File; path: string }[]) => void
 }) {
   const [text, setText] = useState('')
   const [menu, setMenu] = useState<'' | 'engine' | 'chips'>('')
   const area = useRef<HTMLTextAreaElement>(null)
+  const picker = useRef<HTMLInputElement>(null)
+  const [over, setOver] = useState(false)
   useEffect(() => { if (focusKey) area.current?.focus() }, [focusKey])
   const engineState = connections?.[state.engine]
   const notReady = engineState && engineState.state !== 'ready'
   const canSend = !!text.trim() && !state.busy && !notReady && !sample
   const submit = () => { if (!canSend) return; void state.send(text, attached.map(item => item.key)); setText(''); setAttached([]) }
   const close = useCallback(() => setMenu(''), [])
-  return <div className="d-win d-comp" style={{ position: 'relative' }}>
+  return <div className={cx('d-win d-comp', over && 'drop')} style={{ position: 'relative' }}
+    onDragOver={onFiles && !sample ? event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } } : undefined} onDragLeave={() => setOver(false)}
+    onDrop={onFiles && !sample ? event => { if (!hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && onFiles(found)) } : undefined}>
     {notReady && <div className="warn">{engines[state.engine]} {engineState.state === 'unavailable' ? 'isn’t installed on this computer.' : 'isn’t signed in.'} <a href="#/settings">Open Connections</a></div>}
     {sample && <div className="warn">The example can’t run an agent.</div>}
     {!!attached.length && <div className="chips">
@@ -201,7 +208,8 @@ export function Composer({ state, connections, placeholder, attached, setAttache
       onChange={event => setText(event.target.value)}
       onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit() } if (event.key === 'Escape' && state.busy) state.stop() }} /></div>
     <div className="bar">
-      <button className="d-ib round" aria-label="Attach" title="Attach (⌘U)"><Icon name="plus" size={14} /></button>
+      <button className="d-ib round" aria-label="Attach" title="Attach (⌘U)" onClick={() => picker.current?.click()} disabled={!onFiles || sample}><Icon name="plus" size={14} /></button>
+      <input ref={picker} type="file" multiple hidden accept=".json,.zip,.fig,application/json" onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) onFiles?.(list.map(file => ({ file, path: file.name }))) }} />
       <span className="sp" />
       <Engine name={engines[state.engine]} off={notReady} onClick={() => setMenu(menu === 'engine' ? '' : 'engine')} />
       {state.busy ? <button className="d-btn stopb" onClick={state.stop}><Icon name="stop" size={12} />Stop</button>

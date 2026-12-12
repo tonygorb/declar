@@ -131,7 +131,7 @@ export function turnExtras({ workspace, onAnswer, onNext, publish }: {
     const next = message.next?.filter(item => item.action !== 'publish' || publish)
     const lead = message.next?.[0]?.action
     return <>
-      {question && <div className="qcard"><span className="cnt">Question 1 of 1</span><span className="q">{question.text}</span>
+      {question && <div className="qcard"><span className="cnt">Question {question.index ?? 1} of {question.of ?? 1}</span><span className="q">{question.text}</span>
         <div className="opts">{question.options.map(option => <button key={option.value} className={cx('opt', answered === option.value && 'on')} disabled={!!answered || workspace.proposals.find(item => item.id === question.proposal)?.status !== 'pending'}
           onClick={() => onAnswer(question.proposal, option.value)}>{option.label}{option.note && <small>{option.note}</small>}</button>)}</div></div>}
       {!!next?.length && <div className="d-next">{next.map(item => <button key={item.action} className={cx('d-btn', item.action === lead ? 'primary' : 'on-window')} onClick={() => onNext(item.action, message)}><Icon name={item.icon} size={14} />{item.label}</button>)}</div>}
@@ -147,8 +147,6 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject }: {
   const compact = useCompact()
   const origin = proposal.origin?.kind === 'library' ? proposal.origin : undefined
   const [data, setData] = useState<LibraryData & { entry: LibraryEntry }>()
-  const [open, setOpen] = useState('')
-  const [more, setMore] = useState<Record<string, boolean>>({})
   useEffect(() => { if (origin) void api.librarySystem(origin.id).then(setData).catch(() => undefined) }, [origin?.id])
   const tokens = useMemo(() => Object.fromEntries(proposal.changes.flatMap(change => change.kind === 'token' && change.value ? [[change.id, change.value]] : [])), [proposal])
   const ids = Object.keys(tokens)
@@ -164,8 +162,6 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject }: {
     named.sort((a, b) => (order.indexOf(a[0]) + 1 || 9) - (order.indexOf(b[0]) + 1 || 9))
     return [...named, ...Object.entries(byArea).map(([area, list]) => [title[area] || area, list] as [string, string[]])]
   }, [data, tokens, ids])
-  const shade = (id: string) => { try { return cssValue(resolveToken(tokens as never, id, undefined) as Token) } catch { return '' } }
-  const display = (id: string) => { const token = tokens[id] as Token; return token.type === 'color' ? shade(id) : token.type === 'typography' ? 'Type style' : cssValue(token) }
   const status = proposal.status === 'pending' ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'
   const waiting = !!origin && !origin.themes && proposal.status === 'pending'
   const name = origin ? (data?.entry.name || proposal.title.replace(/^Duplicate /, '')) : proposal.title
@@ -176,18 +172,27 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject }: {
       <div className="row"><h1>{'Duplicate ' + name}</h1><div className="acts">{decide}</div></div>
       <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {plural(ids.length, 'token')}{modes.length > 1 ? ' · ' + modes.length + ' themes' : ''}</p></div>
     <div className="body"><div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, all new</small></div>
-      <div className="gxs">{groups.map(([group, list]) => {
-        const shown = open === group
-        const strip = group === 'semantic colors' || group === 'colors' ? list.slice(0, 6) : []
-        return <div key={group} className={cx('gx', shown && 'open')}>
-          <button aria-expanded={shown} onClick={() => setOpen(shown ? '' : group)}><b>{group}</b>
-            {!!strip.length && <span className="st">{strip.map(id => <i key={id} style={{ background: shade(id) }} />)}</span>}
-            <span className="sp" /><small>{list.length}</small><Icon name="caret-right" size={14} /></button>
-          {shown && <div className="rows">{list.slice(0, more[group] ? list.length : rows).map(id => <div className="row" key={id}>
-            {(tokens[id] as Token).type === 'color' ? <i style={{ background: shade(id) }} /> : <span />}<span className="n">{id}</span><span className="v">{display(id)}</span></div>)}
-            {list.length > rows && !more[group] && <button className="d-btn quiet more" onClick={() => setMore({ ...more, [group]: true })}>Show all {list.length}</button>}</div>}
-        </div>
-      })}</div></div></div>
+      <GroupList groups={groups} tokens={tokens as Record<string, Token>} strip={group => group === 'semantic colors' || group === 'colors'} /></div></div>
     {compact && decide && <div className="fb"><span className="fr">{decide}</span></div>}
   </>
+}
+
+/** What a change brings in, one row per group that opens to its tokens (library.proposal, figma-proposal). */
+export function GroupList({ groups, tokens, strip, tag }: { groups: [string, string[]][]; tokens: Record<string, Token>; strip?: (group: string) => boolean; tag?: (group: string) => ReactNode }) {
+  const [open, setOpen] = useState('')
+  const [more, setMore] = useState<Record<string, boolean>>({})
+  const shade = (id: string) => { try { return cssValue(resolveToken(tokens as never, id, undefined) as Token) } catch { return '' } }
+  const display = (id: string) => { const token = tokens[id]; return token.type === 'color' ? shade(id) : token.type === 'typography' ? 'Type style' : cssValue(token) }
+  return <div className="gxs">{groups.map(([group, list]) => {
+    const shown = open === group
+    const swatches = strip?.(group) ? list.filter(id => tokens[id]?.type === 'color').slice(0, 6) : []
+    return <div key={group} className={cx('gx', shown && 'open')}>
+      <button aria-expanded={shown} onClick={() => setOpen(shown ? '' : group)}><b>{group}</b>
+        {!!swatches.length && <span className="st">{swatches.map(id => <i key={id} style={{ background: shade(id) }} />)}</span>}{tag?.(group)}
+        <span className="sp" /><small>{list.length.toLocaleString('en-US')}</small><Icon name="caret-right" size={14} /></button>
+      {shown && <div className="rows">{list.slice(0, more[group] ? list.length : rows).map(id => <div className="row" key={id}>
+        {tokens[id].type === 'color' ? <i style={{ background: shade(id) }} /> : <span />}<span className="n">{id}</span><span className="v">{display(id)}</span></div>)}
+        {list.length > rows && !more[group] && <button className="d-btn quiet more" onClick={() => setMore({ ...more, [group]: true })}>Show all {list.length.toLocaleString('en-US')}</button>}</div>}
+    </div>
+  })}</div>
 }

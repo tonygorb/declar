@@ -10,6 +10,7 @@ import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.t
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
 import { ImportEmpty, ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, useImport } from './adopt.tsx'
 import { CheckPage, CodeChange, FindingRows, isCodeChange, useCheck } from './check.tsx'
+import { FileImportProposal, ImportDialog, ImportRunThread, ImportWorking, fileImportApi, useFileImport } from './figma.tsx'
 import { FirstRun, Welcome } from './firstrun.tsx'
 import { Icon } from './icons.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
@@ -93,6 +94,7 @@ function App() {
   const conversation = useConversation(workspace, profile.provider, refresh)
   const imports = useImport(workspace, conversation.show, refresh)
   const checker = useCheck(workspace, conversation.show, refresh)
+  const files = useFileImport()
   const [found, setFound] = useState<{ file?: string; tokens: number }>()
   useEffect(() => { setFound(undefined); if (workspace && !workspace.initialized && !isExample(workspace.repo.id)) void importApi.scan(workspace.repo.id).then(setFound, () => undefined) }, [workspace?.repo.id, workspace?.initialized])
 
@@ -122,6 +124,7 @@ function App() {
     // The Library and references have their own next step, in the repo the person picked
     if (way === 'library') { setInto(repo); setOverlay(''); go({ page: 'library' }); return }
     if (way === 'references') { setInto(repo); setOverlay('references'); return }
+    if (way === 'figma') { setOverlay(''); files.open(undefined, repo); return }
     const opened = await api.open(repo.path)
     if (way === 'starter' && !opened.initialized) await api.init(opened.repo.id, 'starter', opened.repo.name)
     if (way === 'code' && !opened.initialized) await importApi.start(opened.repo.id).catch(() => undefined)
@@ -159,6 +162,13 @@ function App() {
     if (!workspace) return
     setWorkspace(await api.decision(workspace.repo.id, id, 'apply', say)); void loadProjects(); void conversation.reload()
   }
+  // Import from Figma or a tokens file: after Declar's steps, the change it made opens, and its conversation
+  useEffect(() => {
+    const run = files.run
+    if (!run || files.working || workspace?.repo.id !== run.repo) return
+    files.finish(); void refresh(); void conversation.reload(run.thread.id)
+    go({ page: 'project', id: run.repo, area: 'changes', view: 'all', entry: run.proposal.id })
+  }, [files, workspace, refresh, conversation])
   const review = (id: string) => go({ page: 'project', id: projectId, area: 'changes', view: 'all', entry: id })
   const reject = async (id: string) => { if (!workspace) return; setWorkspace(await api.decision(workspace.repo.id, id, 'reject')) }
 
@@ -173,6 +183,7 @@ function App() {
     {overlay === 'duplicate' && duplicating && <DuplicateDialog entry={duplicating} initial={into} close={close}
       onDuplicated={(repo, proposal) => { close(); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: proposal.id }) }} />}
     {overlay === 'references' && <ReferencesDialog initial={into} close={close} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
+    {files.dialog && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
     {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
   </>
   const openNew = (way?: Way) => { setNewWay(way); setOverlay('new') }
@@ -202,14 +213,16 @@ function App() {
         else if (action === 'apply') { const draft = draftOf(workspace); if (draft) void applyDraft(draft.id, 'Apply') }
         else if (action.startsWith('ask:')) void conversation.send(action.slice(4), [])
       }
-      const extras = turnExtras({ workspace, onAnswer: (id, themes) => void api.answerLibrary(workspace.repo.id, id, themes as 'all' | 'default').then(() => { void refresh(); void conversation.reload() }), onNext: nextStep })
+      const fromFile = (id: string) => workspace.proposals.find(item => item.id === id)?.origin?.kind === 'figma'
+      const extras = turnExtras({ workspace, onAnswer: (id, value) => void (fromFile(id) ? fileImportApi.answer(workspace.repo.id, id, value === 'keep' || value === 'leave' ? 'hidden' : 'modes', value) : api.answerLibrary(workspace.repo.id, id, value as 'all' | 'default')).then(() => { void refresh(); void conversation.reload() }), onNext: nextStep })
+      const fileRun = files.run?.repo === workspace.repo.id ? files.run : undefined
       const left = <>
         <Conversation name={workspace.system.name || workspace.repo.name} color={color} menuOpen={overlay === 'project-menu'} onMenu={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}
           historyOpen={overlay === 'history'} onHistory={() => setOverlay(o => o === 'history' ? '' : 'history')} onNew={() => { conversation.fresh(); setFocus(f => f + 1) }}>
-          {imports.run && conversation.thread?.id === imports.run.thread ? <ImportThread state={imports} workspace={workspace} onReview={review} onReject={id => void reject(id)} />
+          {fileRun ? <ImportRunThread run={fileRun} /> : imports.run && conversation.thread?.id === imports.run.thread ? <ImportThread state={imports} workspace={workspace} onReview={review} onReject={id => void reject(id)} />
           : <Thread state={conversation} workspace={workspace} onReview={review} onReject={id => void reject(id)} extra={extras} />}
         </Conversation>
-        <Composer state={importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : conversation} connections={connections} placeholder={lib ? 'Ask about ' + lib.name : conversation.thread ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
+        <Composer state={importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={connections} placeholder={lib ? 'Ask about ' + lib.name : conversation.thread ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
       </>
       const area = route.area
       const n = counts(workspace)
@@ -219,7 +232,8 @@ function App() {
       let page: ReactNode
       const refsRun = conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references')
       const draft = draftOf(workspace)
-      if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onReview={review} /></>
+      if (fileRun) page = <>{bar}<div className="body"><ImportWorking run={fileRun} /></div></>
+      else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onReview={review} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => void imports.start()} />}</>
       else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)} /><FloatBar checks={checker.label} /></>
@@ -232,6 +246,7 @@ function App() {
       else if (area === 'overview' && draft) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={draftLine(workspace)}
         acts={<button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button>} />
         <div className="body"><DraftOverview workspace={workspace} proposal={draft} applying={false} onApply={() => void applyDraft(draft.id)} /></div><FloatBar /></>
+      else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} /></>
       else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={factsLine(workspace)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={() => { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }}><Icon name="list-checks" size={14} />Check</button><button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button></>} />
@@ -266,7 +281,7 @@ function App() {
     if (route.page === 'projects') body = <Projects projects={projects} onNew={() => openNew()} onRemove={p => { setRemoving({ id: p.id, name: p.title }); setOverlay('remove') }} />
     else if (route.page === 'settings') body = <Settings connections={connections} profile={profile} setTheme={setTheme} refresh={loadConnections} />
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
-    else body = <Home engine={engine} onWay={way => openNew(way)} onPrompt={() => openNew('references')} />
+    else body = <Home engine={engine} onWay={way => openNew(way)} onPrompt={() => openNew('references')} onFiles={found => files.open(found)} />
     screen = compact
       ? <PhoneShell initials={profile.initials} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
           <main className="apage">{top && <div className="d-top">{top}</div>}{body}</main></PhoneShell>

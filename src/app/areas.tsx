@@ -1,6 +1,7 @@
 // The project's areas as real pages (design flow "Areas", tools/system.py): Color, Typography, Spacing and Radius with their
 // overviews and token tables (D022 blocks, one column per mode), Color's Contrast, and the docked editor (D042).
 // Components and Guidelines are in areas-items.tsx. Everything reads the repo's own system file.
+import { ModesShown, SideScroll, useShownModes } from './modes.tsx'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { modesOf, resolveToken, tokenValue, valueIn, type System, type Token } from '../../shared/system.ts'
 import { isAlias } from '../../shared/tokens.ts'
@@ -149,6 +150,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
   const narrow = useNarrow()
   const inline = showing || narrow
   const [phoneMode, setPhoneMode] = useState(modes[0] ?? '')
+  const columns = useShownModes(modes)
   const view = showing ? pending.view : system
   const base = tokensIn(system, area)
   // A pending change can add or remove a token: shown only while "Show pending" is on
@@ -157,7 +159,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
   const grouper = area === 'color' ? { by: ([key]: Entry) => head(key), label: nameOf } : { by: ([, token]: Entry) => typeGroup(token), label: (id: string) => id }
   const groups = groupRows(entries, grouper.by, grouper.label)
   const allGroups = groupRows([...base, ...added], grouper.by, grouper.label)
-  const shown = compact && modes.length > 1 ? [phoneMode] : modes.length ? modes : ['']
+  const shown = compact && modes.length > 1 ? [phoneMode] : modes.length ? columns.shown : ['']
   const first = modes[0]
   const onSelect = (key: string) => { if (route.entry !== key) go({ ...route, entry: key }); p.onEntry('token:' + key) }
   const changedIn = (key: string, mode?: string) => !!system.tokens[key] && !!pending.view.tokens[key] && JSON.stringify(valueIn(system.tokens[key], mode)) !== JSON.stringify(valueIn(pending.view.tokens[key], mode))
@@ -182,14 +184,14 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
     <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key], modes[0])) }}><Icon name="copy" /><span>Copy value</span></button>
     <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
   const title = area === 'color' ? 'Color tokens' : 'Typography tokens'
-  const line = [plural(base.length, 'token'), area === 'color' ? modesLine(system) : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const line = [plural(base.length, 'token'), area === 'color' ? modesLine(system) + (columns.many && !compact ? ', ' + columns.shown.length + ' shown' : '') : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const seg = compact ? (modes.length > 1 ? modes : undefined) : allGroups.length > 1 ? ['All', ...allGroups.map(g => g.name)] : undefined
   return <Frame p={p} seg={seg} on={compact ? phoneMode : filter} onSeg={compact ? setPhoneMode : setFilter}>{p.bar}
-    <PageHead title={title} line={line} tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setDialog('add-token:' + area)} add="Add token">
+    <PageHead title={title} line={line} tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<>{!compact && <ModesShown state={columns} label="Modes" />}<More onExport={p.onExport} /></>} onAdd={() => p.ui.setDialog('add-token:' + area)} add="Add token">
       {pending.tokens.size > 0 && <button className={cx('d-btn', showing && 'is-on')} aria-pressed={showing} onClick={() => setShowing(!showing)}><Icon name="eye" size={14} /><span className="lt">{showing ? 'Showing ' + pending.tokens.size + ' pending' : 'Show pending'}</span></button>}</Toolbar>} />
     <div className="body">
-      <Table cols={colsFor(shown.length, compact)} labels={shown.map(m => m || 'Value')} empty={q ? 'No tokens match.' : 'No ' + area + ' tokens yet.'}
-        groups={groups.filter(g => compact || filter === 'All' || g.name === filter).map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} onEdit={set} menu={menu} />
+      <SideScroll on={columns.all && !compact} n={shown.length}><Table cols={colsFor(shown.length, compact)} labels={shown.map(m => m || 'Value')} empty={q ? 'No tokens match.' : 'No ' + area + ' tokens yet.'}
+        groups={groups.filter(g => compact || filter === 'All' || g.name === filter).map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} onEdit={set} menu={menu} /></SideScroll>
     </div></Frame>
 }
 
@@ -262,14 +264,16 @@ function TypographyOverview(p: AreaProps) {
 function ContrastPage(p: AreaProps) {
   const { system } = p.workspace
   const modes = modesOf(system)
-  const columns = modes.length ? modes : ['']
+  const picked = useShownModes(modes)
+  const columns = modes.length ? (p.compact ? modes : picked.shown) : ['']
   const pairs = useMemo(() => contrastPairs(system), [system])
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('All')
   const level = system.contrast ?? 'AA'
-  const failsIn = (pair: Pair) => columns.filter(mode => pair.modes[mode] && !pair.modes[mode]!.pass)
+  const failsIn = (pair: Pair) => (modes.length ? modes : ['']).filter(mode => pair.modes[mode] && !pair.modes[mode]!.pass)
   const failing = pairs.filter(pair => failsIn(pair).length)
-  const failModes = columns.filter(mode => pairs.some(pair => pair.modes[mode] && !pair.modes[mode]!.pass))
+  const failModes = (modes.length ? modes : ['']).filter(mode => pairs.some(pair => pair.modes[mode] && !pair.modes[mode]!.pass))
+  const failIn = (mode: string) => pairs.filter(pair => pair.modes[mode] && !pair.modes[mode]!.pass).length
   const shown = pairs.filter(pair => matches(q, pair.fg, pair.bg) && (filter === 'All' || (filter === 'Failing') === !!failsIn(pair).length))
   const pending = pendingOf(p.workspace)
   const cell = (pair: Pair, mode: string) => {
@@ -286,11 +290,11 @@ function ContrastPage(p: AreaProps) {
       {pair.modes[mode] && (pair.modes[mode]!.pass ? pair.modes[mode]!.level : 'Fails')}</span>)}</span>] : columns.map(mode => <span key={mode}>{cell(pair, mode)}</span>))] }))
   const line = pairs.length ? [`Text needs ${needed('text', level)}, focus rings 3`, failing.length ? plural(failing.length, 'pair') + ' fail' : 'every pair passes', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : ''
   return <Frame p={p} seg={['All', 'Failing', 'Passing']} on={filter} onSeg={setFilter}>{p.bar}
-    <PageHead title="Color contrast" line={line} tools={<Toolbar placeholder="Search pairs" q={q} setQ={setQ} />} />
+    <PageHead title="Color contrast" line={line} tools={<Toolbar placeholder="Search pairs" q={q} setQ={setQ}>{!p.compact && <ModesShown state={picked} label="Show modes" wide note={mode => failIn(mode) ? failIn(mode) + ' fail' : 'All pass'} />}</Toolbar>} />
     <div className="body">
       {!!failing.length && <div className="d-banner"><Icon name="warning" size={14} /><span>{plural(failing.length, 'pair')} fail{failing.length === 1 ? 's' : ''}{failModes.length ? ' in ' + failModes.join(' and ') : ''}.</span></div>}
       {pairs.length
-        ? <Table cols={colsFor(columns.length, p.compact)} labels={p.compact ? ['Contrast'] : columns.map(m => m || 'Value')} groups={rows.length ? [{ name: 'Pairs', rows }] : []} empty="No pairs match." />
+        ? <SideScroll on={picked.all && !p.compact} n={columns.length}><Table cols={colsFor(columns.length, p.compact)} labels={p.compact ? ['Contrast'] : columns.map(m => m || 'Value')} groups={rows.length ? [{ name: 'Pairs', rows }] : []} empty="No pairs match." /></SideScroll>
         : <div className="empty-note">No text, surface or focus-ring colors to compare. Declar finds them by name: ink, text or foreground on surface, canvas or background, and anything named focus.</div>}
     </div></Frame>
 }

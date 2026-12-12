@@ -138,16 +138,16 @@ export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, a
   const steps = read.kind === 'figma'
     ? [{ label: 'Read the variables', detail: primary!.variables.toLocaleString('en-US') + (read.modes.length > 1 ? ' in ' + read.modes.length + ' modes' : '') },
       ...(others.length ? [{ label: 'Read ' + list(others.map(c => c.name)), detail: others.reduce((sum, c) => sum + c.variables, 0).toLocaleString('en-US') }] : []),
-      { label: 'Followed aliases', detail: aliases.toLocaleString('en-US') + ' kept as aliases' }]
+      ...(aliases ? [{ label: 'Followed aliases', detail: aliases.toLocaleString('en-US') + ' kept as aliases' }] : [])]
     : [{ label: 'Read the tokens', detail: n.toLocaleString('en-US') + (read.modes.length > 1 ? ' in ' + read.modes.length + ' modes' : '') },
-      { label: 'Followed aliases', detail: aliases.toLocaleString('en-US') + ' kept as aliases' }]
+      ...(aliases ? [{ label: 'Followed aliases', detail: aliases.toLocaleString('en-US') + ' kept as aliases' }] : [])]
   const skipped = read.skipped.reduce((sum, s) => sum + s.count, 0)
   const asked = questions(stored, proposal.id, asks)
   thread.messages = [
     { role: 'user', text: read.kind === 'figma' ? 'Import our Figma variables.' : 'Import ' + read.title + '.' },
     {
       role: 'assistant', steps,
-      text: `Everything comes in as one change on the right${aliases ? ', with aliases kept as aliases' : ''}.${skipped ? ' ' + list(read.skipped.map(s => plural(s.count, s.what.replace(/s$/, ''), s.what))) + ' stay in Figma; Declar doesn’t hold those yet.' : ''} ${asks.length === 2 ? 'Two things are yours to decide.' : asks.length ? 'One thing is yours to decide.' : 'Review it, then apply.'}`,
+      text: `Everything comes in as one change on the right${aliases ? ', with aliases kept as aliases' : ''}.${skipped ? ' ' + list(read.skipped.map(s => plural(s.count, s.what.replace(/s$/, ''), s.what))) + ' stay in Figma; Declar doesn’t hold those yet.' : ''} ${read.issues.slice(0, 2).map(issue => issue + ' ').join('')}${asks.length === 2 ? 'Two things are yours to decide.' : asks.length ? 'One thing is yours to decide.' : 'Review it, then apply.'}`,
       ...(asked.length ? { question: asked[0] } : {})
     }
   ]
@@ -160,12 +160,13 @@ function pills(read: Read) {
   const primary = read.collections.reduce<Read['collections'][number] | undefined>((best, c) => !best || c.modes.length > best.modes.length ? c : best, undefined)
   const others = read.collections.filter(c => c !== primary)
   const rest = others.reduce((sum, c) => sum + c.variables, 0)
+  const follow = aliasCount(read.tokens) ? [{ icon: 'link-simple', label: 'Aliases', line: 'Following aliases' }] : []
   return read.kind === 'figma'
     ? [{ icon: 'stack', label: plural(primary!.variables, 'variable'), line: 'Reading the variables' },
       ...(others.length ? [{ icon: 'text-aa', label: rest.toLocaleString('en-US') + ' in ' + list(others.map(c => c.name)), line: 'Reading ' + list(others.map(c => c.name)) }] : []),
-      { icon: 'link-simple', label: 'Aliases', line: 'Following aliases' }, { icon: 'git-diff', label: 'Proposal', line: 'Writing the proposal' }]
+      ...follow, { icon: 'git-diff', label: 'Proposal', line: 'Writing the proposal' }]
     : [{ icon: 'stack', label: plural(Object.keys(read.tokens).length, 'token'), line: 'Reading the tokens' },
-      { icon: 'link-simple', label: 'Aliases', line: 'Following aliases' }, { icon: 'git-diff', label: 'Proposal', line: 'Writing the proposal' }]
+      ...follow, { icon: 'git-diff', label: 'Proposal', line: 'Writing the proposal' }]
 }
 
 /** What the proposal page lists: the import's groups (collections, or the file's own top groups), which are hidden, and the counts. */

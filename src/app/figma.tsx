@@ -1,0 +1,185 @@
+// Import from Figma or a tokens file (design flow "Import from Figma", tools/figma_import.py; sc-import in tools/screens.py import_preview).
+// A Figma variables export, a .fig, or a loose tokens file dropped on the composer opens one plain dialog: the file, one sentence of what
+// it holds, the repo it goes into, Review tokens. Declar reads the files on this computer (server/figma.ts), shows its steps on the
+// work stage, and the import is one pending change with its questions; Apply writes the system through the proposal path.
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { type Proposal, type Token } from '../../shared/system.ts'
+import type { Repo, TurnStep, Workspace } from '../../shared/workspace.ts'
+import { api, request } from '../api.ts'
+import { Brand, Icon, Tile, tileColor } from './icons.tsx'
+import { GroupList, RepoRow, useRepoChoice } from './library.tsx'
+import { plural } from './model.ts'
+import { WorkStage, type StagePill } from './references.tsx'
+import { Dialog, Mark, cx, useCompact } from './shell.tsx'
+import './figma.css'
+
+export type Upload = { name: string; path?: string; data: string }
+type Summary = { kind: 'figma' | 'tokens' | 'fig'; name: string; format: string; summary: string; tokens: number; modes: string[]; issues: string[] }
+type Pill = { icon: string; label: string; line: string }
+type Started = { proposal: Proposal; thread: { id: string; messages: { role: string; text: string }[] }; steps: TurnStep[]; pills: Pill[] }
+type Detail = { kind: 'figma' | 'tokens'; name: string; format: string; modes: string[]; variables: number; groups: [string, string[]][]; hidden: string[] }
+
+const scope = (repo: string) => '/api/workspace/' + repo
+export const fileImportApi = {
+  read: (files: Upload[]) => request<Summary>('/api/tokens-read', { files }),
+  start: (repo: string, files: Upload[]) => request<Started>(scope(repo) + '/figma', { files }),
+  detail: (repo: string, proposal: string) => request<Detail>(scope(repo) + '/figma?proposal=' + proposal),
+  answer: (repo: string, id: string, ask: 'modes' | 'hidden', value: string) => request<Proposal>(scope(repo) + '/figma-answer', { id, ask, value })
+}
+
+// ---------- Files as they were dropped or picked; a dropped folder keeps its name, which names the collection
+const accepted = /\.(json|zip|fig)$/i
+const base64 = (file: File) => new Promise<string>((done, fail) => {
+  const reader = new FileReader()
+  reader.onload = () => done(String(reader.result).replace(/^data:[^,]*,/, ''))
+  reader.onerror = () => fail(new Error('Couldn’t read ' + file.name + '.'))
+  reader.readAsDataURL(file)
+})
+async function entryFiles(entry: FileSystemEntry, folder = ''): Promise<{ file: File; path: string }[]> {
+  if (entry.isFile) return [{ file: await new Promise<File>((done, fail) => (entry as FileSystemFileEntry).file(done, fail)), path: folder ? folder + '/' + entry.name : entry.name }]
+  const reader = (entry as FileSystemDirectoryEntry).createReader()
+  const children = await new Promise<FileSystemEntry[]>((done, fail) => reader.readEntries(done, fail))
+  return (await Promise.all(children.map(child => entryFiles(child, entry.name)))).flat()
+}
+/** What a drop holds, as files Declar reads; undefined when it holds no file (text, a link). */
+export async function droppedFiles(transfer: DataTransfer): Promise<{ file: File; path: string }[] | undefined> {
+  const entries = [...transfer.items].map(item => item.kind === 'file' ? item.webkitGetAsEntry?.() : null).filter(Boolean) as FileSystemEntry[]
+  const found = entries.length ? (await Promise.all(entries.map(entry => entryFiles(entry)))).flat() : [...transfer.files].map(file => ({ file, path: file.name }))
+  return found.length ? found : undefined
+}
+export const hasFiles = (event: DragEvent) => [...event.dataTransfer.types].includes('Files')
+async function uploads(found: { file: File; path: string }[]): Promise<Upload[]> {
+  const files = found.filter(item => accepted.test(item.file.name))
+  if (!files.length) throw new Error('Drop a Figma variables export (.json or .zip), a .fig file, or a tokens file (.json).')
+  if (files.reduce((sum, item) => sum + item.file.size, 0) > 60 * 1024 * 1024) throw new Error('These files are larger than 60 MB.')
+  return Promise.all(files.map(async item => ({ name: item.file.name, path: item.path, data: await base64(item.file) })))
+}
+
+// ---------- The flow's state: the dialog, then the run that shows Declar's steps
+type Run = Started & { repo: string; at: number; name: string; kind: 'figma' | 'tokens' }
+export function useFileImport() {
+  const [dialog, setDialog] = useState<{ files?: { file: File; path: string }[]; repo?: Repo; way?: 'figma' }>()
+  const [run, setRun] = useState<Run>()
+  const open = useCallback((files?: { file: File; path: string }[], repo?: Repo) => setDialog({ files, repo, way: files ? undefined : 'figma' }), [])
+  const close = useCallback(() => setDialog(undefined), [])
+  const start = useCallback(async (repo: Repo, files: Upload[], read: Summary) => {
+    const opened = (await api.open(repo.path)).repo
+    const started = await fileImportApi.start(opened.id, files)
+    setRun({ ...started, repo: opened.id, at: 0, name: read.name, kind: read.kind === 'tokens' ? 'tokens' : 'figma' })
+    setDialog(undefined)
+    return { repo: opened, started }
+  }, [])
+  // Declar's steps were taken on the server; the stage shows each one in turn
+  useEffect(() => {
+    if (!run || run.at >= run.pills.length) return
+    const timer = window.setTimeout(() => setRun(current => current && { ...current, at: current.at + 1 }), 650)
+    return () => window.clearTimeout(timer)
+  }, [run])
+  const finish = useCallback(() => setRun(undefined), [])
+  return { dialog, open, close, run, start, finish, working: !!run && run.at < run.pills.length }
+}
+export type FileImport = ReturnType<typeof useFileImport>
+
+// ---------- 1 · The dialog (figma-import, import): the file, what it holds in one sentence, where it goes, Review tokens
+export function ImportDialog({ state, onStarted }: { state: FileImport; onStarted: (repo: Repo) => void }) {
+  const choice = useRepoChoice(state.dialog?.repo)
+  const [files, setFiles] = useState<Upload[]>()
+  const [read, setRead] = useState<Summary>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [over, setOver] = useState(false)
+  const picker = useRef<HTMLInputElement>(null)
+  const take = useCallback(async (found: { file: File; path: string }[]) => {
+    setError(''); setRead(undefined); setBusy(true)
+    try {
+      const next = await uploads(found)
+      setFiles(next)
+      setRead(await fileImportApi.read(next))
+    } catch (e) { setError((e as Error).message); setFiles(undefined) }
+    setBusy(false)
+  }, [])
+  useEffect(() => { if (state.dialog?.files) void take(state.dialog.files) }, [state.dialog?.files, take])
+  const figma = read ? read.kind !== 'tokens' : state.dialog?.way === 'figma' || !read
+  const title = read?.kind === 'tokens' ? 'Import a tokens file' : 'Import from Figma'
+  const ready = !!read && read.kind !== 'fig' && read.tokens > 0 && !!choice.repo && !busy
+  const go = async () => {
+    if (!ready || !files || !choice.repo) return
+    setBusy(true); setError('')
+    try { onStarted((await state.start(choice.repo, files, read)).repo) } catch (e) { setError((e as Error).message); setBusy(false) }
+  }
+  const drop = async (event: DragEvent) => { event.preventDefault(); setOver(false); const found = await droppedFiles(event.dataTransfer); if (found) void take(found) }
+  const name = read?.name ?? (busy ? 'Reading…' : 'Choose a file')
+  const line = read ? read.format : busy ? 'On this computer' : 'A Figma variables export (.json or .zip), or a tokens file'
+  return <Dialog title={title} icon="file-arrow-up" lede="Read on this Mac. Nothing is uploaded." close={state.close}>
+    <div className={cx('ifile', over && 'drop')} onDragOver={event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)} onDrop={event => void drop(event)}>
+      <span className="oi">{figma ? <Brand name="figma-color" size={18} /> : <Tile icon="brackets-curly" color={tileColor.tokens} />}</span>
+      <div><b>{name}</b><small>{line}</small></div>
+      <button className="d-btn on-window" onClick={() => picker.current?.click()}>{files ? 'Replace' : 'Choose'}</button>
+      <input ref={picker} type="file" multiple hidden accept=".json,.zip,.fig,application/json" onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) void take(list.map(file => ({ file, path: file.name }))) }} />
+    </div>
+    {read && <p className="isum">{read.summary}</p>}
+    <div className="dlab">Into</div>
+    <RepoRow choice={choice} />
+    <div className="pnote"><Icon name="arrow-right" size={14} /><span>Next, you review every token. Nothing is saved until you apply.</span></div>
+    {(error || choice.error || (read && !read.tokens && read.kind !== 'fig' && read.issues[0])) && <p className="d-err">{error || choice.error || read?.issues[0]}</p>}
+    <div className="acts"><button className="d-btn quiet" onClick={state.close}>Cancel</button>
+      <button className="d-btn primary" disabled={!ready} onClick={() => void go()}>Review tokens</button></div>
+  </Dialog>
+}
+
+// ---------- 2 · Declar at work (figma-working): the shared work stage, and the same steps in the conversation
+const source = (run: Run) => run.kind === 'figma' ? <Brand name="figma-color" size={22} /> : <Tile icon="brackets-curly" color={tileColor.tokens} size={20} />
+export function ImportWorking({ run }: { run: Run }) {
+  const pills: StagePill[] = run.pills.map((pill, i) => ({ icon: pill.icon, label: pill.label, state: i < run.at ? 'd' : i === run.at ? 'n' : '' }))
+  const now = run.pills[Math.min(run.at, run.pills.length - 1)]
+  return <div className="f-figma-working"><WorkStage sources={[source(run)]} line={now.line} meta={<>{run.name} · nothing changes until you apply</>} pills={pills} /></div>
+}
+export function ImportRunThread({ run }: { run: Run }) {
+  const seconds = useSeconds()
+  const done = run.steps.slice(0, Math.min(run.at, run.steps.length))
+  const now = run.pills[Math.min(run.at, run.pills.length - 1)]
+  return <>
+    <div className="d-you">{run.thread.messages[0]?.text}</div>
+    <div className="d-turn"><div className="d-meta"><Mark /><b>Declar</b><span className="dim">{seconds}s</span></div>
+      {!!done.length && <ul className="d-steps">{done.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}
+      <div className="d-status-line"><span className="d-dots"><i /><i /><i /><i /></span>{now.line}</div></div>
+  </>
+}
+function useSeconds() {
+  const [start] = useState(() => Date.now())
+  const [, tick] = useState(0)
+  useEffect(() => { const timer = window.setInterval(() => tick(n => n + 1), 1000); return () => window.clearInterval(timer) }, [])
+  return Math.max(1, Math.round((Date.now() - start) / 1000))
+}
+
+// ---------- 3 · The proposal (figma-proposal): one plain list, each group with its count, open it to see its tokens
+export function FileImportProposal({ workspace, proposal, onApply, onReject }: { workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void }) {
+  const compact = useCompact()
+  const origin = proposal.origin?.kind === 'figma' ? proposal.origin : undefined
+  const [detail, setDetail] = useState<Detail>()
+  useEffect(() => { void fileImportApi.detail(workspace.repo.id, proposal.id).then(setDetail).catch(() => undefined) }, [workspace.repo.id, proposal.id])
+  const tokens = useMemo(() => Object.fromEntries(proposal.changes.flatMap(change => change.kind === 'token' && change.value ? [[change.id, change.value as Token]] : [])), [proposal])
+  const ids = Object.keys(tokens)
+  const modes = (proposal.changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined) ?? workspace.system.modes ?? []
+  const groups = useMemo(() => (detail?.groups ?? []).map(([name, list]) => [name, list.filter(id => tokens[id])] as [string, string[]]).filter(([, list]) => list.length), [detail, tokens])
+  const open = origin ? origin.asks.filter(ask => !origin.answers[ask]) : []
+  const hiddenAsk = origin && !origin.answers.hidden ? origin.asks.indexOf('hidden') : -1
+  const hidden = new Set(detail?.hidden ?? [])
+  // What the system held when the change was drafted (its before values), not what it holds now
+  const changed = proposal.changes.filter((change, i) => change.kind === 'token' && change.value && proposal.before[i]).length
+  const firstColors = groups.find(([, list]) => list.length >= 3 && list.every(id => tokens[id].type === 'color'))?.[0]
+  const status = proposal.status === 'pending' ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'
+  const waiting = proposal.status === 'pending' && open.length > 0
+  const noun = detail?.kind === 'tokens' ? 'token' : 'variable'
+  const decide = proposal.status === 'pending' && <><button className="d-btn danger" onClick={onReject}>Reject</button>
+    <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? (open.length === 1 ? 'Answer the question first' : 'Answer the ' + open.length + ' questions first') : undefined} onClick={() => { if (!waiting) onApply() }}>Apply change</button></>
+  return <>
+    <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
+      <div className="row"><h1>{proposal.title}</h1><div className="acts">{decide}</div></div>
+      <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {plural(ids.length, noun)}{modes.length > 1 ? ' · ' + modes.length + ' modes' : ''}</p></div>
+    <div className="body"><div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {changed ? plural(ids.length - changed, 'new token') + ', ' + changed + ' changed' : 'all new'}</small></div>
+      <GroupList groups={groups} tokens={tokens} strip={group => group === firstColors}
+        tag={group => hiddenAsk >= 0 && groups.find(([name]) => name === group)?.[1].some(id => hidden.has(id)) ? <span className="qq">Question {hiddenAsk + 1}</span> : null} /></div></div>
+    {compact && decide && <div className="fb"><span className="fr">{decide}</span></div>}
+  </>
+}
