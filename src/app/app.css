@@ -146,3 +146,6 @@ html, body { margin: 0; background: var(--page); }
 .bs-v i { width: 56px; height: 56px; border-radius: 12px; border: 1px dashed var(--ink-4); display: grid; place-items: center; font: 500 22px/1 var(--sans); font-style: normal; color: var(--ink-4); box-sizing: border-box; }
 .bs-v i.sw { border-radius: 50%; } .bs-v i.co { border-radius: 4px 20px 4px 4px; }
 .bs h2 { margin: 0; font: 500 18px/24px var(--sans); color: var(--ink); } .bs p { margin: 6px 0 0; font: var(--type-body); color: var(--ink-3); max-width: 360px; text-wrap: balance; }
+/* Highlighted rows that touch keep 2px between them (12 Dec 23:50, "the classic gaps"; menus already use gap: 2px).
+   Rows keep their height: the highlight is drawn inside a 1px clear edge at the top and the bottom of each row. */
+.pt .tr, .li { border-top: 1px solid transparent; border-bottom: 1px solid transparent; background-clip: padding-box; box-sizing: border-box; }

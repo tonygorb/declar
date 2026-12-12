@@ -26,13 +26,18 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   const [engine, setEngine] = useState<Provider>(provider)
   const [loaded, setLoaded] = useState('')
   const active = useRef<AbortController | null>(null)
+  const runRepo = useRef('')
   const repo = workspace?.repo.id
   useEffect(() => {
+    // Settings, Home, Guides: an answer that is running keeps going, and shows again back in its project (Settings was a
+    // window over the project before D064, and leaving must not stop the agent). Another project stops it.
     if (!repo) return
+    if (active.current && runRepo.current === repo) return
+    active.current?.abort()
     let live = true
     setThread(undefined); setRun(undefined); setLast(undefined); setLoaded('')
     void api.threads(repo).then(items => { if (!live) return; setList(items); if (items[0]) { setThread(items[0]); setEngine(items[0].provider) } setLoaded(repo) }).catch(() => undefined)
-    return () => { live = false; active.current?.abort() }
+    return () => { live = false }
   }, [repo])
   // Threads Declar wrote on the server (a Library duplicate, an applied draft): read them again, newest first
   const reload = useCallback(async (select?: string) => {
@@ -50,6 +55,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
     if (!repo || !text.trim() || active.current || isExample(repo)) return
     const controller = new AbortController()
     active.current = controller
+    runRepo.current = repo
     const started = Date.now()
     let current: Run = { text, live: '', steps: [], log: [], started, ...(references ? { references } : {}) }
     let threadId = references ? '' : thread?.id || ''
@@ -163,7 +169,8 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     return <div className="d-turn" key={index}>
       <div className="d-meta"><Mark /><b>Declar</b>{seconds !== undefined && <span className="dim">{seconds}s</span>}</div>
       {extra?.(message, 'before')}
-      {message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>Declar couldn’t finish this answer.</span></div>
+      {message.error && message.text === 'Stopped.' ? <div className="d-note dim">Stopped.</div>
+        : message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>Declar couldn’t finish this answer.</span></div>
         : <div className="d-ans"><Markdown>{message.text}</Markdown></div>}
       {message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
       {extra?.(message, 'after')}

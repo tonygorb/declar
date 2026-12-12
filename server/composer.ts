@@ -367,6 +367,8 @@ function opencode(turn: Turn): Promise<void> {
 const adapters: Record<Provider, (turn: Turn) => Promise<void>> = { claude, codex, opencode, grok }
 
 export function stopRun(repo: Repo, thread: string) { runs.get(repo.id + ':' + thread)?.abort() }
+/** Remove from Declar (D065): a running answer in that project stops and leaves nothing behind */
+export function stopRuns(repoId: string) { for (const [key, run] of runs) if (key.startsWith(repoId + ':')) run.abort('removed') }
 
 export async function compose(repo: Repo, body: unknown, emit: Emit, disconnected: AbortSignal) {
   const input = inputSchema.parse(body)
@@ -448,6 +450,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   } finally {
     runs.delete(id)
     if (cwd) rmSync(cwd, { recursive: true, force: true })
+    // The project was removed while this ran: its history is gone and stays gone
+    if (controller.signal.reason === 'removed') return
     // Only the latest draft keeps its next steps
     answer.seconds = Math.max(1, Math.round((Date.now() - started) / 1000))
     answer.at = new Date().toISOString() // when the run ended, for Settings › Usage's runs

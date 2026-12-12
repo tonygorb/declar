@@ -12,7 +12,7 @@ import { z } from 'zod'
 import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import { providers, signInCommands, type Repo } from '../shared/workspace.ts'
-import { compose, connections, stopRun } from './composer.ts'
+import { compose, connections, stopRun, stopRuns } from './composer.ts'
 import { codeContext, dataDir, dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, pullRequestState, updateFromMain } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, readUpload, startUpload } from './figma.ts'
@@ -105,7 +105,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       }
       if (req.method === 'POST' && url.pathname === '/api/tokens-read') return json(res, readUpload(uploads.parse(payload).files))
       if (req.method === 'POST' && url.pathname === '/api/onboarded') { setOnboarded(); return json(res, { onboarded: true }) }
-      if (req.method === 'POST' && url.pathname === '/api/forget') return json(res, forgetRepo(z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload).id))
+      if (req.method === 'POST' && url.pathname === '/api/forget') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); stopRuns(id); return json(res, forgetRepo(id)) }
       if (req.method === 'POST' && url.pathname === '/api/profile') return json(res, setProfile(payload))
       if (req.method === 'POST' && url.pathname === '/api/github') { setGithubOff(z.object({ off: z.boolean() }).parse(payload).off); return json(res, await connections()) }
       if (req.method === 'GET' && url.pathname === '/api/blank') return json(res, blankPlace())

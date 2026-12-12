@@ -1,5 +1,5 @@
 // Declar's app, built from the design's Screens (beta build, step 2: the shell).
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './fonts.css'
 import { modesOf, writeCss } from '../../shared/system.ts'
@@ -36,8 +36,34 @@ import './phone.css'
 
 type Overlay = '' | 'search' | 'account' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import' | 'shortcuts'
 
+// A new page starts at the top; Back and Forward return to where that page was (12 Dec 23:50). place is the route
+// without its selected entry, so picking a row in a table doesn't move the page. Each history entry keeps a key in its state.
+const scrollers = () => [...document.querySelectorAll<HTMLElement>('.apage, :where(.page) > .body, .phone .body')]
+function useScrollMemory(place: string) {
+  const saved = useRef(new Map<string, number[]>())
+  useEffect(() => {
+    const keyOf = () => {
+      let key = (history.state as { scroll?: string } | null)?.scroll
+      if (!key) { key = Math.random().toString(36).slice(2); history.replaceState({ ...(history.state ?? {}), scroll: key }, '') }
+      return key
+    }
+    const save = () => saved.current.set(keyOf(), scrollers().map(el => el.scrollTop))
+    document.addEventListener('scroll', save, true)
+    return () => document.removeEventListener('scroll', save, true)
+  }, [])
+  useLayoutEffect(() => {
+    const key = (history.state as { scroll?: string } | null)?.scroll
+    const at = key ? saved.current.get(key) : undefined
+    const put = () => scrollers().forEach((el, i) => { el.scrollTop = at?.[i] ?? 0 })
+    put()
+    // A page that fills in after it loads gets its place back once it has height
+    if (at) { const frame = requestAnimationFrame(put); const late = setTimeout(put, 300); return () => { cancelAnimationFrame(frame); clearTimeout(late) } }
+  }, [place])
+}
+
 function App() {
   const route = useRoute()
+  useScrollMemory(JSON.stringify({ ...route, entry: undefined }))
   const areaUi = useAreaUi(route)
   const [boot, setBoot] = useState<Boot>()
   const [profile, setProfile] = useState<Profile>(defaultProfile)
