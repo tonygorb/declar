@@ -202,7 +202,54 @@ function pairs(system: System, sources: Source[]): { fg: string; bg: string; nee
   return out
 }
 
-export function check(system: System, sources: Source[], options: { level?: 'AA' | 'AAA' } = {}): CheckResult {
+/** One part of a Check, as the work stage shows it (sc-check-working): contrast once per mode, then each area Check reads from the code. */
+export type CheckStep = { label: string; areas: Area[]; mode?: string }
+export function checkSteps(system: System): CheckStep[] {
+  const modes = modesOf(system)
+  const contrast: CheckStep[] = modes.length > 1 ? modes.map(mode => ({ label: 'Contrast in ' + mode, areas: ['Contrast'], mode })) : [{ label: 'Contrast', areas: ['Contrast'] }]
+  return [...contrast, ...(['Color', 'Typography', 'Spacing', 'Radius and borders'] as const).map(area => ({ label: area, areas: [area] as Area[] }))]
+}
+/** The areas no step names (unused or duplicate Elevation, Motion and Other tokens): read after the steps, with no step of their own */
+export const unsteppedAreas: Area[] = checkAreas.filter(area => !['Contrast', 'Color', 'Typography', 'Spacing', 'Radius and borders'].includes(area))
+
+/** Puts step results back together: one contrast finding per token across modes, in Check's order, clean areas as one run reports them. */
+export function joinSteps(system: System, sources: Source[], parts: CheckResult[], failed: Area[] = []): CheckResult {
+  const modes = modesOf(system)
+  const contrast = new Map<string, Pair[]>()
+  for (const part of parts) for (const finding of part.findings) if (finding.kind === 'contrast') contrast.set(finding.token!, [...(contrast.get(finding.token!) ?? []), ...finding.pairs!])
+  // Pairs in the order one run finds them: each pair the code shows, mode by mode
+  const pairAt = new Map<string, number>()
+  pairs(system, sources).forEach((pair, i) => { if (!pairAt.has(pair.fg + '|' + pair.bg)) pairAt.set(pair.fg + '|' + pair.bg, i) })
+  const modeAt = (mode: string) => (modes.length ? modes : ['']).indexOf(mode)
+  const at = (pair: Pair) => (pairAt.get(pair.fg + '|' + pair.bg) ?? 0) * 100 + modeAt(pair.mode)
+  for (const list of contrast.values()) list.sort((a, b) => at(a) - at(b))
+  const findings = [...parts.flatMap(part => part.findings.filter(finding => finding.kind !== 'contrast')), ...contrastFindings(contrast, modes)]
+  findings.sort((a, b) => order(a) - order(b))
+  const withFindings = new Set(findings.map(f => f.area))
+  const first = parts[0]
+  return { findings, clean: checkAreas.filter(area => !notChecked.includes(area) && !withFindings.has(area) && !failed.includes(area)), files: first?.files ?? 0, paths: first?.paths ?? [], tokens: first?.tokens ?? 0, modes }
+}
+const order = (f: Finding) => checkAreas.indexOf(f.area) * 10 + ['contrast', 'hard-coded', 'type-scale', 'duplicate', 'unused'].indexOf(f.kind)
+const r1 = (n: number) => (Math.floor(n * 10 + 1e-9) / 10).toFixed(1)  // one decimal, as everywhere the app shows a ratio
+function contrastFindings(failing: Map<string, Pair[]>, modes: string[]): Finding[] {
+  return [...failing].map(([fg, list]) => {
+    const inModes = [...new Set(list.map(p => p.mode).filter(Boolean))]
+    const ratios = list.map(p => p.ratio)
+    const lo = Math.min(...ratios), hi = Math.max(...ratios)
+    const ring = list[0].needs === 3
+    const surfaces = [...new Set(list.map(p => p.bg))]
+    const where = inModes.length && inModes.length < Math.max(1, modes.length) ? ' in ' + inModes.join(' and ') : ''
+    return {
+      id: 'contrast|' + fg, kind: 'contrast', area: 'Contrast', token: fg, pairs: list,
+      title: ring ? fg + ' too faint' + where : surfaces.length === 1 ? fg + ' on ' + surfaces[0] + ' too low' + where : fg + ' too low on ' + surfaces.length + ' surfaces' + where,
+      sub: 'Contrast · ' + (r1(lo) === r1(hi) ? r1(lo) : r1(lo) + ' to ' + r1(hi)) + ', ' + (ring ? 'a ring' : 'text') + ' needs ' + list[0].needs
+    } satisfies Finding
+  })
+}
+
+/** Checks the system against the code. With only, checks just those areas (and, for contrast, one mode): one step of the work stage. */
+export function check(system: System, sources: Source[], options: { level?: 'AA' | 'AAA'; only?: { areas: Area[]; mode?: string } } = {}): CheckResult {
+  const wants = (area: Area) => !options.only || options.only.areas.includes(area)
   const findings: Finding[] = []
   const modes = modesOf(system)
   const level = options.level ?? system.contrast ?? 'AA'
@@ -237,7 +284,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   }
   const groups = new Map<string, { area: Area; token: string; literal: string; places: Place[]; dark: boolean }>()
   const allPx = new Map<string, Map<string, number>>() // literal -> property kind -> count, for "left alone"
-  for (const source of sources) {
+  for (const source of (['Color', 'Spacing', 'Radius and borders'] as Area[]).some(wants) ? sources : []) {
     if (!/\.(css|scss)$/.test(source.path)) continue
     const lines = source.text.split(/\r?\n/)
     for (const decl of declarations(source.text)) {
@@ -270,6 +317,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
     }
   }
   function record(area: Area, token: string, literal: string, source: Source, decl: Declaration, lineText: string, at: number, dark: boolean) {
+    if (!wants(area)) return
     const id = area + '|' + token + '|' + literal.toLowerCase()
     const group = groups.get(id) ?? { area, token, literal, places: [], dark }
     groups.set(id, group)
@@ -296,7 +344,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   const uses = fontSizeUses(sources)
   const held = typeSizesIn(system)
   const loose = uses.filter(use => !held.has(use.px))
-  if (loose.length) {
+  if (loose.length && wants('Typography')) {
     const sizes = new Set(loose.map(use => use.px))
     const files = [...new Set(loose.map(use => use.file))]
     findings.push({
@@ -311,8 +359,8 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   // ---------- 2. Contrast per mode (WCAG 2.2: text 4.5, or 7 at AAA; a focus ring against its surface 3)
   const needsText = level === 'AAA' ? 7 : 4.5
   const failing = new Map<string, Pair[]>()
-  for (const { fg, bg, needs } of pairs(system, sources)) {
-    for (const mode of modes.length ? modes : ['']) {
+  for (const { fg, bg, needs } of wants('Contrast') ? pairs(system, sources) : []) {
+    for (const mode of (modes.length ? modes : ['']).filter(mode => options.only?.mode === undefined || mode === options.only.mode)) {
       const m = mode && mode !== modes[0] ? mode : undefined
       const f = rgbOf(resolved(system, fg, m)), b = rgbOf(resolved(system, bg, m))
       if (!f || !b || b.a < 1) continue
@@ -321,20 +369,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
       if (ratio < need) failing.set(fg, [...(failing.get(fg) ?? []), { fg, bg, mode, ratio, needs: need }])
     }
   }
-  const r1 = (n: number) => (Math.floor(n * 10 + 1e-9) / 10).toFixed(1)  // one decimal, as everywhere the app shows a ratio
-  for (const [fg, list] of failing) {
-    const inModes = [...new Set(list.map(p => p.mode).filter(Boolean))]
-    const ratios = list.map(p => p.ratio)
-    const lo = Math.min(...ratios), hi = Math.max(...ratios)
-    const ring = list[0].needs === 3
-    const surfaces = [...new Set(list.map(p => p.bg))]
-    const where = inModes.length && inModes.length < Math.max(1, modes.length) ? ' in ' + inModes.join(' and ') : ''
-    findings.push({
-      id: 'contrast|' + fg, kind: 'contrast', area: 'Contrast', token: fg, pairs: list,
-      title: ring ? fg + ' too faint' + where : surfaces.length === 1 ? fg + ' on ' + surfaces[0] + ' too low' + where : fg + ' too low on ' + surfaces.length + ' surfaces' + where,
-      sub: 'Contrast · ' + (r1(lo) === r1(hi) ? r1(lo) : r1(lo) + ' to ' + r1(hi)) + ', ' + (ring ? 'a ring' : 'text') + ' needs ' + list[0].needs
-    })
-  }
+  findings.push(...contrastFindings(failing, modes))
 
   // ---------- 3. Unused tokens: no var() reads them, and no other token points at them
   const referenced = new Set<string>()
@@ -348,7 +383,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
       const area = areaOf(key, system.tokens[key])
       unused.set(area, [...(unused.get(area) ?? []), key])
     }
-    for (const [area, list] of unused) findings.push({
+    for (const [area, list] of unused) if (wants(area)) findings.push({
       id: 'unused|' + area, kind: 'unused', area, tokens: list,
       title: list.length === 1 ? list[0] + ' isn’t used' : list.length + ' ' + area.toLowerCase() + ' tokens aren’t used',
       sub: area + ' · no code reads ' + (list.length === 1 ? 'it' : 'them') + ' and no token points at ' + (list.length === 1 ? 'it' : 'them'),
@@ -367,7 +402,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
     if (list.length < 2) continue
     const [keep, ...rest] = [...list].sort(better)
     const area = areaOf(keep, system.tokens[keep])
-    if (area === 'Other') continue
+    if (area === 'Other' || !wants(area)) continue
     findings.push({
       id: 'duplicate|' + list.sort().join('|'), kind: 'duplicate', area, token: keep, tokens: rest,
       title: rest.join(', ') + (rest.length === 1 ? ' holds' : ' hold') + ' the same value as ' + keep,
@@ -376,10 +411,9 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
     })
   }
 
-  const order = (f: Finding) => checkAreas.indexOf(f.area) * 10 + ['contrast', 'hard-coded', 'type-scale', 'duplicate', 'unused'].indexOf(f.kind)
   findings.sort((a, b) => order(a) - order(b))
   const withFindings = new Set(findings.map(f => f.area))
-  return { findings, clean: checkAreas.filter(area => !notChecked.includes(area) && !withFindings.has(area)), files: sources.length, paths: sources.map(source => source.path), tokens: keys.length, modes }
+  return { findings, clean: checkAreas.filter(area => wants(area) && !notChecked.includes(area) && !withFindings.has(area)), files: sources.length, paths: sources.map(source => source.path), tokens: keys.length, modes }
 }
 
 /** The one change a finding's action drafts. Code edits for a hard-coded value; token changes for the rest. */

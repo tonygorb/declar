@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { chooseFolder, localRepos } from './folders.ts'
 import { blankPlace, createBlank } from './blank.ts'
 import { adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, retryCapture, scan, startImport, stopImport } from './adopt.ts'
-import { codeOf, draftCodeTokens, fixFinding, lastCheck, noteDecision, runCheck } from './check.ts'
+import { codeOf, draftCodeTokens, fixFinding, lastCheck, noteDecision, runCheckLive } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createReadStream, readdirSync, statSync } from 'node:fs'
 import { captureDir } from './capture.ts'
@@ -174,7 +174,15 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'import-retry') return json(res, retryCapture(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
         if (action === 'import-again') return json(res, captureAgain(repo))
         if (action === 'import-question') { const input = z.object({ id: z.string().max(200), answer: z.string().max(40) }).parse(payload); return json(res, answerQuestion(repo, input.id, input.answer)) }
-        if (action === 'check') return json(res, runCheck(repo, { thread: z.object({ thread: z.boolean().optional() }).parse(payload).thread }))
+        if (action === 'check') {
+          // One line per step as it starts and ends (sc-check-working), then the run
+          const thread = z.object({ thread: z.boolean().optional() }).parse(payload).thread
+          res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' })
+          res.flushHeaders()
+          try { await runCheckLive(repo, { thread }, event => { if (!res.destroyed) res.write(JSON.stringify(event) + '\n') }) }
+          catch (error) { if (!res.destroyed) res.write(JSON.stringify({ type: 'error', text: (error as Error).message }) + '\n') }
+          return res.end()
+        }
         if (action === 'code-tokens') return json(res, draftCodeTokens(repo, z.object({ area: z.enum(['elevation', 'radius', 'motion']) }).parse(payload).area))
         if (action === 'check-fix') return json(res, fixFinding(repo, z.object({ id: z.string().max(2000) }).parse(payload).id))
         if (action === 'reveal') {

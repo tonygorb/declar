@@ -3,12 +3,14 @@
 import { randomUUID } from 'node:crypto'
 import { codeTokensDraft, typeScaleDraft, type CodeArea } from '../shared/code-tokens.ts'
 import { applyChanges } from '../shared/system.ts'
-import { check, codeValues, fixFor, type Area, type CheckResult, type CodeValues, type Finding } from '../shared/check.ts'
+import { check, checkSteps, codeValues, fixFor, joinSteps, unsteppedAreas, type Area, type CheckResult, type CodeValues, type Finding } from '../shared/check.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
 import { afterImportApplied, importRun, sources } from './adopt.ts'
 import { draftProposal, getSettings, readData, readSystem, saveThread, threads, workspace, writeData } from './store.ts'
 
-export type CheckRun = CheckResult & { at: string; seconds: number; revision: string; version: number; thread?: string; fixes: Record<string, Finding> }
+export type CheckRun = CheckResult & { at: string; seconds: number; revision: string; version: number; thread?: string; fixes: Record<string, Finding>; failed?: string[] }
+/** What the work stage hears while Check runs (sc-check-working): a step starts, ends, or fails; then the run. */
+export type CheckEvent = { type: 'step'; label: string; state: 'n' | 'd' | 'e' } | { type: 'done'; run: CheckRun } | { type: 'error'; text: string }
 const file = 'check.json'
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 // A run saved before D053 names the area "Radius"; it is "Radius and borders" now
@@ -18,12 +20,22 @@ export function lastCheck(repo: Repo) {
   return run && { ...run, clean: run.clean.map(renamed), findings: run.findings.map(f => ({ ...f, area: renamed(f.area) })) }
 }
 
-export function runCheck(repo: Repo, options: { thread?: boolean } = {}): CheckRun {
+/** Check, step by step: each step yields as it starts and as it ends, a failed step is reported and skipped, then the run. */
+function* steps(repo: Repo, options: { thread?: boolean }): Generator<CheckEvent, CheckRun> {
   const started = Date.now()
   const { system, initialized, revision } = readSystem(repo)
   if (!initialized) throw new Error('Check reads the system file. Import from code or start a system first.')
   const code = sources(repo)
-  const result = check(system, code)
+  const parts: CheckResult[] = []
+  const failed: string[] = [], failedAreas: Area[] = []
+  for (const step of checkSteps(system)) {
+    yield { type: 'step', label: step.label, state: 'n' }
+    try { parts.push(check(system, code, { only: { areas: step.areas, mode: step.mode } })); yield { type: 'step', label: step.label, state: 'd' } }
+    catch { failed.push(step.label); failedAreas.push(...step.areas); yield { type: 'step', label: step.label, state: 'e' } }
+  }
+  // Unused and duplicate tokens in the areas no step names
+  try { parts.push(check(system, code, { only: { areas: unsteppedAreas } })) } catch { /* nothing to show for them */ }
+  const result = joinSteps(system, code, parts, failedAreas)
   const ws = workspace(repo)
   // A contrast failure a pending change already fixes: the row says Review fix, and Declar says so
   for (const finding of result.findings) {
@@ -32,7 +44,7 @@ export function runCheck(repo: Repo, options: { thread?: boolean } = {}): CheckR
     if (fix) finding.fixedBy = fix.id
   }
   const previous = lastCheck(repo)
-  const run: CheckRun = { ...result, at: new Date().toISOString(), seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), revision, version: 1 + ws.proposals.filter(p => p.status === 'applied').length, fixes: previous?.fixes ?? {}, thread: previous?.thread }
+  const run: CheckRun = { ...result, ...(failed.length ? { failed } : {}), at: new Date().toISOString(), seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), revision, version: 1 + ws.proposals.filter(p => p.status === 'applied').length, fixes: previous?.fixes ?? {}, thread: previous?.thread }
   if (options.thread) {
     const thread: Thread = { id: randomUUID(), title: 'Check the system', provider: getSettings().profile.provider, created: run.at, messages: [{ role: 'user', text: 'Check the system.' }, { role: 'assistant', text: answer(run) }] }
     saveThread(repo, thread)
@@ -40,6 +52,19 @@ export function runCheck(repo: Repo, options: { thread?: boolean } = {}): CheckR
   }
   writeData(repo, file, run)
   return run
+}
+export function runCheck(repo: Repo, options: { thread?: boolean } = {}): CheckRun {
+  const run = steps(repo, options)
+  for (let next = run.next(); ; next = run.next()) if (next.done) return next.value
+}
+/** The same run, telling the work stage as each step starts and ends (no pacing: the next step starts once the last one is told). */
+export async function runCheckLive(repo: Repo, options: { thread?: boolean }, tell: (event: CheckEvent) => void) {
+  const run = steps(repo, options)
+  for (let next = run.next(); ; next = run.next()) {
+    if (next.done) { tell({ type: 'done', run: next.value }); return next.value }
+    tell(next.value)
+    await new Promise(resolve => setImmediate(resolve))
+  }
 }
 
 // Declar's reply: how many, the kinds, and what the first action does. Nothing changes until a change is applied.

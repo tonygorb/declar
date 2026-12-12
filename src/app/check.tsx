@@ -2,11 +2,11 @@
 // (filters by area, one row per finding with its one action, the evidence under its row, clean areas in one line), a
 // finding's fix as a change that edits the code, and the check status the Overview and the floating bar show.
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import type { CheckRun } from '../../server/check.ts'
-import type { Finding, Place } from '../../shared/check.ts'
+import type { CheckEvent, CheckRun } from '../../server/check.ts'
+import { checkSteps, type Finding, type Place } from '../../shared/check.ts'
 import { modesOf, type Proposal } from '../../shared/system.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
-import { api, request } from '../api.ts'
+import { api, request, stream } from '../api.ts'
 import './adopt.css'
 import { Icon, RepoTile } from './icons.tsx'
 import { plural, version } from './model.ts'
@@ -19,7 +19,17 @@ import { Empty } from './states.tsx'
 const scope = (id: string) => '/api/workspace/' + id
 export const checkApi = {
   last: (id: string) => request<CheckRun | null>(scope(id) + '/check'),
-  run: (id: string, thread: boolean) => request<CheckRun>(scope(id) + '/check', { thread }),
+  /** Runs Check, telling each step as it starts and ends; resolves with the run */
+  async run(id: string, thread: boolean, onStep: (label: string, state: StagePill['state']) => void) {
+    let run: CheckRun | undefined
+    await stream<CheckEvent>(scope(id) + '/check', { thread }, event => {
+      if (event.type === 'error') throw new Error(event.text)
+      if (event.type === 'step') onStep(event.label, event.state)
+      else run = event.run
+    })
+    if (!run) throw new Error('Check stopped before it finished.')
+    return run
+  },
   fix: (id: string, finding: string) => request<Proposal>(scope(id) + '/check-fix', { id: finding })
 }
 
@@ -27,6 +37,7 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
   const repo = workspace?.repo.id
   const [run, setRun] = useState<CheckRun | null>()
   const [running, setRunning] = useState(false)
+  const [steps, setSteps] = useState<{ label: string; state: StagePill['state'] }[]>([])
   const [error, setError] = useState('')
   const live = !!repo && repo !== 'example' && !!workspace?.initialized
   const revision = workspace?.revision
@@ -35,8 +46,11 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
   const start = useCallback(async (thread: boolean) => {
     if (!repo) return
     setRunning(true); setError('')
-    try { const next = await checkApi.run(repo, thread); setRun(next); if (thread) await showThread(next.thread) } catch (e) { setError((e as Error).message) } finally { setRunning(false) }
-  }, [repo, showThread])
+    // Every step waits until the server says it started (sc-check-working: real progress, never paced)
+    setSteps(workspace ? checkSteps(workspace.system).map(step => ({ label: step.label, state: '' })) : [])
+    const onStep = (label: string, state: StagePill['state']) => setSteps(list => list.map(step => step.label === label ? { ...step, state } : step))
+    try { const next = await checkApi.run(repo, thread, onStep); setRun(next); if (thread) await showThread(next.thread) } catch (e) { setError((e as Error).message) } finally { setRunning(false) }
+  }, [repo, showThread, workspace])
   // The status stays true to the code: a system that changed since the last run is checked again, quietly
   useEffect(() => { if (live && run && revision && run.revision !== revision && !running) void start(false) }, [live, run, revision, running, start])
   const fix = useCallback(async (finding: string) => {
@@ -52,7 +66,7 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
     if (finding.fixedBy && workspace.proposals.some(p => p.id === finding.fixedBy && p.status === 'pending')) return finding.fixedBy
     return Object.entries(run.fixes).find(([id, f]) => f.id === finding.id && workspace.proposals.some(p => p.id === id && p.status === 'pending'))?.[0]
   }
-  return { run, running, error, start, fix, pendingFix, label: run ? (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') : undefined }
+  return { run, running, steps, error, start, fix, pendingFix, label: run ? (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') : undefined }
 }
 export type CheckState = ReturnType<typeof useCheck>
 
@@ -92,11 +106,11 @@ export function CheckPage({ workspace, state, onReview }: { workspace: Workspace
   if (!workspace.initialized) return <><PageHead title="Check" up={up} line="Check reads the system file. Import from code or start a system first." /><div className="body" /></>
   // The shared work stage while Check runs (sc-check-working): what it reads, then what it checks, in order
   if (state.running) {
-    const modes = modesOf(workspace.system)
-    const icons = { color: 'palette', typography: 'text-aa', spacing: 'arrows-out-line-horizontal', radius: 'corners-out' } as const
-    const steps = [...(modes.length ? modes : ['']).map(mode => ({ label: 'Contrast' + (mode ? ' in ' + mode : ''), icon: 'circle-half' })), ...(['color', 'typography', 'spacing', 'radius'] as const).map(area => ({ label: areaTitles[area].title, icon: icons[area] }))]
-    const pills: StagePill[] = steps.map((step, i) => ({ ...step, state: i === 0 ? 'n' : '' }))
-    return <div className="body"><WorkStage sources={[<RepoTile />]} line={'Checking ' + steps[0].label.charAt(0).toLowerCase() + steps[0].label.slice(1)}
+    // Icons as the frame draws them: a sun for Light, a moon for Dark, then each area's own
+    const icon = (label: string) => ({ 'Contrast in Light': 'sun', 'Contrast in Dark': 'moon', Color: 'palette', Typography: 'text-aa', Spacing: 'arrows-out-line-horizontal', 'Radius and borders': 'corners-out' } as Record<string, string>)[label] ?? 'circle-half'
+    const pills: StagePill[] = state.steps.map(step => ({ ...step, icon: icon(step.label) }))
+    const now = pills.find(pill => pill.state === 'n') ?? [...pills].reverse().find(pill => pill.state) ?? pills[0]
+    return <div className="body"><WorkStage sources={[<RepoTile />]} line={now ? 'Checking ' + now.label.charAt(0).toLowerCase() + now.label.slice(1) : ''}
       meta={<>{workspace.repo.name} · version {version(workspace)} · nothing changes while Declar checks</>} pills={pills} /></div>
   }
   if (!run) return <><PageHead title="Check" up={up} line={state.running ? 'Checking…' : state.error || 'Not checked yet'} acts={again} /><div className="body" /><FloatBar /></>

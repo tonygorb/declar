@@ -115,25 +115,26 @@ export const api = {
   agentConnect: (repo: string, agent: AgentId, app?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-connect', { agent, app }),
   agentDisconnect: (repo: string, agent: AgentId, app?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-disconnect', { agent, app }),
   stop: (repo: string, thread: string) => request(scope(repo) + '/stop', { thread }),
-  async compose(repo: string, payload: unknown, apply: (event: ComposerEvent) => void, signal: AbortSignal) {
-    const res = await fetch(scope(repo) + '/compose', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal
-    })
-    if (!res.ok || !res.body) throw new Error('Could not start the agent.')
-    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
-    let buffer = ''
-    try {
-      for (;;) {
-        const result = await reader.read()
-        if (result.done) break
-        buffer += result.value
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
-        for (const line of lines) if (line.trim()) apply(JSON.parse(line))
-      }
-      if (buffer.trim()) apply(JSON.parse(buffer))
-    } finally { reader.releaseLock() }
-  }
+  compose: (repo: string, payload: unknown, apply: (event: ComposerEvent) => void, signal: AbortSignal) => stream(scope(repo) + '/compose', payload, apply, signal, 'Could not start the agent.')
+}
+
+/** A POST whose answer comes one JSON line at a time (the composer, Check's steps) */
+export async function stream<T>(path: string, payload: unknown, apply: (event: T) => void, signal?: AbortSignal, failed = 'This action did not complete.') {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal })
+  if (!res.ok || !res.body) throw new Error(failed)
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  try {
+    for (;;) {
+      const result = await reader.read()
+      if (result.done) break
+      buffer += result.value
+      const lines = buffer.split('\n')
+      buffer = lines.pop() || ''
+      for (const line of lines) if (line.trim()) apply(JSON.parse(line))
+    }
+    if (buffer.trim()) apply(JSON.parse(buffer))
+  } finally { reader.releaseLock() }
 }
 
 export type PublishPreview = { slug: string; base: string; head: string; revision: string; before: string; after: string; retry: boolean }

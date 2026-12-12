@@ -4,7 +4,7 @@ import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { check, declarations, fixFor } from '../shared/check.ts'
+import { check, checkSteps, declarations, fixFor, joinSteps, unsteppedAreas } from '../shared/check.ts'
 import { cssToResolver } from '../shared/css-tokens.ts'
 import { importTokens, validateSystem, emptySystem, type System } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
@@ -13,7 +13,7 @@ const root = mkdtempSync(join(tmpdir(), 'declar-check-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 const store = await import('../server/store.ts')
 const adopt = await import('../server/adopt.ts')
-const { runCheck, fixFinding, noteDecision } = await import('../server/check.ts')
+const { runCheck, runCheckLive, fixFinding, noteDecision } = await import('../server/check.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
 
 const globals = readFileSync(new URL('./fixtures/shadcn/globals.css', import.meta.url), 'utf8')
@@ -156,6 +156,49 @@ test('Import from code reads globals.css, drafts one change and asks before it r
   const skipped = adopt.answerImport(repo, { choice: 'skip' })
   assert.equal(skipped.status, 'done')
   assert.match(store.threads(repo)[0].messages[1].text, /^Your CSS defines 31 colors and 1 other token, in Light and Dark\./)
+})
+
+// sc-check-working: Check runs area by area, and the steps put together say exactly what one run says
+function stepped(system: System, files: { path: string; text: string }[]) {
+  return joinSteps(system, files, [...checkSteps(system).map(step => check(system, files, { only: { areas: step.areas, mode: step.mode } })), check(system, files, { only: { areas: unsteppedAreas } })])
+}
+test('Check’s steps: contrast in each mode, then Color, Typography, Spacing, Radius and borders', () => {
+  assert.deepEqual(checkSteps(shadcnSystem()).map(step => step.label), ['Contrast in Light', 'Contrast in Dark', 'Color', 'Typography', 'Spacing', 'Radius and borders'])
+  assert.deepEqual(checkSteps(emptySystem('one')).map(step => step.label), ['Contrast', 'Color', 'Typography', 'Spacing', 'Radius and borders'])
+})
+
+test('the steps together find what one run finds, contrast across modes included', () => {
+  const files = [{ path: 'app/globals.css', text: globals }, { path: 'app/app.css', text: appCss }]
+  const system = shadcnSystem()
+  assert.deepEqual(stepped(system, files), check(system, files))
+  assert.deepEqual(stepped(system, [files[1]]), check(system, [files[1]]))
+  system.tokens['muted.foreground'].modes = { Dark: { colorSpace: 'oklch', components: [0.4, 0, 0] } }
+  const joined = stepped(system, files)
+  assert.deepEqual(joined, check(system, files))
+  assert.equal(joined.findings.find(f => f.token === 'muted.foreground')!.title, 'muted.foreground on muted too low')
+  const repoRoot = new URL('..', import.meta.url).pathname
+  const own = validateSystem(JSON.parse(readFileSync(join(repoRoot, '.declar/system.json'), 'utf8')))
+  const css = [{ path: 'src/styles.css', text: readFileSync(join(repoRoot, 'src/styles.css'), 'utf8') }]
+  assert.deepEqual(stepped(own, css), check(own, css))
+})
+
+test('an area that fails is never reported clean', () => {
+  const files = [{ path: 'app/app.css', text: '.a { color: var(--foreground); }' }]
+  const system = shadcnSystem()
+  const parts = checkSteps(system).filter(step => step.label !== 'Spacing').map(step => check(system, files, { only: { areas: step.areas, mode: step.mode } }))
+  assert.ok(joinSteps(system, files, parts).clean.includes('Spacing'))
+  assert.ok(!joinSteps(system, files, parts, ['Spacing']).clean.includes('Spacing'))
+})
+
+test('Check tells each step as it starts and ends, in order, then the run', async () => {
+  const repo = shadcnRepo('live')
+  store.rememberRepo(repo)
+  store.decideProposal(repo, adopt.adopt(repo, 'Declar').id, 'apply')
+  const events: string[] = []
+  const run = await runCheckLive(repo, {}, event => events.push(event.type === 'step' ? event.label + ':' + event.state : event.type))
+  const labels = checkSteps(store.readSystem(repo).system).map(step => step.label)
+  assert.deepEqual(events, [...labels.flatMap(label => [label + ':n', label + ':d']), 'done'])
+  assert.deepEqual(run.findings, runCheck(repo).findings)
 })
 
 test('Check’s fix edits the code when applied, and refuses a line that changed', () => {
