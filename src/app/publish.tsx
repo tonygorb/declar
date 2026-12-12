@@ -32,6 +32,8 @@ export function PublishDialog({ workspace, thread, close, done }: { workspace: W
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load() }, [repo])
   const update = !!preview?.open && !fresh
+  // Update #N shows what differs from that pull request's branch; a new one, what differs from main
+  const files = !preview ? [] : update ? preview.openFiles ?? preview.files : preview.files
   const go = async () => {
     if (!preview) return
     setBusy(true); setError('')
@@ -48,24 +50,24 @@ export function PublishDialog({ workspace, thread, close, done }: { workspace: W
       : b.reason === 'no-gh' ? <a className="d-btn primary" href="https://cli.github.com" target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Get GitHub’s gh</a> : null
   } else if (update) {
     lead = <div className="repo"><span className="oi"><Icon name="git-pull-request" size={18} /></span><div><b>#{preview.open!.number} {preview.open!.title}</b><small>Open · {preview.slug} · into {preview.base}</small></div></div>
-    note = <div className="pnote">This updates the open pull request with {plural(preview.files.length, 'file')}.</div>
-    action = <button className="d-btn primary" disabled={busy || !preview.files.length} onClick={() => void go()}>{busy ? 'Updating…' : 'Update #' + preview.open!.number}</button>
+    note = <div className="pnote">{files.length ? 'This adds to the open pull request: ' + plural(files.length, 'file') + ' change' + (files.length === 1 ? 's' : '') + '.' : 'The open pull request already has everything applied here.'}</div>
+    action = <button className="d-btn primary" disabled={busy || !files.length} onClick={() => void go()}>{busy ? 'Updating…' : 'Update #' + preview.open!.number}</button>
   } else {
     const behind = preview.behind > 0
     lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{preview.slug}</b><small>Draft pull request into {preview.base}{behind ? '' : ' · up to date'}</small></div>
       {behind && <span className="rs"><Icon name="arrows-clockwise" size={14} />{plural(preview.behind, 'commit')} behind</span>}</div>
     if (behind) note = <div className="pnote">{preview.conflict.length
       ? preview.base + ' changes the same lines as your change in ' + preview.conflict.join(', ') + '. Resolve it in your editor first; Publish can’t bring it in.'
-      : preview.base + ' moved since you updated. ' + (preview.behind === 1 ? 'The new commit ' : 'The new commits ') + (preview.touching.length ? 'edit' + (preview.behind === 1 ? 's ' : ' ') + preview.touching.join(' and ') + ' elsewhere' : (preview.behind === 1 ? 'doesn’t' : 'don’t') + ' touch ' + preview.files.map(f => f.path).join(' or ')) + ', so Publish brings ' + (preview.behind === 1 ? 'it' : 'them') + ' in first.'}</div>
-    action = <button className="d-btn primary" disabled={busy || !preview.files.length || !title.trim() || preview.conflict.length > 0} onClick={() => void go()}>
+      : preview.base + ' moved since you updated. ' + (preview.behind === 1 ? 'The new commit ' : 'The new commits ') + (preview.touching.length ? 'edit' + (preview.behind === 1 ? 's ' : ' ') + preview.touching.join(' and ') + ' elsewhere' : (preview.behind === 1 ? 'doesn’t' : 'don’t') + ' touch ' + files.map(f => f.path).join(' or ')) + ', so Publish brings ' + (preview.behind === 1 ? 'it' : 'them') + ' in first.'}</div>
+    action = <button className="d-btn primary" disabled={busy || !files.length || !title.trim() || preview.conflict.length > 0} onClick={() => void go()}>
       <Icon name={behind ? 'arrows-clockwise' : 'git-pull-request'} size={14} />{busy ? 'Publishing…' : behind ? 'Update and publish' : 'Create draft PR'}</button>
   }
   return <Dialog title="Publish to GitHub" icon="git-pull-request" close={close} width={520}>
     {lead}{note}
-    {preview && !update && preview.files.length > 0 && <label className="pttl"><small>Title</small><input value={title} onChange={e => setTitle(e.target.value)} maxLength={200} aria-label="Pull request title" /></label>}
-    {preview && (preview.files.length > 0
-      ? <><div className="dlab">{update ? 'What changes' : plural(preview.files.length, 'file')}</div><div className="pfl">{preview.files.map(file => <FileRow key={file.path} file={file} />)}</div></>
-      : !b && <div className="pnote">There’s nothing to publish: apply a change first.</div>)}
+    {preview && !update && files.length > 0 && <label className="pttl"><small>Title</small><input value={title} onChange={e => setTitle(e.target.value)} maxLength={200} aria-label="Pull request title" /></label>}
+    {preview && (files.length > 0
+      ? <><div className="dlab">{update ? 'What changes' : plural(files.length, 'file')}</div><div className="pfl">{files.map(file => <FileRow key={file.path} file={file} />)}</div></>
+      : !b && !update && <div className="pnote">There’s nothing to publish: apply a change first.</div>)}
     {error && <p className="d-err">{error}</p>}
     <div className="acts">{update && <button className="d-btn quiet" style={{ marginRight: 'auto' }} onClick={() => setFresh(true)}>Open a new one</button>}
       <button className="d-btn quiet" onClick={close}>Cancel</button>{action}</div>

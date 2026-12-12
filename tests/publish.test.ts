@@ -91,6 +91,21 @@ test('a second change while the pull request is open updates it instead of openi
   assert.equal(result.number, 1)
   assert.equal(calls().filter(args => args[1] === 'create').length, 1)
   assert.equal(git(remote, 'rev-list', '--count', 'main..' + preview.open!.branch), '2')
+  // Reverting the focus change puts styles.css back as main has it, but the open pull request still edits line 51:
+  // Update #1 measures against its branch, so the code edit goes back out
+  const first = store.workspace(app).proposals.find(item => item.title === 'Focus ring in dark')!
+  const revert = store.draftRevert(app, first.id, 'You')
+  store.decideProposal(app, revert.id, 'apply')
+  const again = await previewPublish(app)
+  assert.ok(!again.files.some(file => file.path === 'src/styles.css'))
+  assert.deepEqual(again.openFiles?.map(file => file.path), ['.declar/system.json', 'src/styles.css'])
+  await publish(app, { title: again.title, digest: again.digest, mode: 'update' })
+  assert.equal(git(remote, 'diff', '--name-only', 'main', again.open!.branch), '.declar/system.json')
+  // Revert the revert so the next test starts from the focus change applied
+  store.decideProposal(app, store.draftRevert(app, revert.id, 'You').id, 'apply')
+  const back = await previewPublish(app)
+  await publish(app, { title: back.title, digest: back.digest, mode: 'update' })
+  assert.deepEqual(git(remote, 'diff', '--name-only', 'main', back.open!.branch).split('\n'), ['.declar/system.json', 'src/styles.css'])
 })
 
 test('when main moves, Publish brings it in first; a conflict stops it and changes nothing', async () => {

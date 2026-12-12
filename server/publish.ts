@@ -25,7 +25,7 @@ export type Blocked = { reason: 'no-remote' | 'no-gh' | 'signed-out' | 'diverged
 export type OpenPr = { number: number; url: string; title: string; branch: string }
 export type PublishPreview = {
   slug?: string; base?: string; head?: string; upstream?: string; behind: number; touching: string[]; conflict: string[]
-  title: string; files: PublishFile[]; proposals: string[]; open?: OpenPr; blocked?: Blocked; digest: string
+  title: string; files: PublishFile[]; proposals: string[]; open?: OpenPr; openFiles?: PublishFile[]; blocked?: Blocked; digest: string
 }
 
 /** owner/name from origin's URL as written in the repo's config (so a test can point it elsewhere with insteadOf). */
@@ -59,8 +59,8 @@ export function parseDiff(text: string) {
   return { lines, added, removed }
 }
 
-/** The files a publish carries: the system file and each file an applied change's code edits, where they differ from HEAD. */
-async function filesOf(repo: Repo, items: Proposal[]) {
+/** What each file changes, against HEAD, or against the open pull request's branch when Publish updates it. */
+async function filesOf(repo: Repo, items: Proposal[], against?: string) {
   const system = readSystem(repo).system
   const what = new Map<string, string[]>()
   for (const item of items) {
@@ -75,14 +75,15 @@ async function filesOf(repo: Repo, items: Proposal[]) {
   if (fresh) what.set(systemFile, [])
   const files: PublishFile[] = []
   for (const [path, words] of what) {
-    const tracked = await git(repo.path, 'ls-files', '--error-unmatch', '--', path).then(() => true, () => false)
+    const tracked = !against && await git(repo.path, 'ls-files', '--error-unmatch', '--', path).then(() => true, () => false)
     const diff = parseDiff(tracked ? await git(repo.path, 'diff', '--no-color', '--no-ext-diff', '-U1', 'HEAD', '--', path).catch(() => '')
-      : await noIndex(repo, path))
+      : await noIndex(repo, path, against))
     if (!diff.lines.length) continue
     if (!words.length) words.push('new · ' + plural(Object.keys(readSystem(repo).system.tokens).length, 'token'))
     files.push({ path, what: [...new Set(words)].join(' · '), added: diff.added, removed: diff.removed, diff: diff.lines })
   }
-  return files
+  // The system file first, then code, as the change pages list them
+  return files.sort((a, b) => Number(b.path === systemFile) - Number(a.path === systemFile))
 }
 
 const contents = (repo: Repo, files: { path: string }[]) => files.map(file => readFileSync(join(repo.path, file.path), 'utf8'))
@@ -113,7 +114,15 @@ export async function previewPublish(repo: Repo): Promise<PublishPreview> {
   const pending = publicationState(repo)
   if (pending?.number && pending.repo === slug && !pending.merged) {
     const pr = await gh(repo, ['pr', 'view', String(pending.number), '--repo', slug, '--json', 'number,state,title,url,headRefName']).then(JSON.parse).catch(() => undefined)
-    if (pr?.state === 'OPEN') preview.open = { number: pr.number, url: pr.url, title: pr.title, branch: pr.headRefName }
+    if (pr?.state === 'OPEN') {
+      preview.open = { number: pr.number, url: pr.url, title: pr.title, branch: pr.headRefName }
+      // Update #N adds to that branch: what changes is measured against it, not against main
+      const tip = await git(repo.path, 'fetch', '--no-tags', 'origin', 'refs/heads/' + pr.headRefName).then(() => git(repo.path, 'rev-parse', 'FETCH_HEAD'), () => '')
+      if (tip) {
+        preview.openFiles = await filesOf(repo, items, tip)
+        preview.digest = digest(JSON.stringify([contents(repo, files), contents(repo, preview.openFiles)]))
+      }
+    }
   }
   return preview
 }
@@ -145,7 +154,16 @@ async function merged(repo: Repo, paths: string[], head: string, upstream: strin
 const rawCommand = (file: string, args: string[], cwd: string) => new Promise<string | undefined>(done =>
   execFile(file, args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 45000 }, (error, stdout) => done(error ? undefined : stdout)))
 // git diff --no-index exits 1 when the files differ; read its output anyway
-const noIndex = (repo: Repo, path: string) => new Promise<string>(done => execFile('git', ['diff', '--no-color', '--no-index', '-U1', '--', '/dev/null', path], { cwd: repo.path, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }, (_error, stdout) => done(stdout || '')))
+// With a revision, the file as that revision has it is the old side (empty when it isn't there)
+const noIndex = async (repo: Repo, path: string, rev?: string) => {
+  const temp = rev ? mkdtempSync(join(tmpdir(), 'declar-diff-')) : undefined
+  const old = temp ? join(temp, 'old') : '/dev/null'
+  if (temp) writeFileSync(old, await showFile(repo, rev!, path))
+  try {
+    const out = await new Promise<string>(done => execFile('git', ['diff', '--no-color', '--no-index', '-U1', '--', old, path], { cwd: repo.path, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }, (_error, stdout) => done(stdout || '')))
+    return out
+  } finally { if (temp) rmSync(temp, { recursive: true, force: true }) }
+}
 const showFile = async (repo: Repo, rev: string, path: string) => (await rawCommand('git', ['show', rev + ':' + path], repo.path)) ?? ''
 
 function say(repo: Repo, threadId: string | undefined, messages: ChatMessage[], title: string) {
@@ -207,8 +225,10 @@ export async function publish(repo: Repo, input: { title: string; digest: string
       if (!input.update) throw new Error(preview.base + ' moved since you opened this. Update from main first.')
       preview = (await updateFromMain(repo, input.thread, true)).preview
     }
-    if (!preview.files.length) throw new Error('There’s nothing to publish: apply a change first.')
     const update = input.mode === 'update' && preview.open
+    // Update #N carries what differs from that pull request's branch; a new one carries what differs from main
+    const files = update ? preview.openFiles ?? preview.files : preview.files
+    if (!files.length) throw new Error(update ? 'Pull request #' + preview.open!.number + ' already has these files as they are here.' : 'There’s nothing to publish: apply a change first.')
     const title = input.title.trim().slice(0, 200) || preview.title || 'Update design system'
     const temp = mkdtempSync(join(tmpdir(), 'declar-pr-'))
     const checkout = join(temp, 'checkout')
@@ -221,13 +241,13 @@ export async function publish(repo: Repo, input: { title: string; digest: string
       if (update) await git(repo.path, 'fetch', '--no-tags', 'origin', 'refs/heads/' + branch)
       await git(repo.path, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', checkout, update ? 'FETCH_HEAD' : preview.upstream!)
       created = true
-      for (const file of preview.files) {
+      for (const file of files) {
         const target = resolve(checkout, file.path)
         if (!target.startsWith(checkout + '/') || [dirname(target), target].some(path => existsSync(path) && lstatSync(path).isSymbolicLink())) throw new Error(file.path + ' must be a regular file inside the repository.')
         mkdirSync(dirname(target), { recursive: true })
         writeFileSync(target, readFileSync(join(repo.path, file.path)))
       }
-      const paths = preview.files.map(file => file.path)
+      const paths = files.map(file => file.path)
       await git(checkout, 'add', '--', ...paths)
       const changed = await git(checkout, 'diff', '--cached', '--name-only').then(out => !!out)
       if (!changed && !update) throw new Error('main already has these files as they are here. There’s nothing to publish.')
@@ -242,14 +262,14 @@ export async function publish(repo: Repo, input: { title: string; digest: string
     if (update) ({ number, url } = preview.open!)
     else {
       savePublication(repo, { branch, repo: preview.slug!, base: preview.base!, revision: readSystem(repo).revision, thread: input.thread })
-      try { url = await gh(repo, ['pr', 'create', '--repo', preview.slug!, '--draft', '--base', preview.base!, '--head', branch, '--title', title, '--body', body(items, preview.files)], 45000) }
+      try { url = await gh(repo, ['pr', 'create', '--repo', preview.slug!, '--draft', '--base', preview.base!, '--head', branch, '--title', title, '--body', body(items, files)], 45000) }
       catch { throw new Error('The branch ' + branch + ' is on GitHub, but the pull request wasn’t created. Publish again to create it.') }
       url = url.split('\n').filter(Boolean).pop()!
       number = Number(url.match(/\/pull\/(\d+)/)?.[1])
       if (!number) throw new Error('GitHub didn’t return the pull request’s number.')
     }
     markPublished(repo, preview.proposals, { number, url, state: 'open', branch })
-    const text = (update ? 'Updated pull request #' + number + ' with ' : 'Opened draft pull request #' + number + ' with ') + filesSentence(preview.files) + '. Nothing changes on ' + preview.base + ' until you merge it.'
+    const text = (update ? 'Updated pull request #' + number + ' with ' : 'Opened draft pull request #' + number + ' with ') + filesSentence(files) + '. Nothing changes on ' + preview.base + ' until you merge it.'
     const thread = say(repo, input.thread, [{ role: 'user', text: 'Publish it.' }, {
       role: 'assistant', text, next: [{ icon: 'arrow-square-out', label: 'Open on GitHub', action: 'url:' + url }, ...(update ? [] : [{ icon: 'git-pull-request', label: 'Ready for review', action: 'ready:' + number }])]
     }], title)

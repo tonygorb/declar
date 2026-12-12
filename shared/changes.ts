@@ -107,10 +107,11 @@ export function stageOf(system: System, proposal: Pick<Proposal, 'changes' | 'be
   const index = proposal.changes.findIndex(change => change.kind === 'token')
   if (index < 0) return undefined
   const change = proposal.changes[index] as Extract<Change, { kind: 'token' }>
-  // A page for an applied change reads the system as it is now (after) and the change's own before
+  // An applied change shows its own before and after on top of the system as it is now, so a later change (a revert)
+  // doesn't rewrite what this one did
   let before: System, after: System
   try {
-    if (applied) { after = system; before = applyChanges(system, proposal.changes.map((c, i) => reverseOne(c, proposal.before[i]))) }
+    if (applied) { after = applyChanges(system, proposal.changes); before = applyChanges(system, proposal.changes.map((c, i) => reverseOne(c, proposal.before[i]))) }
     else { before = system; after = applyChanges(system, proposal.changes) }
   } catch { return undefined }
   const now = before.tokens[change.id], next = after.tokens[change.id]
