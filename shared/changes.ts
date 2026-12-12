@@ -186,5 +186,5 @@ export function changesLine(proposals: Tracked[]) {
     count(item => item.published?.state === 'open') && count(item => item.published?.state === 'open') + ' published',
     count(item => item.published?.state === 'merged') && count(item => item.published?.state === 'merged') + ' merged',
     count(item => item.status === 'rejected') && count(item => item.status === 'rejected') + ' rejected'].filter(Boolean)
-  return parts.length ? parts.join(' · ') : 'No changes yet'
+  return parts.length ? parts.join(' · ') : 'Nothing pending'
 }

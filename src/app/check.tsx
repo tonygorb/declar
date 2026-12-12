@@ -14,6 +14,7 @@ import { ago } from './pages.tsx'
 import { WorkStage, type StagePill } from './references.tsx'
 import { areas as areaTitles, href } from './route.ts'
 import { FloatBar, PageHead, cx } from './shell.tsx'
+import { Empty } from './states.tsx'
 
 const scope = (id: string) => '/api/workspace/' + id
 export const checkApi = {
@@ -64,6 +65,15 @@ function Evidence({ finding }: { finding: Finding }) {
   return <div className="ckev">{(finding.tokens ?? []).map(key => <div className="row" key={key}><span>{key}</span><span /><span className="dim">{finding.kind === 'duplicate' ? 'same as ' + finding.token : 'not read'}</span></div>)}</div>
 }
 /** "Color is clean", "Color and Spacing are clean", "Color, Typography, and Radius and borders are clean" (D055: the serial comma, since one area's name has an and) */
+/** All clear (sc-states-2): what Check read, in one line */
+function nothingFound(workspace: Workspace, paths?: string[]) {
+  const tokens = Object.values(workspace.system.tokens)
+  const colors = tokens.filter(t => t.type === 'color').length, dimensions = tokens.filter(t => t.type === 'dimension').length
+  const components = Object.keys(workspace.system.components).length
+  const parts = [colors && plural(colors, 'color'), dimensions && plural(dimensions, 'dimension'), components && plural(components, 'component'),
+    paths?.length && (paths.length <= 2 ? paths.join(' and ') : plural(paths.length, 'file'))].filter(Boolean)
+  return 'Nothing found' + (parts.length ? ' in ' + (parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0]) : '') + '.'
+}
 export const cleanLine = (clean: string[]) => clean.length === 1 ? clean[0] + ' is clean' : clean.length === 2 ? clean[0] + ' and ' + clean[1] + ' are clean' : clean.slice(0, -1).join(', ') + ', and ' + clean[clean.length - 1] + ' are clean'
 function under(text: string, literal: string): ReactNode {
   const parts = text.split(new RegExp('(' + literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i'))
@@ -105,8 +115,9 @@ export function CheckPage({ workspace, state, onReview }: { workspace: Workspace
     <div className="body">
       <div className="ckf">
         {run.findings.length > 0 && <span className="d-seg2" role="tablist">{['All', ...areas].map(a => <button key={a} role="tab" aria-selected={a === area} className={a === area ? 'on' : ''} onClick={() => setArea(a)}>{a}<small>{a === 'All' ? run.findings.length : run.findings.filter(f => f.area === a).length}</small></button>)}</span>}
-        {clean.length > 0 && <span className="ckc"><Icon name="check-circle" size={14} />{cleanLine(clean)}</span>}
+        {run.findings.length > 0 && clean.length > 0 && <span className="ckc"><Icon name="check-circle" size={14} />{cleanLine(clean)}</span>}
       </div>
+      {run.findings.length === 0 && <Empty icon="check-circle" text={nothingFound(workspace, run.paths)} />}
       {shown.length > 0 && <div className="pfl ckl">{shown.map(f => {
         const pending = state.pendingFix(f)
         const label = pending ? 'Review fix' : f.action

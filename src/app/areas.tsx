@@ -187,15 +187,25 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
     <button className="it" onClick={() => { close(); set(key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
     <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key], modes[0])) }}><Icon name="copy" /><span>Copy value</span></button>
     <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
+  // Long lists load 50 rows at a time; search covers all of them (sc-states-3, Long list)
+  const [more, setMore] = useState(1)
+  const visible = groups.filter(g => compact || filter === 'All' || g.name === filter)
+  const total = visible.reduce((n, g) => n + g.rows.length, 0)
+  const picked = route.entry ? visible.flatMap(g => g.rows).findIndex(([key]) => key === route.entry) + 1 : 0
+  const limit = Math.max(more * 50, Math.ceil(picked / 50) * 50)
+  const paged = total > limit
+  let left = limit
+  const page = paged ? visible.map(g => { const take = Math.max(0, Math.min(g.rows.length, left)); left -= take; return { ...g, rows: g.rows.slice(0, take) } }).filter(g => g.rows.length) : visible
   const title = area === 'color' ? 'Color tokens' : 'Typography tokens'
-  const line = [plural(base.length, 'token'), area === 'color' ? (columns.many && !compact ? modes.length + ' modes, ' + columns.shown.length + ' shown' : modesLine(system)) : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const line = [plural(base.length, 'token'), paged ? 'showing ' + limit : area === 'color' ? (columns.many && !compact ? modes.length + ' modes, ' + columns.shown.length + ' shown' : modesLine(system)) : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const seg = compact ? (modes.length > 1 ? modes : undefined) : allGroups.length > 1 ? ['All', ...allGroups.map(g => g.name)] : undefined
   return <Frame p={p} seg={seg} on={compact ? phoneMode : filter} onSeg={compact ? setPhoneMode : setFilter}>{p.bar}
     <PageHead title={title} line={line} tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<>{!compact && <ModesShown state={columns} label="Modes" />}<More onExport={p.onExport} /></>} onAdd={() => p.ui.setDialog('add-token:' + area)} add="Add token">
       {pending.tokens.size > 0 && <button className={cx('d-btn', showing && 'is-on')} aria-pressed={showing} onClick={() => { const g = allGroups.find(group => group.rows.some(([key]) => pending.tokens.has(key))); if (!showing && g && !compact) setFilter(g.name); setShowing(!showing) }}><Icon name="eye" size={14} /><span className="lt">{showing ? 'Showing ' + pending.tokens.size + ' pending' : 'Show pending'}</span></button>}</Toolbar>} />
     <div className="body">
       <SideScroll on={columns.all && !compact} n={shown.length}><Table cols={colsFor(shown.length, compact)} labels={shown.map(m => m || 'Value')} empty={q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action="Add token" onAction={() => p.ui.setDialog('add-token:' + area)} />}
-        groups={groups.filter(g => compact || filter === 'All' || g.name === filter).map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} onEdit={set} menu={menu} /></SideScroll>
+        groups={page.map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} onEdit={set} menu={menu} /></SideScroll>
+      {paged && <div className="more50"><button className="d-btn quiet" onClick={() => setMore(Math.ceil(limit / 50) + 1)}>Show 50 more</button></div>}
       {showing && !compact && filter !== 'All' && groups.some(g => g.name === filter && g.rows.some(([key]) => pending.tokens.has(key))) && <p className="pendnote">Showing the group with the pending change. The other {plural(base.length - (groups.find(g => g.name === filter)?.rows.length ?? 0), 'token is', 'tokens are')} unchanged.</p>}
     </div></Frame>
 }

@@ -182,7 +182,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       <div className="d-meta"><Mark /><b>Declar</b></div>
       {last.live && <div className="d-ans"><Markdown>{last.live}</Markdown></div>}
       {last.stopped ? <div className="d-note dim">Stopped.</div>
-        : <div className="d-note"><Icon name="x-circle" size={14} /><span>{last.error ? 'Declar stopped: ' + last.error.replace(/\.$/, '') + '. Nothing was applied.' : 'Declar couldn’t finish this answer.'}</span>
+        : <div className="d-note"><Icon name="x-circle" size={14} /><span>{last.error ? 'Declar stopped: ' + last.error.replace(/\.$/, '') + '. Nothing was saved.' : 'Declar couldn’t finish this answer.'}</span>
           <button className="d-btn on-window" onClick={() => last.text && void state.send(last.text, [])}><Icon name="arrow-counter-clockwise" size={14} />Try again</button></div>}
     </div>)
   }
@@ -207,7 +207,7 @@ export function Composer({ state, connections, placeholder, attached, setAttache
   const canSend = !!text.trim() && !state.busy && !notReady && !sample
   const submit = () => { if (!canSend) return; void state.send(text, attached.map(item => item.key)); setText(''); setAttached([]) }
   const close = useCallback(() => setMenu(''), [])
-  return <div className={cx('d-win d-comp', over && 'drop')} style={{ position: 'relative' }}
+  return <><div className={cx('d-win d-comp', over && 'drop')} style={{ position: 'relative' }}
     onDragOver={onFiles && !sample ? event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } } : undefined} onDragLeave={() => setOver(false)}
     onDrop={onFiles && !sample ? event => { if (!hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && onFiles(found)) } : undefined}>
     {notReady && <div className="warn">{engines[state.engine]} {engineState.state === 'unavailable' ? 'isn’t installed on this computer.' : 'isn’t signed in.'} <a href="#/settings">Open Connections</a></div>}
@@ -241,4 +241,6 @@ export function Composer({ state, connections, placeholder, attached, setAttache
         {id === state.engine ? <Icon name="check" size={14} /> : <span style={{ width: 14 }} />}</button>)}
     </Popover>}
   </div>
+  {state.busy && !!text.trim() && <div className="busy-note">Declar is still working here. Send opens when it ends.</div>}
+  </>
 }

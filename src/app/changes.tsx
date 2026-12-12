@@ -9,10 +9,11 @@ import type { Workspace } from '../../shared/workspace.ts'
 import { request } from '../api.ts'
 import { diffRows } from './check.tsx'
 import { Icon } from './icons.tsx'
-import { areaOf, plural } from './model.ts'
+import { areaOf, plural, version } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
 import { FloatBar, PageHead, cx } from './shell.tsx'
+import { Empty, StaleBanner } from './states.tsx'
 import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, isCorner, msOf } from './specimens.tsx'
 import './changes.css'
 import type { PublishPreview } from '../../server/publish.ts'
@@ -114,8 +115,8 @@ function rowDetail(workspace: Workspace, proposal: Proposal, change: Change, row
 }
 
 // ---------- The change page: one page for every state (D042)
-export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, checks }: {
-  workspace: Workspace; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo: () => Promise<void>; onRevert: () => Promise<void>; checks?: string
+export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, checks }: {
+  workspace: Workspace; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo: () => Promise<void>; onRevert: () => Promise<void>; onRedraft: () => void; checks?: string
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -123,17 +124,20 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, ch
   const applied = proposal.status === 'applied'
   const st = statusOf(workspace.proposals, proposal)
   const run = (action: () => Promise<void>) => { setBusy(true); setError(''); action().catch(e => setError((e as Error).message)).finally(() => setBusy(false)) }
-  const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className="d-btn primary" disabled={busy} onClick={() => run(() => onDecide('apply'))}>Apply change</button></>
+  // Apply stays off until the change is redrafted when the system moved on after it was drafted (sc-states, Out of date)
+  const stale = proposal.status === 'pending' && proposal.base !== workspace.revision && proposal.base !== 'empty'
+  const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn primary', stale && 'is-disabled')} aria-disabled={stale} disabled={busy} onClick={() => { if (!stale) run(() => onDecide('apply')) }}>Apply change</button></>
     : applied ? (proposal.published?.state === 'merged' ? undefined : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>)
     : <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
   const by = proposal.author === workspace.system.name ? 'you' : proposal.author
   const when = applied && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)
-  const line = <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), when, applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
+  const line = stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), when, applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
   const stage = stageOf(workspace.system, proposal, applied)
   const reverts = proposal.revertOf ? workspace.proposals.find(p => p.id === proposal.revertOf) : undefined
   return <>
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} acts={acts} />
     <div className="body">
+      {stale && <StaleBanner onRedraft={onRedraft} />}
       {stage && (stage.now || stage.after) && <CompareStage stage={stage} applied={applied} />}
       <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}{proposal.rationale}</div></div>
       <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{touches(proposal)}</small></h2>
@@ -162,6 +166,8 @@ export function useMergedCheck(workspace: Workspace | undefined, onMerged: () =>
     return () => { window.removeEventListener('focus', look); document.removeEventListener('visibilitychange', look) }
   }, [repo, waiting])
 }
+/** Everything applied has reached main: Publish has nothing to carry until another change is applied (sc-states-4) */
+export const allMerged = (workspace: Workspace) => { const applied = workspace.proposals.filter(item => item.status === 'applied'); return applied.length > 0 && applied.every(item => item.published?.state === 'merged') }
 export function ChangesPage({ workspace, checks }: { workspace: Workspace; checks?: string }) {
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<(typeof filters)[number]>('All')
@@ -183,7 +189,8 @@ export function ChangesPage({ workspace, checks }: { workspace: Workspace; check
     <PageHead title="Changes" line={changesLine(workspace.proposals)} tools={workspace.proposals.length ? <div className="d-tbar">
       <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Search changes" aria-label="Search changes" /></label></div> : undefined} />
     <div className="body">
-      {!workspace.proposals.length && <p className="dim">Nothing yet. Ask Declar to change something, or edit a token; each change waits here for your review.</p>}
+      {!workspace.proposals.length && <Empty icon="check" text="You’re caught up. New changes from you or an agent appear here." />}
+      {allMerged(workspace) && !pending.length && <div style={{ marginBottom: 24 }}><Empty icon="check-circle" text={'main already has version ' + version(workspace) + '. Apply a change to publish again.'} /></div>}
       {pending.length > 0 && <><div className="cgrp">Needs your review<small>{pending.length}</small></div><div className="list">{pending.map(row)}</div></>}
       {earlier.length > 0 && <><div className="cgrp">Earlier<small>{earlier.length}</small></div><div className="list">{earlier.map(row)}</div></>}
       {workspace.proposals.length > 0 && !list.length && <p className="dim">No changes match.</p>}

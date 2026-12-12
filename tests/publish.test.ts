@@ -145,7 +145,7 @@ test('when main moves, Publish brings it in first; a conflict stops it and chang
   git(other, 'commit', '-q', '-am', 'Rule 20'); git(other, 'push', '-q', 'origin', 'main')
   const head = git(app.path, 'rev-parse', 'HEAD'), before = readFileSync(join(app.path, 'src/styles.css'), 'utf8')
   assert.deepEqual((await previewPublish(app)).conflict, ['src/styles.css'])
-  await assert.rejects(updateFromMain(app), /changes the same lines as your change in src\/styles\.css/)
+  await assert.rejects(updateFromMain(app), /main changed src\/styles\.css on the same lines\. Nothing was merged\./)
   assert.equal(git(app.path, 'rev-parse', 'HEAD'), head)
   assert.equal(readFileSync(join(app.path, 'src/styles.css'), 'utf8'), before)
 })

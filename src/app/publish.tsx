@@ -8,6 +8,7 @@ import { api } from '../api.ts'
 import { Brand, Icon } from './icons.tsx'
 import { plural } from './model.ts'
 import { cx, Dialog } from './shell.tsx'
+import { Banner } from './states.tsx'
 import { changesApi } from './changes.tsx'
 import './changes.css'
 
@@ -21,7 +22,7 @@ function FileRow({ file }: { file: PublishFile }) {
       {file.diff.length > 400 && <div className="dl"><span className="no" /><span className="no" /><span className="mk" /><code className="dim">{plural(file.diff.length - 400, 'more line')}</code></div>}</div></div>}</div>
 }
 
-export function PublishDialog({ workspace, thread, close, done }: { workspace: Workspace; thread?: string; close: () => void; done: (result: { thread?: string }) => void }) {
+export function PublishDialog({ workspace, thread, close, done, onRedraft }: { workspace: Workspace; thread?: string; close: () => void; done: (result: { thread?: string }) => void; onRedraft: (text: string) => void }) {
   const repo = workspace.repo.id
   const [preview, setPreview] = useState<PublishPreview>()
   const [title, setTitle] = useState('')
@@ -41,8 +42,13 @@ export function PublishDialog({ workspace, thread, close, done }: { workspace: W
     catch (e) { setError((e as Error).message); void load() } finally { setBusy(false) }
   }
   const b = preview?.blocked
+  // What went wrong, drawn as the design's States do: one banner with its one action (sc-states-3 Offline, sc-states-4 Changed while open and Half done)
+  const kind = /^Something changed since you opened this/.test(error) ? 'changed' : /is on GitHub, but the pull request wasn’t created/.test(error) ? 'half' : /^Couldn’t reach GitHub/.test(error) ? 'offline' : ''
+  const banner = kind === 'changed' ? <Banner icon="arrows-clockwise" text="Something changed since you opened this. The files below are updated." action="Review" onAction={() => setError('')} />
+    : kind === 'half' ? <Banner icon="x-circle" text="The branch is on GitHub, but the pull request wasn’t created." action="Create the pull request" onAction={() => void go()} busy={busy} />
+    : kind === 'offline' ? <Banner icon="x-circle" text="Couldn’t reach GitHub. Your change is saved here." action="Try again" busy={busy} onAction={() => { setError(''); void (preview ? go() : load()) }} /> : null
   let lead, note, action
-  if (!preview) lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{workspace.remote || workspace.repo.name}</b><small>{error || 'Reading the repo…'}</small></div></div>
+  if (!preview) lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{workspace.remote || workspace.repo.name}</b><small>{kind ? 'Reading the repo…' : error || 'Reading the repo…'}</small></div></div>
   else if (b) {
     const gh = b.reason === 'no-gh' || b.reason === 'signed-out'
     lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{gh ? 'GitHub isn’t connected' : b.reason === 'no-remote' ? 'No GitHub remote' : b.reason === 'diverged' ? 'Not on the latest main' : 'GitHub can’t find the repo'}</b><small>{b.text}</small></div></div>
@@ -56,19 +62,18 @@ export function PublishDialog({ workspace, thread, close, done }: { workspace: W
     const behind = preview.behind > 0
     lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{preview.slug}</b><small>Draft pull request into {preview.base}{behind ? '' : ' · up to date'}</small></div>
       {behind && <span className="rs"><Icon name="arrows-clockwise" size={14} />{plural(preview.behind, 'commit')} behind</span>}</div>
-    if (behind) note = <div className="pnote">{preview.conflict.length
-      ? preview.base + ' changes the same lines as your change in ' + preview.conflict.join(', ') + '. Resolve it in your editor first; Publish can’t bring it in.'
-      : preview.base + ' moved since you updated. ' + (preview.behind === 1 ? 'The new commit ' : 'The new commits ') + (preview.touching.length ? 'edit' + (preview.behind === 1 ? 's ' : ' ') + preview.touching.join(' and ') + ' elsewhere' : (preview.behind === 1 ? 'doesn’t' : 'don’t') + ' touch ' + files.map(f => f.path).join(' or ')) + ', so Publish brings ' + (preview.behind === 1 ? 'it' : 'them') + ' in first.'}</div>
+    if (behind && preview.conflict.length) note = <Banner icon="x-circle" text={preview.base + ' changed ' + preview.conflict.join(' and ') + ' on the same lines. Nothing was merged.'} action="Ask Declar to redraft" onAction={() => { close(); onRedraft('Redraft “' + preview.title + '” on the latest ' + preview.base + '.') }} />
+    else if (behind) note = <div className="pnote">{preview.base + ' moved since you updated. ' + (preview.behind === 1 ? 'The new commit ' : 'The new commits ') + (preview.touching.length ? 'edit' + (preview.behind === 1 ? 's ' : ' ') + preview.touching.join(' and ') + ' elsewhere' : (preview.behind === 1 ? 'doesn’t' : 'don’t') + ' touch ' + files.map(f => f.path).join(' or ')) + ', so Publish brings ' + (preview.behind === 1 ? 'it' : 'them') + ' in first.'}</div>
     action = <button className="d-btn primary" disabled={busy || !files.length || !title.trim() || preview.conflict.length > 0} onClick={() => void go()}>
       <Icon name={behind ? 'arrows-clockwise' : 'git-pull-request'} size={14} />{busy ? 'Publishing…' : behind ? 'Update and publish' : 'Create draft PR'}</button>
   }
   return <Dialog title="Publish to GitHub" icon="git-pull-request" close={close} width={520}>
-    {lead}{note}
+    {lead}{note}{banner}
     {preview && !update && files.length > 0 && <label className="pttl"><small>Title</small><input value={title} onChange={e => setTitle(e.target.value)} maxLength={200} aria-label="Pull request title" /></label>}
     {preview && (files.length > 0
       ? <><div className="dlab">{update ? 'What changes' : plural(files.length, 'file')}</div><div className="pfl">{files.map(file => <FileRow key={file.path} file={file} />)}</div></>
       : !b && !update && <div className="pnote">There’s nothing to publish: apply a change first.</div>)}
-    {error && <p className="d-err">{error}</p>}
+    {error && !kind && <p className="d-err">{error}</p>}
     <div className="acts">{update && <button className="d-btn quiet" style={{ marginRight: 'auto' }} onClick={() => setFresh(true)}>Open a new one</button>}
       <button className="d-btn quiet" onClick={close}>Cancel</button>{action}</div>
   </Dialog>

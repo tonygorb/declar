@@ -25,7 +25,7 @@ export type Finding = {
   /** A pending change that already fixes this finding (Check names it "Review fix" instead of drafting another) */
   fixedBy?: string
 }
-export type CheckResult = { findings: Finding[]; clean: Area[]; files: number; tokens: number; modes: string[] }
+export type CheckResult = { findings: Finding[]; clean: Area[]; files: number; paths?: string[]; tokens: number; modes: string[] }
 
 // ---------- Areas, as the project's areas split tokens (src/app/model.ts areaOf)
 /** A size token of the type scale (font.size.1, font-size-lg) */
@@ -379,7 +379,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   const order = (f: Finding) => checkAreas.indexOf(f.area) * 10 + ['contrast', 'hard-coded', 'type-scale', 'duplicate', 'unused'].indexOf(f.kind)
   findings.sort((a, b) => order(a) - order(b))
   const withFindings = new Set(findings.map(f => f.area))
-  return { findings, clean: checkAreas.filter(area => !notChecked.includes(area) && !withFindings.has(area)), files: sources.length, tokens: keys.length, modes }
+  return { findings, clean: checkAreas.filter(area => !notChecked.includes(area) && !withFindings.has(area)), files: sources.length, paths: sources.map(source => source.path), tokens: keys.length, modes }
 }
 
 /** The one change a finding's action drafts. Code edits for a hard-coded value; token changes for the rest. */
