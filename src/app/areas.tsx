@@ -5,7 +5,7 @@ import { ModesShown, SideScroll, useShownModes } from './modes.tsx'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { modesOf, resolveToken, tokenValue, valueIn, type System, type Token } from '../../shared/system.ts'
 import { isAlias } from '../../shared/tokens.ts'
-import { contrastPairs, needed, type Pair } from '../../shared/contrast.ts'
+import { contrastPairs, needed, ratioText, type Pair } from '../../shared/contrast.ts'
 import { removeTokenDraft } from '../../shared/edits.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
@@ -324,23 +324,32 @@ function ContrastPage(p: AreaProps) {
   const failIn = (mode: string) => pairs.filter(pair => pair.modes[mode] && !pair.modes[mode]!.pass).length
   const shown = pairs.filter(pair => matches(q, pair.fg, pair.bg) && (filter === 'All' || (filter === 'Failing') === !!failsIn(pair).length))
   const pending = pendingOf(p.workspace)
+  // What the pending changes would do to a failing pair, in the design's words ("→ 9.2" after Fails)
+  const after = useMemo(() => pending.list.length ? contrastPairs(pending.view) : [], [pending.list, pending.view])
+  const afterIn = (pair: Pair, mode: string) => after.find(a => a.fg === pair.fg && a.bg === pair.bg)?.modes[mode]
+  const allFixed = !!pending.list.length && failing.length > 0 && failing.every(pair => failsIn(pair).every(mode => afterIn(pair, mode)?.pass))
+  const fixed = pending.list.length === 1 && allFixed
+  const sameFail = failing.length > 0 && new Set(failing.map(pair => pair.fg)).size === 1 && failModes.length === 1
   const cell = (pair: Pair, mode: string) => {
     const m = pair.modes[mode]
     if (!m) return <span className="m">Not measured</span>
+    const next = !m.pass ? afterIn(pair, mode) : undefined
     const bg = css(system, pair.bg, mode || undefined), fg = css(system, pair.fg, mode || undefined)
     const swatch = pair.kind === 'ring' ? <span className="aa" style={{ background: bg, boxShadow: `inset 0 0 0 2px ${fg}` }} /> : <span className="aa" style={{ background: bg, color: fg }}>Aa</span>
     return <span className="cr">{swatch}<span className="v">{m.ratio >= 21 ? '21' : (Math.floor(m.ratio * 10 + 1e-9) / 10).toFixed(1)}</span>
-      {m.pass ? <span className="lv">{m.level}</span> : <span className="lv fail"><Icon name="x-circle" size={12} />Fails</span>}</span>
+      {m.pass ? <span className="lv">{m.level}</span> : <span className="lv fail"><Icon name="x-circle" size={12} />Fails</span>}
+      {next && <span className="lv" style={{ color: 'var(--ink-3)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }} title="After the pending change"><Icon name="arrow-right" size={12} />{ratioText(next.ratio)}</span>}</span>
   }
   const rows = shown.map(pair => ({ key: pair.fg + '|' + pair.bg, cells: [
     <span className="blk" key="n"><span className="k" style={{ display: 'block' }}>{pair.fg}</span><span className="m" style={{ font: 'var(--type-label)' }}>on {pair.bg}</span></span>,
     ...(p.compact ? [<span className="blk" key="m">{columns.map(mode => <span key={mode} style={{ display: 'block', font: 'var(--type-label)' }}><span className="m">{mode ? mode + ' ' : ''}</span>{pair.modes[mode] ? ((Math.floor(pair.modes[mode]!.ratio * 10 + 1e-9) / 10).toFixed(1)) + ' ' : ''}
       {pair.modes[mode] && (pair.modes[mode]!.pass ? pair.modes[mode]!.level : 'Fails')}</span>)}</span>] : columns.map(mode => <span key={mode}>{cell(pair, mode)}</span>))] }))
-  const line = pairs.length ? [`Text needs ${needed('text', level)}, focus rings 3`, failing.length ? plural(failing.length, 'pair') + ' fail' : 'every pair passes', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : ''
+  const line = pairs.length ? [`Text needs ${needed('text', level)}, focus rings 3`, failing.length ? (sameFail ? failing.length + ' fail, all ' + failing[0].fg + ' in ' + failModes[0] : plural(failing.length, 'pair') + ' fail') : 'every pair passes', pendingLine(pending.list.length) + (fixed ? ' fixes them' : '')].filter(Boolean).join(' · ') : ''
   return <Frame p={p} seg={['All', 'Failing', 'Passing']} on={filter} onSeg={setFilter}>{p.bar}
     <PageHead title="Color contrast" line={line} tools={<Toolbar placeholder="Search pairs" q={q} setQ={setQ}>{!p.compact && <ModesShown state={picked} label="Show modes" wide note={mode => failIn(mode) ? failIn(mode) + ' fail' : 'All pass'} />}</Toolbar>} />
     <div className="body">
-      {!!failing.length && <div className="d-banner"><Icon name="warning" size={14} /><span>{plural(failing.length, 'pair')} fail{failing.length === 1 ? 's' : ''}{failModes.length ? ' in ' + failModes.join(' and ') : ''}.</span></div>}
+      {!!failing.length && <div className="d-banner"><Icon name="warning" size={14} /><span>{plural(failing.length, 'pair')} fail{failing.length === 1 ? 's' : ''}{failModes.length ? ' in ' + failModes.join(' and ') : ''}.{fixed ? ' One pending change, ' + pending.list[0].title + ', fixes all of them.' : ''}</span>
+        {fixed && <><span className="sp" style={{ flex: 1 }} /><button className="d-btn on-window" onClick={() => p.onReview(pending.list[0].id)}>Review fix</button></>}</div>}
       {pairs.length
         ? <SideScroll on={picked.all && !p.compact} n={columns.length}><Table cols={colsFor(columns.length, p.compact)} labels={p.compact ? ['Contrast'] : columns.map(m => m || 'Value')} groups={rows.length ? [{ name: 'Pairs', rows }] : []} empty="No pairs match." /></SideScroll>
         : <div className="empty-note">No text, surface or focus-ring colors to compare. Declar finds them by name: ink, text or foreground on surface, canvas or background, and anything named focus.</div>}

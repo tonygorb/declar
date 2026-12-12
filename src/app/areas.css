@@ -73,7 +73,7 @@ a.ctile:hover { background: var(--inset); }
 .tys .row + .row { box-shadow: inset 0 1px 0 var(--line); }
 .tys .row .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .tys .row small { font: var(--type-label); color: var(--ink-3); white-space: nowrap; }
-.rads { display: flex; flex-wrap: wrap; gap: 24px 40px; margin: 0 0 40px; }
+.body > .rads { display: flex; flex-wrap: wrap; gap: 24px 40px; margin: 0 0 40px; }
 
 /* Contrast */
 .cr { grid-template-columns: 40px 32px auto minmax(0, 1fr); }
@@ -146,7 +146,7 @@ a.ctile:hover { background: var(--inset); }
 .phone .tyg, .phone .ctiles { grid-template-columns: minmax(0, 1fr); }
 .phone .vgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .phone .glist2 .tr .m { display: none; }
-.phone .rads { gap: 20px 28px; }
+.phone .body > .rads { gap: 20px 28px; }
 @media (max-width: 899px) { .pt .d-status { display: none; } .vgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1119px) { .d-ph, .d-tbar { box-sizing: border-box; } }
 
