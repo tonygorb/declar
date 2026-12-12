@@ -139,11 +139,13 @@ export function Composer({ workspace, profile, selected, close, openSource, open
 
 function RevisionValue({ value, removed = false }: { value: Change['value']; removed?: boolean }) {
   if (value === null) return <p className="revision-copy">{removed ? 'Removed' : 'New entry'}</p>
+  if (Array.isArray(value)) return <p className="revision-copy">Modes: {value.join(', ')}</p>
   if ('type' in value) return <div className="revision-copy">
     <div className="revision-token">
       {value.type === 'color' && typeof value.value !== 'string' && <span aria-hidden="true" style={{ background: tokenValue(value) }} />}
       <code>{tokenValue(value)}</code>
     </div>
+    {Object.keys(value.modes ?? {}).map(mode => <div className="revision-token" key={mode}><span>{mode}</span><code>{tokenValue(value, mode)}</code></div>)}
     {value.description && <p>{value.description}</p>}
   </div>
   return <div className="revision-copy">
@@ -169,7 +171,7 @@ export function Review({ proposal, revision, openEntry, close, decide, busy, err
         <Badge tone={proposal.status === 'applied' ? 'success' : 'accent'}>{proposal.status === 'pending' ? 'For review' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</Badge>
         <h2>{proposal.title}</h2><p className="review-author">Proposed by {proposal.author} · Base <Revision value={proposal.base} /></p><p>{proposal.rationale}</p>
         {proposal.changes.map((change, index) => <section className="diff-section" key={change.kind + change.id + index}>
-          <h3>{proposal.before[index] && proposal.status === 'pending' ? <button onClick={() => openEntry(change.kind + ':' + change.id)}>{change.id}<ArrowRight size={14} /></button> : change.id}</h3>
+          <h3>{proposal.before[index] && proposal.status === 'pending' && change.kind !== 'modes' ? <button onClick={() => openEntry(change.kind + ':' + change.id)}>{change.id}<ArrowRight size={14} /></button> : change.id}</h3>
           <div className="revision-side"><span>Before</span><RevisionValue value={proposal.before[index]} /></div>
           <div className="revision-side"><span>Proposed</span><RevisionValue value={change.value} removed /></div>
         </section>)}

@@ -4,7 +4,7 @@ import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { ViteDevServer } from 'vite'
-import { exportSystem, importTokens, type ExportFormat } from '../shared/system.ts'
+import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun } from './composer.ts'
 import { dataPath, decideProposal, draftProposal, getRepo, getSettings, initSystem, rememberRepo, resolveRepo, setProfile, threads, workspace } from './store.ts'
@@ -74,13 +74,13 @@ export async function serve(current: Repo, port: number, dev: boolean) {
         if (action === 'threads') return json(res, threads(repo))
         if (action === 'publish') return json(res, await previewPublish(repo))
         if (action === 'export') {
-          const format = z.enum(['json', 'css', 'md']).parse(url.searchParams.get('format')) as ExportFormat
+          const format = z.enum(['json', 'resolver', 'css', 'md']).parse(url.searchParams.get('format')) as ExportFormat
           return json(res, { contents: exportSystem[format](workspace(repo).system) })
         }
       }
       if (req.method === 'POST') {
         if (action === 'init') return json(res, initSystem(repo, payload))
-        if (action === 'import') return json(res, importTokens(payload, workspace(repo).system.tokens))
+        if (action === 'import') { const { system } = workspace(repo); return json(res, importTokens(payload, system.tokens, { modes: modesOf(system) })) }
         if (action === 'draft') return json(res, draftProposal(repo, payload, getSettings().profile.name))
         if (action === 'decision') {
           const input = z.object({ id: z.uuid(), decision: z.enum(['apply', 'reject']) }).parse(payload)

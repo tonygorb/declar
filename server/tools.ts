@@ -1,18 +1,18 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
-import { cssName, exportName, exportSystem, importTokens, proposalInput, resolveToken, searchSystem, tokenValue, type EntryKind, type System } from '../shared/system.ts'
+import { cssName, exportName, importChanges, modesOf, exportSystem, importTokens, proposalInput, resolveToken, searchSystem, tokenValue, type EntryKind, type System } from '../shared/system.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { draftProposal, readSystem } from './store.ts'
 
 const kind = z.enum(['token', 'component', 'guideline'])
-const format = z.enum(['json', 'css', 'md'])
+const format = z.enum(['json', 'resolver', 'css', 'md'])
 export const toolSpecs = [
   { name: 'search_system', description: 'Search the repo’s approved tokens, components and guidelines by name or role, such as “text field”, “primary action” or “border width”. Results are ranked and include the import name, source, CSS variable and value. An empty query lists every entry of the kind. When nothing matches, the result lists every component and dimension token: check them before reporting a gap.', input: z.object({ query: z.string().max(500), kind: kind.optional() }) },
   { name: 'read_entry', description: 'Read an approved entry by its kind and identifier.', input: z.object({ id: z.string().max(160), kind }) },
-  { name: 'export_system', description: 'Return approved DTCG tokens, CSS variables, or DESIGN.md as text.', input: z.object({ format }) },
-  { name: 'propose_change', description: 'Store a design-system draft for a human to review in Declar. Does not apply or publish.', input: proposalInput },
-  { name: 'propose_token_import', description: 'Validate a DTCG JSON object and draft the token import for review.', input: z.object({ tokens: z.record(z.string(), z.unknown()), rationale: z.string().max(4000) }) }
+  { name: 'export_system', description: 'Return the approved system as text: json is one DTCG file in the first mode, resolver is a DTCG 2025.10 resolver document with every mode, css is CSS variables per mode, md is DESIGN.md.', input: z.object({ format }) },
+  { name: 'propose_change', description: 'Store a design-system draft for a human to review in Declar. Does not apply or publish. A token is { type, value, description, modes? } with DTCG 2025.10 types and value shapes; value is the first mode\u2019s value and modes maps each other mode to its value. To add, rename or remove a mode, include { kind: "modes", id: "modes", value: [every mode, first is the default] }.', input: proposalInput },
+  { name: 'propose_token_import', description: 'Validate a DTCG JSON file, or a DTCG resolver document whose sources are inline, and draft the import for review. A resolver\u2019s modifier becomes the system\u2019s modes.', input: z.object({ tokens: z.record(z.string(), z.unknown()), rationale: z.string().max(4000) }) }
 ] as const
 
 /** A compact view of an entry so agents can choose without reading each one. */
@@ -20,7 +20,11 @@ export function summarize(system: System, entry: ReturnType<typeof searchSystem>
   const { id, kind, name, value } = entry
   if ('body' in value) return { id, kind, name, summary: value.body.slice(0, 280) }
   if ('example' in value) return { id, kind, name, import: exportName(value), source: value.source, description: value.description, example: value.example }
-  return { id, kind, name, type: value.type, css: 'var(' + cssName(id) + ')', value: tokenValue(resolveToken(system.tokens, id)), description: value.description }
+  const modes = modesOf(system)
+  return {
+    id, kind, name, type: value.type, css: 'var(' + cssName(id) + ')', value: tokenValue(resolveToken(system.tokens, id)), description: value.description,
+    ...(modes.length ? { modes: Object.fromEntries(modes.map(mode => [mode, tokenValue(resolveToken(system.tokens, id, mode))])) } : {})
+  }
 }
 
 type ToolContext = { author: string; base?: string; onProposal?: (id: string) => void; onSource?: (key: string) => void }
@@ -54,9 +58,9 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     case 'propose_change': return propose(data)
     case 'propose_token_import': {
       const input = toolSpecs[4].input.parse(data)
-      const preview = importTokens(input.tokens, system.tokens)
+      const preview = importTokens(input.tokens, system.tokens, { modes: modesOf(system) })
       if (preview.issues.length) return { issues: preview.issues }
-      return propose({ title: 'Import design tokens', rationale: input.rationale, changes: Object.entries(preview.tokens).map(([id, value]) => ({ id, value, kind: 'token' })) })
+      return propose({ title: 'Import design tokens', rationale: input.rationale, changes: importChanges(preview, system) })
     }
     default: throw new Error('Unknown design-system tool.')
   }

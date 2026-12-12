@@ -1,4 +1,4 @@
-import { applyChanges, exportSystem, importTokens, makeProposal, validateSystem, type Draft, type ExportFormat, type System } from '../shared/system.ts'
+import { applyChanges, exportSystem, importTokens, modesOf, makeProposal, validateSystem, type Draft, type ExportFormat, type System } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, type Boot, type ComposerEvent, type Connections, type Profile, type Thread, type Workspace } from '../shared/workspace.ts'
 
@@ -78,7 +78,7 @@ export const api = {
     return saveExample(state)
   },
   import: (repo: string, data: unknown): Promise<ReturnType<typeof importTokens>> =>
-    isExample(repo) ? Promise.resolve(importTokens(data, example().system.tokens)) : request(scope(repo) + '/import', data),
+    isExample(repo) ? Promise.resolve(importTokens(data, example().system.tokens, { modes: modesOf(example().system) })) : request(scope(repo) + '/import', data),
   export: (system: System, format: ExportFormat) => exportSystem[format](validateSystem(system)),
   previewPublish: (repo: string) => request<PublishPreview>(scope(repo) + '/publish'),
   publish: (repo: string, input: PublishPreview) => request<{ url: string }>(scope(repo) + '/publish', {

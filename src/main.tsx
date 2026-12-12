@@ -7,7 +7,7 @@ import { api, example, isExample, isPublic, resetExample } from './api.ts'
 import { Composer, ExportDialog, Help, PublishDialog, Review, Settings } from './panels.tsx'
 import { Changes, Detail, Editor, Entries, Library, Overview, kindForView, views, type View } from './system-view.tsx'
 import { Badge, Button, IconButton, Logo, Modal, Shortcut, Status, TextInput } from './ui.tsx'
-import { searchSystem, tokenValue, writeCss, type Change, type Draft, type EntryKind, type ExportFormat, type System } from '../shared/system.ts'
+import { importChanges, searchSystem, tokenValue, writeCss, type Change, type Draft, type EntryKind, type ExportFormat, type System } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, type Boot, type Profile, type Workspace } from '../shared/workspace.ts'
 import './styles.css'
@@ -16,7 +16,7 @@ const nav = [
   { id: 'overview', icon: LayoutGrid }, { id: 'tokens', icon: Palette }, { id: 'components', icon: Component }, { id: 'guidelines', icon: BookOpen }, { id: 'changes', icon: GitPullRequest }
 ] as const
 type Dialog = 'workspace' | 'import' | 'export' | 'publish' | 'help' | 'search' | 'editor' | ''
-const fileNames = { json: 'tokens.json', css: 'tokens.css', md: 'DESIGN.md' }
+const fileNames = { json: 'tokens.json', resolver: 'tokens.resolver.json', css: 'tokens.css', md: 'DESIGN.md' }
 
 function downloadFile(name: string, data: string) {
   const url = URL.createObjectURL(new Blob([data], { type: 'text/plain;charset=utf-8' }))
@@ -197,7 +197,7 @@ function App() {
            }} /> :
            view === 'overview' ? <Overview workspace={workspace} openView={navigate} pick={pick} publish={() => openDialog('publish')} doExport={() => openDialog('export')} /> :
            view === 'changes' ? <Changes proposals={workspace.proposals} pick={pick} /> :
-           selected ? <Detail system={workspace.system} keyName={selected} back={() => setSelected('')} edit={change => openEditor(change.kind, change)} attach={showComposer} pick={pick} /> :
+           selected ? <Detail system={workspace.system} keyName={selected} back={() => setSelected('')} edit={change => { if (change.kind !== 'modes') openEditor(change.kind, change) }} attach={showComposer} pick={pick} /> :
            <Entries key={view} system={workspace.system} kind={kindForView[view]} select={pick} add={() => openEditor(kindForView[view])} doImport={() => openDialog('import')} />}
         </div>
         </div>
@@ -282,7 +282,7 @@ function ImportDialog({ workspace, close, save, busy, error }: { workspace: Work
       </div>}
     </div>
     <div className="modal-actions"><Button onClick={close}>Cancel</Button><Button onClick={() => void verify()} disabled={!text.trim() || checking}>{checking ? 'Checking…' : 'Preview import'}</Button>
-      {preview && !preview.issues.length && !!tokens.length && <Button tone="primary" disabled={busy} onClick={() => save({ title: 'Import design tokens', rationale: 'Import ' + (fileName || 'reviewed DTCG JSON') + '.', changes: tokens.map(([id, value]) => ({ kind: 'token', id, value })) })}>Save proposal</Button>}
+      {preview && !preview.issues.length && !!tokens.length && <Button tone="primary" disabled={busy} onClick={() => save({ title: 'Import design tokens', rationale: 'Import ' + (fileName || 'reviewed DTCG JSON') + '.', changes: importChanges(preview, workspace.system) })}>Save proposal</Button>}
     </div>
   </Modal>
 }
