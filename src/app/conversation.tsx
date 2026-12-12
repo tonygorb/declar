@@ -4,14 +4,16 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import type { Proposal } from '../../shared/system.ts'
+import { providerNames } from '../../shared/workspace.ts'
 import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { ChangeCard as Card } from './changes.tsx'
 import { api, isExample } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { EnginePicker, Mark, Popover, cx } from './shell.tsx'
+import { openSettings } from './settings.tsx'
 import { droppedFiles, hasFiles } from './figma.tsx'
 
-export const engines: Record<Provider, 'Claude Code' | 'Codex'> = { claude: 'Claude Code', codex: 'Codex' }
+export const engines = providerNames
 
 type Step = { text: string; at: number }
 type Run = { text: string; live: string; steps: Step[]; log: TurnStep[]; started: number; error?: string; stopped?: boolean; references?: Reference[] }
@@ -209,7 +211,7 @@ export function Composer({ state, connections, placeholder, attached, setAttache
   return <div className={cx('d-win d-comp', over && 'drop')} style={{ position: 'relative' }}
     onDragOver={onFiles && !sample ? event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } } : undefined} onDragLeave={() => setOver(false)}
     onDrop={onFiles && !sample ? event => { if (!hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && onFiles(found)) } : undefined}>
-    {notReady && <div className="warn">{engines[state.engine]} {engineState.state === 'unavailable' ? 'isn’t installed on this computer.' : 'isn’t signed in.'} <a href="#/settings">Open Connections</a></div>}
+    {notReady && <div className="warn">{engines[state.engine]} {engineState.state === 'unavailable' ? 'isn’t installed on this computer.' : 'isn’t signed in.'} <button className="lnk" onClick={() => openSettings('Agents')}>Open Settings</button></div>}
     {sample && <div className="warn">The example can’t run an agent.</div>}
     {!!attached.length && <div className="chips">
       {attached.slice(0, 2).map(item => <span className="d-chip" key={item.key}>{item.name} <button className="x" aria-label={'Remove ' + item.name} onClick={() => setAttached(attached.filter(a => a.key !== item.key))}>×</button></span>)}

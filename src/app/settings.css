@@ -1,0 +1,40 @@
+/* Settings window (D060), from the design CSS with its tokens written out (the app's token set predates
+   D052's half steps): --space-0-5 2, -1-5 6, -2-5 10, -3 12, -4 16, -5 20, -6 24, -7 28, -10 40; --r-window 20; --type-dialog 500 18/24. */
+.swin { width: 880px; height: 620px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); border-radius: var(--r-window); background: var(--page);
+  box-shadow: var(--elev-dialog, 0 24px 64px rgba(0,0,0,.18)); display: grid; grid-template-columns: 216px 1fr; overflow: hidden; outline: none; }
+.snav { background: var(--window); padding: 16px 10px; display: flex; flex-direction: column; gap: 2px; }
+.snav h3 { margin: 4px 10px 12px; font-weight: 500; font-size: 18px; line-height: 24px; }
+.snav button { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: var(--r-inner); font: var(--type-body); color: var(--ink-2); text-align: left; flex: none; }
+.snav button .i { color: var(--ink-3); }
+.snav button:hover:not(.on) { background: var(--hover); color: var(--ink); }
+.snav button.on { background: var(--inset); color: var(--ink); font-weight: 500; } .snav button.on .i { color: var(--ink); }
+.spane { position: relative; padding: 24px 28px; overflow: auto; }
+.spane > .x { position: absolute; top: 16px; right: 16px; }
+.spane h2 { margin: 0 0 20px; font: var(--type-heading); letter-spacing: var(--track-heading); }
+.spane h4 { margin: 24px 0 8px; font: var(--type-label-strong); color: var(--ink-3); }
+.spane .sbox2 .srow { min-height: 60px; }
+.spane .sst { width: auto; min-width: 108px; }
+.spane .sbtn2 { padding: 0 12px; }
+.spane .muted { font: var(--type-label-strong); color: var(--ink-3); min-width: 108px; }
+.abt { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+.abt .lm { width: 48px; height: 48px; border-radius: 12px; background: var(--ink); color: var(--page); display: grid; place-items: center; }
+.abt b { display: block; font: var(--type-heading); } .abt small { font: var(--type-label); color: var(--ink-3); }
+/* Shortcuts tab (more.shortcut_cols) */
+.swin .kc { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; } .swin .kc > div { display: grid; gap: 28px; align-content: start; }
+.swin .kc h4 { margin: 0 0 6px; font: var(--type-label-strong); color: var(--ink-3); }
+.swin .kr { display: flex; align-items: center; justify-content: space-between; height: 34px; font: var(--type-body); }
+.swin .kr .k { display: flex; gap: 4px; }
+.swin .kr .k i { font-style: normal; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 6px; background: var(--window); color: var(--ink); display: grid; place-items: center; font: var(--type-label-strong); }
+/* Tablet and phone: the window fills the screen less a margin, and the tabs run across the top */
+@media (max-width: 760px) {
+  .swin { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .snav { flex-direction: row; overflow-x: auto; padding: 10px; scrollbar-width: none; }
+  .snav h3 { display: none; }
+  .spane { padding: 20px 16px; } .spane > .x { top: 12px; right: 12px; }
+  .spane .sbox2 .srow { flex-wrap: wrap; padding: 10px 12px; }
+  .swin .kc { grid-template-columns: 1fr; gap: 24px; }
+}
+
+/* On a phone the window is a bottom sheet like every other dialog (phone.css, phones.py publish) */
+.phone .scrim > .swin { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-width: none; height: 90dvh; max-height: 90dvh;
+  border-radius: 20px 20px 0 0; padding-bottom: env(safe-area-inset-bottom); }

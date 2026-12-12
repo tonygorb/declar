@@ -2,11 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import Markdown from 'react-markdown'
 import { ArrowDownToLine, ArrowRight, ArrowUp, AtSign, BookOpen, Box, Check, ChevronDown, FileJson, FileText, GitBranch, Github, GitPullRequest, History, Link2, LoaderCircle, Monitor, Plus, RotateCcw, Sparkles, Square, X } from 'lucide-react'
 import { searchSystem, tokenValue, type Change, type ExportFormat, type Proposal } from '../shared/system.ts'
+import { providerNames } from '../shared/workspace.ts'
 import type { Boot, ComposerEvent, Connections, Profile, Provider, Thread, Workspace } from '../shared/workspace.ts'
 import { api, isExample, isPublic, type PublishPreview } from './api.ts'
 import { Badge, Button, External, IconButton, Logo, Modal, Revision, Select, Shortcut, Status, TextInput } from './ui.tsx'
 
-const providers = { claude: 'Claude Code', codex: 'Codex' } as const
+const providers = providerNames
 
 export function Composer({ workspace, profile, selected, close, openSource, openProposal, refresh, settings }: {
   workspace: Workspace; profile: Profile; selected: string; close: () => void

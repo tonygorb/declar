@@ -16,8 +16,8 @@ export function closeProcess(child: ChildProcessWithoutNullStreams) {
   child.once('close', () => clearTimeout(force))
 }
 
-export function jsonProcess(file: string, args: string[], cwd: string, onMessage: (message: any) => void, onExit: (message?: string) => void) {
-  const child = spawn(file, args, { cwd, stdio: 'pipe' })
+export function jsonProcess(file: string, args: string[], cwd: string, onMessage: (message: any) => void, onExit: (message?: string) => void, env?: Record<string, string>) {
+  const child = spawn(file, args, { cwd, stdio: 'pipe', ...(env ? { env: { ...process.env, ...env } } : {}) })
   let errorOutput = ''
   child.stdin.on('error', () => {})
   child.stderr.on('data', data => { errorOutput = (errorOutput + data.toString()).slice(-2000) })

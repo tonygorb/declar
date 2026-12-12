@@ -1,6 +1,11 @@
 import type { Proposal, System } from './system.ts'
 
-export type Provider = 'claude' | 'codex'
+// The agents Declar runs in its composer, each on its own sign-in (card 12 Dec 21:18). Cursor stays an outside agent.
+export const providers = ['claude', 'codex', 'opencode', 'grok'] as const
+export type Provider = typeof providers[number]
+export const providerNames = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', grok: 'Grok Build' } as const satisfies Record<Provider, string>
+// What each agent's own sign-in is, run in a terminal on the person's account
+export const signInCommands = { claude: 'claude auth login', codex: 'codex login', opencode: 'opencode auth login', grok: 'grok login', github: 'gh auth login --web' } as const
 export type Profile = { name: string; initials: string; theme: 'system' | 'light' | 'dark'; provider: Provider }
 export const defaultProfile: Profile = { name: 'Local user', initials: 'LU', theme: 'system', provider: 'claude' }
 
@@ -26,7 +31,7 @@ export type ComposerEvent =
   | { type: 'thread'; thread: Thread }
   | { type: 'error'; text: string }
 export type ProviderState = { state: 'ready' | 'unavailable' | 'signed-out'; account?: string; avatar?: string }
-export type Connections = { claude: ProviderState; codex: ProviderState; github: ProviderState }
+export type Connections = Record<Provider, ProviderState> & { github: ProviderState }
 export type Boot = { appRepo?: string; current: Repo; openError?: string; recent: Repo[]; profile: Profile; dataPath: string; version: string; onboarded?: boolean }
 // What a project card needs: the repo, and a glimpse of its system in its own values.
 export type Project = Repo & { title: string; initialized: boolean; colors: string[]; font?: string; pending: number; remote?: string }

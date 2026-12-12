@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -108,7 +108,8 @@ test('Claude Code gets .mcp.json and Codex gets its config, each as its own tool
   assert.equal(claude.command, 'declar')
   assert.deepEqual(claude.args, ['mcp', '--repo', '.'])
   assert.equal(state('claude-code').manual, 'claude mcp add --scope project declar -- declar mcp --repo .')
-  assert.equal(state('codex').manual, `codex mcp add declar -- declar mcp --repo ${path}`)
+  // The repo's path is its real one (on macOS the temp folder /var is a link to /private/var)
+  assert.equal(state('codex').manual, `codex mcp add declar -- declar mcp --repo ${realpathSync(path)}`)
   assert.equal(agents.connectAgent(repo, 'codex', tools).agents[1].state, 'waiting')
   assert.match(readFileSync(join(process.env.CODEX_HOME!, 'config.toml'), 'utf8'), /\[mcp_servers\.declar\][\s\S]*"--repo", "[^"]+\/app"/)
   agents.disconnectAgent(repo, 'codex', tools)

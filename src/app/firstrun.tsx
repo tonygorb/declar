@@ -1,13 +1,16 @@
 // First run (design flow "First run", tools/more.py first_launch): a welcome that asks nothing, then one conversation with
 // three questions (agent, repo, how to start) and the result as area cards. Modeled on Surf's walked onboarding.
 import { useEffect, useState, type ReactNode } from 'react'
-import type { Connections, Provider, Repo, Workspace } from '../../shared/workspace.ts'
+import { providerNames, providers, type Connections, type Provider, type Repo, type Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, Logo, RepoTile, Tile, tileColor } from './icons.tsx'
 import { css, fontOf, modesLine, plural, tokensIn } from './model.ts'
 import { Mark, cx } from './shell.tsx'
 
 const here = /Mac/.test(navigator.platform) ? 'this Mac' : 'this computer'
+// The agents Declar runs (card 12 Dec 21:18), in the design's order (more.AGENTS), with the plan each signs in with
+const plans: Record<Provider, string> = { claude: 'your Claude plan', codex: 'your ChatGPT plan', opencode: 'any model provider', grok: 'your xAI account' }
+const engines = providers.map(id => ({ id, name: providerNames[id], plan: plans[id] }))
 const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
 
 export function Welcome({ onStart }: { onStart: () => void }) {
@@ -98,13 +101,13 @@ export function FirstRun({ connections, provider, onProvider, onDone, onOpen, at
   const send = () => {
     const value = text.trim(); if (!value) return
     setText('')
-    if (step === 0) { const id = /codex/i.test(value) ? 'codex' : /claude/i.test(value) ? 'claude' : undefined; if (id) pickAgent(id); else setError('Declar runs Claude Code or Codex today. Pick one above.') }
+    if (step === 0) { const id = engines.find(e => new RegExp(e.id === 'claude' ? 'claude' : e.id, 'i').test(value))?.id; if (id) pickAgent(id); else setError('Declar runs Claude Code, Codex, OpenCode or Grok Build today. Pick one above.') }
     else if (step === 1) void openRepo(value.replace(/^~(?=\/)/, ''))
   }
 
-  const engines: { id: Provider; name: 'Claude Code' | 'Codex'; plan: string }[] = [{ id: 'claude', name: 'Claude Code', plan: 'your Claude plan' }, { id: 'codex', name: 'Codex', plan: 'your ChatGPT plan' }]
   const ready = engines.filter(e => connections?.[e.id]?.state === 'ready')
-  const found = ready.length === 2 ? `I found Claude Code and Codex on ${here}, both signed in.` : ready.length === 1 ? `I found ${ready[0].name} on ${here}, signed in.` : connections ? `I didn’t find a signed-in agent on ${here} yet.` : `Looking for agents on ${here}.`
+  const names = ready.map(e => e.name), listed = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]
+  const found = ready.length > 1 ? `I found ${listed} on ${here}, ${ready.length === 2 ? 'both' : 'all'} signed in.` : ready.length === 1 ? `I found ${listed} on ${here}, signed in.` : connections ? `I didn’t find a signed-in agent on ${here} yet.` : `Looking for agents on ${here}.`
   const q1 = `First, your agent. ${found} I run the one you pick on your own plan. Which one?`
   const agentName = agent ? engines.find(e => e.id === agent)!.name : ''
   const q2 = `${agentName} it is, on your own sign-in. Next, your app: I keep its system inside its Git repo. Which repo?`
@@ -119,7 +122,8 @@ export function FirstRun({ connections, provider, onProvider, onDone, onOpen, at
     <div className="d-status-line"><span className="d-dots"><i /><i /><i /><i /></span>Looking for agents on {here}…</div></div>] : [<Say key="q1" text={q1}>{step === 0 && <Pick label="Pick your agent">{engines.map(e => {
     const s = connections?.[e.id]
     return <Pk key={e.id} mark={<AgentMark name={e.name} />} title={e.name} onClick={() => s?.state === 'ready' ? pickAgent(e.id) : void api.signIn(e.id)}
-      line={s?.state === 'ready' ? `Found on ${here} · signed in with ${e.plan}` : s?.state === 'unavailable' ? `Not installed · runs on ${e.plan}` : `Not signed in · runs on ${e.plan}`}
+      line={e.id === 'opencode' ? (s?.state === 'ready' ? `Found on ${here} · ` : '') + 'Any model provider, or local models with Ollama'
+        : s?.state === 'ready' ? `Found on ${here} · signed in with ${e.plan}` : s?.state === 'unavailable' ? `Not installed · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}` : `Not signed in · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}`}
       right={s?.state === 'ready' ? <Ok text="Ready" /> : <span className="d-btn on-window">{s?.state === 'unavailable' ? 'Install' : 'Sign in'}</span>} />
   })}</Pick>}</Say>]
   if (step >= 1 && agent) {

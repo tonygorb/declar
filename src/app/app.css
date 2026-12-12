@@ -65,10 +65,13 @@ html, body { margin: 0; background: var(--page); }
 .d-side .nv + .nv, .d-side .pj + .pj, .d-side .nv + .acct { margin-top: 2px; }
 .d-menu { gap: 2px; } .d-search .grp { display: grid; gap: 2px; } .hist { display: grid; gap: 2px; }
 /* Everything you can act on says so: a pointer and a quiet hover, no grow or pop */
-.d [role="button"], .d [role="radio"], .d [role="tab"], .d [role="menuitem"], .d select, .d label:has(> input[type="checkbox"]), .d summary { cursor: pointer; }
-.d :is(button, a, [role="button"]):is(:disabled, [aria-disabled="true"], .is-disabled) { cursor: default; }
+/* The design's .d-btn says cursor: default (a static frame); in the app every enabled control points, the disabled ones don't */
+.d :is(button, a[href], [role="button"], [role="radio"], [role="tab"], [role="menuitem"], [role="menuitemradio"], [role="option"], select, summary, label:has(> input[type="checkbox"])) { cursor: pointer; }
+.d :is(button, a, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemradio"], [role="option"]):is(:disabled, [aria-disabled="true"], .is-disabled) { cursor: default; }
 .pt .tr[role="button"] { cursor: pointer; } .pt .tr[role="button"]:hover:not(.sel) { background-color: var(--hover); }
-.d-engine { border-radius: var(--r-pill); height: 28px; } .d-engine:hover, .d-engine[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.d-engine { border-radius: var(--r-pill); height: 28px; } .d-engine:hover { background: var(--hover); color: var(--ink); }
+/* Open, the pill is pressed (gray, the pressed-toggle rule) and its menu rises from it (sc-agent-menu) */
+.d-engine[aria-expanded="true"] { background: var(--inset); color: var(--ink); }
 .d-sub:hover:not(.is-open) { background: var(--hover); }
 .d-wh .pjn:hover:not(.is-open) { background: var(--hover); }
 .ovk { cursor: pointer; } .ovk .t { transition: background-color .12s ease; } .ovk:hover .t { background: var(--hover); }
@@ -76,9 +79,10 @@ html, body { margin: 0; background: var(--page); }
 .xh:hover, .ob .obyou:hover { color: var(--ink); }
 .ob .obyou:hover { background: var(--hover); }
 .d-rail .mark, .d-side .brand { cursor: pointer; }
-/* The agent picker's menu: as wide as its rows, above the button's right edge, each agent with its mark */
+/* The agent picker's menu (sc-agent-menu): 200 wide, rising from the pill with right edges aligned; mark, name, a check on the
+   agent in use, one dim word on an agent that can't run */
 .d-epick { position: relative; display: inline-flex; }
-.d-emenu { position: absolute; right: 0; bottom: calc(100% + 8px); width: max-content; min-width: 200px; z-index: 6; }
+.d-emenu { position: absolute; right: 0; bottom: calc(100% + 6px); width: 200px; z-index: 6; }
 .d-emenu .it svg.brand { flex: none; }
 /* An empty state's icon, sentence and action share one center line (they sat on the top edge with the button centered) */
 .d-empty { align-items: center; min-height: 64px; box-sizing: border-box; } .d-empty > .i { margin-top: 0; } .d-empty > span:not(.sp) { line-height: 20px; }
@@ -121,3 +125,9 @@ html, body { margin: 0; background: var(--page); }
 .d-side { padding-bottom: 16px; }
 .d-side .acct { height: 28px; padding: 0 2px; margin-top: 4px; gap: 10px; }
 .d-side .nv + .acct { margin-top: 4px; }
+/* A disabled control doesn't answer the pointer: its hover keeps its resting fill */
+.d .d-btn:is(:disabled, .is-disabled, [aria-disabled="true"]):hover { background: var(--window); }
+.d .d-btn.primary:is(:disabled, .is-disabled, [aria-disabled="true"]):hover { background: var(--primary-fill); }
+.d .d-btn:is(.quiet, .danger):is(:disabled, .is-disabled, [aria-disabled="true"]):hover { background: transparent; }
+.d .d-ib:is(:disabled, .is-disabled, [aria-disabled="true"]):hover { background: transparent; color: inherit; }
+.d-comp .warn .lnk { color: var(--ink); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }

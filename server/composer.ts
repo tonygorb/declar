@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { exportSystem, searchSystem, section, type EntryKind } from '../shared/system.ts'
-import type { ChatMessage, ComposerEvent, Connections, ProviderState, Repo, Thread, TurnStep } from '../shared/workspace.ts'
+import { providers, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
 import { dataPath, decideProposal, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { label, readLink } from './references.ts'
 import { isLibraryRepo } from './library.ts'
@@ -15,7 +15,7 @@ import { stepOf, systemTool, toolSpecs } from './tools.ts'
 const cliPath = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url))
 const runs = new Map<string, AbortController>()
 const inputSchema = z.object({
-  thread: z.uuid().optional(), provider: z.enum(['claude', 'codex']),
+  thread: z.uuid().optional(), provider: z.enum(providers),
   text: z.string().trim().min(1).max(16000),
   context: z.array(z.string().max(200)).max(15).default([]),
   useSystem: z.boolean().default(true),
@@ -54,15 +54,19 @@ export async function connections(): Promise<Connections> {
       return { state: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'unavailable' : 'signed-out' }
     }
   }
-  const [claude, codex, github] = await Promise.all([
+  const [claude, codex, opencode, grok, github] = await Promise.all([
     status('claude', ['auth', 'status'], raw => {
       const value = JSON.parse(raw)
       return value.loggedIn ? { state: 'ready' } : { state: 'signed-out' }
     }),
     status('codex', ['login', 'status'], () => ({ state: 'ready' })),
+    // OpenCode runs its own free models with no sign-in, and any provider the person connected in it, so installed is ready
+    status('opencode', ['--version'], () => ({ state: 'ready' })),
+    // Grok Build has no status command; `grok about` names the signed-in account (an API key in XAI_API_KEY also works)
+    status('grok', ['about'], raw => /^\s*User Email\s+\S/m.test(raw) || !!process.env.XAI_API_KEY ? { state: 'ready' } : { state: 'signed-out' }),
     status('gh', ['api', 'user', '--jq', '.login, .avatar_url'], raw => { const [account, avatar] = raw.split(/\s+/); return { state: 'ready', account, ...(avatar?.startsWith('https://') ? { avatar } : {}) } })
   ])
-  return { claude, codex, github }
+  return { claude, codex, opencode, grok, github }
 }
 
 type Emit = (event: ComposerEvent) => void
@@ -235,6 +239,132 @@ function codex(turn: Turn): Promise<void> {
   })
 }
 
+// A finished call to a Declar tool, as any agent reports it: its line in "see what I did", the entry it read, the draft it made.
+function toolDone(emit: Emit, key: string, input: any, raw: unknown) {
+  let result: any
+  try { result = typeof raw === 'string' ? JSON.parse(raw) : raw } catch { /* not JSON: no step */ }
+  const step = stepOf(key, input, result)
+  if (step) emit({ type: 'step', step })
+  if (key === 'read_entry' && input?.kind && input?.id) emit({ type: 'source', key: input.kind + ':' + input.id })
+  if ((key === 'propose_change' || key === 'propose_token_import') && z.uuid().safeParse(result?.id).success) emit({ type: 'proposal', id: result.id })
+}
+// Declar's MCP server for one run, run with this Node, signed with the agent's name and the revision the turn started from
+const declarServer = (turn: Turn, author: string) => ({ command: process.execPath, args: [cliPath, 'mcp', '--repo', turn.repo.path, '--author', author, '--revision', turn.base] })
+const toml = (value: string) => JSON.stringify(value)
+
+// Grok Build (the grok CLI, docs.grok.com/build), headless: `grok -p` with `--output-format stream-json`, the prompt on stdin.
+// Declar's server is the folder's project config (.grok/config.toml), which grok starts only in a trusted folder, so the run's
+// own folder is trusted with --trust. Grok also reads Claude's and Cursor's settings, rules, skills, hooks and MCP servers;
+// the compat switches turn all of that off for this run, and only Declar's tools may run (dontAsk + MCPTool(declar__*)).
+export const grokCompatOff = Object.fromEntries(['CLAUDE', 'CURSOR'].flatMap(vendor => ['AGENTS', 'HOOKS', 'MCPS', 'RULES', 'SKILLS'].map(cell => ['GROK_' + vendor + '_' + cell + '_ENABLED', 'false'])))
+function grok(turn: Turn): Promise<void> {
+  const { cwd, text, session, signal, emit } = turn
+  mkdirSync(join(cwd, '.grok'), { recursive: true })
+  const server = declarServer(turn, 'Grok Build')
+  writeFileSync(join(cwd, '.grok', 'config.toml'), turn.useSystem
+    ? `[mcp_servers.declar]\ncommand = ${toml(server.command)}\nargs = [${server.args.map(toml).join(', ')}]\n` : '')
+  const args = [
+    '--output-format', 'stream-json', '--trust', '--no-memory', '--no-subagents', '--no-plan', '--disable-web-search', '--no-auto-update',
+    '--permission-mode', 'dontAsk', '--tools', 'search_tool,use_tool', '--rules', turn.instructions,
+    ...(turn.useSystem ? ['--allow', 'MCPTool(declar__*)'] : []), ...(session ? ['--resume', session] : []), '-p'
+  ]
+  return new Promise((resolve, reject) => {
+    const calls = new Map<string, { key: string; input: any }>()
+    let completed = false
+    let said = false
+    const finish = (error?: string) => {
+      if (completed) return
+      completed = true
+      signal.removeEventListener('abort', abort)
+      closeProcess(child)
+      error ? reject(new Error(error)) : resolve()
+    }
+    const abort = () => finish('Stopped.')
+    // MCP tools reach the model through grok's use_tool (deferred loading), or directly as declar__<tool>
+    const named = (fn: any) => {
+      let args: any = {}
+      try { args = JSON.parse(fn?.arguments || '{}') } catch { /* none */ }
+      return fn?.name === 'use_tool' ? { name: String(args.tool_name || ''), input: args.tool_input ?? {} } : { name: String(fn?.name || ''), input: args }
+    }
+    const child = jsonProcess('grok', args, cwd, message => {
+      if (completed) return
+      if (message.type === 'system' && message.session_id) emit({ type: 'session', id: message.session_id })
+      if (message.type === 'assistant') {
+        const part = (message.message?.content ?? []).filter((block: any) => block.type === 'text').map((block: any) => block.text).join('')
+        if (part) { emit({ type: 'delta', text: (said ? '\n\n' : '') + part }); said = true }
+      }
+      if (message.type === 'tool_call') {
+        const { name, input } = named(message.tool_call?.function)
+        if (!name.startsWith('declar__')) return
+        const key = name.slice('declar__'.length)
+        if (message.subtype === 'started') { calls.set(message.call_id, { key, input }); emit({ type: 'activity', text: activity(key) }) }
+        if (message.subtype === 'completed') {
+          const success = message.tool_call?.function?.result?.success
+          if (success === undefined) return
+          toolDone(emit, key, input, typeof success === 'string' ? success : success?.output?.OkayOutput ?? success?.content)
+        }
+      }
+      if (message.type === 'result') {
+        if (message.is_error) return finish(message.result || message.errors?.join(' ') || 'Grok Build could not finish the turn.')
+        if (!said && message.result) emit({ type: 'delta', text: message.result })
+        if (message.session_id) emit({ type: 'session', id: message.session_id })
+        finish()
+      }
+    }, error => finish(error || 'Grok Build exited without completing the turn.'), grokCompatOff)
+    signal.addEventListener('abort', abort, { once: true })
+    if (signal.aborted) return abort()
+    child.stdin.end(text)
+  })
+}
+
+// OpenCode, headless: `opencode run --format json` on a private server (--standalone), with the run's config inline in
+// OPENCODE_CONFIG_CONTENT (above every config file): Declar's MCP server, its instructions as a file, and permissions that
+// deny every tool but Declar's (opencode names them declar_<tool>). Project config and Claude Code's files are left out.
+function opencode(turn: Turn): Promise<void> {
+  const { cwd, text, session, signal, emit } = turn
+  const instructions = join(cwd, 'declar-instructions.md')
+  writeFileSync(instructions, turn.instructions + '\n')
+  const server = declarServer(turn, 'OpenCode')
+  const config = {
+    instructions: [instructions],
+    ...(turn.useSystem ? { mcp: { servers: { declar: { type: 'local', command: [server.command, ...server.args], codemode: false } } } } : {}),
+    permissions: [{ action: '*', resource: '*', effect: 'deny' }, ...(turn.useSystem ? [{ action: 'declar_*', resource: '*', effect: 'allow' }] : [])]
+  }
+  const args = ['run', '--standalone', '--format', 'json', ...(session ? ['--session', session] : []), text]
+  return new Promise((resolve, reject) => {
+    let completed = false
+    const finish = (error?: string) => {
+      if (completed) return
+      completed = true
+      signal.removeEventListener('abort', abort)
+      closeProcess(child)
+      error ? reject(new Error(error)) : resolve()
+    }
+    const abort = () => finish('Stopped.')
+    let said = false
+    const child = jsonProcess('opencode', args, cwd, message => {
+      if (completed) return
+      if (message.sessionID) emit({ type: 'session', id: message.sessionID })
+      if (message.type === 'text' && message.part?.text) { emit({ type: 'delta', text: (said ? '\n\n' : '') + message.part.text }); said = true }
+      if (message.type === 'tool_use') {
+        const name = String(message.part?.tool || '')
+        if (!name.startsWith('declar_')) return
+        const key = name.slice('declar_'.length), state = message.part.state ?? {}
+        emit({ type: 'activity', text: activity(key) })
+        if (state.status === 'completed') toolDone(emit, key, state.input, state.output)
+      }
+      if (message.type === 'error') finish(message.error?.message || message.error?.data?.message || 'OpenCode could not finish the turn.')
+    }, error => finish(error), {
+      OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_DISABLE_AUTOUPDATE: '1'
+    })
+    signal.addEventListener('abort', abort, { once: true })
+    if (signal.aborted) return abort()
+    child.stdin.end()
+  })
+}
+
+const adapters: Record<Provider, (turn: Turn) => Promise<void>> = { claude, codex, opencode, grok }
+
 export function stopRun(repo: Repo, thread: string) { runs.get(repo.id + ':' + thread)?.abort() }
 
 export async function compose(repo: Repo, body: unknown, emit: Emit, disconnected: AbortSignal) {
@@ -303,10 +433,10 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       if (event.type === 'step') answer.log.push(event.step)
       emit(event)
     }
-    // Claude locates saved conversations by working directory.
-    const providerDirectory = thread.provider === 'claude' ? join(dataPath, 'runtime', 'claude-' + thread.id) : cwd
+    // Claude, Grok Build and OpenCode keep a conversation by its working directory, so each thread keeps its own; Codex gets a fresh one.
+    const providerDirectory = thread.provider === 'codex' ? cwd : join(dataPath, 'runtime', thread.provider + '-' + thread.id)
     mkdirSync(providerDirectory, { recursive: true })
-    const adapter = thread.provider === 'claude' ? claude : codex
+    const adapter = adapters[thread.provider]
     await adapter({ repo, cwd: providerDirectory, text, session: effectiveSession, base: source.revision, useSystem: input.useSystem, instructions: references ? referenceInstructions : systemInstructions + (isLibraryRepo(repo) ? ' This is an open system from Declar’s Library, shown read-only. Answer questions about it from its tokens. Do not draft proposals; if the person wants to change it, tell them to duplicate it into their repo first.' : ''), signal, emit: onEvent })
     if (references && answer.proposals.length) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }]
   } catch (error) {

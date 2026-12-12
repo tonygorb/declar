@@ -2,7 +2,7 @@
 // Empty, No results and All clear are one line with a mark and one action (.d-empty); everything that went wrong or
 // changed is a banner with its status icon and one action (.d-banner). Never color alone: every state carries an icon and words.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Provider } from '../../shared/workspace.ts'
+import { providerNames, providers, type Provider } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { areas, type Area } from './route.ts'
@@ -43,13 +43,14 @@ export function EngineBanner({ provider, connections, onSwitch, onSignIn }: {
 }) {
   const state = connections?.[provider]?.state
   if (!state || state === 'ready') return null
-  const name = provider === 'claude' ? 'Claude Code' : 'Codex'
-  const other: Provider = provider === 'claude' ? 'codex' : 'claude'
-  const otherName = other === 'claude' ? 'Claude Code' : 'Codex'
+  const name = providerNames[provider]
+  // The first other agent that can run takes its place
+  const other: Provider = providers.find(id => id !== provider && connections?.[id]?.state === 'ready') ?? providers.find(id => id !== provider)!
+  const otherName = providerNames[other]
   const otherReady = connections?.[other]?.state === 'ready'
   if (state === 'unavailable') return <Banner icon="warning" text={name + ' isn’t installed on this computer. Install it' + (otherReady ? ', or switch to ' + otherName + '.' : '.')}
     action={otherReady ? 'Use ' + otherName : undefined} onAction={() => onSwitch(other)} />
-  return <Banner icon="warning" text={name + ' isn’t signed in. Run ' + (provider === 'claude' ? 'claude' : 'codex') + ' once in a terminal, then try again.'} action="Sign in" onAction={() => onSignIn(provider)} />
+  return <Banner icon="warning" text={name + ' isn’t signed in. Run ' + provider + ' once in a terminal, then try again.'} action="Sign in" onAction={() => onSignIn(provider)} />
 }
 
 // ---------- Out of date: the system changed since a change was drafted, so Apply is off until it is redrafted (sc-states)

@@ -17,10 +17,12 @@ import { PublishDialog } from './publish.tsx'
 import { FileImportProposal, ImportDialog, ImportRunThread, ImportWorking, fileImportApi, useFileImport } from './figma.tsx'
 import { FirstRun, Welcome } from './firstrun.tsx'
 import { Icon } from './icons.tsx'
+import { GuidesPage } from './guides.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, QuestionCard, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
 import { counts, factsLine, home, isBlank, plural } from './model.ts'
 import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, startText } from './references.tsx'
-import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, Settings, Shortcuts, type Way } from './pages.tsx'
+import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, type Way } from './pages.tsx'
+import { SettingsWindow, type SettingsTab } from './settings.tsx'
 import { areas, go, href, useRoute, type Area } from './route.ts'
 import { CouldntOpen, EngineBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
 import { AppShell, AreaBar, AreaMenu, Conversation, EnginePicker, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded } from './shell.tsx'
@@ -32,7 +34,7 @@ import './app.css'
 import './agents.css'
 import './phone.css'
 
-type Overlay = '' | 'search' | 'account' | 'shortcuts' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import'
+type Overlay = '' | 'search' | 'account' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import'
 
 function App() {
   const route = useRoute()
@@ -56,6 +58,15 @@ function App() {
   const [start, setStart] = useState<{ repo: string; references: Reference[] }>()
   const [codeRepo, setCodeRepo] = useState<Repo>()  // the repo the Import from code dialog opens on
   const close = useCallback(() => setOverlay(''), [])
+  // Settings is a window over whatever page is open (D060): ⌘, the account menu, #/settings, or a link that asks for one tab
+  const [prefs, setPrefs] = useState<SettingsTab | ''>('')
+  const closePrefs = useCallback(() => setPrefs(''), [])
+  useEffect(() => {
+    const open = (event: Event) => setPrefs((event as CustomEvent<SettingsTab>).detail || 'Profile')
+    addEventListener('declar:settings', open)
+    return () => removeEventListener('declar:settings', open)
+  }, [])
+  useEffect(() => { if (route.page === 'settings') { setPrefs('Profile'); location.replace(href({ page: 'home' })) } }, [route.page])
   const projectId = route.page === 'project' ? route.id : ''
 
   const loadProjects = useCallback(() => api.projects().then(setProjects).catch(() => undefined), [])
@@ -135,8 +146,8 @@ function App() {
       if (!(e.metaKey || e.ctrlKey)) return
       const k = e.key.toLowerCase()
       if (k === 'k') { e.preventDefault(); setOverlay(o => o === 'search' ? '' : 'search') }
-      else if (k === '/') { e.preventDefault(); setOverlay('shortcuts') }
-      else if (k === ',' && workspace) { e.preventDefault(); setOverlay('settings') }
+      else if (k === '/') { e.preventDefault(); setPrefs('Shortcuts') }
+      else if (k === ',') { e.preventDefault(); setPrefs('Profile') }
       else if (k === 'j' && workspace) { e.preventDefault(); setConvOpen(o => !o) }
       else if (k === 'n' && workspace) { e.preventDefault(); conversation.fresh(); setFocus(f => f + 1) }
     }
@@ -217,11 +228,12 @@ function App() {
 
   if (loadError && !boot) return <Center><p>Couldn’t open Declar.</p><p className="dim">{loadError}</p><button className="d-btn" onClick={() => location.reload()}>Try again</button></Center>
 
-  const accountMenu = overlay === 'account' && <AccountMenu github={github} close={close} onShortcuts={() => setOverlay('shortcuts')} inRail={route.page === 'project'} onConnect={() => void api.signIn('github').then(() => loadConnections())} />
+  const accountMenu = overlay === 'account' && <AccountMenu github={github} close={close} onSettings={() => setPrefs('Profile')} onShortcuts={() => setPrefs('Shortcuts')} inRail={route.page === 'project'} onConnect={() => void api.signIn('github').then(() => loadConnections())} />
   const global = <>
     {accountMenu}
     {overlay === 'search' && <Search close={close} projects={projects} workspace={workspace} threads={conversation.list} onEntry={onEntry} />}
-    {overlay === 'shortcuts' && <Shortcuts close={close} />}
+    {prefs && <SettingsWindow tab={prefs} onTab={setPrefs} close={closePrefs} connections={connections} profile={profile} setTheme={setTheme} refresh={loadConnections} version={boot?.version ?? ''}
+      outside={<AgentsSection projects={projects} onManage={id => { setConnecting(id); setOverlay('connect') }} />} />}
     {overlay === 'new' && <NewProject close={close} initialWay={newWay} onBlank={async path => { const made = await api.createBlank(path); await loadProjects(); setOverlay(''); go({ page: 'project', id: made.repo.id, area: 'overview' }) }} onCreate={(repo, way) => way === 'code' ? Promise.resolve(openCode(repo)) : create(repo, way)} />}
     {overlay === 'code-import' && <CodeImportDialog initial={codeRepo} close={close} onImport={importCode} />}
     {overlay === 'duplicate' && duplicating && <DuplicateDialog entry={duplicating} initial={into} close={close}
@@ -356,11 +368,11 @@ function App() {
   } else {
     const on = route.page === 'home' ? 'home' : route.page === 'projects' ? 'projects' : route.page === 'library' ? 'library' : ''
     const side = sideFor(overlay === 'search' ? 'search' : on)
-    const top = route.page === 'settings' ? null : <NewProjectButton onClick={() => openNew()} />
+    // Guides has no New project button (sc-guides, sc-guide)
+    const top = route.page === 'guides' ? undefined : <NewProjectButton onClick={() => openNew()} />
     let body: ReactNode
     if (route.page === 'projects') body = <Projects projects={projects} onNew={() => openNew()} onRemove={p => { setRemoving({ id: p.id, name: p.title }); setOverlay('remove') }} />
-    else if (route.page === 'settings') body = <Settings connections={connections} profile={profile} setTheme={setTheme} refresh={loadConnections}
-      agents={<AgentsSection projects={projects} onManage={id => { setConnecting(id); setOverlay('connect') }} />} />
+    else if (route.page === 'guides') body = <GuidesPage guide={route.guide} />
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
     else body = boot?.openError && route.page === 'home' ? <CouldntOpen message={boot.openError} onRetry={() => void api.boot().then(setBoot)} /> : <Home engine={engine} onWay={way => openNew(way)} onPrompt={() => openNew('references')} onFiles={found => files.open(found)} />
     screen = compact
@@ -372,7 +384,7 @@ function App() {
   const frames = [route.page === 'welcome' && 'f-first-welcome', route.page === 'first' && 'f-first-launch f-first-run-done f-first-run-cases',
     route.page === 'project' && route.area === 'overview' && route.view === 'check' && checker.running && 'f-check-working',
     route.page === 'project' && workspace && conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references') && 'f-references-working',
-    (overlay === 'settings' || overlay === 'rename') && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', (overlay === 'connect' || overlay === 'connect-app') && 'f-connect-agent', overlay === 'shortcuts' && 'f-shortcuts', areaFrames(route, areaUi)].filter(Boolean).join(' ')
+    (overlay === 'settings' || overlay === 'rename') && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', (overlay === 'connect' || overlay === 'connect-app') && 'f-connect-agent', areaFrames(route, areaUi)].filter(Boolean).join(' ')
   return <div className={'d ' + frames}>
     <style>{themeCss}</style>
     {screen}

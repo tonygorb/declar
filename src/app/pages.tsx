@@ -81,41 +81,16 @@ export function Projects({ projects, onNew, onRemove }: { projects: Project[]; o
 }
 
 // ---------- Account menu (the account row): Settings, Guides, Keyboard shortcuts, Send feedback
-export function AccountMenu({ github, close, onShortcuts, inRail, onConnect }: { github?: string; close: () => void; onShortcuts: () => void; inRail: boolean; onConnect: () => void }) {
+export function AccountMenu({ github, close, onSettings, onShortcuts, inRail, onConnect }: { github?: string; close: () => void; onSettings: () => void; onShortcuts: () => void; inRail: boolean; onConnect: () => void }) {
   return <div className="acct-pop" style={{ position: 'absolute', left: inRail ? 64 : 12, bottom: inRail ? 12 : 64, zIndex: 5 }}>
     <Popover className="d-menu" style={{ width: 224 }} close={close}>
       {github ? <><div className="hd">Signed in to GitHub as {github}</div><div className="sep" /></>
         : <><button className="it" onClick={() => { close(); onConnect() }}><Icon name="github-logo" /><span>Connect GitHub</span></button><div className="sep" /></>}
-      <a className="it" href={href({ page: 'settings' })} onClick={close}><Icon name="gear-six" /><span>Settings</span></a>
-      <a className="it" href="https://github.com/tonygorb/declar#readme" target="_blank" rel="noreferrer" onClick={close}><Icon name="book-open" /><span>Guides</span></a>
+      <button className="it" onClick={() => { close(); onSettings() }}><Icon name="gear-six" /><span>Settings</span></button>
+      <a className="it" href={href({ page: 'guides' })} onClick={close}><Icon name="book-open" /><span>Guides</span></a>
       <button className="it" onClick={() => { close(); onShortcuts() }}><Icon name="question" /><span>Keyboard shortcuts</span></button>
       <a className="it" href="https://github.com/tonygorb/declar/issues/new" target="_blank" rel="noreferrer" onClick={close}><Icon name="chat-teardrop-text" /><span>Send feedback</span></a>
     </Popover>
-  </div>
-}
-
-// ---------- Settings (D027, Surf's Account page): one page of sections
-export function Settings({ connections, profile, setTheme, refresh, agents }: { connections?: Connections; profile: Profile; setTheme: (theme: Profile['theme']) => void; refresh: () => void; agents?: ReactNode }) {
-  const state = (s?: Connections['claude'], ok = 'Signed in') => s?.state === 'ready'
-    ? <span className="sst"><Icon name="check-circle" size={14} />{s.account || ok}</span>
-    : <span className="sst"><Icon name="warning" size={14} />{s?.state === 'unavailable' ? 'Not installed' : s ? 'Not signed in' : 'Checking…'}</span>
-  const action = (s: Connections['claude'] | undefined, tool: 'claude' | 'codex' | 'github', manage: string) => s?.state === 'ready'
-    ? <a className="d-btn on-window sbtn2" href={manage} target="_blank" rel="noreferrer">Manage</a>
-    : <button className="d-btn primary sbtn2" disabled={!s} onClick={() => void api.signIn(tool).then(refresh)}>{s?.state === 'unavailable' ? 'Install' : 'Sign in'}</button>
-  const row = (mark: ReactNode, name: string, line: string, st: ReactNode, act: ReactNode) =>
-    <div className="srow"><span className="lgt">{mark}</span><span className="tx"><b>{name}</b><small>{line}</small></span><span className="sp" />{st}{act}</div>
-  const theme = (value: Profile['theme'], label: ReactNode) => <button className={profile.theme === value ? 'on' : ''} onClick={() => setTheme(value)}>{label}</button>
-  return <div className="spage"><h1>Settings</h1>
-    <h2>Connections</h2><div className="sbox2">
-      {row(<AgentMark name="Claude Code" />, 'Claude Code', 'Runs Declar’s conversations on your own sign-in', state(connections?.claude), action(connections?.claude, 'claude', 'https://claude.ai/settings'))}
-      {row(<AgentMark name="Codex" />, 'Codex', 'The other agent you can pick in the composer', state(connections?.codex), action(connections?.codex, 'codex', 'https://chatgpt.com/codex/settings'))}
-      {row(<Brand name="github" />, 'GitHub', 'Publishes changes as pull requests', state(connections?.github), action(connections?.github, 'github', 'https://github.com/settings/applications'))}
-    </div>
-    {agents}
-    <h2>Appearance</h2><div className="sbox2">
-      <div className="srow"><span className="tx"><b>Theme</b><small>Declar follows your Mac unless you pick one</small></span><span className="sp" />
-        <span className="two">{theme('light', <><Icon name="sun" size={14} />Light</>)}{theme('dark', <><Icon name="moon" size={14} />Dark</>)}{theme('system', 'System')}</span></div>
-    </div>
   </div>
 }
 
@@ -202,19 +177,6 @@ export function Search({ close, projects, workspace, threads, onEntry }: {
 }
 
 // ---------- Keyboard shortcuts (more.shortcuts): two columns, keycaps, no filter
-export function Shortcuts({ close }: { close: () => void }) {
-  const k = (text: string, ...keys: string[]) => <div className="kr" key={text}><span>{text}</span><span className="k">{keys.map((key, i) => <i key={i}>{key}</i>)}</span></div>
-  const g = (title: string, rows: ReactNode[]) => <section><h4>{title}</h4><div className="kb">{rows}</div></section>
-  return <Dialog title="Keyboard shortcuts" width={680} close={close} head={<div className="kh"><h3>Keyboard shortcuts</h3><span className="sp" /><button className="d-ib" onClick={close} aria-label="Close"><Icon name="x" /></button></div>}>
-    <div className="kc">
-      <div>{g('Anywhere', [k('Search', '⌘', 'K'), k('New conversation', '⌘', 'N'), k('Show or hide the conversation', '⌘', 'J'), k('Project settings', '⌘', ','), k('Keyboard shortcuts', '⌘', '/')])}
-        {g('Conversation', [k('Send', '↵'), k('New line', '⇧', '↵'), k('Stop Declar', 'Esc'), k('Attach a file', '⌘', 'U')])}</div>
-      <div>{g('Tokens', [k('Move between rows', '↑', '↓'), k('Add to the conversation', '↵'), k('Edit', 'E'), k('Copy the value', '⌘', 'C')])}
-        {g('Changes', [k('Apply', '⌘', '↵'), k('Reject', '⌘', '⌫'), k('Publish', '⌘', '⇧', 'P')])}</div>
-    </div>
-  </Dialog>
-}
-
 // ---------- Remove from Declar asks first and says what stays
 export function RemoveProject({ name, close, onRemove }: { name: string; close: () => void; onRemove: () => void }) {
   return <Dialog title={`Remove ${name} from Declar?`} lede="The repo and its .declar folder stay on disk. You can open it again from Projects." icon="trash" width={440} danger close={close}>

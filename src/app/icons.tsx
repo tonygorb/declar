@@ -46,6 +46,6 @@ export function Tile({ icon, color, size = 18 }: { icon: string; color: string; 
 }
 export const RepoTile = () => <Tile icon="folder" color={tileColor.repo} />
 
-export const agents = { 'Claude Code': 'claude-color', Codex: 'codex-color', Cursor: 'cursor', OpenCode: 'opencode', Ollama: 'ollama' } as const
+export const agents = { 'Claude Code': 'claude-color', Codex: 'codex-color', Cursor: 'cursor', OpenCode: 'opencode', 'Grok Build': 'grok', Ollama: 'ollama' } as const
 export type AgentName = keyof typeof agents
 export const AgentMark = ({ name, size = 20 }: { name: AgentName; size?: number }) => <Brand name={agents[name]} size={size} />

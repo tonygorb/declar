@@ -1,0 +1,3 @@
+#!/bin/sh
+# A stand-in for the opencode CLI in tests: one scripted `opencode run --format json` turn. Never reaches a model.
+exec node "$(dirname "$0")/../fake-opencode.mjs" "$@"

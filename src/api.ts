@@ -1,6 +1,6 @@
 import { applyChanges, exportSystem, importTokens, modesOf, makeProposal, validateSystem, type Draft, type ExportFormat, type System } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
-import { defaultProfile, type Boot, type ComposerEvent, type Connections, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
+import { defaultProfile, type Boot, type ComposerEvent, type Connections, type Profile, type Project, type Provider, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import type { LibraryData, LibraryEntry } from '../server/library.ts'
 import type { AgentId, AgentsStatus, agentsOverview } from '../server/agents.ts'
 
@@ -54,7 +54,7 @@ export const api = {
   projects: (): Promise<Project[]> => isPublic ? Promise.resolve([{ ...sampleRepo, title: example().system.name, initialized: true, colors: [], pending: example().proposals.filter(item => item.status === 'pending').length }]) : request('/api/projects'),
   repos: (): Promise<(Repo & { modified: number })[]> => isPublic ? Promise.resolve([]) : request('/api/repos'),
   chooseFolder: (prompt?: 'repo' | 'system' | 'app') => request<{ path?: string }>('/api/choose-folder', { prompt }),
-  signIn: (tool: 'claude' | 'codex' | 'github') => request<{ command: string; opened: boolean }>('/api/sign-in', { tool }),
+  signIn: (tool: Provider | 'github') => request<{ command: string; opened: boolean }>('/api/sign-in', { tool }),
   scan: (repo: string) => request<{ file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string }>(scope(repo) + '/scan'),
   adopt: (repo: string) => request<Workspace['proposals'][number]>(scope(repo) + '/adopt', {}),
   forget: (id: string) => request('/api/forget', { id }),
@@ -62,7 +62,7 @@ export const api = {
   saveSettings: (repo: string, input: { name: string; description: string; contrast: 'AA' | 'AAA' }) => request<Workspace>(scope(repo) + '/settings', input),
   reveal: (repo: string) => request(scope(repo) + '/reveal', {}),
   init: (repo: string, mode: 'blank' | 'starter', name: string) => request<Workspace>(scope(repo) + '/init', { mode, name }),
-  connections: (): Promise<Connections> => isPublic ? Promise.resolve({ claude: { state: 'unavailable' }, codex: { state: 'unavailable' }, github: { state: 'unavailable' } }) : request('/api/connections'),
+  connections: (): Promise<Connections> => isPublic ? Promise.resolve({ claude: { state: 'unavailable' }, codex: { state: 'unavailable' }, opencode: { state: 'unavailable' }, grok: { state: 'unavailable' }, github: { state: 'unavailable' } }) : request('/api/connections'),
   profile: (profile: Profile): Promise<Profile> => {
     if (!isPublic) return request('/api/profile', profile)
     localStorage.setItem('declar-profile', JSON.stringify(profile))
@@ -105,6 +105,7 @@ export const api = {
   agentsAppMove: (repo: string, from: string, to?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-app-move', { from, to }),
   blankPlace: () => request<{ path: string; name: string }>('/api/blank'),
   createBlank: (path?: string) => request<Workspace>('/api/blank', { path }),
+  runsWeek: (): Promise<{ title: string; provider: Provider }[]> => isPublic ? Promise.resolve([]) : request('/api/runs-week'),
   agentsOverview: (): Promise<ReturnType<typeof agentsOverview>> => isPublic ? Promise.resolve([]) : request('/api/agents'),
   agentsLine: (repo: string): Promise<{ id: string }> => request(scope(repo) + '/agents-line', {}),
   agentsInstall: (repo: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-install', {}),

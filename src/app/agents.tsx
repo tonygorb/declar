@@ -152,7 +152,7 @@ export function AgentsSection({ projects, onManage }: { projects: { id: string; 
   if (!rows) return null
   const row = (mark: ReactNode, name: string, line: string, state: ReactNode, action: ReactNode) =>
     <div className="srow"><span className="lgt">{mark}</span><span className="tx"><b>{name}</b><small>{line}</small></span><span className="sp" />{state}{action}</div>
-  return <><h2>Outside agents</h2><div className="sbox2">
+  return <><div className="sbox2">
     {rows.length ? rows.map(agent => {
       const first = agent.projects[0]
       const last = agent.projects.map(p => p.last).filter(Boolean).sort().at(-1)
@@ -162,7 +162,7 @@ export function AgentsSection({ projects, onManage }: { projects: { id: string; 
         <button className="d-btn on-window sbtn2" onClick={() => onManage(first.id)}>Manage</button>)
     }) : row(<span className="lgi"><Icon name="robot" size={18} /></span>, 'No outside agents yet', 'Claude Code, Codex or Cursor can search, read and draft in your projects through Declar',
       null, <button className="d-btn primary sbtn2" disabled={!projects.length} title={projects.length ? undefined : 'Open a project first'} onClick={() => projects[0] && onManage(projects[0].id)}>Connect an agent</button>)}
-  </div></>
+  </div>{rows.length > 0 && <div style={{ marginTop: 12 }}><button className="d-btn on-window sbtn2" disabled={!projects.length} onClick={() => projects[0] && onManage(projects[0].id)}>Connect an agent</button></div>}</>
 }
 
 // ---------- A change an outside agent drafted (sc-agent-draft): why, what changes, and what the agent did first

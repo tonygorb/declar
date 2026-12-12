@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
 import { applyChanges, emptySystem, type Change, makeProposal, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
-import { defaultProfile, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
+import { defaultProfile, providers, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 const cssColor = (token: ReturnType<typeof resolveToken>) => cssValue(token as Token)
 import { formatLike } from './format.ts'
 import { describe, revertDraft } from '../shared/changes.ts'
@@ -92,7 +92,7 @@ export function remoteOf(repo: Repo) {
   } catch { return undefined }
 }
 export function setProfile(input: unknown) {
-  const profile = z.object({ name: z.string().trim().min(1).max(70), initials: z.string().trim().min(1).max(4), theme: z.enum(['system', 'light', 'dark']), provider: z.enum(['claude', 'codex']) }).parse(input)
+  const profile = z.object({ name: z.string().trim().min(1).max(70), initials: z.string().trim().min(1).max(4), theme: z.enum(['system', 'light', 'dark']), provider: z.enum(providers) }).parse(input)
   withLock(join(dataPath, 'settings.lock'), () => write(settingsPath, { ...settings(), profile }))
   return profile
 }

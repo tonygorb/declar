@@ -1,4 +1,4 @@
-// Hash routes, one per place on the design's Sitemap: Home, Projects, Library, Settings, First run, and a project's areas.
+// Hash routes, one per place on the design's Sitemap: Home, Projects, Library, Guides, Settings, First run, and a project's areas.
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
@@ -18,6 +18,7 @@ export const viewsOf = (area: Area) => views[area]
 export type Route =
   | { page: 'home' | 'projects' | 'library' | 'settings' | 'welcome' }
   | { page: 'first'; step: number }
+  | { page: 'guides'; guide?: string }
   | { page: 'project'; id: string; area: Area; view?: string; entry?: string }
 
 export function parse(hash: string): Route {
@@ -26,6 +27,7 @@ export function parse(hash: string): Route {
     const area = (parts[2] && parts[2] in areas ? parts[2] : 'overview') as Area
     return { page: 'project', id: parts[1], area, view: parts[3], entry: parts[4] }
   }
+  if (parts[0] === 'guides') return { page: 'guides', guide: parts[1] }
   if (parts[0] === 'first') return { page: 'first', step: Number(parts[1]) || 1 }
   if (parts[0] === 'projects' || parts[0] === 'library' || parts[0] === 'settings' || parts[0] === 'welcome') return { page: parts[0] }
   return { page: 'home' }
@@ -34,6 +36,7 @@ export function parse(hash: string): Route {
 export function href(route: Route): string {
   if (route.page === 'project') return '#/' + ['p', route.id, route.area, route.view, route.entry].filter(Boolean).map(x => encodeURIComponent(x!)).join('/')
   if (route.page === 'first') return '#/first/' + route.step
+  if (route.page === 'guides') return '#/guides' + (route.guide ? '/' + encodeURIComponent(route.guide) : '')
   return route.page === 'home' ? '#/' : '#/' + route.page
 }
 export const go = (route: Route) => { location.hash = href(route) }

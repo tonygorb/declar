@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
-import type { Repo } from '../shared/workspace.ts'
+import { providers, signInCommands, type Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun } from './composer.ts'
 import { dataDir, dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, pullRequestState, updateFromMain } from './publish.ts'
@@ -83,6 +83,14 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'GET' && url.pathname === '/api/connections') return json(res, await connections())
       if (req.method === 'GET' && url.pathname === '/api/projects') return json(res, projects())
       if (req.method === 'GET' && url.pathname === '/api/agents') return json(res, agentsOverview(toolSpecs.map(tool => tool.name)))
+      // Settings › Usage (sc-settings-usage): Declar's own conversations started in the last seven days, in every project, newest first
+      if (req.method === 'GET' && url.pathname === '/api/runs-week') {
+        const since = Date.now() - 7 * 86_400_000
+        const runs = projects().flatMap(project => { try { return threads(project) } catch { return [] } })
+          .filter(thread => Date.parse(thread.created) >= since && thread.messages.some(message => message.role === 'assistant'))
+          .sort((a, b) => Date.parse(b.created) - Date.parse(a.created)).map(thread => ({ title: thread.title, provider: thread.provider }))
+        return json(res, runs)
+      }
       if (req.method === 'GET' && url.pathname === '/api/repos') return json(res, localRepos())
       if (req.method === 'GET' && url.pathname === '/api/library') return json(res, libraryIndex().map(entry => ({ ...entry, workspace: libraryWorkspaceId(entry.id) })))
       const library = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)$/)
@@ -92,8 +100,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'POST' && url.pathname === '/api/choose-folder') return json(res, { path: await chooseFolder(z.object({ prompt: z.enum(['repo', 'system', 'app']).optional() }).parse(payload ?? {}).prompt) })
       if (req.method === 'POST' && url.pathname === '/api/sign-in') {
         // Sign-in happens in the tool itself, on the person's own account; Declar only opens it in a terminal.
-        const tool = z.object({ tool: z.enum(['claude', 'codex', 'github']) }).parse(payload).tool
-        const command = { claude: 'claude auth login', codex: 'codex login', github: 'gh auth login --web' }[tool]
+        const tool = z.object({ tool: z.enum([...providers, 'github']) }).parse(payload).tool
+        const command = signInCommands[tool]
         if (process.platform === 'darwin') spawn('osascript', ['-e', `tell application "Terminal" to do script "${command}"`, '-e', 'tell application "Terminal" to activate'], { stdio: 'ignore', detached: true }).unref()
         return json(res, { command, opened: process.platform === 'darwin' })
       }

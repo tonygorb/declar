@@ -142,7 +142,7 @@ export function Engine({ name, off, onClick, open }: { name: AgentName; off?: bo
 }
 
 // The agent picker in every composer (Home, a project, the first run): the button, and its menu of agents with their marks,
-// sized to its rows and anchored above the button's right edge. A row that isn't ready says why.
+// 200 wide, rising from the pressed pill with right edges aligned (sc-agent-menu). A row that can't run says so in one word.
 export function EnginePicker<T extends string>({ value, options, onPick, connections }: {
   value: T; options: { id: T; name: AgentName }[]; onPick: (id: T) => void; connections?: Partial<Record<string, ProviderState>>
 }) {
@@ -158,8 +158,7 @@ export function EnginePicker<T extends string>({ value, options, onPick, connect
         const s = state(o.id)
         return <button key={o.id} role="menuitemradio" aria-checked={o.id === value} className={cx('it', o.id === value && 'on')} onClick={() => { close(); if (o.id !== value) onPick(o.id) }}>
           <AgentMark name={o.name} size={16} /><span>{o.name}</span><span className="sp" />
-          {s && s.state !== 'ready' && <small>{s.state === 'unavailable' ? 'Not installed' : 'Not signed in'}</small>}
-          {o.id === value ? <Icon name="check" size={14} /> : <span style={{ width: 14 }} />}</button>
+          {o.id === value ? <Icon name="check" size={14} /> : s && s.state !== 'ready' ? <small>{s.state === 'unavailable' ? 'Install' : 'Sign in'}</small> : null}</button>
       })}
     </Popover>}
   </span>

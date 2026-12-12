@@ -1,0 +1,3 @@
+#!/bin/sh
+# A stand-in for the grok CLI (Grok Build) in tests: signed in, one scripted headless turn. Never reaches xAI.
+exec node "$(dirname "$0")/../fake-grok.mjs" "$@"

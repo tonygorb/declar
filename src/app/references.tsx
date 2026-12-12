@@ -69,13 +69,15 @@ export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?
   const file = useRef<HTMLInputElement>(null)
   const room = maxReferences - items.length
   useEffect(() => () => items.forEach(item => item.thumb && URL.revokeObjectURL(item.thumb)), [])  // eslint-disable-line react-hooks/exhaustive-deps
-  const addLink = () => {
-    if (!text.trim()) return
-    const reference = linkReference(text)
+  // A website link on its own is a reference: it becomes a chip when pasted or on Enter, and a typed one counts for Draft (12 Dec)
+  const typed = linkReference(text)
+  const addLink = (value = text) => {
+    if (!value.trim()) return
+    const reference = linkReference(value)
     if (!reference) return setError('That is not a web address. Paste a link like example.com, or drop an image.')
-    if (items.some(item => item.reference.kind === 'link' && reference.kind === 'link' && item.reference.url === reference.url)) return setError('That link is already here.')
+    if (items.some(item => item.reference.kind === 'link' && reference.kind === 'link' && item.reference.url === reference.url)) { setText(''); return setError('That link is already here.') }
     if (room < 1) return setError('Up to ' + maxReferences + ' references.')
-    setError(''); setItems([...items, { reference }]); setText('')
+    setError(''); setItems(current => [...current, { reference }]); setText('')
   }
   const addImages = async (files: File[]) => {
     setError('')
@@ -85,9 +87,12 @@ export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?
     }
   }
   const draft = async () => {
-    if (!choice.repo || !items.length) return
+    // A link still in the field goes with the others
+    const all = typed && room > 0 && !items.some(item => item.reference.kind === 'link' && typed.kind === 'link' && item.reference.url === typed.url) ? [...items, { reference: typed }] : items
+    if (!choice.repo || !all.length) return
+    if (all !== items) { setItems(all); setText('') }
     setBusy(true); setError('')
-    try { await onDraft(choice.repo, items.map(item => item.reference)) } catch (e) { setError((e as Error).message); setBusy(false) }
+    try { await onDraft(choice.repo, all.map(item => item.reference)) } catch (e) { setError((e as Error).message); setBusy(false) }
   }
   return <Dialog title="Start from references" icon="image" close={close}
     lede="Add links or screenshots you like. Declar drafts one system from them, as a change you review.">
@@ -98,9 +103,15 @@ export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?
         <div><b>{shown(reference)}</b><small>{reference.kind === 'link' ? 'Link' : `Image · ${reference.width} × ${reference.height}`}</small></div>
         <button className="rx" aria-label={'Remove ' + shown(reference)} onClick={() => setItems(items.filter((_, i) => i !== index))}><Icon name="x" size={14} /></button></div>)}
       <label className="radd"><Icon name="plus" size={14} />
-        <input value={text} disabled={room < 1} onChange={event => { setText(event.target.value); setError('') }} placeholder="Paste a link or drop an image" aria-label="Paste a link or drop an image" autoFocus
+        <input value={text} disabled={room < 1} onChange={event => { setText(event.target.value); setError('') }} placeholder="Paste a website link or drop an image" aria-label="Paste a website link or drop an image" autoFocus
           onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addLink() } }}
-          onPaste={event => { const pictures = [...event.clipboardData.files].filter(f => f.type.startsWith('image/')); if (pictures.length) { event.preventDefault(); void addImages(pictures) } else window.setTimeout(() => undefined) }} />
+          onPaste={event => {
+            const pictures = [...event.clipboardData.files].filter(f => f.type.startsWith('image/'))
+            if (pictures.length) { event.preventDefault(); void addImages(pictures); return }
+            // A pasted web address becomes a chip at once, when the field held nothing else
+            const pasted = event.clipboardData.getData('text')
+            if (!text.trim() && linkReference(pasted)) { event.preventDefault(); addLink(pasted) }
+          }} />
         <button className="d-btn quiet" style={{ height: 28 }} onClick={() => file.current?.click()} disabled={room < 1}>Add image</button>
         <input ref={file} type="file" accept="image/*" multiple hidden onChange={event => { void addImages([...(event.target.files || [])]); event.target.value = '' }} /></label>
     </div>
@@ -108,7 +119,7 @@ export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?
     <RepoRow choice={choice} />
     {(error || choice.error) && <p className="d-err">{error || choice.error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={onBack}>Back</button>
-      <button className="d-btn primary" disabled={!choice.repo || !items.length || busy} onClick={() => void draft()}>Draft a system</button></div>
+      <button className="d-btn primary" disabled={!choice.repo || !(items.length || typed) || busy} onClick={() => void draft()}>Draft a system</button></div>
   </Dialog>
 }
 
