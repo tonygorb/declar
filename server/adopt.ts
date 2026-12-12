@@ -99,7 +99,7 @@ export function adopt(repo: Repo, author: string) {
 // ---------- The import run
 export type Step = { text: string; value: string; bad?: boolean }
 export type Capture = { id: string; name: string; path: string; mode: string; status: 'waiting' | 'capturing' | 'done' | 'failed'; error?: string; file?: string; marks?: Marks }
-export type Question = { id: string; kind: 'merge' | 'mode'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string; values?: number; where?: string }
+export type Question = { id: string; kind: 'merge' | 'mode' | 'fontsize'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string; values?: number; where?: string }
 export type ImportRun = {
   thread: string; started: string; finished?: string
   status: 'asking' | 'starting' | 'capturing' | 'wont-start' | 'done' | 'stopped'
@@ -113,6 +113,14 @@ export const importRun = (repo: Repo) => readData<ImportRun | null>(repo, runFil
 const save = (repo: Repo, run: ImportRun) => { writeData(repo, runFile, run); return run }
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 const home = (path: string) => process.env.HOME && path.startsWith(process.env.HOME + '/') ? '~' + path.slice(process.env.HOME.length) : path
+
+/** The font sizes the repo's stylesheets write out, as px, each once. */
+export function fontSizesIn(files: { path: string; text: string }[]) {
+  const sizes = new Map<string, number>()
+  for (const { path, text } of files) if (/\.(css|scss)$/.test(path)) for (const m of text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/font-size\s*:\s*([\d.]+)(px|rem)\b/g)) sizes.set(m[1] + m[2], parseFloat(m[1]) * (m[2] === 'rem' ? 16 : 1))
+  return [...sizes.values()].filter((px, i, all) => all.indexOf(px) === i)
+}
+const trimPx = (px: number) => String(Math.round(px * 100) / 100) + 'px'
 
 /** Starts an import: reads the code, drafts the change, asks before it runs the app (or, trusted, starts it). */
 export function startImport(repo: Repo) {
@@ -144,6 +152,15 @@ export function startImport(repo: Repo) {
     const css = best.kind === 'css' ? readFileSync(join(repo.path, best.file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '') : ''
     questions.push({ id: 'mode:' + mode, kind: 'mode', mode, values: n, where: themeSelector(css, mode), text: 'Your ' + (best.kind === 'css' ? 'CSS' : 'tokens file') + ' has a ' + mode + ' theme the system doesn’t know about: ' + plural(n, 'value') + '. Add ' + mode + ' as a mode?',
       options: [{ id: 'add', label: 'Add ' + mode + ' as a mode', recommended: true }, { id: 'leave', label: 'Leave it in the ' + (best.kind === 'css' ? 'CSS' : 'file') }] })
+  }
+  // The font sizes the code writes out, when the system has no type tokens for them (declar has 19). Whether to make a type scale is not drawn yet, so the one
+  // thing asked is whether to keep them as they are.
+  const sizes = fontSizesIn(sources(repo)).sort((a, b) => a - b)
+  const typeTokens = Object.values(after.tokens).some(token => token.type === 'typography')
+  if (sizes.length && !typeTokens) {
+    const half = sizes.filter(px => px % 1)
+    questions.push({ id: 'fontsize', kind: 'fontsize', values: sizes.length, text: 'Your CSS writes out ' + plural(sizes.length, 'font size') + (sizes.length > 1 ? ', from ' + trimPx(sizes[0]) + ' to ' + trimPx(sizes[sizes.length - 1]) : ', ' + trimPx(sizes[0])) + (half.length ? ', ' + half.length + ' of them ' + (half.every(px => px % 1 === 0.5) ? 'on half pixels' : 'between whole pixels') : '') + ', and the system has no type tokens for them.',
+      options: [{ id: 'keep', label: 'Keep the font sizes for now', recommended: true }] })
   }
   const proposal = draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${best.file}: ${plural(tokens.length, 'token')}${modes.length ? ' in ' + modes.join(' and ') : ''}.`, changes }, 'Declar')
   const thread: Thread = { id: randomUUID(), title: 'Import from code', provider: getSettings().profile.provider, created: new Date().toISOString(),

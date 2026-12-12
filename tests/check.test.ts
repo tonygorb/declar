@@ -144,7 +144,9 @@ test('Import from code reads globals.css, drafts one change and asks before it r
   assert.equal(run.ask, 'run')
   assert.equal(run.command, 'npm run dev')
   assert.deepEqual(run.steps.map(s => s.text), ['Read app/globals.css', 'Found a Dark theme in the CSS'])
-  assert.deepEqual(run.questions, [])
+  // The app's stylesheet writes out a font size and the system has no type tokens: the one question asked
+  assert.deepEqual(run.questions.map(q => [q.id, q.kind, q.values]), [['fontsize', 'fontsize', 1]])
+  assert.match(run.questions[0].text, /^Your CSS writes out 1 font size, 10px, and the system has no type tokens for them\.$/)
   const ws = store.workspace(repo)
   assert.equal(ws.proposals[0].title, 'Import the styles in this repo')
   assert.equal(store.threads(repo)[0].messages[0].text, 'Import the styles in this repo.')
@@ -190,5 +192,5 @@ test('a Dark theme the system does not have yet becomes a question that says whe
   const question = run.questions.find(q => q.kind === 'mode')!
   assert.equal(question.where, '.dark')
   assert.ok(question.values! > 0)
-  assert.equal(run.questions.length, 1)
+  assert.deepEqual(run.questions.map(q => q.kind), ['mode', 'fontsize'])
 })
