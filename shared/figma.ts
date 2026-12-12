@@ -21,7 +21,7 @@ export type Read = {
   deprecated: number
   variables: number
   skipped: { what: string; count: number }[]
-  collections: { name: string; modes: string[]; variables: number }[]
+  collections: { name: string; named: boolean; modes: string[]; variables: number }[]
   issues: string[]
 }
 
@@ -235,7 +235,7 @@ export function readFigma(files: TokenFile[]): Read {
     kind: 'figma', format: 'Figma variables export', title: titleOf(files, collections), modes, tokens: kept, groups: [...byGroup],
     hidden: hidden.filter(id => kept[id]), deprecated: 0, variables,
     skipped: [...skipped].map(([what, count]) => ({ what, count })),
-    collections: collections.map(c => ({ name: c.name, modes: c.modes, variables: c.vars.size })), issues
+    collections: collections.map(c => ({ name: c.name, named: c.named, modes: c.modes, variables: c.vars.size })), issues
   }
 }
 

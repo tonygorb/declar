@@ -12,6 +12,8 @@ export type Upload = { name: string; data: string; path?: string }
 export type Ask = 'modes' | 'hidden'
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 const list = (items: string[]) => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0] ?? ''
+/** Collections by name; one Declar could not name (no zip, folder or alias names it) is counted, not called "Collection 3" */
+const names = (collections: Read['collections']) => { const unnamed = collections.filter(c => !c.named).length; return list([...collections.filter(c => c.named).map(c => c.name), ...(unnamed ? [plural(unnamed, collections.length > unnamed ? 'other collection' : 'collection')] : [])]) }
 
 /** The dropped files as text. A .fig file (Figma's own binary, a ZIP with canvas.fig inside, or the bare fig-kiwi blob) is named, not read. */
 export function decodeUploads(uploads: Upload[]): { files: TokenFile[]; fig?: string } {
@@ -137,7 +139,7 @@ export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, a
   const aliases = aliasCount(read.tokens)
   const steps = read.kind === 'figma'
     ? [{ label: 'Read the variables', detail: primary!.variables.toLocaleString('en-US') + (read.modes.length > 1 ? ' in ' + read.modes.length + ' modes' : '') },
-      ...(others.length ? [{ label: 'Read ' + list(others.map(c => c.name)), detail: others.reduce((sum, c) => sum + c.variables, 0).toLocaleString('en-US') }] : []),
+      ...(others.length ? [{ label: 'Read ' + names(others), detail: others.reduce((sum, c) => sum + c.variables, 0).toLocaleString('en-US') }] : []),
       ...(aliases ? [{ label: 'Followed aliases', detail: aliases.toLocaleString('en-US') + ' kept as aliases' }] : [])]
     : [{ label: 'Read the tokens', detail: n.toLocaleString('en-US') + (read.modes.length > 1 ? ' in ' + read.modes.length + ' modes' : '') },
       ...(aliases ? [{ label: 'Followed aliases', detail: aliases.toLocaleString('en-US') + ' kept as aliases' }] : [])]
@@ -163,7 +165,7 @@ function pills(read: Read) {
   const follow = aliasCount(read.tokens) ? [{ icon: 'link-simple', label: 'Aliases', line: 'Following aliases' }] : []
   return read.kind === 'figma'
     ? [{ icon: 'stack', label: plural(primary!.variables, 'variable'), line: 'Reading the variables' },
-      ...(others.length ? [{ icon: 'text-aa', label: rest.toLocaleString('en-US') + ' in ' + list(others.map(c => c.name)), line: 'Reading ' + list(others.map(c => c.name)) }] : []),
+      ...(others.length ? [{ icon: 'text-aa', label: rest.toLocaleString('en-US') + ' in ' + names(others), line: 'Reading ' + names(others) }] : []),
       ...follow, { icon: 'git-diff', label: 'Proposal', line: 'Writing the proposal' }]
     : [{ icon: 'stack', label: plural(Object.keys(read.tokens).length, 'token'), line: 'Reading the tokens' },
       ...follow, { icon: 'git-diff', label: 'Proposal', line: 'Writing the proposal' }]
