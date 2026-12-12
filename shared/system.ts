@@ -57,6 +57,8 @@ export type Proposal = Draft & {
   // Where a change came from, when it is not a plain edit: a Library system duplicated into this repo (themes is unset until the question is answered),
   // or a system Declar drafted from the person's references. `thread` is the conversation it was made in.
   origin?: { kind: 'library'; id: string; thread: string; themes?: 'all' | 'default' } | { kind: 'references'; thread: string }
+    // A change an outside agent (Cursor, Claude Code, Codex) drafted through Declar's MCP server; `calls` is what it did first, in words.
+    | { kind: 'agent'; agent: string; calls: string[] }
 }
 export { tokenTypes, type TokenType } from './tokens.ts'
 

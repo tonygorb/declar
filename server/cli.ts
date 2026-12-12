@@ -16,7 +16,7 @@ try {
   } else {
     const repo = getRepo(values.repo || process.cwd())
     if (action === 'mcp') {
-      await (await import('./tools.ts')).startMcp(repo, { author: values.author || 'External agent', base: values.revision })
+      await (await import('./tools.ts')).startMcp(repo, { author: values.author, base: values.revision })
     } else if (action === 'export' && format && Object.hasOwn(exportSystem, format)) {
       const state = readSystem(repo)
       if (!state.initialized) throw new Error('Create a design system first.')

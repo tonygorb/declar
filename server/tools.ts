@@ -3,6 +3,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { cssName, exportName, importChanges, modesOf, exportSystem, importTokens, proposalInput, resolveToken, searchSystem, tokenValue, type EntryKind, type System } from '../shared/system.ts'
 import type { Repo } from '../shared/workspace.ts'
+import type { Proposal } from '../shared/system.ts'
+import { agentNames, agentOf, recordCall } from './agents.ts'
 import { draftProposal, readSystem } from './store.ts'
 import { isLibraryRepo } from './library.ts'
 
@@ -28,12 +30,12 @@ export function summarize(system: System, entry: ReturnType<typeof searchSystem>
   }
 }
 
-type ToolContext = { author: string; base?: string; onProposal?: (id: string) => void; onSource?: (key: string) => void }
+type ToolContext = { author?: string; base?: string; origin?: Proposal['origin']; onProposal?: (id: string) => void; onSource?: (key: string) => void }
 export function systemTool(repo: Repo, name: string, data: unknown, context: ToolContext): unknown {
   const { system, revision } = readSystem(repo)
   const propose = (input: unknown) => {
     if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only. Tell the person to duplicate it into their repo to change it.')
-    const proposal = draftProposal(repo, input, context.author, context.base)
+    const proposal = draftProposal(repo, input, context.author || 'External agent', context.base, context.origin)
     context.onProposal?.(proposal.id)
     return { id: proposal.id, title: proposal.title, status: proposal.status }
   }
@@ -68,12 +70,29 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
   }
 }
 
-export async function startMcp(repo: Repo, context: ToolContext = { author: 'External agent' }) {
+/** What an outside agent did, in words, for the change it drafts next ("Cursor searched the system, read radius.panel, then proposed this"). */
+function said(tool: string, data: unknown) {
+  const input = (data ?? {}) as { id?: string; format?: string }
+  return tool === 'search_system' ? 'searched the system' : tool === 'read_entry' && input.id ? 'read ' + input.id : tool === 'export_system' ? 'exported the system' + (input.format ? ' as ' + input.format : '') : ''
+}
+
+export async function startMcp(repo: Repo, context: ToolContext = {}) {
   const mcp = new McpServer({ name: 'Declar', version: '0.1.0' })
+  const calls: string[] = []
   for (const tool of toolSpecs) {
     mcp.registerTool(tool.name, { description: tool.description, inputSchema: tool.input }, (data: unknown) => {
       try {
-        return { content: [{ type: 'text' as const, text: JSON.stringify(systemTool(repo, tool.name, data, context)) }] }
+        // Declar's own conversation passes --author; an outside agent doesn't, so Declar names it from what it announces
+        // (Cursor, Claude Code, Codex) and counts its calls, which is how Connect knows it is connected.
+        const client = mcp.server.getClientVersion()?.name
+        const outside = !context.author
+        const agent = outside ? agentOf(client) : undefined
+        const author = context.author || (agent ? agentNames[agent] : client) || 'External agent'
+        if (agent) { try { recordCall(repo.path, agent, tool.name) } catch { /* a call never fails because the log can't be written */ } }
+        const result = systemTool(repo, tool.name, data, { ...context, author, ...(outside ? { origin: { kind: 'agent' as const, agent: author, calls: calls.slice(-6) } } : {}), onProposal: () => { calls.length = 0 } })
+        const line = said(tool.name, data)
+        if (outside && line && calls.at(-1) !== line) calls.push(line)
+        return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
       } catch (error) {
         return { isError: true, content: [{ type: 'text' as const, text: error instanceof Error ? error.message : 'The tool failed.' }] }
       }
