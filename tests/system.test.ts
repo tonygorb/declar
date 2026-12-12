@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyChanges, emptySystem, hexColor, importTokens, tokenValue, validateSystem, writeCss, writeDtcg } from '../shared/system.ts'
+import { applyChanges, emptySystem, hexColor, importTokens, tokenValue, validateSystem, writeCss, writeDtcg, writeResolver } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 
 test('round-trips shared tokens and keeps aliases in CSS', () => {
-  const output = importTokens(JSON.parse(writeDtcg(starterSystem)))
+  const output = importTokens(JSON.parse(writeResolver(starterSystem)))
   assert.deepEqual(output.issues, [])
   assert.deepEqual(output.tokens, starterSystem.tokens)
   assert.match(writeCss(starterSystem), /--action-focus: var\(--action-primary\)/)

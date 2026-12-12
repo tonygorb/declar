@@ -17,9 +17,11 @@ const themed: System = validateSystem({
   }
 })
 
+const plain = validateSystem({ version: 1, name: 'Plain', tokens: { 'gray.0': { type: 'color', value: rgb(1, 1, 1) } }, components: {}, guidelines: {} })
+
 test('a version 1 file stays version 1 with no modes', () => {
-  assert.equal(starterSystem.version, 1)
-  assert.equal(starterSystem.modes, undefined)
+  assert.equal(plain.version, 1)
+  assert.equal(plain.modes, undefined)
   assert.equal(themed.version, 2)
 })
 
@@ -34,7 +36,7 @@ test('CSS writes the first mode on :root and each other mode on its own selector
   assert.match(css, /^:root \{\n[^}]*--surface-page: var\(--gray-0\);/)
   assert.match(css, /\[data-theme="dark"\] \{\n  --ink-primary: var\(--gray-0\);\n  --surface-page: var\(--gray-9\);\n\}/)
   assert.match(css, /@media \(prefers-color-scheme: dark\) \{\n  :root:not\(\[data-theme\]\), \[data-theme="system"\] \{\n    --ink-primary: var\(--gray-0\);/)
-  assert.doesNotMatch(writeCss(starterSystem), /data-theme/)
+  assert.doesNotMatch(writeCss(plain), /data-theme/)
 })
 
 test('rejects a mode value of the wrong type, an unknown mode and a repeated first mode', () => {
@@ -125,7 +127,14 @@ test('a modes change adds a mode, and removing a mode drops its values', () => {
 
 test('an import with new modes proposes the modes first', () => {
   const result = importTokens(JSON.parse(writeResolver(themed)), {}, {})
-  const changes = importChanges(result, starterSystem)
+  const changes = importChanges(result, plain)
   assert.deepEqual(changes[0], { kind: 'modes', id: 'modes', value: ['Light', 'Dark'] })
   assert.equal(changes.length, 1 + Object.keys(themed.tokens).length)
+})
+
+test("Declar's own system holds the design's tokens in Light and Dark", () => {
+  assert.deepEqual(starterSystem.modes, ['Light', 'Dark'])
+  assert.equal(tokenValue(resolveToken(starterSystem.tokens, 'page', 'Dark')), '#121212')
+  assert.equal(tokenValue(resolveToken(starterSystem.tokens, 'ink')), '#0a0a0a')
+  assert.match(writeCss(starterSystem), /--type-heading-letter-spacing: -0.15px;/)
 })
