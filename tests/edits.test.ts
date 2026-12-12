@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { addModeDraft, addTokenDraft, editTokenDraft, parseValue, removeTokenDraft, valueToText } from '../shared/edits.ts'
+import { applyChanges, hexColor, makeProposal, validateSystem, emptySystem, valueIn } from '../shared/system.ts'
+
+const color = (hex: string, description = '') => ({ type: 'color' as const, value: hexColor(hex), description })
+const system = validateSystem({
+  ...emptySystem('Test'), modes: ['Light', 'Dark'],
+  tokens: {
+    'surface.panel': { ...color('#ffffff'), modes: { Dark: hexColor('#111111') } },
+    'action.primary': color('#304ee2'),
+    'action.focus': { type: 'color', value: '{action.primary}', description: 'Focus follows the primary action.' },
+    'space.2': { type: 'dimension', value: { value: 8, unit: 'px' }, description: '' },
+    'type.body': { type: 'typography', value: { fontFamily: 'Geist', fontSize: { value: 13, unit: 'px' }, fontWeight: 400, letterSpacing: { value: 0, unit: 'px' }, lineHeight: 1.4 }, description: '' }
+  }
+})
+
+test('typed values become DTCG values', () => {
+  assert.deepEqual(parseValue('color', '#fff'), hexColor('#ffffff'))
+  assert.deepEqual(parseValue('color', '{action.primary}'), '{action.primary}')
+  assert.deepEqual(parseValue('dimension', '12'), { value: 12, unit: 'px' })
+  assert.deepEqual(parseValue('dimension', '0.75rem'), { value: 0.75, unit: 'rem' })
+  assert.deepEqual(parseValue('fontFamily', 'Geist, system-ui'), ['Geist', 'system-ui'])
+  assert.equal(parseValue('fontWeight', '500'), 500)
+  assert.equal(parseValue('fontWeight', 'bold'), 'bold')
+  assert.deepEqual(parseValue('duration', '200'), { value: 200, unit: 'ms' })
+  assert.throws(() => parseValue('color', 'blue'), /hex color/)
+  assert.throws(() => parseValue('dimension', '12em'), /size/)
+  assert.throws(() => parseValue('color', '{oops'), /hex color/)
+  assert.throws(() => parseValue('color', ''), /Enter a value/)
+})
+
+test('values read back as typed', () => {
+  assert.equal(valueToText(system.tokens['action.focus']), '{action.primary}')
+  assert.equal(valueToText(system.tokens['surface.panel'], 'Dark'), '#111111')
+  assert.equal(valueToText(system.tokens['surface.panel'], 'Light'), '#ffffff')
+})
+
+test('editing a mode value drafts one token change that applies cleanly', () => {
+  const draft = editTokenDraft(system, 'surface.panel', { description: '', values: { Light: '#ffffff', Dark: '#222222' } })!
+  assert.equal(draft.title, 'Edit surface.panel')
+  assert.equal(draft.rationale, 'surface.panel Dark: #111111 to #222222')
+  const next = applyChanges(system, draft.changes)
+  assert.deepEqual(valueIn(next.tokens['surface.panel'], 'Dark'), hexColor('#222222'))
+  assert.deepEqual(valueIn(next.tokens['surface.panel'], 'Light'), hexColor('#ffffff'))
+  assert.equal(makeProposal(draft, system, 'rev', 'you').status, 'pending')
+})
+
+test('a mode left the same as the first follows it, and an empty mode follows it too', () => {
+  const draft = editTokenDraft(system, 'surface.panel', { description: '', values: { Light: '#eeeeee', Dark: '' } })!
+  const token = applyChanges(system, draft.changes).tokens['surface.panel']
+  assert.equal(token.modes, undefined)
+  assert.deepEqual(token.value, hexColor('#eeeeee'))
+})
+
+test('nothing changed, no draft; a bad value says what is wrong, with the mode', () => {
+  assert.equal(editTokenDraft(system, 'surface.panel', { description: '', values: { Light: '#ffffff', Dark: '#111111' } }), undefined)
+  assert.throws(() => editTokenDraft(system, 'surface.panel', { description: '', values: { Light: '#ffffff', Dark: 'dark' } }), /^Error: Dark: Enter a hex color/)
+  assert.throws(() => editTokenDraft(system, 'action.focus', { description: '', values: { Light: '{nothing}', Dark: '' } }), /Unknown token nothing/)
+})
+
+test('an alias can be pointed at another token; a composite token changes only its description', () => {
+  const alias = editTokenDraft(system, 'action.focus', { description: 'Focus follows the primary action.', values: { Light: '{action.primary}', Dark: '#3452E2' } })!
+  assert.deepEqual(applyChanges(system, alias.changes).tokens['action.focus'].modes, { Dark: hexColor('#3452e2') })
+  const type = editTokenDraft(system, 'type.body', { description: 'Body text', values: {} })!
+  assert.equal(applyChanges(system, type.changes).tokens['type.body'].description, 'Body text')
+})
+
+test('adding a token needs a free name and a first-mode value', () => {
+  const draft = addTokenDraft(system, { key: 'feedback.success', type: 'color', description: '', values: { Light: '#26714B', Dark: '#57C98C' } })
+  assert.equal(draft.title, 'Add feedback.success')
+  const added = applyChanges(system, draft.changes).tokens['feedback.success']
+  assert.deepEqual(added.modes, { Dark: hexColor('#57c98c') })
+  assert.throws(() => addTokenDraft(system, { key: 'action.primary', type: 'color', description: '', values: { Light: '#000' } }), /already exists/)
+  assert.throws(() => addTokenDraft(system, { key: 'a b', type: 'color', description: '', values: { Light: '#000' } }), /./)
+  assert.throws(() => addTokenDraft(system, { key: 'x.y', type: 'color', description: '', values: { Light: '' } }), /Light: Enter a value/)
+  const same = addTokenDraft(system, { key: 'feedback.warn', type: 'color', description: '', values: { Light: '#B45309', Dark: '' } })
+  assert.equal(applyChanges(system, same.changes).tokens['feedback.warn'].modes, undefined)
+})
+
+test('adding a mode starting from the first mode writes only the new list; from another mode it copies what differs', () => {
+  const fromFirst = addModeDraft(system, { name: 'High contrast', from: 'Light' })
+  assert.deepEqual(fromFirst.changes.map(c => c.kind), ['modes'])
+  const fromDark = addModeDraft(system, { name: 'High contrast', from: 'Dark' })
+  assert.deepEqual(fromDark.changes.map(c => c.id), ['modes', 'surface.panel'])
+  const next = applyChanges(system, fromDark.changes)
+  assert.deepEqual(next.modes, ['Light', 'Dark', 'High contrast'])
+  assert.deepEqual(valueIn(next.tokens['surface.panel'], 'High contrast'), hexColor('#111111'))
+  assert.throws(() => addModeDraft(system, { name: 'dark' }), /already a mode/)
+  assert.throws(() => addModeDraft(system, { name: '' }), /Name the mode/)
+})
+
+test('a system with one implicit mode names it when it gains a second', () => {
+  const single = validateSystem({ ...emptySystem('One'), tokens: { ink: color('#111111') } })
+  assert.throws(() => addModeDraft(single, { name: 'Dark' }), /Name the mode this system has now/)
+  const draft = addModeDraft(single, { name: 'Dark', first: 'Light' })
+  assert.deepEqual(applyChanges(single, draft.changes).modes, ['Light', 'Dark'])
+})
+
+test('removing a token that another token refers to is refused', () => {
+  assert.throws(() => removeTokenDraft(system, 'action.primary'), /Unknown token action.primary/)
+  assert.equal(removeTokenDraft(system, 'space.2').changes[0].kind, 'token')
+})

@@ -1,0 +1,156 @@
+// Manual edits as proposals: what a person types in the editor panel, the Add token and Add mode dialogs, turned into a
+// draft the same way an agent's is. Nothing is written to the repo until the person applies the change.
+import { isAlias, valueText, type TokenType } from './tokens.ts'
+import { applyChanges, hexColor, modeName, modesOf, tokenSchema, valueIn, type Change, type Draft, type System, type Token } from './system.ts'
+import { readValue } from './css-tokens.ts'
+
+/** The types the editor panel can write. The rest (typography, shadow, border, transition, gradient, stroke style) show their value and change only the description. */
+export const editableTypes: TokenType[] = ['color', 'dimension', 'number', 'duration', 'fontWeight', 'fontFamily', 'cubicBezier']
+export const isEditable = (type: TokenType) => editableTypes.includes(type)
+
+/** A value as it is typed: references as {name}, colors as hex, sizes as 12px. */
+export const valueToText = (token: Token, mode?: string) => valueText(token.type, valueIn(token, mode), key => '{' + key + '}')
+
+const fail = (message: string): never => { throw new Error(message) }
+
+/** Reads what a person typed as a value of the given type. Throws a sentence that says what is wrong. */
+export function parseValue(type: TokenType, input: string): unknown {
+  const text = input.trim()
+  if (!text) fail('Enter a value.')
+  if (isAlias(text)) return text
+  if (/^\{.*\}$/.test(text)) fail('A reference is written {token.name}.')
+  switch (type) {
+    case 'color': {
+      if (/^#[0-9a-f]{3}$/i.test(text)) return hexColor('#' + [...text.slice(1)].map(c => c + c).join(''))
+      if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(text)) return hexColor(text)
+      const found = readValue(text)
+      return 'type' in found && found.type === 'color' ? found.value : fail('Enter a hex color such as #304EE2, or a reference such as {action.primary}.')
+    }
+    case 'dimension': {
+      const match = /^(-?\d*\.?\d+)\s*(px|rem)?$/.exec(text)
+      return match ? { value: parseFloat(match[1]), unit: match[2] || 'px' } : fail('Enter a size such as 12px or 0.75rem.')
+    }
+    case 'duration': {
+      const match = /^(\d*\.?\d+)\s*(ms|s)?$/.exec(text)
+      return match ? { value: parseFloat(match[1]), unit: match[2] || 'ms' } : fail('Enter a time such as 200ms or 1.6s.')
+    }
+    case 'number': return /^-?\d*\.?\d+$/.test(text) ? Number(text) : fail('Enter a number.')
+    case 'fontWeight': {
+      if (/^\d+$/.test(text)) return Number(text)
+      return tokenSchema.safeParse({ type: 'fontWeight', value: text }).success ? text : fail('Enter a weight from 1 to 1000, or a name such as bold.')
+    }
+    case 'fontFamily': {
+      const names = text.split(',').map(name => name.trim().replace(/^["']|["']$/g, '')).filter(Boolean)
+      return names.length ? (names.length === 1 ? names[0] : names) : fail('Enter a font name.')
+    }
+    case 'cubicBezier': {
+      const numbers = text.replace(/^cubic-bezier\(|\)$/g, '').split(',').map(part => Number(part.trim()))
+      return numbers.length === 4 && numbers.every(Number.isFinite) ? numbers : fail('Enter four numbers, such as 0, 0, 0.2, 1.')
+    }
+    default: return fail('Declar cannot edit a value of this type yet.')
+  }
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** A token with a value per mode: the first mode is `value`; another mode that matches it is left out, so it follows it. */
+function withValues(base: Token, system: Pick<System, 'modes'>, values: Record<string, unknown>): Token {
+  const modes = modesOf(system)
+  const first = modes.length ? values[modes[0]] : values['']
+  const others: Record<string, unknown> = {}
+  for (const mode of modes.slice(1)) if (mode in values && !same(values[mode], first)) others[mode] = values[mode]
+  const { modes: _dropped, ...rest } = base
+  const next = { ...rest, value: first, ...(Object.keys(others).length ? { modes: others } : {}) }
+  return tokenSchema.parse(next)
+}
+
+/** What changed, in a line: `action.focus Dark: {action.primary} to #3452E2`. */
+function summary(key: string, before: Token, after: Token, system: System) {
+  const lines: string[] = []
+  for (const mode of modesOf(system).length ? modesOf(system) : ['']) {
+    const a = valueToText(before, mode || undefined), b = valueToText(after, mode || undefined)
+    if (a !== b) lines.push(key + (mode ? ' ' + mode : '') + ': ' + a + ' to ' + b)
+  }
+  if (before.description !== after.description) lines.push(key + ': description')
+  return lines.join('\n')
+}
+
+export type TokenEdit = { description: string; values: Record<string, string> }
+
+/**
+ * The draft for editing a token. `values` holds the text in each mode, keyed by mode name ('' when the system has no modes).
+ * Returns undefined when nothing changed. Throws a sentence for a value that cannot be read.
+ */
+export function editTokenDraft(system: System, key: string, edit: TokenEdit): Draft | undefined {
+  const before = system.tokens[key]
+  if (!before) fail('There is no token ' + key + '.')
+  const values: Record<string, unknown> = {}
+  if (isEditable(before.type)) {
+    for (const mode of modesOf(system).length ? modesOf(system) : ['']) {
+      const text = edit.values[mode] ?? ''
+      if (!text.trim() && mode !== (modesOf(system)[0] ?? '')) continue
+      try { values[mode] = parseValue(before.type, text) } catch (error) { fail((mode ? mode + ': ' : '') + (error as Error).message) }
+    }
+  }
+  const after = isEditable(before.type)
+    ? withValues({ ...before, description: edit.description.trim() }, system, values)
+    : { ...before, description: edit.description.trim() }
+  if (same(after, before)) return undefined
+  const draft: Draft = { title: 'Edit ' + key, rationale: summary(key, before, after, system) || 'Edited ' + key + '.', changes: [{ kind: 'token', id: key, value: after }] }
+  applyChanges(system, draft.changes)
+  return draft
+}
+
+export type NewToken = { key: string; type: TokenType; description: string; values: Record<string, string> }
+
+/** The draft for a new token. Every mode needs a value, or reads the first mode's when it is left empty. */
+export function addTokenDraft(system: System, input: NewToken): Draft {
+  const key = input.key.trim()
+  if (!key) fail('Name the token.')
+  if (Object.hasOwn(system.tokens, key)) fail(key + ' already exists.')
+  const values: Record<string, unknown> = {}
+  const modes = modesOf(system).length ? modesOf(system) : ['']
+  for (const mode of modes) {
+    const text = input.values[mode] ?? ''
+    if (!text.trim() && mode !== modes[0]) continue
+    try { values[mode] = parseValue(input.type, text) } catch (error) { fail((mode ? mode + ': ' : '') + (error as Error).message) }
+  }
+  const token = withValues({ type: input.type, value: values[modes[0]], description: input.description.trim() } as Token, system, values)
+  const draft: Draft = { title: 'Add ' + key, rationale: key + ': ' + modes.map(mode => (mode ? mode + ' ' : '') + valueToText(token, mode || undefined)).join(', ') + '.', changes: [{ kind: 'token', id: key, value: token }] }
+  applyChanges(system, draft.changes)
+  return draft
+}
+
+/**
+ * The draft for a new mode: the system's mode list, and a value for the new mode on every token that differs there from the
+ * first mode. A mode with no value of its own follows the first, so copies of the first mode need nothing written.
+ * A system without modes names the one it has (`first`).
+ */
+export function addModeDraft(system: System, input: { name: string; from?: string; first?: string }): Draft {
+  const name = modeName.safeParse(input.name)
+  if (!name.success) fail('Name the mode with letters, numbers, spaces, dashes or underscores.')
+  const existing = modesOf(system)
+  const first = input.first?.trim()
+  const list = existing.length ? existing : [first || fail('Name the mode this system has now.')]
+  const added = name.data!
+  if (list.some(mode => mode.toLowerCase() === added.toLowerCase())) fail('There is already a mode called ' + added + '.')
+  const from = input.from && list.includes(input.from) ? input.from : list[0]
+  const changes: Change[] = [{ kind: 'modes', id: 'modes', value: [...list, added] }]
+  if (from !== list[0]) {
+    for (const [key, token] of Object.entries(system.tokens)) {
+      const value = valueIn(token, existing.length ? from : undefined)
+      if (!same(value, token.value)) changes.push({ kind: 'token', id: key, value: tokenSchema.parse({ ...token, modes: { ...token.modes, [added]: value } }) })
+    }
+  }
+  const draft: Draft = { title: 'Add mode ' + added, rationale: 'Every token has a value in ' + added + ', starting from ' + from + '.', changes }
+  applyChanges(system, draft.changes)
+  return draft
+}
+
+/** The draft that removes a token. Throws when another token still refers to it. */
+export function removeTokenDraft(system: System, key: string): Draft {
+  if (!system.tokens[key]) fail('There is no token ' + key + '.')
+  const draft: Draft = { title: 'Remove ' + key, rationale: 'Removes ' + key + '.', changes: [{ kind: 'token', id: key, value: null }] }
+  applyChanges(system, draft.changes)
+  return draft
+}
