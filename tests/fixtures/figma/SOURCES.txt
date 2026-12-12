@@ -1,0 +1,13 @@
+Real token files used by tests/figma.test.ts, fetched 12 Dec 2026. Each keeps its own license.
+
+lightspark-origin/  Figma's own variables export ("Export modes", one <mode>.tokens.json per mode), from
+                    github.com/lightsparkdev/js-sdk packages/origin/tokens/figma (Apache-2.0). Folder names are the
+                    collections: origin (Light, Dark; aliases into primitives), primitives (Value), baseline (Value).
+                    origin.zip holds origin/Light and origin/Dark the way Figma's Export modes zips a collection
+                    (made here with zip(1) from those two files).
+dosu-decant/        Figma's own variables export with same-collection aliases ("{bg.primary}"), from
+                    github.com/dosu-ai/decant themes/ (Apache-2.0).
+wttj/               Figma's own variables export with string and number variables, from github.com/WTTJ/welcome-ui
+                    lib/src/theme/tokens/primitives.json (MIT).
+spectrum/           Adobe Spectrum's color palette in Spectrum's token format, @adobe/spectrum-tokens 15.9.1
+                    src/color-palette.json (Apache-2.0), from the npm registry.

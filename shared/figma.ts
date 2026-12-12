@@ -1,0 +1,384 @@
+// Import from Figma or a tokens file (D019, D029, D043). Reads, on this computer, what a person drops on the composer:
+// - Figma's own variables export: the Variables modal's "Export modes" writes one <mode>.tokens.json per mode of a collection
+//   (zipped as <collection>.zip), a DTCG dialect with Figma's keys under $extensions["com.figma.*"]. Same-collection aliases are
+//   "{group.name}"; an alias into another collection is the resolved value plus com.figma.aliasData naming the target.
+// - A loose tokens file: DTCG 2025.10 (a file or a resolver document), a Tokens Studio export, or Adobe Spectrum's token format.
+// Everything becomes Declar tokens with modes, aliases kept as aliases where their target came in too.
+import { cssName, emptySystem, modeName, resolveToken, tokenSchema, validateSystem, valueIn, importTokens, type System, type Token } from './system.ts'
+import { isAlias, referencesIn, type TokenType } from './tokens.ts'
+import { tokensFormat, tokensStudioToDtcg } from './tokens-file.ts'
+import { readColor, readValue } from './css-tokens.ts'
+
+export type TokenFile = { name: string; text: string; collection?: string }
+export type Read = {
+  kind: 'figma' | 'tokens'
+  format: string
+  title: string
+  modes: string[]
+  tokens: System['tokens']
+  groups: [string, string[]][]
+  hidden: string[]
+  deprecated: number
+  variables: number
+  skipped: { what: string; count: number }[]
+  collections: { name: string; modes: string[]; variables: number }[]
+  issues: string[]
+}
+
+type Json = Record<string, unknown>
+const isObject = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value)
+const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
+const list = (items: string[]) => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0] ?? ''
+const base = (name: string) => name.split('/').pop()!.replace(/\.tokens(?: \(\d+\))?\.json$/i, '').replace(/\.json$/i, '')
+const capital = (mode: string) => mode === mode.toLowerCase() ? mode[0].toUpperCase() + mode.slice(1) : mode
+
+/** A Figma export when a file root names its mode or a token carries a Figma variable id. */
+export function isFigmaExport(input: unknown) {
+  if (!isObject(input)) return false
+  if (isObject(input.$extensions) && typeof input.$extensions['com.figma.modeName'] === 'string') return true
+  let found = false
+  const walk = (node: unknown, depth: number) => {
+    if (found || !isObject(node) || depth > 12) return
+    if ('$value' in node) { found = isObject(node.$extensions) && typeof node.$extensions['com.figma.variableId'] === 'string'; return }
+    for (const [key, child] of Object.entries(node)) if (key !== '$extensions') walk(child, depth + 1)
+  }
+  walk(input, 0)
+  return found
+}
+
+/** Adobe Spectrum's own format: a flat map of names to { $schema, value } or { sets: { light, dark, … } }. */
+export function isSpectrum(input: unknown) {
+  if (!isObject(input)) return false
+  const entries = Object.values(input).filter(isObject)
+  return entries.length > 0 && entries.slice(0, 20).every(entry => typeof entry.$schema === 'string' && /spectrum/.test(entry.$schema) && ('value' in entry || isObject(entry.sets)))
+}
+
+// ---------- Figma's variables export
+type FigmaVar = { path: string[]; type: string; scopes: string[]; hidden: boolean; description: string; values: Map<string, Json>; id?: string }
+type Collection = { name: string; hint?: string; modes: string[]; vars: Map<string, FigmaVar>; ids: Map<string, string> }
+
+const geometric = new Set(['CORNER_RADIUS', 'WIDTH_HEIGHT', 'GAP', 'STROKE_FLOAT', 'FONT_SIZE', 'LINE_HEIGHT', 'LETTER_SPACING', 'PARAGRAPH_SPACING', 'PARAGRAPH_INDENT', 'EFFECT_FLOAT'])
+const weightScopes = new Set(['FONT_WEIGHT', 'FONT_STYLE'])
+
+function walkExport(doc: Json, visit: (path: string[], node: Json) => void) {
+  const walk = (node: Json, path: string[]) => {
+    if ('$value' in node) return visit(path.filter(part => part !== '$root'), node)
+    for (const [key, child] of Object.entries(node)) if ((!key.startsWith('$') || key === '$root') && isObject(child)) walk(child, [...path, key])
+  }
+  walk(doc, [])
+}
+
+/** The Declar type a Figma variable becomes, or undefined when Declar does not hold that kind of value. */
+function declarType(v: FigmaVar): TokenType | undefined {
+  const scopes = v.scopes
+  if (v.type === 'color') return 'color'
+  if (v.type === 'duration') return 'duration'
+  if (v.type === 'number') {
+    if (scopes.length && scopes.every(scope => geometric.has(scope))) return 'dimension'
+    if (scopes.length && scopes.every(scope => weightScopes.has(scope))) return 'fontWeight'
+    return 'number'
+  }
+  if (v.type === 'string' && scopes.includes('FONT_FAMILY')) return 'fontFamily'
+  if (v.type === 'string' || v.type === 'easing') {
+    for (const node of v.values.values()) {
+      if (typeof node.$value !== 'string' || isAlias(node.$value)) continue
+      const read = readValue(node.$value)
+      if ('type' in read && ['color', 'dimension', 'shadow', 'cubicBezier', 'duration', 'typography'].includes(read.type)) return read.type as TokenType
+      return undefined
+    }
+  }
+  return undefined
+}
+
+function literal(type: TokenType, raw: unknown): unknown {
+  if (type === 'color' && isObject(raw) && typeof raw.colorSpace === 'string' && Array.isArray(raw.components)) {
+    const components = raw.components.map(part => typeof part === 'number' ? Number(part.toFixed(6)) : part)
+    const alpha = typeof raw.alpha === 'number' && raw.alpha < 1 ? Number(raw.alpha.toFixed(6)) : undefined
+    return { colorSpace: raw.colorSpace, components, ...(alpha !== undefined ? { alpha } : {}), ...(typeof raw.hex === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.hex) ? { hex: raw.hex.toUpperCase() } : {}) }
+  }
+  if (type === 'dimension' && typeof raw === 'number') return { value: Number(raw.toFixed(4)), unit: 'px' }
+  if ((type === 'number' || type === 'fontWeight') && typeof raw === 'number') return Number(raw.toFixed(4))
+  if (type === 'duration' && isObject(raw)) return raw
+  if (type === 'fontFamily' && typeof raw === 'string') return raw
+  if (typeof raw === 'string') { const read = readValue(raw); if ('type' in read && read.type === type) return read.value }
+  return undefined
+}
+
+const slug = (part: string) => part.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || '_'
+
+export function readFigma(files: TokenFile[]): Read {
+  const issues: string[] = []
+  const skipped = new Map<string, number>()
+  const skip = (what: string) => skipped.set(what, (skipped.get(what) ?? 0) + 1)
+  // 1 · Each file is one mode of one collection
+  const parsed = files.flatMap(file => {
+    let doc: unknown
+    try { doc = JSON.parse(file.text) } catch { issues.push(file.name + ' is not JSON.'); return [] }
+    if (!isFigmaExport(doc)) { issues.push(file.name + ' is not a Figma variables export.'); return [] }
+    const root = doc as Json
+    const mode = isObject(root.$extensions) && typeof root.$extensions['com.figma.modeName'] === 'string' ? root.$extensions['com.figma.modeName'] : base(file.name)
+    const vars: { path: string[]; node: Json }[] = []
+    walkExport(root, (path, node) => vars.push({ path, node }))
+    return [{ file, mode, vars, ids: new Set(vars.map(v => (v.node.$extensions as Json | undefined)?.['com.figma.variableId']).filter(Boolean) as string[]) }]
+  })
+  // 2 · Files of one collection: the same zip or folder, or the same variable ids
+  const groups: (typeof parsed)[] = []
+  for (const item of parsed) {
+    const home = groups.find(group => item.file.collection ? group[0].file.collection === item.file.collection
+      : !group[0].file.collection && [...item.ids].some(id => group[0].ids.has(id)))
+    if (home) home.push(item); else groups.push([item])
+  }
+  const aliasData = parsed.flatMap(item => item.vars.flatMap(v => { const data = (v.node.$extensions as Json | undefined)?.['com.figma.aliasData']; return isObject(data) ? [data] : [] }))
+  const collections: Collection[] = groups.map((group, index) => {
+    const vars = new Map<string, FigmaVar>()
+    const modes: string[] = []
+    for (const item of group) {
+      if (modes.includes(item.mode)) { issues.push(item.file.name + ' repeats the mode ' + item.mode + '; the first file of that mode is used.'); continue }
+      modes.push(item.mode)
+      for (const { path, node } of item.vars) {
+        const key = path.join('/')
+        const ext = isObject(node.$extensions) ? node.$extensions : {}
+        const v = vars.get(key) ?? { path, type: String(ext['com.figma.type'] ?? node.$type ?? ''), scopes: Array.isArray(ext['com.figma.scopes']) ? ext['com.figma.scopes'].map(String) : [], hidden: ext['com.figma.hiddenFromPublishing'] === true, description: typeof node.$description === 'string' ? node.$description : '', values: new Map(), id: typeof ext['com.figma.variableId'] === 'string' ? ext['com.figma.variableId'] : undefined }
+        v.values.set(item.mode, node)
+        vars.set(key, v)
+      }
+    }
+    const ids = new Set(group.flatMap(item => [...item.ids]))
+    const names = new Set(vars.keys())
+    const named = group[0].file.collection
+      ?? aliasData.find(data => ids.has(String(data.targetVariableId)))?.targetVariableSetName
+      ?? aliasData.find(data => names.has(String(data.targetVariableName)) && groups.filter(other => other.some(item => item.vars.some(v => v.path.join('/') === data.targetVariableName))).length === 1)?.targetVariableSetName
+    return { name: typeof named === 'string' && named ? named : 'Collection ' + (index + 1), hint: group[0].file.collection, modes, vars, ids: new Map() }
+  })
+  // 3 · The system's modes: the collection with the most modes. Light leads when there is one, as the first mode is the default.
+  const primary = collections.reduce<Collection | undefined>((best, c) => !best || c.modes.length > best.modes.length ? c : best, undefined)
+  const modes = primary && primary.modes.length > 1 ? [...primary.modes].sort((a, b) => Number(/^light$/i.test(b)) - Number(/^light$/i.test(a))) : []
+  for (const c of collections) if (c !== primary && c.modes.length > 1) issues.push(`${c.name} has its own modes (${list(c.modes)}). Declar keeps one set of modes, so ${c.name} comes in with ${c.modes[0]}.`)
+  for (const name of modes) if (!modeName.safeParse(name).success) { issues.push(name + ' is not a mode name Declar can use.'); return empty(files, issues) }
+  // 4 · Ids: the variable's name, its groups as dots. A name two collections share takes its collection's name in front.
+  const owners = new Map<string, number>()
+  for (const c of collections) for (const v of c.vars.values()) { const id = v.path.map(slug).join('.'); owners.set(id, (owners.get(id) ?? 0) + 1) }
+  const taken = new Set<string>()
+  for (const c of collections) for (const [key, v] of c.vars) {
+    let id = v.path.map(slug).join('.')
+    if (owners.get(id)! > 1) id = slug(c.name) + '.' + id
+    for (let n = 2; taken.has(id) || [...taken].some(other => cssName(other) === cssName(id)); n++) id = v.path.map(slug).join('.') + '-' + n
+    taken.add(id); c.ids.set(key, id)
+  }
+  // 5 · Types; a number and a size joined by an alias become sizes together
+  const typeOf = new Map<FigmaVar, TokenType | undefined>()
+  for (const c of collections) for (const v of c.vars.values()) typeOf.set(v, declarType(v))
+  const target = (c: Collection, node: Json): { c: Collection; key: string } | undefined => {
+    if (typeof node.$value === 'string' && isAlias(node.$value)) {
+      const key = node.$value.slice(1, -1).split('.').filter(part => part !== '$root').join('/')
+      return c.vars.has(key) ? { c, key } : undefined
+    }
+    const data = isObject(node.$extensions) ? node.$extensions['com.figma.aliasData'] : undefined
+    if (!isObject(data)) return undefined
+    const name = String(data.targetVariableName ?? '')
+    const byId = collections.find(other => [...other.vars.values()].some(v => v.id === data.targetVariableId))
+    const into = byId ?? collections.find(other => other.name === data.targetVariableSetName && other.vars.has(name))
+    if (!into) return undefined
+    const key = byId ? [...into.vars].find(([, v]) => v.id === data.targetVariableId)![0] : name
+    return { c: into, key }
+  }
+  for (let changed = true; changed;) {
+    changed = false
+    for (const c of collections) for (const v of c.vars.values()) for (const node of v.values.values()) {
+      const to = target(c, node)
+      if (!to) continue
+      const other = to.c.vars.get(to.key)!
+      const [a, b] = [typeOf.get(v), typeOf.get(other)]
+      if (a === 'dimension' && b === 'number') { typeOf.set(other, 'dimension'); changed = true }
+      if (a === 'number' && b === 'dimension') { typeOf.set(v, 'dimension'); changed = true }
+    }
+  }
+  // 6 · Values per mode
+  const tokens: System['tokens'] = {}
+  const hidden: string[] = []
+  const groupOf = new Map<string, string>()
+  let unresolved = 0
+  let variables = 0
+  for (const c of collections) {
+    const order = c === primary ? modes : c.modes.slice(0, 1)
+    for (const [key, v] of c.vars) {
+      variables++
+      const type = typeOf.get(v)
+      if (!type) { skip(v.type === 'boolean' ? 'true/false values' : v.type === 'easing' ? 'easing curves' : 'text values'); continue }
+      const id = c.ids.get(key)!
+      const valueIn = (mode: string): unknown => {
+        const node = v.values.get(mode) ?? v.values.get(c.modes[0])
+        if (!node) return undefined
+        const to = target(c, node)
+        const toType = to && typeOf.get(to.c.vars.get(to.key)!)
+        if (to && toType === type) return '{' + to.c.ids.get(to.key) + '}'
+        if (to && typeof node.$value === 'string' && isAlias(node.$value)) return undefined
+        if (!to && isObject(node.$extensions) && isObject(node.$extensions['com.figma.aliasData'])) unresolved++
+        return literal(type, node.$value)
+      }
+      const values = (order.length ? order : c.modes.slice(0, 1)).map(valueIn)
+      if (values.some(value => value === undefined)) { issues.push(v.path.join('/') + ' has a value Declar can’t read.'); continue }
+      const others = order.length > 1 ? Object.fromEntries(order.slice(1).map((mode, i) => [mode, values[i + 1]]).filter(([, value]) => JSON.stringify(value) !== JSON.stringify(values[0]))) : {}
+      const parsed = tokenSchema.safeParse({ type, value: values[0], ...(Object.keys(others).length ? { modes: others } : {}), description: v.description })
+      if (!parsed.success) { issues.push(v.path.join('/') + ' has a value Declar can’t read.'); continue }
+      tokens[id] = parsed.data
+      groupOf.set(id, collections.length > 1 ? c.name : v.path[0])
+      if (v.hidden) hidden.push(id)
+    }
+  }
+  if (unresolved) issues.push(plural(unresolved, 'value') + ' point to variables in a collection that isn’t in these files; they come in as plain values.')
+  const kept = settle(tokens, modes, issues)
+  const byGroup = new Map<string, string[]>()
+  for (const id of Object.keys(kept)) { const g = groupOf.get(id)!; byGroup.set(g, [...(byGroup.get(g) ?? []), id]) }
+  return {
+    kind: 'figma', format: 'Figma variables export', title: titleOf(files, collections), modes, tokens: kept, groups: [...byGroup],
+    hidden: hidden.filter(id => kept[id]), deprecated: 0, variables,
+    skipped: [...skipped].map(([what, count]) => ({ what, count })),
+    collections: collections.map(c => ({ name: c.name, modes: c.modes, variables: c.vars.size })), issues
+  }
+}
+
+/** The zip or folder names when the files came in one, otherwise the file names. */
+function titleOf(files: TokenFile[], collections: Collection[]) {
+  const named = collections.filter(c => c.hint).map(c => c.name)
+  if (named.length === collections.length) return list(named)
+  return files.length > 2 ? files[0].name + ' and ' + (files.length - 1) + ' more' : list(files.map(file => file.name))
+}
+
+/** Drops a token that does not resolve in every mode (an alias whose target stayed out), until the rest is a valid system. */
+function settle(tokens: System['tokens'], modes: string[], issues: string[]) {
+  const kept = { ...tokens }
+  for (let changed = true; changed;) {
+    changed = false
+    for (const [id, token] of Object.entries(kept)) {
+      try {
+        for (const mode of [undefined, ...modes.slice(1)]) {
+          resolveToken(kept, id, mode)
+          for (const ref of referencesIn(valueIn(token, mode))) if (!kept[ref]) throw new Error('missing')
+        }
+      } catch { delete kept[id]; issues.push(id + ' points to a value that didn’t come in, so it stays out.'); changed = true }
+    }
+  }
+  try { validateSystem({ ...emptySystem(), ...(modes.length ? { modes } : {}), tokens: kept }) }
+  catch (error) { issues.push((error as Error).message); return {} }
+  return kept
+}
+
+function empty(files: TokenFile[], issues: string[]): Read {
+  return { kind: 'figma', format: 'Figma variables export', title: files[0]?.name ?? '', modes: [], tokens: {}, groups: [], hidden: [], deprecated: 0, variables: 0, skipped: [], collections: [], issues }
+}
+
+// ---------- A loose tokens file
+function spectrumToResolver(input: Json, issues: string[]) {
+  const modes: string[] = []
+  const baseTree: Json = {}
+  const perMode: Record<string, Json> = {}
+  let deprecated = 0
+  const value = (entry: Json, name: string) => {
+    const raw = entry.value
+    const kind = typeof entry.$schema === 'string' ? entry.$schema.split('/').pop()!.replace(/\.json$/, '') : ''
+    if (typeof raw === 'string' && isAlias(raw)) return { $value: raw }
+    if (kind.startsWith('color') && typeof raw === 'string') { const color = readColor(raw); if (color) return { $type: 'color', $value: color } }
+    if (typeof raw === 'string') { const read = readValue(raw); if ('type' in read && read.type) return { $type: read.type, $value: read.value } }
+    if (typeof raw === 'number') return { $type: 'number', $value: raw }
+    issues.push(name + ' has a value Declar can’t read.')
+    return undefined
+  }
+  for (const [name, entry] of Object.entries(input)) {
+    if (!isObject(entry) || name.startsWith('$')) continue
+    const description = entry.deprecated ? 'Deprecated' + (typeof entry.deprecated_comment === 'string' ? ': ' + entry.deprecated_comment : '.') : ''
+    if (entry.deprecated) deprecated++
+    const id = slug(name)
+    if (isObject(entry.sets)) {
+      const sets = Object.entries(entry.sets).filter(([, set]) => isObject(set)) as [string, Json][]
+      if (sets.some(([, set]) => isObject(set.sets))) { issues.push(name + ' has sets inside sets, which Declar doesn’t read yet.'); continue }
+      for (const [set] of sets) if (!modes.includes(capital(set))) modes.push(capital(set))
+      const read = sets.map(([set, body]) => [capital(set), value(body, name)] as const)
+      if (read.some(([, v]) => !v)) continue
+      const first = read.find(([mode]) => mode === modes[0]) ?? read[0]
+      baseTree[id] = { ...first[1], ...(description ? { $description: description } : {}) }
+      for (const [mode, v] of read) if (mode !== modes[0]) (perMode[mode] ??= {})[id] = v
+    } else {
+      const v = value(entry, name)
+      if (v) baseTree[id] = { ...v, ...(description ? { $description: description } : {}) }
+    }
+  }
+  const doc = modes.length < 2 ? baseTree : {
+    version: '2025.10', sets: { tokens: { sources: [baseTree] } },
+    modifiers: { mode: { contexts: Object.fromEntries(modes.map((mode, i) => [mode, i === 0 ? [] : [perMode[mode] ?? {}]])), default: modes[0] } },
+    resolutionOrder: [{ $ref: '#/sets/tokens' }, { $ref: '#/modifiers/mode' }]
+  }
+  return { doc, deprecated }
+}
+
+export function readTokensFile(file: TokenFile): Read {
+  const issues: string[] = []
+  let input: unknown
+  try { input = JSON.parse(file.text) } catch { return { ...empty([file], [file.name + ' is not JSON.']), kind: 'tokens' } }
+  let doc: unknown = input, format = 'DTCG 2025.10', deprecated = 0
+  if (isSpectrum(input)) { const out = spectrumToResolver(input as Json, issues); doc = out.doc; deprecated = out.deprecated; format = 'Spectrum token format' }
+  else if (tokensFormat(input) === 'tokens-studio') { const out = tokensStudioToDtcg(input, base(file.name)); doc = out.document; issues.push(...out.issues); format = 'Tokens Studio' }
+  else if (isObject(input) && Array.isArray(input.resolutionOrder)) format = 'DTCG resolver'
+  else if (tokensFormat(input) !== 'dtcg') return { ...empty([file], [file.name + ' holds no tokens Declar can read: DTCG, Tokens Studio or Spectrum.']), kind: 'tokens' }
+  const result = importTokens(doc)
+  // importTokens reports, it does not drop: keep what resolves, say what stayed out
+  const tokens = result.issues.length ? settle(result.tokens, result.modes, issues) : result.tokens
+  issues.push(...result.issues)
+  const groupOf = (id: string) => id.includes('.') ? id.split('.')[0] : id.replace(/-\d+$/, '')
+  const byGroup = new Map<string, string[]>()
+  for (const id of Object.keys(tokens)) byGroup.set(groupOf(id), [...(byGroup.get(groupOf(id)) ?? []), id])
+  return {
+    kind: 'tokens', format, title: file.name, modes: result.modes, tokens, groups: [...byGroup], hidden: [], deprecated,
+    variables: Object.keys(tokens).length, skipped: [], collections: [], issues: [...new Set(issues)]
+  }
+}
+
+// ---------- What a file holds, in one sentence (the dialog's summary)
+const nouns: Partial<Record<TokenType, [string, string]>> = {
+  color: ['color', 'colors'], dimension: ['size', 'sizes'], number: ['number', 'numbers'], fontFamily: ['font family', 'font families'],
+  fontWeight: ['font weight', 'font weights'], duration: ['duration', 'durations'], cubicBezier: ['easing curve', 'easing curves'],
+  shadow: ['shadow', 'shadows'], typography: ['type style', 'type styles'], border: ['border', 'borders'], gradient: ['gradient', 'gradients'],
+  strokeStyle: ['stroke style', 'stroke styles'], transition: ['transition', 'transitions']
+}
+export function countsOf(tokens: System['tokens']) {
+  const counts = new Map<TokenType, number>()
+  for (const token of Object.values(tokens)) counts.set(token.type, (counts.get(token.type) ?? 0) + 1)
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([type, n]) => plural(n, nouns[type]![0], nouns[type]![1]))
+}
+export const aliasCount = (tokens: System['tokens']) => Object.values(tokens).filter(token => [token.value, ...Object.values(token.modes ?? {})].some(isAlias)).length
+export const singleCount = (tokens: System['tokens']) => Object.values(tokens).filter(token => !token.modes).length
+
+export function summary(read: Read) {
+  const n = Object.keys(read.tokens).length
+  const modes = read.modes.length > 1 ? ` in ${read.modes.length} modes` : ''
+  const kinds = countsOf(read.tokens)
+  const skipped = read.skipped.reduce((sum, s) => sum + s.count, 0)
+  if (read.kind === 'figma') {
+    const out = [`${plural(read.variables, 'variable')}${modes}: ${list(kinds)}.`]
+    if (skipped) out.push(`${list(read.skipped.map(s => plural(s.count, s.what.replace(/s$/, ''), s.what)))} stay in Figma; Declar doesn’t hold those yet.`)
+    out.push('A variables export has no components.')
+    return out.join(' ')
+  }
+  const all = read.modes.length === 2 ? 'both' : read.modes.length === 3 ? 'all three' : 'all ' + read.modes.length
+  const out = [`${list(kinds)}${read.modes.length > 1 ? ` in ${read.modes.length} modes: ${list(read.modes)}` : ''}.`]
+  const single = singleCount(read.tokens)
+  if (read.modes.length > 1 && single) out.push(`${single.toLocaleString('en-US')} ${single === 1 ? 'has' : 'have'} one value for ${all}.`)
+  if (read.deprecated) out.push(`${read.deprecated.toLocaleString('en-US')} ${read.deprecated === 1 ? 'is' : 'are'} marked deprecated.`)
+  if (!n) return 'No tokens Declar can read.'
+  return out.join(' ')
+}
+
+/** Reads what was dropped: Figma export files together, or one tokens file. */
+export function readDropped(files: TokenFile[]): Read {
+  const figma = files.filter(file => { try { return isFigmaExport(JSON.parse(file.text)) } catch { return false } })
+  if (figma.length) {
+    const read = readFigma(figma)
+    if (figma.length < files.length) read.issues.push(plural(files.length - figma.length, 'file') + ' that aren’t part of the Figma export stayed out.')
+    return read
+  }
+  const read = readTokensFile(files[0])
+  if (files.length > 1) read.issues.push('Declar reads one tokens file at a time; ' + files[0].name + ' was read.')
+  return read
+}
+
+export type { Token }

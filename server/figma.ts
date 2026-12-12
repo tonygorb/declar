@@ -1,0 +1,218 @@
+// Import from Figma or a tokens file, on the server (D019, D043): the dropped files are read here, on this computer, and become
+// one pending change in the repo with the conversation that explains it. A .fig file is recognized but not read (see readUpload).
+import { randomUUID } from 'node:crypto'
+import { modesOf, resolveToken, valueIn, type Change, type Draft, type System, type Token } from '../shared/system.ts'
+import { isAlias, referencesIn } from '../shared/tokens.ts'
+import { aliasCount, readDropped, summary, type Read, type TokenFile } from '../shared/figma.ts'
+import type { ChatMessage, Provider, Repo, Thread, TurnQuestion } from '../shared/workspace.ts'
+import { draftProposal, proposalsOf, readData, readSystem, saveThread, threads, updateProposal, writeData } from './store.ts'
+import { isZip, unzip } from './zip.ts'
+
+export type Upload = { name: string; data: string; path?: string }
+export type Ask = 'modes' | 'hidden'
+const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
+const list = (items: string[]) => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0] ?? ''
+
+/** The dropped files as text. A .fig file (Figma's own binary, a ZIP with canvas.fig inside, or the bare fig-kiwi blob) is named, not read. */
+export function decodeUploads(uploads: Upload[]): { files: TokenFile[]; fig?: string } {
+  const files: TokenFile[] = []
+  for (const upload of uploads) {
+    const bytes = new Uint8Array(Buffer.from(upload.data, 'base64'))
+    const prelude = new TextDecoder().decode(bytes.subarray(0, 8))
+    if (/\.(fig|jam|deck)$/i.test(upload.name) || prelude === 'fig-kiwi') return { files: [], fig: upload.name }
+    const folder = upload.path?.includes('/') ? upload.path.split('/').slice(-2, -1)[0] : undefined
+    if (isZip(bytes)) {
+      const entries = unzip(bytes)
+      if (entries.some(entry => entry.name === 'canvas.fig')) return { files: [], fig: upload.name }
+      for (const entry of entries) if (/\.json$/i.test(entry.name)) files.push({ name: entry.name.split('/').pop()!, text: new TextDecoder().decode(entry.data), collection: upload.name.replace(/\.zip$/i, '') })
+    } else files.push({ name: upload.name, text: new TextDecoder().decode(bytes), ...(folder ? { collection: folder } : {}) })
+  }
+  return { files }
+}
+
+export type ReadSummary = { kind: 'figma' | 'tokens' | 'fig'; name: string; format: string; summary: string; tokens: number; modes: string[]; issues: string[] }
+
+/** What the dialog shows before anything is created: the file, one sentence of what it holds, and what can't come in. */
+export function readUpload(uploads: Upload[]): ReadSummary {
+  const { files, fig } = decodeUploads(uploads)
+  // The .fig format is Figma's own and unpublished. openfig-core (MIT) parses its container and node tree, but no parser reads
+  // variables and modes out of it, and Declar has no real .fig with variables to test against, so it asks for the export instead.
+  if (fig) return { kind: 'fig', name: fig, format: 'Figma file', summary: 'Declar can’t read variables from a .fig file yet. In Figma, open the Variables panel, right-click the collection and choose Export modes, then drop the files here.', tokens: 0, modes: [], issues: [] }
+  if (!files.length) return { kind: 'tokens', name: uploads[0]?.name ?? '', format: '', summary: 'No tokens Declar can read.', tokens: 0, modes: [], issues: ['Drop a Figma variables export, or a DTCG, Tokens Studio or Spectrum tokens file.'] }
+  const read = readDropped(files)
+  return { kind: read.kind, name: read.title, format: read.format + (read.collections.length > 1 ? ' · ' + plural(read.collections.length, 'collection') : ''), summary: summary(read), tokens: Object.keys(read.tokens).length, modes: read.modes, issues: read.issues }
+}
+
+// ---------- The change
+type Stored = Read & { name: string }
+const file = (proposal: string) => 'import-' + proposal + '.json'
+
+/** The imported tokens fitted to the system's modes: its own modes first, new ones after; a mode both have takes the import's values. */
+type Answers = { modes?: 'all' | 'default'; hidden?: 'keep' | 'leave' }
+function fit(read: Read, system: System, answers: Answers) {
+  let tokens = structuredClone(read.tokens)
+  let modes = read.modes
+  if (answers.modes === 'default' && modes.length > 2) {
+    const keep = new Set(modes.slice(1, 2))
+    modes = modes.slice(0, 2)
+    for (const token of Object.values(tokens)) {
+      if (!token.modes) continue
+      for (const mode of Object.keys(token.modes)) if (!keep.has(mode)) delete token.modes[mode]
+      if (!Object.keys(token.modes).length) delete token.modes
+    }
+  }
+  if (answers.hidden === 'leave' && read.hidden.length) {
+    // An alias to a variable that stays out becomes its value
+    const out = new Set(read.hidden)
+    const all = tokens
+    tokens = {}
+    for (const [id, token] of Object.entries(all)) {
+      if (out.has(id)) continue
+      const at = (mode?: string) => {
+        const value = valueIn(token, mode)
+        if (isAlias(value) && out.has(value.slice(1, -1))) return resolveToken(all, id, mode).value
+        return value
+      }
+      const next = { ...token, value: at() } as Token
+      if (token.modes) next.modes = Object.fromEntries(Object.keys(token.modes).map(mode => [mode, at(mode)])) as Token['modes']
+      if ([next.value, ...Object.values(next.modes ?? {})].some(value => referencesIn(value).some(ref => out.has(ref)))) continue
+      tokens[id] = next
+    }
+  }
+  const own = modesOf(system)
+  if (!own.length || !Object.keys(system.tokens).length || !modes.length) return { tokens, modes: own.length && Object.keys(system.tokens).length ? own : modes }
+  const merged = [...own, ...modes.filter(mode => !own.includes(mode))]
+  const fitted: System['tokens'] = {}
+  for (const [id, token] of Object.entries(tokens)) {
+    const first = modes.includes(merged[0]) ? valueIn(token, merged[0] === modes[0] ? undefined : merged[0]) : token.value
+    const others = Object.fromEntries(merged.slice(1).filter(mode => modes.includes(mode)).map(mode => [mode, valueIn(token, mode === modes[0] ? undefined : mode)]).filter(([, value]) => JSON.stringify(value) !== JSON.stringify(first)))
+    const { modes: _, ...rest } = token
+    fitted[id] = { ...rest, value: first, ...(Object.keys(others).length ? { modes: others } : {}) } as Token
+  }
+  return { tokens: fitted, modes: merged }
+}
+
+function draftOf(read: Stored, system: System, answers: Answers): Draft {
+  const { tokens, modes } = fit(read, system, answers)
+  const changes: Change[] = [
+    ...(modes.join('\n') !== modesOf(system).join('\n') ? [{ kind: 'modes' as const, id: 'modes' as const, value: modes.length ? modes : null }] : []),
+    ...Object.entries(tokens).map(([id, value]) => ({ kind: 'token' as const, id, value }))
+  ]
+  const n = Object.keys(tokens).length
+  return {
+    title: read.kind === 'figma' ? 'Import from Figma' : 'Import ' + read.name,
+    rationale: `${read.name} (${read.format}): ${plural(n, 'token')}${modes.length > 1 ? ' in ' + plural(modes.length, 'mode') : ''}, ${plural(aliasCount(tokens), 'alias', 'aliases')} kept as aliases.`,
+    changes
+  }
+}
+
+function questions(read: Stored, proposal: string, asks: Ask[]): TurnQuestion[] {
+  return asks.map((ask, i) => ask === 'modes' ? {
+    id: 'modes', proposal, index: i + 1, of: asks.length,
+    text: `${read.kind === 'figma' ? read.collections.find(c => c.modes.length === read.modes.length)?.name ?? 'The file' : read.name} has ${read.modes.length} modes. Bring all ${read.modes.length}, or start with ${read.modes[0]} and ${read.modes[1]}?${read.kind === 'figma' ? ` The other ${read.modes.length - 2} stay in Figma either way.` : ''}`,
+    options: [{ value: 'all', label: 'All ' + read.modes.length + ' modes', note: 'Recommended' }, { value: 'default', label: read.modes[0] + ' and ' + read.modes[1] + ' only' }]
+  } : {
+    id: 'hidden', proposal, index: i + 1, of: asks.length,
+    text: `${plural(read.hidden.length, 'variable is', 'variables are')} hidden from publishing in Figma. Bring ${read.hidden.length === 1 ? 'it' : 'them'} too? Aliases to ${read.hidden.length === 1 ? 'it' : 'them'} become plain values if not.`,
+    options: [{ value: 'keep', label: 'Bring them too' }, { value: 'leave', label: 'Leave them out' }]
+  })
+}
+
+/** The import as one pending change and the conversation that explains it. Steps are what was read, counted from the files. */
+export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, author: string) {
+  const { files, fig } = decodeUploads(uploads)
+  if (fig) throw new Error('Declar can’t read variables from a .fig file yet. Export the variables from Figma and drop those files.')
+  if (!files.length) throw new Error('Drop a Figma variables export, or a DTCG, Tokens Studio or Spectrum tokens file.')
+  const read = readDropped(files)
+  const n = Object.keys(read.tokens).length
+  if (!n) throw new Error(read.issues[0] ?? 'These files hold no tokens Declar can read.')
+  const stored: Stored = { ...read, name: read.title }
+  const asks: Ask[] = [...(read.modes.length > 2 ? ['modes' as const] : []), ...(read.hidden.length ? ['hidden' as const] : [])]
+  const thread: Thread = { id: randomUUID(), title: read.kind === 'figma' ? 'Import from Figma' : 'Import ' + read.title, provider, created: new Date().toISOString(), kind: 'figma', messages: [] }
+  const { system } = readSystem(repo)
+  const proposal = draftProposal(repo, draftOf(stored, system, {}), author, undefined, { kind: 'figma', thread: thread.id, asks, answers: {} })
+  writeData(repo, file(proposal.id), stored)
+  const primary = read.collections.reduce<Read['collections'][number] | undefined>((best, c) => !best || c.modes.length > best.modes.length ? c : best, undefined)
+  const others = read.collections.filter(c => c !== primary)
+  const aliases = aliasCount(read.tokens)
+  const steps = read.kind === 'figma'
+    ? [{ label: 'Read the variables', detail: primary!.variables.toLocaleString('en-US') + (read.modes.length > 1 ? ' in ' + read.modes.length + ' modes' : '') },
+      ...(others.length ? [{ label: 'Read ' + list(others.map(c => c.name)), detail: others.reduce((sum, c) => sum + c.variables, 0).toLocaleString('en-US') }] : []),
+      { label: 'Followed aliases', detail: aliases.toLocaleString('en-US') + ' kept as aliases' }]
+    : [{ label: 'Read the tokens', detail: n.toLocaleString('en-US') + (read.modes.length > 1 ? ' in ' + read.modes.length + ' modes' : '') },
+      { label: 'Followed aliases', detail: aliases.toLocaleString('en-US') + ' kept as aliases' }]
+  const skipped = read.skipped.reduce((sum, s) => sum + s.count, 0)
+  const asked = questions(stored, proposal.id, asks)
+  thread.messages = [
+    { role: 'user', text: read.kind === 'figma' ? 'Import our Figma variables.' : 'Import ' + read.title + '.' },
+    {
+      role: 'assistant', steps,
+      text: `Everything comes in as one change on the right${aliases ? ', with aliases kept as aliases' : ''}.${skipped ? ' ' + list(read.skipped.map(s => plural(s.count, s.what.replace(/s$/, ''), s.what))) + ' stay in Figma; Declar doesn’t hold those yet.' : ''} ${asks.length === 2 ? 'Two things are yours to decide.' : asks.length ? 'One thing is yours to decide.' : 'Review it, then apply.'}`,
+      ...(asked.length ? { question: asked[0] } : {})
+    }
+  ]
+  saveThread(repo, thread)
+  return { proposal, thread, steps, pills: pills(read) }
+}
+
+/** The working stage's steps, as small pills: what was read, in order. */
+function pills(read: Read) {
+  const primary = read.collections.reduce<Read['collections'][number] | undefined>((best, c) => !best || c.modes.length > best.modes.length ? c : best, undefined)
+  const others = read.collections.filter(c => c !== primary)
+  const rest = others.reduce((sum, c) => sum + c.variables, 0)
+  return read.kind === 'figma'
+    ? [{ icon: 'stack', label: plural(primary!.variables, 'variable'), line: 'Reading the variables' },
+      ...(others.length ? [{ icon: 'text-aa', label: rest.toLocaleString('en-US') + ' in ' + list(others.map(c => c.name)), line: 'Reading ' + list(others.map(c => c.name)) }] : []),
+      { icon: 'link-simple', label: 'Aliases', line: 'Following aliases' }, { icon: 'git-diff', label: 'Proposal', line: 'Writing the proposal' }]
+    : [{ icon: 'stack', label: plural(Object.keys(read.tokens).length, 'token'), line: 'Reading the tokens' },
+      { icon: 'link-simple', label: 'Aliases', line: 'Following aliases' }, { icon: 'git-diff', label: 'Proposal', line: 'Writing the proposal' }]
+}
+
+/** What the proposal page lists: the import's groups (collections, or the file's own top groups), which are hidden, and the counts. */
+export function importDetail(repo: Repo, proposal: string) {
+  const read = readData<Stored | null>(repo, file(proposal), null)
+  if (!read) throw new Error('This import’s files are no longer here.')
+  return { kind: read.kind, name: read.name, format: read.format, modes: read.modes, variables: read.variables, groups: read.groups, hidden: read.hidden, skipped: read.skipped, issues: read.issues }
+}
+
+/** One answer: set on the pending change (which is redrawn from the files), and written into the conversation. */
+export function answerUpload(repo: Repo, proposalId: string, ask: Ask, value: string) {
+  const proposal = proposalsOf(repo).find(item => item.id === proposalId)
+  if (!proposal || proposal.origin?.kind !== 'figma' || !proposal.origin.asks.includes(ask)) throw new Error('This change has no such question.')
+  if (ask === 'modes' ? value !== 'all' && value !== 'default' : value !== 'keep' && value !== 'leave') throw new Error('That is not one of the answers.')
+  const origin = proposal.origin
+  const read = readData<Stored | null>(repo, file(proposalId), null)
+  if (!read) throw new Error('This import’s files are no longer here.')
+  const answers = { ...origin.answers, [ask]: value } as Answers
+  const { system } = readSystem(repo)
+  const draft = draftOf(read, system, answers)
+  const before = draft.changes.map(change => change.kind === 'token' ? (Object.hasOwn(system.tokens, change.id) ? system.tokens[change.id] : null) : change.kind === 'modes' ? system.modes ?? null : null)
+  const next = updateProposal(repo, proposalId, item => ({ ...item, changes: draft.changes, rationale: draft.rationale, before, origin: { ...origin, answers } }))
+  const thread = threads(repo).find(item => item.id === origin.thread)
+  if (thread) {
+    const asked = questions(read, proposalId, origin.asks)
+    const remaining = asked.filter(q => !(answers as Record<string, string>)[q.id!])
+    let messages: ChatMessage[] = thread.messages.map(message => message.question?.proposal === proposalId ? { ...message, question: remaining[0] ?? { ...asked[asked.length - 1], answer: (answers as Record<string, string>)[asked[asked.length - 1].id!] } } : message)
+    if (!remaining.length) {
+      const said = asked.map(q => q.options.find(option => option.value === (answers as Record<string, string>)[q.id!])!.label)
+      messages = [...messages, { role: 'user', text: said.join('. ') + '.' }]
+    }
+    saveThread(repo, { ...thread, messages })
+  }
+  return next
+}
+
+/** After the import is applied, Declar says what happened in the same conversation. */
+export function afterUpload(repo: Repo, proposalId: string) {
+  const proposal = proposalsOf(repo).find(item => item.id === proposalId)
+  if (!proposal || proposal.origin?.kind !== 'figma') return
+  const origin = proposal.origin
+  const thread = threads(repo).find(item => item.id === origin.thread)
+  const read = readData<Stored | null>(repo, file(proposalId), null)
+  if (!thread || !read) return
+  const tokens = proposal.changes.filter(change => change.kind === 'token' && change.value).length
+  const modes = modesOf(readSystem(repo).system)
+  const left = origin.answers.hidden === 'leave' ? `, the ${plural(read.hidden.length, 'hidden one')} left out` : ''
+  const text = `Applied. ${read.name} is now in ${repo.name}: ${plural(tokens, 'token')}${modes.length > 1 ? ' in ' + modes.length + ' modes' : ''}${aliasCount(read.tokens) ? ', aliases kept' : ''}${left}, written to .declar/system.json.${read.kind === 'figma' ? ' Nothing in Figma changed.' : ''}`
+  saveThread(repo, { ...thread, messages: [...thread.messages, { role: 'assistant', text, next: [{ icon: 'palette', label: 'Open Color', action: 'open:color' }, { icon: 'git-pull-request', label: 'Publish', action: 'publish' }] }] })
+}

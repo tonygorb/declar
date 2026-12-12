@@ -14,6 +14,7 @@ import type { Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun } from './composer.ts'
 import { dataPath, decideProposal, draftProposal, forgetRepo, getRepo, getSettings, gitName, initSystem, projects, rememberRepo, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { previewPublish, publish } from './publish.ts'
+import { afterUpload, answerUpload, importDetail as importFileDetail, readUpload, startUpload } from './figma.ts'
 import { afterApply, answerLibrary, duplicateLibrary, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
 function json(res: ServerResponse, value: unknown, status = 200) {
@@ -21,18 +22,21 @@ function json(res: ServerResponse, value: unknown, status = 200) {
   res.end(JSON.stringify(value))
 }
 
-async function body(req: IncomingMessage) {
+async function body(req: IncomingMessage, limit = 2 * 1024 * 1024) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new Error('Send a JSON request.')
   const chunks: Buffer[] = []
   let size = 0
   for await (const raw of req) {
     const chunk = Buffer.from(raw)
     size += chunk.length
-    if (size > 2 * 1024 * 1024) throw new Error('This request exceeds 2 MB.')
+    if (size > limit) throw new Error('This request exceeds ' + Math.round(limit / 1024 / 1024) + ' MB.')
     chunks.push(chunk)
   }
   return JSON.parse(Buffer.concat(chunks).toString())
 }
+
+// Files dropped on the composer, read on this computer
+const uploads = z.object({ files: z.array(z.object({ name: z.string().min(1).max(300), path: z.string().max(1000).optional(), data: z.string().max(80 * 1024 * 1024) })).min(1).max(40) })
 
 const dist = fileURLToPath(new URL('../dist-local/', import.meta.url))
 const project = fileURLToPath(new URL('../', import.meta.url))
@@ -70,7 +74,8 @@ export async function serve(current: Repo, port: number, dev: boolean) {
       const library = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)$/)
       if (req.method === 'GET' && library) return json(res, { entry: libraryEntry(library[1]), ...librarySystem(library[1]) })
       if (req.method === 'POST' && url.pathname === '/api/choose-folder') return json(res, { path: await chooseFolder() })
-      const payload = req.method === 'POST' ? await body(req) : undefined
+      // Dropped token files travel as base64 and can be large (a Figma export of nine modes is a few MB)
+      const payload = req.method === 'POST' ? await body(req, /^\/api\/(tokens-read|workspace\/[a-f0-9]{24}\/figma)$/.test(url.pathname) ? 80 * 1024 * 1024 : undefined) : undefined
       if (req.method === 'POST' && url.pathname === '/api/sign-in') {
         // Sign-in happens in the tool itself, on the person's own account; Declar only opens it in a terminal.
         const tool = z.object({ tool: z.enum(['claude', 'codex', 'github']) }).parse(payload).tool
@@ -78,6 +83,7 @@ export async function serve(current: Repo, port: number, dev: boolean) {
         if (process.platform === 'darwin') spawn('osascript', ['-e', `tell application "Terminal" to do script "${command}"`, '-e', 'tell application "Terminal" to activate'], { stdio: 'ignore', detached: true }).unref()
         return json(res, { command, opened: process.platform === 'darwin' })
       }
+      if (req.method === 'POST' && url.pathname === '/api/tokens-read') return json(res, readUpload(uploads.parse(payload).files))
       if (req.method === 'POST' && url.pathname === '/api/onboarded') { setOnboarded(); return json(res, { onboarded: true }) }
       if (req.method === 'POST' && url.pathname === '/api/forget') return json(res, forgetRepo(z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload).id))
       if (req.method === 'POST' && url.pathname === '/api/profile') return json(res, setProfile(payload))
@@ -98,6 +104,7 @@ export async function serve(current: Repo, port: number, dev: boolean) {
         if (action === 'scan') return json(res, scan(repo))
         if (action === 'import') return json(res, { run: importRun(repo), detail: importDetail(repo) })
         if (action === 'check') return json(res, lastCheck(repo))
+        if (action === 'figma') return json(res, importFileDetail(repo, z.uuid().parse(url.searchParams.get('proposal'))))
         if (action === 'capture') {
           // A capture of the app's page, from Declar's data folder
           const name = z.string().regex(/^[a-z0-9-]+\.png$/).parse(url.searchParams.get('file'))
@@ -119,6 +126,8 @@ export async function serve(current: Repo, port: number, dev: boolean) {
         if (action === 'import-start') return json(res, startImport(repo))
         if (action === 'import-answer') return json(res, answerImport(repo, z.object({ choice: z.enum(['run', 'url', 'skip']), url: z.string().max(2000).optional(), remember: z.boolean().optional() }).parse(payload)))
         if (action === 'import-stop') return json(res, stopImport(repo))
+        if (action === 'figma') return json(res, startUpload(repo, uploads.parse(payload).files, getSettings().profile.provider, getSettings().profile.name))
+        if (action === 'figma-answer') { const input = z.object({ id: z.uuid(), ask: z.enum(['modes', 'hidden']), value: z.string().max(20) }).parse(payload); return json(res, answerUpload(repo, input.id, input.ask, input.value)) }
         if (action === 'import-retry') return json(res, retryCapture(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
         if (action === 'import-again') return json(res, captureAgain(repo))
         if (action === 'import-question') { const input = z.object({ id: z.string().max(200), answer: z.string().max(40) }).parse(payload); return json(res, answerQuestion(repo, input.id, input.answer)) }
@@ -136,7 +145,7 @@ export async function serve(current: Repo, port: number, dev: boolean) {
           const input = z.object({ id: z.uuid(), decision: z.enum(['apply', 'reject']), say: z.string().max(80).optional() }).parse(payload)
           const next = decideProposal(repo, input.id, input.decision)
           noteDecision(repo, input.id, input.decision)
-          if (input.decision === 'apply') afterApply(repo, input.id, input.say)
+          if (input.decision === 'apply') { afterApply(repo, input.id, input.say); afterUpload(repo, input.id) }
           return json(res, next)
         }
         if (action === 'library') {
