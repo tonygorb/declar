@@ -3,7 +3,7 @@
 // the system it changes; nothing is invented. Revert is built here too: the opposite change, reviewed like any other.
 import { contrastPairs, ratioText, roleOf, type Pair } from './contrast.ts'
 import { applyChanges, modesOf, resolveToken, tokenValue, valueIn, type Change, type Proposal, type System, type Token } from './system.ts'
-import { isAlias } from './tokens.ts'
+import { isAlias, valueText } from './tokens.ts'
 
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 
@@ -78,9 +78,11 @@ export function touches(proposal: Pick<Proposal, 'changes'>) {
 
 // ---------- The Now/After stage: the first color token the change touches, measured where it matters
 export type Measured = { lo: number; hi: number; surfaces: number; need: number; failing: number; worst: string }
+/** What one side of the stage draws: the value in words, a color or shadow as CSS, and for a duration, easing or size the resolved value itself (D056: the area's own specimen) */
+export type Side = { value: string; css?: string; measured?: Measured; resolved?: unknown }
 export type Stage = {
   key: string; mode: string; role?: 'ring' | 'text' | 'surface'; kind: Token['type']
-  now?: { value: string; css?: string; measured?: Measured }; after?: { value: string; css?: string; measured?: Measured }
+  now?: Side; after?: Side
   surface?: string; ink?: string
 }
 
@@ -96,6 +98,13 @@ export const rangeText = (m: Measured) => m.lo === m.hi || ratioText(m.lo) === r
 const cssColor = (system: System, key: string, mode?: string) => {
   try { const token = resolveToken(system.tokens, key, mode); return token.type === 'color' ? tokenValue(token, mode) : undefined } catch { return undefined }
 }
+/** A token's CSS with every reference inside it followed to its value (a shadow's layers point at colors), so a specimen draws it anywhere. */
+export function cssFlat(system: System, key: string, mode?: string, depth = 0): string {
+  const token = system.tokens[key]
+  if (!token || depth > 8) return ''
+  try { return valueText(token.type, valueIn(token, mode), target => cssFlat(system, target, mode, depth + 1), true) } catch { return '' }
+}
+const resolvedValue = (system: System, key: string, mode?: string) => { try { return resolveToken(system.tokens, key, mode).value } catch { return undefined } }
 const firstSurface = (system: System) => {
   const surfaces = Object.entries(system.tokens).filter(([key, token]) => roleOf(key, token) === 'surface').map(([key]) => key)
   return surfaces.find(key => /panel|page|canvas/.test(key)) ?? surfaces[0]
@@ -127,8 +136,8 @@ export function stageOf(system: System, proposal: Pick<Proposal, 'changes' | 'be
   const surface = nowMeasured?.worst ?? afterMeasured?.worst ?? firstSurface(after), ink = firstInk(after)
   return {
     key: change.id, mode, role, kind: token.type,
-    now: now ? { value: shown(now, m), css: cssColor(before, change.id, m), measured: nowMeasured } : undefined,
-    after: next ? { value: shown(next, m), css: cssColor(after, change.id, m), measured: afterMeasured } : undefined,
+    now: now ? { value: shown(now, m), css: token.type === 'shadow' ? cssFlat(before, change.id, m) : cssColor(before, change.id, m), measured: nowMeasured, resolved: resolvedValue(before, change.id, m) } : undefined,
+    after: next ? { value: shown(next, m), css: token.type === 'shadow' ? cssFlat(after, change.id, m) : cssColor(after, change.id, m), measured: afterMeasured, resolved: resolvedValue(after, change.id, m) } : undefined,
     surface: surface && role !== 'surface' ? cssColor(after, surface, m) : undefined, ink: ink && role === 'surface' ? cssColor(after, ink, m) : undefined
   }
 }

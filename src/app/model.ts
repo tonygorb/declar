@@ -53,12 +53,7 @@ export function factsLine(workspace: Workspace) {
 export function css(system: System, key: string, mode?: string) {
   try { return cssValue(resolveToken(system.tokens, key, mode) as Token) } catch { return '' }
 }
-// A token's CSS with every reference inside it followed to its value (a shadow's layers point at colors), so a specimen draws it anywhere
-export function cssFlat(system: System, key: string, mode?: string, depth = 0): string {
-  const token = system.tokens[key]
-  if (!token || depth > 8) return ''
-  try { return valueText(token.type, valueIn(token, mode), target => cssFlat(system, target, mode, depth + 1), true) } catch { return '' }
-}
+export { cssFlat } from '../../shared/changes.ts'
 export function px(system: System, key: string): number | undefined {
   try {
     const value = resolveToken(system.tokens, key).value as { value: number; unit: string } | number

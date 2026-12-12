@@ -40,3 +40,6 @@ export const msOf = (value: unknown) => {
   const v = value as { value?: number; unit?: string } | undefined
   return v && typeof v.value === 'number' ? (v.unit === 's' ? v.value * 1000 : v.value) : undefined
 }
+
+/** A radius token (a corner) as against a border width, by its name. */
+export const isCorner = (key: string) => /(^|[.-])(radius|radii|rounded|corner)|[a-z]Radius|^r\./i.test(key)

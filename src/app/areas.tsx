@@ -18,7 +18,7 @@ import { AddModeDialog, AddTokenDialog, Editor } from './editor.tsx'
 import { ComponentPage, Components, GuidelinePage, Guidelines } from './areas-items.tsx'
 import { BorderTiles, EmptyRow, MotionTiles, ShadowTiles, bordersEmpty, elevationEmpty, motionEmpty, motionIn, shadowsIn } from './areas-code.tsx'
 import { useCode, whereOf } from './code.ts'
-import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, msOf } from './specimens.tsx'
+import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, isCorner, msOf } from './specimens.tsx'
 import { Frame, ModePick, More, Table, Toolbar, colsFor, useNarrow, copy, matches, pendingLine, pendingOf, type AreaProps, type AreaUi, type ProjectRoute } from './areas-parts.tsx'
 import './areas.css'
 
@@ -202,7 +202,6 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
 
 // ---------- Spacing, Radius and borders, Elevation and Motion: one page each, the scale drawn, then the tokens (D039, D053).
 // Where a system has no tokens for an area, the page opens empty and lists what the repo's CSS writes out.
-const isCorner = (key: string) => /(^|[.-])(radius|radii|rounded|corner)|[a-z]Radius|^r\./i.test(key)
 function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | 'motion' }) {
   const { workspace, route, area, compact } = p
   const { system } = workspace

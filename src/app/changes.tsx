@@ -4,15 +4,16 @@
 // Every number is measured from the system (shared/changes.ts); every value is the system's own.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { changesLine, describe, rangeText, stageOf, statusOf, touches, type Row, type Stage } from '../../shared/changes.ts'
-import type { Change, Proposal } from '../../shared/system.ts'
+import type { Change, Proposal, Token } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { request } from '../api.ts'
 import { diffRows } from './check.tsx'
 import { Icon } from './icons.tsx'
-import { plural } from './model.ts'
+import { areaOf, plural } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
 import { FloatBar, PageHead, cx } from './shell.tsx'
+import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, isCorner, msOf } from './specimens.tsx'
 import './changes.css'
 import type { PublishPreview } from '../../server/publish.ts'
 
@@ -40,7 +41,18 @@ function Specimen({ stage, side, small }: { stage: Stage; side: 'now' | 'after';
     : <span className="rbtn" style={{ boxShadow: `0 0 0 2px ${ground}, 0 0 0 4px ${v.css}` }}>Save changes</span>
   if (stage.role === 'text') return <span style={{ color: v.css, font: small ? '500 15px/1 var(--sans)' : '500 28px/1 var(--sans)' }}>Ag</span>
   if (stage.role === 'surface') return <span style={{ background: v.css, color: stage.ink, padding: small ? '6px 12px' : '18px 28px', borderRadius: 12, font: 'var(--type-body)', boxShadow: '0 1px 2px rgba(0,0,0,.08)' }}>Ag</span>
-  if (v.css) return <span style={{ width: small ? 40 : 96, height: small ? 26 : 56, borderRadius: 10, background: v.css, boxShadow: 'inset 0 0 0 1px rgba(127,127,127,.25)' }} />
+  // Shadow, duration, easing and dimension tokens show the area's own specimen (D056): the Elevation card, the Motion bar or curve, the Spacing bar, the Radius corner
+  if (stage.kind === 'shadow' && v.css) return <ShadowSpecimen css={v.css} big={!small} />
+  if (stage.kind === 'duration') { const ms = msOf(v.resolved); if (ms !== undefined) return <DurationBar ms={ms} max={small ? 120 : 240} /> }
+  if (stage.kind === 'cubicBezier' && Array.isArray(v.resolved)) return small ? <EasingCurve bezier={v.resolved as number[]} width={48} height={24} /> : <EasingCurve bezier={v.resolved as number[]} width={120} height={64} />
+  if (stage.kind === 'dimension') {
+    const r = v.resolved as { value: number; unit: string } | undefined
+    const px = r && typeof r.value === 'number' ? (r.unit === 'rem' ? r.value * 16 : r.value) : undefined
+    const area = areaOf(stage.key, { type: 'dimension' } as Token)
+    if (px !== undefined && area === 'spacing') return <SpacingBar px={px} max={small ? 120 : 240} />
+    if (px !== undefined && area === 'radius') return isCorner(stage.key) ? <RadiusCorner px={px} size={small ? 28 : 56} /> : <WidthBar px={px} />
+  }
+  if (stage.kind === 'color' && v.css) return <span style={{ width: small ? 40 : 96, height: small ? 26 : 56, borderRadius: 10, background: v.css, boxShadow: 'inset 0 0 0 1px rgba(127,127,127,.25)' }} />
   return <span style={{ font: small ? 'var(--type-label-strong)' : 'var(--type-heading)' }}>{v.value}</span>
 }
 const fact = (stage: Stage, side: 'now' | 'after', same = false) => {
@@ -197,7 +209,7 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo }: 
     {stage?.role === 'ring' && stage.now && stage.after ? <div className={cx('prev', !dark(stage.surface) && 'lt')} style={{ background: stage.surface }}>
       <div className="pv"><Specimen stage={stage} side="now" small /><small><b>{l1}</b> {stage.now.measured ? rangeText(stage.now.measured) : ''}</small></div><Icon name="arrow-right" size={14} />
       <div className="pv"><Specimen stage={stage} side="after" small /><small><b>{l2}</b> {stage.after.measured ? rangeText(stage.after.measured) : ''}</small></div></div>
-    : stage?.now?.css && stage.after?.css ? <><div className="split"><span style={{ background: stage.now.css }} /><span style={{ background: stage.after.css }} /></div>
+    : stage?.kind === 'color' && stage.now?.css && stage.after?.css ? <><div className="split"><span style={{ background: stage.now.css }} /><span style={{ background: stage.after.css }} /></div>
       <div className="vals"><div><small>{l1}</small><span>{stage.now.value}</span> <span className="dim">{stage.now.measured ? rangeText(stage.now.measured) : ''}</span></div>
         <div><small>{l2}</small><span>{stage.after.value}</span> <span className="dim">{stage.after.measured ? rangeText(stage.after.measured) : ''}</span></div></div></> : null}
     <div className="vline">{stage?.now && stage.after ? <>{stage.key} <s>{stage.now.value}</s> → {stage.after.value}</> : token ? token.name + ' · ' + token.what : proposal.title + ' · ' + touches(proposal)}</div>
