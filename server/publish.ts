@@ -1,80 +1,288 @@
-import { randomUUID } from 'node:crypto'
+// Publish (D031, D035, D037): what you reviewed goes out as one draft pull request: the system file and every line of code the
+// applied changes edit, on a new branch from the latest main. When Declar's pull request is still open, Publish adds to it
+// ("Update #N") instead of opening a second one. When main has moved, Publish brings it in first (one tap); a conflict stops it.
+// Everything runs through git and the person's own gh sign-in; Declar holds no token.
+import { execFile } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import type { Repo } from '../shared/workspace.ts'
-import { gitSync, readSystem, publicationState, savePublication, systemFile } from './store.ts'
+import { dirname, join, resolve } from 'node:path'
+import { describe } from '../shared/changes.ts'
+import type { Proposal } from '../shared/system.ts'
+import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { command } from './process.ts'
+import { getSettings, markPublished, publicationState, readSystem, savePublication, saveThread, setPublishedState, systemFile, threads, workspace } from './store.ts'
 
 const active = new Set<string>()
-const git = (repo: Repo, ...args: string[]) => command('git', args, repo.path, 45000)
+const git = (cwd: string, ...args: string[]) => command('git', args, cwd, 45000)
+const gh = (repo: Repo, args: string[], timeout = 30000) => command('gh', args, repo.path, timeout)
+const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
+const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 
-async function target(repo: Repo) {
-  const remote = await git(repo, 'remote', 'get-url', 'origin').catch(() => '')
-  const match = remote.match(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?$/)
-  if (!match) throw new Error('Add a GitHub repository as the origin remote.')
-  const pushRemote = await git(repo, 'remote', 'get-url', '--push', 'origin')
-  if (pushRemote !== remote) throw new Error('Set origin’s push URL to the same GitHub repository as its fetch URL.')
-  const slug = match[1]
-  const base = await command('gh', ['repo', 'view', slug, '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name'], repo.path)
-  if (!base) throw new Error('Push an initial commit to GitHub.')
-  return { slug, base }
+export type DiffLine = { a?: number; b?: number; mark: ' ' | '+' | '-'; text: string }
+export type PublishFile = { path: string; what: string; added: number; removed: number; diff: DiffLine[] }
+export type Blocked = { reason: 'no-remote' | 'no-gh' | 'signed-out' | 'diverged' | 'no-base'; text: string }
+export type OpenPr = { number: number; url: string; title: string; branch: string }
+export type PublishPreview = {
+  slug?: string; base?: string; head?: string; upstream?: string; behind: number; touching: string[]; conflict: string[]
+  title: string; files: PublishFile[]; proposals: string[]; open?: OpenPr; blocked?: Blocked; digest: string
 }
 
-export async function previewPublish(repo: Repo) {
-  const { slug, base } = await target(repo)
-  const state = readSystem(repo)
-  if (!state.initialized) throw new Error('Create a system first.')
-  const head = await git(repo, 'rev-parse', 'HEAD')
-  const before = await git(repo, 'show', head + ':' + systemFile).catch(() => '')
-  const after = readFileSync(join(repo.path, systemFile), 'utf8')
+/** owner/name from origin's URL as written in the repo's config (so a test can point it elsewhere with insteadOf). */
+export async function slugOf(repo: Repo) {
+  const url = await git(repo.path, 'config', '--get', 'remote.origin.url').catch(() => '')
+  return url.match(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1]
+}
+
+async function signedIn(repo: Repo): Promise<Blocked | undefined> {
+  try { await gh(repo, ['api', 'user', '--jq', '.login'], 10000); return undefined }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { reason: 'no-gh', text: 'Declar opens pull requests with GitHub’s own command-line tool, gh, which isn’t on this computer. Your change stays saved here.' }
+    return { reason: 'signed-out', text: 'Declar opens pull requests with your own sign-in. Your change stays saved here.' }
+  }
+}
+
+/** Applied changes that haven't gone out in a pull request yet, oldest first. */
+export const unpublished = (proposals: Proposal[]) => proposals.filter(item => item.status === 'applied' && !item.published).sort((a, b) => (a.decided ?? a.created).localeCompare(b.decided ?? b.created))
+
+export function parseDiff(text: string) {
+  const lines: DiffLine[] = []
+  let a = 0, b = 0, added = 0, removed = 0
+  for (const line of text.split('\n')) {
+    const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
+    if (hunk) { a = Number(hunk[1]); b = Number(hunk[2]); continue }
+    if (!a && !b) continue
+    if (line.startsWith('+')) { lines.push({ b: b++, mark: '+', text: line.slice(1) }); added++ }
+    else if (line.startsWith('-')) { lines.push({ a: a++, mark: '-', text: line.slice(1) }); removed++ }
+    else if (line.startsWith(' ')) lines.push({ a: a++, b: b++, mark: ' ', text: line.slice(1) })
+  }
+  return { lines, added, removed }
+}
+
+/** The files a publish carries: the system file and each file an applied change's code edits, where they differ from HEAD. */
+async function filesOf(repo: Repo, items: Proposal[]) {
+  const system = readSystem(repo).system
+  const what = new Map<string, string[]>()
+  for (const item of items) {
+    for (const row of describe(system, item)) {
+      const path = row.kind === 'code' ? row.name : systemFile
+      const words = row.kind === 'code' ? row.what : row.name + ' ' + (row.kind === 'token' ? row.what.replace(/ · [^·]* unchanged$/, '') : row.what.toLowerCase())
+      what.set(path, [...(what.get(path) ?? []), words])
+    }
+  }
+  // A system file Declar wrote outside a change (a new project's Starter) goes out too, until it is on main
+  const fresh = !what.has(systemFile) && readSystem(repo).initialized && await git(repo.path, 'ls-files', '--error-unmatch', '--', systemFile).then(() => false, () => true)
+  if (fresh) what.set(systemFile, [])
+  const files: PublishFile[] = []
+  for (const [path, words] of what) {
+    const tracked = await git(repo.path, 'ls-files', '--error-unmatch', '--', path).then(() => true, () => false)
+    const diff = parseDiff(tracked ? await git(repo.path, 'diff', '--no-color', '--no-ext-diff', '-U1', 'HEAD', '--', path).catch(() => '')
+      : await noIndex(repo, path))
+    if (!diff.lines.length) continue
+    if (!words.length) words.push('new · ' + plural(Object.keys(readSystem(repo).system.tokens).length, 'token'))
+    files.push({ path, what: [...new Set(words)].join(' · '), added: diff.added, removed: diff.removed, diff: diff.lines })
+  }
+  return files
+}
+
+const contents = (repo: Repo, files: { path: string }[]) => files.map(file => readFileSync(join(repo.path, file.path), 'utf8'))
+
+export async function previewPublish(repo: Repo): Promise<PublishPreview> {
+  const items = unpublished(workspace(repo).proposals)
+  const title = items.length === 1 ? items[0].title : items.length ? items[0].title + ' and ' + plural(items.length - 1, 'more change') : ''
+  const files = await filesOf(repo, items)
+  const empty = { behind: 0, touching: [], conflict: [], title, files, proposals: items.map(item => item.id), digest: digest(JSON.stringify(contents(repo, files))) }
+  const slug = await slugOf(repo)
+  if (!slug) return { ...empty, blocked: { reason: 'no-remote', text: 'This repo has no GitHub remote. Add one as origin, then publish.' } }
+  const blocked = await signedIn(repo)
+  if (blocked) return { ...empty, slug, blocked }
+  const base = await gh(repo, ['repo', 'view', slug, '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name']).catch(() => '')
+  if (!base) return { ...empty, slug, blocked: { reason: 'no-base', text: 'GitHub couldn’t find ' + slug + ' or its main branch. Push an initial commit, then publish.' } }
+  const head = await git(repo.path, 'rev-parse', 'HEAD')
+  await git(repo.path, 'fetch', '--no-tags', 'origin', 'refs/heads/' + base)
+  const upstream = await git(repo.path, 'rev-parse', 'FETCH_HEAD')
+  const preview: PublishPreview = { ...empty, slug, base, head, upstream }
+  if (upstream !== head) {
+    const ancestor = await git(repo.path, 'merge-base', '--is-ancestor', head, upstream).then(() => true, () => false)
+    if (!ancestor) return { ...preview, blocked: { reason: 'diverged', text: 'This checkout has commits that aren’t on ' + base + '. Publish starts from the latest ' + base + ', so switch to it first.' } }
+    preview.behind = Number(await git(repo.path, 'rev-list', '--count', head + '..' + upstream))
+    const moved = (await git(repo.path, 'diff', '--name-only', head, upstream)).split('\n').filter(Boolean)
+    preview.touching = (await declarDirty(repo)).filter(path => moved.includes(path))
+    preview.conflict = (await merged(repo, preview.touching, head, upstream)).filter(item => item.text === undefined).map(item => item.path)
+  }
   const pending = publicationState(repo)
-  return { slug, base, head, revision: state.revision, before, after, retry: pending?.revision === state.revision && pending?.repo === slug && pending?.base === base }
+  if (pending?.number && pending.repo === slug && !pending.merged) {
+    const pr = await gh(repo, ['pr', 'view', String(pending.number), '--repo', slug, '--json', 'number,state,title,url,headRefName']).then(JSON.parse).catch(() => undefined)
+    if (pr?.state === 'OPEN') preview.open = { number: pr.number, url: pr.url, title: pr.title, branch: pr.headRefName }
+  }
+  return preview
 }
 
-async function pullRequest(repo: Repo, slug: string, base: string, branch: string) {
-  const existing = await command('gh', ['pr', 'list', '--repo', slug, '--state', 'open', '--head', branch, '--json', 'url', '--jq', '.[0].url // empty'], repo.path, 20000)
-  if (existing) return existing
-  return await command('gh', ['pr', 'create', '--repo', slug, '--draft', '--base', base, '--head', branch, '--title', 'Update design system', '--body', 'Review the design system changes from Declar.'], repo.path, 45000)
+/** Files Declar wrote that differ from HEAD: the system file and every file an applied change's code edits (published or not). */
+async function declarDirty(repo: Repo) {
+  const paths = [systemFile, ...new Set(workspace(repo).proposals.filter(item => item.status === 'applied').flatMap(item => item.changes.flatMap(change => change.kind === 'code' ? [change.id] : [])))]
+  const status = await rawCommand('git', ['status', '--porcelain', '-z', '--', ...paths], repo.path) ?? ''
+  return status.split('\0').filter(Boolean).map(entry => entry.slice(3)).filter(path => paths.includes(path))
 }
 
-export async function publish(repo: Repo, expected: { revision: string; head: string; slug: string; base: string }) {
-  if (active.has(repo.id)) throw new Error('A GitHub publication is already running.')
+/** Each of our files merged with what main changed in it (a three-way merge, no repo change); text is undefined on a conflict. */
+async function merged(repo: Repo, paths: string[], head: string, upstream: string) {
+  const out: { path: string; text?: string }[] = []
+  for (const path of paths) {
+    const temp = mkdtempSync(join(tmpdir(), 'declar-merge-'))
+    try {
+      const [ours, base, theirs] = ['ours', 'base', 'theirs'].map(name => join(temp, name))
+      writeFileSync(ours, readFileSync(join(repo.path, path), 'utf8'))
+      writeFileSync(base, await showFile(repo, head, path))
+      writeFileSync(theirs, await showFile(repo, upstream, path))
+      const text = await rawCommand('git', ['merge-file', '-p', '--quiet', ours, base, theirs], temp)
+      out.push({ path, text })
+    } finally { rmSync(temp, { recursive: true, force: true }) }
+  }
+  return out
+}
+// git show and merge-file output exactly as written (command() trims, which would drop a file's last newline)
+const rawCommand = (file: string, args: string[], cwd: string) => new Promise<string | undefined>(done =>
+  execFile(file, args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 45000 }, (error, stdout) => done(error ? undefined : stdout)))
+// git diff --no-index exits 1 when the files differ; read its output anyway
+const noIndex = (repo: Repo, path: string) => new Promise<string>(done => execFile('git', ['diff', '--no-color', '--no-index', '-U1', '--', '/dev/null', path], { cwd: repo.path, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }, (_error, stdout) => done(stdout || '')))
+const showFile = async (repo: Repo, rev: string, path: string) => (await rawCommand('git', ['show', rev + ':' + path], repo.path)) ?? ''
+
+function say(repo: Repo, threadId: string | undefined, messages: ChatMessage[], title: string) {
+  const existing = threadId ? threads(repo).find(item => item.id === threadId) : undefined
+  const thread: Thread = existing ?? { id: randomUUID(), title, provider: getSettings().profile.provider, created: new Date().toISOString(), messages: [] }
+  saveThread(repo, { ...thread, messages: [...thread.messages.map(message => message.next ? { ...message, next: undefined } : message), ...messages] })
+  return thread.id
+}
+
+const filesSentence = (files: PublishFile[]) => {
+  const names = files.map(file => file.path === systemFile ? file.path : file.path + (file.what.startsWith('line ') ? ', ' + file.what.split(' · ')[0] : ''))
+  return plural(files.length, 'file') + ': ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0])
+}
+
+/** Update from main (D037): bring main's new commits in, keeping the applied changes. Stops, changing nothing, on a conflict. */
+export async function updateFromMain(repo: Repo, threadId?: string, quiet = false) {
+  const preview = await previewPublish(repo)
+  if (preview.blocked) throw new Error(preview.blocked.text)
+  if (!preview.behind) return { pulled: 0, preview, thread: threadId }
+  if (preview.conflict.length) throw new Error(preview.base + ' changes the same lines as your change in ' + preview.conflict.join(', ') + '. Resolve it in your editor, then publish.')
+  const ours = await declarDirty(repo)
+  const texts = await merged(repo, preview.touching, preview.head!, preview.upstream!)
+  const keep = new Map(ours.map(path => [path, readFileSync(join(repo.path, path), 'utf8')]))
+  // Set our edits aside, move to main, then write them back (merged with main's edits where main touched the same file)
+  if (ours.length) await git(repo.path, 'stash', 'push', '--include-untracked', '-m', 'declar: applied changes', '--', ...ours)
+  try { await git(repo.path, 'merge', '--ff-only', preview.upstream!) }
+  catch (error) { if (ours.length) await git(repo.path, 'stash', 'pop'); throw new Error('Declar couldn’t move to the latest ' + preview.base + ': ' + (error as Error).message.split('\n')[0]) }
+  for (const [path, text] of keep) writeFileSync(join(repo.path, path), texts.find(item => item.path === path)?.text ?? text)
+  if (ours.length) await git(repo.path, 'stash', 'drop')
+  const n = preview.behind
+  let thread = threadId
+  if (!quiet) {
+    const touched = preview.touching
+    const where = touched.length ? (n === 1 ? 'It edits ' : 'They edit ') + touched.join(' and ') + ' elsewhere, so your change still applies as reviewed.' : ours.length ? (n === 1 ? 'It doesn’t' : 'They don’t') + ' touch the files your change edits.' : ''
+    const compare = 'https://github.com/' + preview.slug + '/compare/' + preview.head!.slice(0, 12) + '...' + preview.upstream!.slice(0, 12)
+    thread = say(repo, threadId, [{ role: 'user', text: 'Update from main.' }, {
+      role: 'assistant', text: ['Pulled ' + plural(n, 'commit') + ' from ' + preview.base + '.', where, preview.files.length ? 'Ready to publish.' : ''].filter(Boolean).join(' '),
+      next: [...(preview.files.length ? [{ icon: 'git-pull-request', label: 'Publish', action: 'publish' }] : []), { icon: 'git-commit', label: 'See the ' + plural(n, 'commit'), action: 'url:' + compare }]
+    }], 'Update from main')
+  }
+  return { pulled: n, preview: await previewPublish(repo), thread }
+}
+
+const branchName = (title: string) => 'declar/' + (title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'system') + '-' + randomUUID().slice(0, 6)
+
+function body(items: Proposal[], files: PublishFile[]) {
+  return ['Drafted and reviewed in Declar.', '', ...items.map(item => '- **' + item.title + '**: ' + item.rationale.replace(/\s+/g, ' ')), '', ...files.map(file => '- `' + file.path + '`: ' + file.what)].join('\n')
+}
+
+/** Opens a draft pull request with every applied change, or adds them to Declar's open one (mode "update"). */
+export async function publish(repo: Repo, input: { title: string; digest: string; mode: 'new' | 'update'; update?: boolean; thread?: string }) {
+  if (active.has(repo.id)) throw new Error('Publish is already running for this project.')
   active.add(repo.id)
   try {
-    const preview = await previewPublish(repo)
-    if (preview.revision !== expected.revision || preview.head !== expected.head || preview.slug !== expected.slug || preview.base !== expected.base) {
-      throw new Error('The system or GitHub target changed. Review the updated diff before publishing.')
+    let preview = await previewPublish(repo)
+    if (preview.digest !== input.digest) throw new Error('Something changed since you opened this. The files are updated; review them, then publish.')
+    if (preview.blocked) throw new Error(preview.blocked.text)
+    if (preview.behind) {
+      if (!input.update) throw new Error(preview.base + ' moved since you opened this. Update from main first.')
+      preview = (await updateFromMain(repo, input.thread, true)).preview
     }
-    const pending = publicationState(repo)
-    if (preview.retry && pending) return { url: await pullRequest(repo, pending.repo, pending.base, pending.branch) }
-    if (preview.before.trimEnd() === preview.after.trimEnd()) throw new Error('There are no system changes to publish.')
-    await git(repo, 'fetch', '--no-tags', 'origin', 'refs/heads/' + preview.base)
-    if (gitSync(repo.path, 'rev-parse', 'FETCH_HEAD') !== preview.head) {
-      throw new Error('Check out the latest commit on origin/' + preview.base + ' before publishing from Declar.')
-    }
+    if (!preview.files.length) throw new Error('There’s nothing to publish: apply a change first.')
+    const update = input.mode === 'update' && preview.open
+    const title = input.title.trim().slice(0, 200) || preview.title || 'Update design system'
     const temp = mkdtempSync(join(tmpdir(), 'declar-pr-'))
     const checkout = join(temp, 'checkout')
-    const branch = 'declar/system-' + randomUUID().slice(0, 12)
+    // The branch reached GitHub but the pull request didn't (states-4, Half done): the retry uses the same branch
+    const last = publicationState(repo)
+    const retry = !update && last && !last.number && !last.merged && last.repo === preview.slug ? last.branch : undefined
+    const branch = update ? preview.open!.branch : retry ?? branchName(title)
     let created = false
     try {
-      await git(repo, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', checkout, preview.head)
+      if (update) await git(repo.path, 'fetch', '--no-tags', 'origin', 'refs/heads/' + branch)
+      await git(repo.path, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', checkout, update ? 'FETCH_HEAD' : preview.upstream!)
       created = true
-      const file = join(checkout, systemFile)
-      if ([dirname(file), file].some(path => existsSync(path) && lstatSync(path).isSymbolicLink())) {
-        throw new Error('The design-system path on the base branch must be a regular file inside the repository.')
+      for (const file of preview.files) {
+        const target = resolve(checkout, file.path)
+        if (!target.startsWith(checkout + '/') || [dirname(target), target].some(path => existsSync(path) && lstatSync(path).isSymbolicLink())) throw new Error(file.path + ' must be a regular file inside the repository.')
+        mkdirSync(dirname(target), { recursive: true })
+        writeFileSync(target, readFileSync(join(repo.path, file.path)))
       }
-      mkdirSync(dirname(file), { recursive: true })
-      writeFileSync(file, preview.after)
-      await command('git', ['add', '--', systemFile], checkout)
-      await command('git', ['-c', 'core.hooksPath=/dev/null', 'commit', '-m', 'Update design system with Declar', '--', systemFile], checkout)
-      await command('git', ['-c', 'core.hooksPath=/dev/null', 'push', 'origin', 'HEAD:refs/heads/' + branch], checkout, 45000)
-      savePublication(repo, { branch, repo: preview.slug, base: preview.base, revision: preview.revision })
-      try { return { url: await pullRequest(repo, preview.slug, preview.base, branch) } }
-      catch { throw new Error('The branch was pushed. Open the publish dialog and retry draft PR creation.') }
+      const paths = preview.files.map(file => file.path)
+      await git(checkout, 'add', '--', ...paths)
+      const changed = await git(checkout, 'diff', '--cached', '--name-only').then(out => !!out)
+      if (!changed && !update) throw new Error('main already has these files as they are here. There’s nothing to publish.')
+      if (changed) await git(checkout, '-c', 'core.hooksPath=/dev/null', 'commit', '-m', title, '--', ...paths)
+      await git(checkout, '-c', 'core.hooksPath=/dev/null', 'push', 'origin', (retry ? '+' : '') + 'HEAD:refs/heads/' + branch)
     } finally {
-      if (created) await git(repo, 'worktree', 'remove', '--force', checkout)
+      if (created) await git(repo.path, 'worktree', 'remove', '--force', checkout).catch(() => undefined)
       rmSync(temp, { recursive: true, force: true })
     }
+    const items = workspace(repo).proposals.filter(item => preview.proposals.includes(item.id))
+    let number: number, url: string
+    if (update) ({ number, url } = preview.open!)
+    else {
+      savePublication(repo, { branch, repo: preview.slug!, base: preview.base!, revision: readSystem(repo).revision, thread: input.thread })
+      try { url = await gh(repo, ['pr', 'create', '--repo', preview.slug!, '--draft', '--base', preview.base!, '--head', branch, '--title', title, '--body', body(items, preview.files)], 45000) }
+      catch { throw new Error('The branch ' + branch + ' is on GitHub, but the pull request wasn’t created. Publish again to create it.') }
+      url = url.split('\n').filter(Boolean).pop()!
+      number = Number(url.match(/\/pull\/(\d+)/)?.[1])
+      if (!number) throw new Error('GitHub didn’t return the pull request’s number.')
+    }
+    markPublished(repo, preview.proposals, { number, url, state: 'open', branch })
+    const text = (update ? 'Updated pull request #' + number + ' with ' : 'Opened draft pull request #' + number + ' with ') + filesSentence(preview.files) + '. Nothing changes on ' + preview.base + ' until you merge it.'
+    const thread = say(repo, input.thread, [{ role: 'user', text: 'Publish it.' }, {
+      role: 'assistant', text, next: [{ icon: 'arrow-square-out', label: 'Open on GitHub', action: 'url:' + url }, ...(update ? [] : [{ icon: 'git-pull-request', label: 'Ready for review', action: 'ready:' + number }])]
+    }], title)
+    savePublication(repo, { branch, repo: preview.slug!, base: preview.base!, revision: readSystem(repo).revision, number, url, thread })
+    return { number, url, updated: !!update, thread }
   } finally { active.delete(repo.id) }
+}
+
+/** Ready for review: the draft pull request becomes a normal one, on GitHub. */
+export async function markReady(repo: Repo, number: number) {
+  const slug = await slugOf(repo)
+  if (!slug) throw new Error('This repo has no GitHub remote.')
+  await gh(repo, ['pr', 'ready', String(number), '--repo', slug])
+  return { ready: true }
+}
+
+/** Looks at Declar's last pull request; once it's merged, its changes read Merged and Declar says so in its conversation. */
+export async function pullRequestState(repo: Repo) {
+  const pending = publicationState(repo)
+  if (!pending?.number || pending.merged) return { state: pending?.merged ? 'done' : undefined }
+  const slug = await slugOf(repo)
+  if (!slug) return { state: undefined }
+  const pr = await gh(repo, ['pr', 'view', String(pending.number), '--repo', slug, '--json', 'state']).then(JSON.parse).catch(() => undefined)
+  if (!pr || pr.state === 'OPEN') return { state: 'open' }
+  const state = pr.state === 'MERGED' ? 'merged' as const : 'closed' as const
+  setPublishedState(repo, pending.number, state)
+  savePublication(repo, { ...pending, merged: true })
+  if (state === 'merged') {
+    const preview = await previewPublish(repo).catch(() => undefined)
+    const behind = preview?.behind ?? 0
+    const touch = preview?.touching.length ? ', and ' + (behind === 1 ? 'it touches ' : 'they touch ') + preview.touching.join(' and ') : ''
+    const text = 'PR #' + pending.number + ' was merged.' + (behind ? ' ' + pending.base + ' has ' + plural(behind, 'new commit') + touch + '. Bring ' + (behind === 1 ? 'it' : 'them') + ' in before you publish again?' : '')
+    say(repo, pending.thread, [{ role: 'assistant', text, ...(behind ? { next: [{ icon: 'arrows-clockwise', label: 'Update from main', action: 'update-main' }, { icon: 'git-commit', label: 'See the ' + plural(behind, 'commit'), action: 'url:https://github.com/' + slug + '/compare/' + preview!.head!.slice(0, 12) + '...' + preview!.upstream!.slice(0, 12) }] } : {}) }], 'Pull request #' + pending.number)
+  }
+  return { state }
 }

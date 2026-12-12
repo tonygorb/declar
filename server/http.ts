@@ -12,8 +12,8 @@ import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun } from './composer.ts'
-import { dataPath, decideProposal, draftProposal, forgetRepo, getRepo, getSettings, gitName, initSystem, projects, rememberRepo, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
-import { previewPublish, publish } from './publish.ts'
+import { dataPath, decideProposal, draftProposal, forgetRepo, getRepo, getSettings, gitName, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { markReady, previewPublish, publish, pullRequestState, updateFromMain } from './publish.ts'
 import { afterApply, answerLibrary, duplicateLibrary, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
 function json(res: ServerResponse, value: unknown, status = 200) {
@@ -148,9 +148,14 @@ export async function serve(current: Repo, port: number, dev: boolean) {
           return json(res, answerLibrary(repo, input.id, input.themes))
         }
         if (action === 'publish') {
-          const input = z.object({ revision: z.string(), head: z.string(), slug: z.string(), base: z.string() }).parse(payload)
+          const input = z.object({ title: z.string().max(200), digest: z.string().max(64), mode: z.enum(['new', 'update']), update: z.boolean().optional(), thread: z.uuid().optional() }).parse(payload)
           return json(res, await publish(repo, input))
         }
+        if (action === 'update-main') return json(res, await updateFromMain(repo, z.object({ thread: z.uuid().optional() }).parse(payload).thread))
+        if (action === 'pr-ready') return json(res, await markReady(repo, z.object({ number: z.number().int().min(1) }).parse(payload).number))
+        if (action === 'pr-state') return json(res, await pullRequestState(repo))
+        if (action === 'undo') return json(res, undoReject(repo, z.object({ id: z.uuid() }).parse(payload).id))
+        if (action === 'revert') return json(res, draftRevert(repo, z.object({ id: z.uuid() }).parse(payload).id, getSettings().profile.name))
         if (action === 'stop') {
           stopRun(repo, z.object({ thread: z.uuid() }).parse(payload).thread)
           return json(res, { stopped: true })

@@ -93,17 +93,18 @@ test('GitHub retry uses the pushed branch without touching unrelated staged edit
   // git remote get-url expands insteadOf. Present the public origin to Declar while using a local transport fixture.
   writeFileSync(join(fixtures, 'git'), '#!/bin/sh\ncase "$*" in "remote get-url origin"|"remote get-url --push origin") printf "%s\\n" "' + origin + '";; *) exec "$DECLAR_TEST_GIT" "$@";; esac\n', { mode: 0o755 })
   const failOnce = join(root, 'fail-once')
-  writeFileSync(join(fixtures, 'gh'), '#!/bin/sh\ncase "$1 $2" in "repo view") printf "main\\n";; "pr list") :;; "pr create") if [ ! -e "$DECLAR_TEST_FAIL" ]; then touch "$DECLAR_TEST_FAIL"; exit 1; fi; printf "https://github.com/declar-fixture/test/pull/1\\n";; *) exit 1;; esac\n', { mode: 0o755 })
+  writeFileSync(join(fixtures, 'gh'), '#!/bin/sh\ncase "$1 $2" in "api user") printf "tester\\n";; "repo view") printf "main\\n";; "pr list") :;; "pr create") if [ ! -e "$DECLAR_TEST_FAIL" ]; then touch "$DECLAR_TEST_FAIL"; exit 1; fi; printf "https://github.com/declar-fixture/test/pull/1\\n";; *) exit 1;; esac\n', { mode: 0o755 })
   process.env.DECLAR_TEST_GIT = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
   process.env.DECLAR_TEST_FAIL = failOnce
   process.env.PATH = fixtures + ':' + priorPath
   try {
     const head = git(a.path, 'rev-parse', 'HEAD')
     const preview = await previewPublish(a)
-    await assert.rejects(publish(a, preview), /branch was pushed/)
+    assert.equal(preview.blocked, undefined)
+    assert.deepEqual(preview.files.map(file => file.path), [store.systemFile])
+    await assert.rejects(publish(a, { title: 'Starter system', digest: preview.digest, mode: 'new' }), /pull request wasn’t created/)
     const retry = await previewPublish(a)
-    assert.equal(retry.retry, true)
-    assert.match((await publish(a, retry)).url, /pull\/1$/)
+    assert.match((await publish(a, { title: 'Starter system', digest: retry.digest, mode: 'new' })).url, /pull\/1$/)
     const branches = git(remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/declar/')
     assert.equal(branches.split('\n').length, 1)
     assert.equal(git(remote, 'diff', '--name-only', 'main', branches), store.systemFile)

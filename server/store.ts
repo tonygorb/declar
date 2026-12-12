@@ -9,6 +9,7 @@ import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 const cssColor = (token: ReturnType<typeof resolveToken>) => cssValue(token as Token)
 import { formatLike } from './format.ts'
+import { revertDraft } from '../shared/changes.ts'
 
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
 export const systemFile = '.declar/system.json'
@@ -90,7 +91,7 @@ export function gitName() {
 // owner/name when origin is on GitHub, so Project settings can say where Publish goes.
 export function remoteOf(repo: Repo) {
   try {
-    const url = gitSync(repo.path, 'remote', 'get-url', 'origin')
+    const url = gitSync(repo.path, 'config', '--get', 'remote.origin.url')
     return url.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/)?.[1]
   } catch { return undefined }
 }
@@ -220,6 +221,7 @@ export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reje
     const source = workspace(repo)
     const item = source.proposals.find(p => p.id === id)
     if (!item || item.status !== 'pending') throw new Error('This proposal has already been reviewed or removed.')
+    item.decided = new Date().toISOString()
     if (decision === 'reject') item.status = 'rejected'
     else if (item.changes.every(change => change.kind === 'code')) {
       // Code only (a Check fix): the system file stays as it is; every line is checked before any file is written.
@@ -244,6 +246,52 @@ export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reje
     write(area(repo, 'proposals.json'), source.proposals)
   })
   return workspace(repo)
+}
+
+// Undo a Reject (the folded card's Undo): the change is pending again, as it was drafted.
+export function undoReject(repo: Repo, id: string) {
+  withLock(area(repo, 'system.lock'), () => {
+    const all = proposals(repo)
+    const item = all.find(p => p.id === id)
+    if (!item || item.status !== 'rejected') throw new Error('Only a rejected change can be brought back.')
+    item.status = 'pending'
+    delete item.decided
+    write(area(repo, 'proposals.json'), all)
+  })
+  return workspace(repo)
+}
+// Revert drafts the opposite of an applied change, so it is reviewed like any other (D031).
+export function draftRevert(repo: Repo, id: string, author: string) {
+  const item = workspace(repo).proposals.find(p => p.id === id)
+  if (!item || item.status !== 'applied') throw new Error('Only an applied change can be reverted.')
+  const open = proposals(repo).find(p => p.revertOf === id && p.status === 'pending')
+  if (open) return open
+  const draft = draftProposal(repo, revertDraft(item), author)
+  return updateProposalAny(repo, draft.id, next => ({ ...next, revertOf: id }))
+}
+// Publish records the pull request a change went out in; a later look at GitHub marks it merged or closed.
+export function markPublished(repo: Repo, ids: string[], published: NonNullable<Proposal['published']>) {
+  withLock(area(repo, 'system.lock'), () => {
+    const all = proposals(repo)
+    for (const item of all) if (ids.includes(item.id)) item.published = published
+    write(area(repo, 'proposals.json'), all)
+  })
+}
+export function setPublishedState(repo: Repo, number: number, state: NonNullable<Proposal['published']>['state']) {
+  withLock(area(repo, 'system.lock'), () => {
+    const all = proposals(repo)
+    for (const item of all) if (item.published?.number === number) item.published = { ...item.published, state }
+    write(area(repo, 'proposals.json'), all)
+  })
+}
+function updateProposalAny(repo: Repo, id: string, revise: (item: Proposal) => Proposal) {
+  return withLock(area(repo, 'system.lock'), () => {
+    const all = proposals(repo)
+    const index = all.findIndex(item => item.id === id)
+    all[index] = revise(all[index])
+    write(area(repo, 'proposals.json'), all)
+    return all[index]
+  })
 }
 
 // Every project Declar knows, with what its card shows: the system's name, four of its colors and its font.
@@ -284,5 +332,7 @@ export function saveThread(repo: Repo, thread: Thread) {
   })
 }
 
-export const publicationState = (repo: Repo) => read<{ branch: string; repo: string; base: string; revision: string } | null>(area(repo, 'publication.json'), null)
+// Declar's last pull request: its branch, number and link, the conversation it was opened from, and whether it has merged
+type Publication = { branch: string; repo: string; base: string; revision: string; number?: number; url?: string; thread?: string; merged?: boolean }
+export const publicationState = (repo: Repo) => read<Publication | null>(area(repo, 'publication.json'), null)
 export const savePublication = (repo: Repo, state: ReturnType<typeof publicationState>) => write(area(repo, 'publication.json'), state)

@@ -1,0 +1,175 @@
+// What a change is, in words and numbers, for every place that shows one: the conversation's card, the change page
+// (Now/After stage, why, "What changes" rows), the Changes list and Publish. Everything here is read from the proposal and
+// the system it changes; nothing is invented. Revert is built here too: the opposite change, reviewed like any other.
+import { contrastPairs, ratioText, roleOf, type Pair } from './contrast.ts'
+import { applyChanges, modesOf, resolveToken, tokenValue, valueIn, type Change, type Proposal, type System, type Token } from './system.ts'
+import { isAlias } from './tokens.ts'
+
+const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+
+/** A token's value in a mode as people read it: an alias by its name, anything else as its CSS-like text. */
+export function shown(token: Token, mode?: string): string {
+  const value = valueIn(token, mode)
+  if (isAlias(value)) return value.slice(1, -1)
+  return tokenValue(token, mode)
+}
+
+/** The modes whose value a token change touches (every mode for an added or removed token). */
+export function changedModes(system: Pick<System, 'modes'>, before: Token | null, after: Token | null): string[] {
+  const modes = modesOf(system)
+  const list = modes.length ? modes : ['']
+  if (!before || !after) return list.filter(Boolean)
+  return list.filter(mode => JSON.stringify(valueIn(before, mode || undefined)) !== JSON.stringify(valueIn(after, mode || undefined)) || before.type !== after.type)
+}
+
+export type Row = { icon: string; name: string; what: string; kind: Change['kind']; index: number }
+
+/** One line per change, as the change page's "What changes" and Publish list them. */
+export function describe(system: Pick<System, 'modes'>, proposal: Pick<Proposal, 'changes' | 'before'>): Row[] {
+  return proposal.changes.map((change, index) => {
+    const before = proposal.before[index]
+    if (change.kind === 'token') {
+      const now = before as Token | null, next = change.value
+      const icon = (next ?? now)?.type === 'color' ? 'circle-half' : (next ?? now)?.type === 'typography' || (next ?? now)?.type === 'fontFamily' ? 'text-aa' : 'square'
+      if (!now && next) return { icon, name: change.id, what: 'New · ' + valuesLine(system, next), kind: change.kind, index }
+      if (now && !next) return { icon, name: change.id, what: 'Removed · was ' + valuesLine(system, now), kind: change.kind, index }
+      if (!now || !next) return { icon, name: change.id, what: 'Nothing changes', kind: change.kind, index }
+      const modes = modesOf(system)
+      const touched = changedModes(system, now, next)
+      if (!modes.length || touched.length === modes.length && modes.every(m => shown(now, m) === shown(now, modes[0]) && shown(next, m) === shown(next, modes[0])))
+        return { icon, name: change.id, what: shown(now, modes[0]) + ' → ' + shown(next, modes[0]) + (modes.length > 1 ? ' · all modes' : ''), kind: change.kind, index }
+      const same = modes.filter(m => !touched.includes(m))
+      const what = touched.map(m => m + ': ' + shown(now, m) + ' → ' + shown(next, m)).join(' · ') + (same.length ? ' · ' + list(same) + ' unchanged' : '')
+      return { icon, name: change.id, what, kind: change.kind, index }
+    }
+    if (change.kind === 'component' || change.kind === 'guideline') {
+      const icon = change.kind === 'component' ? 'cube' : 'book-open'
+      const now = before as { name: string } | null, next = change.value as { name: string } | null
+      const name = (next ?? now)?.name || change.id
+      if (!now && next) return { icon, name, what: 'New ' + change.kind, kind: change.kind, index }
+      if (now && !next) return { icon, name, what: 'Removed', kind: change.kind, index }
+      const fields = Object.keys({ ...now, ...next }).filter(key => JSON.stringify((now as Record<string, unknown>)?.[key]) !== JSON.stringify((next as Record<string, unknown>)?.[key]))
+      return { icon, name, what: fields.length ? list(fields.map(field => field === 'body' ? 'text' : field)) + ' changed' : 'Nothing changes', kind: change.kind, index }
+    }
+    if (change.kind === 'modes') {
+      const now = (before as string[] | null) ?? [], next = change.value ?? []
+      return { icon: 'circle-half', name: 'Modes', what: (now.length ? now.join(', ') : 'One mode') + ' → ' + (next.length ? next.join(', ') : 'one mode'), kind: change.kind, index }
+    }
+    const edits = change.value?.edits ?? []
+    const lines = [...new Set(edits.map(edit => edit.line))].sort((a, b) => a - b)
+    const what = lines.length === 1 ? 'line ' + lines[0] : lines.length ? 'lines ' + lines[0] + ' to ' + lines[lines.length - 1] + ' · ' + plural(lines.length, 'line') : 'no lines'
+    return { icon: /\.(css|scss|less)$/.test(change.id) ? 'file-css' : 'file-code', name: change.id, what, kind: change.kind, index }
+  })
+}
+const list = (items: string[]) => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0] ?? ''
+function valuesLine(system: Pick<System, 'modes'>, token: Token) {
+  const modes = modesOf(system)
+  if (modes.length < 2 || modes.every(m => shown(token, m) === shown(token, modes[0]))) return shown(token, modes[0])
+  return modes.map(m => m + ' ' + shown(token, m)).join(' · ')
+}
+
+/** "1 token, 1 line": what a change touches, counted the way its card and page say it. */
+export function touches(proposal: Pick<Proposal, 'changes'>) {
+  const n = (kind: Change['kind']) => proposal.changes.filter(change => change.kind === kind).length
+  const lines = proposal.changes.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? change.value.edits.length : 0), 0)
+  return [n('token') && plural(n('token'), 'token'), n('component') && plural(n('component'), 'component'), n('guideline') && plural(n('guideline'), 'guideline'),
+    n('modes') && 'modes', lines && plural(lines, 'line')].filter(Boolean).join(', ')
+}
+
+// ---------- The Now/After stage: the first color token the change touches, measured where it matters
+export type Measured = { lo: number; hi: number; surfaces: number; need: number; failing: number }
+export type Stage = {
+  key: string; mode: string; role?: 'ring' | 'text' | 'surface'; kind: Token['type']
+  now?: { value: string; css?: string; measured?: Measured }; after?: { value: string; css?: string; measured?: Measured }
+  surface?: string; ink?: string
+}
+
+function measured(pairs: Pair[], key: string, mode: string): Measured | undefined {
+  const mine = pairs.filter(pair => pair.fg === key).map(pair => ({ pair, m: pair.modes[mode] })).filter(item => item.m)
+  if (!mine.length) return undefined
+  const ratios = mine.map(item => item.m!.ratio)
+  return { lo: Math.min(...ratios), hi: Math.max(...ratios), surfaces: mine.length, need: mine[0].pair.need, failing: mine.filter(item => !item.m!.pass).length }
+}
+export const rangeText = (m: Measured) => m.lo === m.hi || ratioText(m.lo) === ratioText(m.hi) ? ratioText(m.lo) : ratioText(m.lo) + ' to ' + ratioText(m.hi)
+
+const cssColor = (system: System, key: string, mode?: string) => {
+  try { const token = resolveToken(system.tokens, key, mode); return token.type === 'color' ? tokenValue(token, mode) : undefined } catch { return undefined }
+}
+const firstSurface = (system: System) => {
+  const surfaces = Object.entries(system.tokens).filter(([key, token]) => roleOf(key, token) === 'surface').map(([key]) => key)
+  return surfaces.find(key => /panel|page|canvas/.test(key)) ?? surfaces[0]
+}
+const firstInk = (system: System) => Object.entries(system.tokens).find(([key, token]) => roleOf(key, token) === 'text')?.[0]
+
+/** The stage a change page and its card draw, from the system before and after the change. Undefined when the change has no token. */
+export function stageOf(system: System, proposal: Pick<Proposal, 'changes' | 'before'>, applied = false): Stage | undefined {
+  const index = proposal.changes.findIndex(change => change.kind === 'token')
+  if (index < 0) return undefined
+  const change = proposal.changes[index] as Extract<Change, { kind: 'token' }>
+  // A page for an applied change reads the system as it is now (after) and the change's own before
+  let before: System, after: System
+  try {
+    if (applied) { after = system; before = applyChanges(system, proposal.changes.map((c, i) => reverseOne(c, proposal.before[i]))) }
+    else { before = system; after = applyChanges(system, proposal.changes) }
+  } catch { return undefined }
+  const now = before.tokens[change.id], next = after.tokens[change.id]
+  const token = next ?? now
+  if (!token) return undefined
+  const modes = modesOf(system)
+  const mode = (now && next ? changedModes(system, now, next) : modes)[0] ?? ''
+  const m = mode || undefined
+  const role = roleOf(change.id, token) as Stage['role']
+  const pairsNow = role === 'ring' || role === 'text' ? contrastPairs(before) : [], pairsAfter = role === 'ring' || role === 'text' ? contrastPairs(after) : []
+  const surface = firstSurface(after), ink = firstInk(after)
+  return {
+    key: change.id, mode, role, kind: token.type,
+    now: now ? { value: shown(now, m), css: cssColor(before, change.id, m), measured: measured(pairsNow, change.id, mode) } : undefined,
+    after: next ? { value: shown(next, m), css: cssColor(after, change.id, m), measured: measured(pairsAfter, change.id, mode) } : undefined,
+    surface: surface && role !== 'surface' ? cssColor(after, surface, m) : undefined, ink: ink && role === 'surface' ? cssColor(after, ink, m) : undefined
+  }
+}
+
+// ---------- Revert: the opposite change
+function reverseOne(change: Change, before: Change['value']): Change {
+  if (change.kind === 'code') return { kind: 'code', id: change.id, value: change.value ? { edits: change.value.edits.map(edit => ({ line: edit.line, before: edit.after, after: edit.before })) } : null }
+  return { ...change, value: before } as Change
+}
+/** A draft that undoes an applied change, in reverse order, for review like any other (D031). */
+export function revertDraft(proposal: Pick<Proposal, 'title' | 'changes' | 'before'>) {
+  const changes = proposal.changes.map((change, i) => reverseOne(change, proposal.before[i])).reverse()
+  const title = ('Revert: ' + proposal.title).slice(0, 120)
+  return { title, rationale: 'Brings back what “' + proposal.title + '” changed, as it was before it was applied.', changes }
+}
+
+// ---------- Status, as Changes, the card and the page say it
+export type Published = NonNullable<Proposal['published']>
+export type Tracked = Proposal
+
+/** The version an applied change made: version 1 is the file as it was first written (model.version). */
+export function versionOf(proposals: Tracked[], id: string) {
+  const at = (item: Tracked) => item.decided ?? item.created
+  const applied = proposals.filter(item => item.status === 'applied' && item.base !== 'empty').sort((a, b) => at(a).localeCompare(at(b)))
+  const index = applied.findIndex(item => item.id === id)
+  return index < 0 ? undefined : index + 2
+}
+
+export function statusOf(proposals: Tracked[], item: Tracked): { label: string; cls: '' | 'applied' | 'rejected'; icon: string; group: 'pending' | 'applied' | 'published' | 'rejected' } {
+  if (item.status === 'pending') return { label: 'Pending', cls: '', icon: 'circle-dashed', group: 'pending' }
+  if (item.status === 'rejected') return { label: 'Rejected', cls: 'rejected', icon: 'x-circle', group: 'rejected' }
+  if (item.published?.state === 'merged') return { label: 'Merged · PR #' + item.published.number, cls: 'applied', icon: 'git-merge', group: 'published' }
+  if (item.published) return { label: 'Published · PR #' + item.published.number, cls: 'applied', icon: 'git-pull-request', group: 'published' }
+  const v = versionOf(proposals, item.id)
+  return { label: 'Applied' + (v ? ' · version ' + v : ''), cls: 'applied', icon: 'check-circle', group: 'applied' }
+}
+
+/** The line under Changes: "1 pending · 1 merged · 2 rejected". */
+export function changesLine(proposals: Tracked[]) {
+  const count = (test: (item: Tracked) => boolean) => proposals.filter(test).length
+  const unpublished = count(item => item.status === 'applied' && !item.published)
+  const parts = [count(item => item.status === 'pending') && count(item => item.status === 'pending') + ' pending',
+    unpublished && unpublished + ' applied, not published',
+    count(item => item.published?.state === 'open') && count(item => item.published?.state === 'open') + ' published',
+    count(item => item.published?.state === 'merged') && count(item => item.published?.state === 'merged') + ' merged',
+    count(item => item.status === 'rejected') && count(item => item.status === 'rejected') + ' rejected'].filter(Boolean)
+  return parts.length ? parts.join(' · ') : 'No changes yet'
+}

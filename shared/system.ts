@@ -57,6 +57,10 @@ export type Proposal = Draft & {
   // Where a change came from, when it is not a plain edit: a Library system duplicated into this repo (themes is unset until the question is answered),
   // or a system Declar drafted from the person's references. `thread` is the conversation it was made in.
   origin?: { kind: 'library'; id: string; thread: string; themes?: 'all' | 'default' } | { kind: 'references'; thread: string }
+  // When it was applied or rejected; the pull request it went out in (Publish); the applied change it reverts (Revert)
+  decided?: string
+  published?: { number: number; url: string; state: 'open' | 'merged' | 'closed'; branch?: string }
+  revertOf?: string
 }
 export { tokenTypes, type TokenType } from './tokens.ts'
 

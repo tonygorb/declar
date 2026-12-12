@@ -1,0 +1,170 @@
+// Publish end to end against a local bare repo as GitHub's remote and the scripted gh (tests/fixtures/bin/gh). Never reaches GitHub.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { after, test } from 'node:test'
+
+const root = mkdtempSync(join(tmpdir(), 'declar-publish-'))
+process.env.DECLAR_DATA_DIR = join(root, 'data')
+process.env.FAKE_GH_DIR = join(root, 'gh')
+process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
+const store = await import('../server/store.ts')
+const { previewPublish, publish, updateFromMain, pullRequestState, markReady } = await import('../server/publish.ts')
+after(() => rmSync(root, { recursive: true, force: true }))
+
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const origin = 'https://github.com/declar-fixture/app.git'
+const css = Array.from({ length: 60 }, (_, i) => i === 50 ? 'button:focus-visible { outline: 2px solid var(--blue); }' : '.rule-' + (i + 1) + ' { margin: 0; }').join('\n') + '\n'
+const remote = join(root, 'remote.git')
+mkdirSync(remote)
+git(remote, 'init', '--bare', '-b', 'main')
+function clone(name: string) {
+  const path = join(root, name)
+  git(root, 'clone', '-q', remote, path)
+  git(path, 'config', 'user.name', 'Test user'); git(path, 'config', 'user.email', 'test@example.invalid')
+  git(path, 'remote', 'set-url', 'origin', origin)
+  git(path, 'config', 'url.' + remote + '.insteadOf', origin)
+  return path
+}
+// main: the starter system and an app stylesheet
+const seed = clone('seed')
+git(seed, 'checkout', '-q', '-b', 'main')
+mkdirSync(join(seed, '.declar')); mkdirSync(join(seed, 'src'))
+writeFileSync(join(seed, '.declar/system.json'), readFileSync(new URL('../.declar/system.json', import.meta.url)))
+writeFileSync(join(seed, 'src/styles.css'), css)
+git(seed, 'add', '.'); git(seed, 'commit', '-q', '-m', 'Initial'); git(seed, 'push', '-q', 'origin', 'main')
+const app = store.getRepo(clone('app'))
+const other = clone('other')  // a teammate who pushes to main
+
+const calls = () => readFileSync(join(root, 'gh/calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line) as string[])
+const focus = {
+  title: 'Focus ring in dark', rationale: 'Keyboard users follow the ring; in Dark it reads below 3.',
+  changes: [
+    { kind: 'token', id: 'action.focus', value: { type: 'color', value: '{action.primary}', description: 'Focus follows the primary action color.', modes: { Dark: '{white.a12}' } } },
+    { kind: 'code', id: 'src/styles.css', value: { edits: [{ line: 51, before: 'button:focus-visible { outline: 2px solid var(--blue); }', after: 'button:focus-visible { outline: 2px solid var(--action-focus); }' }] } }
+  ]
+}
+
+test('Publish opens one draft pull request with the system file and the code the change edits', async () => {
+  const draft = store.draftProposal(app, focus, 'Declar')
+  store.decideProposal(app, draft.id, 'apply')
+  const preview = await previewPublish(app)
+  assert.equal(preview.blocked, undefined)
+  assert.equal(preview.slug, 'declar-fixture/app')
+  assert.equal(preview.behind, 0)
+  assert.equal(preview.title, 'Focus ring in dark')
+  assert.deepEqual(preview.files.map(file => [file.path, file.what]), [['.declar/system.json', 'action.focus Dark: action.primary → white.a12'], ['src/styles.css', 'line 51']])
+  const line = preview.files[1].diff.filter(d => d.mark !== ' ')
+  assert.deepEqual(line, [{ a: 51, mark: '-', text: 'button:focus-visible { outline: 2px solid var(--blue); }' }, { b: 51, mark: '+', text: 'button:focus-visible { outline: 2px solid var(--action-focus); }' }])
+  const thread = store.threads(app)[0]?.id
+  const result = await publish(app, { title: 'Focus ring in dark (edited)', digest: preview.digest, mode: 'new', thread })
+  assert.equal(result.number, 1)
+  const branch = git(remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/declar/')
+  assert.match(branch, /^declar\/focus-ring-in-dark-edited-/)
+  assert.deepEqual(git(remote, 'diff', '--name-only', 'main', branch).split('\n'), ['.declar/system.json', 'src/styles.css'])
+  assert.equal(git(remote, 'log', '-1', '--format=%s', branch), 'Focus ring in dark (edited)')
+  const create = calls().find(args => args[0] === 'pr' && args[1] === 'create')!
+  assert.ok(create.includes('--draft'))
+  assert.equal(create[create.indexOf('--title') + 1], 'Focus ring in dark (edited)')
+  // The change reads Published · PR #1; the conversation has the record and the next steps
+  assert.deepEqual(store.workspace(app).proposals[0].published, { number: 1, url: 'https://github.com/declar-fixture/app/pull/1', state: 'open', branch })
+  const said = store.threads(app).find(item => item.id === result.thread)!.messages.at(-1)!
+  assert.match(said.text, /^Opened draft pull request #1 with 2 files: \.declar\/system\.json and src\/styles\.css, line 51\./)
+  assert.deepEqual(said.next?.map(n => n.action), ['url:https://github.com/declar-fixture/app/pull/1', 'ready:1'])
+  await markReady(app, 1)
+  assert.deepEqual(calls().at(-1), ['pr', 'ready', '1', '--repo', 'declar-fixture/app'])
+  // Nothing left to publish until another change is applied
+  assert.deepEqual((await previewPublish(app)).files, [])
+})
+
+test('a second change while the pull request is open updates it instead of opening another', async () => {
+  const draft = store.draftProposal(app, { title: 'Quieter muted text', rationale: 'Muted text reads too strong.', changes: [{ kind: 'guideline', id: 'muted-text', value: { name: 'Muted text', body: 'Use ink.muted for supporting text only.' } }] }, 'Declar')
+  store.decideProposal(app, draft.id, 'apply')
+  const preview = await previewPublish(app)
+  assert.equal(preview.open?.number, 1)
+  assert.deepEqual(preview.files.map(file => file.path), ['.declar/system.json'])
+  const result = await publish(app, { title: preview.title, digest: preview.digest, mode: 'update' })
+  assert.equal(result.updated, true)
+  assert.equal(result.number, 1)
+  assert.equal(calls().filter(args => args[1] === 'create').length, 1)
+  assert.equal(git(remote, 'rev-list', '--count', 'main..' + preview.open!.branch), '2')
+})
+
+test('when main moves, Publish brings it in first; a conflict stops it and changes nothing', async () => {
+  // PR #1 merged; Declar says so in the conversation it was published from
+  const state = JSON.parse(readFileSync(join(root, 'gh/state.json'), 'utf8'))
+  state.prs[0].state = 'MERGED'
+  writeFileSync(join(root, 'gh/state.json'), JSON.stringify(state))
+  git(other, 'pull', '-q', 'origin', 'main')
+  writeFileSync(join(other, 'src/styles.css'), css.replace('.rule-2 {', '.rule-2b {'))
+  git(other, 'commit', '-q', '-am', 'Rename rule 2'); git(other, 'push', '-q', 'origin', 'main')
+  assert.deepEqual(await pullRequestState(app), { state: 'merged' })
+  assert.ok(store.workspace(app).proposals.every(item => item.published?.state === 'merged'))
+  const merged = store.threads(app).flatMap(t => t.messages).find(m => /^PR #1 was merged\./.test(m.text))!
+  assert.match(merged.text, /main has 1 new commit, and it touches src\/styles\.css\. Bring it in before you publish again\?/)
+  assert.equal(merged.next?.[0].action, 'update-main')
+
+  // A new change, then main moves under it on another line of the same file: one tap updates and publishes
+  const edit = store.draftProposal(app, { title: 'Rule 10 spacing', rationale: 'Use the token.', changes: [{ kind: 'code', id: 'src/styles.css', value: { edits: [{ line: 10, before: '.rule-10 { margin: 0; }', after: '.rule-10 { margin: var(--space-1); }' }] } }] }, 'Declar')
+  store.decideProposal(app, edit.id, 'apply')
+  writeFileSync(join(other, 'src/styles.css'), readFileSync(join(other, 'src/styles.css'), 'utf8').replace('.rule-40 {', '.rule-40b {'))
+  git(other, 'commit', '-q', '-am', 'Rename rule 40'); git(other, 'push', '-q', 'origin', 'main')
+  const behind = await previewPublish(app)
+  assert.equal(behind.behind, 2)
+  assert.deepEqual(behind.touching, ['src/styles.css'])
+  assert.deepEqual(behind.conflict, [])
+  await assert.rejects(publish(app, { title: behind.title, digest: behind.digest, mode: 'new' }), /Update from main first/)
+  const result = await publish(app, { title: behind.title, digest: behind.digest, mode: 'new', update: true })
+  assert.equal(result.number, 2)
+  assert.equal(git(app.path, 'rev-parse', 'HEAD'), git(remote, 'rev-parse', 'main'))
+  const text = readFileSync(join(app.path, 'src/styles.css'), 'utf8')
+  assert.match(text, /\.rule-2b \{/); assert.match(text, /\.rule-40b \{/); assert.match(text, /\.rule-10 \{ margin: var\(--space-1\); \}/)
+
+  // main edits the very line a new change edits: Update from main stops and leaves the repo as it was
+  const clash = store.draftProposal(app, { title: 'Rule 20', rationale: 'r', changes: [{ kind: 'code', id: 'src/styles.css', value: { edits: [{ line: 20, before: '.rule-20 { margin: 0; }', after: '.rule-20 { margin: 4px; }' }] } }] }, 'Declar')
+  store.decideProposal(app, clash.id, 'apply')
+  writeFileSync(join(other, 'src/styles.css'), readFileSync(join(other, 'src/styles.css'), 'utf8').replace('.rule-20 { margin: 0; }', '.rule-20 { margin: 8px; }'))
+  git(other, 'commit', '-q', '-am', 'Rule 20'); git(other, 'push', '-q', 'origin', 'main')
+  const head = git(app.path, 'rev-parse', 'HEAD'), before = readFileSync(join(app.path, 'src/styles.css'), 'utf8')
+  assert.deepEqual((await previewPublish(app)).conflict, ['src/styles.css'])
+  await assert.rejects(updateFromMain(app), /changes the same lines as your change in src\/styles\.css/)
+  assert.equal(git(app.path, 'rev-parse', 'HEAD'), head)
+  assert.equal(readFileSync(join(app.path, 'src/styles.css'), 'utf8'), before)
+})
+
+test('Publish says why it can’t: no GitHub remote, gh not installed, not signed in', async () => {
+  const local = join(root, 'local')
+  mkdirSync(local); git(local, 'init', '-q', '-b', 'main')
+  store.initSystem(store.getRepo(local), { mode: 'starter' })
+  assert.equal((await previewPublish(store.getRepo(local))).blocked?.reason, 'no-remote')
+  writeFileSync(join(root, 'gh/signed-out'), '')
+  try { assert.equal((await previewPublish(app)).blocked?.reason, 'signed-out') } finally { rmSync(join(root, 'gh/signed-out')) }
+  const bare = join(root, 'only-git'); mkdirSync(bare)
+  symlinkSync(execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), join(bare, 'git'))
+  const path = process.env.PATH
+  process.env.PATH = bare
+  try { assert.equal((await previewPublish(app)).blocked?.reason, 'no-gh') } finally { process.env.PATH = path }
+})
+
+test('Reject can be undone; Revert drafts the opposite change, which applies like any other', () => {
+  const local = join(root, 'revert')
+  mkdirSync(local); git(local, 'init', '-q', '-b', 'main')
+  const repo = store.getRepo(local)
+  store.initSystem(repo, { mode: 'starter' })
+  const token = focus.changes[0]
+  const one = store.draftProposal(repo, { ...focus, changes: [token] }, 'Declar')
+  store.decideProposal(repo, one.id, 'reject')
+  assert.equal(store.undoReject(repo, one.id).proposals.find(p => p.id === one.id)?.status, 'pending')
+  const before = store.workspace(repo).system.tokens['action.focus']
+  store.decideProposal(repo, one.id, 'apply')
+  const revert = store.draftRevert(repo, one.id, 'You')
+  assert.equal(revert.revertOf, one.id)
+  assert.equal(revert.title, 'Revert: Focus ring in dark')
+  assert.equal(store.draftRevert(repo, one.id, 'You').id, revert.id)  // one open revert per change
+  store.decideProposal(repo, revert.id, 'apply')
+  assert.deepEqual(store.workspace(repo).system.tokens['action.focus'], before)
+  assert.ok(existsSync(join(local, '.declar/system.json')))
+})

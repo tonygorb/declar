@@ -1,0 +1,3 @@
+#!/bin/sh
+# A stand-in for GitHub's gh CLI in tests: records every call and answers from a local state file. Never reaches GitHub.
+exec node "$(dirname "$0")/../fake-gh.mjs" "$@"

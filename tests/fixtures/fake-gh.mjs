@@ -1,0 +1,34 @@
+// A scripted gh for tests and local QA (no network): records each call in $FAKE_GH_DIR/calls.jsonl and keeps pull requests in
+// $FAKE_GH_DIR/state.json. Set $FAKE_GH_DIR/signed-out to answer like gh with no sign-in. Tests mark a pull request merged by
+// writing its state there.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const dir = process.env.FAKE_GH_DIR || join(process.cwd(), '.fake-gh')
+mkdirSync(dir, { recursive: true })
+const args = process.argv.slice(2)
+appendFileSync(join(dir, 'calls.jsonl'), JSON.stringify(args) + '\n')
+const file = join(dir, 'state.json')
+const state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { next: Number(process.env.FAKE_GH_FIRST || 1), prs: [] }
+const save = () => writeFileSync(file, JSON.stringify(state, null, 2))
+const flag = name => args[args.indexOf(name) + 1]
+const fail = message => { process.stderr.write(message + '\n'); process.exit(1) }
+if (existsSync(join(dir, 'signed-out'))) fail('You are not logged into any GitHub hosts. To log in, run: gh auth login')
+const [a, b] = args
+if (a === 'api' && b === 'user') console.log('tester')
+else if (a === 'repo' && b === 'view') console.log('main')
+else if (a === 'pr' && b === 'create') {
+  const slug = flag('--repo'), number = state.next++
+  const url = 'https://github.com/' + slug + '/pull/' + number
+  state.prs.push({ number, url, title: flag('--title'), body: flag('--body'), headRefName: flag('--head'), baseRefName: flag('--base'), state: 'OPEN', isDraft: args.includes('--draft') })
+  save(); console.log(url)
+} else if (a === 'pr' && b === 'view') {
+  const pr = state.prs.find(item => String(item.number) === args[2])
+  if (!pr) fail('no pull requests found')
+  console.log(JSON.stringify(pr))
+} else if (a === 'pr' && b === 'ready') {
+  const pr = state.prs.find(item => String(item.number) === args[2])
+  if (!pr) fail('no pull requests found')
+  pr.isDraft = false; save()
+} else if (a === 'pr' && b === 'list') console.log('')
+else fail('fake gh: unknown command ' + args.join(' '))
