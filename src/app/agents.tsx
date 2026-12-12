@@ -79,9 +79,9 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
     lede="Let an agent you already use work with a project’s system. Its drafts wait in Changes for you.">
     <div className="repo"><span className="oi"><RepoTile /></span>
       <div><b>{project?.title || project?.name}</b><small>{project ? home(project.path) : ''} · the agent’s config goes in this repo</small></div>
-      <span style={{ position: 'relative' }}><button className="d-btn on-window" aria-label="Change repo" aria-expanded={picking} disabled={projects.length < 2} onClick={() => setPicking(!picking)}><Icon name="caret-down" size={12} /></button>
+      {projects.length > 1 && <span style={{ position: 'relative' }}><button className="d-btn on-window" aria-label="Change repo" aria-expanded={picking} onClick={() => setPicking(!picking)}><Icon name="caret-down" size={12} /></button>
         {picking && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 36, width: 220, zIndex: 3 }} close={() => setPicking(false)}>
-          {projects.map(p => <button key={p.id} className="it" onClick={() => { setRepoId(p.id); setPicking(false) }}><Icon name={p.id === repoId ? 'check' : 'folder-simple'} /><span>{p.title || p.name}</span></button>)}</Popover>}</span></div>
+          {projects.map(p => <button key={p.id} className="it" onClick={() => { setRepoId(p.id); setPicking(false) }}><Icon name={p.id === repoId ? 'check' : 'folder-simple'} /><span>{p.title || p.name}</span></button>)}</Popover>}</span>}</div>
     <div className="alist" data-cdlg="1">{status ? status.agents.map(row) : <div className="d-banner"><span className="d-dots"><i /><i /><i /><i /></span><span>Looking at this repo…</span></div>}</div>
     {status && !status.command.installed && !open && <div className="d-banner"><Icon name="terminal-window" size={14} />
       <span>{status.command.exists ? 'The declar command points somewhere else.' : 'The declar command isn’t installed yet.'} Declar adds a small script that runs it with your Node, so agents opened from the Dock find it too.</span><span className="sp" />
@@ -107,7 +107,7 @@ export function AgentsSection({ projects, onManage }: { projects: { id: string; 
       const first = agent.projects[0]
       const last = agent.projects.map(p => p.last).filter(Boolean).sort().at(-1)
       const names = agent.projects.map(p => p.title).join(', ')
-      return row(<AgentMark name={agent.name as AgentName} />, agent.name, 'Works in ' + names + ' through MCP' + (agent.id === 'claude-code' ? ' from your terminal' : '') + (last ? ' · last call ' + ago(last) : ''),
+      return row(<AgentMark name={agent.name as AgentName} />, agent.name, 'Works in ' + names + ' through MCP' + (agent.id === 'cursor' ? ' in Cursor' : ' from your terminal') + (last ? ' · last call ' + ago(last) : ''),
         agent.projects.some(p => p.state === 'connected') ? <span className="sst"><Icon name="check-circle" size={14} />Connected</span> : <span className="sst"><Icon name="clock" size={14} />Waiting</span>,
         <button className="d-btn on-window sbtn2" onClick={() => onManage(first.id)}>Manage</button>)
     }) : row(<span className="lgi"><Icon name="robot" size={18} /></span>, 'No outside agents yet', 'Claude Code, Codex or Cursor can search, read and draft in your projects through Declar',
@@ -145,7 +145,7 @@ export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }:
       <div className="blk"><div className="why"><small>Why, from {agent}</small>{proposal.rationale}</div></div>
       <div className="blk"><h2 className="s">What changes<small>{tokens === proposal.changes.length ? plural(tokens, 'token') : plural(proposal.changes.length, 'change')}</small></h2>
         <div className="pfl">{what.map((w, i) => <div className="pfw" key={i}><div className="pf"><span className="pi"><Icon name={w.icon} size={14} /></span><b>{w.title}</b><small>{w.note}</small></div></div>)}</div></div>
-      <div className="via"><AgentMark name={agent as AgentName} size={14} />{agent}{agent === 'Claude Code' ? ', working in your terminal,' : ''} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>
+      <div className="via"><AgentMark name={agent as AgentName} size={14} />{agent}{agent === 'Cursor' ? ', working in Cursor,' : agent === 'Claude Code' || agent === 'Codex' ? ', working in your terminal,' : ''} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
     <FloatBar checks={checks} />
