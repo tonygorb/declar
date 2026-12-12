@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { chooseFolder, localRepos } from './folders.ts'
+import { blankPlace, createBlank } from './blank.ts'
 import { adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, retryCapture, scan, startImport, stopImport } from './adopt.ts'
 import { codeOf, draftCodeTokens, fixFinding, lastCheck, noteDecision, runCheck } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -15,7 +16,7 @@ import { compose, connections, stopRun } from './composer.ts'
 import { dataDir, dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, pullRequestState, updateFromMain } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, readUpload, startUpload } from './figma.ts'
-import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand } from './agents.ts'
+import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
 import { toolSpecs } from './tools.ts'
 import { afterApply, answerLibrary, duplicateLibrary, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
@@ -86,9 +87,9 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'GET' && url.pathname === '/api/library') return json(res, libraryIndex().map(entry => ({ ...entry, workspace: libraryWorkspaceId(entry.id) })))
       const library = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)$/)
       if (req.method === 'GET' && library) return json(res, { entry: libraryEntry(library[1]), ...librarySystem(library[1]) })
-      if (req.method === 'POST' && url.pathname === '/api/choose-folder') return json(res, { path: await chooseFolder() })
       // Dropped token files travel as base64 and can be large (a Figma export of nine modes is a few MB)
       const payload = req.method === 'POST' ? await body(req, /^\/api\/(tokens-read|workspace\/[a-f0-9]{24}\/figma)$/.test(url.pathname) ? 80 * 1024 * 1024 : undefined) : undefined
+      if (req.method === 'POST' && url.pathname === '/api/choose-folder') return json(res, { path: await chooseFolder(z.object({ prompt: z.enum(['repo', 'system', 'app']).optional() }).parse(payload ?? {}).prompt) })
       if (req.method === 'POST' && url.pathname === '/api/sign-in') {
         // Sign-in happens in the tool itself, on the person's own account; Declar only opens it in a terminal.
         const tool = z.object({ tool: z.enum(['claude', 'codex', 'github']) }).parse(payload).tool
@@ -100,6 +101,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'POST' && url.pathname === '/api/onboarded') { setOnboarded(); return json(res, { onboarded: true }) }
       if (req.method === 'POST' && url.pathname === '/api/forget') return json(res, forgetRepo(z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload).id))
       if (req.method === 'POST' && url.pathname === '/api/profile') return json(res, setProfile(payload))
+      if (req.method === 'GET' && url.pathname === '/api/blank') return json(res, blankPlace())
+      if (req.method === 'POST' && url.pathname === '/api/blank') return json(res, createBlank(z.object({ path: z.string().min(1).max(4096).optional() }).parse(payload)))
       if (req.method === 'POST' && url.pathname === '/api/workspace/open') {
         const repo = getRepo(z.object({ path: z.string().min(1).max(4096) }).parse(payload).path)
         rememberRepo(repo)
@@ -122,7 +125,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           // takes in what an agent or a background step did without a reload
           return json(res, { revision, stamp: dataStamp(repo), ...(problem ? { problem } : {}), agents: agentsActivity(repo) })
         }
-        if (action === 'agents') return json(res, agentsStatus(repo, toolSpecs.map(tool => tool.name)))
+        if (action === 'agents') return json(res, agentsStatus(repo, toolSpecs.map(tool => tool.name), url.searchParams.get('app') || undefined))
         if (action === 'scan') return json(res, scan(repo))
         if (action === 'import') return json(res, { run: importRun(repo), detail: importDetail(repo) })
         if (action === 'check') return json(res, lastCheck(repo))
@@ -146,8 +149,12 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'agents-line') return json(res, draftAgentsLine(repo))
         if (action === 'agents-install') { installCommand(); return json(res, agentsStatus(repo, toolSpecs.map(tool => tool.name))) }
         if (action === 'agents-connect' || action === 'agents-disconnect') {
-          const agent = z.object({ agent: z.enum(agentIds as [string, ...string[]]) }).parse(payload).agent as (typeof agentIds)[number]
-          return json(res, (action === 'agents-connect' ? connectAgent : disconnectAgent)(repo, agent, toolSpecs.map(tool => tool.name)))
+          const input = z.object({ agent: z.enum(agentIds as [string, ...string[]]), app: z.string().min(1).max(4096).optional() }).parse(payload)
+          return json(res, (action === 'agents-connect' ? connectAgent : disconnectAgent)(repo, input.agent as (typeof agentIds)[number], toolSpecs.map(tool => tool.name), input.app))
+        }
+        if (action === 'agents-app-move') {
+          const input = z.object({ from: z.string().min(1).max(4096), to: z.string().min(1).max(4096).optional() }).parse(payload)
+          return json(res, moveApp(repo, input.from, input.to, toolSpecs.map(tool => tool.name)))
         }
         if (action === 'init') return json(res, initSystem(repo, payload))
         if (action === 'settings') return json(res, saveSettings(repo, payload))

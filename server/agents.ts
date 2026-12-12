@@ -3,9 +3,9 @@
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { basename, delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { dataPath, draftProposal, projects, workspace } from './store.ts'
+import { dataPath, draftProposal, projects, readData, workspace, writeData } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
 
 export type AgentId = 'claude-code' | 'codex' | 'cursor'
@@ -72,6 +72,8 @@ export function installCommand() {
 const have = (tool: string) => spawnSync('sh', ['-c', 'command -v ' + tool], { stdio: 'ignore' }).status === 0
 const shell = (text: string) => /^[\w@%+=:,./-]+$/.test(text) ? text : "'" + text.replace(/'/g, "'\\''") + "'"
 const codexHome = () => process.env.CODEX_HOME || join(homedir(), '.codex')
+// A path for a command someone pastes: ~/… when it needs no quoting, so it reads as the design draws it; quoted in full otherwise
+const homeArg = (path: string) => { const short = tilde(path); return short.startsWith('~/') && /^[\w@%+=:,./-]+$/.test(short.slice(1)) ? short : shell(path) }
 const tilde = (path: string) => path.startsWith(homedir() + '/') ? '~' + path.slice(homedir().length) : path
 
 type Parsed = { mcpServers?: Record<string, unknown> } & Record<string, unknown>
@@ -106,7 +108,8 @@ export type AgentStatus = {
 // Agents read AGENTS.md; Declar offers one line that points them to it, as a change you review (never written directly).
 // 'offer': AGENTS.md exists and doesn't mention Declar; 'drafted': that change is waiting; 'has': it already does; 'none': no AGENTS.md.
 export type AgentsMd = { state: 'none' | 'offer' | 'drafted' | 'has'; proposal?: string }
-export type AgentsStatus = { repo: string; command: ReturnType<typeof commandState>; agents: AgentStatus[]; tools: string[]; agentsMd: AgentsMd }
+export type AgentsStatus = { repo: string; command: ReturnType<typeof commandState>; agents: AgentStatus[]; tools: string[]; agentsMd: AgentsMd; apps: ConnectedApp[]
+  app?: { path: string; name: string; shown: string; ownSystem: boolean } }
 const agentsLine = 'Use Declar’s MCP server (the declar command) to look up design tokens, components and guidelines before changing UI, and propose changes through it instead of editing .declar/system.json.'
 function agentsFile(repo: Repo) {
   let text: string
@@ -136,19 +139,26 @@ export function draftAgentsLine(repo: Repo) {
   return { id: proposal.id }
 }
 
-function specOf(repo: Repo, id: AgentId) {
-  const cursorFile = join(repo.path, '.cursor', 'mcp.json'), claudeFile = join(repo.path, '.mcp.json'), codexFile = join(codexHome(), 'config.toml')
+// With an app (Start blank, D056) the agent's settings go in the app's folder and point at the system's folder; without one they
+// go in the system's own repo, as before.
+const pointsAt = (entry: unknown, path: string) => Array.isArray((entry as { args?: unknown })?.args) && ((entry as { args: unknown[] }).args).includes(path)
+function specOf(repo: Repo, id: AgentId, app?: string) {
+  const dir = app ?? repo.path, where = app ? 'your app’s folder' : 'the repo'
+  const cursorFile = join(dir, '.cursor', 'mcp.json'), claudeFile = join(dir, '.mcp.json'), codexFile = join(codexHome(), 'config.toml')
+  const cursorMine = app ? { command: 'declar', args: ['mcp', '--repo', repo.path] } : cursorEntry
+  const claudeMine = app ? { ...claudeEntry, args: ['mcp', '--repo', repo.path] } : claudeEntry
+  const isMine = (entry: unknown) => !!entry && (!app || pointsAt(entry, repo.path))
   if (id === 'cursor') {
     const existing = readJson(cursorFile)
-    return { file: cursorFile, shown: '.cursor/mcp.json', installed: true, configured: !!existing?.mcpServers?.[serverName], other: undefined as string | undefined,
-      how: 'Adds .cursor/mcp.json to the repo', manual: jsonWith(undefined, cursorEntry).trimEnd(), step: { kind: 'write', file: '.cursor/mcp.json', text: jsonWith(existing, cursorEntry) } as Step }
+    return { file: cursorFile, shown: '.cursor/mcp.json', installed: true, configured: isMine(existing?.mcpServers?.[serverName]), other: undefined as string | undefined,
+      how: 'Adds .cursor/mcp.json to ' + where, manual: jsonWith(undefined, cursorMine).trimEnd(), step: { kind: 'write', file: '.cursor/mcp.json', text: jsonWith(existing, cursorMine) } as Step }
   }
   if (id === 'claude-code') {
     const existing = readJson(claudeFile)
-    const command = 'claude mcp add --scope project declar -- declar mcp --repo .'
-    return { file: claudeFile, shown: '.mcp.json', installed: have('claude'), configured: !!existing?.mcpServers?.[serverName], other: undefined,
-      how: 'Adds .mcp.json to the repo', manual: command,
-      step: have('claude') ? { kind: 'run', command, file: '.mcp.json' } as Step : { kind: 'write', file: '.mcp.json', text: jsonWith(existing, claudeEntry) } as Step }
+    const command = 'claude mcp add --scope project declar -- declar mcp --repo ' + (app ? homeArg(repo.path) : '.')
+    return { file: claudeFile, shown: '.mcp.json', installed: have('claude'), configured: isMine(existing?.mcpServers?.[serverName]), other: undefined,
+      how: 'Adds .mcp.json to ' + where, manual: command,
+      step: have('claude') ? { kind: 'run', command, file: '.mcp.json' } as Step : { kind: 'write', file: '.mcp.json', text: jsonWith(existing, claudeMine) } as Step }
   }
   let text = ''
   try { text = readFileSync(codexFile, 'utf8') } catch { /* none yet */ }
@@ -159,13 +169,13 @@ function specOf(repo: Repo, id: AgentId) {
     how: 'Adds Declar to ~/.codex/config.toml', manual: command, step: { kind: 'run', command, file: '~/.codex/config.toml' } as Step }
 }
 
-export function agentsStatus(repo: Repo, toolNames: string[]): AgentsStatus {
+export function agentsStatus(repo: Repo, toolNames: string[], app?: string): AgentsStatus {
   const command = commandState()
   const mine = readCalls()[repo.path] ?? {}
   const now = Date.now()
   const agents = agentIds.map((id): AgentStatus => {
     let spec: ReturnType<typeof specOf>
-    try { spec = specOf(repo, id) } catch (error) {
+    try { spec = specOf(repo, id, app) } catch (error) {
       return { id, name: agentNames[id], installed: true, configured: false, state: 'off', how: '', manual: '', steps: [], error: (error as Error).message, recent: 0 }
     }
     const calls = mine[id]
@@ -175,7 +185,26 @@ export function agentsStatus(repo: Repo, toolNames: string[]): AgentsStatus {
       steps: [...install, spec.step], ...(calls ? { last: { at: calls.last, tool: calls.tool }, since: calls.since } : {}),
       recent: (calls?.recent ?? []).filter(at => now - Date.parse(at) < 120_000).length }
   })
-  return { repo: repo.id, command, agents, tools: toolNames, agentsMd: agentsMd(repo) }
+  return { repo: repo.id, command, agents, tools: toolNames, agentsMd: agentsMd(repo), apps: connectedApps(repo),
+    ...(app ? { app: { path: app, name: basename(app), shown: tilde(app), ownSystem: existsSync(join(app, '.declar', 'system.json')) } } : {}) }
+}
+
+// ---------- Connected apps (sc-connect-app-cases): the apps whose agents read this system, kept in Declar's data for it
+type AppLink = { path: string; agent: AgentId; since: string }
+export type ConnectedApp = AppLink & { name: string; shown: string; found: boolean; last?: { at: string; tool: string } }
+const links = (repo: Repo) => readData<AppLink[]>(repo, 'apps.json', [])
+function connectedApps(repo: Repo): ConnectedApp[] {
+  const calls = readCalls()[repo.path] ?? {}
+  return links(repo).map(link => ({ ...link, name: basename(link.path), shown: tilde(link.path), found: existsSync(link.path),
+    ...(calls[link.agent] ? { last: { at: calls[link.agent]!.last, tool: calls[link.agent]!.tool } } : {}) }))
+}
+const link = (repo: Repo, path: string, agent: AgentId) => writeData(repo, 'apps.json', [...links(repo).filter(l => !(l.path === path && l.agent === agent)), { path, agent, since: new Date().toISOString() }])
+const unlink = (repo: Repo, path: string, agent?: AgentId) => writeData(repo, 'apps.json', links(repo).filter(l => !(l.path === path && (!agent || l.agent === agent))))
+/** A connected app that moved: Find it points the link at the folder the person picks; Remove forgets it. */
+export function moveApp(repo: Repo, from: string, to: string | undefined, toolNames: string[]) {
+  const list = links(repo)
+  if (to) writeData(repo, 'apps.json', list.map(l => l.path === from ? { ...l, path: to } : l)); else unlink(repo, from)
+  return agentsStatus(repo, toolNames)
 }
 
 function run(command: string, args: string[], cwd: string) {
@@ -185,28 +214,36 @@ function run(command: string, args: string[], cwd: string) {
 }
 const write = (path: string, text: string) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text) }
 
-export function connectAgent(repo: Repo, id: AgentId, toolNames: string[]) {
-  const spec = specOf(repo, id)
+export function connectAgent(repo: Repo, id: AgentId, toolNames: string[], app?: string) {
+  if (app && !existsSync(app)) throw new Error('Declar can’t find ' + tilde(app) + '.')
+  const spec = specOf(repo, id, app)
+  const dir = app ?? repo.path
   if (!spec.installed) throw new Error(agentNames[id] + ' isn’t installed on this computer.')
   if (!commandState().installed) installCommand()
   if (id === 'cursor') write(spec.file, (spec.step as { text: string }).text)
   else if (id === 'claude-code') {
     if (!spec.configured) {
-      if (spec.step.kind === 'run') run('claude', ['mcp', 'add', '--scope', 'project', serverName, '--', 'declar', 'mcp', '--repo', '.'], repo.path)
+      if (spec.step.kind === 'run') {
+        // Another declar entry in the app (an older system) is replaced, as Connect says
+        if (app && readJson(spec.file)?.mcpServers?.[serverName]) run('claude', ['mcp', 'remove', '--scope', 'project', serverName], dir)
+        run('claude', ['mcp', 'add', '--scope', 'project', serverName, '--', 'declar', 'mcp', '--repo', app ? repo.path : '.'], dir)
+      }
       else write(spec.file, (spec.step as { text: string }).text)
     }
   } else {
     if (spec.other) { try { run('codex', ['mcp', 'remove', serverName], repo.path) } catch { /* a stale entry; add replaces it */ } }
-    if (!spec.configured) run('codex', ['mcp', 'add', serverName, '--', 'declar', 'mcp', '--repo', repo.path], repo.path)
+    if (!spec.configured) run('codex', ['mcp', 'add', serverName, '--', 'declar', 'mcp', '--repo', repo.path], dir)
   }
-  return agentsStatus(repo, toolNames)
+  if (app) link(repo, app, id)
+  return agentsStatus(repo, toolNames, app)
 }
 
-export function disconnectAgent(repo: Repo, id: AgentId, toolNames: string[]) {
-  const spec = specOf(repo, id)
+export function disconnectAgent(repo: Repo, id: AgentId, toolNames: string[], app?: string) {
+  if (app && !existsSync(app)) { unlink(repo, app, id); return agentsStatus(repo, toolNames) }
+  const spec = specOf(repo, id, app)
   if (id === 'codex') {
     if (spec.configured) {
-      if (have('codex')) run('codex', ['mcp', 'remove', serverName], repo.path)
+      if (have('codex')) run('codex', ['mcp', 'remove', serverName], app ?? repo.path)
       else { const text = readFileSync(spec.file, 'utf8'), table = codexTable(text)!; write(spec.file, text.slice(0, table.start) + text.slice(table.start + table.length)) }
     }
   } else {
@@ -219,8 +256,10 @@ export function disconnectAgent(repo: Repo, id: AgentId, toolNames: string[]) {
       else write(spec.file, pretty({ ...others, mcpServers: rest }))
     }
   }
-  forgetCalls(repo.path, id)
-  return agentsStatus(repo, toolNames)
+  if (app) unlink(repo, app, id)
+  // The system's calls stay while another app's same agent still reads it
+  if (!links(repo).some(l => l.agent === id)) forgetCalls(repo.path, id)
+  return agentsStatus(repo, toolNames, app)
 }
 
 /** Settings: every agent that works in any project Declar knows, with the projects it works in. */

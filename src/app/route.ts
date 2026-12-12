@@ -54,7 +54,9 @@ export function useRoute() {
       const { entry: _b, ...to } = next as Route & { entry?: string }
       const same = JSON.stringify(from) === JSON.stringify(to) || (from.page === 'first' && to.page === 'first')
       if (same || !document.startViewTransition || calm.matches || document.visibilityState !== 'visible') { setRoute(next); return }
-      document.startViewTransition(() => flushSync(() => setRoute(next)))
+      // A transition the browser skips (the tab went hidden mid-change) still lands the new page; only its animation is lost
+      const shift = document.startViewTransition(() => flushSync(() => setRoute(next)))
+      shift.ready.catch(() => undefined); shift.finished.catch(() => undefined); shift.updateCallbackDone.catch(() => undefined)
     }
     addEventListener('hashchange', change)
     return () => removeEventListener('hashchange', change)

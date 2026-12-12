@@ -26,8 +26,9 @@ export const ago = (iso?: string) => {
 }
 const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
 
-// ---------- Home (D027, D043, #145): one prompt and the five ways in, the same five and order as New project
+// ---------- Home (D027, D043, #145, D056): one prompt and the six ways in, the same six and order as New project
 export const ways = [
+  { id: 'blank', title: 'Start blank', line: 'An empty system; describe it or add tokens', mark: () => <Tile icon="plus" color={tileColor.blank} />, small: () => <Tile icon="plus" color={tileColor.blank} size={13} /> },
   { id: 'code', title: 'Import from code', line: 'Styles and tokens already in this repo', mark: () => <Tile icon="file-code" color={tileColor.code} />, small: () => <Tile icon="file-code" color={tileColor.code} size={13} /> },
   { id: 'figma', title: 'Import from Figma', line: 'A .fig file or a variables export', mark: () => <Brand name="figma-color" size={18} />, small: () => <span className="ft2 bt"><Brand name="figma-color" size={14} /></span> },
   { id: 'library', title: 'Start from the Library', line: 'Duplicate an open system', mark: () => <Tile icon="books" color={tileColor.library} />, small: () => <Tile icon="books" color={tileColor.library} size={13} /> },
@@ -62,7 +63,7 @@ export function Projects({ projects, onNew, onRemove }: { projects: Project[]; o
   const close = useCallback(() => setMenu(''), [])
   if (!projects.length) return <div className="ppage"><h1>Projects</h1><Empty icon="folder-simple" text="Open a repo to start, or look around Declar Starter." action="New project" onAction={onNew} /></div>
   return <div className="ppage"><h1>Projects</h1><div className="pgrid">
-    <button className="gcard new" onClick={onNew}><div className="gt"><Icon name="plus" size={20} /></div><b>New project</b><small>From code, Figma, the Library or references</small></button>
+    <button className="gcard new" onClick={onNew}><div className="gt"><Icon name="plus" size={20} /></div><b>New project</b><small>Blank, or from code, Figma, the Library or references</small></button>
     {projects.map(project => <div className="gcard" key={project.id} style={{ position: 'relative' }}>
       <a className="gt" href={href({ page: 'project', id: project.id, area: 'overview' })} aria-label={'Open ' + project.title}>
         <span className="gm"><span style={{ font: `500 40px/1 ${project.font || 'Geist'}, system-ui`, letterSpacing: '-.03em', color: 'currentColor' }}>Aa</span></span>
@@ -119,32 +120,48 @@ export function Settings({ connections, profile, setTheme, refresh, agents }: { 
 }
 
 // ---------- New project: pick the repo, then the way in (screens.new_project)
-export function NewProject({ close, onCreate, initialWay }: { close: () => void; onCreate: (repo: Repo, way: Way) => Promise<void>; initialWay?: Way }) {
+// New project (sc-new-project, sc-new-project-blank): Blank makes the system its own folder (D056), with no app needed yet;
+// every other way starts from a repo that exists.
+export function NewProject({ close, onCreate, onBlank, initialWay }: { close: () => void; onCreate: (repo: Repo, way: Way) => Promise<void>; onBlank: (path: string) => Promise<void>; initialWay?: Way }) {
   const [repos, setRepos] = useState<(Repo & { modified: number })[]>()
   const [repo, setRepo] = useState<Repo>()
   const [way, setWay] = useState<Way>(initialWay || 'code')
+  const [place, setPlace] = useState<string>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const blank = way === 'blank'
   useEffect(() => { void api.repos().then(list => { setRepos(list); setRepo(list[0]) }).catch(e => setError(e.message)) }, [])
+  useEffect(() => { if (blank && !place) void api.blankPlace().then(found => setPlace(found.path), e => setError(e.message)) }, [blank, place])
   const choose = async () => {
     setError('')
     try {
-      const picked = await api.chooseFolder()
+      const picked = await api.chooseFolder(blank ? 'system' : 'repo')
       if (!picked.path) return
+      if (blank) { setPlace(picked.path); return }
       const opened = await api.open(picked.path)
       setRepo(opened.repo)
     } catch (e) { setError((e as Error).message) }
   }
-  return <Dialog title="New project" lede="One project, one repo. Nothing changes until you approve." icon="folder-simple" close={close}>
-    <div className="repo"><span className="oi"><RepoTile /></span>
-      <div><b>{repo ? repo.name : repos ? 'No repo yet' : 'Looking for repos…'}</b><small>{repo ? home(repo.path) + ' · Git · ' + repo.branch : 'Any folder with a Git repo'}</small></div>
-      <button className="d-btn on-window" onClick={() => void choose()}>{repo ? 'Change' : 'Choose'}</button></div>
+  const go = () => {
+    setBusy(true); setError('')
+    const done = blank ? (place ? onBlank(place) : Promise.reject(new Error('Choose a folder for the system.'))) : repo ? onCreate(repo, way) : Promise.resolve()
+    void done.catch(e => { setError(e.message); setBusy(false) })
+  }
+  const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path
+  return <Dialog title="New project" lede={blank ? 'Nothing changes until you approve.' : 'One project, one repo. Nothing changes until you approve.'} icon="folder-simple" close={close}>
+    {blank
+      ? <div className="repo"><span className="oi"><RepoTile /></span>
+        <div><b>{place ? name(place) : 'Finding a place…'}</b><small>{place ? 'Saved in ' + home(place) + ' · no app needed yet' : ' '}</small></div>
+        <button className="d-btn on-window" onClick={() => void choose()}>Change</button></div>
+      : <div className="repo"><span className="oi"><RepoTile /></span>
+        <div><b>{repo ? repo.name : repos ? 'No repo yet' : 'Looking for repos…'}</b><small>{repo ? home(repo.path) + ' · Git · ' + repo.branch : 'Any folder with a Git repo'}</small></div>
+        <button className="d-btn on-window" onClick={() => void choose()}>{repo ? 'Change' : 'Choose'}</button></div>}
     <div className="dlab">Start with</div>
-    <div className="np" role="radiogroup">{ways.map(w => <button key={w.id} role="radio" aria-checked={way === w.id} className={cx('np-o', way === w.id && 'on')} onClick={() => setWay(w.id)}>
-      <span className="oi">{w.mark()}</span><div><b>{w.title}</b><small>{w.line}</small></div>{w.id === 'code' && <span className="rec">Recommended</span>}<span className="rd" /></button>)}</div>
+    <div className="np" role="radiogroup">{ways.map(w => <button key={w.id} role="radio" aria-checked={way === w.id} className={cx('np-o', way === w.id && 'on')} onClick={() => { setWay(w.id); setError('') }}>
+      <span className="oi">{w.mark()}</span><div><b>{w.id === 'blank' ? 'Blank' : w.title}</b><small>{w.line}</small></div>{w.id === 'code' && <span className="rec">Recommended</span>}<span className="rd" /></button>)}</div>
     {error && <p className="d-err">{error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
-      <button className="d-btn primary" disabled={!repo || busy} onClick={() => { if (!repo) return; setBusy(true); void onCreate(repo, way).catch(e => { setError(e.message); setBusy(false) }) }}>Continue</button></div>
+      <button className="d-btn primary" disabled={(blank ? !place : !repo) || busy} onClick={go}>{blank ? (busy ? 'Creating…' : 'Create') : 'Continue'}</button></div>
   </Dialog>
 }
 
@@ -207,7 +224,9 @@ export function RemoveProject({ name, close, onRemove }: { name: string; close: 
 
 // ---------- Inside a project: Overview (system._overview_body): what needs you, then every area as a card
 // `shown` picks the area cards, `heading` titles them and `to` links them: a Library system and a references draft reuse this page with their own.
-export function Overview({ workspace, onReview, findings, flagged, shown, heading = 'Areas', to }: { workspace: Workspace; onReview: (id: string) => void; findings?: ReactNode; flagged?: Partial<Record<Area, number>>; shown?: Area[]; heading?: string; to?: (area: Area) => string }) {
+// empty: a blank system (sc-blank-overview), where every card says Nothing yet over its area's icon and counts 0
+const emptyIcon: Record<string, string> = { color: 'palette', typography: 'text-aa', spacing: 'arrows-out-line-horizontal', radius: 'corners-out', elevation: 'stack', motion: 'wave-sine', components: 'squares-four', guidelines: 'book-open' }
+export function Overview({ workspace, onReview, findings, flagged, shown, heading = 'Areas', to, empty }: { workspace: Workspace; onReview: (id: string) => void; findings?: ReactNode; flagged?: Partial<Record<Area, number>>; shown?: Area[]; heading?: string; to?: (area: Area) => string; empty?: boolean }) {
   const { system, repo } = workspace
   const pending = workspace.proposals.filter(item => item.status === 'pending')
   const n = counts(workspace)
@@ -245,7 +264,7 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
         <button className="d-btn on-window" onClick={() => onReview(item.id)}>Review</button></div></div>)}{findings}</div></>}
     <h2 className="ovs">{heading}</h2>
     <div className="ovg2">{cards.map(area => <a className="ovk" key={area} href={to ? to(area) || undefined : href({ page: 'project', id: repo.id, area })}>
-      <div className="t">{spec[area]}</div><b>{areas[area].title}{!!flagged?.[area] && <span className="w"><Icon name="warning" size={14} />{plural(flagged[area]!, 'finding')}</span>}</b><small>{plural(n[area] || 0, label[area])}{!n[area] && !to && inCode[area] ? ' · ' + inCode[area] : ''}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</small></a>)}</div>
+      <div className="t">{empty ? <span className="ove"><Icon name={emptyIcon[area]} size={22} /><em>Nothing yet</em></span> : spec[area]}</div><b>{areas[area].title}{!!flagged?.[area] && <span className="w"><Icon name="warning" size={14} />{plural(flagged[area]!, 'finding')}</span>}</b><small>{empty ? '0' : plural(n[area] || 0, label[area])}{!n[area] && !to && inCode[area] ? ' · ' + inCode[area] : ''}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</small></a>)}</div>
   </>
 }
 export { factsLine, version }

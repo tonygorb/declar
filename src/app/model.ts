@@ -74,3 +74,9 @@ export function fontOf(system: System) {
   return undefined
 }
 export const roleColor = (system: System, role: string, fallback: string) => system.tokens[role]?.type === 'color' ? css(system, role) || fallback : fallback
+
+/** The home folder as ~, as Declar shows paths. */
+export const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
+/** A system with nothing in it yet and nothing waiting (Start blank, D056). */
+export const isBlank = (workspace: Workspace) => workspace.initialized && !Object.keys(workspace.system.tokens).length && !Object.keys(workspace.system.components).length
+  && !Object.keys(workspace.system.guidelines).length && !workspace.proposals.some(p => p.status === 'pending')

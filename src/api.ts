@@ -53,7 +53,7 @@ export const api = {
   open: (path: string) => request<Workspace>('/api/workspace/open', { path }),
   projects: (): Promise<Project[]> => isPublic ? Promise.resolve([{ ...sampleRepo, title: example().system.name, initialized: true, colors: [], pending: example().proposals.filter(item => item.status === 'pending').length }]) : request('/api/projects'),
   repos: (): Promise<(Repo & { modified: number })[]> => isPublic ? Promise.resolve([]) : request('/api/repos'),
-  chooseFolder: () => request<{ path?: string }>('/api/choose-folder', {}),
+  chooseFolder: (prompt?: 'repo' | 'system' | 'app') => request<{ path?: string }>('/api/choose-folder', { prompt }),
   signIn: (tool: 'claude' | 'codex' | 'github') => request<{ command: string; opened: boolean }>('/api/sign-in', { tool }),
   scan: (repo: string) => request<{ file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string }>(scope(repo) + '/scan'),
   adopt: (repo: string) => request<Workspace['proposals'][number]>(scope(repo) + '/adopt', {}),
@@ -101,12 +101,15 @@ export const api = {
   publish: (repo: string, input: PublishPreview) => request<{ url: string }>(scope(repo) + '/publish', {
     revision: input.revision, head: input.head, base: input.base, slug: input.slug
   }),
-  agents: (repo: string): Promise<AgentsStatus> => request(scope(repo) + '/agents'),
+  agents: (repo: string, app?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents' + (app ? '?app=' + encodeURIComponent(app) : '')),
+  agentsAppMove: (repo: string, from: string, to?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-app-move', { from, to }),
+  blankPlace: () => request<{ path: string; name: string }>('/api/blank'),
+  createBlank: (path?: string) => request<Workspace>('/api/blank', { path }),
   agentsOverview: (): Promise<ReturnType<typeof agentsOverview>> => isPublic ? Promise.resolve([]) : request('/api/agents'),
   agentsLine: (repo: string): Promise<{ id: string }> => request(scope(repo) + '/agents-line', {}),
   agentsInstall: (repo: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-install', {}),
-  agentConnect: (repo: string, agent: AgentId): Promise<AgentsStatus> => request(scope(repo) + '/agents-connect', { agent }),
-  agentDisconnect: (repo: string, agent: AgentId): Promise<AgentsStatus> => request(scope(repo) + '/agents-disconnect', { agent }),
+  agentConnect: (repo: string, agent: AgentId, app?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-connect', { agent, app }),
+  agentDisconnect: (repo: string, agent: AgentId, app?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-disconnect', { agent, app }),
   stop: (repo: string, thread: string) => request(scope(repo) + '/stop', { thread }),
   async compose(repo: string, payload: unknown, apply: (event: ComposerEvent) => void, signal: AbortSignal) {
     const res = await fetch(scope(repo) + '/compose', {

@@ -36,7 +36,7 @@ export function Brand({ name, size = 20 }: { name: string; size?: number }) {
 }
 
 // The row-mark convention (12 Dec): a solid tile in the row's color with a white Phosphor Fill glyph.
-export const tileColor = { repo: '#52525B', code: '#2563EB', library: '#EA580C', references: '#9333EA', check: '#16A34A', tokens: '#0891B2' } as const
+export const tileColor = { repo: '#52525B', blank: '#52525B', code: '#2563EB', library: '#EA580C', references: '#9333EA', check: '#16A34A', tokens: '#0891B2' } as const
 export function Tile({ icon, color, size = 18 }: { icon: string; color: string; size?: number }) {
   const glyph = fills[icon]
   if (!glyph) throw new Error('Missing fill icon ' + icon)

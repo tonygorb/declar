@@ -24,9 +24,11 @@ export function localRepos(): (Repo & { modified: number })[] {
 }
 
 // The system's own folder picker. macOS has one through AppleScript; elsewhere zenity, when it's installed.
-export function chooseFolder(): Promise<string | undefined> {
+const prompts = { repo: 'Choose a Git repository', system: 'Choose an empty folder for the system', app: 'Choose your app’s folder' }
+export function chooseFolder(kind: keyof typeof prompts = 'repo'): Promise<string | undefined> {
+  const prompt = prompts[kind]
   const [file, args] = process.platform === 'darwin'
-    ? ['osascript', ['-e', 'POSIX path of (choose folder with prompt "Choose a Git repository")']]
-    : ['zenity', ['--file-selection', '--directory', '--title=Choose a Git repository']]
+    ? ['osascript', ['-e', 'POSIX path of (choose folder with prompt "' + prompt + '")']]
+    : ['zenity', ['--file-selection', '--directory', '--title=' + prompt]]
   return new Promise(done => execFile(file, args, { timeout: 300_000 }, (error, stdout) => done(error ? undefined : stdout.trim().replace(/\/$/, '') || undefined)))
 }
