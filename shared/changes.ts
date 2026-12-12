@@ -77,7 +77,7 @@ export function touches(proposal: Pick<Proposal, 'changes'>) {
 }
 
 // ---------- The Now/After stage: the first color token the change touches, measured where it matters
-export type Measured = { lo: number; hi: number; surfaces: number; need: number; failing: number }
+export type Measured = { lo: number; hi: number; surfaces: number; need: number; failing: number; worst: string }
 export type Stage = {
   key: string; mode: string; role?: 'ring' | 'text' | 'surface'; kind: Token['type']
   now?: { value: string; css?: string; measured?: Measured }; after?: { value: string; css?: string; measured?: Measured }
@@ -88,7 +88,8 @@ function measured(pairs: Pair[], key: string, mode: string): Measured | undefine
   const mine = pairs.filter(pair => pair.fg === key).map(pair => ({ pair, m: pair.modes[mode] })).filter(item => item.m)
   if (!mine.length) return undefined
   const ratios = mine.map(item => item.m!.ratio)
-  return { lo: Math.min(...ratios), hi: Math.max(...ratios), surfaces: mine.length, need: mine[0].pair.need, failing: mine.filter(item => !item.m!.pass).length }
+  const worst = mine.reduce((a, b) => a.m!.ratio <= b.m!.ratio ? a : b).pair.bg
+  return { lo: Math.min(...ratios), hi: Math.max(...ratios), surfaces: mine.length, need: mine[0].pair.need, failing: mine.filter(item => !item.m!.pass).length, worst }
 }
 export const rangeText = (m: Measured) => m.lo === m.hi || ratioText(m.lo) === ratioText(m.hi) ? ratioText(m.lo) : ratioText(m.lo) + ' to ' + ratioText(m.hi)
 
@@ -120,11 +121,13 @@ export function stageOf(system: System, proposal: Pick<Proposal, 'changes' | 'be
   const m = mode || undefined
   const role = roleOf(change.id, token) as Stage['role']
   const pairsNow = role === 'ring' || role === 'text' ? contrastPairs(before) : [], pairsAfter = role === 'ring' || role === 'text' ? contrastPairs(after) : []
-  const surface = firstSurface(after), ink = firstInk(after)
+  // The stage is painted with the surface where it reads worst now (where the problem shows), else the system's first surface
+  const nowMeasured = measured(pairsNow, change.id, mode), afterMeasured = measured(pairsAfter, change.id, mode)
+  const surface = nowMeasured?.worst ?? afterMeasured?.worst ?? firstSurface(after), ink = firstInk(after)
   return {
     key: change.id, mode, role, kind: token.type,
-    now: now ? { value: shown(now, m), css: cssColor(before, change.id, m), measured: measured(pairsNow, change.id, mode) } : undefined,
-    after: next ? { value: shown(next, m), css: cssColor(after, change.id, m), measured: measured(pairsAfter, change.id, mode) } : undefined,
+    now: now ? { value: shown(now, m), css: cssColor(before, change.id, m), measured: nowMeasured } : undefined,
+    after: next ? { value: shown(next, m), css: cssColor(after, change.id, m), measured: afterMeasured } : undefined,
     surface: surface && role !== 'surface' ? cssColor(after, surface, m) : undefined, ink: ink && role === 'surface' ? cssColor(after, ink, m) : undefined
   }
 }

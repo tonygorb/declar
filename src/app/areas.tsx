@@ -186,10 +186,11 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
   const seg = compact ? (modes.length > 1 ? modes : undefined) : allGroups.length > 1 ? ['All', ...allGroups.map(g => g.name)] : undefined
   return <Frame p={p} seg={seg} on={compact ? phoneMode : filter} onSeg={compact ? setPhoneMode : setFilter}>{p.bar}
     <PageHead title={title} line={line} tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setDialog('add-token:' + area)} add="Add token">
-      {pending.tokens.size > 0 && <button className={cx('d-btn', showing && 'is-on')} aria-pressed={showing} onClick={() => setShowing(!showing)}><Icon name="eye" size={14} /><span className="lt">{showing ? 'Showing ' + pending.tokens.size + ' pending' : 'Show pending'}</span></button>}</Toolbar>} />
+      {pending.tokens.size > 0 && <button className={cx('d-btn', showing && 'is-on')} aria-pressed={showing} onClick={() => { const g = allGroups.find(group => group.rows.some(([key]) => pending.tokens.has(key))); if (!showing && g && !compact) setFilter(g.name); setShowing(!showing) }}><Icon name="eye" size={14} /><span className="lt">{showing ? 'Showing ' + pending.tokens.size + ' pending' : 'Show pending'}</span></button>}</Toolbar>} />
     <div className="body">
       <Table cols={colsFor(shown.length, compact)} labels={shown.map(m => m || 'Value')} empty={q ? 'No tokens match.' : 'No ' + area + ' tokens yet.'}
         groups={groups.filter(g => compact || filter === 'All' || g.name === filter).map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} onEdit={set} menu={menu} />
+      {showing && !compact && filter !== 'All' && groups.some(g => g.name === filter && g.rows.some(([key]) => pending.tokens.has(key))) && <p className="pendnote">Showing the group with the pending change. The other {plural(base.length - (groups.find(g => g.name === filter)?.rows.length ?? 0), 'token is', 'tokens are')} unchanged.</p>}
     </div></Frame>
 }
 

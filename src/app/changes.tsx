@@ -1,0 +1,198 @@
+// Ask Declar to fix something (build step 4), from the design change_card(), changes(), cmp_stage(), change_detail()
+// and tools/more.py run_log(), change_rejected(), revert_drafted(): the change card under Declar's reply, the Changes list, and one
+// change page for every state (Now/After stage, why, "What changes" rows; Before/Now and Revert once applied, D042).
+// Every number is measured from the system (shared/changes.ts); every value is the system's own.
+import { useEffect, useState, type ReactNode } from 'react'
+import { changesLine, describe, rangeText, stageOf, statusOf, touches, type Row, type Stage } from '../../shared/changes.ts'
+import type { Change, Proposal } from '../../shared/system.ts'
+import type { Workspace } from '../../shared/workspace.ts'
+import { request } from '../api.ts'
+import { Icon } from './icons.tsx'
+import { plural } from './model.ts'
+import { ago } from './pages.tsx'
+import { href } from './route.ts'
+import { FloatBar, PageHead, cx } from './shell.tsx'
+import './changes.css'
+import type { PublishPreview } from '../../server/publish.ts'
+
+const scope = (id: string) => '/api/workspace/' + id
+export const changesApi = {
+  undo: (repo: string, id: string) => request<Workspace>(scope(repo) + '/undo', { id }),
+  revert: (repo: string, id: string) => request<Proposal>(scope(repo) + '/revert', { id }),
+  preview: (repo: string) => request<PublishPreview>(scope(repo) + '/publish'),
+  publish: (repo: string, input: { title: string; digest: string; mode: 'new' | 'update'; update?: boolean; thread?: string }) => request<{ number: number; url: string; updated: boolean; thread: string }>(scope(repo) + '/publish', input),
+  updateMain: (repo: string, thread?: string) => request<{ pulled: number; thread?: string }>(scope(repo) + '/update-main', thread ? { thread } : {}),
+  ready: (repo: string, number: number) => request(scope(repo) + '/pr-ready', { number }),
+  prState: (repo: string) => request<{ state?: string }>(scope(repo) + '/pr-state', {})
+}
+
+/** A change Declar or you can review here: not an import, a Library duplicate, a references draft or a code-only Check fix (their own pages). */
+export const isPlainChange = (proposal: Proposal) => !proposal.origin && !(proposal.changes.length > 0 && proposal.changes.every(c => c.kind === 'code'))
+
+// ---------- The specimen on a stage: the token in use, drawn with the system's own values
+function Specimen({ stage, side, small }: { stage: Stage; side: 'now' | 'after'; small?: boolean }) {
+  const v = stage[side]
+  if (!v) return <span className="dim">Not in the system</span>
+  const ground = stage.surface || 'transparent'
+  if (stage.role === 'ring') return small
+    ? <span className="pbtn" style={{ boxShadow: `0 0 0 2px ${ground}, 0 0 0 4px ${v.css}` }}>Save</span>
+    : <span className="rbtn" style={{ boxShadow: `0 0 0 2px ${ground}, 0 0 0 4px ${v.css}` }}>Save changes</span>
+  if (stage.role === 'text') return <span style={{ color: v.css, font: small ? '500 15px/1 var(--sans)' : '500 28px/1 var(--sans)' }}>Ag</span>
+  if (stage.role === 'surface') return <span style={{ background: v.css, color: stage.ink, padding: small ? '6px 12px' : '18px 28px', borderRadius: 12, font: 'var(--type-body)', boxShadow: '0 1px 2px rgba(0,0,0,.08)' }}>Ag</span>
+  if (v.css) return <span style={{ width: small ? 40 : 96, height: small ? 26 : 56, borderRadius: 10, background: v.css, boxShadow: 'inset 0 0 0 1px rgba(127,127,127,.25)' }} />
+  return <span style={{ font: small ? 'var(--type-label-strong)' : 'var(--type-heading)' }}>{v.value}</span>
+}
+const fact = (stage: Stage, side: 'now' | 'after', same = false) => {
+  const v = stage[side]
+  if (!v) return stage.mode || 'Not in the system'
+  const m = v.measured
+  if (!m) return [stage.mode, v.value].filter(Boolean).join(' · ')
+  return [stage.mode, rangeText(m) + (same ? ' on the same ' + m.surfaces : ' on ' + plural(m.surfaces, 'surface'))].filter(Boolean).join(' · ')
+}
+const dark = (css?: string) => { const m = css?.match(/^#([0-9a-f]{6})/i); if (!m) return false; const n = parseInt(m[1], 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 128 }
+
+/** The Now/After stage (cmp_stage): each half painted the system's own surface in the mode the change touches. */
+export function CompareStage({ stage, applied }: { stage: Stage; applied: boolean }) {
+  const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
+  const painted = stage.surface && stage.role !== 'surface'
+  const style = painted ? { background: stage.surface, color: dark(stage.surface) ? '#F5F5F5' : '#1A1A1A' } : undefined
+  const cell = (label: string, side: 'now' | 'after') => <div className={cx('cc', painted && dark(stage.surface) && 'on')} style={style}>
+    <div className="cl"><b>{label}</b><small>{stage[side]?.value ?? '—'}</small></div>
+    <div className="cv2"><Specimen stage={stage} side={side} /></div>
+    <div className="cf">{fact(stage, side, side === 'after' && !!stage.now?.measured)}</div></div>
+  return <div className={cx('cmp', painted && dark(stage.surface) && 'dk')}>{cell(l1, 'now')}{cell(l2, 'after')}</div>
+}
+
+// ---------- "What changes": one row per change; a row opens to its values or its diff
+function ChangeRows({ workspace, proposal, applied }: { workspace: Workspace; proposal: Proposal; applied: boolean }) {
+  const [open, setOpen] = useState<number | undefined>(proposal.changes.findIndex(c => c.kind === 'code') >= 0 ? proposal.changes.findIndex(c => c.kind === 'code') : undefined)
+  const rows = describe(workspace.system, proposal)
+  return <div className="pfl">{rows.map(row => {
+    const change = proposal.changes[row.index]
+    const detail = rowDetail(workspace, proposal, change, row, applied)
+    const on = open === row.index
+    return <div className="pfw" key={row.index}><div className="pf"><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.name}</b><small title={row.what}>{row.what}</small>
+      {detail && <button className="cv cvb" aria-expanded={on} aria-label={on ? 'Hide' : 'Show'} onClick={() => setOpen(on ? undefined : row.index)}><Icon name={on ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
+      {on && detail && <div className="pfx">{detail}</div>}</div>
+  })}</div>
+}
+function rowDetail(workspace: Workspace, proposal: Proposal, change: Change, row: Row, applied: boolean): ReactNode {
+  if (change.kind === 'code') {
+    const edits = change.value?.edits ?? []
+    return <div className="dblk">{edits.flatMap(e => [
+      <div className="dl del" key={e.line + '-'}><span className="no">{e.line}</span><span className="no" /><span className="mk">−</span><code>{e.before}</code></div>,
+      <div className="dl add" key={e.line + '+'}><span className="no" /><span className="no">{e.line}</span><span className="mk">+</span><code>{e.after}</code></div>])}</div>
+  }
+  if (change.kind === 'guideline' || change.kind === 'component') {
+    const before = proposal.before[row.index] as { name: string; description?: string; body?: string } | null
+    const after = change.value as { name: string; description?: string; body?: string } | null
+    const text = (v: typeof before) => v ? v.body ?? v.description ?? '' : ''
+    return <div className="dblk">{before && <div className="dl del"><span className="no" /><span className="no" /><span className="mk">−</span><code>{text(before)}</code></div>}
+      {after && <div className="dl add"><span className="no" /><span className="no" /><span className="mk">+</span><code>{text(after)}</code></div>}</div>
+  }
+  void workspace; void applied
+  return undefined
+}
+
+// ---------- The change page: one page for every state (D042)
+export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, checks }: {
+  workspace: Workspace; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo: () => Promise<void>; onRevert: () => Promise<void>; checks?: string
+}) {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const repo = workspace.repo.id
+  const applied = proposal.status === 'applied'
+  const st = statusOf(workspace.proposals, proposal)
+  const run = (action: () => Promise<void>) => { setBusy(true); setError(''); action().catch(e => setError((e as Error).message)).finally(() => setBusy(false)) }
+  const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className="d-btn primary" disabled={busy} onClick={() => run(() => onDecide('apply'))}>Apply change</button></>
+    : applied ? (proposal.published?.state === 'merged' ? undefined : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>)
+    : <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
+  const by = proposal.author === workspace.system.name ? 'you' : proposal.author
+  const when = applied && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)
+  const line = <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), when, applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
+  const stage = stageOf(workspace.system, proposal, applied)
+  const reverts = proposal.revertOf ? workspace.proposals.find(p => p.id === proposal.revertOf) : undefined
+  return <>
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} acts={acts} />
+    <div className="body">
+      {stage && (stage.now || stage.after) && <CompareStage stage={stage} applied={applied} />}
+      <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}{proposal.rationale}</div></div>
+      <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{touches(proposal)}</small></h2>
+        <ChangeRows workspace={workspace} proposal={proposal} applied={applied} /></div>
+      {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
+    </div>
+    <FloatBar checks={checks} />
+  </>
+}
+
+// ---------- Changes: plain rows, grouped by what needs you (screens.changes)
+const filters = ['All', 'Pending', 'Applied', 'Published', 'Rejected'] as const
+export function ChangesPage({ workspace, checks, onMerged }: { workspace: Workspace; checks?: string; onMerged?: () => void }) {
+  const [q, setQ] = useState('')
+  // Once Declar's pull request is merged on GitHub, its changes read Merged and Declar says so in the conversation
+  useEffect(() => { if (workspace.proposals.some(p => p.published?.state === 'open')) void changesApi.prState(workspace.repo.id).then(r => { if (r.state === 'merged' || r.state === 'closed') onMerged?.() }, () => undefined) }, [workspace.repo.id])
+  const [filter, setFilter] = useState<(typeof filters)[number]>('All')
+  const repo = workspace.repo.id
+  const list = [...workspace.proposals].sort((a, b) => (b.decided ?? b.created).localeCompare(a.decided ?? a.created))
+    .filter(item => !q || (item.title + ' ' + describe(workspace.system, item).map(r => r.name).join(' ')).toLowerCase().includes(q.toLowerCase()))
+    .filter(item => filter === 'All' || statusOf(workspace.proposals, item).group === filter.toLowerCase())
+  const row = (item: Proposal) => {
+    const st = statusOf(workspace.proposals, item)
+    const rows = describe(workspace.system, item)
+    const sub = rows.length === 1 || rows.every(r => r.kind === rows[0].kind) && rows.length <= 2 ? rows.map(r => r.kind === 'token' ? r.name + ' · ' + shortWhat(r.what) : r.name).join(', ') : touches(item)
+    return <a className="li chl" key={item.id} href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: item.id })}>
+      <div className="nm"><b>{item.title}</b><small title={sub}>{sub}</small></div>
+      <span className="c">{item.author} · {when(item.decided ?? item.created)}</span>
+      <span className="r"><span className="cst2"><Icon name={st.icon} size={14} />{st.label}</span></span></a>
+  }
+  const pending = list.filter(item => item.status === 'pending'), earlier = list.filter(item => item.status !== 'pending')
+  return <>
+    <PageHead title="Changes" line={changesLine(workspace.proposals)} tools={workspace.proposals.length ? <div className="d-tbar">
+      <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Search changes" aria-label="Search changes" /></label></div> : undefined} />
+    <div className="body">
+      {!workspace.proposals.length && <p className="dim">Nothing yet. Ask Declar to change something, or edit a token; each change waits here for your review.</p>}
+      {pending.length > 0 && <><div className="cgrp">Needs your review<small>{pending.length}</small></div><div className="list">{pending.map(row)}</div></>}
+      {earlier.length > 0 && <><div className="cgrp">Earlier<small>{earlier.length}</small></div><div className="list">{earlier.map(row)}</div></>}
+      {workspace.proposals.length > 0 && !list.length && <p className="dim">No changes match.</p>}
+    </div>
+    <FloatBar seg={workspace.proposals.length ? [...filters] : undefined} on={filter} onSeg={value => setFilter(value as typeof filter)} checks={checks} />
+  </>
+}
+// "Dark: action.primary → action.text · Light unchanged" reads "Dark" on a row (the design's "action.focus · Dark")
+const shortWhat = (what: string) => what.includes(': ') ? what.split(' · ').filter(p => p.includes(': ')).map(p => p.split(': ')[0]).join(', ') : what.replace(/ · all modes$/, '')
+function when(iso: string) {
+  const days = Math.floor((Date.now() - Date.parse(iso)) / 86400000)
+  if (days < 1) return new Date(iso).toDateString() === new Date().toDateString() ? (Date.now() - Date.parse(iso) < 3600000 ? ago(iso) : 'Today') : 'Yesterday'
+  if (days < 2) return 'Yesterday'
+  return new Date(iso).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }).replace(/(\w+) (\d+)/, '$2 $1')
+}
+
+// ---------- The card under Declar's reply (change_card): the change itself, then one line of values and what it reaches
+export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo }: { workspace: Workspace; proposal: Proposal; onReview: () => void; onReject: () => void; onUndo: () => void }) {
+  if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" size={16} /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div>
+    <span className="sp" /><button className="d-btn on-window" onClick={onUndo}>Undo</button></div>
+  const applied = proposal.status === 'applied'
+  const stage = stageOf(workspace.system, proposal, applied)
+  const rows = describe(workspace.system, proposal)
+  const st = statusOf(workspace.proposals, proposal)
+  const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
+  const token = rows.find(r => r.kind === 'token')
+  const measured = stage?.after?.measured
+  const ok = measured && measured.lo >= measured.need
+  return <div className="d-change enter">
+    <div className="ch"><b>{stage ? stage.key : proposal.title}</b>{stage?.mode && <span className="dim" style={{ marginLeft: 6 }}>{stage.mode}</span>}<span className="sp" /></div>
+    {stage?.role === 'ring' && stage.now && stage.after ? <div className={cx('prev', !dark(stage.surface) && 'lt')} style={{ background: stage.surface }}>
+      <div className="pv"><Specimen stage={stage} side="now" small /><small><b>{l1}</b> {stage.now.measured ? rangeText(stage.now.measured) : ''}</small></div><Icon name="arrow-right" size={14} />
+      <div className="pv"><Specimen stage={stage} side="after" small /><small><b>{l2}</b> {stage.after.measured ? rangeText(stage.after.measured) : ''}</small></div></div>
+    : stage?.now?.css && stage.after?.css ? <><div className="split"><span style={{ background: stage.now.css }} /><span style={{ background: stage.after.css }} /></div>
+      <div className="vals"><div><small>{l1}</small><span>{stage.now.value}</span> <span className="dim">{stage.now.measured ? rangeText(stage.now.measured) : ''}</span></div>
+        <div><small>{l2}</small><span>{stage.after.value}</span> <span className="dim">{stage.after.measured ? rangeText(stage.after.measured) : ''}</span></div></div></> : null}
+    <div className="vline">{stage?.now && stage.after ? <>{stage.key} <s>{stage.now.value}</s> → {stage.after.value}</> : token ? token.name + ' · ' + token.what : proposal.title + ' · ' + touches(proposal)}</div>
+    <div className="cf">
+      {measured ? <><Icon name={ok ? 'check' : 'warning'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : 'Below ' + measured.need + ' on ' + plural(measured.failing, 'surface')}</span></> : <span>{touches(proposal)}</span>}
+      <span className="sp" />
+      {proposal.status === 'pending' ? <><button className="d-btn quiet" onClick={onReject}>Reject</button><button className="d-btn primary" onClick={onReview}>Review</button></>
+        : <button className={cx('d-status', st.cls)} onClick={onReview} style={{ background: 'none' }}>{st.label}</button>}
+    </div>
+  </div>
+}

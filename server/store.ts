@@ -9,7 +9,7 @@ import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 const cssColor = (token: ReturnType<typeof resolveToken>) => cssValue(token as Token)
 import { formatLike } from './format.ts'
-import { revertDraft } from '../shared/changes.ts'
+import { describe, revertDraft } from '../shared/changes.ts'
 
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
 export const systemFile = '.declar/system.json'
@@ -267,7 +267,15 @@ export function draftRevert(repo: Repo, id: string, author: string) {
   const open = proposals(repo).find(p => p.revertOf === id && p.status === 'pending')
   if (open) return open
   const draft = draftProposal(repo, revertDraft(item), author)
-  return updateProposalAny(repo, draft.id, next => ({ ...next, revertOf: id }))
+  const revert = updateProposalAny(repo, draft.id, next => ({ ...next, revertOf: id }))
+  // The conversation that drafted the change gets the record: what was asked, and the opposite change as a card
+  const thread = threads(repo).find(t => t.messages.some(m => m.proposals?.includes(id)))
+  if (thread) {
+    const rows = describe(readSystem(repo).system, revert).filter(row => row.kind !== 'code')
+    const text = 'Drafted the opposite change' + (rows.length ? ': ' + rows.map(row => row.name + ', ' + row.what).join('; ') : '') + '. It waits for your review like any other.'
+    saveThread(repo, { ...thread, messages: [...thread.messages.map(m => m.next ? { ...m, next: undefined } : m), { role: 'user', text: 'Revert “' + item.title + '”.' }, { role: 'assistant', text, proposals: [revert.id] }] })
+  }
+  return revert
 }
 // Publish records the pull request a change went out in; a later look at GitHub marks it merged or closed.
 export function markPublished(repo: Repo, ids: string[], published: NonNullable<Proposal['published']>) {

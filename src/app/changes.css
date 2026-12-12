@@ -1,0 +1,12 @@
+/* Changes and Publish: native controls styled as the design draws them (screens.css .pttl span, .pf rows) */
+.pttl input { height: 40px; width: 100%; padding: 0 12px; border: 0; border-radius: var(--r-inner); background: var(--page); color: var(--ink); font: var(--type-body);
+  box-shadow: inset 0 0 0 1px var(--line), 0 0 0 3px var(--inset); outline: none; }
+.pttl input:focus-visible { box-shadow: inset 0 0 0 1px var(--ink-3), 0 0 0 3px var(--inset); }
+button.pf { width: 100%; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.pf .cvb { border: 0; background: none; cursor: pointer; padding: 4px; margin: -4px; }
+a.li { color: inherit; text-decoration: none; }
+.d-change .cf .d-status { border: 0; padding: 0; cursor: pointer; }
+.why small a { color: inherit; }
+.d-turn .d-meta .live { font-variant-numeric: tabular-nums; }
+.d-change .prev.lt { box-shadow: inset 0 0 0 1px var(--line); } .d-change .prev.lt .pv small { color: var(--ink-3); } .d-change .prev.lt .pv small b, .d-change .prev.lt .i { color: var(--ink); }
+.pendnote { margin: 16px 0 0; font: var(--type-label); color: var(--ink-3); }

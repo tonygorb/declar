@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import type { Proposal } from '../../shared/system.ts'
-import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thread, Workspace } from '../../shared/workspace.ts'
+import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
+import { ChangeCard as Card } from './changes.tsx'
 import { api, isExample } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { Engine, Mark, Popover, cx } from './shell.tsx'
@@ -12,7 +13,7 @@ import { Engine, Mark, Popover, cx } from './shell.tsx'
 export const engines: Record<Provider, 'Claude Code' | 'Codex'> = { claude: 'Claude Code', codex: 'Codex' }
 
 type Step = { text: string; at: number }
-type Run = { text: string; live: string; steps: Step[]; started: number; error?: string; stopped?: boolean; references?: Reference[] }
+type Run = { text: string; live: string; steps: Step[]; log: TurnStep[]; started: number; error?: string; stopped?: boolean; references?: Reference[] }
 
 export function useConversation(workspace: Workspace | undefined, provider: Provider, refresh: () => void) {
   const [list, setList] = useState<Thread[]>([])
@@ -47,7 +48,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
     const controller = new AbortController()
     active.current = controller
     const started = Date.now()
-    let current: Run = { text, live: '', steps: [], started, ...(references ? { references } : {}) }
+    let current: Run = { text, live: '', steps: [], log: [], started, ...(references ? { references } : {}) }
     let threadId = references ? '' : thread?.id || ''
     if (references) setThread(undefined)
     setRun(current); setLast(undefined)
@@ -55,6 +56,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
       if (event.type === 'thread') { threadId = event.thread.id; setThread(event.thread); setList(items => [event.thread, ...items.filter(item => item.id !== event.thread.id)]) }
       if (event.type === 'delta') current = { ...current, live: current.live + event.text }
       if (event.type === 'activity') current = { ...current, steps: [...current.steps, { text: event.text, at: Date.now() }] }
+      if (event.type === 'step') current = { ...current, log: [...current.log, event.step] }
       if (event.type === 'error') current = { ...current, error: event.text }
       if (event.type === 'proposal') refresh()
       setRun(current)
@@ -90,29 +92,42 @@ function statusLine(activity?: string) {
   if (/export_system/.test(tool)) return 'Preparing an export'
   if (/propose_token_import/.test(tool)) return 'Previewing the import'
   if (/propose_change/.test(tool)) return 'Drafting a change'
+  if (/measure_contrast|Measuring contrast/.test(tool)) return 'Measuring contrast'
+  if (/Searching the design system/.test(tool)) return 'Searching the system'
+  if (/Reading an approved entry/.test(tool)) return 'Reading the system'
+  if (/Drafting a proposal/.test(tool)) return 'Drafting a change'
   if (/^Starting/.test(activity)) return 'Starting'
   // Start from references: one line per reference Declar read
   if (/^(Read|Looked at|Could not read) /.test(activity)) return activity
   return 'Working'
 }
 
+// The seconds a run has taken, counting while it works (the design's "Declar 4s")
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer) }, [])
+  return <span className="dim live">{Math.max(0, Math.round((now - since) / 1000))}s</span>
+}
 const Dots = () => <span className="d-dots"><i /><i /><i /><i /></span>
 
 function Steps({ steps }: { steps: Step[] }) {
   return <ul className="d-steps">{steps.map((step, index) => <li key={index}><Icon name="check" size={12} /><span>{statusLine(step.text)}</span><span className="v" /></li>)}</ul>
 }
 
-function RunLine({ seconds, steps }: { seconds: number; steps: Step[] }) {
+// "Done in 7s · see what I did": the steps Declar took, each with what it found (more.run_log). The harness lets the agent
+// use Declar's tools only, so no command runs and no file is written; the log says so.
+const stepIcon = (label: string) => /^Searched/.test(label) ? 'magnifying-glass' : /^Read/.test(label) ? 'file-text' : /^(Measured|Tried)/.test(label) ? 'circle-half' : /^Drafted/.test(label) ? 'git-diff' : /^Exported/.test(label) ? 'export' : 'check'
+function RunLine({ seconds, steps, log }: { seconds: number; steps: Step[]; log?: TurnStep[] }) {
   const [open, setOpen] = useState(false)
-  if (!steps.length) return <div className="d-run"><b>Done in {seconds}s</b></div>
+  if (!log?.length && !steps.length) return <div className="d-run"><b>Done in {seconds}s</b></div>
   return <>
-    <button className="d-run" onClick={() => setOpen(!open)} aria-expanded={open}><b>Done in {seconds}s</b><span>· {open ? 'hide steps' : 'see what I did'}</span><Icon name="caret-down" size={12} /></button>
-    {open && <Steps steps={steps} />}
+    <button className="d-run" onClick={() => setOpen(!open)} aria-expanded={open}><b>Done in {seconds}s</b><span>· {open ? 'hide steps' : 'see what I did'}</span><Icon name={open ? 'caret-up' : 'caret-down'} size={12} /></button>
+    {open && (log?.length ? <div className="tl">{log.map((step, i) => <div className="st" key={i}><Icon name={stepIcon(step.label)} size={14} /><span>{step.label}</span><span className="v">{step.bad ? <span className="bad">{step.detail}</span> : step.detail}</span></div>)}
+      <div className="nd">No commands run, no files written.</div></div> : <Steps steps={steps} />)}
   </>
 }
 
-// A change Declar drafted, under the answer. The token story's before/after stage arrives with the fix loop (build step 4);
-// until then the card names the change and what it touches, with the same footer.
+// The simple card: an import's change (adopt.tsx) names what it touches. Declar's own drafts use changes.tsx's card.
 export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposal; onReview: () => void; onReject: () => void }) {
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div></div>
   const kinds = proposal.changes.reduce<Record<string, number>>((all, change) => ({ ...all, [change.kind]: (all[change.kind] || 0) + 1 }), {})
@@ -128,8 +143,8 @@ export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposa
   </div>
 }
 
-export function Thread({ state, workspace, onReview, onReject, extra }: {
-  state: ConversationState; workspace: Workspace; onReview: (id: string) => void; onReject: (id: string) => void
+export function Thread({ state, workspace, onReview, onReject, onUndo, extra }: {
+  state: ConversationState; workspace: Workspace; onReview: (id: string) => void; onReject: (id: string) => void; onUndo?: (id: string) => void
   // What a turn adds to its text (steps, a question, next steps): drawn by the flow that wrote it (library.tsx)
   extra?: (message: ChatMessage, where: 'before' | 'after') => ReactNode
 }) {
@@ -140,20 +155,22 @@ export function Thread({ state, workspace, onReview, onReject, extra }: {
   const turns: ReactNode[] = messages.map((message, index) => {
     if (message.role === 'user') return <div className="d-you" key={index}>{message.text}</div>
     const showRun = last && last.thread === thread?.id && index === lastAssistant && !run
+    const seconds = message.seconds ?? (showRun ? last.seconds : undefined)
     return <div className="d-turn" key={index}>
-      <div className="d-meta"><Mark /><b>Declar</b>{showRun && <span className="dim">{last.seconds}s</span>}</div>
+      <div className="d-meta"><Mark /><b>Declar</b>{seconds !== undefined && <span className="dim">{seconds}s</span>}</div>
       {extra?.(message, 'before')}
       {message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>Declar couldn’t finish this answer.</span></div>
         : <div className="d-ans"><Markdown>{message.text}</Markdown></div>}
-      {showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
+      {message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
       {extra?.(message, 'after')}
-      {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <ChangeCard key={id} proposal={item} onReview={() => onReview(id)} onReject={() => onReject(id)} /> : null })}
+      {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
     </div>
   })
   if (run) {
     if (!messages.length || messages[messages.length - 1].role !== 'user' || messages[messages.length - 1].text !== run.text) turns.push(<div className="d-you" key="run-you">{run.text}</div>)
     turns.push(<div className="d-turn" key="run">
-      <div className="d-meta"><Mark /><b>Declar</b></div>
+      <div className="d-meta"><Mark /><b>Declar</b><Elapsed since={run.started} /></div>
+      {run.log.length > 0 && <ul className="d-steps">{run.log.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}
       <div className="d-status-line"><Dots />{statusLine(run.steps[run.steps.length - 1]?.text)}…</div>
       {run.live && <div className="d-ans"><Markdown>{run.live}</Markdown></div>}
     </div>)

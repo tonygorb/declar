@@ -10,6 +10,8 @@ import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.t
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
 import { ImportEmpty, ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, useImport } from './adopt.tsx'
 import { CheckPage, CodeChange, FindingRows, isCodeChange, useCheck } from './check.tsx'
+import { ChangePage, ChangesPage, changesApi, isPlainChange } from './changes.tsx'
+import { PublishDialog } from './publish.tsx'
 import { FirstRun, Welcome } from './firstrun.tsx'
 import { Icon } from './icons.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
@@ -24,7 +26,7 @@ import './hub/frames.css'
 import './app.css'
 import './phone.css'
 
-type Overlay = '' | 'search' | 'account' | 'shortcuts' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references'
+type Overlay = '' | 'search' | 'account' | 'shortcuts' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish'
 
 function App() {
   const route = useRoute()
@@ -161,6 +163,7 @@ function App() {
   }
   const review = (id: string) => go({ page: 'project', id: projectId, area: 'changes', view: 'all', entry: id })
   const reject = async (id: string) => { if (!workspace) return; setWorkspace(await api.decision(workspace.repo.id, id, 'reject')) }
+  const undo = async (id: string) => { if (!workspace) return; setWorkspace(await changesApi.undo(workspace.repo.id, id)); void loadProjects() }
 
   if (loadError && !boot) return <Center><p>Couldn’t open Declar.</p><p className="dim">{loadError}</p><button className="d-btn" onClick={() => location.reload()}>Try again</button></Center>
 
@@ -201,20 +204,24 @@ function App() {
         else if (action.startsWith('open:')) go({ page: 'project', id: workspace.repo.id, area: action.slice(5) as Area })
         else if (action === 'apply') { const draft = draftOf(workspace); if (draft) void applyDraft(draft.id, 'Apply') }
         else if (action.startsWith('ask:')) void conversation.send(action.slice(4), [])
+        else if (action.startsWith('url:')) open(action.slice(4), '_blank', 'noopener')
+        else if (action === 'publish') setOverlay('publish')
+        else if (action.startsWith('ready:')) void changesApi.ready(workspace.repo.id, Number(action.slice(6))).then(() => conversation.reload())
+        else if (action === 'update-main') void changesApi.updateMain(workspace.repo.id, conversation.thread?.id).then(r => { void refresh(); void conversation.reload(r.thread) }, e => alert((e as Error).message))
       }
-      const extras = turnExtras({ workspace, onAnswer: (id, themes) => void api.answerLibrary(workspace.repo.id, id, themes as 'all' | 'default').then(() => { void refresh(); void conversation.reload() }), onNext: nextStep })
+      const extras = turnExtras({ workspace, publish: !sample, onAnswer: (id, themes) => void api.answerLibrary(workspace.repo.id, id, themes as 'all' | 'default').then(() => { void refresh(); void conversation.reload() }), onNext: nextStep })
       const left = <>
         <Conversation name={workspace.system.name || workspace.repo.name} color={color} menuOpen={overlay === 'project-menu'} onMenu={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}
           historyOpen={overlay === 'history'} onHistory={() => setOverlay(o => o === 'history' ? '' : 'history')} onNew={() => { conversation.fresh(); setFocus(f => f + 1) }}>
           {imports.run && conversation.thread?.id === imports.run.thread ? <ImportThread state={imports} workspace={workspace} onReview={review} onReject={id => void reject(id)} />
-          : <Thread state={conversation} workspace={workspace} onReview={review} onReject={id => void reject(id)} extra={extras} />}
+          : <Thread state={conversation} workspace={workspace} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} />}
         </Conversation>
         <Composer state={importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : conversation} connections={connections} placeholder={lib ? 'Ask about ' + lib.name : conversation.thread ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
       </>
       const area = route.area
       const n = counts(workspace)
       const publish = lib ? <button className="d-btn primary" onClick={() => { setDuplicating(lib); setOverlay('duplicate') }}><Icon name="copy" size={14} />Duplicate</button>
-        : <button className="d-btn primary" disabled={sample}>Publish</button>
+        : <button className="d-btn primary" disabled={sample} onClick={() => setOverlay('publish')}>Publish</button>
       const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={compact ? null : publish} />
       let page: ReactNode
       const refsRun = conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references')
@@ -232,6 +239,9 @@ function App() {
       else if (area === 'overview' && draft) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={draftLine(workspace)}
         acts={<button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button>} />
         <div className="body"><DraftOverview workspace={workspace} proposal={draft} applying={false} onApply={() => void applyDraft(draft.id)} /></div><FloatBar /></>
+      else if (area === 'changes' && entry && isPlainChange(entry)) page = <>{bar}<ChangePage workspace={workspace} proposal={entry} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}
+        onRevert={async () => { const next = await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); review(next.id) }} /></>
+      else if (area === 'changes' && !route.entry) page = <>{bar}<ChangesPage workspace={workspace} checks={checker.label} onMerged={() => { void refresh(); void conversation.reload() }} /></>
       else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={factsLine(workspace)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={() => { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }}><Icon name="list-checks" size={14} />Check</button><button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button></>} />
@@ -249,6 +259,7 @@ function App() {
         {(overlay === 'settings' || overlay === 'rename') && <ProjectSettings workspace={workspace} close={close} saved={next => { setWorkspace(next); void loadProjects() }} focusName={overlay === 'rename'}
           onAddMode={() => { close(); areaUi.setDialog('add-mode') }} />}
         {overlay === 'export' && <Export workspace={workspace} close={close} />}
+        {overlay === 'publish' && <PublishDialog workspace={workspace} thread={conversation.thread?.id} close={close} done={result => { close(); void refresh(); void conversation.reload(result.thread) }} />}
         {overlay === 'history' && <History threads={conversation.list} current={conversation.thread?.id} close={close} open={conversation.open} />}
         <AreaOver workspace={workspace} route={route} ui={areaUi} refresh={refresh} onReview={review} compact={compact} />
         {global}
