@@ -1,0 +1,40 @@
+/* Library and Start from references: what the real pages need on top of the design's frames (real hover, native buttons in design markup). */
+.gcard .gt { overflow: hidden; }
+.gcard .gl { position: absolute; inset: 0; border-radius: inherit; }
+.gcard .gl:focus-visible { outline-offset: -2px; }
+.gcard .gm, .gcard .gs { pointer-events: none; }
+.gcard .dup, .gcard .more { z-index: 1; }
+.gcard .dup { opacity: 0; transition: opacity .12s ease; }
+.gcard:hover .dup, .gcard:focus-within .dup { opacity: 1; }
+.gcard .gm svg { width: 40px; height: 40px; }
+.ltools .d-search input { flex: 1; min-width: 0; font: var(--type-body); }
+.ltools .d-search input::placeholder { color: var(--ink-3); }
+.d-seg2 button { height: 32px; padding: 0 12px; border-radius: var(--r-pill); display: flex; align-items: center; font: var(--type-label-strong); color: var(--ink-3); white-space: nowrap; }
+.d-seg2 button.on { background: var(--window); color: var(--ink); }
+.d-seg2 button:hover:not(.on) { color: var(--ink); }
+.lnone { padding: 48px 0; color: var(--ink-3); font: var(--type-body); }
+.d-dialog .dupsum { font: var(--type-body); color: var(--ink-2); } .d-dialog .dupnote { font: var(--type-label); color: var(--ink-3); }
+.d-dialog .dtile svg { width: 22px; height: 22px; }
+.qcard button.opt { width: 100%; text-align: left; }
+.qcard button.opt:hover:not(:disabled):not(.on) { background: var(--inset); }
+.qcard button.opt:disabled { cursor: default; }
+.qcard button.opt:disabled:not(.on) { opacity: .5; }
+.gxs { display: grid; } .gx { border-top: 1px solid var(--line); } .gx:first-child { border-top: 0; }
+.gx > button { width: 100%; display: flex; align-items: center; gap: 12px; height: 52px; color: var(--ink-3); text-align: left; }
+.gx b { font: var(--type-body-strong); color: var(--ink); } .gx small { font: var(--type-body); color: var(--ink-3); font-variant-numeric: tabular-nums; } .gx .sp { flex: 1; }
+.gx .st { display: flex; gap: 3px; } .gx .st i { width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--black-a8); }
+.gx .rows { display: grid; padding: 0 0 12px; }
+.gx .row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 32px; font: var(--type-label); }
+.gx .row i { width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--black-a8); } .gx .row .n { overflow-wrap: anywhere; color: var(--ink-2); } .gx .row .v { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.gx .more { margin-top: 8px; justify-self: start; }
+.gx .i-caret-right { transition: transform .12s ease; } .gx.open .i-caret-right { transform: rotate(90deg); }
+/* References */
+.rfs { display: grid; gap: 6px; }
+.rfs .rf { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--r-object); background: var(--window); min-height: 54px; }
+.rfs .rf .rt { width: 36px; height: 36px; border-radius: 10px; background: var(--page); box-shadow: inset 0 0 0 1px var(--black-a8); display: grid; place-items: center; flex: none; color: var(--ink-2); overflow: hidden; }
+.rfs .rf .rt img { width: 100%; height: 100%; object-fit: cover; }
+.rfs .rf > div { flex: 1; min-width: 0; } .rfs .rf b { display: block; font: var(--type-body-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rfs .rf small { font: var(--type-label); color: var(--ink-3); }
+.rfs .rf .rx { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--ink-3); flex: none; } .rfs .rf .rx:hover { background: var(--hover); color: var(--ink); }
+.rfs .radd { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 44px; border-radius: var(--r-object); background: var(--window); color: var(--ink-3); }
+.rfs .radd input { flex: 1; min-width: 0; font: var(--type-body); } .rfs .radd input::placeholder { color: var(--ink-3); }
+.rfs.drop .radd { box-shadow: inset 0 0 0 1.5px var(--ink); }

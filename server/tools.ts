@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { cssName, exportName, importChanges, modesOf, exportSystem, importTokens, proposalInput, resolveToken, searchSystem, tokenValue, type EntryKind, type System } from '../shared/system.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { draftProposal, readSystem } from './store.ts'
+import { isLibraryRepo } from './library.ts'
 
 const kind = z.enum(['token', 'component', 'guideline'])
 const format = z.enum(['json', 'resolver', 'css', 'md'])
@@ -31,6 +32,7 @@ type ToolContext = { author: string; base?: string; onProposal?: (id: string) =>
 export function systemTool(repo: Repo, name: string, data: unknown, context: ToolContext): unknown {
   const { system, revision } = readSystem(repo)
   const propose = (input: unknown) => {
+    if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only. Tell the person to duplicate it into their repo to change it.')
     const proposal = draftProposal(repo, input, context.author, context.base)
     context.onProposal?.(proposal.id)
     return { id: proposal.id, title: proposal.title, status: proposal.status }

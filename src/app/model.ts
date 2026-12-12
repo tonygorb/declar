@@ -11,7 +11,7 @@ export function areaOf(key: string, token: Token): Area | undefined {
   // By name, as design systems name them (radius.md, r.object, rounded-lg; spacing.4, space.2, gap.sm). Other
   // dimensions (sizes, border widths) belong to no area the design draws yet.
   if (token.type === 'dimension' || token.type === 'number') {
-    if (/(^|[.-])(radius|radii|rounded|corner)|^r\./i.test(key)) return 'radius'
+    if (/(^|[.-])(radius|radii|rounded|corner)|[a-z]Radius|^r\./i.test(key)) return 'radius'
     if (/(^|[.-])(space|spacing|spacer|gap|gutter|inset|padding|margin)/i.test(key)) return 'spacing'
   }
   return undefined
@@ -29,7 +29,8 @@ export function counts(workspace: Workspace): Partial<Record<Area, number>> {
   }
 }
 // Version 1 is the file as it was first written; every applied change makes the next version.
-export const version = (workspace: Workspace) => 1 + workspace.proposals.filter(item => item.status === 'applied').length
+// A change applied to a repo with no system file yet (Import from code, a Library duplicate, a references draft) writes version 1 itself.
+export const version = (workspace: Workspace) => Math.max(1, 1 + workspace.proposals.filter(item => item.status === 'applied' && item.base !== 'empty').length)
 
 export const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 export function modesLine(system: System) {

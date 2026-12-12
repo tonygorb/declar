@@ -54,6 +54,9 @@ export type Proposal = Draft & {
   status: 'pending' | 'applied' | 'rejected'
   before: (Change['value'])[]
   appliedRevision?: string
+  // Where a change came from, when it is not a plain edit: a Library system duplicated into this repo (themes is unset until the question is answered),
+  // or a system Declar drafted from the person's references. `thread` is the conversation it was made in.
+  origin?: { kind: 'library'; id: string; thread: string; themes?: 'all' | 'default' } | { kind: 'references'; thread: string }
 }
 export { tokenTypes, type TokenType } from './tokens.ts'
 

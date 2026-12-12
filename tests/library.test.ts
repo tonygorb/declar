@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+
+const root = mkdtempSync(join(tmpdir(), 'declar-library-test-'))
+process.env.DECLAR_DATA_DIR = join(root, 'data')
+const store = await import('../server/store.ts')
+const library = await import('../server/library.ts')
+const { serve } = await import('../server/http.ts')
+const { modesOf, validateSystem } = await import('../shared/system.ts')
+
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+function repo(name: string) {
+  const path = join(root, name)
+  mkdirSync(path)
+  git(path, 'init', '-b', 'main')
+  return store.getRepo(path)
+}
+after(() => rmSync(root, { recursive: true, force: true }))
+
+test('every Library system is a valid DTCG system, with real counts and a sane size', () => {
+  const index = library.libraryIndex()
+  assert.ok(index.length >= 2)
+  for (const entry of index) {
+    const { system } = library.librarySystem(entry.id)
+    assert.equal(validateSystem(system).name, entry.name)
+    assert.equal(Object.keys(system.tokens).length, entry.counts.tokens)
+    assert.equal(modesOf(system).length, entry.modes.length)
+    assert.ok(entry.license && entry.package && entry.source.startsWith('https://'), 'each system names its package, license and source')
+    assert.match(entry.mark.hex, /^#[0-9A-F]{6}$/)
+    assert.ok(statSync(join(import.meta.dirname, '..', 'library', entry.id + '.json.gz')).size < 200_000, entry.id + ' ships under 200 KB')
+  }
+  const primer = library.librarySystem('primer').system
+  assert.equal(modesOf(primer).length, 14)
+  assert.equal(primer.tokens['bgColor.default'].type, 'color')
+  assert.equal(primer.tokens['borderRadius.default'].value, '{borderRadius.medium}', 'aliases stay aliases')
+})
+
+test('keeping Light and Dark only drops the other themes and stays valid', () => {
+  const trimmed = library.keepDefaultThemes(library.librarySystem('primer').system)
+  assert.deepEqual(modesOf(trimmed), ['Light', 'Dark'])
+  for (const token of Object.values(trimmed.tokens)) assert.ok(Object.keys(token.modes ?? {}).every(mode => mode === 'Dark'))
+  assert.equal(library.keepDefaultThemes(library.librarySystem('tailwind').system).name, 'Tailwind CSS')
+})
+
+test('Duplicate makes one pending change with one question, and cannot be applied before it is answered', () => {
+  const target = repo('target')
+  const { proposal, thread } = library.duplicateLibrary(target, 'primer', 'claude', 'Tester')
+  const all = store.workspace(target).proposals
+  assert.equal(all.length, 1)
+  assert.equal(all[0].status, 'pending')
+  assert.equal(all[0].origin?.kind, 'library')
+  assert.equal(all[0].changes[0].kind, 'modes')
+  assert.equal(thread.messages[1].question?.options.length, 2)
+  assert.match(thread.messages[1].question!.text, /14 themes/)
+  assert.throws(() => store.decideProposal(target, proposal.id, 'apply'), /Answer the question first/)
+  library.answerLibrary(target, proposal.id, 'default')
+  const answered = store.workspace(target).proposals[0]
+  assert.equal(answered.origin?.kind === 'library' && answered.origin.themes, 'default')
+  assert.deepEqual(answered.changes[0].kind === 'modes' && answered.changes[0].value, ['Light', 'Dark'])
+  const applied = store.decideProposal(target, proposal.id, 'apply')
+  library.afterApply(target, proposal.id, undefined)
+  assert.equal(applied.initialized, true)
+  assert.deepEqual(modesOf(applied.system), ['Light', 'Dark'])
+  assert.ok(Object.keys(applied.system.tokens).length > 800)
+  const saved = JSON.parse(readFileSync(join(target.path, '.declar/system.json'), 'utf8'))
+  assert.equal(saved.modes.length, 2)
+  const messages = store.threads(target)[0].messages
+  assert.equal(messages.at(-3)?.question?.answer, 'default')
+  assert.equal(messages.at(-2)?.text, 'Light and Dark only')
+  assert.match(messages.at(-1)!.text, /Applied, with Light and Dark\. target has its first version: \d+ tokens from Primer/)
+})
+
+test('a system with one theme asks nothing and applies at once', () => {
+  const target = repo('plain')
+  const { proposal } = library.duplicateLibrary(target, 'tailwind', 'claude', 'Tester')
+  assert.equal(store.threads(target)[0].messages[1].question, undefined)
+  assert.equal(store.decideProposal(target, proposal.id, 'apply').initialized, true)
+})
+
+test('a Library system opens as a read-only workspace over HTTP', async () => {
+  const current = repo('host')
+  const app = await serve(current, 0, false)
+  try {
+    const index = await fetch(app.url + '/api/library').then(r => r.json())
+    const primer = index.find((item: { id: string }) => item.id === 'primer')
+    const opened = await fetch(app.url + '/api/workspace/' + primer.workspace).then(r => r.json())
+    assert.equal(opened.library, 'primer')
+    assert.equal(opened.initialized, true)
+    assert.equal(opened.system.name, 'Primer')
+    const threads = await fetch(app.url + '/api/workspace/' + primer.workspace + '/threads').then(r => r.json())
+    assert.match(threads[0].messages[0].text, /read-only/)
+    const change = await fetch(app.url + '/api/workspace/' + primer.workspace + '/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    assert.equal(change.status, 403)
+    assert.throws(() => library.libraryRepo('0'.repeat(24)) ?? (() => { throw new Error('not a library') })(), /not a library/)
+  } finally { app.close() }
+})

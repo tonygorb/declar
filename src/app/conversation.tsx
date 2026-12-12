@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import type { Proposal } from '../../shared/system.ts'
-import type { ComposerEvent, Connections, Provider, Thread, Workspace } from '../../shared/workspace.ts'
+import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thread, Workspace } from '../../shared/workspace.ts'
 import { api, isExample } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { Engine, Mark, Popover, cx } from './shell.tsx'
@@ -12,7 +12,7 @@ import { Engine, Mark, Popover, cx } from './shell.tsx'
 export const engines: Record<Provider, 'Claude Code' | 'Codex'> = { claude: 'Claude Code', codex: 'Codex' }
 
 type Step = { text: string; at: number }
-type Run = { text: string; live: string; steps: Step[]; started: number; error?: string; stopped?: boolean }
+type Run = { text: string; live: string; steps: Step[]; started: number; error?: string; stopped?: boolean; references?: Reference[] }
 
 export function useConversation(workspace: Workspace | undefined, provider: Provider, refresh: () => void) {
   const [list, setList] = useState<Thread[]>([])
@@ -20,24 +20,36 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   const [run, setRun] = useState<Run>()
   const [last, setLast] = useState<{ seconds: number; steps: Step[]; thread: string; error?: string; stopped?: boolean; text?: string; live?: string }>()
   const [engine, setEngine] = useState<Provider>(provider)
+  const [loaded, setLoaded] = useState('')
   const active = useRef<AbortController | null>(null)
   const repo = workspace?.repo.id
   useEffect(() => {
     if (!repo) return
     let live = true
-    setThread(undefined); setRun(undefined); setLast(undefined)
-    void api.threads(repo).then(items => { if (!live) return; setList(items); if (items[0]) { setThread(items[0]); setEngine(items[0].provider) } }).catch(() => undefined)
+    setThread(undefined); setRun(undefined); setLast(undefined); setLoaded('')
+    void api.threads(repo).then(items => { if (!live) return; setList(items); if (items[0]) { setThread(items[0]); setEngine(items[0].provider) } setLoaded(repo) }).catch(() => undefined)
     return () => { live = false; active.current?.abort() }
   }, [repo])
+  // Threads Declar wrote on the server (a Library duplicate, an applied draft): read them again, newest first
+  const reload = useCallback(async (select?: string) => {
+    if (!repo) return
+    const items = await api.threads(repo)
+    setList(items)
+    const next = items.find(item => item.id === select) || items.find(item => item.id === thread?.id)
+    setLast(undefined)
+    if (next) { setThread(next); setEngine(next.provider) }
+  }, [repo, thread])
   useEffect(() => { if (!thread) setEngine(provider) }, [provider, thread])
 
-  const send = useCallback(async (text: string, context: string[]) => {
+  // `references` starts a new conversation that drafts a system from them (Start from references, D045)
+  const send = useCallback(async (text: string, context: string[], references?: Reference[]) => {
     if (!repo || !text.trim() || active.current || isExample(repo)) return
     const controller = new AbortController()
     active.current = controller
     const started = Date.now()
-    let current: Run = { text, live: '', steps: [], started }
-    let threadId = thread?.id || ''
+    let current: Run = { text, live: '', steps: [], started, ...(references ? { references } : {}) }
+    let threadId = references ? '' : thread?.id || ''
+    if (references) setThread(undefined)
     setRun(current); setLast(undefined)
     const update = (event: ComposerEvent) => {
       if (event.type === 'thread') { threadId = event.thread.id; setThread(event.thread); setList(items => [event.thread, ...items.filter(item => item.id !== event.thread.id)]) }
@@ -47,7 +59,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
       if (event.type === 'proposal') refresh()
       setRun(current)
     }
-    try { await api.compose(repo, { thread: thread?.id, provider: engine, text, useSystem: true, context }, update, controller.signal) }
+    try { await api.compose(repo, { thread: references ? undefined : thread?.id, provider: engine, text, useSystem: true, context, ...(references ? { references } : {}) }, update, controller.signal) }
     catch (issue) { current = controller.signal.aborted ? { ...current, stopped: true } : { ...current, error: (issue as Error).message } }
     finally {
       active.current = null
@@ -65,7 +77,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   const open = useCallback((id: string) => { const item = list.find(t => t.id === id); if (item && !active.current) { setThread(item); setEngine(item.provider); setLast(undefined) } }, [list])
   // A thread Declar started itself (Import from code, Check) comes in from the server and opens
   const show = useCallback((item: Thread) => { if (active.current) return; setThread(item); setList(items => [item, ...items.filter(t => t.id !== item.id)]); setLast(undefined) }, [])
-  return { list, thread, run, last, engine, setEngine, send, stop, fresh, open, show, busy: !!run }
+  return { list, thread, run, last, engine, setEngine, send, stop, fresh, open, show, reload, loaded: loaded === repo, busy: !!run }
 }
 export type ConversationState = ReturnType<typeof useConversation>
 
@@ -79,6 +91,8 @@ function statusLine(activity?: string) {
   if (/propose_token_import/.test(tool)) return 'Previewing the import'
   if (/propose_change/.test(tool)) return 'Drafting a change'
   if (/^Starting/.test(activity)) return 'Starting'
+  // Start from references: one line per reference Declar read
+  if (/^(Read|Looked at|Could not read) /.test(activity)) return activity
   return 'Working'
 }
 
@@ -114,8 +128,10 @@ export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposa
   </div>
 }
 
-export function Thread({ state, workspace, onReview, onReject }: {
+export function Thread({ state, workspace, onReview, onReject, extra }: {
   state: ConversationState; workspace: Workspace; onReview: (id: string) => void; onReject: (id: string) => void
+  // What a turn adds to its text (steps, a question, next steps): drawn by the flow that wrote it (library.tsx)
+  extra?: (message: ChatMessage, where: 'before' | 'after') => ReactNode
 }) {
   const { thread, run, last } = state
   const find = (id: string) => workspace.proposals.find(item => item.id === id)
@@ -126,10 +142,12 @@ export function Thread({ state, workspace, onReview, onReject }: {
     const showRun = last && last.thread === thread?.id && index === lastAssistant && !run
     return <div className="d-turn" key={index}>
       <div className="d-meta"><Mark /><b>Declar</b>{showRun && <span className="dim">{last.seconds}s</span>}</div>
+      {extra?.(message, 'before')}
       {message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>Declar couldn’t finish this answer.</span></div>
         : <div className="d-ans"><Markdown>{message.text}</Markdown></div>}
       {showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
-      {message.proposals?.map(id => { const item = find(id); return item ? <ChangeCard key={id} proposal={item} onReview={() => onReview(id)} onReject={() => onReject(id)} /> : null })}
+      {extra?.(message, 'after')}
+      {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <ChangeCard key={id} proposal={item} onReview={() => onReview(id)} onReject={() => onReject(id)} /> : null })}
     </div>
   })
   if (run) {

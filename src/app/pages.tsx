@@ -196,13 +196,14 @@ export function RemoveProject({ name, close, onRemove }: { name: string; close: 
 }
 
 // ---------- Inside a project: Overview (system._overview_body): what needs you, then every area as a card
-export function Overview({ workspace, onReview, findings, flagged }: { workspace: Workspace; onReview: (id: string) => void; findings?: ReactNode; flagged?: Partial<Record<Area, number>> }) {
+// `shown` picks the area cards, `heading` titles them and `to` links them: a Library system and a references draft reuse this page with their own.
+export function Overview({ workspace, onReview, findings, flagged, shown, heading = 'Areas', to }: { workspace: Workspace; onReview: (id: string) => void; findings?: ReactNode; flagged?: Partial<Record<Area, number>>; shown?: Area[]; heading?: string; to?: (area: Area) => string }) {
   const { system, repo } = workspace
   const pending = workspace.proposals.filter(item => item.status === 'pending')
   const n = counts(workspace)
   const colors = tokensIn(system, 'color').slice(0, 8).map(([key]) => css(system, key))
   const space = tokensIn(system, 'spacing').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined && v > 0).sort((a, b) => a - b).slice(0, 6)
-  const radii = tokensIn(system, 'radius').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined).sort((a, b) => a - b).slice(0, 3)
+  const radii = tokensIn(system, 'radius').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined).sort((a, b) => a - b).filter((v, i, all) => all.indexOf(v) === i).slice(0, 3)
   const font = fontOf(system)
   const [firstGuide] = Object.values(system.guidelines)
   const primary = roleColor(system, 'action.primary', 'var(--ink)'), quiet = roleColor(system, 'surface.quiet', 'var(--inset)'), ink = roleColor(system, 'ink.primary', 'var(--ink)')
@@ -215,13 +216,13 @@ export function Overview({ workspace, onReview, findings, flagged }: { workspace
     guidelines: firstGuide ? <span className="ovg"><b>{firstGuide.name}</b><span>{firstGuide.body.split(/(?<=\.)\s/)[0]}</span></span> : null
   }
   const label: Record<string, string> = { color: 'token', typography: 'token', spacing: 'token', radius: 'token', components: 'component', guidelines: 'guideline' }
-  const cards = (['color', 'typography', 'spacing', 'radius', 'components', 'guidelines'] as Area[])
+  const cards = shown ?? (['color', 'typography', 'spacing', 'radius', 'components', 'guidelines'] as Area[])
   return <>
     {(!!pending.length || !!findings) && <><h2 className="ovs">Needs you</h2><div className="pfl ovn">{pending.map(item =>
       <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{item.title}</b><small>Pending change · by {item.author}, {ago(item.created)}</small>
         <button className="d-btn on-window" onClick={() => onReview(item.id)}>Review</button></div></div>)}{findings}</div></>}
-    <h2 className="ovs">Areas</h2>
-    <div className="ovg2">{cards.map(area => <a className="ovk" key={area} href={href({ page: 'project', id: repo.id, area })}>
+    <h2 className="ovs">{heading}</h2>
+    <div className="ovg2">{cards.map(area => <a className="ovk" key={area} href={to ? to(area) || undefined : href({ page: 'project', id: repo.id, area })}>
       <div className="t">{spec[area]}</div><b>{area[0].toUpperCase() + area.slice(1)}{!!flagged?.[area] && <span className="w"><Icon name="warning" size={14} />{plural(flagged[area]!, 'finding')}</span>}</b><small>{plural(n[area] || 0, label[area])}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</small></a>)}</div>
   </>
 }

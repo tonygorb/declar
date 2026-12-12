@@ -1,0 +1,148 @@
+// Start from references (D045, design flow "Start from references"): add links and images, Declar drafts ONE system as one pending
+// change, shown as the system it would be on the project Overview. Markup follows tools/refs.py and tools/figma_import.py (workstage).
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { applyChanges, type Proposal } from '../../shared/system.ts'
+import type { Reference, Repo, Workspace } from '../../shared/workspace.ts'
+import { Overview } from './pages.tsx'
+import { Icon } from './icons.tsx'
+import { RepoRow, useRepoChoice } from './library.tsx'
+import { plural } from './model.ts'
+import type { Area } from './route.ts'
+import { Dialog, cx } from './shell.tsx'
+
+const maxReferences = 8
+
+// ---------- What Declar can measure from a picture in the browser: its size and the colors it is mostly made of. The picture itself is not kept.
+export async function imageReference(file: File): Promise<Extract<Reference, { kind: 'image' }>> {
+  if (!file.type.startsWith('image/')) throw new Error(file.name + ' is not an image.')
+  if (file.size > 20_000_000) throw new Error(file.name + ' is larger than 20 MB.')
+  const bitmap = await createImageBitmap(file)
+  const side = 64
+  const canvas = document.createElement('canvas')
+  canvas.width = side; canvas.height = Math.max(1, Math.round(side * bitmap.height / bitmap.width))
+  const context = canvas.getContext('2d', { willReadFrequently: true })!
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
+  const buckets = new Map<number, { n: number; r: number; g: number; b: number }>()
+  let total = 0
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 200) continue
+    const key = (data[i] >> 4) << 8 | (data[i + 1] >> 4) << 4 | data[i + 2] >> 4
+    const bucket = buckets.get(key) ?? { n: 0, r: 0, g: 0, b: 0 }
+    bucket.n++; bucket.r += data[i]; bucket.g += data[i + 1]; bucket.b += data[i + 2]
+    buckets.set(key, bucket); total++
+  }
+  const palette: { hex: string; share: number; rgb: number[] }[] = []
+  for (const bucket of [...buckets.values()].sort((a, b) => b.n - a.n)) {
+    const rgb = [bucket.r / bucket.n, bucket.g / bucket.n, bucket.b / bucket.n]
+    // A color within a small distance of one already listed is the same color for a palette
+    if (palette.some(known => Math.hypot(known.rgb[0] - rgb[0], known.rgb[1] - rgb[1], known.rgb[2] - rgb[2]) < 36)) continue
+    palette.push({ hex: '#' + rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join(''), share: Number((bucket.n / total).toFixed(3)), rgb })
+    if (palette.length === 8) break
+  }
+  const result = { kind: 'image' as const, name: file.name.slice(0, 200), width: bitmap.width, height: bitmap.height, palette: palette.map(({ hex, share }) => ({ hex, share })) }
+  bitmap.close()
+  return result
+}
+
+const shown = (reference: Reference) => reference.kind === 'link' ? reference.url.replace(/^https?:\/\//, '').replace(/\/$/, '') : reference.name
+
+/** A pasted line as a link: a web address with a dot in its host. */
+export function linkReference(text: string): Reference | undefined {
+  const value = text.trim()
+  if (!value || /\s/.test(value)) return undefined
+  try {
+    const url = new URL(/^[a-z]+:\/\//i.test(value) ? value : 'https://' + value)
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !url.hostname.includes('.')) return undefined
+    return { kind: 'link', url: url.href }
+  } catch { return undefined }
+}
+
+// ---------- 1 · References (screens references): what to start from, and where
+export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?: Repo; close: () => void; onBack: () => void; onDraft: (repo: Repo, references: Reference[]) => Promise<void> }) {
+  const choice = useRepoChoice(initial)
+  const [items, setItems] = useState<{ reference: Reference; thumb?: string }[]>([])
+  const [text, setText] = useState('')
+  const [error, setError] = useState('')
+  const [drop, setDrop] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const file = useRef<HTMLInputElement>(null)
+  const room = maxReferences - items.length
+  useEffect(() => () => items.forEach(item => item.thumb && URL.revokeObjectURL(item.thumb)), [])  // eslint-disable-line react-hooks/exhaustive-deps
+  const addLink = () => {
+    if (!text.trim()) return
+    const reference = linkReference(text)
+    if (!reference) return setError('That is not a web address. Paste a link like example.com, or drop an image.')
+    if (items.some(item => item.reference.kind === 'link' && reference.kind === 'link' && item.reference.url === reference.url)) return setError('That link is already here.')
+    if (room < 1) return setError('Up to ' + maxReferences + ' references.')
+    setError(''); setItems([...items, { reference }]); setText('')
+  }
+  const addImages = async (files: File[]) => {
+    setError('')
+    for (const picture of files.slice(0, room)) {
+      try { const reference = await imageReference(picture); setItems(current => [...current, { reference, thumb: URL.createObjectURL(picture) }]) }
+      catch (e) { setError((e as Error).message) }
+    }
+  }
+  const draft = async () => {
+    if (!choice.repo || !items.length) return
+    setBusy(true); setError('')
+    try { await onDraft(choice.repo, items.map(item => item.reference)) } catch (e) { setError((e as Error).message); setBusy(false) }
+  }
+  return <Dialog title="Start from references" icon="image" close={close}
+    lede="Add links or screenshots you like. Declar drafts one system from them, as a change you review.">
+    <div className={cx('rfs', drop && 'drop')} onDragOver={event => { event.preventDefault(); setDrop(true) }} onDragLeave={() => setDrop(false)}
+      onDrop={event => { event.preventDefault(); setDrop(false); void addImages([...event.dataTransfer.files]) }}>
+      {items.map(({ reference, thumb }, index) => <div className="rf" key={index}>
+        <span className="rt">{thumb ? <img src={thumb} alt="" /> : <Icon name="link-simple" size={18} />}</span>
+        <div><b>{shown(reference)}</b><small>{reference.kind === 'link' ? 'Link' : `Image · ${reference.width} × ${reference.height}`}</small></div>
+        <button className="rx" aria-label={'Remove ' + shown(reference)} onClick={() => setItems(items.filter((_, i) => i !== index))}><Icon name="x" size={14} /></button></div>)}
+      <label className="radd"><Icon name="plus" size={14} />
+        <input value={text} disabled={room < 1} onChange={event => { setText(event.target.value); setError('') }} placeholder="Paste a link or drop an image" aria-label="Paste a link or drop an image" autoFocus
+          onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addLink() } }}
+          onPaste={event => { const pictures = [...event.clipboardData.files].filter(f => f.type.startsWith('image/')); if (pictures.length) { event.preventDefault(); void addImages(pictures) } else window.setTimeout(() => undefined) }} />
+        <button className="d-btn quiet" style={{ height: 28 }} onClick={() => file.current?.click()} disabled={room < 1}>Add image</button>
+        <input ref={file} type="file" accept="image/*" multiple hidden onChange={event => { void addImages([...(event.target.files || [])]); event.target.value = '' }} /></label>
+    </div>
+    <div className="dlab">Into</div>
+    <RepoRow choice={choice} />
+    {(error || choice.error) && <p className="d-err">{error || choice.error}</p>}
+    <div className="acts"><button className="d-btn quiet" onClick={onBack}>Back</button>
+      <button className="d-btn primary" disabled={!choice.repo || !items.length || busy} onClick={() => void draft()}>Draft a system</button></div>
+  </Dialog>
+}
+
+// ---------- 2 · Declar at work (workstage): the page while the draft is made. Steps are the references Declar read, as it reads them.
+export function ReferencesWorking({ references, steps, line }: { references: Reference[]; steps: string[]; line: string }) {
+  const done = (reference: Reference) => steps.some(step => (step.startsWith('Read ') || step.startsWith('Looked at ') || step.startsWith('Could not read ')) && step.endsWith(shown(reference)))
+  const firstOpen = references.findIndex(reference => !done(reference))
+  const pills = [...references.map((reference, i) => ({ label: reference.kind === 'link' ? 'Read ' + shown(reference) : 'Looked at ' + shown(reference), state: done(reference) ? 'd' : i === firstOpen ? 'n' : '' })),
+    { label: 'Draft the system', state: firstOpen < 0 ? 'n' : '' }]
+  return <div className="ws"><div className="ws-flow"><div className="ws-src">{references.map((reference, i) => <span key={i}><Icon name={reference.kind === 'link' ? 'link-simple' : 'image'} size={20} /></span>)}</div>
+    <span className="ws-wire"><i /></span><span className="ws-dm"><Icon name="logo" size={20} /></span></div>
+    <p className="ws-line">{line}</p><div className="ws-meta">From {plural(references.length, 'reference')} · nothing changes until you apply</div>
+    <div className="ws-steps">{pills.map((pill, i) => <span key={i} className={pill.state}>{pill.state === 'd' ? <span className="ck"><Icon name="check-circle" size={14} /></span> : pill.state === 'n' ? <i className="spn" /> : <Icon name={i < references.length ? (references[i].kind === 'link' ? 'link-simple' : 'image') : 'palette'} size={14} />}{pill.label}</span>)}</div></div>
+}
+
+// ---------- 3 · The draft (references-draft): the system it would be, on the Overview, with the change under Needs you
+export const draftAreas: Area[] = ['color', 'typography', 'spacing', 'radius']
+export function draftOf(workspace: Workspace): Proposal | undefined {
+  return workspace.proposals.find(item => item.status === 'pending' && item.origin?.kind === 'references')
+}
+export function DraftOverview({ workspace, proposal, onApply, applying }: { workspace: Workspace; proposal: Proposal; onApply: () => void; applying: boolean }) {
+  const system = useMemo(() => { try { return applyChanges(workspace.system, proposal.changes) } catch { return workspace.system } }, [workspace.system, proposal])
+  const concept = useMemo<Workspace>(() => ({ ...workspace, system, proposals: [] }), [workspace, system])
+  return <>
+    <h2 className="ovs">Needs you</h2>
+    <div className="pfl ovn"><div className="pfw"><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{proposal.title}</b><small>Pending change · by {proposal.author}, just now</small>
+      <button className="d-btn primary" disabled={applying} onClick={onApply}>Apply</button></div></div></div>
+    <Overview workspace={concept} onReview={() => undefined} shown={draftAreas} heading="The draft" to={() => ''} />
+  </>
+}
+export const draftLine = (workspace: Workspace) => `No version yet · ${workspace.repo.branch} · ${plural(workspace.proposals.filter(item => item.status === 'pending').length, 'pending change')}`
+
+/** What the person asks for, in their words: "Start from a.com, b.com and c.png." */
+export function startText(references: Reference[]) {
+  const names = references.map(shown)
+  return 'Start from ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0]) + '.'
+}

@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import './fonts.css'
 import { writeCss } from '../../shared/system.ts'
 import { starterSystem } from '../../shared/starter.ts'
-import { defaultProfile, type Boot, type Connections, type Profile, type Project, type Provider, type Repo, type Workspace } from '../../shared/workspace.ts'
+import { defaultProfile, type Boot, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic } from '../api.ts'
 import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.tsx'
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
@@ -12,7 +12,9 @@ import { ImportEmpty, ImportProposal, ImportThread, ScreenPage, ScreensPage, imp
 import { CheckPage, CodeChange, FindingRows, isCodeChange, useCheck } from './check.tsx'
 import { FirstRun, Welcome } from './firstrun.tsx'
 import { Icon } from './icons.tsx'
+import { DuplicateDialog, LibraryPage, LibraryProposal, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
 import { counts, factsLine } from './model.ts'
+import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, startText } from './references.tsx'
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, Settings, Shortcuts, type Way } from './pages.tsx'
 import { areas, go, href, useRoute, type Area } from './route.ts'
 import { AppShell, AreaBar, AreaMenu, Conversation, Engine, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact } from './shell.tsx'
@@ -22,7 +24,7 @@ import './hub/frames.css'
 import './app.css'
 import './phone.css'
 
-type Overlay = '' | 'search' | 'account' | 'shortcuts' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history'
+type Overlay = '' | 'search' | 'account' | 'shortcuts' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references'
 
 function App() {
   const route = useRoute()
@@ -39,6 +41,10 @@ function App() {
   const [attached, setAttached] = useState<{ key: string; name: string }[]>([])
   const [focus, setFocus] = useState(0)
   const [convOpen, setConvOpen] = useState(false)
+  const library = useLibrary()
+  const [duplicating, setDuplicating] = useState<LibraryItem>()
+  const [into, setInto] = useState<Repo>()  // the repo picked in New project, for the Library or references
+  const [start, setStart] = useState<{ repo: string; references: Reference[] }>()
   const close = useCallback(() => setOverlay(''), [])
   const projectId = route.page === 'project' ? route.id : ''
 
@@ -113,6 +119,9 @@ function App() {
   const engine = <Engine name={engines[profile.provider]} off={connections?.[profile.provider] && connections[profile.provider].state !== 'ready'} onClick={() => setProvider(profile.provider === 'claude' ? 'codex' : 'claude')} />
 
   const create = async (repo: Repo, way: Way | 'starter') => {
+    // The Library and references have their own next step, in the repo the person picked
+    if (way === 'library') { setInto(repo); setOverlay(''); go({ page: 'library' }); return }
+    if (way === 'references') { setInto(repo); setOverlay('references'); return }
     const opened = await api.open(repo.path)
     if (way === 'starter' && !opened.initialized) await api.init(opened.repo.id, 'starter', opened.repo.name)
     if (way === 'code' && !opened.initialized) await importApi.start(opened.repo.id).catch(() => undefined)
@@ -134,6 +143,22 @@ function App() {
     setAttached(items => items.some(i => i.key === key) ? items : [...items, { key, name: name || id }].slice(-15))
     setFocus(f => f + 1)
   }, [workspace, conversation])
+  // Start from references: open the repo, then Declar drafts from the references in a new conversation (D045)
+  const draftFrom = async (repo: Repo, references: Reference[]) => {
+    const opened = await api.open(repo.path)
+    await loadProjects()
+    setOverlay(''); setStart({ repo: opened.repo.id, references })
+    go({ page: 'project', id: opened.repo.id, area: 'overview' })
+  }
+  useEffect(() => {
+    if (!start || !workspace || workspace.repo.id !== start.repo || !conversation.loaded) return
+    setStart(undefined)
+    void conversation.send(startText(start.references), [], start.references)
+  }, [start, workspace, conversation])
+  const applyDraft = async (id: string, say?: string) => {
+    if (!workspace) return
+    setWorkspace(await api.decision(workspace.repo.id, id, 'apply', say)); void loadProjects(); void conversation.reload()
+  }
   const review = (id: string) => go({ page: 'project', id: projectId, area: 'changes', view: 'all', entry: id })
   const reject = async (id: string) => { if (!workspace) return; setWorkspace(await api.decision(workspace.repo.id, id, 'reject')) }
 
@@ -145,6 +170,9 @@ function App() {
     {overlay === 'search' && <Search close={close} projects={projects} workspace={workspace} threads={conversation.list} onEntry={onEntry} />}
     {overlay === 'shortcuts' && <Shortcuts close={close} />}
     {overlay === 'new' && <NewProject close={close} initialWay={newWay} onCreate={create} />}
+    {overlay === 'duplicate' && duplicating && <DuplicateDialog entry={duplicating} initial={into} close={close}
+      onDuplicated={(repo, proposal) => { close(); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: proposal.id }) }} />}
+    {overlay === 'references' && <ReferencesDialog initial={into} close={close} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
     {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
   </>
   const openNew = (way?: Way) => { setNewWay(way); setOverlay('new') }
@@ -159,32 +187,52 @@ function App() {
     onOpen={(repo, start) => void create(repo, start === 'code' ? 'code' : start === 'starter' ? 'starter' : start as Way)} />
   else if (route.page === 'project') {
     const project = projects.find(p => p.id === route.id)
-    const color = project?.colors[0] || 'var(--ink-4)'
-    const rail = <Rail on="" initials={profile.initials} onSearch={() => setOverlay('search')} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onConversation={() => setConvOpen(o => !o)} news={false} />
+    const lib = workspace?.library ? library?.find(item => item.id === workspace.library) : undefined
+    const color = lib?.strip[0] || project?.colors[0] || 'var(--ink-4)'
+    const rail = <Rail on={workspace?.library ? 'library' : ''} initials={profile.initials} onSearch={() => setOverlay('search')} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onConversation={() => setConvOpen(o => !o)} news={false} />
     if (!workspace) screen = <ProjectShell rail={rail} left={null}><div className="d-pbar" /><div className="body"><p className="dim" style={{ paddingTop: 32 }}>{loadError || 'Opening your system…'}</p></div></ProjectShell>
     else {
       const sample = isExample(workspace.repo.id)
       const importing = (imports.run?.status === 'starting' || imports.run?.status === 'capturing') && conversation.thread?.id === imports.run.thread
       const decide = (id: string) => async (decision: 'apply' | 'reject') => { setWorkspace(await api.decision(workspace.repo.id, id, decision)); void loadProjects(); await checker.start(false); const t = (await api.threads(workspace.repo.id)).find(item => item.id === conversation.thread?.id); if (t) conversation.show(t) }
       const entry = route.area === 'changes' && route.entry ? workspace.proposals.find(p => p.id === route.entry) : undefined
+      const nextStep = (action: string) => {
+        if (action === 'duplicate' && lib) { setDuplicating(lib); setOverlay('duplicate') }
+        else if (action.startsWith('open:')) go({ page: 'project', id: workspace.repo.id, area: action.slice(5) as Area })
+        else if (action === 'apply') { const draft = draftOf(workspace); if (draft) void applyDraft(draft.id, 'Apply') }
+        else if (action.startsWith('ask:')) void conversation.send(action.slice(4), [])
+      }
+      const extras = turnExtras({ workspace, onAnswer: (id, themes) => void api.answerLibrary(workspace.repo.id, id, themes as 'all' | 'default').then(() => { void refresh(); void conversation.reload() }), onNext: nextStep })
       const left = <>
         <Conversation name={workspace.system.name || workspace.repo.name} color={color} menuOpen={overlay === 'project-menu'} onMenu={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}
           historyOpen={overlay === 'history'} onHistory={() => setOverlay(o => o === 'history' ? '' : 'history')} onNew={() => { conversation.fresh(); setFocus(f => f + 1) }}>
           {imports.run && conversation.thread?.id === imports.run.thread ? <ImportThread state={imports} workspace={workspace} onReview={review} onReject={id => void reject(id)} />
-            : <Thread state={conversation} workspace={workspace} onReview={review} onReject={id => void reject(id)} />}
+          : <Thread state={conversation} workspace={workspace} onReview={review} onReject={id => void reject(id)} extra={extras} />}
         </Conversation>
-        <Composer state={importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : conversation} connections={connections} placeholder={conversation.thread ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
+        <Composer state={importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : conversation} connections={connections} placeholder={lib ? 'Ask about ' + lib.name : conversation.thread ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
       </>
       const area = route.area
       const n = counts(workspace)
-      const publish = <button className="d-btn primary" disabled={sample}>Publish</button>
+      const publish = lib ? <button className="d-btn primary" onClick={() => { setDuplicating(lib); setOverlay('duplicate') }}><Icon name="copy" size={14} />Duplicate</button>
+        : <button className="d-btn primary" disabled={sample}>Publish</button>
       const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={compact ? null : publish} />
       let page: ReactNode
+      const refsRun = conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references')
+      const draft = draftOf(workspace)
       if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onReview={review} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => void imports.start()} />}</>
       else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)} /><FloatBar checks={checker.label} /></>
       else if (entry && isCodeChange(entry)) page = <>{bar}<CodeChange workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} checks={checker.label} /></>
+      else if (area === 'overview' && lib) page = <>{bar}<PageHead title={workspace.system.name} line={libraryLine(lib)}
+        acts={<a className="d-btn quiet" href={lib.source} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Source</a>} />
+        <div className="body"><Overview workspace={workspace} onReview={review} shown={(['color', 'typography', 'spacing', 'radius'] as Area[]).filter(a => n[a])} /></div>{compact && <div className="fb"><span className="fr">{publish}</span></div>}</>
+      else if (area === 'overview' && refsRun) page = <>{bar}<div className="body"><ReferencesWorking references={conversation.run?.references || conversation.thread?.references || []} steps={(conversation.run?.steps || []).map(step => step.text)}
+        line={conversation.run?.steps.some(step => /Drafting/.test(step.text)) ? 'Drafting the system' : 'Reading your references'} /></div></>
+      else if (area === 'overview' && draft) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={draftLine(workspace)}
+        acts={<button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button>} />
+        <div className="body"><DraftOverview workspace={workspace} proposal={draft} applying={false} onApply={() => void applyDraft(draft.id)} /></div><FloatBar /></>
+      else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={factsLine(workspace)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={() => { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }}><Icon name="list-checks" size={14} />Check</button><button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button></>} />
         <div className="body">{workspace.initialized || workspace.proposals.some(p => p.status === 'pending')
@@ -217,7 +265,7 @@ function App() {
     let body: ReactNode
     if (route.page === 'projects') body = <Projects projects={projects} onNew={() => openNew()} onRemove={p => { setRemoving({ id: p.id, name: p.title }); setOverlay('remove') }} />
     else if (route.page === 'settings') body = <Settings connections={connections} profile={profile} setTheme={setTheme} refresh={loadConnections} />
-    else if (route.page === 'library') body = <div className="ppage"><h1>Library</h1></div>
+    else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
     else body = <Home engine={engine} onWay={way => openNew(way)} onPrompt={() => openNew('references')} />
     screen = compact
       ? <PhoneShell initials={profile.initials} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
@@ -226,6 +274,7 @@ function App() {
   }
   // Frame-scoped design styles (hub/frames.css): the screen and its open dialog opt in by frame id
   const frames = [route.page === 'welcome' && 'f-first-welcome', route.page === 'first' && 'f-first-launch f-first-run-done f-first-run-cases',
+    route.page === 'project' && workspace && conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references') && 'f-references-working',
     (overlay === 'settings' || overlay === 'rename') && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', overlay === 'shortcuts' && 'f-shortcuts', areaFrames(route, areaUi)].filter(Boolean).join(' ')
   return <div className={'d ' + frames}>
     <style>{themeCss}</style>

@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+
+const root = mkdtempSync(join(tmpdir(), 'declar-references-test-'))
+process.env.DECLAR_DATA_DIR = join(root, 'data')
+// The scripted agent (tests/fixtures): no model, but the real composer, MCP server and store
+process.env.PATH = join(import.meta.dirname, 'fixtures', 'bin') + ':' + process.env.PATH
+const store = await import('../server/store.ts')
+const library = await import('../server/library.ts')
+const { compose } = await import('../server/composer.ts')
+const { extractFacts, publicUrl } = await import('../server/references.ts')
+
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+function repo(name: string) {
+  const path = join(root, name)
+  mkdirSync(path)
+  git(path, 'init', '-b', 'main')
+  return store.getRepo(path)
+}
+after(() => rmSync(root, { recursive: true, force: true }))
+
+test('what a page writes out is read as colors, fonts, radii and custom properties', () => {
+  const html = '<title> Example  Home </title><meta name="theme-color" content="#101010"><link rel="stylesheet" href="/a.css"><style>:root{--bg:#0b0b0b;--accent:#4f46e5;--gap:8px} body{background:#0B0B0B;font-family:"Inter",system-ui} .b{border-radius:12px;color:#fff}</style><div style="color:rgb(79,70,229)">x</div>'
+  const sheet = '.c{background:#fff;border-radius:12px;font-family:Inter,sans-serif} .d{border-radius:4px;color:rgba(0,0,0,.5)}'
+  const facts = extractFacts('https://example.com/', html, [sheet])
+  assert.equal(facts.title, 'Example Home')
+  assert.equal(facts.themeColor, '#101010')
+  assert.deepEqual(facts.variables, { '--bg': '#0b0b0b', '--accent': '#4f46e5' })
+  assert.equal(facts.colors.find(c => c.hex === '#0b0b0b')?.uses, 2)
+  assert.equal(facts.colors.find(c => c.hex === '#4f46e5')?.uses, 2, 'rgb() counts as the same color')
+  assert.ok(!facts.colors.some(c => c.hex === '#000000'), 'a translucent color is not a palette color')
+  assert.deepEqual(facts.fonts, [{ name: 'Inter', uses: 2 }])
+  assert.deepEqual(facts.radii[0], { value: '12px', uses: 2 })
+})
+
+test('Declar reads public web pages only', async () => {
+  for (const bad of ['http://127.0.0.1/x', 'http://localhost:3000', 'https://10.0.0.5', 'http://169.254.169.254/latest', 'http://[::1]/', 'file:///etc/passwd', 'https://user:pw@example.com', 'ftp://example.com'])
+    await assert.rejects(() => publicUrl(bad), /public|http|sign-in/i, bad)
+  assert.equal((await publicUrl('8.8.8.8')).hostname, '8.8.8.8')
+})
+
+const image = { kind: 'image' as const, name: 'settings-dark.png', width: 1440, height: 900, palette: [{ hex: '#0d0d0d', share: 0.7 }, { hex: '#f5f5f5', share: 0.2 }, { hex: '#4f46e5', share: 0.02 }] }
+const run = async (target: ReturnType<typeof repo>, body: Record<string, unknown>) => {
+  const events: { type: string; id?: string; text?: string }[] = []
+  await compose(target, { provider: 'claude', useSystem: true, context: [], ...body }, event => events.push(event as never), new AbortController().signal)
+  return events
+}
+
+test('a references run drafts one system as one pending change in a repo with no system file', async () => {
+  const target = repo('draft')
+  const events = await run(target, { text: 'Start from settings-dark.png.', references: [image] })
+  assert.ok(!events.some(event => event.type === 'error'), JSON.stringify(events.filter(event => event.type === 'error')))
+  const workspace = store.workspace(target)
+  assert.equal(workspace.initialized, false)
+  assert.equal(workspace.proposals.length, 1)
+  const [draft] = workspace.proposals
+  assert.equal(draft.origin?.kind, 'references')
+  assert.deepEqual(draft.changes.find(change => change.kind === 'modes')?.value, ['Light', 'Dark'])
+  const thread = store.threads(target)[0]
+  assert.equal(thread.kind, 'references')
+  assert.equal(thread.messages.at(-1)?.next?.map(item => item.label).join(), 'Apply,Redo colors,Redo type')
+  assert.equal(events.filter(event => event.type === 'activity').map(event => event.text)[0], 'Looked at settings-dark.png')
+  assert.ok(!JSON.stringify(thread).includes('data:image'), 'the picture itself is not kept')
+})
+
+test('another take replaces the earlier draft, and applying writes the system and says so in the conversation', async () => {
+  const target = repo('redo')
+  await run(target, { text: 'Start from settings-dark.png.', references: [image] })
+  const first = store.workspace(target).proposals[0]
+  const thread = store.threads(target)[0]
+  await run(target, { text: 'Redo the colors.', thread: thread.id })
+  const proposals = store.workspace(target).proposals
+  assert.equal(proposals.length, 2)
+  assert.equal(proposals.find(item => item.id === first.id)?.status, 'rejected')
+  const latest = proposals.find(item => item.status === 'pending')!
+  assert.equal(store.threads(target)[0].messages.filter(message => message.next).length, 1, 'only the latest draft keeps its next steps')
+  const applied = store.decideProposal(target, latest.id, 'apply')
+  library.afterApply(target, latest.id, 'Apply')
+  assert.equal(applied.initialized, true)
+  assert.deepEqual(applied.system.modes, ['Light', 'Dark'])
+  const messages = store.threads(target)[0].messages
+  assert.equal(messages.at(-2)?.text, 'Apply')
+  assert.match(messages.at(-1)!.text, /^Applied\. redo has its first version: \d+ tokens in Light and Dark/)
+})
+
+test('without references, an uninitialized repo still needs a system before an agent runs', async () => {
+  const target = repo('none')
+  await assert.rejects(() => run(target, { text: 'Hello' }), /Create a design system/)
+})
