@@ -29,3 +29,7 @@ a.sitem { display: block; color: inherit; }
 .fb .seg button.on { background: var(--window); color: var(--ink); }
 .pt .tr .cell { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .pt .tr .cell .hx2 { display: flex; max-width: 100%; } .pt .tr .k { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hx2 i { flex: none; }
+/* long finding titles truncate instead of running out of the row */
+.pfl > .pfw { min-width: 0; }
+.ckl .pf b, .pfw .pf b { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
+.ckl .pf small, .pfw .pf small { flex-shrink: 2; }

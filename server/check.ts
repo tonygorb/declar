@@ -39,7 +39,7 @@ function answer(run: CheckRun) {
   ].filter(([n]) => n) as [number, string, string?][]
   const first = run.findings.find(f => f.kind === 'hard-coded' && f.places)
   return plural(run.findings.length, 'finding') + ', listed on the right: ' + kinds.map(([n, one, many]) => n + ' ' + (one === 'contrast' ? (n === 1 ? 'contrast failure' : 'contrast failures') : n === 1 ? one : many ?? one + 's')).join(', ') + '.'
-    + (first ? ' “' + first.action + '” drafts one change for all ' + first.places!.length + ' places.' : '') + ' Nothing changes until you apply it.'
+    + (first ? ' “' + first.action + '” drafts one change for ' + (first.places!.length === 1 ? 'the one place.' : 'all ' + first.places!.length + ' places.') : '') + ' Nothing changes until you apply it.'
 }
 
 /** Drafts the change a finding's action names, and says so in the conversation that ran Check. */
@@ -56,7 +56,7 @@ export function fixFinding(repo: Repo, id: string) {
   if (thread) {
     const lines = finding.places?.length
     const text = lines
-      ? 'Drafted it: the ' + plural(lines, 'place') + ' that write ' + finding.literal + ' would read ' + finding.token + '.' + (finding.sub.includes('Dark') ? '' : ' Nothing would look different; the values already match.') + (finding.left?.count ? ' I left ' + finding.left.count + ' other ' + finding.literal + ' values alone and say why on the right.' : '')
+      ? 'Drafted it: ' + (lines === 1 ? 'the place that writes ' : 'the ' + lines + ' places that write ') + finding.literal + ' would read ' + finding.token + '.' + (finding.sub.includes('Dark') ? '' : ' Nothing would look different; the values already match.') + (finding.left?.count ? ' I left ' + finding.left.count + ' other ' + finding.literal + ' values alone and say why on the right.' : '')
       : 'Drafted it: ' + draft.title.charAt(0).toLowerCase() + draft.title.slice(1) + '.'
     thread.messages.push({ role: 'user', text: finding.action ?? draft.title }, { role: 'assistant', text, proposals: [proposal.id] })
     saveThread(repo, thread)
@@ -76,7 +76,7 @@ export function noteDecision(repo: Repo, id: string, decision: 'apply' | 'reject
   const version = 1 + ws.proposals.filter(p => p.status === 'applied').length
   let text: string
   if (decision === 'reject') text = 'Rejected. Nothing changed.'
-  else if (finding?.places) text = 'Applied. The ' + plural(finding.places.length, 'place') + ' now read ' + finding.token + ', as version ' + version + '.' + (finding.sub.includes('follow the token') ? '' : ' Nothing looks different.') + ' Publishing opens it as a pull request.'
+  else if (finding?.places) text = 'Applied. ' + (finding.places.length === 1 ? 'The place now reads ' : 'The ' + finding.places.length + ' places now read ') + finding.token + ', as version ' + version + '.' + (finding.sub.includes('follow the token') ? '' : ' Nothing looks different.') + ' Publishing opens it as a pull request.'
   else if (finding) text = 'Applied, as version ' + version + '.'
   else {
     const captures = imported!.captures.filter(c => c.status === 'done')

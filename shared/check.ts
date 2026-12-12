@@ -297,7 +297,9 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
 
   // ---------- 4. Duplicates: two tokens that hold the same value in every mode, neither pointing at the other
   const literalKeys = keys.filter(key => !isAlias(system.tokens[key].value))
-  const signature = (key: string) => JSON.stringify([system.tokens[key].type, areaOf(key, system.tokens[key]), ...(modes.length ? modes : ['']).map(mode => resolved(system, key, mode && mode !== modes[0] ? mode : undefined))])
+  // A text color and a surface that happen to match aren't the same decision, so the role is part of the match
+  const role = (key: string) => system.tokens[key].type !== 'color' ? '' : /(fore|text|ink|fg)/i.test(key) ? 'text' : /(border|ring|outline|divider|stroke|focus)/i.test(key) ? 'line' : 'fill'
+  const signature = (key: string) => JSON.stringify([system.tokens[key].type, areaOf(key, system.tokens[key]), role(key), ...(modes.length ? modes : ['']).map(mode => resolved(system, key, mode && mode !== modes[0] ? mode : undefined))])
   const bySig = new Map<string, string[]>()
   for (const key of literalKeys) { const sig = signature(key); bySig.set(sig, [...(bySig.get(sig) ?? []), key]) }
   for (const list of bySig.values()) {

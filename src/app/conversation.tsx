@@ -102,7 +102,8 @@ function RunLine({ seconds, steps }: { seconds: number; steps: Step[] }) {
 export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposal; onReview: () => void; onReject: () => void }) {
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div></div>
   const kinds = proposal.changes.reduce<Record<string, number>>((all, change) => ({ ...all, [change.kind]: (all[change.kind] || 0) + 1 }), {})
-  const what = Object.entries(kinds).map(([kind, n]) => n + ' ' + (kind === 'modes' ? 'mode list' : kind + (n === 1 ? '' : 's'))).join(', ')
+  const code = proposal.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits.length] as const] : [])
+  const what = code.length ? code.map(([file, n]) => n + (n === 1 ? ' line in ' : ' lines in ') + file).join(', ') : Object.entries(kinds).map(([kind, n]) => n + ' ' + (kind === 'modes' ? 'mode list' : kind + (n === 1 ? '' : 's'))).join(', ')
   return <div className="d-change enter">
     <div className="ch"><b>{proposal.title}</b><span className="sp" /></div>
     <div className="vline">{what}</div>

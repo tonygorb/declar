@@ -89,6 +89,8 @@ test('unused and duplicate tokens, each with the change that fixes it', () => {
   const alias = fixFor(system, dup)!.changes[0]
   assert.equal(alias.kind, 'token')
   assert.match(JSON.stringify(alias.value), /"value":"\{/)
+  // primary-foreground and sidebar match in both modes, but one is text and one is a surface
+  assert.ok(!result.findings.some(f => f.kind === 'duplicate' && [f.token, ...f.tokens!].includes('primary.foreground') && [f.token, ...f.tokens!].includes('sidebar')))
 })
 
 test('Declar’s own repo: 12px written out where spacing.3 fits in src/styles.css', () => {
