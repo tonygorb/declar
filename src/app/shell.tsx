@@ -1,7 +1,7 @@
 // The app frame, drawn with the design's own markup and classes (tools/screens.py: sidebar, rail, appshell, conv, composer, shell;
 // tools/components.py: abar, area_menu, fbar, phead, toolbar). Class names stay the design's so hub/screens.css and
 // hub/components.css apply unchanged.
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Project } from '../../shared/workspace.ts'
 import { AgentMark, Icon, Logo, type AgentName } from './icons.tsx'
 import { go, href, type Area, areas, viewsOf } from './route.ts'
@@ -155,3 +155,46 @@ export function Dialog({ title, lede, icon, width = 520, danger, close, children
   </div>
 }
 
+
+// ---------- Compact windows (Material 3 compact, under 600: phones, foldable cover screens). The design's phone shell
+// (tools/regions.py phone, phone_sidebar; tools/phones.py): a top bar with the sidebar button, the Conversation / Page
+// tabs inside a project, and the account; the sidebar opens as a sheet from the left over a dimmed page.
+const compactQuery = '(max-width: 599px)'
+export function useCompact() {
+  const [compact, setCompact] = useState(() => matchMedia(compactQuery).matches)
+  useEffect(() => {
+    const list = matchMedia(compactQuery)
+    const change = () => setCompact(list.matches)
+    list.addEventListener('change', change)
+    return () => list.removeEventListener('change', change)
+  }, [])
+  return compact
+}
+
+export function PhoneShell({ tab, onTab, initials, onAccount, sheet, onSheet, side, children, over }: {
+  tab?: 'conv' | 'page'; onTab?: (tab: 'conv' | 'page') => void; initials: string; onAccount: () => void
+  sheet: boolean; onSheet: (open: boolean) => void; side: ReactNode; children: ReactNode; over?: ReactNode
+}) {
+  useEffect(() => {
+    if (!sheet) return
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') onSheet(false) }
+    const nav = () => onSheet(false)
+    document.addEventListener('keydown', key); window.addEventListener('hashchange', nav)
+    return () => { document.removeEventListener('keydown', key); window.removeEventListener('hashchange', nav) }
+  }, [sheet, onSheet])
+  return <div className="phone">
+    <div className="top">
+      <button className="d-ib" aria-label="Sidebar" aria-expanded={sheet} onClick={() => onSheet(!sheet)}><Icon name="sidebar-simple" /></button>
+      <span className="sp" />
+      {tab && <span className="d-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'conv'} className={tab === 'conv' ? 'on' : ''} onClick={() => onTab?.('conv')}>Conversation</button>
+        <button role="tab" aria-selected={tab === 'page'} className={tab === 'page' ? 'on' : ''} onClick={() => onTab?.('page')}>Page</button>
+      </span>}
+      <span className="sp" />
+      <button className="d-av" onClick={onAccount} aria-label="Account">{initials}</button>
+    </div>
+    {children}
+    {sheet && <><div className="sheet-scrim" onPointerDown={() => onSheet(false)} /><div className="side-sheet">{side}</div></>}
+    {over}
+  </div>
+}

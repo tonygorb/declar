@@ -73,7 +73,7 @@ export function Projects({ projects, onNew, onRemove }: { projects: Project[]; o
 
 // ---------- Account menu (the account row): Settings, Guides, Keyboard shortcuts, Send feedback
 export function AccountMenu({ github, close, onShortcuts, inRail }: { github?: string; close: () => void; onShortcuts: () => void; inRail: boolean }) {
-  return <div style={{ position: 'absolute', left: inRail ? 64 : 12, bottom: inRail ? 12 : 64, zIndex: 5 }}>
+  return <div className="acct-pop" style={{ position: 'absolute', left: inRail ? 64 : 12, bottom: inRail ? 12 : 64, zIndex: 5 }}>
     <Popover className="d-menu" style={{ width: 224 }} close={close}>
       {github && <><div className="hd">Signed in to GitHub as {github}</div><div className="sep" /></>}
       <a className="it" href={href({ page: 'settings' })} onClick={close}><Icon name="gear-six" /><span>Settings</span></a>

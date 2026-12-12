@@ -12,11 +12,12 @@ import { Icon } from './icons.tsx'
 import { counts, factsLine } from './model.ts'
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, Settings, Shortcuts, type Way } from './pages.tsx'
 import { areas, go, href, useRoute, type Area } from './route.ts'
-import { AppShell, AreaBar, AreaMenu, Conversation, Engine, FloatBar, PageHead, ProjectShell, Rail, Sidebar } from './shell.tsx'
+import { AppShell, AreaBar, AreaMenu, Conversation, Engine, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact } from './shell.tsx'
 import './hub/components.css'
 import './hub/screens.css'
 import './hub/frames.css'
 import './app.css'
+import './phone.css'
 
 type Overlay = '' | 'search' | 'account' | 'shortcuts' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history'
 
@@ -98,6 +99,9 @@ function App() {
 
   const github = connections?.github.state === 'ready' ? connections.github.account : undefined
   const account = github || profile.name
+  const compact = useCompact()
+  const [phoneTab, setPhoneTab] = useState<'conv' | 'page'>('page')
+  const [sheet, setSheet] = useState(false)
   const engine = <Engine name={engines[profile.provider]} off={connections?.[profile.provider] && connections[profile.provider].state !== 'ready'} onClick={() => setProvider(profile.provider === 'claude' ? 'codex' : 'claude')} />
 
   const create = async (repo: Repo, way: Way | 'starter') => {
@@ -137,6 +141,9 @@ function App() {
   </>
   const openNew = (way?: Way) => { setNewWay(way); setOverlay('new') }
 
+  const sideFor = (on: 'home' | 'projects' | 'library' | 'search' | '', current?: string) =>
+    <Sidebar on={on} projects={projects} current={current} account={account} initials={profile.initials} accountOpen={overlay === 'account'}
+      onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onSearch={() => { setSheet(false); setOverlay('search') }} />
   let screen: ReactNode
   if (route.page === 'welcome') screen = <Welcome name={boot?.gitName || (profile.name !== defaultProfile.name ? profile.name : undefined)} onStart={() => go({ page: 'first', step: 1 })} />
   else if (route.page === 'first') screen = <FirstRun initials={profile.initials} connections={connections} provider={profile.provider} onProvider={setProvider}
@@ -159,7 +166,7 @@ function App() {
       const area = route.area
       const n = counts(workspace)
       const publish = <button className="d-btn primary" disabled={sample}>Publish</button>
-      const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={publish} />
+      const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={compact ? null : publish} />
       let page: ReactNode
       if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={factsLine(workspace)}
         acts={<><button className="d-btn quiet"><Icon name="list-checks" size={14} />Check</button><button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button></>} />
@@ -168,7 +175,7 @@ function App() {
           : <div className="d-empty"><Icon name="cube" /><span>No system file in this repo yet.</span><span className="sp" /><button className="d-btn on-window" onClick={() => void api.init(workspace.repo.id, 'starter', workspace.repo.name).then(setWorkspace)}>Start with Declar Starter</button></div>}</div>
         <FloatBar /></>
       else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar /></>
-      screen = <div className={convOpen ? 'conv-open' : ''} style={{ display: 'contents' }}><ProjectShell rail={rail} left={left} over={<>
+      const projectOver = <>
         {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}
         {overlay === 'project-menu' && <ProjectMenu close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
           onRemove={() => { setRemoving({ id: workspace.repo.id, name: workspace.system.name || workspace.repo.name }); setOverlay('remove') }} />}
@@ -177,19 +184,25 @@ function App() {
         {overlay === 'export' && <Export workspace={workspace} close={close} />}
         {overlay === 'history' && <History threads={conversation.list} current={conversation.thread?.id} close={close} open={conversation.open} />}
         {global}
-      </>}>{page}</ProjectShell></div>
+      </>
+      screen = compact
+        ? <PhoneShell tab={phoneTab} onTab={setPhoneTab} initials={profile.initials} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet}
+            side={sideFor('', project?.id)} over={projectOver}>{phoneTab === 'conv' ? <div className="fill">{left}</div> : <div className="ppane">{page}</div>}</PhoneShell>
+        : <div className={convOpen ? 'conv-open' : ''} style={{ display: 'contents' }}><ProjectShell rail={rail} left={left} over={projectOver}>{page}</ProjectShell></div>
     }
   } else {
     const on = route.page === 'home' ? 'home' : route.page === 'projects' ? 'projects' : route.page === 'library' ? 'library' : ''
-    const side = <Sidebar on={overlay === 'search' ? 'search' : on} projects={projects} account={account} initials={profile.initials} accountOpen={overlay === 'account'}
-      onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onSearch={() => setOverlay('search')} />
+    const side = sideFor(overlay === 'search' ? 'search' : on)
     const top = route.page === 'settings' ? null : <NewProjectButton onClick={() => openNew()} />
     let body: ReactNode
     if (route.page === 'projects') body = <Projects projects={projects} onNew={() => openNew()} onRemove={p => { setRemoving({ id: p.id, name: p.title }); setOverlay('remove') }} />
     else if (route.page === 'settings') body = <Settings connections={connections} profile={profile} setTheme={setTheme} refresh={loadConnections} />
     else if (route.page === 'library') body = <div className="ppage"><h1>Library</h1></div>
     else body = <Home engine={engine} onWay={way => openNew(way)} onPrompt={() => openNew('references')} />
-    screen = <AppShell side={side} top={top} over={global}>{body}</AppShell>
+    screen = compact
+      ? <PhoneShell initials={profile.initials} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
+          <main className="apage">{top && <div className="d-top">{top}</div>}{body}</main></PhoneShell>
+      : <AppShell side={side} top={top} over={global}>{body}</AppShell>
   }
   // Frame-scoped design styles (hub/frames.css): the screen and its open dialog opt in by frame id
   const frames = [route.page === 'welcome' && 'f-first-welcome', route.page === 'first' && 'f-first-launch f-first-run-done f-first-run-cases',
