@@ -12,7 +12,8 @@ export type AgentId = 'claude-code' | 'codex' | 'cursor'
 export const agentNames: Record<AgentId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', cursor: 'Cursor' }
 export const agentIds = Object.keys(agentNames) as AgentId[]
 const serverName = 'declar'
-const cliPath = fileURLToPath(new URL('./cli.ts', import.meta.url))
+// Source runs server/cli.ts; the published package runs the bundled dist-cli/cli.js
+const cliPath = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url))
 
 /** Which agent an MCP client is, from the name it announces (cursor-vscode, claude-code, codex-mcp-client). */
 export function agentOf(client?: string): AgentId | undefined {
@@ -50,7 +51,7 @@ const binDir = () => join(homedir(), '.local', 'bin')
 export const commandPath = () => join(binDir(), 'declar')
 export function commandScript() {
   const [major, minor] = process.versions.node.split('.').map(Number)
-  const flags = major === 22 && minor < 18 ? ' --experimental-strip-types' : ''
+  const flags = major === 22 && minor < 18 && cliPath.endsWith('.ts') ? ' --experimental-strip-types' : ''
   return `#!/bin/sh\n# Installed by Declar: runs it with the Node that started it\nexec "${process.execPath}"${flags} "${cliPath}" "$@"\n`
 }
 export function commandState() {

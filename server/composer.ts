@@ -11,7 +11,8 @@ import { isLibraryRepo } from './library.ts'
 import { closeProcess, command, jsonProcess } from './process.ts'
 import { stepOf, systemTool, toolSpecs } from './tools.ts'
 
-const cliPath = fileURLToPath(new URL('./cli.ts', import.meta.url))
+// Source runs server/cli.ts; the published package runs the bundled dist-cli/cli.js
+const cliPath = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url))
 const runs = new Map<string, AbortController>()
 const inputSchema = z.object({
   thread: z.uuid().optional(), provider: z.enum(['claude', 'codex']),

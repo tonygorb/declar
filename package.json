@@ -1,14 +1,13 @@
 {
-  "name": "declar-design",
+  "name": "declar",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22"
   },
   "bin": {
-    "declar": "./server/cli.ts"
+    "declar": "./dist-cli/cli.js"
   },
   "scripts": {
     "dev": "node server/cli.ts open --dev --no-browser",
@@ -16,7 +15,9 @@
     "build": "vite build --mode demo",
     "build:local": "vite build",
     "check": "tsc --noEmit",
-    "test": "node --test tests/*.test.ts"
+    "test": "node --test tests/*.test.ts",
+    "build:cli": "node scripts/build-cli.mjs",
+    "prepack": "npm run build:local && npm run build:cli"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.2.0",
@@ -35,5 +36,14 @@
     "@types/react-dom": "^19.2.0",
     "typescript": "^5.9.3",
     "vite": "^7.3.1"
-  }
+  },
+  "description": "The home of your app's design system: tokens with modes in your repo, changes you approve, agents that use it.",
+  "files": [
+    "dist-cli",
+    "dist-local",
+    "library",
+    ".declar/system.json",
+    "README.md",
+    "LICENSE"
+  ]
 }
