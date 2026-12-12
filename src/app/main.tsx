@@ -115,6 +115,9 @@ function App() {
   const conversation = useConversation(workspace, profile.provider, refresh)
   const imports = useImport(workspace, conversation.show, refresh)
   const checker = useCheck(workspace, conversation.show, refresh)
+  // New project › Check an existing system on a repo that has one (D065): the Check runs once that project has opened
+  const [checkFor, setCheckFor] = useState('')
+  useEffect(() => { if (checkFor && workspace?.repo.id === checkFor && workspace.initialized) { setCheckFor(''); void checker.start(true) } }, [checkFor, workspace, checker])
   useMergedCheck(workspace, () => { void refresh(); void conversation.reload() })
   const files = useFileImport()
   // The open project's system file, the service and any agent at work are watched while the page is open (states.tsx)
@@ -175,6 +178,7 @@ function App() {
     if (way === 'references') { setInto(repo); setOverlay('references'); return }
     if (way === 'figma') { setOverlay(''); files.open(undefined, repo); return }
     const opened = await api.open(repo.path)
+    if (way === 'check' && opened.initialized) { await loadProjects(); setOverlay(''); setCheckFor(opened.repo.id); go({ page: 'project', id: opened.repo.id, area: 'overview', view: 'check' }); return }
     if (way === 'starter' && !opened.initialized) await api.init(opened.repo.id, 'starter', opened.repo.name)
     if (way === 'code' && !opened.initialized) await importApi.start(opened.repo.id).catch(() => undefined)
     await loadProjects()

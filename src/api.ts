@@ -53,7 +53,7 @@ export const api = {
   workspace: (repo: string): Promise<Workspace> => isExample(repo) ? Promise.resolve(example()) : request(scope(repo)),
   open: (path: string) => request<Workspace>('/api/workspace/open', { path }),
   projects: (): Promise<Project[]> => isPublic ? Promise.resolve([{ ...sampleRepo, title: example().system.name, initialized: true, colors: [], pending: example().proposals.filter(item => item.status === 'pending').length }]) : request('/api/projects'),
-  repos: (): Promise<(Repo & { modified: number })[]> => isPublic ? Promise.resolve([]) : request('/api/repos'),
+  repos: (): Promise<(Repo & { modified: number; held?: number })[]> => isPublic ? Promise.resolve([]) : request('/api/repos'),
   chooseFolder: (prompt?: 'repo' | 'system' | 'app') => request<{ path?: string }>('/api/choose-folder', { prompt }),
   signIn: (tool: Provider | 'github') => request<{ command: string; opened: boolean }>('/api/sign-in', { tool }),
   scan: (repo: string) => request<{ file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string }>(scope(repo) + '/scan'),

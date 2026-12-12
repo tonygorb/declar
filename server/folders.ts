@@ -3,21 +3,24 @@ import { execFile } from 'node:child_process'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { getRepo } from './store.ts'
-import type { Repo } from '../shared/workspace.ts'
+import { getRepo, proposalsOf, readSystem } from './store.ts'
+import { versionOf, type Repo } from '../shared/workspace.ts'
 
 // The folders developers keep repos in. Only their direct children are looked at, and only folders with a .git.
 const roots = ['Projects', 'Desktop', 'Developer', 'code', 'Code', 'src', 'dev', 'repos', 'GitHub', join('Documents', 'GitHub')]
 
-export function localRepos(): (Repo & { modified: number })[] {
-  const found = new Map<string, Repo & { modified: number }>()
+// A system file Declar can't read still counts as a system: New project must not offer to start it over
+const held = (repo: Repo) => { try { return readSystem(repo).initialized ? { held: versionOf(proposalsOf(repo)) } : {} } catch { return { held: 1 } } }
+/** The repos New project offers; held is the version of a system the repo already has (D065, sc-new-project-existing) */
+export function localRepos(): (Repo & { modified: number; held?: number })[] {
+  const found = new Map<string, Repo & { modified: number; held?: number }>()
   for (const root of roots.map(name => join(homedir(), name))) {
     let names: string[]
     try { names = readdirSync(root) } catch { continue }
     for (const name of names) {
       const path = join(root, name)
       if (name.startsWith('.') || !existsSync(join(path, '.git'))) continue
-      try { const repo = getRepo(path); found.set(repo.id, { ...repo, modified: statSync(join(path, '.git')).mtimeMs }) } catch { /* not a readable repo */ }
+      try { const repo = getRepo(path); found.set(repo.id, { ...repo, modified: statSync(join(path, '.git')).mtimeMs, ...held(repo) }) } catch { /* not a readable repo */ }
     }
   }
   return [...found.values()].sort((a, b) => b.modified - a.modified).slice(0, 20)

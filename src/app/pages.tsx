@@ -3,7 +3,7 @@
 // and tools/more.py; values are the user's own.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { searchSystem, writeCss, writeDtcg, type ExportFormat } from '../../shared/system.ts'
-import type { Connections, Profile, Project, Repo, Thread, Workspace } from '../../shared/workspace.ts'
+import { versionOf, type Connections, type Profile, type Project, type Repo, type Thread, type Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { authorName, counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
@@ -98,14 +98,18 @@ export function AccountMenu({ github, close, onSettings, onShortcuts, inRail, on
 // New project (sc-new-project, sc-new-project-blank): Blank makes the system its own folder (D056), with no app needed yet;
 // every other way starts from a repo that exists.
 export function NewProject({ close, onCreate, onBlank, initialWay }: { close: () => void; onCreate: (repo: Repo, way: Way) => Promise<void>; onBlank: (path: string) => Promise<void>; initialWay?: Way }) {
-  const [repos, setRepos] = useState<(Repo & { modified: number })[]>()
-  const [repo, setRepo] = useState<Repo>()
+  const [repos, setRepos] = useState<(Repo & { modified: number; held?: number })[]>()
+  const [repo, setRepo] = useState<Repo & { held?: number }>()
   const [way, setWay] = useState<Way>(initialWay || 'code')
+  // A repo that already has a system (D065, sc-new-project-existing): the row says so, every way drafts on top, Check leads
+  const held = repo?.held
+  // Blank makes a new folder; on a repo with a system it keeps that system as it is
+  const blank = way === 'blank' && !held
+  const pick = (next?: Repo & { held?: number }) => { setRepo(next); if (next?.held && !initialWay) setWay('check') }
   const [place, setPlace] = useState<string>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const blank = way === 'blank'
-  useEffect(() => { void api.repos().then(list => { setRepos(list); setRepo(list[0]) }).catch(e => setError(e.message)) }, [])
+  useEffect(() => { void api.repos().then(list => { setRepos(list); pick(list[0]) }).catch(e => setError(e.message)) }, [])
   useEffect(() => { if (blank && !place) void api.blankPlace().then(found => setPlace(found.path), e => setError(e.message)) }, [blank, place])
   const choose = async () => {
     setError('')
@@ -114,7 +118,7 @@ export function NewProject({ close, onCreate, onBlank, initialWay }: { close: ()
       if (!picked.path) return
       if (blank) { setPlace(picked.path); return }
       const opened = await api.open(picked.path)
-      setRepo(opened.repo)
+      pick({ ...opened.repo, ...(opened.initialized ? { held: versionOf(opened.proposals) } : {}) })
     } catch (e) { setError((e as Error).message) }
   }
   const go = () => {
@@ -123,17 +127,20 @@ export function NewProject({ close, onCreate, onBlank, initialWay }: { close: ()
     void done.catch(e => { setError(e.message); setBusy(false) })
   }
   const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path
-  return <Dialog title="New project" lede={blank ? 'Nothing changes until you approve.' : 'One project, one repo. Nothing changes until you approve.'} icon="folder-simple" close={close}>
+  const V = 'version ' + held
+  const on = (id: Way) => held ? { blank: 'Keeps ' + V + ' as it is; add to it later', code: 'This repo’s styles, as a change to ' + V, figma: 'A .fig or variables export, as a change to ' + V,
+    library: 'An open system, as a change to ' + V, references: 'Links or images, drafted as a change to ' + V, check: 'See what to fix in ' + V }[id] : ways.find(w => w.id === id)!.line
+  return <Dialog title="New project" lede={held ? 'This repo has a system. Every way in drafts a change; nothing is overwritten.' : blank ? 'Nothing changes until you approve.' : 'One project, one repo. Nothing changes until you approve.'} icon="folder-simple" close={close}>
     {blank
       ? <div className="repo"><span className="oi"><RepoTile /></span>
         <div><b>{place ? name(place) : 'Finding a place…'}</b><small>{place ? 'Saved in ' + home(place) + ' · no app needed yet' : ' '}</small></div>
         <button className="d-btn on-window" onClick={() => void choose()}>Change</button></div>
       : <div className="repo"><span className="oi"><RepoTile /></span>
-        <div><b>{repo ? repo.name : repos ? 'No repo yet' : 'Looking for repos…'}</b><small>{repo ? home(repo.path) + ' · Git · ' + repo.branch : 'Any folder with a Git repo'}</small></div>
+        <div><b>{repo ? repo.name : repos ? 'No repo yet' : 'Looking for repos…'}</b><small>{repo ? home(repo.path) + (held ? ' · Has a system · ' + V : ' · Git · ' + repo.branch) : 'Any folder with a Git repo'}</small></div>
         <button className="d-btn on-window" onClick={() => void choose()}>{repo ? 'Change' : 'Choose'}</button></div>}
     <div className="dlab">Start with</div>
     <div className="np" role="radiogroup">{ways.map(w => <button key={w.id} role="radio" aria-checked={way === w.id} className={cx('np-o', way === w.id && 'on')} onClick={() => { setWay(w.id); setError('') }}>
-      <span className="oi">{w.mark()}</span><div><b>{w.id === 'blank' ? 'Blank' : w.title}</b><small>{w.line}</small></div>{w.id === 'code' && <span className="rec">Recommended</span>}<span className="rd" /></button>)}</div>
+      <span className="oi">{w.mark()}</span><div><b>{w.id === 'blank' ? 'Blank' : w.title}</b><small>{on(w.id)}</small></div>{w.id === (held ? 'check' : 'code') && <span className="rec">Recommended</span>}<span className="rd" /></button>)}</div>
     {error && <p className="d-err">{error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
       <button className="d-btn primary" disabled={(blank ? !place : !repo) || busy} onClick={go}>{blank ? (busy ? 'Creating…' : 'Create') : 'Continue'}</button></div>
@@ -177,9 +184,9 @@ export function Search({ close, projects, workspace, threads, onEntry }: {
 }
 
 // ---------- Keyboard shortcuts (more.shortcuts): two columns, keycaps, no filter
-// ---------- Remove from Declar asks first and says what stays
+// ---------- Remove from Declar asks first and says what goes (D065, sc-remove-project)
 export function RemoveProject({ name, close, onRemove }: { name: string; close: () => void; onRemove: () => void }) {
-  return <Dialog title={`Remove ${name} from Declar?`} lede="The repo and its .declar folder stay on disk. You can open it again from Projects." icon="trash" width={440} danger close={close}>
+  return <Dialog title={`Remove ${name} from Declar?`} lede="Declar deletes this project’s conversations, pending changes and Check results. The repo isn’t touched; add the folder again to start fresh." icon="trash" width={440} danger close={close}>
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn destroy" onClick={onRemove}>Remove</button></div>
   </Dialog>
 }

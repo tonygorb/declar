@@ -1,7 +1,7 @@
 // What the pages read from a system: which tokens belong to which area, counts, versions, and the values the specimens draw.
 import { cssValue, modesOf, resolveToken, valueIn, type System, type Token } from '../../shared/system.ts'
 import { valueText } from '../../shared/tokens.ts'
-import type { Workspace } from '../../shared/workspace.ts'
+import { versionOf, type Workspace } from '../../shared/workspace.ts'
 import type { Area } from './route.ts'
 
 type Entry = [string, Token]
@@ -37,7 +37,7 @@ export function counts(workspace: Workspace): Partial<Record<Area, number>> {
 }
 // Version 1 is the file as it was first written; every applied change makes the next version.
 // A change applied to a repo with no system file yet (Import from code, a Library duplicate, a references draft) writes version 1 itself.
-export const version = (workspace: Workspace) => Math.max(1, 1 + workspace.proposals.filter(item => item.status === 'applied' && item.base !== 'empty').length)
+export const version = (workspace: Workspace) => versionOf(workspace.proposals)
 
 export const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 export function modesLine(system: System) {

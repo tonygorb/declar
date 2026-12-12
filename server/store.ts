@@ -78,11 +78,18 @@ export function rememberRepo(repo: Repo) {
 
 export const getSettings = settings
 // Remove from Declar: the repo and its .declar folder stay on disk; only Declar's list forgets it.
+/** Remove from Declar (D065): drops the project and deletes Declar's own history for it (conversations, pending changes,
+ * Check results, captures, the agents' session folders), so adding the folder again starts fresh. The repo is never touched. */
 export function forgetRepo(id: string) {
+  if (!/^[a-f0-9]{24}$/.test(id)) throw new Error('Not a project id.')
   withLock(join(dataPath, 'settings.lock'), () => {
     const value = settings()
     write(settingsPath, { ...value, recent: value.recent.filter(item => item.id !== id) })
   })
+  const own = join(dataPath, 'workspaces', id)
+  const talks = read<Thread[]>(join(own, 'threads.json'), [])
+  for (const thread of talks) for (const provider of providers) rmSync(join(dataPath, 'runtime', provider + '-' + thread.id), { recursive: true, force: true })
+  rmSync(own, { recursive: true, force: true })
   return settings().recent
 }
 export function setOnboarded() {
