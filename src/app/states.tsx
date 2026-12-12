@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { providerNames, providers, type Provider } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
-import { Icon } from './icons.tsx'
+import { Brand, Icon } from './icons.tsx'
 import { areas, type Area } from './route.ts'
 import { AreaBar } from './shell.tsx'
 
@@ -51,6 +51,12 @@ export function EngineBanner({ provider, connections, onSwitch, onSignIn }: {
   if (state === 'unavailable') return <Banner icon="warning" text={name + ' isn’t installed on this computer. Install it' + (otherReady ? ', or switch to ' + otherName + '.' : '.')}
     action={otherReady ? 'Use ' + otherName : undefined} onAction={() => onSwitch(other)} />
   return <Banner icon="warning" text={name + ' isn’t signed in. Run ' + provider + ' once in a terminal, then try again.'} action="Sign in" onAction={() => onSignIn(provider)} />
+}
+
+// ---------- Signed out of GitHub (sc-states-3): everything works except Publish; the page says how to connect
+export function GitHubBanner({ connections, onSignIn }: { connections?: Record<'github', { state: string }>; onSignIn: (tool: 'github') => void }) {
+  if (connections?.github.state !== 'signed-out') return null
+  return <Banner icon={<span className="i" style={{ display: "inline-flex" }}><Brand name="github" size={14} /></span>} text="Not signed in to GitHub. Publish needs it." action="Connect GitHub" onAction={() => onSignIn('github')} />
 }
 
 // ---------- Out of date: the system changed since a change was drafted, so Apply is off until it is redrafted (sc-states)

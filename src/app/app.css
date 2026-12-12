@@ -131,3 +131,6 @@ html, body { margin: 0; background: var(--page); }
 .d .d-btn:is(.quiet, .danger):is(:disabled, .is-disabled, [aria-disabled="true"]):hover { background: transparent; }
 .d .d-ib:is(:disabled, .is-disabled, [aria-disabled="true"]):hover { background: transparent; color: inherit; }
 .d-comp .warn .lnk { color: var(--ink); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+.tw { position: fixed; z-index: 20; left: 0; right: 0; bottom: 12px; display: flex; justify-content: center; pointer-events: none; }
+.tw .d-toast { pointer-events: auto; box-shadow: var(--elev-float); padding-right: 14px; } .tw .d-toast b { font: var(--type-body-strong); }
+.busy-note { font: var(--type-label); color: var(--ink-3); margin: var(--space-2) var(--space-1) 0; }

@@ -51,7 +51,7 @@ export function Components(p: AreaProps) {
   const line = [plural(all.length, 'component'), modes.length > 1 ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   return <Frame p={p}>{p.bar}
     <PageHeadShim title="Components" line={line} acts={<ModePick modes={modes} mode={mode} setMode={setMode} />}
-      tools={<Toolbar placeholder="Search components" q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setEditing('component:new')} add="Add component" />} />
+      tools={all.length ? <Toolbar placeholder="Search components" q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setEditing('component:new')} add="Add component" /> : undefined} />
     <div className="body">{shown.length
       ? <div className="ctiles">{shown.map(([id, item]) => <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
         <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} example={item.example} /></div>
@@ -98,7 +98,7 @@ export function Guidelines(p: AreaProps) {
     <span className="m" key="m">{plain(item.body)}</span>] })), [all, q, pending.guidelines])
   return <Frame p={p}>{p.bar}
     <PageHeadShim title="Guidelines" line={[plural(all.length, 'guideline'), pendingLine(pending.list.length)].filter(Boolean).join(' · ')}
-      tools={<Toolbar placeholder="Search guidelines" q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setEditing('guideline:new')} add="Add guideline" />} />
+      tools={all.length ? <Toolbar placeholder="Search guidelines" q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setEditing('guideline:new')} add="Add guideline" /> : undefined} />
     <div className="body"><div className="glist2"><Table cols={p.compact ? 'minmax(0,1fr)' : '200px minmax(0,1fr)'} labels={[]} empty={q ? <Empty icon="magnifying-glass" text={'No guidelines match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="book-open" text="No guidelines yet." action="Add guideline" onAction={() => p.ui.setEditing('guideline:new')} />}
       groups={rows.length ? [{ name: '', rows }] : []} selected="" onSelect={id => go({ ...route, view: id, entry: undefined })} /></div></div></Frame>
 }

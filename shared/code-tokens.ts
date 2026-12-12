@@ -2,7 +2,7 @@
 // Motion become tokens in one pending change, and the same change swaps each place in the code for var(--token). Names come from
 // the values alone (elevation.1 is the softest shadow, duration.fast the shortest), so no agent is needed. Pure: the server hands
 // it the system and the repo's files.
-import { codeValues, declarations, type CodeBorder, type CodeMotion, type CodeShadow, type Source } from './check.ts'
+import { codeValues, declarations, fontSizeUses, typeSizesIn, type CodeBorder, type CodeMotion, type CodeShadow, type Source } from './check.ts'
 import { readValue } from './css-tokens.ts'
 import { cssName, type Draft, type System, type Token } from './system.ts'
 
@@ -213,6 +213,34 @@ export function motionDraft(system: System, sources: Source[], motion: CodeMotio
   return finish(files, sources, defs, items[0].file, {
     title: 'Add ' + [durations.length && plural(durations.length, 'duration token'), curves.length && plural(curves.length, 'easing token')].filter(Boolean).join(' and '),
     rationale: 'Transitions and animations write out ' + [durations.length && plural(durations.length, 'duration'), curves.length && plural(curves.length, 'easing')].filter(Boolean).join(' and ') + ' in ' + plural(swapped, 'place') + '. Each becomes a token' + (durations.length > 1 ? ' (' + durations[0] + ' the shortest to ' + durations[durations.length - 1] + ' the longest)' : '') + ' and each place reads its token. Nothing changes on screen.'
+  }, tokens)
+}
+
+// ---------- Type scale: one size token per distinct font size the code writes out, smallest first (font.size.1 ...)
+export function typeScaleDraft(system: System, sources: Source[]): Draft | undefined {
+  const held = typeSizesIn(system)
+  const uses = fontSizeUses(sources).filter(use => !held.has(use.px))
+  const sizes = [...new Set(uses.map(use => use.px))].sort((a, b) => a - b)
+  const files = new Files(sources), tokens: Record<string, Token> = {}, defs: [string, string][] = []
+  let swapped = 0, next = 1
+  for (const px of sizes) {
+    const key = free(system, n => 'font.size.' + n, next)
+    next = Number(key.slice('font.size.'.length)) + 1
+    const places = uses.filter(use => use.px === px)
+    let used = 0
+    for (const place of places) if (files.swap(place.file, place.line, place.value, 'var(' + cssName(key) + ')')) used++
+    if (!used) continue
+    swapped += used
+    const first = places[0].value
+    const unit = first.endsWith('rem') ? 'rem' : 'px'
+    tokens[key] = { type: 'dimension', value: { value: parseFloat(first), unit }, description: '' } as Token
+    defs.push([cssName(key), first])
+  }
+  if (!defs.length) return undefined
+  const names = Object.keys(tokens)
+  return finish(files, sources, defs, uses[0].file, {
+    title: 'Make a type scale of ' + plural(names.length, 'font size'),
+    rationale: 'font-size is written out in ' + plural(swapped, 'place') + ', as ' + plural(names.length, 'different size') + '. Each becomes a token (' + names[0] + (names.length > 1 ? ' the smallest to ' + names[names.length - 1] + ' the largest' : '') + ') in Typography, and each place reads its token. Nothing changes on screen.'
   }, tokens)
 }
 

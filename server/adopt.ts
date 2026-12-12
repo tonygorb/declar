@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { check, nearColors, type Finding } from '../shared/check.ts'
+import { typeScaleDraft } from '../shared/code-tokens.ts'
 import { hexOf, toRgb, type DtcgColor } from '../shared/color.ts'
 import { cssToResolver, readColor } from '../shared/css-tokens.ts'
 import { applyChanges, cssName, importChanges, importTokens, modesOf, resolveToken, tokenValue, type Change, type System, type Token } from '../shared/system.ts'
@@ -104,7 +105,7 @@ export type ImportRun = {
   thread: string; started: string; finished?: string
   status: 'asking' | 'starting' | 'capturing' | 'wont-start' | 'done' | 'stopped'
   steps: Step[]; ask?: 'run' | 'url'; command?: string; folder: string; url?: string; error?: string; trusted?: boolean
-  captures: Capture[]; proposal?: string; questions: Question[]; changes: Change[]; summary: string
+  captures: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; questions: Question[]; changes: Change[]; summary: string
   source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[] }
 }
 const runFile = 'import.json'
@@ -153,18 +154,18 @@ export function startImport(repo: Repo) {
     questions.push({ id: 'mode:' + mode, kind: 'mode', mode, values: n, where: themeSelector(css, mode), text: 'Your ' + (best.kind === 'css' ? 'CSS' : 'tokens file') + ' has a ' + mode + ' theme the system doesn’t know about: ' + plural(n, 'value') + '. Add ' + mode + ' as a mode?',
       options: [{ id: 'add', label: 'Add ' + mode + ' as a mode', recommended: true }, { id: 'leave', label: 'Leave it in the ' + (best.kind === 'css' ? 'CSS' : 'file') }] })
   }
-  // The font sizes the code writes out, when the system has no type tokens for them (declar has 19). Whether to make a type scale is not drawn yet, so the one
-  // thing asked is whether to keep them as they are.
+  // The font sizes the code writes out, when the system has no type tokens for them (declar has 19): make a type scale now (a second change, drafted once
+  // this one is applied) or keep them as they are.
   const sizes = fontSizesIn(sources(repo)).sort((a, b) => a - b)
   const typeTokens = Object.values(after.tokens).some(token => token.type === 'typography')
   if (sizes.length && !typeTokens) {
     const half = sizes.filter(px => px % 1)
     questions.push({ id: 'fontsize', kind: 'fontsize', values: sizes.length, text: 'Your CSS writes out ' + plural(sizes.length, 'font size') + (sizes.length > 1 ? ', from ' + trimPx(sizes[0]) + ' to ' + trimPx(sizes[sizes.length - 1]) : ', ' + trimPx(sizes[0])) + (half.length ? ', ' + half.length + ' of them ' + (half.every(px => px % 1 === 0.5) ? 'on half pixels' : 'between whole pixels') : '') + ', and the system has no type tokens for them.',
-      options: [{ id: 'keep', label: 'Keep the font sizes for now', recommended: true }] })
+      options: [{ id: 'scale', label: 'Make a type scale now' }, { id: 'keep', label: 'Keep the font sizes for now', recommended: true }] })
   }
   const proposal = draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${best.file}: ${plural(tokens.length, 'token')}${modes.length ? ' in ' + modes.join(' and ') : ''}.`, changes }, 'Declar')
   const thread: Thread = { id: randomUUID(), title: 'Import from code', provider: getSettings().profile.provider, created: new Date().toISOString(),
-    messages: [{ role: 'user', text: 'Import the styles in this repo.' }] }
+    messages: [{ role: 'user', text: 'Import the styles already in this repo.' }] }
   const dev = devScript(repo)
   const run: ImportRun = {
     thread: thread.id, started: thread.created, status: 'asking', steps, folder: home(repo.path), captures: [], proposal: proposal.id, questions, changes,
@@ -391,6 +392,23 @@ export function captureAgain(repo: Repo) {
   if (started && devScript(repo)) return answerImport(repo, { choice: 'run' })
   if (run.url) return answerImport(repo, { choice: 'url', url: run.url })
   return run
+}
+
+/** "Make a type scale now": once the import is applied, a second pending change turns the font sizes into tokens and swaps the code. */
+export function afterImportApplied(repo: Repo) {
+  const run = importRun(repo)
+  if (!run || run.typeScale || run.questions.find(q => q.kind === 'fontsize')?.answer !== 'scale') return
+  const { system } = readSystem(repo)
+  const draft = typeScaleDraft(system, sources(repo))
+  if (!draft) return
+  const proposal = draftProposal(repo, draft, 'Declar')
+  run.typeScale = proposal.id
+  save(repo, run)
+  const thread = threads(repo).find(item => item.id === run.thread)
+  if (thread) {
+    thread.messages.push({ role: 'assistant', text: 'Drafted the type scale: ' + draft.title.replace('Make a type scale of ', '') + ' become tokens in Typography, and each place in the code reads its token. It’s a second change on the right.', proposals: [proposal.id] })
+    saveThread(repo, thread)
+  }
 }
 
 /** An answer to one of Declar's questions redraws the pending change. */

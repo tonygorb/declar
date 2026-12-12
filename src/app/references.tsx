@@ -6,7 +6,7 @@ import type { Reference, Repo, Workspace } from '../../shared/workspace.ts'
 import { Overview } from './pages.tsx'
 import { Icon } from './icons.tsx'
 import { RepoRow, useRepoChoice } from './library.tsx'
-import { plural } from './model.ts'
+import { authorName, plural } from './model.ts'
 import type { Area } from './route.ts'
 import { Dialog, cx } from './shell.tsx'
 
@@ -140,10 +140,13 @@ export function showsShadows(references: Reference[], facts?: unknown[]) {
   return facts.some(fact => ((fact as { shadows?: unknown[] }).shadows?.length ?? 0) > 0)
 }
 // The areas the draft is made in, as the design draws them (refs.py): Elevation only when the references show shadows
-export function ReferencesWorking({ references, facts, drafting, line }: { references: Reference[]; facts?: unknown[]; drafting: boolean; line: string }) {
+// `arrived` names the areas whose tokens are in the draft so far. The drafter doesn't report that yet, so nothing is passed: no pill is marked done and
+// the current line alone says what Declar is doing (every pill reads "next"). With it, a pill is done when its area has arrived and the first one still waiting is the one at work.
+export function ReferencesWorking({ references, facts, drafting, line, arrived }: { references: Reference[]; facts?: unknown[]; drafting: boolean; line: string; arrived?: string[] }) {
   const areas: { icon: string; label: string }[] = [{ icon: 'palette', label: 'Color' }, { icon: 'text-aa', label: 'Typography' }, { icon: 'arrows-out-line-horizontal', label: 'Spacing' }, { icon: 'corners-out', label: 'Radius' },
     ...(showsShadows(references, facts) ? [{ icon: 'stack', label: 'Elevation' }] : [])]
-  const pills: StagePill[] = areas.map((area, i) => ({ ...area, state: drafting && i === 0 ? 'n' as const : '' as const }))
+  const waiting = arrived && drafting ? areas.findIndex(area => !arrived.includes(area.label)) : -1
+  const pills: StagePill[] = areas.map((area, i) => ({ ...area, state: arrived?.includes(area.label) ? 'd' as const : i === waiting ? 'n' as const : '' as const }))
   return <WorkStage sources={references.map(reference => <Icon name={reference.kind === 'link' ? 'link-simple' : 'image'} size={20} />)} line={line}
     meta={<>From {plural(references.length, 'reference')} · nothing changes until you apply</>} pills={pills} />
 }
@@ -159,7 +162,7 @@ export function DraftOverview({ workspace, proposal, onApply, applying }: { work
   const concept = useMemo<Workspace>(() => ({ ...workspace, system, proposals: [] }), [workspace, system])
   return <>
     <h2 className="ovs">Needs you</h2>
-    <div className="pfl ovn"><div className="pfw"><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{proposal.title}</b><small>Pending change · by {proposal.author}, just now</small>
+    <div className="pfl ovn"><div className="pfw"><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{proposal.title}</b><small>Pending change · by {authorName(proposal.author)}, just now</small>
       <button className="d-btn primary" disabled={applying} onClick={onApply}>Apply</button></div></div></div>
     <Overview workspace={concept} onReview={() => undefined} shown={draftAreasOf(system)} heading="The draft" to={() => ''} />
   </>

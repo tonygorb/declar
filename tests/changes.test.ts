@@ -67,3 +67,17 @@ test('status, version and the Changes line follow what happened to each change',
   assert.equal(statusOf(list, list[0]).label, 'Rejected')
   assert.equal(changesLine(list), '1 pending · 1 applied, not published · 1 merged · 1 rejected')
 })
+
+test('the stage carries what each area draws: a shadow as CSS, a duration and an easing as their resolved values', () => {
+  const shadow = { type: 'shadow', value: { color: { colorSpace: 'srgb', components: [0, 0, 0], alpha: 0.2 }, offsetX: { value: 0, unit: 'px' }, offsetY: { value: 2, unit: 'px' }, blur: { value: 8, unit: 'px' }, spread: { value: 0, unit: 'px' } } }
+  const big = { ...shadow, value: { ...shadow.value, blur: { value: 24, unit: 'px' } } }
+  const base = { ...starterSystem, tokens: { ...starterSystem.tokens, 'elevation.1': shadow, 'duration.fast': { type: 'duration', value: { value: 150, unit: 'ms' } }, 'easing.out': { type: 'cubicBezier', value: [0, 0, 0.58, 1] } } } as never as typeof starterSystem
+  const change = (id: string, value: unknown) => makeProposal({ title: 't', rationale: 'r', changes: [{ kind: 'token', id, value: value as never }] }, base, 'r1', 'Declar')
+  const s1 = stageOf(base, change('elevation.1', big))!
+  assert.equal(s1.kind, 'shadow')
+  assert.match(s1.now!.css!, /8px/); assert.match(s1.after!.css!, /24px/)
+  const s2 = stageOf(base, change('duration.fast', { type: 'duration', value: { value: 300, unit: 'ms' } }))!
+  assert.deepEqual([s2.now!.resolved, s2.after!.resolved], [{ value: 150, unit: 'ms' }, { value: 300, unit: 'ms' }])
+  const s3 = stageOf(base, change('easing.out', { type: 'cubicBezier', value: [0.4, 0, 0.2, 1] }))!
+  assert.deepEqual([s3.now!.resolved, s3.after!.resolved], [[0, 0, 0.58, 1], [0.4, 0, 0.2, 1]])
+})

@@ -14,6 +14,7 @@ export function areaOf(key: string, token: Token): Area | undefined {
   if (token.type === 'border' || token.type === 'strokeStyle') return 'radius'
   // By name, as design systems name them (radius.md, r.object, rounded-lg, border.width.thin; spacing.4, space.2, gap.sm).
   // Other dimensions (sizes) belong to no area the design draws.
+  if (token.type === 'dimension' && /(^|[.-])font[.-]?size([.-]|$)/i.test(key)) return 'typography'
   if (token.type === 'dimension' || token.type === 'number') {
     if (/(^|[.-])(radius|radii|rounded|corner)|[a-z]Radius|^r\./i.test(key)) return 'radius'
     if (/(^|[.-])(border|stroke|outline)([.-]|$)|[a-z]Border(Width)?$/i.test(key)) return 'radius'
@@ -41,6 +42,8 @@ export const version = (workspace: Workspace) => Math.max(1, 1 + workspace.propo
 export const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 export function modesLine(system: System) {
   const modes = modesOf(system)
+  // Many themes read as the first and a count (library-applied: "Light and 13 more themes")
+  if (modes.length > 4) return modes[0] + ' and ' + (modes.length - 1) + ' more themes'
   return modes.length > 1 ? modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : ''
 }
 // The facts line under a project's title (system.DESC): version, branch, modes, pending changes. Never an explanation.
@@ -52,12 +55,7 @@ export function factsLine(workspace: Workspace) {
 export function css(system: System, key: string, mode?: string) {
   try { return cssValue(resolveToken(system.tokens, key, mode) as Token) } catch { return '' }
 }
-// A token's CSS with every reference inside it followed to its value (a shadow's layers point at colors), so a specimen draws it anywhere
-export function cssFlat(system: System, key: string, mode?: string, depth = 0): string {
-  const token = system.tokens[key]
-  if (!token || depth > 8) return ''
-  try { return valueText(token.type, valueIn(token, mode), target => cssFlat(system, target, mode, depth + 1), true) } catch { return '' }
-}
+export { cssFlat } from '../../shared/changes.ts'
 export function px(system: System, key: string): number | undefined {
   try {
     const value = resolveToken(system.tokens, key).value as { value: number; unit: string } | number
@@ -80,3 +78,5 @@ export const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~'
 /** A system with nothing in it yet and nothing waiting (Start blank, D056). */
 export const isBlank = (workspace: Workspace) => workspace.initialized && !Object.keys(workspace.system.tokens).length && !Object.keys(workspace.system.components).length
   && !Object.keys(workspace.system.guidelines).length && !workspace.proposals.some(p => p.status === 'pending')
+/** The agent that runs inside Declar is called Declar (the person picks Claude Code or Codex to run it); other authors, such as an outside agent, keep their names. */
+export const authorName = (author: string) => author === 'Claude Code' || author === 'Codex' ? 'Declar' : author

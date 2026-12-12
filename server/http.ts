@@ -13,7 +13,7 @@ import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import { providers, signInCommands, type Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun } from './composer.ts'
-import { dataDir, dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { codeContext, dataDir, dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, draftRevert, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, pullRequestState, updateFromMain } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
@@ -208,8 +208,9 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'update-main') return json(res, await updateFromMain(repo, z.object({ thread: z.uuid().optional() }).parse(payload).thread))
         if (action === 'pr-ready') return json(res, await markReady(repo, z.object({ number: z.number().int().min(1) }).parse(payload).number))
         if (action === 'pr-state') return json(res, await pullRequestState(repo))
+        if (action === 'code-context') return json(res, codeContext(repo, z.object({ id: z.uuid() }).parse(payload).id))
         if (action === 'undo') return json(res, undoReject(repo, z.object({ id: z.uuid() }).parse(payload).id))
-        if (action === 'revert') return json(res, draftRevert(repo, z.object({ id: z.uuid() }).parse(payload).id, getSettings().profile.name))
+        if (action === 'revert') return json(res, draftRevert(repo, z.object({ id: z.uuid() }).parse(payload).id, 'Declar'))
         if (action === 'stop') {
           stopRun(repo, z.object({ thread: z.uuid() }).parse(payload).thread)
           return json(res, { stopped: true })

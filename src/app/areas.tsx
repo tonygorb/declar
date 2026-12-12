@@ -5,7 +5,7 @@ import { ModesShown, SideScroll, useShownModes } from './modes.tsx'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { modesOf, resolveToken, tokenValue, valueIn, type System, type Token } from '../../shared/system.ts'
 import { isAlias } from '../../shared/tokens.ts'
-import { contrastPairs, needed, type Pair } from '../../shared/contrast.ts'
+import { contrastPairs, needed, ratioText, type Pair } from '../../shared/contrast.ts'
 import { removeTokenDraft } from '../../shared/edits.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
@@ -18,6 +18,7 @@ import { AddModeDialog, AddTokenDialog, Editor } from './editor.tsx'
 import { ComponentPage, Components, GuidelinePage, Guidelines } from './areas-items.tsx'
 import { BorderTiles, EmptyRow, MotionTiles, ShadowTiles, bordersEmpty, elevationEmpty, motionEmpty, motionIn, shadowsIn } from './areas-code.tsx'
 import { useCode, whereOf } from './code.ts'
+import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, isCorner, msOf } from './specimens.tsx'
 import { Frame, ModePick, More, Table, Toolbar, colsFor, useNarrow, copy, matches, pendingLine, pendingOf, type AreaProps, type AreaUi, type ProjectRoute } from './areas-parts.tsx'
 import './areas.css'
 
@@ -51,7 +52,7 @@ function groupRows<T>(rows: T[], by: (row: T) => string, label: (id: string) => 
 }
 const byName = (key: string) => head(key)
 const nameOf = (id: string) => upper(id)
-const typeGroup = (token: Token) => token.type === 'fontFamily' ? 'Families' : token.type === 'fontWeight' ? 'Weights' : 'Styles'
+const typeGroup = (token: Token) => token.type === 'fontFamily' ? 'Families' : token.type === 'fontWeight' ? 'Weights' : token.type === 'dimension' ? 'Sizes' : 'Styles'
 export const isAreaPage = (area: Area) => ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'components', 'guidelines'].includes(area)
 export const kindLabel: Partial<Record<Area, string>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion' }
 
@@ -175,7 +176,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
     if (changedIn(key, m)) {
       const after = <Value system={pending.view} tokenKey={key} token={next} mode={m} first={first} plain />
       return inline
-        ? <span className="cellpend"><s className="old"><Value system={system} tokenKey={key} token={now} mode={m} first={first} plain /></s><Icon name="arrow-right" size={12} />{after}<span className="d-status">Pending</span></span>
+        ? <span className="cellpend"><s className="old">{(() => { const raw = valueIn(now, m); return isAlias(raw) ? raw.slice(1, -1) : hex(tokenValue(now, m)) })()}</s><Icon name="arrow-right" size={12} />{after}<span className="d-status">Pending</span></span>
         : <span className="cellpend"><Value system={system} tokenKey={key} token={now} mode={m} first={first} /><span className="d-status">Pending</span></span>
     }
     return <Value system={showing ? view : system} tokenKey={key} token={(showing ? next : now) ?? token} mode={m} first={first} />
@@ -186,22 +187,31 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
     <button className="it" onClick={() => { close(); set(key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
     <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key], modes[0])) }}><Icon name="copy" /><span>Copy value</span></button>
     <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
+  // Long lists load 50 rows at a time; search covers all of them (sc-states-3, Long list)
+  const [more, setMore] = useState(1)
+  const visible = groups.filter(g => compact || filter === 'All' || g.name === filter)
+  const total = visible.reduce((n, g) => n + g.rows.length, 0)
+  const picked = route.entry ? visible.flatMap(g => g.rows).findIndex(([key]) => key === route.entry) + 1 : 0
+  const limit = Math.max(more * 50, Math.ceil(picked / 50) * 50)
+  const paged = total > limit
+  let left = limit
+  const page = paged ? visible.map(g => { const take = Math.max(0, Math.min(g.rows.length, left)); left -= take; return { ...g, rows: g.rows.slice(0, take) } }).filter(g => g.rows.length) : visible
   const title = area === 'color' ? 'Color tokens' : 'Typography tokens'
-  const line = [plural(base.length, 'token'), area === 'color' ? (columns.many && !compact ? modes.length + ' modes, ' + columns.shown.length + ' shown' : modesLine(system)) : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const line = [plural(base.length, 'token'), paged ? 'showing ' + limit : area === 'color' ? (columns.many && !compact ? modes.length + ' modes, ' + columns.shown.length + ' shown' : modesLine(system)) : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const seg = compact ? (modes.length > 1 ? modes : undefined) : allGroups.length > 1 ? ['All', ...allGroups.map(g => g.name)] : undefined
   return <Frame p={p} seg={seg} on={compact ? phoneMode : filter} onSeg={compact ? setPhoneMode : setFilter}>{p.bar}
     <PageHead title={title} line={line} tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<>{!compact && <ModesShown state={columns} label="Modes" />}<More onExport={p.onExport} /></>} onAdd={p.workspace.library ? undefined : () => p.ui.setDialog('add-token:' + area)} add="Add token">
       {pending.tokens.size > 0 && <button className={cx('d-btn', showing && 'is-on')} aria-pressed={showing} onClick={() => { const g = allGroups.find(group => group.rows.some(([key]) => pending.tokens.has(key))); if (!showing && g && !compact) setFilter(g.name); setShowing(!showing) }}><Icon name="eye" size={14} /><span className="lt">{showing ? 'Showing ' + pending.tokens.size + ' pending' : 'Show pending'}</span></button>}</Toolbar>} />
     <div className="body">
       <SideScroll on={columns.all && !compact} n={shown.length}><Table cols={colsFor(shown.length, compact)} labels={shown.map(m => m || 'Value')} empty={q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action={p.workspace.library ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:' + area)} />}
-        groups={groups.filter(g => compact || filter === 'All' || g.name === filter).map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} {...(p.workspace.library ? {} : { onEdit: set, menu })} /></SideScroll>
+        groups={page.map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} {...(p.workspace.library ? {} : { onEdit: set, menu })} /></SideScroll>
+      {paged && <div className="more50"><button className="d-btn quiet" onClick={() => setMore(Math.ceil(limit / 50) + 1)}>Show 50 more</button></div>}
       {showing && !compact && filter !== 'All' && groups.some(g => g.name === filter && g.rows.some(([key]) => pending.tokens.has(key))) && <p className="pendnote">Showing the group with the pending change. The other {plural(base.length - (groups.find(g => g.name === filter)?.rows.length ?? 0), 'token is', 'tokens are')} unchanged.</p>}
     </div></Frame>
 }
 
 // ---------- Spacing, Radius and borders, Elevation and Motion: one page each, the scale drawn, then the tokens (D039, D053).
 // Where a system has no tokens for an area, the page opens empty and lists what the repo's CSS writes out.
-const isCorner = (key: string) => /(^|[.-])(radius|radii|rounded|corner)|[a-z]Radius|^r\./i.test(key)
 function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | 'motion' }) {
   const { workspace, route, area, compact } = p
   const { system } = workspace
@@ -218,14 +228,19 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const set = (key: string) => p.ui.setEditing('token:' + key)
   const preview = (key: string) => {
     const token = system.tokens[key]
-    if (area === 'elevation') { const value = cssFlat(system, key); return value ? <span style={{ display: 'block', width: 40, height: 28, borderRadius: 6, background: 'var(--object)', boxShadow: value }} /> : null }
-    if (area === 'motion') return null
+    if (area === 'elevation') { const value = cssFlat(system, key); return value ? <ShadowSpecimen css={value} /> : null }
+    if (area === 'motion') {
+      const resolved = concrete(system, key)
+      if (resolved?.type === 'duration') { const ms = msOf(resolved.value); return ms === undefined ? null : <DurationBar ms={ms} /> }
+      if (resolved?.type === 'cubicBezier' && Array.isArray(resolved.value)) return <EasingCurve bezier={resolved.value as number[]} />
+      return null
+    }
     if (token.type === 'strokeStyle') return <span style={{ display: 'block', width: 96, height: 0, borderTop: '2px ' + (typeof token.value === 'string' && !isAlias(token.value) ? token.value : 'solid') + ' var(--ink-3)' }} />
     const value = px(key)
     if (value === undefined) return null
-    if (area === 'radius' && isCorner(key)) return <span style={{ display: 'block', width: 28, height: 28, borderRadius: value, background: 'var(--inset)', boxShadow: 'inset 0 0 0 1px var(--ink-4)' }} />
-    if (area === 'radius') return <span style={{ display: 'block', width: 96, height: Math.max(value, 1), background: 'var(--ink-3)' }} />
-    return <span className="sp-bar" style={{ display: 'block', width: Math.min(value * 3, 320) }} />
+    if (area === 'radius' && isCorner(key)) return <RadiusCorner px={value} />
+    if (area === 'radius') return <WidthBar px={value} />
+    return <SpacingBar px={value} />
   }
   const rows = (group: Group<Entry>) => group.rows.map(([key, token]) => ({ key, cells: [
     <span className="k" key="k" title={key}>{key}</span>,
@@ -319,23 +334,32 @@ function ContrastPage(p: AreaProps) {
   const failIn = (mode: string) => pairs.filter(pair => pair.modes[mode] && !pair.modes[mode]!.pass).length
   const shown = pairs.filter(pair => matches(q, pair.fg, pair.bg) && (filter === 'All' || (filter === 'Failing') === !!failsIn(pair).length))
   const pending = pendingOf(p.workspace)
+  // What the pending changes would do to a failing pair, in the design's words ("→ 9.2" after Fails)
+  const after = useMemo(() => pending.list.length ? contrastPairs(pending.view) : [], [pending.list, pending.view])
+  const afterIn = (pair: Pair, mode: string) => after.find(a => a.fg === pair.fg && a.bg === pair.bg)?.modes[mode]
+  const allFixed = !!pending.list.length && failing.length > 0 && failing.every(pair => failsIn(pair).every(mode => afterIn(pair, mode)?.pass))
+  const fixed = pending.list.length === 1 && allFixed
+  const sameFail = failing.length > 0 && new Set(failing.map(pair => pair.fg)).size === 1 && failModes.length === 1
   const cell = (pair: Pair, mode: string) => {
     const m = pair.modes[mode]
     if (!m) return <span className="m">Not measured</span>
+    const next = !m.pass ? afterIn(pair, mode) : undefined
     const bg = css(system, pair.bg, mode || undefined), fg = css(system, pair.fg, mode || undefined)
     const swatch = pair.kind === 'ring' ? <span className="aa" style={{ background: bg, boxShadow: `inset 0 0 0 2px ${fg}` }} /> : <span className="aa" style={{ background: bg, color: fg }}>Aa</span>
     return <span className="cr">{swatch}<span className="v">{m.ratio >= 21 ? '21' : (Math.floor(m.ratio * 10 + 1e-9) / 10).toFixed(1)}</span>
-      {m.pass ? <span className="lv">{m.level}</span> : <span className="lv fail"><Icon name="x-circle" size={12} />Fails</span>}</span>
+      {m.pass ? <span className="lv">{m.level}</span> : <span className="lv fail"><Icon name="x-circle" size={12} />Fails</span>}
+      {next && <span className="lv" style={{ color: 'var(--ink-3)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }} title="After the pending change"><Icon name="arrow-right" size={12} />{ratioText(next.ratio)}</span>}</span>
   }
   const rows = shown.map(pair => ({ key: pair.fg + '|' + pair.bg, cells: [
     <span className="blk" key="n"><span className="k" style={{ display: 'block' }}>{pair.fg}</span><span className="m" style={{ font: 'var(--type-label)' }}>on {pair.bg}</span></span>,
     ...(p.compact ? [<span className="blk" key="m">{columns.map(mode => <span key={mode} style={{ display: 'block', font: 'var(--type-label)' }}><span className="m">{mode ? mode + ' ' : ''}</span>{pair.modes[mode] ? ((Math.floor(pair.modes[mode]!.ratio * 10 + 1e-9) / 10).toFixed(1)) + ' ' : ''}
       {pair.modes[mode] && (pair.modes[mode]!.pass ? pair.modes[mode]!.level : 'Fails')}</span>)}</span>] : columns.map(mode => <span key={mode}>{cell(pair, mode)}</span>))] }))
-  const line = pairs.length ? [`Text needs ${needed('text', level)}, focus rings 3`, failing.length ? plural(failing.length, 'pair') + ' fail' : 'every pair passes', pendingLine(pending.list.length)].filter(Boolean).join(' · ') : ''
+  const line = pairs.length ? [`Text needs ${needed('text', level)}, focus rings 3`, failing.length ? (sameFail ? failing.length + ' fail, all ' + failing[0].fg + ' in ' + failModes[0] : plural(failing.length, 'pair') + ' fail') : 'every pair passes', pendingLine(pending.list.length) + (fixed ? ' fixes them' : '')].filter(Boolean).join(' · ') : ''
   return <Frame p={p} seg={['All', 'Failing', 'Passing']} on={filter} onSeg={setFilter}>{p.bar}
     <PageHead title="Color contrast" line={line} tools={<Toolbar placeholder="Search pairs" q={q} setQ={setQ}>{!p.compact && <ModesShown state={picked} label="Show modes" wide note={mode => failIn(mode) ? failIn(mode) + ' fail' : 'All pass'} />}</Toolbar>} />
     <div className="body">
-      {!!failing.length && <div className="d-banner"><Icon name="warning" size={14} /><span>{plural(failing.length, 'pair')} fail{failing.length === 1 ? 's' : ''}{failModes.length ? ' in ' + failModes.join(' and ') : ''}.</span></div>}
+      {!!failing.length && <div className="d-banner"><Icon name="warning" size={14} /><span>{plural(failing.length, 'pair')} fail{failing.length === 1 ? 's' : ''}{failModes.length ? ' in ' + failModes.join(' and ') : ''}.{fixed ? ' One pending change, ' + pending.list[0].title + ', fixes all of them.' : ''}</span>
+        {fixed && <><span className="sp" style={{ flex: 1 }} /><button className="d-btn on-window" onClick={() => p.onReview(pending.list[0].id)}>Review fix</button></>}</div>}
       {pairs.length
         ? <SideScroll on={picked.all && !p.compact} n={columns.length}><Table cols={colsFor(columns.length, p.compact)} labels={p.compact ? ['Contrast'] : columns.map(m => m || 'Value')} groups={rows.length ? [{ name: 'Pairs', rows }] : []} empty="No pairs match." /></SideScroll>
         : <div className="empty-note">No text, surface or focus-ring colors to compare. Declar finds them by name: ink, text or foreground on surface, canvas or background, and anything named focus.</div>}

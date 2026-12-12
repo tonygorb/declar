@@ -6,10 +6,10 @@ import { searchSystem, writeCss, writeDtcg, type ExportFormat } from '../../shar
 import type { Connections, Profile, Project, Repo, Thread, Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
-import { counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
+import { authorName, counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
 import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
-import { Dialog, Popover, cx } from './shell.tsx'
+import { Dialog, Popover, cx, toast } from './shell.tsx'
 import { droppedFiles, hasFiles } from './figma.tsx'
 import { Empty } from './states.tsx'
 
@@ -222,7 +222,7 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   const cards = shown ?? (['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'components', 'guidelines'] as Area[])
   return <>
     {(!!pending.length || !!findings) && <><h2 className="ovs">Needs you</h2><div className="pfl ovn">{pending.map(item =>
-      <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{item.title}</b><small>Pending change · by {item.author}, {ago(item.created)}</small>
+      <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{item.title}</b><small>Pending change · by {authorName(item.author)}, {ago(item.created)}</small>
         <button className="d-btn on-window" onClick={() => onReview(item.id)}>Review</button></div></div>)}{findings}</div></>}
     <h2 className="ovs">{heading}</h2>
     <div className="ovg2">{cards.map(area => <a className="ovk" key={area} href={to ? to(area) || undefined : href({ page: 'project', id: repo.id, area })}>
@@ -253,7 +253,7 @@ export function ProjectSettings({ workspace, close, saved, onAddMode, focusName,
   const modes = system.modes && system.modes.length ? system.modes : []
   const row = (label: string, value: ReactNode) => <div className="psr"><span>{label}</span><span className="v">{value}</span></div>
   const save = () => api.saveSettings(repo.id, { name, description, contrast }).then(next => { saved(next); close() }).catch(e => setError(e.message))
-  return <Dialog title="Project settings" lede="Saved in the repo, in .declar/system.json." icon="gear-six" close={close}>
+  return <Dialog title="Project settings" lede="Saved in the repo, in .declar/system.json." close={close}>
     <div className="repo"><span className="oi"><RepoTile /></span><div><b>{workspace.remote || repo.name}</b><small>{home(repo.path)} · {repo.branch}{workspace.remote ? ' · publishes as a pull request' : ''}</small></div>
       <button className="d-btn on-window" onClick={() => void api.reveal(repo.id)}>Show</button></div>
     <div className="pss">
@@ -283,7 +283,7 @@ export function Export({ workspace, close }: { workspace: Workspace; close: () =
     { id: 'css' as const, title: 'CSS variables', line: modes.length ? `:root for ${modes[0]}, ${modes.slice(1).map(m => `[data-theme="${m.toLowerCase()}"]`).join(', ')} for ${modes.slice(1).join(', ')}` : ':root', mark: <Tile icon="file-css" color={tileColor.code} /> },
     { id: 'figma' as const, title: 'Figma variables', line: 'One file per mode, ready for Figma’s Import', mark: <Brand name="figma-color" size={18} /> }
   ]
-  const download = (name: string, data: string) => { const url = URL.createObjectURL(new Blob([data], { type: 'application/json;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }
+  const download = (name: string, data: string) => { const url = URL.createObjectURL(new Blob([data], { type: 'application/json;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); toast(<>Exported <b>{name}</b></>) }
   const run = () => {
     const one = mode === 'All' ? undefined : mode
     const slug = system.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tokens'

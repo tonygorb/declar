@@ -135,7 +135,7 @@ export function FirstRun({ connections, provider, onProvider, onDone, onOpen, at
   }
   if (step >= 2 && repo) {
     thread.push(<You key="a2" text={name} onClick={() => setStep(1)} />)
-    thread.push(<Say key="q3" text={q3}>{step === 2 && <><Pick label="Pick a start">
+    thread.push(<Say key="q3" text={step >= 3 ? 'How do you want to start?' : q3}>{step === 2 && <><Pick label="Pick a start">
       {(['code', 'library', 'figma', 'references'] as const).filter(way => way !== 'code' || !!scan?.file).map((way, i) =>
         <Pk key={way} mark={starts[way].mark()} title={starts[way].title} line={starts[way].line.replace('the repo', name)} right={i === 0 && way === 'code' ? REC : undefined} disabled={busy} onClick={() => void begin(way)} />)}
     </Pick>{!repo.initialized && <button className="d-btn skip" onClick={() => void begin('starter')}>Skip for now, start with Declar Starter</button>}</>}</Say>)
@@ -145,7 +145,7 @@ export function FirstRun({ connections, provider, onProvider, onDone, onOpen, at
     thread.push(<Result key="r" busy={busy} result={result} scan={scan} name={name} onOpen={async () => { await onDone(); onOpen(repo!.repo, 'code') }} />)
   }
   const pct = [8, 34, 62, 100][step]
-  const placeholder = ['Or name another agent', 'Or paste a repo path', 'Or describe the system you want', 'Ask about the result'][step]
+  const placeholder = ['Or name another agent or model', 'Or paste a repo path', 'Or describe the system you want', 'Ask about the result'][step]
   return <div className="ob" style={{ position: 'relative' }}>
     <i className="obp" style={{ width: pct + '%' }} />
     <div className="top"><span className="mark"><Logo size={14} /></span><span className="sp" style={{ flex: 1 }} /></div>
@@ -185,6 +185,7 @@ function Result({ busy, result, scan, name, onOpen }: { busy: boolean; result?: 
         : card(<span className="cbt ghost"><span className="g1" /><span className="g2" /></span>, 'Components', 'None yet', true)}
     </div>
       <div className="frs"><div><Icon name="file-css" /><span>{plural(Object.keys(tokens).length, 'token')} from {scan?.file}</span></div>
+        {!type && !comps && <div><Icon name="sparkle" /><span>Declar can draft type and components</span></div>}
         {!!scan?.issues.length && <div className="w"><Icon name="warning" /><span>{plural(scan.issues.length, 'value')} Declar couldn’t read, listed in the change</span></div>}</div></div>
     <div className="obacts"><span className="sp" /><button className="d-btn primary" onClick={onOpen}>Open {name}</button></div>
   </div>

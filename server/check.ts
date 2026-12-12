@@ -1,10 +1,11 @@
 // Check on a repo: runs the audit (shared/check.ts) on the system and the repo's code, remembers the last run, turns a
 // finding into one pending change, and keeps the conversation that asked for it.
 import { randomUUID } from 'node:crypto'
-import { codeTokensDraft, type CodeArea } from '../shared/code-tokens.ts'
+import { codeTokensDraft, typeScaleDraft, type CodeArea } from '../shared/code-tokens.ts'
+import { applyChanges } from '../shared/system.ts'
 import { check, codeValues, fixFor, type Area, type CheckResult, type CodeValues, type Finding } from '../shared/check.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
-import { importRun, sources } from './adopt.ts'
+import { afterImportApplied, importRun, sources } from './adopt.ts'
 import { draftProposal, getSettings, readData, readSystem, saveThread, threads, workspace, writeData } from './store.ts'
 
 export type CheckRun = CheckResult & { at: string; seconds: number; revision: string; version: number; thread?: string; fixes: Record<string, Finding> }
@@ -21,8 +22,15 @@ export function runCheck(repo: Repo, options: { thread?: boolean } = {}): CheckR
   const started = Date.now()
   const { system, initialized, revision } = readSystem(repo)
   if (!initialized) throw new Error('Check reads the system file. Import from code or start a system first.')
-  const result = check(system, sources(repo))
+  const code = sources(repo)
+  const result = check(system, code)
   const ws = workspace(repo)
+  // A contrast failure a pending change already fixes: the row says Review fix, and Declar says so
+  for (const finding of result.findings) {
+    if (finding.kind !== 'contrast') continue
+    const fix = ws.proposals.find(p => p.status === 'pending' && p.changes.some(c => c.kind === 'token') && (() => { try { return !check(applyChanges(system, p.changes), code).findings.some(g => g.id === finding.id) } catch { return false } })())
+    if (fix) finding.fixedBy = fix.id
+  }
   const previous = lastCheck(repo)
   const run: CheckRun = { ...result, at: new Date().toISOString(), seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), revision, version: 1 + ws.proposals.filter(p => p.status === 'applied').length, fixes: previous?.fixes ?? {}, thread: previous?.thread }
   if (options.thread) {
@@ -40,11 +48,14 @@ function answer(run: CheckRun) {
   const kinds = [
     [run.findings.filter(f => f.kind === 'contrast').length, 'contrast'],
     [run.findings.filter(f => f.kind === 'hard-coded').length, 'value written out where a token fits', 'values written out where a token fits'],
+    [run.findings.filter(f => f.kind === 'type-scale').length, 'type scale to make', 'type scales to make'],
     [run.findings.filter(f => f.kind === 'duplicate').length, 'duplicate'],
     [run.findings.filter(f => f.kind === 'unused').length, 'group of unused tokens', 'groups of unused tokens']
   ].filter(([n]) => n) as [number, string, string?][]
   const first = run.findings.find(f => f.kind === 'hard-coded' && f.places)
+  const fixed = run.findings.filter(f => f.fixedBy)
   return plural(run.findings.length, 'finding') + ', listed on the right: ' + kinds.map(([n, one, many]) => n + ' ' + (one === 'contrast' ? (n === 1 ? 'contrast failure' : 'contrast failures') : n === 1 ? one : many ?? one + 's')).join(', ') + '.'
+    + (fixed.length ? ' ' + fixed.map(f => f.token + (f.pairs?.[0]?.mode ? ' in ' + [...new Set(f.pairs.map(p => p.mode))].join(' and ') : '')).join(' and ') + ' already ' + (fixed.length === 1 ? 'has a pending fix.' : 'have pending fixes.') : '')
     + (first ? ' “' + first.action + '” drafts one change for ' + (first.places!.length === 1 ? 'the one place.' : 'all ' + first.places!.length + ' places.') : '') + ' Nothing changes until you apply it.'
 }
 
@@ -53,14 +64,14 @@ export function fixFinding(repo: Repo, id: string) {
   const run = runCheck(repo)
   const finding = run.findings.find(f => f.id === id)
   if (!finding) throw new Error('That finding is gone. The code or the system changed since Check ran.')
-  const draft = fixFor(readSystem(repo).system, finding)
+  const draft = finding.kind === 'type-scale' ? typeScaleDraft(readSystem(repo).system, sources(repo)) : fixFor(readSystem(repo).system, finding)
   if (!draft) throw new Error('This finding has no change Declar can draft.')
   const proposal = draftProposal(repo, draft, 'Declar')
   run.fixes = { ...run.fixes, [proposal.id]: finding }
   writeData(repo, file, run)
   const thread = threads(repo).find(t => t.id === run.thread)
   if (thread) {
-    const lines = finding.places?.length
+    const lines = finding.kind === 'hard-coded' ? finding.places?.length : 0
     const text = lines
       ? 'Drafted it: ' + (lines === 1 ? 'the place that writes ' : 'the ' + lines + ' places that write ') + finding.literal + ' would read ' + finding.token + '.' + (finding.sub.includes('Dark') ? '' : ' Nothing would look different; the values already match.') + (finding.left?.count ? ' I left ' + finding.left.count + ' other ' + finding.literal + ' values alone and say why on the right.' : '')
       : 'Drafted it: ' + draft.title.charAt(0).toLowerCase() + draft.title.slice(1) + '.'
@@ -75,15 +86,17 @@ export function noteDecision(repo: Repo, id: string, decision: 'apply' | 'reject
   const run = lastCheck(repo)
   const imported = importRun(repo)
   const finding = run?.fixes[id]
+  const typeScale = decision === 'apply' && imported?.proposal === id
   const threadId = finding ? run!.thread : imported?.proposal === id ? imported.thread : undefined
   const thread = threads(repo).find(t => t.id === threadId)
-  if (!thread) return
+  if (!thread) { if (typeScale) afterImportApplied(repo); return }
   const ws = workspace(repo)
   const version = 1 + ws.proposals.filter(p => p.status === 'applied').length
   let text: string
   if (decision === 'reject') text = 'Rejected. Nothing changed.'
-  else if (finding?.places) text = 'Applied. ' + (finding.places.length === 1 ? 'The place now reads ' : 'The ' + finding.places.length + ' places now read ') + finding.token + ', as version ' + version + '.' + (finding.sub.includes('follow the token') ? '' : ' Nothing looks different.') + ' Publishing opens it as a pull request.'
+  else if (finding?.kind === 'hard-coded' && finding.places) text = 'Applied. ' + (finding.places.length === 1 ? 'The place now reads ' : 'The ' + finding.places.length + ' places now read ') + finding.token + ', as version ' + version + '.' + (finding.sub.includes('follow the token') ? '' : ' Nothing looks different.') + ' Publishing opens it as a pull request.'
   else if (finding) text = 'Applied, as version ' + version + '.'
+  else if (imported?.typeScale === id) text = 'Applied. The font sizes are tokens in Typography now, as version ' + version + '. Publishing opens a pull request.'
   else {
     const captures = imported!.captures.filter(c => c.status === 'done')
     const findings = new Set(captures.flatMap(c => c.marks?.findings.map(f => f.id) ?? [])).size
@@ -91,6 +104,7 @@ export function noteDecision(repo: Repo, id: string, decision: 'apply' | 'reject
   }
   thread.messages.push({ role: 'assistant', text })
   saveThread(repo, thread)
+  if (typeScale) afterImportApplied(repo)
 }
 
 /** What the repo's stylesheets write out for Elevation, Motion and Radius and borders (shared/check.ts codeValues), read from the same files Check reads. */

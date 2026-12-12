@@ -1,6 +1,8 @@
 // Outside agents (design flow "Outside agents"): the Connect dialog, Settings' list of connected agents, and a change an agent drafted.
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { cssValue, resolveToken, type Proposal, type Token } from '../../shared/system.ts'
+import { stageOf } from '../../shared/changes.ts'
+import { ChangeRows, CompareStage } from './changes.tsx'
 import type { Workspace } from '../../shared/workspace.ts'
 import type { AgentId, AgentStatus, AgentsStatus } from '../../server/agents.ts'
 import { api } from '../api.ts'
@@ -151,7 +153,7 @@ export function AgentsSection({ projects, onManage }: { projects: { id: string; 
   useEffect(() => { void api.agentsOverview().then(setRows, () => setRows([])) }, [])
   if (!rows) return null
   const row = (mark: ReactNode, name: string, line: string, state: ReactNode, action: ReactNode) =>
-    <div className="srow"><span className="lgt">{mark}</span><span className="tx"><b>{name}</b><small>{line}</small></span><span className="sp" />{state}{action}</div>
+    <div className="srow" key={name}><span className="lgt">{mark}</span><span className="tx"><b>{name}</b><small>{line}</small></span><span className="sp" />{state}{action}</div>
   return <><div className="sbox2">
     {rows.length ? rows.map(agent => {
       const first = agent.projects[0]
@@ -177,24 +179,17 @@ export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }:
   const stale = pending && proposal.base !== workspace.revision && proposal.base !== 'empty'
   const acts = pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button><button className={cx('d-btn primary', stale && 'is-disabled')} aria-disabled={stale} onClick={() => { if (!stale) void decide('apply') }}>Apply change</button></>
   const tokens = proposal.changes.filter(c => c.kind === 'token').length
-  const what = proposal.changes.map((change, i) => {
-    const before = proposal.before[i]
-    if (change.kind === 'modes') return { icon: 'circle-half', title: 'Modes', note: (change.value ?? []).join(', ') || 'none' }
-    if (change.kind === 'code') return { icon: 'file-css', title: change.id, note: plural(change.value?.edits.length ?? 0, 'line') + ' of code' }
-    const title = change.kind === 'token' ? change.id : (change.value as { name?: string } | null)?.name || (before as { name?: string } | null)?.name || change.id
-    const icon = change.kind === 'token' ? 'square' : change.kind === 'component' ? 'cube' : 'book-open'
-    const note = !change.value ? 'removed' : !before ? 'new ' + change.kind : change.kind === 'token' ? (show(before as Token) && show(change.value as Token) ? show(before as Token) + ' → ' + show(change.value as Token) : 'changed') : 'changed'
-    return { icon, title, note }
-  })
+  const stage = stageOf(workspace.system, proposal, proposal.status === 'applied')
   const status = <><span className={cx('d-status', !pending && proposal.status)}>{pending ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</span>
     <span className="dim">&nbsp;· from {agent}, {ago(proposal.created)}</span></>
   return <>
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: workspace.repo.id, area: 'changes' }) }} line={stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· from {agent}, {ago(proposal.created)}</span></> : status} acts={acts || undefined} />
     <div className="body">
       {stale && <StaleBanner onRedraft={onRedraft} />}
+      {stage && (stage.now || stage.after) && <CompareStage stage={stage} applied={proposal.status === 'applied'} />}
       <div className="blk"><div className="why"><small>Why, from {agent}</small>{proposal.rationale}</div></div>
       <div className="blk"><h2 className="s">What changes<small>{tokens === proposal.changes.length ? plural(tokens, 'token') : plural(proposal.changes.length, 'change')}</small></h2>
-        <div className="pfl">{what.map((w, i) => <div className="pfw" key={i}><div className="pf"><span className="pi"><Icon name={w.icon} size={14} /></span><b>{w.title}</b><small>{w.note}</small></div></div>)}</div></div>
+        <ChangeRows workspace={workspace} proposal={proposal} applied={proposal.status === 'applied'} /></div>
       <div className="via"><AgentMark name={agent as AgentName} size={14} />{agent}{agent === 'Cursor' ? ', working in Cursor,' : agent === 'Claude Code' || agent === 'Codex' ? ', working in your terminal,' : ''} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>

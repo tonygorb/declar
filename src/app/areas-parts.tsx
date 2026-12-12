@@ -97,8 +97,7 @@ export const matches = (q: string, ...texts: string[]) => !q.trim() || texts.som
 
 
 export const Frame = ({ p, children, seg, on, onSeg }: { p: AreaProps; children: ReactNode; seg?: string[]; on?: string; onSeg?: (value: string) => void }) => {
-  const pending = pendingOf(p.workspace)
-  return <>{children}<FloatBar seg={seg} on={on} onSeg={onSeg} change={changeOf(pending.list, p.onReview)} /></>
+  return <>{children}<FloatBar seg={seg} on={on} onSeg={onSeg} /></>
 }
 
 

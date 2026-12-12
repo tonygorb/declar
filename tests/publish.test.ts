@@ -56,7 +56,7 @@ test('Publish opens one draft pull request with the system file and the code the
   assert.equal(preview.slug, 'declar-fixture/app')
   assert.equal(preview.behind, 0)
   assert.equal(preview.title, 'Focus ring in dark')
-  assert.deepEqual(preview.files.map(file => [file.path, file.what]), [['.declar/system.json', 'action.focus Dark: action.primary → white.a12'], ['src/styles.css', 'line 51']])
+  assert.deepEqual(preview.files.map(file => [file.path, file.what]), [['.declar/system.json', 'action.focus in Dark → white.a12'], ['src/styles.css', 'line 51']])
   const line = preview.files[1].diff.filter(d => d.mark !== ' ')
   assert.deepEqual(line, [{ a: 51, mark: '-', text: 'button:focus-visible { outline: 2px solid var(--blue); }' }, { b: 51, mark: '+', text: 'button:focus-visible { outline: 2px solid var(--action-focus); }' }])
   const thread = store.threads(app)[0]?.id
@@ -145,7 +145,7 @@ test('when main moves, Publish brings it in first; a conflict stops it and chang
   git(other, 'commit', '-q', '-am', 'Rule 20'); git(other, 'push', '-q', 'origin', 'main')
   const head = git(app.path, 'rev-parse', 'HEAD'), before = readFileSync(join(app.path, 'src/styles.css'), 'utf8')
   assert.deepEqual((await previewPublish(app)).conflict, ['src/styles.css'])
-  await assert.rejects(updateFromMain(app), /changes the same lines as your change in src\/styles\.css/)
+  await assert.rejects(updateFromMain(app), /main changed src\/styles\.css on the same lines\. Nothing was merged\./)
   assert.equal(git(app.path, 'rev-parse', 'HEAD'), head)
   assert.equal(readFileSync(join(app.path, 'src/styles.css'), 'utf8'), before)
 })

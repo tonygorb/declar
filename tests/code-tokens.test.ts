@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { codeValues } from '../shared/check.ts'
-import { borderDraft, elevationDraft, motionDraft } from '../shared/code-tokens.ts'
+import { codeValues, fontSizeUses } from '../shared/check.ts'
+import { borderDraft, elevationDraft, motionDraft, typeScaleDraft } from '../shared/code-tokens.ts'
 import { emptySystem } from '../shared/system.ts'
 import { revertDraft } from '../shared/changes.ts'
 
@@ -59,4 +59,16 @@ test('reverting a change that defines variables puts every line back', () => {
   const applied = apply(css, draft)
   const revert = revertDraft({ ...draft, before: draft.changes.map(() => null) })
   assert.equal(apply(applied, revert as never), css)
+})
+
+test('a type scale: each distinct font size becomes font.size.N, smallest first, and every place reads its token', () => {
+  const text = `:root {\n  --ink: #111;\n}\nh1 { font-size: 32px; }\np { font-size: 14px; }\nsmall { font-size: 0.75rem; }\n.lead { font-size: 14px; }\n.x { font-size: var(--ink); }\n`
+  const draft = typeScaleDraft(system, [{ path: 'app.css', text }])!
+  assert.deepEqual(draft.changes.filter(c => c.kind === 'token').map(c => c.id), ['font.size.1', 'font.size.2', 'font.size.3'])
+  const out = apply(text, draft as never)
+  assert.match(out, /^:root \{\n  --font-size-1: 0.75rem;\n  --font-size-2: 14px;\n  --font-size-3: 32px;\n  --ink: #111;/)
+  assert.match(out, /h1 \{ font-size: var\(--font-size-3\); \}/)
+  assert.match(out, /\.lead \{ font-size: var\(--font-size-2\); \}/)
+  assert.equal(fontSizeUses([{ path: 'app.css', text: out }]).length, 0)
+  assert.equal(typeScaleDraft(system, [{ path: 'app.css', text: out }]), undefined)
 })

@@ -201,6 +201,34 @@ function codeEdits(repo: Repo, changes: Change[]) {
   }
   return out
 }
+/** The line above and the line below each code edit, as the file reads now: before the edit while the change is pending or rejected,
+ *  after it once applied (the change page's diff, design sc-change). One list per change, one entry per edit, in the edit's order. */
+export function codeContext(repo: Repo, id: string) {
+  const item = proposals(repo).find(candidate => candidate.id === id)
+  if (!item) throw new Error('This change no longer exists.')
+  const applied = item.status === 'applied'
+  const files = new Map<string, string[]>()
+  return item.changes.map(change => {
+    if (change.kind !== 'code' || !change.value) return []
+    const path = resolve(repo.path, change.id)
+    if (!path.startsWith(repo.path + '/') || !existsSync(path) || realpathSync(path) !== path) return change.value.edits.map(() => ({}))
+    const lines = files.get(path) ?? readFileSync(path, 'utf8').split(/\r?\n/)
+    files.set(path, lines)
+    // Once applied the file holds every earlier edit's new lines: later edits sit that much further down
+    const sorted = [...change.value.edits].sort((a, b) => a.line - b.line)
+    let shift = 0
+    const found = new Map<typeof sorted[number], { above?: { a: number; b: number; text: string }; below?: { a: number; b: number; text: string } }>()
+    for (const edit of sorted) {
+      const was = edit.before.split('\n').length, now = edit.after.split('\n').length
+      const top = (applied ? edit.line + shift : edit.line) - 1
+      const span = applied ? now : was
+      const above = top > 0 ? lines[top - 1] : undefined, below = lines[top + span]
+      found.set(edit, { ...(above !== undefined ? { above: { a: edit.line - 1, b: edit.line - 1 + shift, text: above } } : {}), ...(below !== undefined ? { below: { a: edit.line + was, b: edit.line + now + shift, text: below } } : {}) })
+      shift += now - was
+    }
+    return change.value.edits.map(edit => found.get(edit) ?? {})
+  })
+}
 function writeCode(repo: Repo, changes: Change[]) {
   for (const [path, text] of codeEdits(repo, changes)) writeFileSync(path, text)
 }

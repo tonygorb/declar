@@ -146,7 +146,8 @@ export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposa
   </div>
 }
 
-export function Thread({ state, workspace, onReview, onReject, onUndo, extra }: {
+export function Thread({ state, workspace, onReview, onReject, onUndo, extra, shown }: {
+  shown?: string  // the change whose page is open: its card says Pending instead of offering Reject and Review again
   state: ConversationState; workspace: Workspace; onReview: (id: string) => void; onReject: (id: string) => void; onUndo?: (id: string) => void
   // What a turn adds to its text (steps, a question, next steps): drawn by the flow that wrote it (library.tsx)
   extra?: (message: ChatMessage, where: 'before' | 'after') => ReactNode
@@ -166,7 +167,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra }: 
         : <div className="d-ans"><Markdown>{message.text}</Markdown></div>}
       {message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
       {extra?.(message, 'after')}
-      {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
+      {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
     </div>
   })
   if (run) {
@@ -174,7 +175,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra }: 
     turns.push(<div className="d-turn" key="run">
       <div className="d-meta"><Mark /><b>Declar</b><Elapsed since={run.started} /></div>
       {run.log.length > 0 && <ul className="d-steps">{run.log.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}
-      <div className="d-status-line"><Dots />{statusLine(run.steps[run.steps.length - 1]?.text)}…</div>
+      <div className="d-status-line"><Dots />{run.live ? 'Writing the answer' : statusLine(run.steps[run.steps.length - 1]?.text)}…</div>
       {run.live && <div className="d-ans"><Markdown>{run.live}</Markdown></div>}
     </div>)
   } else if (last && (last.error || last.stopped) && !(thread && last.thread === thread.id && messages.length && messages[messages.length - 1].role === 'assistant')) {
@@ -183,7 +184,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra }: 
       <div className="d-meta"><Mark /><b>Declar</b></div>
       {last.live && <div className="d-ans"><Markdown>{last.live}</Markdown></div>}
       {last.stopped ? <div className="d-note dim">Stopped.</div>
-        : <div className="d-note"><Icon name="x-circle" size={14} /><span>{last.error ? 'Declar stopped: ' + last.error.replace(/\.$/, '') + '. Nothing was applied.' : 'Declar couldn’t finish this answer.'}</span>
+        : <div className="d-note"><Icon name="x-circle" size={14} /><span>{last.error ? 'Declar stopped: ' + last.error.replace(/\.$/, '') + '. Nothing was saved.' : 'Declar couldn’t finish this answer.'}</span>
           <button className="d-btn on-window" onClick={() => last.text && void state.send(last.text, [])}><Icon name="arrow-counter-clockwise" size={14} />Try again</button></div>}
     </div>)
   }
@@ -208,7 +209,7 @@ export function Composer({ state, connections, placeholder, attached, setAttache
   const canSend = !!text.trim() && !state.busy && !notReady && !sample
   const submit = () => { if (!canSend) return; void state.send(text, attached.map(item => item.key)); setText(''); setAttached([]) }
   const close = useCallback(() => setMenu(''), [])
-  return <div className={cx('d-win d-comp', over && 'drop')} style={{ position: 'relative' }}
+  return <><div className={cx('d-win d-comp', over && 'drop')} style={{ position: 'relative' }}
     onDragOver={onFiles && !sample ? event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } } : undefined} onDragLeave={() => setOver(false)}
     onDrop={onFiles && !sample ? event => { if (!hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && onFiles(found)) } : undefined}>
     {notReady && <div className="warn">{engines[state.engine]} {engineState.state === 'unavailable' ? 'isn’t installed on this computer.' : 'isn’t signed in.'} <button className="lnk" onClick={() => openSettings('Agents')}>Open Settings</button></div>}
@@ -236,4 +237,6 @@ export function Composer({ state, connections, placeholder, attached, setAttache
         : <button className={cx('d-ib send', !canSend && 'is-disabled')} aria-label="Send" disabled={!canSend} onClick={submit}><Icon name="arrow-up" size={14} /></button>}
     </div>
   </div>
+  {state.busy && !!text.trim() && <div className="busy-note">Declar is still working here. Send opens when it ends.</div>}
+  </>
 }

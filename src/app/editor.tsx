@@ -62,6 +62,7 @@ function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Wor
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [menu, setMenu] = useState(false)
+  const [focused, setFocused] = useState('')  // the value being typed: a reference reads as its chip until then
   const result = useMemo(() => {
     try { return { draft: editTokenDraft(system, id, { description, values }), error: '' } } catch (e) { return { draft: undefined, error: (e as Error).message } }
   }, [system, id, description, values])
@@ -84,13 +85,17 @@ function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Wor
     {editable
       ? <div className="d-props c1">{columns.map(mode => {
         const swatch = token.type === 'color' ? swatchOf(system, values[mode] ?? '', mode || undefined) : undefined
-        return <label className="d-prop" key={mode}>{modes.length > 0 && <small>{mode}</small>}{token.type === 'color' && <span className="d-sw" style={swatch ? { background: swatch } : undefined} />}
+        const ref = /^\{([^{}]+)\}$/.exec((values[mode] ?? '').trim())?.[1]
+        const chip = ref && focused !== mode
+        return <label className="d-prop" key={mode}>{modes.length > 0 && <small>{mode}</small>}{!chip && token.type === 'color' && <span className="d-sw" style={swatch ? { background: swatch } : undefined} />}
+          {chip && <span className="d-alias">{token.type === 'color' ? <span className="d-sw" style={swatch ? { background: swatch } : undefined} /> : <Icon name="link-simple" size={12} />}{ref}</span>}
           <input value={values[mode] ?? ''} placeholder={mode && mode !== modes[0] ? 'Same as ' + modes[0] : ''} aria-label={label(mode)} spellCheck={false}
+            style={chip ? { position: 'absolute', inset: 0, opacity: 0, width: '100%' } : undefined} onFocus={() => setFocused(mode)} onBlur={() => setFocused('')}
             onChange={event => { setValues({ ...values, [mode]: event.target.value }); setError('') }} /></label>
       })}</div>
       : <div className="d-props c1">{columns.map(mode => <div className="d-prop wide" key={mode}>{modes.length > 0 && <small>{mode}</small>}<span className="ro" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{valueToText(token, mode || undefined)}</span></div>)}
         <small className="ro" style={{ font: 'var(--type-label)' }}>Declar edits this kind of value through the conversation. Ask it for the change.</small></div>}
-    {pending.length > 0 && <div className="d-banner" style={{ margin: '8px 0 0' }}><Icon name="git-diff" size={14} /><span>Pending: {pending[0].title}</span><span className="sp" style={{ flex: 1 }} />
+    {pending.length > 0 && <div className="d-banner" style={{ margin: '8px 0 0' }}><Icon name="git-diff" size={14} /><span>Pending: {pendingText(system, pending[0], id) || pending[0].title}</span><span className="sp" style={{ flex: 1 }} />
       <button className="d-btn on-window" onClick={() => onReview(pending[0].id)}>Review</button></div>}
     {pairs.length > 0 && <><div className="lbl">Contrast · {pairs[0].kind === 'ring' ? 'a ring needs 3' : 'text needs ' + pairs[0].need}</div>
       <div className="ctr2 cols" style={{ '--n': columns.length } as React.CSSProperties}>
@@ -98,6 +103,23 @@ function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Wor
         {pairs.map(pair => <PairRow key={pair.bg} pair={pair} columns={columns} />)}</div></>}
     <div className="lbl">Code</div><div className="d-props c1"><div className="d-prop"><small>CSS</small>var({cssName(id)})</div></div>
   </Shell>
+}
+// What a pending change does to this token, in the design's words: "Dark to action.text, 7.1 to 9.2" (the modes it changes, what they point to, and
+// how the token then reads on the surfaces). A change that doesn't redraw this color is described by its title.
+function pendingText(system: System, proposal: Workspace['proposals'][number], id: string) {
+  const change = proposal.changes.find(item => item.kind === 'token' && item.id === id)
+  if (!change || change.kind !== 'token' || !change.value) return ''
+  try {
+    const next = applyChanges(system, [change])
+    const now = system.tokens[id], after = next.tokens[id]
+    const modes = modesOf(system).length ? modesOf(system) : ['']
+    const changed = modes.filter(mode => valueToText(now, mode || undefined) !== valueToText(after, mode || undefined))
+    if (!changed.length) return ''
+    const targets = [...new Set(changed.map(mode => valueToText(after, mode || undefined).replace(/^\{(.*)\}$/, '$1')))]
+    const ratios = contrastPairs(next).filter(pair => pair.fg === id).flatMap(pair => changed.map(mode => pair.modes[mode]?.ratio)).filter((n): n is number => typeof n === 'number')
+    const range = ratios.length ? (ratioText(Math.min(...ratios)) === ratioText(Math.max(...ratios)) ? ratioText(Math.min(...ratios)) : ratioText(Math.min(...ratios)) + ' to ' + ratioText(Math.max(...ratios))) : ''
+    return changed.map(mode => mode || 'Value').join(' and ') + ' to ' + targets.join(' and ') + (range ? ', ' + range : '')
+  } catch { return '' }
 }
 function PairRow({ pair, columns }: { pair: ReturnType<typeof contrastPairs>[number]; columns: string[] }) {
   return <>
@@ -168,11 +190,13 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
   // Say what is wrong once a value is in, or the name is taken; an empty form is not an error
   const shownError = Object.values(values).some(value => value.trim()) || /already exists/.test(attempt.error) ? attempt.error : ''
   const title = area === 'color' ? 'Add color token' : area === 'typography' ? 'Add typography token' : 'Add ' + area + ' token'
-  const holder = type === 'color' ? '#304EE2 or {token.name}' : type === 'dimension' ? '12px' : type === 'fontWeight' ? '500' : 'Geist, system-ui'
+  const holder = type === 'color' ? 'Pick a color or a token' : type === 'dimension' ? '12px' : type === 'fontWeight' ? '500' : 'Geist, system-ui'
   const pick = (mode: string) => type === 'color' ? swatchOf(system, values[mode] ?? '', mode || undefined) : undefined
   const pretty = (value: string) => ({ fontFamily: 'Font family', fontWeight: 'Font weight' } as Record<string, string>)[value] ?? value
+  // Once a value is in, a text or ring color is measured on every surface, as in the panel
+  const pairs = useMemo(() => { try { return attempt.draft && type === 'color' ? contrastPairs(applyChanges(system, attempt.draft.changes)).filter(pair => pair.fg === key) : [] } catch { return [] } }, [attempt.draft, system, key, type])
   const groupLabel = (g: string) => g[0].toUpperCase() + g.slice(1)
-  return <Dialog title={title} width={460} close={close}>
+  return <Dialog title={title} icon={area === 'color' ? 'palette' : undefined} width={460} close={close}>
     <div className="mv">
       <div className="fl2"><small>Group</small>{making
         ? <div className="in"><input autoFocus value={group} onChange={event => { setGroup(event.target.value.toLowerCase().replace(/[^a-z0-9.-]/g, '')); setError('') }} placeholder="New group" aria-label="New group" spellCheck={false} />
@@ -186,7 +210,10 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
       <div className="in">{type === 'color' && <span className="esw" style={pick(mode) ? { background: pick(mode) } : undefined} />}
         <input value={values[mode] ?? ''} onChange={event => { setValues({ ...values, [mode]: event.target.value }); setError('') }} spellCheck={false} aria-label={mode || 'Value'}
           placeholder={mode && mode !== columns[0] ? 'Same as ' + columns[0] : holder} /></div></label>)}</div>
-    <p className="note">Saving makes a change you review.</p>
+    {pairs.length > 0 && <><div className="lbl" style={{ font: 'var(--type-label)', color: 'var(--ink-3)' }}>Contrast · {pairs[0].kind === 'ring' ? 'a ring needs 3' : 'text needs ' + pairs[0].need}</div>
+      <div className="ctr2 cols" style={{ '--n': columns.length } as React.CSSProperties}><span className="h" />{columns.map(mode => <span className="h n" key={mode}>{mode}</span>)}
+        {pairs.map(pair => <PairRow key={pair.bg} pair={pair} columns={columns} />)}</div></>}
+    <p className="note">{area === 'color' ? 'Contrast on each surface shows once a value is in. ' : ''}Saving makes a change you review.</p>
     {(error || shownError) && <p className="d-err">{error || shownError}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
       <button className="d-btn primary" disabled={!attempt.draft || busy} onClick={() => void save(workspace, attempt.draft, saved, setError, setBusy)}>Save as change</button></div>
@@ -205,7 +232,7 @@ export function AddModeDialog({ workspace, close, saved }: { workspace: Workspac
   const attempt = useMemo(() => {
     try { return { draft: addModeDraft(system, { name, from: modes.length ? from : undefined, first: modes.length ? undefined : first }), error: '' } } catch (e) { return { draft: undefined, error: name.trim() ? (e as Error).message : '' } }
   }, [system, name, from, first, modes.length])
-  return <Dialog title="Add mode" lede="Every token gets a value in the new mode. They start as copies, so nothing looks different until you change them." width={440} close={close}>
+  return <Dialog title="Add mode" icon="circle-half" lede="Every token gets a value in the new mode. They start as copies, so nothing looks different until you change them." width={440} close={close}>
     <label className="fl2"><small>Name</small><div className="in"><input value={name} onChange={event => { setName(event.target.value); setError('') }} placeholder="High contrast" aria-label="Name" /></div></label>
     {modes.length > 0
       ? <div className="fl2"><small>Start from</small><Select label="Start from" value={from} onChange={setFrom} options={modes.map(m => ({ value: m, label: m }))} /></div>

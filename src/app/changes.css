@@ -10,3 +10,7 @@ a.li { color: inherit; text-decoration: none; }
 .d-turn .d-meta .live { font-variant-numeric: tabular-nums; }
 .d-change .prev.lt { box-shadow: inset 0 0 0 1px var(--line); } .d-change .prev.lt .pv small { color: var(--ink-3); } .d-change .prev.lt .pv small b, .d-change .prev.lt .i { color: var(--ink); }
 .pendnote { margin: 16px 0 0; font: var(--type-label); color: var(--ink-3); }
+/* Long values (a cubic-bezier, a shadow) wrap inside their half of the stage instead of widening it */
+.cmp { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.cmp .cc { min-width: 0; }
+.cmp .cl, .cmp .cf { flex-wrap: wrap; overflow-wrap: anywhere; }
