@@ -1,0 +1,157 @@
+// The app frame, drawn with the design's own markup and classes (tools/screens.py: sidebar, rail, appshell, conv, composer, shell;
+// tools/components.py: abar, area_menu, fbar, phead, toolbar). Class names stay the design's so hub/screens.css and
+// hub/components.css apply unchanged.
+import { useEffect, useRef, type ReactNode } from 'react'
+import type { Project } from '../../shared/workspace.ts'
+import { AgentMark, Icon, Logo, type AgentName } from './icons.tsx'
+import { go, href, type Area, areas, viewsOf } from './route.ts'
+
+export const cx = (...names: (string | false | undefined | null)[]) => names.filter(Boolean).join(' ')
+
+// ---------- Outside a project (D027, Surf): the open sidebar
+export function Sidebar({ on, projects, current, account, initials, accountOpen, onAccount, onSearch }: {
+  on: 'home' | 'projects' | 'library' | 'search' | ''; projects: Project[]; current?: string; account: string; initials: string
+  accountOpen: boolean; onAccount: () => void; onSearch: () => void
+}) {
+  const nv = (key: string, icon: string, text: string, to?: string, action?: () => void) =>
+    <a className={cx('nv', on === key && 'on')} href={to} onClick={action ? e => { e.preventDefault(); action() } : undefined}><Icon name={icon} />{text}</a>
+  return <nav className="d-side" aria-label="Declar">
+    <span className="brand"><span className="mark"><Logo size={14} /></span>Declar</span>
+    {nv('search', 'magnifying-glass', 'Search', '#', onSearch)}
+    {nv('home', 'house', 'Home', href({ page: 'home' }))}
+    {nv('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
+    {!!projects.length && <span className="lbl">Projects</span>}
+    {projects.map(project => <a key={project.id} className={cx('pj', project.id === current && 'on')} href={href({ page: 'project', id: project.id, area: 'overview' })}>
+      <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} />{project.title}</a>)}
+    <span className="sp" style={{ flex: 1 }} />
+    {nv('library', 'books', 'Library', href({ page: 'library' }))}
+    <button className={cx('acct', accountOpen && 'is-open')} onClick={onAccount} aria-expanded={accountOpen}><span className="d-av">{initials}</span>{account}</button>
+  </nav>
+}
+
+// ---------- Inside a project (D027): the sidebar folds to icons
+export function Rail({ on, initials, onSearch, onAccount, onConversation, news }: {
+  on: 'home' | 'projects' | 'library' | 'search' | ''; initials: string; onSearch: () => void; onAccount: () => void; onConversation: () => void; news: boolean
+}) {
+  const ri = (key: string, icon: string, title: string, to?: string, action?: () => void) =>
+    <a className={cx('d-ri', on === key && 'on')} title={title} aria-label={title} href={to || '#'} onClick={action ? e => { e.preventDefault(); action() } : undefined}><Icon name={icon} /></a>
+  return <nav className="d-rail" aria-label="Declar">
+    <span className="mark"><Logo size={14} /></span>
+    <button className="d-ri conv" title="Conversation (⌘J)" aria-label="Conversation" onClick={onConversation}><Icon name="chat-teardrop-text" />{news && <i className="cdot" />}</button>
+    {ri('search', 'magnifying-glass', 'Search (⌘K)', undefined, onSearch)}
+    {ri('home', 'house', 'Home', href({ page: 'home' }))}
+    {ri('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
+    <span className="sp" />
+    {ri('library', 'books', 'Library', href({ page: 'library' }))}
+    <button className="d-av" onClick={onAccount} aria-label="Account">{initials}</button>
+  </nav>
+}
+
+export function AppShell({ side, top, children, over }: { side: ReactNode; top?: ReactNode; children: ReactNode; over?: ReactNode }) {
+  return <div className="app">{side}<main className="apage"><div className="d-top">{top}</div>{children}</main>{over}</div>
+}
+
+export function ProjectShell({ rail, left, children, over }: { rail: ReactNode; left: ReactNode; children: ReactNode; over?: ReactNode }) {
+  return <div className="shell">{rail}<div className="left">{left}</div><main className="page">{children}</main>{over}</div>
+}
+
+// ---------- The bar inside a project: the area at top left, the area's views centered, Publish at right
+export function AreaBar({ id, area, view, open, onArea, right }: { id: string; area: Area; view?: string; open: boolean; onArea: () => void; right: ReactNode }) {
+  const views = viewsOf(area)
+  return <div className="d-pbar">
+    <button className={cx('d-sub', open && 'is-open')} onClick={onArea} aria-expanded={open}>{areas[area].title}<Icon name="caret-down" size={14} /></button>
+    {views && <span className="d-ptabs">{views.map(v => <a key={v.id} className={v.id === (view || views[0].id) ? 'on' : ''} href={href({ page: 'project', id, area, view: v.id })}>{v.title}</a>)}</span>}
+    <span className="sp" />{right}
+  </div>
+}
+
+export function AreaMenu({ id, on, counts, close }: { id: string; on: Area; counts: Partial<Record<Area, number>>; close: () => void }) {
+  const rows: ReactNode[] = []
+  for (const group of [['overview', 'screens', 'changes'], ['color', 'typography', 'spacing', 'radius'], ['components', 'guidelines']] as Area[][]) {
+    if (rows.length) rows.push(<div className="sep" key={'sep' + rows.length} />)
+    for (const area of group) rows.push(<a key={area} className={cx('it', area === on && 'on')} href={href({ page: 'project', id, area })} onClick={close}>
+      <span>{areas[area].title}</span><span className="sp" /><small>{counts[area] ?? ''}</small>{area === on ? <Icon name="check" size={14} /> : <span style={{ width: 14 }} />}</a>)
+  }
+  return <Popover className="d-menu" style={{ width: 220 }} close={close}>{rows}</Popover>
+}
+
+// Floating at the bottom of the page (Surf): this view's filter, and the system's check status at the right.
+export function FloatBar({ seg, on, onSeg, checks }: { seg?: string[]; on?: string; onSeg?: (value: string) => void; checks?: string }) {
+  const ok = checks === 'No findings'
+  return <div className="fb">
+    {seg && <span className="seg">{seg.map(s => <button key={s} className={s === on ? 'on' : ''} onClick={() => onSeg?.(s)}>{s}</button>)}</span>}
+    <span className="fr">{checks && <span className="ck"><Icon name={ok ? 'check-circle' : 'warning'} size={14} />{checks}</span>}</span>
+  </div>
+}
+
+// A large title in the centered page column, a short factual line, the page's own actions, then the toolbar.
+export function PageHead({ title, line, acts, up, tools }: { title: string; line?: ReactNode; acts?: ReactNode; up?: { text: string; to: string }; tools?: ReactNode }) {
+  return <>
+    <div className="d-ph">{up && <a className="up" href={up.to}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />{up.text}</a>}
+      <div className="row"><h1>{title}</h1><div className="acts">{acts}</div></div>
+      {line && <p>{line}</p>}</div>
+    {tools}
+  </>
+}
+
+// ---------- The conversation window: the project's name heads it (Surf); the caret opens the project menu
+export function Conversation({ name, color, menuOpen, onMenu, historyOpen, onHistory, onNew, children }: {
+  name: string; color: string; menuOpen: boolean; onMenu: () => void; historyOpen: boolean; onHistory: () => void; onNew: () => void; children: ReactNode
+}) {
+  const end = useRef<HTMLDivElement>(null)
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) })
+  return <div className="d-win">
+    <div className="d-wh">
+      <button className={cx('pjn', menuOpen && 'is-open')} onClick={onMenu} aria-expanded={menuOpen}>
+        <span className="pjdot" style={{ background: color, width: 12, height: 12, borderRadius: 'var(--radius-4)' }} />{name}<Icon name="caret-down" size={14} /></button>
+      <span className="sp" />
+      <button className={cx('d-ib', historyOpen && 'is-on')} title="Conversations" aria-label="Conversations" onClick={onHistory}><Icon name="clock-counter-clockwise" /></button>
+      <button className="d-ib" title="New conversation (⌘N)" aria-label="New conversation" onClick={onNew}><Icon name="plus" /></button>
+    </div>
+    <div className="d-thread">{children}<div ref={end} /></div>
+  </div>
+}
+
+export const Mark = () => <span className="d-mk"><Logo size={9} /></span>
+
+export function Engine({ name, off, onClick }: { name: AgentName; off?: boolean; onClick?: () => void }) {
+  return <button className={cx('d-engine', off && 'off')} onClick={onClick} type="button"><AgentMark name={name} size={14} />{name}<Icon name="caret-down" size={12} /></button>
+}
+
+// ---------- Popovers and dialogs
+export function Popover({ className, style, close, children }: { className: string; style?: React.CSSProperties; close: () => void; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const down = (event: PointerEvent) => { if (box.current && !box.current.contains(event.target as Node) && !(event.target as Element).closest?.('[aria-expanded="true"]')) close() }
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    document.addEventListener('pointerdown', down); document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
+  }, [close])
+  return <div ref={box} className={className} style={style} role="menu">{children}</div>
+}
+
+// A dialog opens with its icon in a soft tile and a close button (screens._dialog_head), centered over a scrim.
+export function Dialog({ title, lede, icon, width = 520, danger, close, children, head }: {
+  title: string; lede?: ReactNode; icon?: string; width?: number; danger?: boolean; close: () => void; children: ReactNode; head?: ReactNode
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    document.addEventListener('keydown', key)
+    // A field takes focus; otherwise the dialog itself, so no ring shows before the keyboard is used
+    const field = box.current?.querySelector<HTMLElement>('input, textarea')
+    if (field) field.focus(); else box.current?.focus()
+    return () => document.removeEventListener('keydown', key)
+  }, [close])
+  return <div className="scrim" onPointerDown={event => { if (event.target === event.currentTarget) close() }}>
+    <div ref={box} tabIndex={-1} className={cx('d-dialog', icon && 'has-head')} data-danger={danger ? '1' : undefined} style={{ width }} role="dialog" aria-modal="true" aria-label={title}>
+      {head ?? <>
+        {icon && <button className="dx" onClick={close} aria-label="Close"><Icon name="x" size={14} /></button>}
+        {icon && <span className="dtile"><Icon name={icon} size={20} /></span>}
+        <div><h3>{title}</h3>{lede && <p>{lede}</p>}</div>
+      </>}
+      {children}
+    </div>
+  </div>
+}
+

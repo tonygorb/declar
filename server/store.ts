@@ -4,9 +4,10 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { applyChanges, emptySystem, makeProposal, validateSystem, type Proposal, type System } from '../shared/system.ts'
+import { applyChanges, emptySystem, makeProposal, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
-import { defaultProfile, type Profile, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
+import { defaultProfile, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
+const cssColor = (token: ReturnType<typeof resolveToken>) => cssValue(token as Token)
 import { formatLike } from './format.ts'
 
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
@@ -60,17 +61,39 @@ function withLock<T>(path: string, action: () => T): T {
 }
 
 const settingsPath = join(dataPath, 'settings.json')
-type Settings = { profile: Profile; recent: Repo[] }
+type Settings = { profile: Profile; recent: Repo[]; onboarded?: boolean }
 const settings = () => read<Settings>(settingsPath, { profile: defaultProfile, recent: [] })
 
 export function rememberRepo(repo: Repo) {
   withLock(join(dataPath, 'settings.lock'), () => {
     const value = settings()
-    write(settingsPath, { ...value, recent: [repo, ...value.recent.filter(item => item.id !== repo.id)].slice(0, 12) })
+    write(settingsPath, { ...value, recent: [{ ...repo, opened: new Date().toISOString() }, ...value.recent.filter(item => item.id !== repo.id)].slice(0, 12) })
   })
 }
 
 export const getSettings = settings
+// Remove from Declar: the repo and its .declar folder stay on disk; only Declar's list forgets it.
+export function forgetRepo(id: string) {
+  withLock(join(dataPath, 'settings.lock'), () => {
+    const value = settings()
+    write(settingsPath, { ...value, recent: value.recent.filter(item => item.id !== id) })
+  })
+  return settings().recent
+}
+export function setOnboarded() {
+  withLock(join(dataPath, 'settings.lock'), () => write(settingsPath, { ...settings(), onboarded: true }))
+}
+// The name the welcome greets, from git's own config. Declar never asks for it.
+export function gitName() {
+  try { return gitSync(homedir(), 'config', '--global', 'user.name') || undefined } catch { return undefined }
+}
+// owner/name when origin is on GitHub, so Project settings can say where Publish goes.
+export function remoteOf(repo: Repo) {
+  try {
+    const url = gitSync(repo.path, 'remote', 'get-url', 'origin')
+    return url.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/)?.[1]
+  } catch { return undefined }
+}
 export function setProfile(input: unknown) {
   const profile = z.object({ name: z.string().trim().min(1).max(70), initials: z.string().trim().min(1).max(4), theme: z.enum(['system', 'light', 'dark']), provider: z.enum(['claude', 'codex']) }).parse(input)
   withLock(join(dataPath, 'settings.lock'), () => write(settingsPath, { ...settings(), profile }))
@@ -132,7 +155,7 @@ export function initSystem(repo: Repo, input: unknown) {
 export function draftProposal(repo: Repo, input: unknown, author: string, base?: string) {
   return withLock(area(repo, 'system.lock'), () => {
     const source = readSystem(repo)
-    if (!source.initialized) throw new Error('Create a design system first.')
+    // A repo without a system file can take a change too; applying it writes the file (Import from code, first run).
     if (base && source.revision !== base) throw new Error('The system changed. Start a fresh proposal from the current revision.')
     const item = makeProposal(input, source.system, source.revision, author)
     write(area(repo, 'proposals.json'), [item, ...proposals(repo)])
@@ -160,6 +183,37 @@ export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reje
       item.status = 'applied'
     }
     write(area(repo, 'proposals.json'), source.proposals)
+  })
+  return workspace(repo)
+}
+
+// Every project Declar knows, with what its card shows: the system's name, four of its colors and its font.
+const cardRoles = ['action.primary', 'ink.primary', 'ink.muted', 'surface.quiet']
+export function projects(): Project[] {
+  return settings().recent.map(repo => {
+    try {
+      const current = getRepo(repo.path)
+      const { system, initialized } = readSystem(current)
+      const colors = Object.entries(system.tokens).filter(([, token]) => token.type === 'color')
+      const pick = cardRoles.map(role => colors.find(([key]) => key === role)).filter(Boolean) as typeof colors
+      const shown = (pick.length === 4 ? pick : colors.slice(0, 4)).map(([key]) => { try { return cssColor(resolveToken(system.tokens, key)) } catch { return '' } }).filter(Boolean)
+      const family = Object.entries(system.tokens).find(([, token]) => token.type === 'fontFamily')
+      const font = family ? [family[1].value].flat()[0] as string : undefined
+      const pending = proposals(current).filter(item => item.status === 'pending').length
+      return { ...current, opened: repo.opened, title: initialized ? system.name : current.name, initialized, colors: shown, font, pending, remote: remoteOf(current) }
+    } catch { return { ...repo, title: repo.name, initialized: false, colors: [], pending: 0 } }
+  })
+}
+
+// Project settings: the system's name, description and contrast level, written to the repo's system file.
+export function saveSettings(repo: Repo, input: unknown) {
+  const next = z.object({ name: z.string().trim().min(1).max(120), description: z.string().trim().max(4000), contrast: z.enum(['AA', 'AAA']) }).parse(input)
+  withLock(area(repo, 'system.lock'), () => {
+    assertCanonicalPath(repo)
+    const source = readSource(repo)
+    if (!source.initialized) throw new Error('Create a design system first.')
+    const updated = validateSystem({ ...source.system, name: next.name, description: next.description, contrast: next.contrast === 'AA' ? undefined : next.contrast })
+    writeText(join(repo.path, systemFile), formatLike(updated, source.raw))
   })
   return workspace(repo)
 }

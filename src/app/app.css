@@ -1,0 +1,52 @@
+/* What a working app needs on top of the design's static frames: native controls reset to the design's look, real hover
+   where a frame only drew .is-hover, and the overlay positions of a real viewport. No new visual language. */
+:root { --track-display: var(--type-page-letter-spacing); --track-title: var(--type-title-letter-spacing); --track-heading: var(--type-heading-letter-spacing); }
+html, body { margin: 0; background: var(--page); }
+:where(.d button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; }
+:where(.d button:disabled) { cursor: default; }
+:where(.d a) { color: inherit; text-decoration: none; }
+:where(.d input, .d textarea) { font: inherit; color: inherit; background: none; border: 0; outline: 0; padding: 0; margin: 0; }
+:where(.d textarea) { resize: none; }
+:where(.d button, .d a):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--r-inner); }
+.d .d-btn:disabled { opacity: .4; }
+
+/* The composer's text area fills the design's .ta line */
+.d-comp .ta textarea { display: block; width: 100%; min-height: 40px; max-height: 200px; padding: 0; font: var(--type-body); field-sizing: content; }
+.d-comp .ta textarea::placeholder { color: var(--ink-4); }
+.home .hc .ta textarea { min-height: 72px; }
+.d-search .in input { flex: 1; font: inherit; }
+.d-search .r { width: 100%; }
+.psr input.in { flex: 1; min-width: 0; text-align: right; font: var(--type-body); }
+.psr .two button { padding: 4px 12px; border-radius: 999px; color: var(--ink-3); } .psr .two button.on { background: var(--page); color: var(--ink); box-shadow: 0 1px 2px var(--black-a8); }
+.sbox2 .two button { display: inline-flex; align-items: center; gap: 6px; }
+.d-menu button.it, .d-menu a.it { width: 100%; }
+.hist .r { width: 100%; text-align: left; display: grid; }
+.d-run { display: flex; }
+.pk { width: 100%; text-align: left; } .pk:disabled { opacity: .5; }
+.obyou { display: block; margin-left: auto; }
+.gcard .gt { display: grid; }
+.ovk { color: inherit; }
+.d-err { margin: 0; font: var(--type-label); color: var(--danger); }
+.dim { color: var(--ink-3); }
+
+/* Real hover where the design drew only the mock state */
+.d-side .nv:hover:not(.on), .d-side .pj:hover:not(.on), .d-side .acct:hover { background: var(--hover); }
+.d-ri:hover:not(.on) { background: var(--hover); }
+.hs:hover { background: var(--hover); color: var(--ink); }
+.d-menu .it:hover { background: var(--hover); }
+.np-o:hover:not(.on) { background: var(--hover); }
+.pk:hover:not(:disabled) { background: var(--hover); }
+
+/* Overlays are placed for a real window: the area menu follows the bar, the account menu sits by the account */
+.shell .area-pop { left: calc(56px + 360px + 26px) !important; }
+@media (max-width: 1279px) { .shell .area-pop { left: calc(56px + 320px + 26px) !important; } }
+@media (max-width: 1119px) {
+  .shell .area-pop { left: calc(56px + 26px) !important; }
+  /* ⌘J or the rail's conversation button lays the conversation over the page */
+  .conv-open .shell > .left { display: grid; position: absolute; left: 56px; top: 0; bottom: 0; width: 360px; z-index: 4; background: var(--page); padding: 8px; box-shadow: var(--elev-float, 0 8px 24px var(--black-a12)); }
+}
+/* The card's "…" shows on hover, as the design draws it on the hovered card only */
+.gcard .more { opacity: 0; transition: opacity .12s ease; } .gcard:hover .more, .gcard .more[aria-expanded="true"], .gcard .more:focus-visible { opacity: 1; }
+/* frames.css carries system.py's .rec (a radius specimen); the New project row's "Recommended" keeps its own plain look */
+.np-o .rec { border-radius: 0; box-shadow: none; }
+.d-dialog:focus { outline: none; }

@@ -154,6 +154,10 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
     }
   }
   if (!first) first = [...perMode.keys()][0] ?? 'Default'
+  // A bare :root next to a dark theme is the light one (shadcn/ui, Tailwind's dark variant, most apps).
+  if (first === 'Default' && perMode.has('Dark') && !perMode.has('Light')) {
+    perMode.set('Light', perMode.get('Default')!); perMode.delete('Default'); first = 'Light'
+  }
   // A type style whose letter spacing lives in its own em variable takes it in px, at its own size.
   for (const [typeVar, trackVar] of Object.entries(options.letterSpacing ?? {})) {
     const em = new RegExp(trackVar + '\\s*:\\s*(-?[\\d.]+)em').exec(text)

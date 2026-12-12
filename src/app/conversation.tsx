@@ -1,0 +1,197 @@
+// The conversation and the composer, two windows on the left of a project (D015). Markup follows the design's Conversation
+// components (tools/components.py conversation()): your message, Declar's turn with one status line while it works,
+// "Done in 7s · see what I did" when it ends, change cards under the answer, one plain sentence when it fails.
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import Markdown from 'react-markdown'
+import type { Proposal } from '../../shared/system.ts'
+import type { ComposerEvent, Connections, Provider, Thread, Workspace } from '../../shared/workspace.ts'
+import { api, isExample } from '../api.ts'
+import { Icon } from './icons.tsx'
+import { Engine, Mark, Popover, cx } from './shell.tsx'
+
+export const engines: Record<Provider, 'Claude Code' | 'Codex'> = { claude: 'Claude Code', codex: 'Codex' }
+
+type Step = { text: string; at: number }
+type Run = { text: string; live: string; steps: Step[]; started: number; error?: string; stopped?: boolean }
+
+export function useConversation(workspace: Workspace | undefined, provider: Provider, refresh: () => void) {
+  const [list, setList] = useState<Thread[]>([])
+  const [thread, setThread] = useState<Thread>()
+  const [run, setRun] = useState<Run>()
+  const [last, setLast] = useState<{ seconds: number; steps: Step[]; thread: string; error?: string; stopped?: boolean; text?: string; live?: string }>()
+  const [engine, setEngine] = useState<Provider>(provider)
+  const active = useRef<AbortController | null>(null)
+  const repo = workspace?.repo.id
+  useEffect(() => {
+    if (!repo) return
+    let live = true
+    setThread(undefined); setRun(undefined); setLast(undefined)
+    void api.threads(repo).then(items => { if (!live) return; setList(items); if (items[0]) { setThread(items[0]); setEngine(items[0].provider) } }).catch(() => undefined)
+    return () => { live = false; active.current?.abort() }
+  }, [repo])
+  useEffect(() => { if (!thread) setEngine(provider) }, [provider, thread])
+
+  const send = useCallback(async (text: string, context: string[]) => {
+    if (!repo || !text.trim() || active.current || isExample(repo)) return
+    const controller = new AbortController()
+    active.current = controller
+    const started = Date.now()
+    let current: Run = { text, live: '', steps: [], started }
+    let threadId = thread?.id || ''
+    setRun(current); setLast(undefined)
+    const update = (event: ComposerEvent) => {
+      if (event.type === 'thread') { threadId = event.thread.id; setThread(event.thread); setList(items => [event.thread, ...items.filter(item => item.id !== event.thread.id)]) }
+      if (event.type === 'delta') current = { ...current, live: current.live + event.text }
+      if (event.type === 'activity') current = { ...current, steps: [...current.steps, { text: event.text, at: Date.now() }] }
+      if (event.type === 'error') current = { ...current, error: event.text }
+      if (event.type === 'proposal') refresh()
+      setRun(current)
+    }
+    try { await api.compose(repo, { thread: thread?.id, provider: engine, text, useSystem: true, context }, update, controller.signal) }
+    catch (issue) { current = controller.signal.aborted ? { ...current, stopped: true } : { ...current, error: (issue as Error).message } }
+    finally {
+      active.current = null
+      setLast({ seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), steps: current.steps, thread: threadId, error: current.error, stopped: current.stopped, text: current.text, live: current.live })
+      setRun(undefined)
+      refresh()
+    }
+  }, [repo, thread, engine, refresh])
+
+  const stop = useCallback(() => {
+    if (repo && thread) void api.stop(repo, thread.id).catch(() => undefined)
+    active.current?.abort()
+  }, [repo, thread])
+  const fresh = useCallback(() => { if (!active.current) { setThread(undefined); setLast(undefined) } }, [])
+  const open = useCallback((id: string) => { const item = list.find(t => t.id === id); if (item && !active.current) { setThread(item); setEngine(item.provider); setLast(undefined) } }, [list])
+  return { list, thread, run, last, engine, setEngine, send, stop, fresh, open, busy: !!run }
+}
+export type ConversationState = ReturnType<typeof useConversation>
+
+// One plain line per tool (Behavior, Run: Status line)
+function statusLine(activity?: string) {
+  if (!activity) return 'Working'
+  const tool = activity.replace(/^Using\s+/i, '').replace(/^mcp__declar__/, '')
+  if (/search_system/.test(tool)) return 'Searching the system'
+  if (/read_entry/.test(tool)) return 'Reading the system'
+  if (/export_system/.test(tool)) return 'Preparing an export'
+  if (/propose_token_import/.test(tool)) return 'Previewing the import'
+  if (/propose_change/.test(tool)) return 'Drafting a change'
+  if (/^Starting/.test(activity)) return 'Starting'
+  return 'Working'
+}
+
+const Dots = () => <span className="d-dots"><i /><i /><i /><i /></span>
+
+function Steps({ steps }: { steps: Step[] }) {
+  return <ul className="d-steps">{steps.map((step, index) => <li key={index}><Icon name="check" size={12} /><span>{statusLine(step.text)}</span><span className="v" /></li>)}</ul>
+}
+
+function RunLine({ seconds, steps }: { seconds: number; steps: Step[] }) {
+  const [open, setOpen] = useState(false)
+  if (!steps.length) return <div className="d-run"><b>Done in {seconds}s</b></div>
+  return <>
+    <button className="d-run" onClick={() => setOpen(!open)} aria-expanded={open}><b>Done in {seconds}s</b><span>· {open ? 'hide steps' : 'see what I did'}</span><Icon name="caret-down" size={12} /></button>
+    {open && <Steps steps={steps} />}
+  </>
+}
+
+// A change Declar drafted, under the answer. The token story's before/after stage arrives with the fix loop (build step 4);
+// until then the card names the change and what it touches, with the same footer.
+export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposal; onReview: () => void; onReject: () => void }) {
+  if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div></div>
+  const kinds = proposal.changes.reduce<Record<string, number>>((all, change) => ({ ...all, [change.kind]: (all[change.kind] || 0) + 1 }), {})
+  const what = Object.entries(kinds).map(([kind, n]) => n + ' ' + (kind === 'modes' ? 'mode list' : kind + (n === 1 ? '' : 's'))).join(', ')
+  return <div className="d-change enter">
+    <div className="ch"><b>{proposal.title}</b><span className="sp" /></div>
+    <div className="vline">{what}</div>
+    <div className="cf"><span className="sp" />
+      {proposal.status === 'applied' ? <span className="d-status applied">Applied</span>
+        : <><button className="d-btn quiet" onClick={onReject}>Reject</button><button className="d-btn primary" onClick={onReview}>Review</button></>}
+    </div>
+  </div>
+}
+
+export function Thread({ state, workspace, onReview, onReject }: {
+  state: ConversationState; workspace: Workspace; onReview: (id: string) => void; onReject: (id: string) => void
+}) {
+  const { thread, run, last } = state
+  const find = (id: string) => workspace.proposals.find(item => item.id === id)
+  const messages = thread?.messages || []
+  const lastAssistant = messages.map(m => m.role).lastIndexOf('assistant')
+  const turns: ReactNode[] = messages.map((message, index) => {
+    if (message.role === 'user') return <div className="d-you" key={index}>{message.text}</div>
+    const showRun = last && last.thread === thread?.id && index === lastAssistant && !run
+    return <div className="d-turn" key={index}>
+      <div className="d-meta"><Mark /><b>Declar</b>{showRun && <span className="dim">{last.seconds}s</span>}</div>
+      {message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>Declar couldn’t finish this answer.</span></div>
+        : <div className="d-ans"><Markdown>{message.text}</Markdown></div>}
+      {showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
+      {message.proposals?.map(id => { const item = find(id); return item ? <ChangeCard key={id} proposal={item} onReview={() => onReview(id)} onReject={() => onReject(id)} /> : null })}
+    </div>
+  })
+  if (run) {
+    if (!messages.length || messages[messages.length - 1].role !== 'user' || messages[messages.length - 1].text !== run.text) turns.push(<div className="d-you" key="run-you">{run.text}</div>)
+    turns.push(<div className="d-turn" key="run">
+      <div className="d-meta"><Mark /><b>Declar</b></div>
+      <div className="d-status-line"><Dots />{statusLine(run.steps[run.steps.length - 1]?.text)}…</div>
+      {run.live && <div className="d-ans"><Markdown>{run.live}</Markdown></div>}
+    </div>)
+  } else if (last && (last.error || last.stopped) && !(thread && last.thread === thread.id && messages.length && messages[messages.length - 1].role === 'assistant')) {
+    turns.push(<div className="d-you" key="last-you">{last.text}</div>)
+    turns.push(<div className="d-turn" key="last">
+      <div className="d-meta"><Mark /><b>Declar</b></div>
+      {last.live && <div className="d-ans"><Markdown>{last.live}</Markdown></div>}
+      {last.stopped ? <div className="d-note dim">Stopped.</div>
+        : <div className="d-note"><Icon name="x-circle" size={14} /><span>Declar couldn’t finish this answer.</span>
+          <button className="d-btn on-window" onClick={() => last.text && void state.send(last.text, [])}><Icon name="arrow-counter-clockwise" size={14} />Retry</button></div>}
+    </div>)
+  }
+  return <>{turns}</>
+}
+
+// Chips sit above what you type: entries you attached (up to 15). Two show; the rest fold into +N.
+export function Composer({ state, connections, placeholder, attached, setAttached, focusKey, sample }: {
+  state: ConversationState; connections?: Connections; placeholder: string; attached: { key: string; name: string }[]
+  setAttached: (items: { key: string; name: string }[]) => void; focusKey: number; sample: boolean
+}) {
+  const [text, setText] = useState('')
+  const [menu, setMenu] = useState<'' | 'engine' | 'chips'>('')
+  const area = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => { if (focusKey) area.current?.focus() }, [focusKey])
+  const engineState = connections?.[state.engine]
+  const notReady = engineState && engineState.state !== 'ready'
+  const canSend = !!text.trim() && !state.busy && !notReady && !sample
+  const submit = () => { if (!canSend) return; void state.send(text, attached.map(item => item.key)); setText(''); setAttached([]) }
+  const close = useCallback(() => setMenu(''), [])
+  return <div className="d-win d-comp" style={{ position: 'relative' }}>
+    {notReady && <div className="warn">{engines[state.engine]} {engineState.state === 'unavailable' ? 'isn’t installed on this computer.' : 'isn’t signed in.'} <a href="#/settings">Open Connections</a></div>}
+    {sample && <div className="warn">The example can’t run an agent.</div>}
+    {!!attached.length && <div className="chips">
+      {attached.slice(0, 2).map(item => <span className="d-chip" key={item.key}>{item.name} <button className="x" aria-label={'Remove ' + item.name} onClick={() => setAttached(attached.filter(a => a.key !== item.key))}>×</button></span>)}
+      {attached.length > 2 && <button className="d-chip more" onClick={() => setMenu(menu === 'chips' ? '' : 'chips')} aria-expanded={menu === 'chips'}>+{attached.length - 2}</button>}
+    </div>}
+    {menu === 'chips' && <Popover className="d-menu d-ctxlist" style={{ position: 'absolute', left: 8, bottom: 'calc(100% + 6px)', zIndex: 6 }} close={close}>
+      <div className="hd">In this message · {attached.length}</div>
+      {attached.map(item => <div className="it" key={item.key}><Icon name={item.key.startsWith('token:') ? 'palette' : item.key.startsWith('component:') ? 'cube' : 'book-open'} size={14} /><span>{item.name}</span>
+        <button className="x" aria-label={'Remove ' + item.name} onClick={() => setAttached(attached.filter(a => a.key !== item.key))}>×</button></div>)}
+      <div className="sep" /><button className="it" onClick={() => { setAttached([]); close() }}><span className="dim">Clear all</span></button>
+    </Popover>}
+    <div className="ta"><textarea ref={area} value={text} rows={1} placeholder={placeholder} aria-label="Message Declar"
+      onChange={event => setText(event.target.value)}
+      onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit() } if (event.key === 'Escape' && state.busy) state.stop() }} /></div>
+    <div className="bar">
+      <button className="d-ib round" aria-label="Attach" title="Attach (⌘U)"><Icon name="plus" size={14} /></button>
+      <span className="sp" />
+      <Engine name={engines[state.engine]} off={notReady} onClick={() => setMenu(menu === 'engine' ? '' : 'engine')} />
+      {state.busy ? <button className="d-ib send" aria-label="Stop" onClick={state.stop}><Icon name="stop" size={14} /></button>
+        : <button className={cx('d-ib send', !canSend && 'is-disabled')} aria-label="Send" disabled={!canSend} onClick={submit}><Icon name="arrow-up" size={14} /></button>}
+    </div>
+    {menu === 'engine' && <Popover className="d-menu" style={{ position: 'absolute', right: 8, bottom: 'calc(100% + 6px)', width: 220, zIndex: 6 }} close={close}>
+      {(Object.keys(engines) as Provider[]).map(id => <button key={id} className={cx('it', id === state.engine && 'on')} onClick={() => {
+        if (id !== state.engine) { if (state.thread?.messages.length) state.fresh(); state.setEngine(id) }
+        close()
+      }}><span>{engines[id]}</span><span className="sp" />{connections?.[id]?.state !== 'ready' && <small>{connections?.[id]?.state === 'unavailable' ? 'Not installed' : 'Not signed in'}</small>}
+        {id === state.engine ? <Icon name="check" size={14} /> : <span style={{ width: 14 }} />}</button>)}
+    </Popover>}
+  </div>
+}

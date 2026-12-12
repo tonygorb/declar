@@ -1,0 +1,215 @@
+// Declar's app, built from the design's Screens (beta build, step 2: the shell).
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import './fonts.css'
+import { writeCss } from '../../shared/system.ts'
+import { starterSystem } from '../../shared/starter.ts'
+import { defaultProfile, type Boot, type Connections, type Profile, type Project, type Provider, type Repo, type Workspace } from '../../shared/workspace.ts'
+import { api, isExample, isPublic } from '../api.ts'
+import { Composer, Thread, engines, useConversation } from './conversation.tsx'
+import { FirstRun, Welcome } from './firstrun.tsx'
+import { Icon } from './icons.tsx'
+import { counts, factsLine } from './model.ts'
+import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, Settings, Shortcuts, type Way } from './pages.tsx'
+import { areas, go, href, useRoute, type Area } from './route.ts'
+import { AppShell, AreaBar, AreaMenu, Conversation, Engine, FloatBar, PageHead, ProjectShell, Rail, Sidebar } from './shell.tsx'
+import './hub/components.css'
+import './hub/screens.css'
+import './hub/frames.css'
+import './app.css'
+
+type Overlay = '' | 'search' | 'account' | 'shortcuts' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history'
+
+function App() {
+  const route = useRoute()
+  const [boot, setBoot] = useState<Boot>()
+  const [profile, setProfile] = useState<Profile>(defaultProfile)
+  const [connections, setConnections] = useState<Connections>()
+  const [projects, setProjects] = useState<Project[]>([])
+  const [workspace, setWorkspace] = useState<Workspace>()
+  const [overlay, setOverlay] = useState<Overlay>('')
+  const [removing, setRemoving] = useState<{ id: string; name: string }>()
+  const [newWay, setNewWay] = useState<Way>()
+  const [loadError, setLoadError] = useState('')
+  const [attached, setAttached] = useState<{ key: string; name: string }[]>([])
+  const [focus, setFocus] = useState(0)
+  const [convOpen, setConvOpen] = useState(false)
+  const close = useCallback(() => setOverlay(''), [])
+  const projectId = route.page === 'project' ? route.id : ''
+
+  const loadProjects = useCallback(() => api.projects().then(setProjects).catch(() => undefined), [])
+  const loadConnections = useCallback(() => { void api.connections().then(setConnections).catch(() => undefined) }, [])
+  useEffect(() => {
+    void api.boot().then(result => {
+      setBoot(result)
+      // Until the person names themselves, Declar uses git's user.name (never asks for it)
+      const named = result.profile.name === defaultProfile.name && result.gitName
+      setProfile(named ? { ...result.profile, name: result.gitName!, initials: result.gitName!.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() } : result.profile)
+      const onboarded = isPublic ? !!localStorage.getItem('declar-onboarded') : result.onboarded
+      if (!onboarded && route.page !== 'welcome' && route.page !== 'first') go({ page: 'welcome' })
+    }).catch(e => setLoadError((e as Error).message))
+    void loadProjects(); loadConnections()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const refresh = useCallback(async () => {
+    if (!projectId) return
+    try { setWorkspace(await api.workspace(projectId)); void loadProjects() } catch (e) { setLoadError((e as Error).message) }
+  }, [projectId, loadProjects])
+  useEffect(() => {
+    setWorkspace(current => current?.repo.id === projectId ? current : undefined)
+    if (!projectId) return
+    const known = projects.find(p => p.id === projectId)
+    // Opening a project remembers it, so it moves to the top of Projects
+    const open = known && !isPublic ? api.open(known.path) : api.workspace(projectId)
+    void open.then(next => { setWorkspace(next); setLoadError(''); void loadProjects() }).catch(e => setLoadError((e as Error).message))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId])
+
+  // Theme: the person's pick, or the system's. Declar's own chrome is themed from its own system file; when the open
+  // project is Declar's own repo, its current values show live.
+  // The design's styles key Dark on [data-theme="dark"], so System resolves to the Mac's current mode and follows it.
+  useEffect(() => {
+    const media = matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => { document.documentElement.dataset.theme = profile.theme === 'system' ? (media.matches ? 'dark' : 'light') : profile.theme }
+    apply(); media.addEventListener('change', apply)
+    return () => media.removeEventListener('change', apply)
+  }, [profile.theme])
+  const own = workspace?.initialized && (workspace.repo.path === boot?.appRepo || isExample(workspace.repo.id)) && workspace.system.tokens.ink ? workspace.system : starterSystem
+  const themeCss = useMemo(() => writeCss(own), [own])
+  const setTheme = (theme: Profile['theme']) => { const next = { ...profile, theme }; setProfile(next); void api.profile(next) }
+  const setProvider = (provider: Provider) => { const next = { ...profile, provider }; setProfile(next); void api.profile(next) }
+
+  const conversation = useConversation(workspace, profile.provider, refresh)
+
+  // Keyboard (the shortcuts sheet)
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return
+      const k = e.key.toLowerCase()
+      if (k === 'k') { e.preventDefault(); setOverlay(o => o === 'search' ? '' : 'search') }
+      else if (k === '/') { e.preventDefault(); setOverlay('shortcuts') }
+      else if (k === ',' && workspace) { e.preventDefault(); setOverlay('settings') }
+      else if (k === 'j' && workspace) { e.preventDefault(); setConvOpen(o => !o) }
+      else if (k === 'n' && workspace) { e.preventDefault(); conversation.fresh(); setFocus(f => f + 1) }
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [workspace, conversation])
+
+  const github = connections?.github.state === 'ready' ? connections.github.account : undefined
+  const account = github || profile.name
+  const engine = <Engine name={engines[profile.provider]} off={connections?.[profile.provider] && connections[profile.provider].state !== 'ready'} onClick={() => setProvider(profile.provider === 'claude' ? 'codex' : 'claude')} />
+
+  const create = async (repo: Repo, way: Way | 'starter') => {
+    const opened = await api.open(repo.path)
+    if (way === 'starter' && !opened.initialized) await api.init(opened.repo.id, 'starter', opened.repo.name)
+    if (way === 'code' && !opened.initialized) await api.adopt(opened.repo.id).catch(() => undefined)
+    await loadProjects()
+    setOverlay('')
+    go({ page: 'project', id: opened.repo.id, area: way === 'code' ? 'changes' : 'overview' })
+  }
+  const remove = async (id: string) => {
+    await api.forget(id)
+    await loadProjects()
+    setOverlay(''); setRemoving(undefined)
+    if (projectId === id) go({ page: 'projects' })
+  }
+  const onEntry = useCallback((key: string) => {
+    if (key.startsWith('thread:')) { conversation.open(key.slice(7)); return }
+    if (!workspace) return
+    const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)]
+    const name = kind === 'token' ? id : kind === 'component' ? workspace.system.components[id]?.name : workspace.system.guidelines[id]?.name
+    setAttached(items => items.some(i => i.key === key) ? items : [...items, { key, name: name || id }].slice(-15))
+    setFocus(f => f + 1)
+  }, [workspace, conversation])
+  const review = (id: string) => go({ page: 'project', id: projectId, area: 'changes', view: 'all', entry: id })
+  const reject = async (id: string) => { if (!workspace) return; setWorkspace(await api.decision(workspace.repo.id, id, 'reject')) }
+
+  if (loadError && !boot) return <Center><p>Couldn’t open Declar.</p><p className="dim">{loadError}</p><button className="d-btn" onClick={() => location.reload()}>Try again</button></Center>
+
+  const accountMenu = overlay === 'account' && <AccountMenu github={github} close={close} onShortcuts={() => setOverlay('shortcuts')} inRail={route.page === 'project'} />
+  const global = <>
+    {accountMenu}
+    {overlay === 'search' && <Search close={close} projects={projects} workspace={workspace} threads={conversation.list} onEntry={onEntry} />}
+    {overlay === 'shortcuts' && <Shortcuts close={close} />}
+    {overlay === 'new' && <NewProject close={close} initialWay={newWay} onCreate={create} />}
+    {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
+  </>
+  const openNew = (way?: Way) => { setNewWay(way); setOverlay('new') }
+
+  let screen: ReactNode
+  if (route.page === 'welcome') screen = <Welcome name={boot?.gitName || (profile.name !== defaultProfile.name ? profile.name : undefined)} onStart={() => go({ page: 'first', step: 1 })} />
+  else if (route.page === 'first') screen = <FirstRun initials={profile.initials} connections={connections} provider={profile.provider} onProvider={setProvider}
+    onDone={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }) }}
+    onOpen={(repo, start) => void create(repo, start === 'code' ? 'code' : start === 'starter' ? 'starter' : start as Way)} />
+  else if (route.page === 'project') {
+    const project = projects.find(p => p.id === route.id)
+    const color = project?.colors[0] || 'var(--ink-4)'
+    const rail = <Rail on="" initials={profile.initials} onSearch={() => setOverlay('search')} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onConversation={() => setConvOpen(o => !o)} news={false} />
+    if (!workspace) screen = <ProjectShell rail={rail} left={null}><div className="d-pbar" /><div className="body"><p className="dim" style={{ paddingTop: 32 }}>{loadError || 'Opening your system…'}</p></div></ProjectShell>
+    else {
+      const sample = isExample(workspace.repo.id)
+      const left = <>
+        <Conversation name={workspace.system.name || workspace.repo.name} color={color} menuOpen={overlay === 'project-menu'} onMenu={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}
+          historyOpen={overlay === 'history'} onHistory={() => setOverlay(o => o === 'history' ? '' : 'history')} onNew={() => { conversation.fresh(); setFocus(f => f + 1) }}>
+          <Thread state={conversation} workspace={workspace} onReview={review} onReject={id => void reject(id)} />
+        </Conversation>
+        <Composer state={conversation} connections={connections} placeholder={conversation.thread ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
+      </>
+      const area = route.area
+      const n = counts(workspace)
+      const publish = <button className="d-btn primary" disabled={sample}>Publish</button>
+      const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={publish} />
+      let page: ReactNode
+      if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={factsLine(workspace)}
+        acts={<><button className="d-btn quiet"><Icon name="list-checks" size={14} />Check</button><button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button></>} />
+        <div className="body">{workspace.initialized || workspace.proposals.some(p => p.status === 'pending')
+          ? <Overview workspace={workspace} onReview={review} />
+          : <div className="d-empty"><Icon name="cube" /><span>No system file in this repo yet.</span><span className="sp" /><button className="d-btn on-window" onClick={() => void api.init(workspace.repo.id, 'starter', workspace.repo.name).then(setWorkspace)}>Start with Declar Starter</button></div>}</div>
+        <FloatBar /></>
+      else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar /></>
+      screen = <div className={convOpen ? 'conv-open' : ''} style={{ display: 'contents' }}><ProjectShell rail={rail} left={left} over={<>
+        {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}
+        {overlay === 'project-menu' && <ProjectMenu close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
+          onRemove={() => { setRemoving({ id: workspace.repo.id, name: workspace.system.name || workspace.repo.name }); setOverlay('remove') }} />}
+        {(overlay === 'settings' || overlay === 'rename') && <ProjectSettings workspace={workspace} close={close} saved={next => { setWorkspace(next); void loadProjects() }} focusName={overlay === 'rename'}
+          onAddMode={() => { close(); go({ page: 'project', id: workspace.repo.id, area: 'color', view: 'tokens' }) }} />}
+        {overlay === 'export' && <Export workspace={workspace} close={close} />}
+        {overlay === 'history' && <History threads={conversation.list} current={conversation.thread?.id} close={close} open={conversation.open} />}
+        {global}
+      </>}>{page}</ProjectShell></div>
+    }
+  } else {
+    const on = route.page === 'home' ? 'home' : route.page === 'projects' ? 'projects' : route.page === 'library' ? 'library' : ''
+    const side = <Sidebar on={overlay === 'search' ? 'search' : on} projects={projects} account={account} initials={profile.initials} accountOpen={overlay === 'account'}
+      onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onSearch={() => setOverlay('search')} />
+    const top = route.page === 'settings' ? null : <NewProjectButton onClick={() => openNew()} />
+    let body: ReactNode
+    if (route.page === 'projects') body = <Projects projects={projects} onNew={() => openNew()} onRemove={p => { setRemoving({ id: p.id, name: p.title }); setOverlay('remove') }} />
+    else if (route.page === 'settings') body = <Settings connections={connections} profile={profile} setTheme={setTheme} refresh={loadConnections} />
+    else if (route.page === 'library') body = <div className="ppage"><h1>Library</h1></div>
+    else body = <Home engine={engine} onWay={way => openNew(way)} onPrompt={() => openNew('references')} />
+    screen = <AppShell side={side} top={top} over={global}>{body}</AppShell>
+  }
+  // Frame-scoped design styles (hub/frames.css): the screen and its open dialog opt in by frame id
+  const frames = [route.page === 'welcome' && 'f-first-welcome', route.page === 'first' && 'f-first-launch f-first-run-done f-first-run-cases',
+    (overlay === 'settings' || overlay === 'rename') && 'f-properties', overlay === 'export' && 'f-export', overlay === 'shortcuts' && 'f-shortcuts'].filter(Boolean).join(' ')
+  return <div className={'d ' + frames}>
+    <style>{themeCss}</style>
+    {screen}
+  </div>
+}
+
+function areaLine(area: Area, n: ReturnType<typeof counts>) {
+  const count = n[area as keyof typeof n] || 0
+  if (area === 'changes') return count ? count + ' pending' : 'Nothing pending'
+  if (area === 'components') return count + (count === 1 ? ' component' : ' components')
+  if (area === 'guidelines') return count + (count === 1 ? ' guideline' : ' guidelines')
+  if (area === 'screens') return ''
+  return count + (count === 1 ? ' token' : ' tokens')
+}
+
+const Center = ({ children }: { children: ReactNode }) => <div className="d" style={{ height: '100vh', display: 'grid', placeContent: 'center', gap: 8, textAlign: 'center' }}>{children}</div>
+
+void href
+createRoot(document.getElementById('root')!).render(<App />)

@@ -22,6 +22,8 @@ export const guidelineSchema = z.object({ name: title, body: text })
 export const systemSchema = z.object({
   version: z.union([z.literal(1), z.literal(2)]), name: title, description: text.default(''),
   modes: z.array(modeName).max(20).optional(),
+  // The contrast level Check measures against (Project settings). Absent means AA.
+  contrast: z.enum(['AA', 'AAA']).optional(),
   tokens: z.record(id, tokenSchema),
   components: z.record(id, componentSchema),
   guidelines: z.record(id, guidelineSchema)
@@ -406,9 +408,9 @@ export function cssValue(token: Token, mode?: string) {
   return valueText(token.type, valueIn(token, mode), key => 'var(' + cssName(key) + ')', true)
 }
 
-function declarations(system: System, mode?: string) {
+function declarations(system: System, mode?: string, every = false) {
   return Object.entries(system.tokens).sort(([a], [b]) => a.localeCompare(b)).flatMap(([key, token]) => {
-    if (mode && !(token.modes && Object.hasOwn(token.modes, mode))) return []
+    if (mode && !every && !(token.modes && Object.hasOwn(token.modes, mode))) return []
     const lines = [cssName(key) + ': ' + cssValue(token, mode)]
     const value = valueIn(token, mode)
     if (token.type === 'typography') for (const [suffix, type, part] of typographyParts) {
@@ -424,7 +426,9 @@ const block = (selector: string, lines: string[], indent = '') => indent + selec
  * CSS variables: the first mode on :root, each other mode on [data-theme="<mode>"].
  * A mode named Dark also applies when the page follows the system setting and it is dark.
  */
-export function writeCss(system: System) {
+export function writeCss(system: System, only?: string) {
+  // One mode alone (Export): every token on :root with that mode's value
+  if (only) return block(':root', declarations(system, modesOf(system)[0] === only ? undefined : only, true))
   let css = block(':root', declarations(system))
   for (const mode of modesOf(system).slice(1)) {
     const lines = declarations(system, mode)

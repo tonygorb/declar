@@ -1,3 +1,6 @@
+import { spawn } from 'node:child_process'
+import { chooseFolder, localRepos } from './folders.ts'
+import { adopt, scan } from './adopt.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createReadStream, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
@@ -7,7 +10,7 @@ import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import type { Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun } from './composer.ts'
-import { dataPath, decideProposal, draftProposal, getRepo, getSettings, initSystem, rememberRepo, resolveRepo, setProfile, threads, workspace } from './store.ts'
+import { dataPath, decideProposal, draftProposal, forgetRepo, getRepo, getSettings, gitName, initSystem, projects, rememberRepo, remoteOf, resolveRepo, saveSettings, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { previewPublish, publish } from './publish.ts'
 
 function json(res: ServerResponse, value: unknown, status = 200) {
@@ -56,9 +59,21 @@ export async function serve(current: Repo, port: number, dev: boolean) {
         res.writeHead(200, { 'Content-Type': mime[extname(path)] || 'application/octet-stream' })
         return createReadStream(path).pipe(res)
       }
-      if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current, appRepo: resolve(project), ...getSettings(), dataPath, version: '0.1.0' })
+      if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current, appRepo: resolve(project), ...getSettings(), gitName: gitName(), dataPath, version: '0.1.0' })
       if (req.method === 'GET' && url.pathname === '/api/connections') return json(res, await connections())
+      if (req.method === 'GET' && url.pathname === '/api/projects') return json(res, projects())
+      if (req.method === 'GET' && url.pathname === '/api/repos') return json(res, localRepos())
+      if (req.method === 'POST' && url.pathname === '/api/choose-folder') return json(res, { path: await chooseFolder() })
       const payload = req.method === 'POST' ? await body(req) : undefined
+      if (req.method === 'POST' && url.pathname === '/api/sign-in') {
+        // Sign-in happens in the tool itself, on the person's own account; Declar only opens it in a terminal.
+        const tool = z.object({ tool: z.enum(['claude', 'codex', 'github']) }).parse(payload).tool
+        const command = { claude: 'claude auth login', codex: 'codex login', github: 'gh auth login --web' }[tool]
+        if (process.platform === 'darwin') spawn('osascript', ['-e', `tell application "Terminal" to do script "${command}"`, '-e', 'tell application "Terminal" to activate'], { stdio: 'ignore', detached: true }).unref()
+        return json(res, { command, opened: process.platform === 'darwin' })
+      }
+      if (req.method === 'POST' && url.pathname === '/api/onboarded') { setOnboarded(); return json(res, { onboarded: true }) }
+      if (req.method === 'POST' && url.pathname === '/api/forget') return json(res, forgetRepo(z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload).id))
       if (req.method === 'POST' && url.pathname === '/api/profile') return json(res, setProfile(payload))
       if (req.method === 'POST' && url.pathname === '/api/workspace/open') {
         const repo = getRepo(z.object({ path: z.string().min(1).max(4096) }).parse(payload).path)
@@ -70,8 +85,9 @@ export async function serve(current: Repo, port: number, dev: boolean) {
       const repo = resolveRepo(route[1])
       const action = route[2]
       if (req.method === 'GET') {
-        if (!action) return json(res, workspace(repo))
+        if (!action) return json(res, { ...workspace(repo), remote: remoteOf(repo) })
         if (action === 'threads') return json(res, threads(repo))
+        if (action === 'scan') return json(res, scan(repo))
         if (action === 'publish') return json(res, await previewPublish(repo))
         if (action === 'export') {
           const format = z.enum(['json', 'resolver', 'css', 'md']).parse(url.searchParams.get('format')) as ExportFormat
@@ -80,6 +96,14 @@ export async function serve(current: Repo, port: number, dev: boolean) {
       }
       if (req.method === 'POST') {
         if (action === 'init') return json(res, initSystem(repo, payload))
+        if (action === 'settings') return json(res, saveSettings(repo, payload))
+        if (action === 'adopt') return json(res, adopt(repo, 'Declar'))
+        if (action === 'reveal') {
+          // Show in Finder: the platform's own file manager opens the repo folder.
+          const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open'
+          spawn(opener, [repo.path], { stdio: 'ignore', detached: true }).unref()
+          return json(res, { revealed: true })
+        }
         if (action === 'import') { const { system } = workspace(repo); return json(res, importTokens(payload, system.tokens, { modes: modesOf(system) })) }
         if (action === 'draft') return json(res, draftProposal(repo, payload, getSettings().profile.name))
         if (action === 'decision') {

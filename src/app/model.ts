@@ -1,0 +1,63 @@
+// What the pages read from a system: which tokens belong to which area, counts, versions, and the values the specimens draw.
+import { cssValue, modesOf, resolveToken, type System, type Token } from '../../shared/system.ts'
+import type { Workspace } from '../../shared/workspace.ts'
+import type { Area } from './route.ts'
+
+type Entry = [string, Token]
+// A token's area. Color, Typography, Spacing and Radius are the areas the design draws (D039 split Dimension into Spacing and Radius).
+export function areaOf(key: string, token: Token): Area | undefined {
+  if (token.type === 'color') return 'color'
+  if (token.type === 'typography' || token.type === 'fontFamily' || token.type === 'fontWeight') return 'typography'
+  // By name, as design systems name them (radius.md, r.object, rounded-lg; spacing.4, space.2, gap.sm). Other
+  // dimensions (sizes, border widths) belong to no area the design draws yet.
+  if (token.type === 'dimension' || token.type === 'number') {
+    if (/(^|[.-])(radius|radii|rounded|corner)|^r\./i.test(key)) return 'radius'
+    if (/(^|[.-])(space|spacing|spacer|gap|gutter|inset|padding|margin)/i.test(key)) return 'spacing'
+  }
+  return undefined
+}
+export function tokensIn(system: System, area: Area): Entry[] {
+  return Object.entries(system.tokens).filter(([key, token]) => areaOf(key, token) === area)
+}
+export function counts(workspace: Workspace): Partial<Record<Area, number>> {
+  const { system } = workspace
+  const pending = workspace.proposals.filter(item => item.status === 'pending').length
+  return {
+    changes: pending || undefined, color: tokensIn(system, 'color').length, typography: tokensIn(system, 'typography').length,
+    spacing: tokensIn(system, 'spacing').length, radius: tokensIn(system, 'radius').length,
+    components: Object.keys(system.components).length, guidelines: Object.keys(system.guidelines).length
+  }
+}
+// Version 1 is the file as it was first written; every applied change makes the next version.
+export const version = (workspace: Workspace) => 1 + workspace.proposals.filter(item => item.status === 'applied').length
+
+export const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+export function modesLine(system: System) {
+  const modes = modesOf(system)
+  return modes.length > 1 ? modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : ''
+}
+// The facts line under a project's title (system.DESC): version, branch, modes, pending changes. Never an explanation.
+export function factsLine(workspace: Workspace) {
+  const pending = workspace.proposals.filter(item => item.status === 'pending').length
+  return ['Version ' + version(workspace), workspace.repo.branch, modesLine(workspace.system), pending ? plural(pending, 'pending change') : ''].filter(Boolean).join(' · ')
+}
+
+export function css(system: System, key: string, mode?: string) {
+  try { return cssValue(resolveToken(system.tokens, key, mode) as Token) } catch { return '' }
+}
+export function px(system: System, key: string): number | undefined {
+  try {
+    const value = resolveToken(system.tokens, key).value as { value: number; unit: string } | number
+    if (typeof value === 'number') return value
+    return value.unit === 'rem' ? value.value * 16 : value.value
+  } catch { return undefined }
+}
+// The system's own font, for its type specimen (the first fontFamily, or a typography token's family)
+export function fontOf(system: System) {
+  for (const [key, token] of Object.entries(system.tokens)) {
+    if (token.type === 'fontFamily') return css(system, key)
+    if (token.type === 'typography') { const family = (token.value as { fontFamily?: unknown }).fontFamily; if (typeof family === 'string' && !family.startsWith('{')) return family; if (Array.isArray(family)) return family.join(', ') }
+  }
+  return undefined
+}
+export const roleColor = (system: System, role: string, fallback: string) => system.tokens[role]?.type === 'color' ? css(system, role) || fallback : fallback

@@ -37,8 +37,8 @@ test('a stylesheet with a dark block becomes Light and Dark modes', () => {
   assert.match(out, /--type-h-letter-spacing: -0.4px;/)
 })
 
-test('a dark media query alone makes a Dark mode', () => {
+test('a dark media query alone makes Light and Dark modes', () => {
   const { modes, resolver } = cssToResolver(':root { --page: #ffffff; } @media (prefers-color-scheme: dark) { :root { --page: #000000; } }')
-  assert.deepEqual(modes, ['Default', 'Dark'])
+  assert.deepEqual(modes, ['Light', 'Dark'])
   assert.deepEqual(importTokens(resolver).issues, [])
 })

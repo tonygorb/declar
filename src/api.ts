@@ -1,6 +1,6 @@
 import { applyChanges, exportSystem, importTokens, modesOf, makeProposal, validateSystem, type Draft, type ExportFormat, type System } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
-import { defaultProfile, type Boot, type ComposerEvent, type Connections, type Profile, type Thread, type Workspace } from '../shared/workspace.ts'
+import { defaultProfile, type Boot, type ComposerEvent, type Connections, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 
 export const isPublic = import.meta.env.MODE === 'demo'
 const sampleRepo = { id: 'example', path: 'declar/example', name: 'declar/example', branch: 'main' }
@@ -49,6 +49,16 @@ export const api = {
   boot: (): Promise<Boot> => isPublic ? Promise.resolve({ current: sampleRepo, recent: [], profile: readBrowser('declar-profile', defaultProfile), dataPath: 'In this browser', version: '0.1.0' }) : request('/api/boot'),
   workspace: (repo: string): Promise<Workspace> => isExample(repo) ? Promise.resolve(example()) : request(scope(repo)),
   open: (path: string) => request<Workspace>('/api/workspace/open', { path }),
+  projects: (): Promise<Project[]> => isPublic ? Promise.resolve([{ ...sampleRepo, title: example().system.name, initialized: true, colors: [], pending: example().proposals.filter(item => item.status === 'pending').length }]) : request('/api/projects'),
+  repos: (): Promise<(Repo & { modified: number })[]> => isPublic ? Promise.resolve([]) : request('/api/repos'),
+  chooseFolder: () => request<{ path?: string }>('/api/choose-folder', {}),
+  signIn: (tool: 'claude' | 'codex' | 'github') => request<{ command: string; opened: boolean }>('/api/sign-in', { tool }),
+  scan: (repo: string) => request<{ file?: string; colors: number; tokens: number; modes: string[]; issues: string[] }>(scope(repo) + '/scan'),
+  adopt: (repo: string) => request<Workspace['proposals'][number]>(scope(repo) + '/adopt', {}),
+  forget: (id: string) => request('/api/forget', { id }),
+  onboarded: () => isPublic ? Promise.resolve(localStorage.setItem('declar-onboarded', '1')) : request('/api/onboarded', {}),
+  saveSettings: (repo: string, input: { name: string; description: string; contrast: 'AA' | 'AAA' }) => request<Workspace>(scope(repo) + '/settings', input),
+  reveal: (repo: string) => request(scope(repo) + '/reveal', {}),
   init: (repo: string, mode: 'blank' | 'starter', name: string) => request<Workspace>(scope(repo) + '/init', { mode, name }),
   connections: (): Promise<Connections> => isPublic ? Promise.resolve({ claude: { state: 'unavailable' }, codex: { state: 'unavailable' }, github: { state: 'unavailable' } }) : request('/api/connections'),
   profile: (profile: Profile): Promise<Profile> => {
