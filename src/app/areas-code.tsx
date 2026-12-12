@@ -12,7 +12,7 @@ const count = (n: number, one: string, many = one + 's') => (n === 0 ? 'no' : n 
 
 // The app's one empty pattern (d-empty): a mark, one line, the one action that fills it ("Make tokens from them" drafts one change, D055).
 export function EmptyRow({ icon, text, action, onAction, busy }: { icon: string; text: string; action?: string; onAction?: () => void; busy?: boolean }) {
-  return <div className="d-empty ee" style={{ alignItems: 'center', padding: '12px 12px 12px 16px' }}><Icon name={icon} style={{ margin: 0 }} /><span>{text}</span><span className="sp" style={{ flex: 1 }} />
+  return <div className="d-empty ee" style={{ alignItems: 'center', padding: '12px 12px 12px 16px' }}><Icon name={icon} style={{ margin: 0 }} /><span>{text}</span>
     {action && <button className="d-btn on-window" disabled={busy || !onAction} onClick={onAction}>{action}</button>}</div>
 }
 

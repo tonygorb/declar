@@ -70,7 +70,7 @@ type Turn = { repo: Repo; cwd: string; text: string; session?: string; base: str
 
 function claude(turn: Turn): Promise<void> {
   const { repo, cwd, text, session, base, signal, emit } = turn
-  const mcp = JSON.stringify({ mcpServers: turn.useSystem ? { declar: { command: process.execPath, args: [cliPath, 'mcp', '--repo', repo.path, '--author', 'Claude Code', '--revision', base] } } : {} })
+  const mcp = JSON.stringify({ mcpServers: turn.useSystem ? { declar: { command: process.execPath, args: [cliPath, 'mcp', '--repo', repo.path, '--author', 'Declar', '--revision', base] } } : {} })
   const args = [
     '--print', '--verbose', '--output-format', 'stream-json', '--include-partial-messages',
     '--tools', '', '--setting-sources', '', '--strict-mcp-config', '--mcp-config', mcp, '--permission-mode', 'dontAsk',
@@ -196,7 +196,7 @@ function codex(turn: Turn): Promise<void> {
           if (!turn.useSystem) throw new Error('System context is detached.')
           emit({ type: 'activity', text: activity(p.tool) })
           const result = systemTool(repo, p.tool, p.arguments, {
-            author: 'Codex', base,
+            author: 'Declar', base,
             onProposal: id => emit({ type: 'proposal', id }),
             onSource: key => emit({ type: 'source', key })
           })

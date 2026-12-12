@@ -6,6 +6,7 @@ import type { Repo } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Icon, RepoTile } from './icons.tsx'
 import { Dialog } from './shell.tsx'
+import { Banner } from './states.tsx'
 
 const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
 
@@ -30,7 +31,8 @@ export function CodeImportDialog({ initial, close, onImport }: { initial?: Repo;
     <div className="repo"><span className="oi"><RepoTile /></span>
       <div><b>{repo?.name ?? 'Looking for repos…'}</b><small>{repo ? home(repo.path) + ' · Git · ' + repo.branch : 'Any folder with a Git repo'}</small></div>
       <button className="d-btn on-window" onClick={() => void change()}>{repo ? 'Change' : 'Choose'}</button></div>
-    {scan && <p className="isum">{scan.summary ?? 'Declar found no colors, sizes or fonts to bring in from this repo.'}</p>}
+    {scan && (scan.summary ? <p className="isum">{scan.summary}</p>
+      : <Banner icon="warning" text="Declar found no colors, sizes or fonts to bring in from this repo." action="Choose another way" onAction={close} />)}
     <div className="pnote"><Icon name="arrow-right" size={14} /><span>Next, Declar asks before it runs the app to capture its screens. Nothing is saved until you apply.</span></div>
     {error && <p className="d-err">{error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>

@@ -38,6 +38,7 @@ async function signedIn(repo: Repo): Promise<Blocked | undefined> {
   try { await gh(repo, ['api', 'user', '--jq', '.login'], 10000); return undefined }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { reason: 'no-gh', text: 'Declar opens pull requests with GitHub’s own command-line tool, gh, which isn’t on this computer. Your change stays saved here.' }
+    if (unreachable(error)) throw new Error('Couldn’t reach GitHub. Your change is saved here.')
     return { reason: 'signed-out', text: 'Declar opens pull requests with your own sign-in. Your change stays saved here.' }
   }
 }
@@ -66,7 +67,9 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
   for (const item of items) {
     for (const row of describe(system, item)) {
       const path = row.kind === 'code' ? row.name : systemFile
-      const words = row.kind === 'code' ? row.what : row.name + ' ' + (row.kind === 'token' ? row.what.replace(/ · [^·]* unchanged$/, '') : row.what.toLowerCase())
+      const token = row.kind === 'token' ? row.what.replace(/ · [^·]* unchanged$/, '') : ''
+      const one = /^([^:·→]+): .+ → (.+)$/.exec(token)  // one mode changed: "action.focus in Dark → action.text"
+      const words = row.kind === 'code' ? row.what : one ? row.name + ' in ' + one[1] + ' → ' + one[2] : row.name + ' ' + (row.kind === 'token' ? token : row.what.toLowerCase())
       what.set(path, [...(what.get(path) ?? []), words])
     }
   }
@@ -97,10 +100,10 @@ export async function previewPublish(repo: Repo): Promise<PublishPreview> {
   if (!slug) return { ...empty, blocked: { reason: 'no-remote', text: 'This repo has no GitHub remote. Add one as origin, then publish.' } }
   const blocked = await signedIn(repo)
   if (blocked) return { ...empty, slug, blocked }
-  const base = await gh(repo, ['repo', 'view', slug, '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name']).catch(() => '')
+  const base = await gh(repo, ['repo', 'view', slug, '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name']).catch(error => { if (unreachable(error)) throw new Error('Couldn’t reach GitHub. Your change is saved here.'); return '' })
   if (!base) return { ...empty, slug, blocked: { reason: 'no-base', text: 'GitHub couldn’t find ' + slug + ' or its main branch. Push an initial commit, then publish.' } }
   const head = await git(repo.path, 'rev-parse', 'HEAD')
-  await git(repo.path, 'fetch', '--no-tags', 'origin', 'refs/heads/' + base)
+  await reach(() => git(repo.path, 'fetch', '--no-tags', 'origin', 'refs/heads/' + base))
   const upstream = await git(repo.path, 'rev-parse', 'FETCH_HEAD')
   const preview: PublishPreview = { ...empty, slug, base, head, upstream }
   if (upstream !== head) {
@@ -178,12 +181,19 @@ const filesSentence = (files: PublishFile[]) => {
   return plural(files.length, 'file') + ': ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0])
 }
 
+/** Where both sides changed the same lines (sc-states-3, Conflict) */
+export const conflictText = (preview: { base?: string; conflict: string[] }) => (preview.base ?? 'main') + ' changed ' + preview.conflict.join(' and ') + ' on the same lines. Nothing was merged.'
+
+/** gh or git could not reach GitHub at all (sc-states-3, Offline) */
+const unreachable = (error: unknown) => /could not resolve host|unable to access|failed to connect|network is unreachable|connection (refused|reset|timed out)|timed out|dial tcp|error connecting|no route to host|temporary failure in name resolution/i.test((error as Error)?.message ?? '')
+const reach = async <T>(work: () => Promise<T>): Promise<T> => { try { return await work() } catch (error) { throw unreachable(error) ? new Error('Couldn’t reach GitHub. Your change is saved here.') : error } }
+
 /** Update from main (D037): bring main's new commits in, keeping the applied changes. Stops, changing nothing, on a conflict. */
 export async function updateFromMain(repo: Repo, threadId?: string, quiet = false) {
   const preview = await previewPublish(repo)
   if (preview.blocked) throw new Error(preview.blocked.text)
   if (!preview.behind) return { pulled: 0, preview, thread: threadId }
-  if (preview.conflict.length) throw new Error(preview.base + ' changes the same lines as your change in ' + preview.conflict.join(', ') + '. Resolve it in your editor, then publish.')
+  if (preview.conflict.length) throw new Error(conflictText(preview))
   const ours = await declarDirty(repo)
   const texts = await merged(repo, preview.touching, preview.head!, preview.upstream!)
   const keep = new Map(ours.map(path => [path, readFileSync(join(repo.path, path), 'utf8')]))
@@ -252,7 +262,7 @@ export async function publish(repo: Repo, input: { title: string; digest: string
       const changed = await git(checkout, 'diff', '--cached', '--name-only').then(out => !!out)
       if (!changed && !update) throw new Error('main already has these files as they are here. There’s nothing to publish.')
       if (changed) await git(checkout, '-c', 'core.hooksPath=/dev/null', 'commit', '-m', title, '--', ...paths)
-      await git(checkout, '-c', 'core.hooksPath=/dev/null', 'push', 'origin', (retry ? '+' : '') + 'HEAD:refs/heads/' + branch)
+      await reach(() => git(checkout, '-c', 'core.hooksPath=/dev/null', 'push', 'origin', (retry ? '+' : '') + 'HEAD:refs/heads/' + branch))
     } finally {
       if (created) await git(repo.path, 'worktree', 'remove', '--force', checkout).catch(() => undefined)
       rmSync(temp, { recursive: true, force: true })

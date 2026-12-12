@@ -2,6 +2,7 @@
 // finding into one pending change, and keeps the conversation that asked for it.
 import { randomUUID } from 'node:crypto'
 import { codeTokensDraft, typeScaleDraft, type CodeArea } from '../shared/code-tokens.ts'
+import { applyChanges } from '../shared/system.ts'
 import { check, codeValues, fixFor, type Area, type CheckResult, type CodeValues, type Finding } from '../shared/check.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
 import { afterImportApplied, importRun, sources } from './adopt.ts'
@@ -21,8 +22,15 @@ export function runCheck(repo: Repo, options: { thread?: boolean } = {}): CheckR
   const started = Date.now()
   const { system, initialized, revision } = readSystem(repo)
   if (!initialized) throw new Error('Check reads the system file. Import from code or start a system first.')
-  const result = check(system, sources(repo))
+  const code = sources(repo)
+  const result = check(system, code)
   const ws = workspace(repo)
+  // A contrast failure a pending change already fixes: the row says Review fix, and Declar says so
+  for (const finding of result.findings) {
+    if (finding.kind !== 'contrast') continue
+    const fix = ws.proposals.find(p => p.status === 'pending' && p.changes.some(c => c.kind === 'token') && (() => { try { return !check(applyChanges(system, p.changes), code).findings.some(g => g.id === finding.id) } catch { return false } })())
+    if (fix) finding.fixedBy = fix.id
+  }
   const previous = lastCheck(repo)
   const run: CheckRun = { ...result, at: new Date().toISOString(), seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), revision, version: 1 + ws.proposals.filter(p => p.status === 'applied').length, fixes: previous?.fixes ?? {}, thread: previous?.thread }
   if (options.thread) {
@@ -45,7 +53,9 @@ function answer(run: CheckRun) {
     [run.findings.filter(f => f.kind === 'unused').length, 'group of unused tokens', 'groups of unused tokens']
   ].filter(([n]) => n) as [number, string, string?][]
   const first = run.findings.find(f => f.kind === 'hard-coded' && f.places)
+  const fixed = run.findings.filter(f => f.fixedBy)
   return plural(run.findings.length, 'finding') + ', listed on the right: ' + kinds.map(([n, one, many]) => n + ' ' + (one === 'contrast' ? (n === 1 ? 'contrast failure' : 'contrast failures') : n === 1 ? one : many ?? one + 's')).join(', ') + '.'
+    + (fixed.length ? ' ' + fixed.map(f => f.token + (f.pairs?.[0]?.mode ? ' in ' + [...new Set(f.pairs.map(p => p.mode))].join(' and ') : '')).join(' and ') + ' already ' + (fixed.length === 1 ? 'has a pending fix.' : 'have pending fixes.') : '')
     + (first ? ' “' + first.action + '” drafts one change for ' + (first.places!.length === 1 ? 'the one place.' : 'all ' + first.places!.length + ' places.') : '') + ' Nothing changes until you apply it.'
 }
 

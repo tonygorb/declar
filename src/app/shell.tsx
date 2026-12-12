@@ -232,3 +232,16 @@ export function PhoneShell({ tab, onTab, account, onAccount, sheet, onSheet, sid
     {over}
   </div>
 }
+
+// A toast (design: sc-export-done): a pill at the bottom of the page that says what just happened, then goes by itself.
+export const toast = (text: ReactNode) => window.dispatchEvent(new CustomEvent('declar-toast', { detail: text }))
+export function Toasts() {
+  const [shown, setShown] = useState<ReactNode>(null)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    const on = (event: Event) => { setShown((event as CustomEvent<ReactNode>).detail); clearTimeout(timer); timer = setTimeout(() => setShown(null), 5000) }
+    window.addEventListener('declar-toast', on)
+    return () => { window.removeEventListener('declar-toast', on); clearTimeout(timer) }
+  }, [])
+  return shown ? <div className="tw" role="status"><span className="d-toast"><span>{shown}</span></span></div> : null
+}

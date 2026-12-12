@@ -72,7 +72,7 @@ test('contrast per mode, from name pairs and the page background', () => {
   const both = check(system, files).findings.find(f => f.kind === 'contrast' && f.token === 'muted.foreground')!
   assert.deepEqual(both.pairs!.map(p => p.mode), ['Light', 'Dark'])
   assert.equal(both.title, 'muted.foreground on muted too low')
-  assert.equal(both.sub, 'Contrast · 1.64 to 4.33, text needs 4.5')
+  assert.equal(both.sub, 'Contrast · 1.6 to 4.3, text needs 4.5')
 })
 
 test('unused and duplicate tokens, each with the change that fixes it', () => {

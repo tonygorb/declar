@@ -6,3 +6,4 @@ dist-local/
 .vercel/
 .playwright-cli/
 dist-cli
+.fake-gh

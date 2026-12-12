@@ -22,8 +22,10 @@ export type Finding = {
   action?: string
   /** Values like this one that Check left alone, with why (they aren't this area's) */
   left?: { count: number; why: string }
+  /** A pending change that already fixes this finding (Check names it "Review fix" instead of drafting another) */
+  fixedBy?: string
 }
-export type CheckResult = { findings: Finding[]; clean: Area[]; files: number; tokens: number; modes: string[] }
+export type CheckResult = { findings: Finding[]; clean: Area[]; files: number; paths?: string[]; tokens: number; modes: string[] }
 
 // ---------- Areas, as the project's areas split tokens (src/app/model.ts areaOf)
 /** A size token of the type scale (font.size.1, font-size-lg) */
@@ -319,6 +321,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
       if (ratio < need) failing.set(fg, [...(failing.get(fg) ?? []), { fg, bg, mode, ratio, needs: need }])
     }
   }
+  const r1 = (n: number) => (Math.floor(n * 10 + 1e-9) / 10).toFixed(1)  // one decimal, as everywhere the app shows a ratio
   for (const [fg, list] of failing) {
     const inModes = [...new Set(list.map(p => p.mode).filter(Boolean))]
     const ratios = list.map(p => p.ratio)
@@ -329,7 +332,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
     findings.push({
       id: 'contrast|' + fg, kind: 'contrast', area: 'Contrast', token: fg, pairs: list,
       title: ring ? fg + ' too faint' + where : surfaces.length === 1 ? fg + ' on ' + surfaces[0] + ' too low' + where : fg + ' too low on ' + surfaces.length + ' surfaces' + where,
-      sub: 'Contrast · ' + (lo === hi ? lo : lo + ' to ' + hi) + ', ' + (ring ? 'a ring' : 'text') + ' needs ' + list[0].needs
+      sub: 'Contrast · ' + (r1(lo) === r1(hi) ? r1(lo) : r1(lo) + ' to ' + r1(hi)) + ', ' + (ring ? 'a ring' : 'text') + ' needs ' + list[0].needs
     })
   }
 
@@ -376,7 +379,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   const order = (f: Finding) => checkAreas.indexOf(f.area) * 10 + ['contrast', 'hard-coded', 'type-scale', 'duplicate', 'unused'].indexOf(f.kind)
   findings.sort((a, b) => order(a) - order(b))
   const withFindings = new Set(findings.map(f => f.area))
-  return { findings, clean: checkAreas.filter(area => !notChecked.includes(area) && !withFindings.has(area)), files: sources.length, tokens: keys.length, modes }
+  return { findings, clean: checkAreas.filter(area => !notChecked.includes(area) && !withFindings.has(area)), files: sources.length, paths: sources.map(source => source.path), tokens: keys.length, modes }
 }
 
 /** The one change a finding's action drafts. Code edits for a hard-coded value; token changes for the rest. */

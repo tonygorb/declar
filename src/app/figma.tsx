@@ -11,6 +11,7 @@ import { GroupList, RepoRow, useRepoChoice } from './library.tsx'
 import { plural } from './model.ts'
 import { WorkStage, type StagePill } from './references.tsx'
 import { Dialog, Mark, cx, useCompact } from './shell.tsx'
+import { Banner } from './states.tsx'
 import './figma.css'
 
 export type Upload = { name: string; path?: string; data: string }
@@ -117,11 +118,13 @@ export function ImportDialog({ state, onStarted }: { state: FileImport; onStarte
       <button className="d-btn on-window" onClick={() => picker.current?.click()}>{files ? 'Replace' : 'Choose'}</button>
       <input ref={picker} type="file" multiple hidden accept=".json,.zip,.fig,application/json" onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) void take(list.map(file => ({ file, path: file.name }))) }} />
     </div>
-    {read && <p className="isum">{read.summary}</p>}
+    {read && read.kind === 'fig' ? <Banner icon="x-circle" text="Declar can’t read this .fig file yet. Export the variables from Figma as JSON and drop that instead." action="Choose another file" onAction={() => picker.current?.click()} />
+      : read && !read.tokens ? <Banner icon="x-circle" text={'Declar found no tokens in ' + read.name + ': nothing in it has a value Declar can read as a color, size or font.'} action="Choose another file" onAction={() => picker.current?.click()} />
+      : read && <p className="isum">{read.summary}</p>}
     <div className="dlab">Into</div>
     <RepoRow choice={choice} />
     <div className="pnote"><Icon name="arrow-right" size={14} /><span>Next, you review every token. Nothing is saved until you apply.</span></div>
-    {(error || choice.error || (read && !read.tokens && read.kind !== 'fig' && read.issues[0])) && <p className="d-err">{error || choice.error || read?.issues[0]}</p>}
+    {(error || choice.error) && <p className="d-err">{error || choice.error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={state.close}>Cancel</button>
       <button className="d-btn primary" disabled={!ready} onClick={() => void go()}>Review tokens</button></div>
   </Dialog>
