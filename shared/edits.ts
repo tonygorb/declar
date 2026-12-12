@@ -89,6 +89,8 @@ export function editTokenDraft(system: System, key: string, edit: TokenEdit): Dr
     for (const mode of modesOf(system).length ? modesOf(system) : ['']) {
       const text = edit.values[mode] ?? ''
       if (!text.trim() && mode !== (modesOf(system)[0] ?? '')) continue
+      // A value left as it was keeps its exact numbers; reading it back from text would round them
+      if (text.trim() === valueToText(before, mode || undefined)) { values[mode] = valueIn(before, mode || undefined); continue }
       try { values[mode] = parseValue(before.type, text) } catch (error) { fail((mode ? mode + ': ' : '') + (error as Error).message) }
     }
   }

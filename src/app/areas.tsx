@@ -73,8 +73,8 @@ const Alias = ({ name, color }: { name: string; color?: string }) =>
   <span className="d-alias">{color ? <span className="d-sw" style={{ background: color }} /> : <Icon name="link-simple" size={12} />}{name}</span>
 
 // One cell: a token's value in a mode
-function Value({ system, tokenKey, token, mode, first }: { system: System; tokenKey: string; token: Token; mode?: string; first?: string }) {
-  if (mode && mode !== first && !(token.modes && Object.hasOwn(token.modes, mode))) return <span className="m">Same as {first}</span>
+function Value({ system, tokenKey, token, mode, first, plain }: { system: System; tokenKey: string; token: Token; mode?: string; first?: string; plain?: boolean }) {
+  if (!plain && mode && mode !== first && !(token.modes && Object.hasOwn(token.modes, mode))) return <span className="m">Same as {first}</span>
   const raw = valueIn(token, mode)
   const alias = isAlias(raw) ? raw.slice(1, -1) : undefined
   if (token.type === 'color') {
@@ -166,9 +166,9 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
     if (!now && next) return <span className="cellpend"><Value system={pending.view} tokenKey={key} token={next} mode={m} first={first} /><span className="d-status">Pending</span></span>
     if (now && !next && showing) return <span className="cellpend"><span className="rm"><Value system={system} tokenKey={key} token={now} mode={m} first={first} /></span><span className="d-status">Pending</span></span>
     if (changedIn(key, m)) {
-      const after = <Value system={pending.view} tokenKey={key} token={next} mode={m} first={first} />
+      const after = <Value system={pending.view} tokenKey={key} token={next} mode={m} first={first} plain />
       return showing
-        ? <span className="cellpend"><s className="old"><Value system={system} tokenKey={key} token={now} mode={m} first={first} /></s><Icon name="arrow-right" size={12} />{after}<span className="d-status">Pending</span></span>
+        ? <span className="cellpend"><s className="old"><Value system={system} tokenKey={key} token={now} mode={m} first={first} plain /></s><Icon name="arrow-right" size={12} />{after}<span className="d-status">Pending</span></span>
         : <span className="cellpend"><Value system={system} tokenKey={key} token={now} mode={m} first={first} /><span className="d-status">Pending</span></span>
     }
     return <Value system={showing ? view : system} tokenKey={key} token={(showing ? next : now) ?? token} mode={m} first={first} />
@@ -249,7 +249,7 @@ function TypographyOverview(p: AreaProps) {
       })}</div>}
       {!!styles.length && <div className="tys">{styles.map(([key]) => {
         const spec = typeSpec(system, key)
-        return spec && <div className="row" key={key}><span className="s" style={{ fontFamily: spec.family, fontWeight: cssWeight(spec.weight), fontSize: Math.min(spec.size ?? 13, 40), lineHeight: 1.3 }}>{key}</span>
+        return spec && <div className="row" key={key}><span className="s" style={{ fontFamily: spec.family, fontWeight: cssWeight(spec.weight), fontSize: Math.min(spec.size ?? 13, 32), lineHeight: 1.3 }}>{key}</span>
           <small>{weightText(spec.weight)} · {spec.size}px / {spec.lineHeight}</small></div>
       })}</div>}
       {!entries.length && <div className="empty-note">No typography tokens yet.</div>}

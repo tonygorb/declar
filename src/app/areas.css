@@ -144,3 +144,7 @@ a.ctile:hover { background: var(--inset); }
 .fb .seg { max-width: calc(100% - 232px); overflow-x: auto; scrollbar-width: none; }
 .fb .seg::-webkit-scrollbar { display: none; }
 .fb .seg button { white-space: nowrap; flex: none; }
+.f-entry .fb { right: 344px; }
+@media (max-width: 899px) { .f-entry .fb { right: 0; } }
+.d-dialog .fl2 { min-width: 0; }
+.d-dialog .fl2 .in input { width: 100%; }

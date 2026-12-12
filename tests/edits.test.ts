@@ -46,6 +46,15 @@ test('editing a mode value drafts one token change that applies cleanly', () => 
   assert.equal(makeProposal(draft, system, 'rev', 'you').status, 'pending')
 })
 
+test('a value left as it was keeps its exact numbers', () => {
+  const exact = validateSystem({ ...emptySystem('Exact'), modes: ['Light', 'Dark'], tokens: { 'action.primary': { type: 'color', value: { colorSpace: 'srgb', components: [0.188235294, 0.305882353, 0.886274509] }, description: '' } } })
+  assert.equal(editTokenDraft(exact, 'action.primary', { description: '', values: { Light: '#304ee2', Dark: '' } }), undefined)
+  const draft = editTokenDraft(exact, 'action.primary', { description: '', values: { Light: '#304ee2', Dark: '#3452E2' } })!
+  const token = applyChanges(exact, draft.changes).tokens['action.primary']
+  assert.deepEqual(token.value, exact.tokens['action.primary'].value)
+  assert.deepEqual(token.modes, { Dark: hexColor('#3452e2') })
+})
+
 test('a mode left the same as the first follows it, and an empty mode follows it too', () => {
   const draft = editTokenDraft(system, 'surface.panel', { description: '', values: { Light: '#eeeeee', Dark: '' } })!
   const token = applyChanges(system, draft.changes).tokens['surface.panel']

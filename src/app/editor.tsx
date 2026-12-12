@@ -155,7 +155,7 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
   const types = area === 'color' ? ['color' as const] : area === 'typography' ? ['fontFamily' as const, 'fontWeight' as const] : ['dimension' as const]
   const groups = [...new Set(tokensIn(system, area).map(([key]) => key.includes('.') ? key.slice(0, key.indexOf('.')) : '').filter(Boolean))]
   const [type, setType] = useState(types[0])
-  const [group, setGroup] = useState(groups[0] ?? '')
+  const [group, setGroup] = useState('')
   const [name, setName] = useState('')
   const [values, setValues] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
@@ -164,6 +164,8 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
   const attempt = useMemo(() => {
     try { return { draft: addTokenDraft(system, { key, type, description: '', values }), error: '' } } catch (e) { return { draft: undefined, error: name.trim() || Object.values(values).some(Boolean) ? (e as Error).message : '' } }
   }, [system, key, type, values, name])
+  // Say what is wrong once a value is in, or the name is taken; an empty form is not an error
+  const shownError = Object.values(values).some(value => value.trim()) || /already exists/.test(attempt.error) ? attempt.error : ''
   const title = area === 'color' ? 'Add color token' : area === 'typography' ? 'Add typography token' : 'Add ' + area + ' token'
   const holder = type === 'color' ? '#304EE2 or {token.name}' : type === 'dimension' ? '12px' : type === 'fontWeight' ? '500' : 'Geist, system-ui'
   const pick = (mode: string) => type === 'color' ? swatchOf(system, values[mode] ?? '', mode || undefined) : undefined
@@ -171,7 +173,7 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
   return <Dialog title={title} width={460} close={close}>
     <div className={cx('mv', !groups.length && 'n1')}>
       {groups.length > 0 && <label className="fl2"><small>Group</small><div className="in"><select value={group} onChange={event => { setGroup(event.target.value); setError('') }} aria-label="Group">
-        {groups.map(g => <option key={g} value={g}>{g[0].toUpperCase() + g.slice(1)}</option>)}<option value="">No group</option></select><Icon name="caret-down" size={12} /></div></label>}
+        <option value="">No group</option>{groups.map(g => <option key={g} value={g}>{g[0].toUpperCase() + g.slice(1)}</option>)}</select><Icon name="caret-down" size={12} /></div></label>}
       <label className="fl2"><small>Name</small><div className="in">{group && <span className="pre">{group}.</span>}<input value={name} onChange={event => { setName(event.target.value); setError('') }} placeholder="name" aria-label="Name" spellCheck={false} /></div></label>
     </div>
     {types.length > 1 && <label className="fl2"><small>Type</small><div className="in"><select value={type} onChange={event => { setType(event.target.value as typeof type); setValues({}); setError('') }} aria-label="Type">
@@ -181,7 +183,7 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
         <input value={values[mode] ?? ''} onChange={event => { setValues({ ...values, [mode]: event.target.value }); setError('') }} spellCheck={false} aria-label={mode || 'Value'}
           placeholder={mode && mode !== columns[0] ? 'Same as ' + columns[0] : holder} /></div></label>)}</div>
     <p className="note">Saving makes a change you review.</p>
-    {(error || attempt.error) && <p className="d-err">{error || attempt.error}</p>}
+    {(error || shownError) && <p className="d-err">{error || shownError}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
       <button className="d-btn primary" disabled={!attempt.draft || busy} onClick={() => void save(workspace, attempt.draft, saved, setError, setBusy)}>Save as change</button></div>
   </Dialog>
