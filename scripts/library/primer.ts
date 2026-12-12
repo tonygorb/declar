@@ -96,10 +96,14 @@ export function convert() {
       else if (alias) tokens[key(name)] = { type: 'dimension', value: '{' + key(alias[1]) + '}', description } as Token
     }
   }
+  // Semantic colors lead the file, so a system's first colors are the ones that name its look
+  const lead = new Set(groups['semantic colors'] ?? [])
+  const ordered: System['tokens'] = {}
+  for (const id of [...Object.keys(tokens).filter(id => lead.has(id)), ...Object.keys(tokens).filter(id => !lead.has(id))]) ordered[id] = tokens[id]
   const modes = themes.map(id => modeNames[id])
   return {
     license, source: 'https://www.npmjs.com/package/@primer/primitives/v/' + version, package: '@primer/primitives ' + version,
-    system: { version: 2, name: 'Primer', description: 'GitHub’s design system, from @primer/primitives ' + version + ' (MIT). Colors in 14 themes, text styles, spacing and radius. Shadows, borders, motion and deprecated names are not included.', modes, tokens, components: {}, guidelines: {} } as System,
+    system: { version: 2, name: 'Primer', description: 'GitHub’s design system, from @primer/primitives ' + version + ' (MIT). Colors in 14 themes, text styles, spacing and radius. Shadows, borders, motion and deprecated names are not included.', modes, tokens: ordered, components: {}, guidelines: {} } as System,
     groups,
     strip: ['bgColor.success-emphasis', 'fgColor.accent', 'fgColor.default', 'fgColor.muted'],
     mark: 'github', kind: 'Product system', org: 'GitHub'

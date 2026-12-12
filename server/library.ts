@@ -183,7 +183,7 @@ export function libraryRepo(workspaceId: string, provider: Provider = 'claude'):
       id: randomUUID(), title: 'About ' + entry.name, provider, created: new Date().toISOString(), kind: 'library',
       messages: [{
         role: 'assistant',
-        text: `This is ${entry.name} from ${entry.org}, read-only: ${plural(counts.color, 'color')}${themes}, ${plural(counts.typography, 'type token')}, ${counts.spacing} spacing and ${counts.radius} radius values. Ask me anything about it, or duplicate it into your repo to make it yours.`,
+        text: `This is ${entry.org.endsWith('s') ? entry.org + '’' : entry.org + '’s'} ${entry.name}, read-only: ${plural(counts.color, 'color')}${themes}, ${plural(counts.typography, 'type token')}, ${counts.spacing} spacing and ${counts.radius} radius values. Ask me anything about it, or duplicate it into your repo to make it yours.`,
         next: [{ icon: 'copy', label: 'Duplicate', action: 'duplicate' }, { icon: 'palette', label: 'Open Color', action: 'open:color' }]
       }]
     })
