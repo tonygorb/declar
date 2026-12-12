@@ -1,0 +1,198 @@
+// Reads CSS custom properties into DTCG tokens, one mode per theme block.
+// Used to bring a stylesheet's variables into Declar (Import from code) and to move Declar's own
+// interface tokens out of the design's tokens.css.
+
+type Found = { type: string; value: unknown } | { issue: string }
+
+/** Splits on a separator that is not inside parentheses or quotes. */
+function splitTop(text: string, separator: string) {
+  const parts: string[] = []
+  let depth = 0, quote = '', start = 0
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quote) { if (c === quote && text[i - 1] !== '\\') quote = ''; continue }
+    if (c === '"' || c === "'") quote = c
+    else if (c === '(') depth++
+    else if (c === ')') depth--
+    else if (depth === 0 && text.startsWith(separator, i)) { parts.push(text.slice(start, i)); start = i + separator.length }
+  }
+  parts.push(text.slice(start))
+  return parts.map(part => part.trim()).filter(Boolean)
+}
+
+/** --gray-0 becomes gray.0: the first dash starts the group, the rest stays one name. Writes back to the same CSS variable. */
+export const tokenKey = (variable: string) => {
+  const name = variable.replace(/^--/, '')
+  const dash = name.indexOf('-')
+  return dash > 0 ? name.slice(0, dash) + '.' + name.slice(dash + 1) : name
+}
+
+const ref = (text: string) => {
+  const match = /^var\(\s*(--[\w-]+)\s*\)$/.exec(text.trim())
+  return match ? '{' + tokenKey(match[1]) + '}' : undefined
+}
+
+function color(text: string): unknown {
+  const alias = ref(text)
+  if (alias) return alias
+  let match = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(text)
+  if (match) {
+    const hex = match[1].length === 3 ? [...match[1]].map(c => c + c).join('') : match[1]
+    const channels = hex.match(/.{2}/g)!.map(pair => parseInt(pair, 16) / 255)
+    return { colorSpace: 'srgb', components: channels.slice(0, 3), ...(channels.length === 4 ? { alpha: channels[3] } : {}) }
+  }
+  match = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[/,]\s*([\d.]+%?))?\s*\)$/i.exec(text)
+  if (match) {
+    const alpha = match[4] === undefined ? undefined : match[4].endsWith('%') ? parseFloat(match[4]) / 100 : parseFloat(match[4])
+    return { colorSpace: 'srgb', components: [match[1], match[2], match[3]].map(n => Number((parseFloat(n) / 255).toFixed(6))), ...(alpha === undefined ? {} : { alpha }) }
+  }
+  return undefined
+}
+
+function dimension(text: string): unknown {
+  const alias = ref(text)
+  if (alias) return alias
+  if (text === '0') return { value: 0, unit: 'px' }
+  const match = /^(-?[\d.]+)(px|rem)$/.exec(text)
+  return match ? { value: parseFloat(match[1]), unit: match[2] } : undefined
+}
+
+function shadow(text: string): unknown {
+  const layers = splitTop(text, ',').map(layer => {
+    const parts = splitTop(layer, ' ')
+    const inset = parts[0] === 'inset' ? parts.shift() !== undefined : false
+    // The color is the part that is a color literal; a var() reference counts when it comes first or last.
+    let colorPart = parts.findIndex(part => color(part) !== undefined && !ref(part))
+    if (colorPart < 0 && parts.length > 2) colorPart = ref(parts[parts.length - 1]) ? parts.length - 1 : ref(parts[0]) ? 0 : -1
+    if (colorPart < 0) return undefined
+    const [shade] = parts.splice(colorPart, 1)
+    const sizes = parts.map(dimension)
+    if (sizes.length < 2 || sizes.length > 4 || sizes.some(size => size === undefined)) return undefined
+    const zero = { value: 0, unit: 'px' }
+    return { color: color(shade), offsetX: sizes[0], offsetY: sizes[1], blur: sizes[2] ?? zero, spread: sizes[3] ?? zero, ...(inset ? { inset: true } : {}) }
+  })
+  if (layers.some(layer => layer === undefined)) return undefined
+  return layers.length === 1 ? layers[0] : layers
+}
+
+function fontFamily(text: string): unknown {
+  const alias = ref(text)
+  if (alias) return alias
+  const names = splitTop(text, ',').map(name => name.replace(/^["']|["']$/g, ''))
+  return names.length && names.every(name => /^[\w -]+$/.test(name)) ? (names.length === 1 ? names[0] : names) : undefined
+}
+
+/** Works out a variable's type and DTCG value from its CSS text. */
+export function readValue(text: string): Found {
+  const value = text.trim()
+  if (ref(value)) return { type: '', value: ref(value) }
+  if (color(value)) return { type: 'color', value: color(value) }
+  if (dimension(value)) return { type: 'dimension', value: dimension(value) }
+  let match = /^([\d.]+)(ms|s)$/.exec(value)
+  if (match) return { type: 'duration', value: { value: parseFloat(match[1]), unit: match[2] } }
+  match = /^cubic-bezier\(([^)]+)\)$/.exec(value)
+  if (match) return { type: 'cubicBezier', value: match[1].split(',').map(Number) }
+  // Font shorthand: weight size/line-height family
+  match = /^(\d{3})\s+([\d.]+)px\/([\d.]+)px\s+(.+)$/.exec(value)
+  if (match) {
+    const size = parseFloat(match[2])
+    return { type: 'typography', value: { fontFamily: fontFamily(match[4]), fontSize: { value: size, unit: 'px' }, fontWeight: Number(match[1]), letterSpacing: { value: 0, unit: 'px' }, lineHeight: Number((parseFloat(match[3]) / size).toFixed(4)) } }
+  }
+  if (/em$/.test(value)) return { issue: 'uses em, which DTCG dimensions do not allow (px or rem only)' }
+  const shadows = shadow(value)
+  if (shadows) return { type: 'shadow', value: shadows }
+  if (/^\d+$/.test(value)) return { type: 'number', value: Number(value) }
+  const fonts = fontFamily(value)
+  if (fonts && /,/.test(value)) return { type: 'fontFamily', value: fonts }
+  return { issue: 'has a value Declar cannot read as a token: ' + value }
+}
+
+/** The mode a selector or media query names: [data-theme="dark"], .dark or prefers-color-scheme: dark. */
+function modeOf(selector: string) {
+  const named = /data-theme=["']?([\w-]+)/.exec(selector)?.[1] ?? /(?:^|[\s,])\.(dark|light)\b/.exec(selector)?.[1] ?? /prefers-color-scheme:\s*(dark|light)/.exec(selector)?.[1]
+  return named ? named[0].toUpperCase() + named.slice(1) : undefined
+}
+
+/**
+ * Reads every custom property in a stylesheet into a DTCG resolver document with inline sources.
+ * The block on :root is the first mode; each themed block is another mode.
+ */
+export function cssToResolver(css: string, options: { name?: string; skip?: string[]; letterSpacing?: Record<string, string> } = {}) {
+  const issues: string[] = []
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const perMode = new Map<string, Map<string, { type: string; value: unknown }>>()
+  let first = ''
+  // Innermost rule blocks, each with the at-rules around it.
+  const blocks: { selector: string; body: string; within: string[] }[] = []
+  const stack: string[] = []
+  let start = 0
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '{') { stack.push(text.slice(start, i).trim()); start = i + 1 }
+    else if (text[i] === '}') {
+      const selector = stack.pop() ?? ''
+      if (!text.slice(start, i).includes('{') && !selector.startsWith('@')) blocks.push({ selector, body: text.slice(start, i), within: [...stack] })
+      start = i + 1
+    } else if (text[i] === ';' && !stack.length) start = i + 1
+  }
+  // Themed blocks first; a prefers-color-scheme block only fills in what no themed block set.
+  const media = (within: string[]) => within.find(rule => rule.startsWith('@media'))
+  for (const { selector, body, within } of [...blocks.filter(b => !media(b.within)), ...blocks.filter(b => media(b.within))]) {
+    const rule = media(within)
+    const mode = rule ? modeOf(rule) : modeOf(selector) ?? (/:root/.test(selector) ? 'Default' : undefined)
+    if (!mode || (rule && !/:root|html|body/.test(selector))) continue
+    const isRoot = !rule && /(^|,)\s*:root\s*(,|$)/.test(selector)
+    if (isRoot && !first) first = mode
+    const values = perMode.get(mode) ?? new Map()
+    perMode.set(mode, values)
+    for (const declaration of splitTop(body, ';')) {
+      const match = /^(--[\w-]+)\s*:\s*([\s\S]+)$/.exec(declaration)
+      if (!match || options.skip?.includes(match[1])) continue
+      const found = readValue(match[2])
+      if (rule && values.has(tokenKey(match[1]))) continue
+      if ('issue' in found) issues.push(match[1] + ' ' + found.issue + '.')
+      else values.set(tokenKey(match[1]), found)
+    }
+  }
+  if (!first) first = [...perMode.keys()][0] ?? 'Default'
+  // A type style whose letter spacing lives in its own em variable takes it in px, at its own size.
+  for (const [typeVar, trackVar] of Object.entries(options.letterSpacing ?? {})) {
+    const em = new RegExp(trackVar + '\\s*:\\s*(-?[\\d.]+)em').exec(text)
+    for (const values of perMode.values()) {
+      const style = values.get(tokenKey(typeVar))
+      if (!em || style?.type !== 'typography') continue
+      const value = style.value as { fontSize: { value: number } }
+      style.value = { ...value, letterSpacing: { value: Number((parseFloat(em[1]) * value.fontSize.value).toFixed(3)), unit: 'px' } }
+    }
+    if (em) for (let i = issues.length - 1; i >= 0; i--) if (issues[i].startsWith(trackVar + ' ')) issues.splice(i, 1)
+  }
+  // An alias takes its type from what it points to.
+  const all = new Map([...perMode.values()].flatMap(map => [...map]))
+  const typeOf = (key: string, seen = new Set<string>()): string => {
+    const entry = perMode.get(first)?.get(key) ?? all.get(key)
+    if (!entry || seen.has(key)) return ''
+    if (entry.type) return entry.type
+    seen.add(key)
+    return typeOf((entry.value as string).slice(1, -1), seen)
+  }
+  const tree = (map: Map<string, { type: string; value: unknown }>) => {
+    const root: Record<string, any> = {}
+    for (const [key, { value }] of [...map].sort(([a], [b]) => a.localeCompare(b))) {
+      const [group, name] = key.includes('.') ? key.split(/\.(.*)/s) : [key, '']
+      const node = { $type: typeOf(key) || undefined, $value: value }
+      if (!name) root[group] = { ...root[group], $root: node }
+      else root[group] = { ...root[group], [name]: node }
+    }
+    return root
+  }
+  const modes = [first, ...[...perMode.keys()].filter(mode => mode !== first)]
+  // One mode is a plain token file: a resolver modifier needs two or more contexts.
+  if (modes.length === 1) return { resolver: tree(perMode.get(first) ?? new Map()), modes: [], issues }
+  const resolver = {
+    version: '2025.10',
+    name: options.name ?? 'Tokens',
+    sets: { tokens: { sources: [tree(perMode.get(first) ?? new Map())] } },
+    modifiers: { mode: { contexts: Object.fromEntries(modes.map(mode => [mode, mode === first ? [] : [tree(perMode.get(mode)!)]])), default: first } },
+    resolutionOrder: [{ $ref: '#/sets/tokens' }, { $ref: '#/modifiers/mode' }]
+  }
+  return { resolver, modes, issues }
+}
