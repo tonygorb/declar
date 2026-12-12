@@ -238,7 +238,8 @@ h2.s small { font: var(--type-label); color: var(--ink-3); letter-spacing: 0; }
 .sst { display: inline-flex; align-items: center; gap: 6px; width: 132px; font: var(--type-label-strong); color: var(--ink); } .sbtn2 { min-width: 84px; justify-content: center; }
 .sbox2 { border-radius: var(--r-object); background: var(--window); padding: 4px; }
 .sbox2 .srow { min-height: 64px; gap: 12px; padding: 0 12px; border-radius: var(--r-inner); }
-.sbox2 .srow + .srow { box-shadow: 0 -1px 0 var(--line); }
+.sbox2 .srow { position: relative; } .sbox2 .srow + .srow::before { content: ""; position: absolute; left: var(--space-3); right: var(--space-3); top: 0; height: 1px; background: var(--line); } /* a straight hairline: the row's corners never bend it (#159) */
+.sbox2 .lgi { width: 36px; height: 36px; border-radius: var(--r-inner); background: var(--inset); display: grid; place-items: center; color: var(--ink-3); flex: none; }
 .sbox2 .lgt { width: 36px; height: 36px; border-radius: var(--r-inner); background: var(--object); display: grid; place-items: center; color: var(--ink); flex: none; }
 .sbox2 .tx { display: grid; gap: 2px; } .sbox2 .tx b { font: var(--type-body-strong); } .sbox2 .tx small { font: var(--type-label); color: var(--ink-3); }
 .sbox2 .d-status { margin-right: 4px; } .sbox2 .two :is(span, button) { display: inline-flex; align-items: center; gap: 6px; }
