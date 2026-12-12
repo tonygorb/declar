@@ -18,6 +18,7 @@ import { AddModeDialog, AddTokenDialog, Editor } from './editor.tsx'
 import { ComponentPage, Components, GuidelinePage, Guidelines } from './areas-items.tsx'
 import { BorderTiles, EmptyRow, MotionTiles, ShadowTiles, bordersEmpty, elevationEmpty, motionEmpty, motionIn, shadowsIn } from './areas-code.tsx'
 import { useCode, whereOf } from './code.ts'
+import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, msOf } from './specimens.tsx'
 import { Frame, ModePick, More, Table, Toolbar, colsFor, useNarrow, copy, matches, pendingLine, pendingOf, type AreaProps, type AreaUi, type ProjectRoute } from './areas-parts.tsx'
 import './areas.css'
 
@@ -218,14 +219,19 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const set = (key: string) => p.ui.setEditing('token:' + key)
   const preview = (key: string) => {
     const token = system.tokens[key]
-    if (area === 'elevation') { const value = cssFlat(system, key); return value ? <span style={{ display: 'block', width: 40, height: 28, borderRadius: 6, background: 'var(--object)', boxShadow: value }} /> : null }
-    if (area === 'motion') return null
+    if (area === 'elevation') { const value = cssFlat(system, key); return value ? <ShadowSpecimen css={value} /> : null }
+    if (area === 'motion') {
+      const resolved = concrete(system, key)
+      if (resolved?.type === 'duration') { const ms = msOf(resolved.value); return ms === undefined ? null : <DurationBar ms={ms} /> }
+      if (resolved?.type === 'cubicBezier' && Array.isArray(resolved.value)) return <EasingCurve bezier={resolved.value as number[]} />
+      return null
+    }
     if (token.type === 'strokeStyle') return <span style={{ display: 'block', width: 96, height: 0, borderTop: '2px ' + (typeof token.value === 'string' && !isAlias(token.value) ? token.value : 'solid') + ' var(--ink-3)' }} />
     const value = px(key)
     if (value === undefined) return null
-    if (area === 'radius' && isCorner(key)) return <span style={{ display: 'block', width: 28, height: 28, borderRadius: value, background: 'var(--inset)', boxShadow: 'inset 0 0 0 1px var(--ink-4)' }} />
-    if (area === 'radius') return <span style={{ display: 'block', width: 96, height: Math.max(value, 1), background: 'var(--ink-3)' }} />
-    return <span className="sp-bar" style={{ display: 'block', width: Math.min(value * 3, 320) }} />
+    if (area === 'radius' && isCorner(key)) return <RadiusCorner px={value} />
+    if (area === 'radius') return <WidthBar px={value} />
+    return <SpacingBar px={value} />
   }
   const rows = (group: Group<Entry>) => group.rows.map(([key, token]) => ({ key, cells: [
     <span className="k" key="k" title={key}>{key}</span>,
