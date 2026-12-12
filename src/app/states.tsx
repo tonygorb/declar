@@ -26,7 +26,7 @@ export function Loading({ id, area, view }: { id: string; area: Area; view?: str
 
 // ---------- Couldn't open: the reason in one sentence; the sidebar stays usable (sc-states). Also an invalid system file.
 export function reasonOf(message: string) {
-  if (/existing Git repository|not a git repository|ENOENT|no such file/i.test(message)) return 'This folder isn’t a Git repo, or it isn’t there any more. Run declar open inside a repo.'
+  if (/existing Git repository|not a git repository|ENOENT|no such file/i.test(message)) return 'This folder isn’t a Git repo. Run declar open inside one.'
   return message
 }
 export function CouldntOpen({ message, onRetry }: { message: string; onRetry: () => void }) {

@@ -277,7 +277,7 @@ function App() {
     else if (route.page === 'settings') body = <Settings connections={connections} profile={profile} setTheme={setTheme} refresh={loadConnections}
       agents={<AgentsSection projects={projects} onManage={id => { setConnecting(id); setOverlay('connect') }} />} />
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
-    else body = <Home engine={engine} onWay={way => openNew(way)} onPrompt={() => openNew('references')} />
+    else body = boot?.openError && route.page === 'home' ? <CouldntOpen message={boot.openError} onRetry={() => void api.boot().then(setBoot)} /> : <Home engine={engine} onWay={way => openNew(way)} onPrompt={() => openNew('references')} />
     screen = compact
       ? <PhoneShell initials={profile.initials} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
           <main className="apage">{top && <div className="d-top">{top}</div>}{body}</main></PhoneShell>

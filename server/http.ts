@@ -5,7 +5,7 @@ import { fixFinding, lastCheck, noteDecision, runCheck } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createReadStream, statSync } from 'node:fs'
 import { captureDir } from './capture.ts'
-import { extname, resolve, sep } from 'node:path'
+import { basename, extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { ViteDevServer } from 'vite'
@@ -40,8 +40,16 @@ const dist = fileURLToPath(new URL('../dist-local/', import.meta.url))
 const project = fileURLToPath(new URL('../', import.meta.url))
 const mime: Record<string, string> = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml' }
 
-export async function serve(current: Repo, port: number, dev: boolean) {
-  rememberRepo(current)
+// `current` is the repo Declar was started in. When the folder isn't a Git repo, Declar still opens (the sidebar stays usable),
+// says why on Home, and looks again each time Boot is asked, so running `git init` there and pressing Try again works.
+export async function serve(current: Repo | undefined, port: number, dev: boolean, startDir?: string) {
+  if (current) rememberRepo(current)
+  let openError = ''
+  const opened = () => {
+    if (current || !startDir) return current
+    try { current = getRepo(startDir); rememberRepo(current); openError = '' } catch (error) { openError = (error as Error).message }
+    return current
+  }
   let vite: ViteDevServer | undefined
   const server = createServer(async (req, res) => {
     try {
@@ -64,7 +72,7 @@ export async function serve(current: Repo, port: number, dev: boolean) {
         res.writeHead(200, { 'Content-Type': mime[extname(path)] || 'application/octet-stream' })
         return createReadStream(path).pipe(res)
       }
-      if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current, appRepo: resolve(project), ...getSettings(), gitName: gitName(), dataPath, version: '0.1.0' })
+      if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current: opened() ?? { id: '', name: basename(startDir || ''), path: startDir || '', branch: '' }, ...(openError ? { openError } : {}), appRepo: resolve(project), ...getSettings(), gitName: gitName(), dataPath, version: '0.1.0' })
       if (req.method === 'GET' && url.pathname === '/api/connections') return json(res, await connections())
       if (req.method === 'GET' && url.pathname === '/api/projects') return json(res, projects())
       if (req.method === 'GET' && url.pathname === '/api/agents') return json(res, agentsOverview(toolSpecs.map(tool => tool.name)))

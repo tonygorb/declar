@@ -9,6 +9,7 @@ import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
 import { go, href, type Area } from './route.ts'
 import { Dialog, Popover, cx } from './shell.tsx'
+import { Empty } from './states.tsx'
 
 export const ago = (iso?: string) => {
   if (!iso) return ''
@@ -53,6 +54,7 @@ export const NewProjectButton = ({ onClick }: { onClick: () => void }) =>
 export function Projects({ projects, onNew, onRemove }: { projects: Project[]; onNew: () => void; onRemove: (project: Project) => void }) {
   const [menu, setMenu] = useState('')
   const close = useCallback(() => setMenu(''), [])
+  if (!projects.length) return <div className="ppage"><h1>Projects</h1><Empty icon="folder-simple" text="Open a repo to start, or look around Declar Starter." action="New project" onAction={onNew} /></div>
   return <div className="ppage"><h1>Projects</h1><div className="pgrid">
     <button className="gcard new" onClick={onNew}><div className="gt"><Icon name="plus" size={20} /></div><b>New project</b><small>From code, Figma, the Library or references</small></button>
     {projects.map(project => <div className="gcard" key={project.id} style={{ position: 'relative' }}>
