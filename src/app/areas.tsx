@@ -8,7 +8,7 @@ import { isAlias } from '../../shared/tokens.ts'
 import { contrastPairs, needed, type Pair } from '../../shared/contrast.ts'
 import { removeTokenDraft } from '../../shared/edits.ts'
 import type { Workspace } from '../../shared/workspace.ts'
-import { api } from '../api.ts'
+import { api, request } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { Empty } from './states.tsx'
 import { css, cssFlat, modesLine, plural, tokensIn } from './model.ts'
@@ -208,6 +208,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const pending = pendingOf(workspace)
   const code = useCode(workspace)
   const [q, setQ] = useState('')
+  const [making, setMaking] = useState(false), [problem, setProblem] = useState('')
   const entries = tokensIn(system, area)
   const px = (key: string) => { const token = concrete(system, key); const v = token?.value as { value: number; unit: string } | number | undefined; return v === undefined || typeof v === 'object' && !('unit' in v) ? undefined : typeof v === 'number' ? v : toPx(v) }
   const shown = entries.filter(([key, token]) => matches(q, key, tokenValue(token)))
@@ -239,6 +240,12 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const rad = area === 'radius' && corners.length > 0 && <div className="rads">{corners.map(([key]) => { const size = px(key); return size === undefined ? null :
     <div key={key} style={{ display: 'grid', gap: 10, justifyItems: 'start' }}><span className="rad" style={{ borderRadius: size }} />
       <span><b style={{ font: 'var(--type-body-strong)', display: 'block' }}>{key}</b><small style={{ font: 'var(--type-label)', color: 'var(--ink-3)' }}>{size}px</small></span></div> })}</div>
+  // "Make tokens from them" / "Draft motion tokens": the code's values as one pending change, opened on the change page (D055)
+  const make = async () => {
+    setMaking(true); setProblem('')
+    try { const proposal = await request<{ id: string }>('/api/workspace/' + workspace.repo.id + '/code-tokens', { area }); await p.onRefresh(); p.onReview(proposal.id) }
+    catch (e) { setProblem((e as Error).message) } finally { setMaking(false) }
+  }
   const title = areas[area].title
   const none = entries.length === 0
   const shadows = shadowsIn(code), motion = motionIn(code)
@@ -256,15 +263,16 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const tools = none && (area === 'elevation' || area === 'motion') ? undefined
     : <Toolbar placeholder={'Search ' + (area === 'radius' ? 'radius and borders' : area)} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={area === 'spacing' || area === 'radius' ? () => p.ui.setDialog('add-token:' + area) : undefined} add="Add token" />
   const table = <Table cols={compact ? 'minmax(0,1fr) auto' : 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)'} labels={compact ? ['Value'] : ['Value', '']} empty={empty}
-    groups={groups.map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} onEdit={set} menu={menu} />
+    groups={groups.map(g => ({ name: g.name, rows: rows(g) }))} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, onEdit: set, menu })} />
   return <Frame p={p}>{p.bar}
     <PageHead title={title} line={line} tools={tools} />
     <div className="body">{rad}
-      {area === 'elevation' && none && !q ? <>{shadows.length > 0 ? <EmptyRow icon="stack" text={elevationEmpty(shadows)} action="Make tokens from them" /> : <Empty icon="stack" text={elevationEmpty(shadows)} />}<ShadowTiles shadows={shadows} /></>
-        : area === 'motion' && none && !q ? <>{motion.length > 0 ? <EmptyRow icon="wave-sine" text={motionEmpty(motion)} action="Draft motion tokens" /> : <Empty icon="wave-sine" text={motionEmpty(motion)} />}<MotionTiles motion={code?.motion ?? []} /></>
+      {problem && <div className="d-banner"><Icon name="warning" size={14} /><span>{problem}</span></div>}
+      {area === 'elevation' && none && !q ? <>{shadows.length > 0 ? <EmptyRow icon="stack" text={elevationEmpty(shadows)} action="Make tokens from them" onAction={() => void make()} busy={making} /> : <Empty icon="stack" text={elevationEmpty(shadows)} />}<ShadowTiles shadows={shadows} /></>
+        : area === 'motion' && none && !q ? <>{motion.length > 0 ? <EmptyRow icon="wave-sine" text={motionEmpty(motion)} action="Draft motion tokens" onAction={() => void make()} busy={making} /> : <Empty icon="wave-sine" text={motionEmpty(motion)} />}<MotionTiles motion={code?.motion ?? []} /></>
           : table}
       {area === 'radius' && !borderTokens && !q && borders.length > 0 && <>
-        <div style={{ marginTop: 40 }} /><EmptyRow icon="square" text={bordersEmpty(borders, code!.borderPlaces, borders.map(b => ({ file: b.first.file })))} action="Make tokens from them" />
+        <div style={{ marginTop: 40 }} /><EmptyRow icon="square" text={bordersEmpty(borders, code!.borderPlaces, borders.map(b => ({ file: b.first.file })))} action="Make tokens from them" onAction={() => void make()} busy={making} />
         <BorderTiles borders={borders} where={where(borders.map(b => ({ file: b.first.file })))} /></>}
     </div></Frame>
 }

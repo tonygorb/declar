@@ -191,9 +191,11 @@ function codeEdits(repo: Repo, changes: Change[]) {
     const text = out.get(path) ?? readFileSync(path, 'utf8')
     const eol = text.includes('\r\n') ? '\r\n' : '\n'
     const lines = text.split(/\r?\n/)
-    for (const edit of change.value.edits) {
-      if (lines[edit.line - 1] !== edit.before) throw new Error(change.id + ' line ' + edit.line + ' changed since this was drafted. Run Check again.')
-      lines[edit.line - 1] = edit.after
+    // Last line first, so a line that becomes several (the variables a change defines) doesn't move the lines still to come
+    for (const edit of [...change.value.edits].sort((a, b) => b.line - a.line)) {
+      const was = edit.before.split('\n').length
+      if (lines.slice(edit.line - 1, edit.line - 1 + was).join('\n') !== edit.before) throw new Error(change.id + ' line ' + edit.line + ' changed since this was drafted. Run Check again.')
+      lines.splice(edit.line - 1, was, ...edit.after.split('\n'))
     }
     out.set(path, lines.join(eol))
   }

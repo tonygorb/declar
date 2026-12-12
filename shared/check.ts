@@ -374,7 +374,7 @@ export { distance }
 // Read with the same stylesheet reader as Check (declarations), so a line number here is the line Check reports.
 export type CodeShadow = { file: string; line: number; selector: string; value: string }
 export type CodeMotion = { file: string; line: number; selector: string; value: string; kind: 'animation' | 'transition' | 'reduced'; /** "0.9s linear, repeats" */ detail: string }
-export type CodeBorder = { id: string; title: string; width: number; style: string; places: number; first: { file: string; line: number }; lines: number[]; selectors: string[]; files: string[]; color?: { value: string; count: number } }
+export type CodeBorder = { id: string; title: string; width: number; style: string; places: number; first: { file: string; line: number }; lines: number[]; selectors: string[]; files: string[]; spots?: { file: string; line: number }[]; color?: { value: string; count: number } }
 export type CodeValues = { shadows: CodeShadow[]; motion: CodeMotion[]; borders: CodeBorder[]; borderPlaces: number }
 
 const cssFiles = (sources: Source[]) => sources.filter(source => /\.(css|scss)$/.test(source.path))
@@ -429,7 +429,7 @@ export function codeValues(sources: Source[]): CodeValues {
     return {
       id, title: id, width: group.width, style: group.style, places: group.places.length, first: { file: first.file, line: first.line },
       lines: [...new Set(group.places.map(place => place.line))].sort((a, b) => a - b), selectors: [...new Set(group.places.map(place => place.selector))],
-      files: [...new Set(group.places.map(place => place.file))], ...(top ? { color: { value: top[0], count: top[1] } } : {})
+      files: [...new Set(group.places.map(place => place.file))], spots: group.places.map(place => ({ file: place.file, line: place.line })), ...(top ? { color: { value: top[0], count: top[1] } } : {})
     }
   }).sort((a, b) => b.places - a.places || a.id.localeCompare(b.id))
   return { shadows, motion, borders, borderPlaces: borders.reduce((sum, border) => sum + border.places, 0) }

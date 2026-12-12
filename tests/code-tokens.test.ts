@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { codeValues } from '../shared/check.ts'
+import { borderDraft, elevationDraft, motionDraft } from '../shared/code-tokens.ts'
+import { emptySystem } from '../shared/system.ts'
+import { revertDraft } from '../shared/changes.ts'
+
+const css = `:root {
+  --ink: #111;
+}
+.card { box-shadow: 0 1px 2px rgba(0,0,0,0.1); border: 1px solid var(--ink); }
+.pop { box-shadow: 0 8px 24px rgba(0,0,0,0.2); outline: 2px solid #000; }
+.tip { box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+.btn { transition: background 0.15s ease, color .15s ease-out; }
+.spin { animation: spin 0.9s linear infinite; }
+.menu { transition: opacity 200ms cubic-bezier(0.4, 0, 0.2, 1) 50ms; }
+`
+const sources = [{ path: 'app.css', text: css }]
+const system = emptySystem('t')
+const apply = (text: string, draft: ReturnType<typeof elevationDraft>) => {
+  const lines = text.split('\n')
+  for (const change of draft!.changes) if (change.kind === 'code') for (const edit of [...change.value!.edits].sort((a, b) => b.line - a.line)) {
+    assert.equal(lines.slice(edit.line - 1, edit.line - 1 + edit.before.split('\n').length).join('\n'), edit.before)
+    lines.splice(edit.line - 1, edit.before.split('\n').length, ...edit.after.split('\n'))
+  }
+  return lines.join('\n')
+}
+
+test('elevation tokens are named by blur and every place reads its token', () => {
+  const draft = elevationDraft(system, sources)!
+  const tokens = draft.changes.filter(c => c.kind === 'token')
+  assert.deepEqual(tokens.map(c => c.id), ['elevation.1', 'elevation.2'])
+  const out = apply(css, draft)
+  assert.match(out, /^:root \{\n  --elevation-1: 0 1px 2px rgba\(0,0,0,0.1\);\n  --elevation-2: 0 8px 24px rgba\(0,0,0,0.2\);\n  --ink: #111;/)
+  assert.match(out, /\.card \{ box-shadow: var\(--elevation-1\);/)
+  assert.match(out, /\.tip \{ box-shadow: var\(--elevation-1\); \}/)
+  assert.equal(codeValues([{ path: 'app.css', text: out }]).shadows.length, 0)
+})
+
+test('border widths become width tokens and the style and color stay', () => {
+  const draft = borderDraft(system, sources)!
+  assert.deepEqual(draft.changes.filter(c => c.kind === 'token').map(c => c.id), ['border.1', 'border.2'])
+  const out = apply(css, draft)
+  assert.match(out, /border: var\(--border-1\) solid var\(--ink\)/)
+  assert.match(out, /outline: var\(--border-2\) solid #000/)
+})
+
+test('motion tokens: durations by length, easings by name; delays stay', () => {
+  const draft = motionDraft(system, sources)!
+  assert.deepEqual(draft.changes.filter(c => c.kind === 'token').map(c => c.id), ['duration.fast', 'duration.base', 'duration.slow', 'easing.ease', 'easing.ease-out', 'easing.linear', 'easing.custom-1'])
+  const out = apply(css, draft)
+  assert.match(out, /transition: background var\(--duration-fast\) var\(--easing-ease\), color var\(--duration-fast\) var\(--easing-ease-out\);/)
+  assert.match(out, /animation: spin var\(--duration-slow\) var\(--easing-linear\) infinite;/)
+  assert.match(out, /transition: opacity var\(--duration-base\) var\(--easing-custom-1\) 50ms;/)
+})
+
+test('reverting a change that defines variables puts every line back', () => {
+  const draft = elevationDraft(system, sources)!
+  const applied = apply(css, draft)
+  const revert = revertDraft({ ...draft, before: draft.changes.map(() => null) })
+  assert.equal(apply(applied, revert as never), css)
+})

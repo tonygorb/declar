@@ -284,7 +284,7 @@ function App() {
             flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = (Object.keys(areas) as Area[]).find(key => areas[key].title === f.area); return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />
           : <ImportEmpty found={found} onImport={() => openCode(workspace.repo)} onStarter={() => void api.init(workspace.repo.id, 'starter', workspace.repo.name).then(setWorkspace)} />}</div>
         <FloatBar checks={checker.label} /></>
-      else if (isAreaPage(area)) page = <AreaPage workspace={workspace} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} />
+      else if (isAreaPage(area)) page = <AreaPage workspace={workspace} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh} />
       else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar checks={checker.label} /></>
       if (watch.problem) page = <><div className="d-pbar" /><CouldntOpen message={watch.problem} onRetry={() => { watch.retry(); void refresh() }} /></>
       page = <><Notices repoId={workspace.repo.id} watch={watch} onReload={() => refresh()} onDisconnect={agent => void disconnect(workspace.repo.id, agent)} />{page}</>

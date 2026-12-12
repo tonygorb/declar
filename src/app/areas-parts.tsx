@@ -11,7 +11,7 @@ export type ProjectRoute = Extract<Route, { page: 'project' }>
 export type AreaUi = { editing: string; setEditing: (value: string) => void; dialog: string; setDialog: (value: string) => void }
 export type AreaProps = {
   workspace: Workspace; route: ProjectRoute; bar: ReactNode; compact: boolean; ui: AreaUi
-  onEntry: (key: string) => void; onExport: () => void; onReview: (id: string) => void
+  onEntry: (key: string) => void; onExport: () => void; onReview: (id: string) => void; onRefresh: () => Promise<void>
 }
 
 // ---------- Pending changes: the system with every pending proposal applied, and what differs

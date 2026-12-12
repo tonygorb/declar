@@ -10,11 +10,10 @@ import { plural } from './model.ts'
 // "no", "one", "2": how the design writes a count inside a sentence
 const count = (n: number, one: string, many = one + 's') => (n === 0 ? 'no' : n === 1 ? 'one' : String(n)) + ' ' + (n === 1 ? one : many)
 
-// The app's one empty pattern (d-empty): a mark, one line, the one action that fills it. Making tokens from the code's values has no
-// behavior in the design yet, so the button is drawn and waits.
-export function EmptyRow({ icon, text, action }: { icon: string; text: string; action?: string }) {
+// The app's one empty pattern (d-empty): a mark, one line, the one action that fills it ("Make tokens from them" drafts one change, D055).
+export function EmptyRow({ icon, text, action, onAction, busy }: { icon: string; text: string; action?: string; onAction?: () => void; busy?: boolean }) {
   return <div className="d-empty ee" style={{ alignItems: 'center', padding: '12px 12px 12px 16px' }}><Icon name={icon} style={{ margin: 0 }} /><span>{text}</span><span className="sp" style={{ flex: 1 }} />
-    {action && <button className="d-btn on-window" disabled>{action}</button>}</div>
+    {action && <button className="d-btn on-window" disabled={busy || !onAction} onClick={onAction}>{action}</button>}</div>
 }
 
 function Tiles({ title, n, children }: { title: string; n: number; children: React.ReactNode }) {

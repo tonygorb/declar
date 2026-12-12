@@ -1,6 +1,7 @@
 // Check on a repo: runs the audit (shared/check.ts) on the system and the repo's code, remembers the last run, turns a
 // finding into one pending change, and keeps the conversation that asked for it.
 import { randomUUID } from 'node:crypto'
+import { codeTokensDraft, type CodeArea } from '../shared/code-tokens.ts'
 import { check, codeValues, fixFor, type Area, type CheckResult, type CodeValues, type Finding } from '../shared/check.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
 import { importRun, sources } from './adopt.ts'
@@ -94,3 +95,11 @@ export function noteDecision(repo: Repo, id: string, decision: 'apply' | 'reject
 
 /** What the repo's stylesheets write out for Elevation, Motion and Radius and borders (shared/check.ts codeValues), read from the same files Check reads. */
 export const codeOf = (repo: Repo): CodeValues => codeValues(sources(repo))
+
+/** "Make tokens from them" and "Draft motion tokens" (D055): the code's values as one pending change, tokens and the swapped lines together. Asking again opens the same change. */
+export function draftCodeTokens(repo: Repo, area: CodeArea) {
+  const { system, revision } = readSystem(repo)
+  const draft = codeTokensDraft(area, system, sources(repo))
+  const open = workspace(repo).proposals.find(p => p.status === 'pending' && p.base === revision && p.title === draft.title && JSON.stringify(p.changes) === JSON.stringify(draft.changes))
+  return open ?? draftProposal(repo, draft, 'Declar')
+}
