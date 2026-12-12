@@ -14,6 +14,7 @@ export function areaOf(key: string, token: Token): Area | undefined {
   if (token.type === 'border' || token.type === 'strokeStyle') return 'radius'
   // By name, as design systems name them (radius.md, r.object, rounded-lg, border.width.thin; spacing.4, space.2, gap.sm).
   // Other dimensions (sizes) belong to no area the design draws.
+  if (token.type === 'dimension' && /(^|[.-])font[.-]?size([.-]|$)/i.test(key)) return 'typography'
   if (token.type === 'dimension' || token.type === 'number') {
     if (/(^|[.-])(radius|radii|rounded|corner)|[a-z]Radius|^r\./i.test(key)) return 'radius'
     if (/(^|[.-])(border|stroke|outline)([.-]|$)|[a-z]Border(Width)?$/i.test(key)) return 'radius'

@@ -51,7 +51,7 @@ function groupRows<T>(rows: T[], by: (row: T) => string, label: (id: string) => 
 }
 const byName = (key: string) => head(key)
 const nameOf = (id: string) => upper(id)
-const typeGroup = (token: Token) => token.type === 'fontFamily' ? 'Families' : token.type === 'fontWeight' ? 'Weights' : 'Styles'
+const typeGroup = (token: Token) => token.type === 'fontFamily' ? 'Families' : token.type === 'fontWeight' ? 'Weights' : token.type === 'dimension' ? 'Sizes' : 'Styles'
 export const isAreaPage = (area: Area) => ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'components', 'guidelines'].includes(area)
 export const kindLabel: Partial<Record<Area, string>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion' }
 

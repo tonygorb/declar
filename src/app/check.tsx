@@ -57,7 +57,7 @@ export type CheckState = ReturnType<typeof useCheck>
 // ---------- The evidence under a finding's row
 function Evidence({ finding }: { finding: Finding }) {
   if (finding.places) return <div className="dblk">{finding.places.slice(0, 40).map(p => <div className="dl one" key={p.file + p.line}>
-    <span className="no">{p.line}</span><span className="mk" /><code title={p.file}>{under(p.before.trim(), finding.literal!)}</code></div>)}
+    <span className="no">{p.line}</span><span className="mk" /><code title={p.file}>{under(p.before.trim(), finding.literal ?? p.value)}</code></div>)}
     {finding.places.length > 40 && <div className="dl one"><span className="no" /><span className="mk" /><code className="dim">{plural(finding.places.length - 40, 'more place')}</code></div>}</div>
   if (finding.pairs) return <div className="ckev">{finding.pairs.map((p, i) => <div className="row" key={i}><span>{p.fg} on {p.bg}</span><span className="dim">{p.mode || 'All modes'}</span><span className="dim">{p.ratio.toFixed(2)} of {p.needs}</span></div>)}</div>
   return <div className="ckev">{(finding.tokens ?? []).map(key => <div className="row" key={key}><span>{key}</span><span /><span className="dim">{finding.kind === 'duplicate' ? 'same as ' + finding.token : 'not read'}</span></div>)}</div>

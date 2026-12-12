@@ -13,7 +13,7 @@ const root = mkdtempSync(join(tmpdir(), 'declar-check-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 const store = await import('../server/store.ts')
 const adopt = await import('../server/adopt.ts')
-const { runCheck, fixFinding } = await import('../server/check.ts')
+const { runCheck, fixFinding, noteDecision } = await import('../server/check.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
 
 const globals = readFileSync(new URL('./fixtures/shadcn/globals.css', import.meta.url), 'utf8')
@@ -193,4 +193,41 @@ test('a Dark theme the system does not have yet becomes a question that says whe
   assert.equal(question.where, '.dark')
   assert.ok(question.values! > 0)
   assert.deepEqual(run.questions.map(q => q.kind), ['mode', 'fontsize'])
+})
+
+test('Check names the font sizes written out where no type token exists, and a type scale clears them', () => {
+  const sources = [{ path: 'app.css', text: ':root { --ink: #111; }\nh1 { font-size: 32px; }\np { font-size: 14px; }\nsmall { font-size: 14px; }\n' }]
+  const system = emptySystem('t')
+  const found = check(system, sources)
+  const finding = found.findings.find(f => f.kind === 'type-scale')!
+  assert.equal(finding.title, '2 font sizes written out where no type token exists')
+  assert.equal(finding.area, 'Typography')
+  assert.equal(finding.action, 'Make a type scale')
+  assert.equal(finding.places!.length, 3)
+  assert.ok(!found.clean.includes('Typography'))
+  // The size tokens are held by the system once the draft is applied: Typography is clean again
+  const held = { ...system, tokens: { 'font.size.1': { type: 'dimension', value: { value: 14, unit: 'px' } }, 'font.size.2': { type: 'dimension', value: { value: 32, unit: 'px' } } } } as unknown as System
+  const again = check(held, sources)
+  assert.ok(!again.findings.some(f => f.kind === 'type-scale'))
+  assert.ok(again.clean.includes('Typography'))
+})
+
+test('"Make a type scale now" drafts a second pending change once the import is applied, and the sizes become tokens in Typography', () => {
+  const repo = shadcnRepo('import-scale')
+  store.rememberRepo(repo)
+  const run = adopt.startImport(repo)
+  assert.deepEqual(run.questions[0].options.map(o => o.label), ['Make a type scale now', 'Keep the font sizes for now'])
+  adopt.answerQuestion(repo, 'fontsize', 'scale')
+  adopt.answerImport(repo, { choice: 'skip' })
+  assert.equal(store.workspace(repo).proposals.length, 1)
+  store.decideProposal(repo, run.proposal!, 'apply')
+  noteDecision(repo, run.proposal!, 'apply')
+  const second = store.workspace(repo).proposals.find(p => p.id !== run.proposal)!
+  assert.equal(second.status, 'pending')
+  assert.equal(second.title, 'Make a type scale of 1 font size')
+  assert.deepEqual(second.changes.filter(c => c.kind === 'token').map(c => c.id), ['font.size.1'])
+  assert.equal(adopt.importRun(repo)!.typeScale, second.id)
+  store.decideProposal(repo, second.id, 'apply')
+  assert.match(readFileSync(join(repo.path, 'app/app.css'), 'utf8'), /font-size: var\(--font-size-1\)/)
+  assert.equal(runCheck(repo).findings.some(f => f.kind === 'type-scale'), false)
 })

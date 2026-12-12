@@ -16,7 +16,7 @@ const notChecked: Area[] = ['Other', 'Elevation', 'Motion']
 export type Place = { file: string; line: number; selector: string; property: string; value: string; before: string; after: string }
 export type Pair = { fg: string; bg: string; mode: string; ratio: number; needs: number }
 export type Finding = {
-  id: string; kind: 'hard-coded' | 'contrast' | 'unused' | 'duplicate'; area: Area; title: string; sub: string
+  id: string; kind: 'hard-coded' | 'type-scale' | 'contrast' | 'unused' | 'duplicate'; area: Area; title: string; sub: string
   token?: string; literal?: string; places?: Place[]; pairs?: Pair[]; tokens?: string[]
   /** What the one action does, named for it (D031): "Use spacing.3", "Remove 3 tokens", "Point space.3 at spacing.3" */
   action?: string
@@ -26,9 +26,12 @@ export type Finding = {
 export type CheckResult = { findings: Finding[]; clean: Area[]; files: number; tokens: number; modes: string[] }
 
 // ---------- Areas, as the project's areas split tokens (src/app/model.ts areaOf)
+/** A size token of the type scale (font.size.1, font-size-lg) */
+export const fontSizeName = /(^|[.-])font[.-]?size([.-]|$)/i
 export function areaOf(key: string, token: Pick<Token, 'type'>): Area {
   if (token.type === 'color') return 'Color'
   if (token.type === 'typography' || token.type === 'fontFamily' || token.type === 'fontWeight') return 'Typography'
+  if (token.type === 'dimension' && fontSizeName.test(key)) return 'Typography'
   if (token.type === 'shadow') return 'Elevation'
   if (token.type === 'duration' || token.type === 'cubicBezier' || token.type === 'transition') return 'Motion'
   if (token.type === 'border' || token.type === 'strokeStyle') return 'Radius and borders'
@@ -82,6 +85,39 @@ function resolved(system: System, key: string, mode?: string) {
 }
 const rgbOf = (value: unknown) => value && typeof value === 'object' && 'colorSpace' in (value as object) ? toRgb(value as DtcgColor) : undefined
 const same = (a: Rgb, b: Rgb) => Math.round(a.r * 255) === Math.round(b.r * 255) && Math.round(a.g * 255) === Math.round(b.g * 255) && Math.round(a.b * 255) === Math.round(b.b * 255) && Math.abs(a.a - b.a) < 0.005
+
+// ---------- Font sizes: the ones the code writes out, and the ones the system holds
+export type FontSizeUse = { file: string; line: number; selector: string; value: string; px: number; before: string }
+/** Every `font-size: 14px` / `0.875rem` the stylesheets write out on one line (a var() or a calc() already reads something else). */
+export function fontSizeUses(sources: Source[]): FontSizeUse[] {
+  const out: FontSizeUse[] = []
+  for (const source of sources) {
+    if (!/\.(css|scss)$/.test(source.path)) continue
+    const lines = source.text.split(/\r?\n/)
+    for (const decl of declarations(source.text)) {
+      if (decl.property !== 'font-size') continue
+      const m = /^(\d*\.?\d+)(px|rem)$/.exec(decl.value)
+      const before = lines[decl.line - 1] ?? ''
+      if (!m || !before.includes(decl.value)) continue
+      out.push({ file: source.path, line: decl.line, selector: decl.selector, value: decl.value, px: m[2] === 'rem' ? parseFloat(m[1]) * 16 : parseFloat(m[1]), before })
+    }
+  }
+  return out
+}
+/** The sizes (px) the system's type tokens hold: the size of each type style and each size token. */
+export function typeSizesIn(system: System) {
+  const sizes = new Set<number>()
+  for (const [key, token] of Object.entries(system.tokens)) {
+    if (token.type === 'dimension' && fontSizeName.test(key)) { const px = pxOf(resolved(system, key)); if (px !== undefined) sizes.add(px) }
+    if (token.type === 'typography') {
+      const size = (token.value as { fontSize?: unknown }).fontSize
+      const value = typeof size === 'string' && isAlias(size) ? resolved(system, size.slice(1, -1)) : size
+      const px = pxOf(value)
+      if (px !== undefined) sizes.add(px)
+    }
+  }
+  return sizes
+}
 
 const spacingProps = /^(margin|padding)(-(top|right|bottom|left|inline|block)(-(start|end))?)?$|^(row-|column-)?gap$|^inset(-(inline|block))?$/
 const radiusProps = /^border(-(top|bottom|start|end)-(left|right|start|end))?-radius$/
@@ -254,6 +290,22 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
     })
   }
 
+  // ---------- 1b. Font sizes written out where no type token holds them: one finding, fixed by making a type scale
+  const uses = fontSizeUses(sources)
+  const held = typeSizesIn(system)
+  const loose = uses.filter(use => !held.has(use.px))
+  if (loose.length) {
+    const sizes = new Set(loose.map(use => use.px))
+    const files = [...new Set(loose.map(use => use.file))]
+    findings.push({
+      id: 'type-scale', kind: 'type-scale', area: 'Typography',
+      title: sizes.size + (sizes.size === 1 ? ' font size' : ' font sizes') + ' written out where no type token exists',
+      sub: 'Typography · ' + loose.length + (loose.length === 1 ? ' place' : ' places') + ' in ' + (files.length === 1 ? files[0] : files.length + ' files'),
+      places: loose.map(use => ({ file: use.file, line: use.line, selector: use.selector, property: 'font-size', value: use.value, before: use.before, after: use.before })),
+      action: 'Make a type scale'
+    })
+  }
+
   // ---------- 2. Contrast per mode (WCAG 2.2: text 4.5, or 7 at AAA; a focus ring against its surface 3)
   const needsText = level === 'AAA' ? 7 : 4.5
   const failing = new Map<string, Pair[]>()
@@ -321,7 +373,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
     })
   }
 
-  const order = (f: Finding) => checkAreas.indexOf(f.area) * 10 + ['contrast', 'hard-coded', 'duplicate', 'unused'].indexOf(f.kind)
+  const order = (f: Finding) => checkAreas.indexOf(f.area) * 10 + ['contrast', 'hard-coded', 'type-scale', 'duplicate', 'unused'].indexOf(f.kind)
   findings.sort((a, b) => order(a) - order(b))
   const withFindings = new Set(findings.map(f => f.area))
   return { findings, clean: checkAreas.filter(area => !notChecked.includes(area) && !withFindings.has(area)), files: sources.length, tokens: keys.length, modes }
