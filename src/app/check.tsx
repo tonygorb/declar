@@ -4,14 +4,15 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { CheckRun } from '../../server/check.ts'
 import type { Finding, Place } from '../../shared/check.ts'
-import type { Proposal } from '../../shared/system.ts'
+import { modesOf, type Proposal } from '../../shared/system.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import './adopt.css'
-import { Icon } from './icons.tsx'
-import { plural } from './model.ts'
+import { Icon, RepoTile } from './icons.tsx'
+import { plural, version } from './model.ts'
 import { ago } from './pages.tsx'
-import { href } from './route.ts'
+import { WorkStage, type StagePill } from './references.tsx'
+import { areas as areaTitles, href } from './route.ts'
 import { FloatBar, PageHead, cx } from './shell.tsx'
 
 const scope = (id: string) => '/api/workspace/' + id
@@ -76,6 +77,15 @@ export function CheckPage({ workspace, state, onReview }: { workspace: Workspace
   const up = { text: 'Overview', to: href({ page: 'project', id: repo, area: 'overview' }) }
   const again = <button className="d-btn quiet" disabled={state.running} onClick={() => void state.start(true)}><Icon name="arrows-clockwise" size={14} />{run ? 'Check again' : 'Check'}</button>
   if (!workspace.initialized) return <><PageHead title="Check" up={up} line="Check reads the system file. Import from code or start a system first." /><div className="body" /></>
+  // The shared work stage while Check runs (sc-check-working): what it reads, then what it checks, in order
+  if (state.running) {
+    const modes = modesOf(workspace.system)
+    const icons = { color: 'palette', typography: 'text-aa', spacing: 'arrows-out-line-horizontal', radius: 'corners-out' } as const
+    const steps = [...(modes.length ? modes : ['']).map(mode => ({ label: 'Contrast' + (mode ? ' in ' + mode : ''), icon: 'circle-half' })), ...(['color', 'typography', 'spacing', 'radius'] as const).map(area => ({ label: areaTitles[area].title, icon: icons[area] }))]
+    const pills: StagePill[] = steps.map((step, i) => ({ ...step, state: i === 0 ? 'n' : '' }))
+    return <div className="body"><WorkStage sources={[<RepoTile />]} line={'Checking ' + steps[0].label.charAt(0).toLowerCase() + steps[0].label.slice(1)}
+      meta={<>{workspace.repo.name} · version {version(workspace)} · nothing changes while Declar checks</>} pills={pills} /></div>
+  }
   if (!run) return <><PageHead title="Check" up={up} line={state.running ? 'Checking…' : state.error || 'Not checked yet'} acts={again} /><div className="body" /><FloatBar /></>
   const areas = [...new Set(run.findings.map(f => f.area))]
   const shown = run.findings.filter(f => area === 'All' || f.area === area)

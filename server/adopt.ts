@@ -49,14 +49,35 @@ function read(repo: Repo): Read | undefined {
   return best
 }
 
-export type Scan = { file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string }
+export type Scan = { file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string; summary?: string }
 export function scan(repo: Repo): Scan {
   const best = read(repo)
   const dev = devScript(repo)?.command
   if (!best) return { colors: 0, tokens: 0, modes: [], issues: [], dev }
   const result = importTokens(best.document, {}, { modes: best.modes.length ? best.modes : undefined })
   const colors = Object.values(result.tokens).filter(token => token.type === 'color').length
-  return { file: best.file, kind: best.kind, colors, tokens: Object.keys(result.tokens).length, modes: result.modes ?? best.modes, issues: [...best.issues, ...result.issues], dev }
+  return { file: best.file, kind: best.kind, colors, tokens: Object.keys(result.tokens).length, modes: result.modes ?? best.modes, issues: [...best.issues, ...result.issues], dev, summary: scanSummary(repo, best, result.modes ?? best.modes) }
+}
+
+/** Where a CSS file writes a mode, as the person would say it: [data-theme=dark], .dark or the media query. */
+function themeSelector(css: string, mode: string) {
+  const found = new RegExp('\\[data-theme=["\']?' + mode + '["\']?\\]|\\.' + mode + '\\b|prefers-color-scheme:\\s*' + mode, 'i').exec(css)?.[0].replace(/["']/g, '')
+  return found && (/^prefers/i.test(found) ? '@media (prefers-color-scheme: ' + mode.toLowerCase() + ')' : found)
+}
+
+/** The one sentence the Import from code dialog shows: the colors the file writes, how many the system already holds, and its other themes. */
+function scanSummary(repo: Repo, best: Read, modes: string[]) {
+  if (best.kind !== 'css') return best.file + ' holds ' + plural(best.count, 'token') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '') + '.'
+  const text = readFileSync(join(repo.path, best.file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const key = (value: string) => { const c = readColor(value); const rgb = c && toRgb(c); return rgb ? hexOf(rgb) + rgb.a.toFixed(2) : undefined }
+  const literals = new Set<string>()
+  for (const m of text.matchAll(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\([^()]*\)/gi)) { const k = key(m[0]); if (k) literals.add(k) }
+  const held = new Set<string>()
+  const { system } = readSystem(repo)
+  for (const [name, token] of Object.entries(system.tokens)) if (token.type === 'color') try { const rgb = toRgb(resolveToken(system.tokens, name).value as DtcgColor); if (rgb) held.add(hexOf(rgb) + rgb.a.toFixed(2)) } catch { /* unresolved */ }
+  const known = [...literals].filter(k => held.has(k)).length
+  const themes = modes.slice(1).map(mode => { const where = themeSelector(text, mode); return where ? 'a ' + mode + ' theme under ' + where : undefined }).filter(Boolean)
+  return best.file + ' uses ' + plural(literals.size, 'color') + (known ? ', ' + known + ' of them already tokens' : '') + (themes.length ? ', with ' + themes.join(' and ') : '') + '.'
 }
 
 function importOf(repo: Repo, system: System) {
@@ -78,7 +99,7 @@ export function adopt(repo: Repo, author: string) {
 // ---------- The import run
 export type Step = { text: string; value: string; bad?: boolean }
 export type Capture = { id: string; name: string; path: string; mode: string; status: 'waiting' | 'capturing' | 'done' | 'failed'; error?: string; file?: string; marks?: Marks }
-export type Question = { id: string; kind: 'merge' | 'mode'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string }
+export type Question = { id: string; kind: 'merge' | 'mode'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string; values?: number; where?: string }
 export type ImportRun = {
   thread: string; started: string; finished?: string
   status: 'asking' | 'starting' | 'capturing' | 'wont-start' | 'done' | 'stopped'
@@ -120,7 +141,8 @@ export function startImport(repo: Repo) {
   const newModes = initialized && modesOf(system).length ? modes.filter(mode => !modesOf(system).includes(mode)) : []
   for (const mode of newModes) {
     const n = tokens.filter(([, token]) => token.modes && mode in token.modes).length
-    questions.push({ id: 'mode:' + mode, kind: 'mode', mode, text: 'Your ' + (best.kind === 'css' ? 'CSS' : 'tokens file') + ' has a ' + mode + ' theme the system doesn’t know about: ' + plural(n, 'value') + '. Add ' + mode + ' as a mode?',
+    const css = best.kind === 'css' ? readFileSync(join(repo.path, best.file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '') : ''
+    questions.push({ id: 'mode:' + mode, kind: 'mode', mode, values: n, where: themeSelector(css, mode), text: 'Your ' + (best.kind === 'css' ? 'CSS' : 'tokens file') + ' has a ' + mode + ' theme the system doesn’t know about: ' + plural(n, 'value') + '. Add ' + mode + ' as a mode?',
       options: [{ id: 'add', label: 'Add ' + mode + ' as a mode', recommended: true }, { id: 'leave', label: 'Leave it in the ' + (best.kind === 'css' ? 'CSS' : 'file') }] })
   }
   const proposal = draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${best.file}: ${plural(tokens.length, 'token')}${modes.length ? ' in ' + modes.join(' and ') : ''}.`, changes }, 'Declar')

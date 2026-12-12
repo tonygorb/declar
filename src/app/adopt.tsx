@@ -1,7 +1,7 @@
 // Import from code (build step 6), from the design: the import thread in the conversation (steps, the ask
 // before Declar runs anything, a labeled Stop, questions only where Declar can't decide), the project's Screens (every
 // captured page with its findings, one capture marked with what it uses) and the import's own proposal page.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Capture, ImportRow, ImportRun } from '../../server/adopt.ts'
 import { applyChanges, type Proposal, type System } from '../../shared/system.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
@@ -88,7 +88,7 @@ const Steps = ({ steps }: { steps: ImportRun['steps'] }) => <ul className="d-ste
   <li key={i} className={step.bad ? 'bad' : undefined}><Icon name={step.bad ? 'x' : 'check'} size={12} /><span>{step.text}</span><span className="v">{step.value}</span></li>)}</ul>
 
 // ---------- The import thread, in the conversation
-export function ImportThread({ state, workspace, onReview, onReject }: { state: ImportState; workspace: Workspace; onReview: (id: string) => void; onReject: (id: string) => void }) {
+export function ImportThread({ state, workspace, shown, onReview, onReject }: { state: ImportState; workspace: Workspace; shown?: string; onReview: (id: string) => void; onReject: (id: string) => void }) {
   const { run } = state
   useTick(busy(run))
   const [url, setUrl] = useState<string>()
@@ -108,6 +108,16 @@ export function ImportThread({ state, workspace, onReview, onReject }: { state: 
     <input autoFocus value={url ?? ''} placeholder="http://localhost:3000" aria-label="The app’s address" onChange={e => setUrl(e.target.value)} />
     <button className="d-btn primary" disabled={!url}>Capture</button></form>
   const question = run.questions.find(q => !q.answer)
+  const asking = question && <div className="qcard">
+    <span className="cnt">Question {run.questions.indexOf(question) + 1} of {run.questions.length}</span>
+    <span className="q">{question.text}</span>
+    <div className="opts">{question.options.map(o => <button key={o.id} className="opt" onClick={() => void state.question(question.id, o.id)}>{o.label}{o.recommended && <small>Recommended</small>}</button>)}</div>
+  </div>
+  // Each answer is a line from the person (sc-adopt-proposal-ready); once the last one is in, Declar says what applying makes
+  const answered = run.questions.filter(q => q.answer)
+  const total = run.questions.length
+  const version = 1 + workspace.proposals.filter(p => p.status === 'applied').length
+  const ready = ended && !question && answered.length > 0 && proposal?.status === 'pending' && state.detail
   return <>
     <div className="d-you">Import the styles in this repo.</div>
     <div className="d-turn">
@@ -116,11 +126,7 @@ export function ImportThread({ state, workspace, onReview, onReject }: { state: 
         <div className="d-ans"><p>{run.summary}</p></div>
         <button className="d-run" onClick={() => setOpen(!open)} aria-expanded={open}><b>{run.status === 'stopped' ? 'Stopped after ' : 'Done in '}{elapsed(run.started, run.finished)}</b><span>· {open ? 'hide steps' : 'see what I did'}</span><Icon name="caret-down" size={12} /></button>
         {open && <Steps steps={run.steps} />}
-        {question && <div className="qcard">
-          <span className="cnt">Question {run.questions.indexOf(question) + 1} of {run.questions.length}</span>
-          <span className="q">{question.text}</span>
-          <div className="opts">{question.options.map(o => <button key={o.id} className="opt" onClick={() => void state.question(question.id, o.id)}>{o.label}{o.recommended && <small>Recommended</small>}</button>)}</div>
-        </div>}
+        {question && !answered.length && asking}
       </> : <Steps steps={run.steps} />}
       {run.status === 'asking' && run.ask === 'run' && <div className="qcard">
         <span className="cnt">Before I start the app</span>
@@ -151,6 +157,12 @@ export function ImportThread({ state, workspace, onReview, onReject }: { state: 
       {busy(run) && <div className="d-status-line"><Dots />{run.status === 'starting' ? 'Starting ' + run.command : capturing ? 'Capturing ' + capturing.name : 'Finding your pages'}</div>}
       {waiting && state.error && <div className="d-note"><Icon name="x-circle" size={14} /><span>{state.error}</span></div>}
     </div>
+    {ended && answered.map(q => <div className="d-you" key={q.id}>{q.options.find(o => o.id === q.answer)!.label}.</div>)}
+    {ended && answered.length > 0 && question && <div className="d-turn">{asking}</div>}
+    {ready && <div className="d-turn">
+      <div className="d-meta"><Mark /><b>Declar</b></div>
+      <div className="d-ans"><p>{total === 1 ? 'Answered.' : total === 2 ? 'Both answered.' : 'All ' + total + ' answered.'} Applying makes this version {version}: {plural(state.detail!.counts.colors, 'color')}{state.detail!.modes.length > 1 ? ', with ' + state.detail!.modes.join(' and ') : ''}.</p></div>
+    </div>}
     {ended && !skipped && failed.length > 0 && <div className="d-turn">
       <div className="d-meta"><Mark /><b>Declar</b></div>
       <div className="d-ans"><p>{failed.length === 1 ? failed[0].name + (failed[0].error === 'Still loading after 30s' ? ' was still loading after 30 seconds' : ' couldn’t be captured: ' + failed[0].error) + ', so I left it out.' : plural(failed.length, 'page') + ' couldn’t be captured, so I left them out.'} Try {failed.length === 1 ? 'it' : 'them'} again, or carry on with the other {run.captures.length - failed.length}.</p></div>
@@ -164,7 +176,7 @@ export function ImportThread({ state, workspace, onReview, onReject }: { state: 
       <div className="d-sources"><button className="d-btn" onClick={() => void state.again()}><Icon name="arrow-counter-clockwise" size={14} />Try again</button>
         <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>
     </div>}
-    {ended && proposal && <div className="d-turn">{<ChangeCard proposal={proposal} onReview={() => onReview(proposal.id)} onReject={() => onReject(proposal.id)} />}</div>}
+    {ended && proposal && proposal.id !== shown && <div className="d-turn">{<ChangeCard proposal={proposal} onReview={() => onReview(proposal.id)} onReject={() => onReject(proposal.id)} />}</div>}
   </>
 }
 
@@ -278,14 +290,15 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
   const acts = pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button>
     <button className={cx('d-btn primary', open.length > 0 && 'is-disabled')} disabled={open.length > 0} title={open.length ? 'Answer the ' + plural(open.length, 'question') + ' first' : undefined} onClick={() => void decide('apply')}>Apply change</button></>
   const status = <><span className={cx('d-status', proposal.status !== 'pending' && proposal.status)}>{proposal.status === 'pending' ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</span>
-    <span className="dim">&nbsp;· {pending && open.length ? plural(open.length, 'question') + ' before you can apply' : plural(c.tokens, 'token') + ' from ' + detail.source.file + ' · by ' + proposal.author}</span></>
+    <span className="dim">&nbsp;· {pending && open.length ? plural(open.length, 'question') + ' before you can apply' : pending && run.questions.length ? 'ready to apply as version ' + (1 + workspace.proposals.filter(p => p.status === 'applied').length) : plural(c.tokens, 'token') + ' from ' + detail.source.file + ' · by ' + proposal.author}</span></>
   const kept = c.keptColors
   const bar = c.colors + kept > 0 && <div className="flow39">
     <div className="bar39">{kept > 0 && <i className="a" style={{ flex: kept }} />}{c.newColors > 0 && <i className="b" style={{ flex: c.newColors }} />}{c.changedColors > 0 && <i className="c" style={{ flex: c.changedColors }} />}</div>
     <div className="lg39">{kept > 0 && <span><i className="a" /><b>{kept}</b> already tokens</span>}{c.newColors > 0 && <span><i className="b" /><b>{c.newColors}</b> become new tokens</span>}{c.changedColors > 0 && <span><i className="c" /><b>{c.changedColors}</b> change value</span>}
       <span className="sp" /><span className="dim">{detail.source.kind === 'css' ? plural(c.distinctColors, 'distinct color') + ' in ' + detail.source.file : detail.source.file}</span></div></div>
   const cols = 'minmax(0,1fr) ' + (modes.length > 1 ? modes.map(() => 'minmax(0,170px)').join(' ') : 'minmax(0,170px)') + ' minmax(0,0.8fr) 64px'
-  const head = ['Light', ...modes.slice(1)].map((m, i) => i === 0 ? (modes[0] || 'Value') : m)
+  // A mode the system doesn't have yet is "if added" until the change is applied (sc-adopt-proposal-ready)
+  const head = (modes.length ? modes : ['Value']).map((m, i) => i > 0 && pending && !workspace.system.modes?.includes(m) ? m + ', if added' : m)
   return <>
     <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} acts={acts || undefined} />
     <div className="body">
@@ -296,16 +309,18 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
         <div><b>{c.radiusTokens}{c.radii > 0 && <s>{c.radii} in the code</s>}</b><small>radius tokens</small></div>
       </div>
       {bar}
-      {run.questions.length > 0 && <section className="sec"><div className="sh"><h2>Questions</h2><small>{open.length ? open.length + ' open' : 'answered'}</small></div>
+      {run.questions.length > 0 && <section className="sec"><div className="sh"><h2>Questions</h2><small>{open.length ? open.length + ' open' : run.questions.length + ' answered'}</small></div>
         <div className="lines2 qs">{run.questions.map(q => <div key={q.id}><b><Icon name={q.answer ? 'check-circle' : 'circle-dashed'} size={14} />{q.kind === 'merge' ? q.keys!.join(' and ') : q.mode + ' as a mode'}</b>
-          <small>{q.answer ? q.options.find(o => o.id === q.answer)!.label + '.' : q.text + ' Answer in the conversation.'}</small></div>)}</div></section>}
-      {detail.areas.map(({ area, rows }) => <section className="sec" key={area}><div className="sh"><h2>{rows.some(r => r.status === 'changed') ? area : 'New tokens · ' + area}</h2><small>{plural(rows.length, 'token')}</small></div>
+          <small>{q.answer ? q.kind === 'mode' && q.answer === 'add' ? 'Added. ' + q.mode + ' fills the second column with the ' + q.values + ' values' + (q.where ? ' from ' + q.where : '') + '.' : q.options.find(o => o.id === q.answer)!.label + '.' : q.text + ' Answer in the conversation.'}</small></div>)}</div></section>}
+      {detail.areas.length > 0 && <section className="sec"><div className="sh"><h2>{detail.areas.every(a => a.rows.every(r => r.status === 'new')) ? 'New tokens' : 'Tokens'}</h2><small>{plural(detail.areas.reduce((n, a) => n + a.rows.length, 0), 'token')}</small></div>
         <div className="pt imp" style={{ ['--wide' as string]: cols, ['--n' as string]: Math.max(1, modes.length) }}>
-          <div className="th"><span>Token</span>{head.map(h => <span key={h}>{h}</span>)}<span className="wide">Now in the code</span><span className="r wide">Used</span></div>
-          {rows.map(row => <div className="tr" key={row.key}><span className="k">{row.key}{row.status === 'changed' && <small className="dim"> · changes</small>}</span>
-            {(modes.length > 1 ? modes : ['']).map((m, i) => <span key={m || i} className={cx('cell', i > 0 && 'dimhx')} title={row.values[i]}>{row.values[i] ? row.swatches[i] ? <span className="hx2"><i style={{ background: row.swatches[i] }} />{row.values[i]}</span> : row.values[i] : <span className="dim">Same</span>}</span>)}
-            <span className="code2 cell wide">{row.variable}</span><span className="m r wide">{row.used}</span></div>)}
-        </div></section>)}
+          {detail.areas.map(({ area, rows }) => <Fragment key={area}>
+            <div className="gh"><span style={{ gridColumn: 'span 1' }}>{area}<small>{rows.length}</small></span>{head.map(h => <span className="hl" key={h}>{h}</span>)}<span className="hl wide">Now in the code</span><span className="hl r wide">Used</span></div>
+            {rows.map(row => <div className="tr" key={row.key}><span className="k">{row.key}{row.status === 'changed' && <small className="dim"> · changes</small>}</span>
+              {(modes.length > 1 ? modes : ['']).map((m, i) => <span key={m || i} className={cx('cell', i > 0 && 'dimhx')} title={row.values[i]}>{row.values[i] ? row.swatches[i] ? <span className="hx2"><i style={{ background: row.swatches[i] }} />{row.values[i]}</span> : row.values[i] : <span className="dim">Same</span>}</span>)}
+              <span className="code2 cell wide">{row.variable}</span><span className="m r wide">{row.used}</span></div>)}
+          </Fragment>)}
+        </div></section>}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
   </>
