@@ -7,6 +7,7 @@ import { changesLine, describe, rangeText, stageOf, statusOf, touches, type Row,
 import type { Change, Proposal } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { request } from '../api.ts'
+import { diffRows } from './check.tsx'
 import { Icon } from './icons.tsx'
 import { plural } from './model.ts'
 import { ago } from './pages.tsx'
@@ -79,9 +80,7 @@ function ChangeRows({ workspace, proposal, applied }: { workspace: Workspace; pr
 function rowDetail(workspace: Workspace, proposal: Proposal, change: Change, row: Row, applied: boolean): ReactNode {
   if (change.kind === 'code') {
     const edits = change.value?.edits ?? []
-    return <div className="dblk">{edits.flatMap(e => [
-      <div className="dl del" key={e.line + '-'}><span className="no">{e.line}</span><span className="no" /><span className="mk">−</span><code>{e.before}</code></div>,
-      <div className="dl add" key={e.line + '+'}><span className="no" /><span className="no">{e.line}</span><span className="mk">+</span><code>{e.after}</code></div>])}</div>
+    return <div className="dblk">{edits.flatMap(diffRows)}</div>
   }
   if (change.kind === 'guideline' || change.kind === 'component') {
     const before = proposal.before[row.index] as { name: string; description?: string; body?: string } | null
