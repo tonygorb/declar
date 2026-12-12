@@ -20,8 +20,24 @@ a.sitem { display: block; color: inherit; }
 .ckev .row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; min-height: 28px; }
 .ckev .row .dim { font-variant-numeric: tabular-nums; }
 /* Phones and narrow pages: the capture's list goes under it, the summary cards wrap, tables scroll */
-@media (max-width: 900px) { .one { grid-template-columns: minmax(0, 1fr); } .sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 700px) { .sgrid { grid-template-columns: minmax(0, 1fr); } }
+/* frames.css loads after this file, so these are scoped under .d to win */
+.d .pt.imp { --cols: var(--wide); }
+.d .d-tbar .d-find { min-width: 0; }
+@media (max-width: 900px) { .d .one { grid-template-columns: minmax(0, 1fr); } .d .sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .d .sgrid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  /* phones: the import table keeps the token and its values; the code table keeps rule, now and after */
+  .d .pt.imp { --cols: minmax(0, 1fr) repeat(var(--n), minmax(0, 1fr)); }
+  .d .pt.imp .wide { display: none; }
+  .d .sptbl > div { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .d .sptbl > div > :nth-child(1), .d .sptbl > div > :nth-child(3) { display: none; }
+  .d .ckf { flex-wrap: wrap; row-gap: 8px; }
+  /* finding rows: the title wraps and the action drops under it */
+  .d .ckl .pf { height: auto; min-height: 52px; flex-wrap: wrap; row-gap: 8px; padding: 10px; }
+  .d .ckl .pf b { flex: 1 1 calc(100% - 64px); white-space: normal; }
+  .d .ckl .pf small { display: none; }
+  .d .ckl .pf .d-btn { margin-left: 24px; }
+}
 .pt.scroll, .sptbl { overflow-x: auto; }
 /* The floating bar's filter as buttons (components.css draws it with spans) */
 .fb .seg button { height: 26px; padding: 0 12px; border-radius: var(--r-pill); display: inline-flex; align-items: center; font: var(--type-label-strong); color: var(--ink-3); }

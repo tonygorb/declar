@@ -372,7 +372,9 @@ export function importDetail(repo: Repo) {
   const ws = workspace(repo)
   const proposal = ws.proposals.find(p => p.id === run?.proposal)
   if (!run || !proposal) return undefined
-  const after = applyChanges(ws.system, proposal.changes)
+  // Once applied, the system already holds these tokens: count against the system as it was before the change
+  const base = proposal.status === 'applied' ? applyChanges(ws.system, proposal.changes.map((change, i) => ({ ...change, value: proposal.before[i] }) as Change)) : ws.system
+  const after = applyChanges(base, proposal.changes)
   const modes = modesOf(after)
   const files = sources(repo)
   const reads = new Map<string, number>()
@@ -381,7 +383,7 @@ export function importDetail(repo: Repo) {
   for (const change of proposal.changes) {
     if (change.kind !== 'token' || !change.value) continue
     const token = after.tokens[change.id]
-    const before = ws.system.tokens[change.id]
+    const before = base.tokens[change.id]
     if (before && JSON.stringify(before) === JSON.stringify(token)) continue
     const values = (modes.length ? modes : ['']).map((mode, i) => i === 0 ? tokenValue(token) : token.modes && mode in token.modes ? tokenValue(token, mode) : '')
     const swatches = (modes.length ? modes : ['']).map((mode, i) => {
@@ -401,7 +403,7 @@ export function importDetail(repo: Repo) {
     for (const m of body.matchAll(/border-radius\s*:\s*([\d.]+(?:px|rem))\s*[;}]/g)) radii.add(m[1])
   }
   const colorRows = rows.filter(r => r.type === 'color')
-  const known = Object.values(ws.system.tokens).filter(t => t.type === 'color').length
+  const known = Object.values(base.tokens).filter(t => t.type === 'color').length
   return {
     proposal: proposal.id, status: proposal.status, modes, source: run.source,
     counts: { colors: colorRows.length, newColors: colorRows.filter(r => r.status === 'new').length, changedColors: colorRows.filter(r => r.status === 'changed').length, keptColors: known - colorRows.filter(r => r.status === 'changed').length, distinctColors: literals.size, typeTokens: rows.filter(r => r.area === 'Typography').length, fontSizes: sizes.size, radii: radii.size, radiusTokens: rows.filter(r => r.area === 'Radius').length, tokens: rows.length },

@@ -300,11 +300,11 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
         <div className="lines2 qs">{run.questions.map(q => <div key={q.id}><b><Icon name={q.answer ? 'check-circle' : 'circle-dashed'} size={14} />{q.kind === 'merge' ? q.keys!.join(' and ') : q.mode + ' as a mode'}</b>
           <small>{q.answer ? q.options.find(o => o.id === q.answer)!.label + '.' : q.text + ' Answer in the conversation.'}</small></div>)}</div></section>}
       {detail.areas.map(({ area, rows }) => <section className="sec" key={area}><div className="sh"><h2>{rows.some(r => r.status === 'changed') ? area : 'New tokens · ' + area}</h2><small>{plural(rows.length, 'token')}</small></div>
-        <div className="pt" style={{ ['--cols' as string]: cols }}>
-          <div className="th"><span>Token</span>{head.map(h => <span key={h}>{h}</span>)}<span>Now in the code</span><span className="r">Used</span></div>
+        <div className="pt imp" style={{ ['--wide' as string]: cols, ['--n' as string]: Math.max(1, modes.length) }}>
+          <div className="th"><span>Token</span>{head.map(h => <span key={h}>{h}</span>)}<span className="wide">Now in the code</span><span className="r wide">Used</span></div>
           {rows.map(row => <div className="tr" key={row.key}><span className="k">{row.key}{row.status === 'changed' && <small className="dim"> · changes</small>}</span>
             {(modes.length > 1 ? modes : ['']).map((m, i) => <span key={m || i} className={cx('cell', i > 0 && 'dimhx')} title={row.values[i]}>{row.values[i] ? row.swatches[i] ? <span className="hx2"><i style={{ background: row.swatches[i] }} />{row.values[i]}</span> : row.values[i] : <span className="dim">Same</span>}</span>)}
-            <span className="code2 cell">{row.variable}</span><span className="m r">{row.used}</span></div>)}
+            <span className="code2 cell wide">{row.variable}</span><span className="m r wide">{row.used}</span></div>)}
         </div></section>)}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
