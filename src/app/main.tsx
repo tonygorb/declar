@@ -12,7 +12,7 @@ import { Composer, Thread, engines, useConversation } from './conversation.tsx'
 import { ImportEmpty, ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, useImport } from './adopt.tsx'
 import { CodeImportDialog } from './code-import.tsx'
 import { CheckPage, CodeChange, FindingRows, isCodeChange, useCheck } from './check.tsx'
-import { ChangePage, ChangesPage, changesApi, isPlainChange } from './changes.tsx'
+import { ChangePage, ChangesPage, changesApi, isPlainChange, useMergedCheck } from './changes.tsx'
 import { PublishDialog } from './publish.tsx'
 import { FileImportProposal, ImportDialog, ImportRunThread, ImportWorking, fileImportApi, useFileImport } from './figma.tsx'
 import { FirstRun, Welcome } from './firstrun.tsx'
@@ -101,6 +101,7 @@ function App() {
   const conversation = useConversation(workspace, profile.provider, refresh)
   const imports = useImport(workspace, conversation.show, refresh)
   const checker = useCheck(workspace, conversation.show, refresh)
+  useMergedCheck(workspace, () => { void refresh(); void conversation.reload() })
   const files = useFileImport()
   // The open project's system file, the service and any agent at work are watched while the page is open (states.tsx)
   const watch = useWatch(projectId, workspace?.revision, route.page === 'project' && !!workspace && !workspace.library && !isExample(workspace.repo.id) && !isPublic)
@@ -280,7 +281,7 @@ function App() {
       else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} /></>
       else if (area === 'changes' && entry && isPlainChange(entry)) page = <>{bar}<ChangePage workspace={workspace} proposal={entry} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}
         onRevert={async () => { const next = await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); review(next.id) }} /></>
-      else if (area === 'changes' && !route.entry) page = <>{bar}<ChangesPage workspace={workspace} checks={checker.label} onMerged={() => { void refresh(); void conversation.reload() }} /></>
+      else if (area === 'changes' && !route.entry) page = <>{bar}<ChangesPage workspace={workspace} checks={checker.label} /></>
       else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={factsLine(workspace)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={() => { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }}><Icon name="list-checks" size={14} />Check</button><button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button></>} />

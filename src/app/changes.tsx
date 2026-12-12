@@ -2,7 +2,7 @@
 // and tools/more.py run_log(), change_rejected(), revert_drafted(): the change card under Declar's reply, the Changes list, and one
 // change page for every state (Now/After stage, why, "What changes" rows; Before/Now and Revert once applied, D042).
 // Every number is measured from the system (shared/changes.ts); every value is the system's own.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { changesLine, describe, rangeText, stageOf, statusOf, touches, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
@@ -126,10 +126,24 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, ch
 
 // ---------- Changes: plain rows, grouped by what needs you (screens.changes)
 const filters = ['All', 'Pending', 'Applied', 'Published', 'Rejected'] as const
-export function ChangesPage({ workspace, checks, onMerged }: { workspace: Workspace; checks?: string; onMerged?: () => void }) {
+/** Once Declar's pull request is merged on GitHub, its changes read Merged and Declar says so in the conversation. Looked at when the app starts or a project opens, and
+ *  again whenever the window regains focus (D055), never when nothing is waiting on a pull request. */
+export function useMergedCheck(workspace: Workspace | undefined, onMerged: () => void) {
+  const repo = workspace?.repo.id
+  const waiting = !!workspace?.proposals.some(p => p.published?.state === 'open')
+  const later = useRef(onMerged)
+  later.current = onMerged
+  useEffect(() => {
+    if (!repo || !waiting) return
+    const look = () => { if (document.visibilityState !== 'hidden') void changesApi.prState(repo).then(r => { if (r.state === 'merged' || r.state === 'closed') later.current() }, () => undefined) }
+    look()
+    window.addEventListener('focus', look)
+    document.addEventListener('visibilitychange', look)
+    return () => { window.removeEventListener('focus', look); document.removeEventListener('visibilitychange', look) }
+  }, [repo, waiting])
+}
+export function ChangesPage({ workspace, checks }: { workspace: Workspace; checks?: string }) {
   const [q, setQ] = useState('')
-  // Once Declar's pull request is merged on GitHub, its changes read Merged and Declar says so in the conversation
-  useEffect(() => { if (workspace.proposals.some(p => p.published?.state === 'open')) void changesApi.prState(workspace.repo.id).then(r => { if (r.state === 'merged' || r.state === 'closed') onMerged?.() }, () => undefined) }, [workspace.repo.id])
   const [filter, setFilter] = useState<(typeof filters)[number]>('All')
   const repo = workspace.repo.id
   const list = [...workspace.proposals].sort((a, b) => (b.decided ?? b.created).localeCompare(a.decided ?? a.created))
