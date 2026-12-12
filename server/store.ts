@@ -229,6 +229,7 @@ export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reje
       item.status = 'applied'
     } else {
       if (item.origin?.kind === 'library' && !item.origin.themes) throw new Error('Answer the question first.')
+      if (item.origin?.kind === 'figma') { const { asks, answers } = item.origin; if (asks.some(ask => !answers[ask])) throw new Error('Answer the questions first.') }
       if (source.revision !== item.base) throw new Error('The system changed since this proposal. Draft a new proposal from the current revision.')
       assertCanonicalPath(repo)
       const updated: System = applyChanges(source.system, item.changes)

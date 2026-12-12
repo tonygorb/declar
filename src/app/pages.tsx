@@ -1,7 +1,7 @@
 // Home, Projects, Settings and the dialogs and menus around them (design flow "Home and projects"), plus a project's
 // Overview and the project-level dialogs (design flow "Project"). Markup and copy follow tools/screens.py, tools/system.py
 // and tools/more.py; values are the user's own.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { searchSystem, writeCss, writeDtcg, type ExportFormat } from '../../shared/system.ts'
 import type { Connections, Profile, Project, Repo, Thread, Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
@@ -9,6 +9,7 @@ import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
 import { go, href, type Area } from './route.ts'
 import { Dialog, Popover, cx } from './shell.tsx'
+import { droppedFiles, hasFiles } from './figma.tsx'
 
 export const ago = (iso?: string) => {
   if (!iso) return ''
@@ -33,13 +34,17 @@ export const ways = [
 ] as const
 export type Way = typeof ways[number]['id']
 
-export function Home({ engine, onWay, onPrompt }: { engine: ReactNode; onWay: (way: Way) => void; onPrompt: (text: string) => void }) {
+export function Home({ engine, onWay, onPrompt, onFiles }: { engine: ReactNode; onWay: (way: Way) => void; onPrompt: (text: string) => void; onFiles?: (files: { file: File; path: string }[]) => void }) {
   const [text, setText] = useState('')
+  const [over, setOver] = useState(false)
+  const picker = useRef<HTMLInputElement>(null)
   return <div className="home"><h1>Start a design system</h1>
-    <div className="d-win d-comp hc">
+    <div className={cx('d-win d-comp hc', over && 'drop')} onDragOver={event => { if (onFiles && hasFiles(event)) { event.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)}
+      onDrop={event => { if (!onFiles || !hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && onFiles(found)) }}>
       <div className="ta"><textarea rows={1} value={text} onChange={e => setText(e.target.value)} placeholder="Describe your app’s look, or drop a .fig or tokens file" aria-label="Describe your app’s look"
         onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && text.trim()) { e.preventDefault(); onPrompt(text) } }} /></div>
-      <div className="bar"><button className="d-ib round" aria-label="Attach a file"><Icon name="plus" size={14} /></button><span className="sp" />{engine}
+      <div className="bar"><button className="d-ib round" aria-label="Attach a file" onClick={() => picker.current?.click()}><Icon name="plus" size={14} /></button>
+        <input ref={picker} type="file" multiple hidden accept=".json,.zip,.fig,application/json" onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) onFiles?.(list.map(file => ({ file, path: file.name }))) }} /><span className="sp" />{engine}
         <button className={cx('d-ib send', !text.trim() && 'is-disabled')} disabled={!text.trim()} aria-label="Send" onClick={() => onPrompt(text)}><Icon name="arrow-up" size={14} /></button></div>
     </div>
     <div className="hstarts">{ways.map(way => <button className="hs" key={way.id} onClick={() => onWay(way.id)}><span className="hi">{way.small()}</span>{way.title}</button>)}</div>

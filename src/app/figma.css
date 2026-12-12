@@ -1,0 +1,16 @@
+/* Import from Figma or a tokens file (figma.tsx) and the modes picker (modes.tsx). Values from tools/figma_import.py. */
+.mpop { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; }
+.mmenu .mi { gap: 10px; }
+.mmenu .ck { width: 16px; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--ink-4); display: grid; place-items: center; flex: none; }
+.mmenu .ck.on { background: var(--ink); color: var(--page); box-shadow: none; }
+.mmenu .it .sp { flex: 1; } .mmenu .it small { white-space: nowrap; color: var(--ink-3); }
+/* Every mode side by side: columns scroll sideways, the name column stays */
+.mscroll { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
+.mscroll .pt { --cols: minmax(200px, 1fr) repeat(var(--mcols), 200px) !important; min-width: calc(200px + var(--mcols) * 200px); }
+.mscroll .pt .tr > :first-child, .mscroll .pt .gh > :first-child { position: sticky; left: 0; z-index: 1; background: var(--page); }
+.mscroll .pt .tr:not(.sel):hover > :first-child { background: var(--hover); }
+/* The proposal's group list: the Question pill */
+.gx .qq { font: var(--type-label); color: var(--ink-2); padding: 2px 8px; border-radius: 999px; background: var(--inset); }
+/* The dialog: the file row when no file is chosen yet, and the drop highlight */
+.ifile.drop { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.d-comp.drop { box-shadow: inset 0 0 0 1.5px var(--ink); }

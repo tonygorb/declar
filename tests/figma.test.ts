@@ -1,0 +1,171 @@
+// Import from Figma or a tokens file, on real files (tests/fixtures/figma/SOURCES.txt says where each comes from).
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { deflateRawSync } from 'node:zlib'
+
+const root = mkdtempSync(join(tmpdir(), 'declar-figma-test-'))
+process.env.DECLAR_DATA_DIR = join(root, 'data')
+const store = await import('../server/store.ts')
+const { decodeUploads, readUpload, startUpload, answerUpload, afterUpload, importDetail } = await import('../server/figma.ts')
+const { readDropped, readFigma, readTokensFile, summary, aliasCount } = await import('../shared/figma.ts')
+const { validateSystem, writeResolver, emptySystem } = await import('../shared/system.ts')
+const { unzip } = await import('../server/zip.ts')
+
+const dir = join(import.meta.dirname, 'fixtures', 'figma')
+const text = (path: string) => readFileSync(join(dir, path), 'utf8')
+const upload = (path: string, as = path) => ({ name: path.split('/').pop()!, path: as, data: readFileSync(join(dir, path)).toString('base64') })
+const lightspark = () => [
+  { name: 'Light.tokens.json', text: text('lightspark-origin/origin/Light.tokens.json'), collection: 'origin' },
+  { name: 'Dark.tokens.json', text: text('lightspark-origin/origin/Dark.tokens.json'), collection: 'origin' },
+  { name: 'Value.tokens.json', text: text('lightspark-origin/primitives/Value.tokens.json'), collection: 'primitives' },
+  { name: 'Value.tokens.json', text: text('lightspark-origin/baseline/Value.tokens.json'), collection: 'baseline' }
+]
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+function repo(name: string) {
+  const path = join(root, name)
+  mkdirSync(path)
+  git(path, 'init', '-b', 'main')
+  return store.getRepo(path)
+}
+after(() => rmSync(root, { recursive: true, force: true }))
+
+test('Figma’s variables export: modes per file, collections, and aliases into another collection kept as aliases', () => {
+  const read = readFigma(lightspark())
+  assert.equal(read.format, 'Figma variables export')
+  assert.deepEqual(read.modes, ['Light', 'Dark'])
+  assert.deepEqual(read.collections.map(c => [c.name, c.modes.join('+'), c.variables]), [['origin', 'Light+Dark', 72], ['primitives', 'Value', 179], ['baseline', 'Value', 92]])
+  assert.deepEqual(read.groups.map(([name, ids]) => [name, ids.length]), [['origin', 72], ['primitives', 177], ['baseline', 92]])
+  // border/primary in origin is a literal plus com.figma.aliasData pointing at primitives' color/alpha/temp-black/10, in both modes
+  const border = read.tokens['border.primary']
+  assert.equal(border.value, '{color.alpha.temp-black.10}')
+  assert.equal(read.tokens['color.alpha.temp-black.10'].type, 'color')
+  assert.equal(aliasCount(read.tokens), 72, 'every origin variable stays an alias')
+  // Scopes decide sizes: GAP is a size, OPACITY stays a number; FONT_FAMILY strings are font families
+  assert.equal(Object.entries(read.tokens).find(([id]) => id.startsWith('spacing.'))![1].type, 'dimension')
+  assert.equal(Object.entries(read.tokens).find(([id]) => id.startsWith('opacity.'))![1].type, 'number')
+  assert.equal(read.tokens['font.family.sans'].value, 'Suisse Intl')
+  // font/style/italic and not-italic are text values Declar has no type for
+  assert.deepEqual(read.skipped, [{ what: 'text values', count: 2 }])
+  assert.deepEqual(read.issues, [])
+  validateSystem({ ...emptySystem(), modes: read.modes, tokens: read.tokens })
+  assert.equal(summary(read), '343 variables in 2 modes: 219 colors, 90 sizes, 21 numbers, 9 font weights and 2 font families. 2 text values stay in Figma; Declar doesn’t hold those yet. A variables export has no components.')
+})
+
+test('a collection Figma zipped (Export modes) is read from the zip, its name from the zip', () => {
+  const { files } = decodeUploads([upload('lightspark-origin/origin.zip')])
+  assert.deepEqual(files.map(f => [f.name, f.collection]), [['Light.tokens.json', 'origin'], ['Dark.tokens.json', 'origin']])
+  // Without primitives the aliases can't be kept: the resolved values Figma wrote come in, and Declar says so
+  const read = readDropped(files)
+  assert.equal(Object.keys(read.tokens).length, 72)
+  assert.equal(aliasCount(read.tokens), 0)
+  assert.match(read.issues.join(' '), /144 values point to variables in a collection that isn’t in these files/)
+  // The title names what was dropped: the zip, then a loose file beside it
+  assert.equal(read.title, 'origin.zip')
+  const mixed = decodeUploads([upload('lightspark-origin/origin.zip'), upload('lightspark-origin/primitives/Value.tokens.json', 'Value.tokens.json')])
+  assert.equal(readDropped(mixed.files).title, 'origin.zip and Value.tokens.json')
+})
+
+test('same-collection aliases ({bg.primary}) and variables hidden from publishing', () => {
+  const read = readDropped([{ name: 'Light.tokens.json', text: text('dosu-decant/Light.tokens.json') }, { name: 'Dark.tokens.json', text: text('dosu-decant/Dark.tokens.json') }])
+  assert.deepEqual(read.modes, ['Light', 'Dark'])
+  assert.equal(read.collections.length, 1, 'the two files share their variable ids, so they are one collection')
+  assert.equal(read.tokens['bg.components.input.input'].value, '{bg.primary}')
+  assert.equal(read.hidden.length, 29)
+  assert.ok(read.hidden.includes('fg.inverted'))
+})
+
+test('string variables that hold CSS (shadows) and numbers by scope', () => {
+  const read = readDropped([{ name: 'primitives.json', text: text('wttj/primitives.json') }])
+  assert.deepEqual(read.modes, [])
+  assert.equal(read.tokens['elevation.elevation-10'].type, 'shadow')
+  assert.equal(read.tokens['font.size.12'].type, 'dimension')
+  assert.equal(summary(read), '165 variables: 100 colors, 50 sizes, 9 shadows and 6 numbers. A variables export has no components.')
+})
+
+test('Adobe Spectrum’s color palette: 441 colors in Light, Dark and Wireframe', () => {
+  const read = readTokensFile({ name: 'color-palette.json', text: text('spectrum/color-palette.json') })
+  assert.equal(read.format, 'Spectrum token format')
+  assert.deepEqual(read.modes, ['Light', 'Dark', 'Wireframe'])
+  assert.equal(Object.keys(read.tokens).length, 441)
+  assert.equal(summary(read), '441 colors in 3 modes: Light, Dark and Wireframe. 104 have one value for all three. 28 are marked deprecated.')
+  assert.match(read.tokens.black.description, /^Deprecated: Replaced with transparent-static-black-1000/)
+  assert.deepEqual(read.issues, [])
+})
+
+test('DTCG and Tokens Studio files read through the same import', () => {
+  const system = validateSystem({ ...emptySystem(), modes: ['Light', 'Dark'], tokens: { 'ink.primary': { type: 'color', value: { colorSpace: 'srgb', components: [0, 0, 0] }, modes: { Dark: { colorSpace: 'srgb', components: [1, 1, 1] } }, description: '' }, 'ink.body': { type: 'color', value: '{ink.primary}', description: '' } } })
+  const dtcg = readTokensFile({ name: 'tokens.resolver.json', text: writeResolver(system) })
+  assert.equal(dtcg.format, 'DTCG resolver')
+  assert.deepEqual(dtcg.modes, ['Light', 'Dark'])
+  assert.equal(dtcg.tokens['ink.body'].value, '{ink.primary}')
+  const studio = readTokensFile({ name: 'tokens.json', text: JSON.stringify({ global: { space: { s: { value: '8', type: 'spacing' } }, ink: { value: '#111111', type: 'color' } }, $metadata: { tokenSetOrder: ['global'] } }) })
+  assert.equal(studio.format, 'Tokens Studio')
+  assert.deepEqual(studio.tokens['space.s'].value, { value: 8, unit: 'px' })
+})
+
+test('a .fig file is named, not read: Declar asks for the variables export', () => {
+  assert.equal(readUpload([{ name: 'Design.fig', data: Buffer.from('fig-kiwi....').toString('base64') }]).kind, 'fig')
+  // A .fig saved locally is a ZIP holding canvas.fig; recognized by its contents whatever its name
+  const zip = (name: string, data: Buffer) => {
+    const raw = deflateRawSync(data), n = Buffer.from(name)
+    const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8); local.writeUInt32LE(raw.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(n.length, 26)
+    const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(8, 10); central.writeUInt32LE(raw.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(n.length, 28)
+    const head = Buffer.concat([local, n, raw]), dirEntry = Buffer.concat([central, n])
+    const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10); end.writeUInt32LE(dirEntry.length, 12); end.writeUInt32LE(head.length, 16)
+    return Buffer.concat([head, dirEntry, end])
+  }
+  const fig = zip('canvas.fig', Buffer.from('fig-kiwi' + 'x'.repeat(100)))
+  assert.equal(unzip(new Uint8Array(fig))[0].name, 'canvas.fig')
+  const out = readUpload([{ name: 'copy.zip', data: fig.toString('base64') }])
+  assert.equal(out.kind, 'fig')
+  assert.match(out.summary, /can’t read variables from a \.fig file yet/)
+})
+
+test('the import is one pending change: its questions, then Apply writes the system', () => {
+  const r = repo('spectrum')
+  const { proposal, thread, steps } = startUpload(r, [upload('spectrum/color-palette.json')], 'claude', 'Tom Green')
+  assert.equal(proposal.title, 'Import color-palette.json')
+  assert.deepEqual(proposal.origin, { kind: 'figma', thread: thread.id, asks: ['modes'], answers: {} })
+  assert.deepEqual(steps, [{ label: 'Read the tokens', detail: '441 in 3 modes' }], 'no alias step when the file has no aliases')
+  assert.equal(thread.messages[1].question?.text, 'color-palette.json has 3 modes. Bring all 3, or start with Light and Dark?')
+  assert.equal(importDetail(r, proposal.id).groups.length > 10, true)
+  assert.throws(() => store.decideProposal(r, proposal.id, 'apply'), /Answer the questions first/)
+  const answered = answerUpload(r, proposal.id, 'modes', 'default')
+  assert.deepEqual(answered.changes[0], { kind: 'modes', id: 'modes', value: ['Light', 'Dark'] })
+  assert.equal(store.threads(r)[0].messages.at(-1)?.text, 'Light and Dark only.')
+  const done = store.decideProposal(r, proposal.id, 'apply')
+  afterUpload(r, proposal.id)
+  assert.equal(Object.keys(done.system.tokens).length, 441)
+  assert.deepEqual(done.system.modes, ['Light', 'Dark'])
+  assert.ok(!JSON.stringify(done.system).includes('Wireframe'))
+  assert.match(store.threads(r)[0].messages.at(-1)!.text, /^Applied\. color-palette\.json is now in spectrum: 441 tokens in 2 modes, written to \.declar\/system\.json\.$/)
+})
+
+test('importing into a system that has modes keeps its modes first and its other tokens', () => {
+  const r = repo('existing')
+  store.initSystem(r, { mode: 'starter', name: 'Existing' })
+  const before = store.workspace(r).system
+  const { proposal } = startUpload(r, [upload('lightspark-origin/origin/Light.tokens.json', 'origin/Light.tokens.json'), upload('lightspark-origin/origin/Dark.tokens.json', 'origin/Dark.tokens.json'), upload('lightspark-origin/primitives/Value.tokens.json', 'primitives/Value.tokens.json')], 'claude', 'Tom Green')
+  const done = store.decideProposal(r, proposal.id, 'apply')
+  assert.deepEqual(done.system.modes?.slice(0, (before.modes ?? []).length), before.modes ?? [])
+  for (const id of Object.keys(before.tokens)) assert.ok(done.system.tokens[id], id + ' is still there')
+  assert.equal(done.system.tokens['border.primary'].value, '{color.alpha.temp-black.10}')
+})
+
+test('leaving hidden variables out turns aliases to them into their values', () => {
+  const r = repo('dosu')
+  const { proposal } = startUpload(r, [upload('dosu-decant/Light.tokens.json'), upload('dosu-decant/Dark.tokens.json')], 'claude', 'Tom Green')
+  assert.deepEqual(proposal.origin?.kind === 'figma' && proposal.origin.asks, ['hidden'])
+  const read = readDropped([{ name: 'Light.tokens.json', text: text('dosu-decant/Light.tokens.json') }, { name: 'Dark.tokens.json', text: text('dosu-decant/Dark.tokens.json') }])
+  const next = answerUpload(r, proposal.id, 'hidden', 'leave')
+  const ids = next.changes.flatMap(change => change.kind === 'token' ? [change.id] : [])
+  assert.equal(ids.length, 69 - 29)
+  assert.ok(!ids.some(id => read.hidden.includes(id)))
+  const system = store.decideProposal(r, proposal.id, 'apply').system
+  for (const token of Object.values(system.tokens)) assert.ok(!read.hidden.some(id => JSON.stringify(token).includes('{' + id + '}')), 'no alias points at a variable that stayed out')
+  assert.equal(system.tokens['bg.components.input.input'].value, '{bg.primary}', 'an alias to a variable that came in stays an alias')
+})

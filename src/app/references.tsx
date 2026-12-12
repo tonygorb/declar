@@ -1,6 +1,6 @@
 // Start from references (D045, design flow "Start from references"): add links and images, Declar drafts ONE system as one pending
 // change, shown as the system it would be on the project Overview. Markup follows tools/refs.py and tools/figma_import.py (workstage).
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { applyChanges, type Proposal } from '../../shared/system.ts'
 import type { Reference, Repo, Workspace } from '../../shared/workspace.ts'
 import { Overview } from './pages.tsx'
@@ -113,15 +113,21 @@ export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?
 }
 
 // ---------- 2 · Declar at work (workstage): the page while the draft is made. Steps are the references Declar read, as it reads them.
+export type StagePill = { icon: string; label: string; state: '' | 'd' | 'n' }
+/** The one quiet "Declar at work" stage (figma_import.py workstage), shared by every flow that works before a proposal exists. */
+export function WorkStage({ sources, line, meta, pills }: { sources: ReactNode[]; line: string; meta: ReactNode; pills: StagePill[] }) {
+  return <div className="ws"><div className="ws-flow"><div className="ws-src">{sources.map((source, i) => <span key={i}>{source}</span>)}</div>
+    <span className="ws-wire"><i /></span><span className="ws-dm"><Icon name="logo" size={20} /></span></div>
+    <p className="ws-line">{line}</p><div className="ws-meta">{meta}</div>
+    <div className="ws-steps">{pills.map((pill, i) => <span key={i} className={pill.state}>{pill.state === 'd' ? <span className="ck"><Icon name="check-circle" size={14} /></span> : pill.state === 'n' ? <i className="spn" /> : <Icon name={pill.icon} size={14} />}{pill.label}</span>)}</div></div>
+}
 export function ReferencesWorking({ references, steps, line }: { references: Reference[]; steps: string[]; line: string }) {
   const done = (reference: Reference) => steps.some(step => (step.startsWith('Read ') || step.startsWith('Looked at ') || step.startsWith('Could not read ')) && step.endsWith(shown(reference)))
   const firstOpen = references.findIndex(reference => !done(reference))
-  const pills = [...references.map((reference, i) => ({ label: reference.kind === 'link' ? 'Read ' + shown(reference) : 'Looked at ' + shown(reference), state: done(reference) ? 'd' : i === firstOpen ? 'n' : '' })),
-    { label: 'Draft the system', state: firstOpen < 0 ? 'n' : '' }]
-  return <div className="ws"><div className="ws-flow"><div className="ws-src">{references.map((reference, i) => <span key={i}><Icon name={reference.kind === 'link' ? 'link-simple' : 'image'} size={20} /></span>)}</div>
-    <span className="ws-wire"><i /></span><span className="ws-dm"><Icon name="logo" size={20} /></span></div>
-    <p className="ws-line">{line}</p><div className="ws-meta">From {plural(references.length, 'reference')} · nothing changes until you apply</div>
-    <div className="ws-steps">{pills.map((pill, i) => <span key={i} className={pill.state}>{pill.state === 'd' ? <span className="ck"><Icon name="check-circle" size={14} /></span> : pill.state === 'n' ? <i className="spn" /> : <Icon name={i < references.length ? (references[i].kind === 'link' ? 'link-simple' : 'image') : 'palette'} size={14} />}{pill.label}</span>)}</div></div>
+  const pills: StagePill[] = [...references.map((reference, i) => ({ icon: reference.kind === 'link' ? 'link-simple' : 'image', label: reference.kind === 'link' ? 'Read ' + shown(reference) : 'Looked at ' + shown(reference), state: done(reference) ? 'd' as const : i === firstOpen ? 'n' as const : '' as const })),
+    { icon: 'palette', label: 'Draft the system', state: firstOpen < 0 ? 'n' : '' }]
+  return <WorkStage sources={references.map(reference => <Icon name={reference.kind === 'link' ? 'link-simple' : 'image'} size={20} />)} line={line}
+    meta={<>From {plural(references.length, 'reference')} · nothing changes until you apply</>} pills={pills} />
 }
 
 // ---------- 3 · The draft (references-draft): the system it would be, on the Overview, with the change under Needs you
