@@ -9,7 +9,7 @@ import { api } from '../api.ts'
 import './library.css'
 import { Icon, RepoTile } from './icons.tsx'
 import { areaOf, plural } from './model.ts'
-import { Dialog, Popover, cx } from './shell.tsx'
+import { Dialog, Popover, cx, useCompact } from './shell.tsx'
 
 export type LibraryItem = LibraryEntry & { workspace: string }
 const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
@@ -144,6 +144,7 @@ const rows = 40
 export function LibraryProposal({ workspace, proposal, onApply, onReject }: {
   workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void
 }) {
+  const compact = useCompact()
   const origin = proposal.origin?.kind === 'library' ? proposal.origin : undefined
   const [data, setData] = useState<LibraryData & { entry: LibraryEntry }>()
   const [open, setOpen] = useState('')
@@ -168,11 +169,11 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject }: {
   const status = proposal.status === 'pending' ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'
   const waiting = !!origin && !origin.themes && proposal.status === 'pending'
   const name = origin ? (data?.entry.name || proposal.title.replace(/^Duplicate /, '')) : proposal.title
+  const decide = proposal.status === 'pending' && <><button className="d-btn danger" onClick={onReject}>Reject</button>
+    <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? 'Answer the question first' : undefined} onClick={() => { if (!waiting) onApply() }}>Apply change</button></>
   return <>
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
-      <div className="row"><h1>{'Duplicate ' + name}</h1><div className="acts">
-        {proposal.status === 'pending' && <><button className="d-btn danger" onClick={onReject}>Reject</button>
-          <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? 'Answer the question first' : undefined} onClick={() => { if (!waiting) onApply() }}>Apply change</button></>}</div></div>
+      <div className="row"><h1>{'Duplicate ' + name}</h1><div className="acts">{decide}</div></div>
       <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {plural(ids.length, 'token')}{modes.length > 1 ? ' · ' + modes.length + ' themes' : ''}</p></div>
     <div className="body"><div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, all new</small></div>
       <div className="gxs">{groups.map(([group, list]) => {
@@ -187,5 +188,6 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject }: {
             {list.length > rows && !more[group] && <button className="d-btn quiet more" onClick={() => setMore({ ...more, [group]: true })}>Show all {list.length}</button>}</div>}
         </div>
       })}</div></div></div>
+    {compact && decide && <div className="fb"><span className="fr">{decide}</span></div>}
   </>
 }
