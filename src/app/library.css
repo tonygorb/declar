@@ -53,3 +53,5 @@
 .srcm { position: absolute; right: 0; top: calc(100% + 6px); z-index: 3; } .srcm .hd { padding: var(--space-1-5) var(--space-2-5) var(--space-1); font: var(--type-label); color: var(--ink-3); } .srcm .it svg { flex: none; }
 .srcm .it { min-width: 0; overflow: hidden; } .srcm .it > span:not(.sp) { flex: none; white-space: nowrap; } .srcm .it > .sp { display: none; } .srcm .it small { flex: 1 1 0; margin-left: 12px; color: var(--ink-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 .d-dialog .repo small { overflow-wrap: anywhere; }
+/* Clone from GitHub: an owner's name above its repos (build question 2); the dialog's own -12px pull doesn't apply in a list */
+.np > .dlab { margin: var(--space-1-5) 0 0; } .np > .dlab:first-child { margin-top: 0; }

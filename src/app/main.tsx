@@ -302,7 +302,7 @@ function App() {
     {overlay === 'search' && <Search close={close} projects={projects} workspace={workspace} threads={conversation.list} onEntry={onEntry} />}
     {overlay === 'shortcuts' && <ShortcutsDialog close={close} />}
     {overlay === 'new' && projectsRead && <NewProject close={close} initialWay={newWay} onBlank={async path => { const made = await api.createBlank(path); await loadProjects(); setOverlay(''); go({ page: 'project', id: made.repo.id, area: 'overview' }) }} onWay={way => openNew(way)} />}
-    {overlay === 'clone' && <CloneDialog close={close} onDone={path => void api.open(path).then(opened => openCode(opened.repo), () => openCode())} />}
+    {overlay === 'clone' && <CloneDialog close={close} onDone={path => void api.folder(path).then(found => openCode(found), () => openCode())} />}
     {overlay === 'code-import' && <CodeImportDialog initial={codeRepo} close={close} onImport={importCode} />}
     {overlay === 'duplicate' && duplicating && projectsRead && <DuplicateDialog entry={duplicating} initial={into} close={close}
       onDuplicated={(repo, proposal) => { close(); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: proposal.id }) }} />}

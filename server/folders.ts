@@ -11,6 +11,12 @@ const roots = ['Projects', 'Desktop', 'Developer', 'code', 'Code', 'src', 'dev',
 
 // A system file Declar can't read still counts as a system: New project must not offer to start it over
 const held = (repo: Repo) => { try { return readSystem(repo).initialized ? { held: versionOf(proposalsOf(repo)) } : {} } catch { return { held: 1 } } }
+/** A folder a way's dialog shows before the way completes: the repo and any system it holds. Read only, so choosing a folder
+ *  and then Cancel leaves Projects as it was (build question 4, 13 Dec); the project is added when its way completes. */
+export function folderInfo(path: string): Repo & { held?: number } {
+  const repo = getRepo(path)
+  return { ...repo, ...held(repo) }
+}
 /** The repos New project offers; held is the version of a system the repo already has (D065, sc-new-project-existing) */
 export function localRepos(): (Repo & { modified: number; held?: number })[] {
   const found = new Map<string, Repo & { modified: number; held?: number }>()

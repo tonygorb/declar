@@ -12,22 +12,28 @@ const slugOfUrl = (url: string) => url.match(/^(?:https:\/\/github\.com\/|git@gi
 const empty = (path: string) => !existsSync(path) || readdirSync(path).filter(name => name !== '.DS_Store').length === 0
 
 export type GithubRepo = { slug: string; private: boolean; local?: string }
-export type GithubRepos = { state: 'ready'; repos: GithubRepo[] } | { state: 'signed-out' | 'no-gh' | 'off' }
+export type GithubRepos = { state: 'ready'; login: string; repos: GithubRepo[] } | { state: 'signed-out' | 'no-gh' | 'off' }
 
-/** Your repos on GitHub, most recently pushed first; each one already on this Mac carries its folder ("Open instead"). */
+type Listed = { nameWithOwner: string; isPrivate: boolean }
+const list = async (owner?: string) => JSON.parse(await command('gh', ['repo', 'list', ...(owner ? [owner] : []), '--limit', '100', '--json', 'nameWithOwner,isPrivate'], homedir(), 30000) || '[]') as Listed[]
+
+/** Your repos on GitHub, then each organization's you belong to (build question 2, 13 Dec: grouped by owner, yours first), most
+ *  recently pushed first; each one already on this Mac carries its folder ("Open instead"). */
 export async function githubRepos(): Promise<GithubRepos> {
   if (getSettings().githubOff) return { state: 'off' }
-  let raw: string
-  try { raw = await command('gh', ['repo', 'list', '--limit', '100', '--json', 'nameWithOwner,isPrivate'], homedir(), 30000) }
+  let login: string, listed: Listed[]
+  try { login = (await command('gh', ['api', 'user', '--jq', '.login'], homedir(), 30000)).trim(); listed = await list() }
   catch (error) { return { state: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'no-gh' : 'signed-out' } }
+  // An organization that can't be read (single sign-on not granted, say) is left out rather than failing the list
+  const orgs = (await command('gh', ['api', 'user/orgs', '--jq', '.[].login'], homedir(), 30000).catch(() => '')).split('\n').map(name => name.trim()).filter(Boolean).sort((a, b) => a.localeCompare(b))
+  for (const org of orgs) listed.push(...await list(org).catch(() => []))
   const here = new Map<string, string>()
   for (const repo of localRepos()) {
     const url = await command('git', ['config', '--get', 'remote.origin.url'], repo.path).catch(() => '')
     const slug = slugOfUrl(url)
     if (slug && !here.has(slug.toLowerCase())) here.set(slug.toLowerCase(), repo.path)
   }
-  const list = JSON.parse(raw || '[]') as { nameWithOwner: string; isPrivate: boolean }[]
-  return { state: 'ready', repos: list.filter(item => slugRe.test(item.nameWithOwner)).map(item => ({ slug: item.nameWithOwner, private: item.isPrivate, ...(here.has(item.nameWithOwner.toLowerCase()) ? { local: here.get(item.nameWithOwner.toLowerCase()) } : {}) })) }
+  return { state: 'ready', login, repos: listed.filter(item => slugRe.test(item.nameWithOwner)).map(item => ({ slug: item.nameWithOwner, private: item.isPrivate, ...(here.has(item.nameWithOwner.toLowerCase()) ? { local: here.get(item.nameWithOwner.toLowerCase()) } : {}) })) }
 }
 
 /** Where a clone goes when the person doesn't choose: ~/Projects/<name>, or the first free <name>-N. */

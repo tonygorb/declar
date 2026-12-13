@@ -2,7 +2,7 @@
 // it, the note about what happens next. Import then opens the import's own conversation (adopt.tsx), which ends at the proposal
 // with both questions answered (sc-adopt-proposal-ready).
 import { useEffect, useState } from 'react'
-import { versionOf, type Repo } from '../../shared/workspace.ts'
+import type { Repo } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
@@ -16,14 +16,14 @@ export function CodeImportDialog({ initial, close, onImport }: { initial?: Repo;
   const { repo, error, setError } = choice
   const [scan, setScan] = useState<Awaited<ReturnType<typeof api.scan>>>()
   const [busy, setBusy] = useState(false)
-  // A repo found on disk is opened before it is read; a system already in it shows on the row (sc-new-project-existing)
+  // The folder is read, not opened: a system already in it shows on the row (sc-new-project-existing), and Projects stays as it
+  // was until Import (build question 4, 13 Dec)
   useEffect(() => {
     setScan(undefined)
-    if (repo) void api.open(repo.path).then(opened => {
-      const held = opened.initialized ? versionOf(opened.proposals) : undefined
-      if (held !== repo.held) choice.setRepo(current => current && current.id === repo.id ? { ...current, held } : current)
-      return api.scan(opened.repo.id)
-    }).then(setScan, e => setError((e as Error).message))
+    if (repo) void api.folder(repo.path).then(found => {
+      if (found.held !== repo.held) choice.setRepo(current => current && current.id === repo.id ? { ...current, held: found.held } : current)
+      setScan(found.scan)
+    }, e => setError((e as Error).message))
   }, [repo?.id])
   const go = () => { if (!repo) return; setBusy(true); setError(''); void onImport(repo).catch(e => { setError((e as Error).message); setBusy(false) }) }
   if (!choice.searched) return null

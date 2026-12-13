@@ -26,6 +26,16 @@ test('your repos, and the one already on this Mac says where it is', async () =>
   assert.deepEqual(found.state === 'ready' && found.repos, [{ slug: 'tester/app', private: true, local: here }, { slug: 'tester/site', private: false }])
 })
 
+test('your organizations’ repos follow yours, one owner after another', async () => {
+  writeFileSync(join(root, 'gh', 'state.json'), JSON.stringify({ next: 1, prs: [], orgs: ['zeta', 'acme'], repos: [
+    { nameWithOwner: 'zeta/web', isPrivate: true }, { nameWithOwner: 'tester/app', isPrivate: true }, { nameWithOwner: 'acme/ui', isPrivate: false }] }))
+  const found = await githubRepos()
+  rmSync(join(root, 'gh', 'state.json'))
+  assert.ok(found.state === 'ready')
+  assert.equal(found.login, 'tester')
+  assert.deepEqual(found.repos.map(repo => repo.slug), ['tester/app', 'acme/ui', 'zeta/web'])
+})
+
 test('a clone goes to ~/Projects/<name>, or the next free name, and opens as a repo', async () => {
   assert.equal(clonePlace('tester/app').path, join(root, 'home', 'Projects', 'app-2'))
   const place = clonePlace('tester/site').path
@@ -42,4 +52,17 @@ test('a folder with files, a bad name or no sign-in stops it', async () => {
   writeFileSync(join(root, 'gh', 'signed-out'), '')
   assert.equal((await githubRepos()).state, 'signed-out')
   rmSync(join(root, 'gh', 'signed-out'))
+})
+
+test('reading a folder for a way’s dialog adds no project; Cancel leaves Projects as it was', async () => {
+  const { folderInfo } = await import('../server/folders.ts')
+  const { projects } = await import('../server/store.ts')
+  const here = join(root, 'home', 'Projects', 'peek')
+  mkdirSync(here)
+  execFileSync('git', ['init', '-q'], { cwd: here })
+  const before = projects().length
+  const found = folderInfo(here)
+  assert.equal(found.name, 'peek')
+  assert.equal(found.held, undefined)
+  assert.equal(projects().length, before)
 })

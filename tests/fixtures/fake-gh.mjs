@@ -17,6 +17,8 @@ const fail = message => { process.stderr.write(message + '\n'); process.exit(1) 
 if (existsSync(join(dir, 'signed-out'))) fail('You are not logged into any GitHub hosts. To log in, run: gh auth login')
 const [a, b] = args
 if (a === 'api' && b === 'user') console.log('tester')
+// The organizations in state.orgs (none by default)
+else if (a === 'api' && b === 'user/orgs') console.log((state.orgs ?? []).join('\n'))
 else if (a === 'repo' && b === 'view') console.log('main')
 else if (a === 'pr' && b === 'create') {
   const slug = flag('--repo'), number = state.next++
@@ -33,7 +35,11 @@ else if (a === 'pr' && b === 'create') {
   pr.isDraft = false; save()
 } else if (a === 'pr' && b === 'list') console.log('')
 // Clone from GitHub: the repos in state.repos (or two defaults), and a clone that is a fresh repo with that origin
-else if (a === 'repo' && b === 'list') console.log(JSON.stringify(state.repos ?? [{ nameWithOwner: 'tester/app', isPrivate: true }, { nameWithOwner: 'tester/site', isPrivate: false }]))
+else if (a === 'repo' && b === 'list') {
+  const owner = args[2] && !args[2].startsWith('-') ? args[2] : 'tester'
+  const all = state.repos ?? [{ nameWithOwner: 'tester/app', isPrivate: true }, { nameWithOwner: 'tester/site', isPrivate: false }]
+  console.log(JSON.stringify(all.filter(item => item.nameWithOwner.split('/')[0] === owner)))
+}
 else if (a === 'repo' && b === 'clone') {
   const [slug, path] = args.slice(2)
   mkdirSync(path, { recursive: true })

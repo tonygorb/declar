@@ -1,8 +1,8 @@
 // Where a way in puts its project (D069 as redone on 13 Dec cards): each way's own dialog has the folder row, and its
 // Change opens one menu, the repos on this Mac, Choose a folder… and Clone from GitHub… (frame new-project-source). Clone from
 // GitHub (frame clone-github) lists your repos through the gh sign-in, says which are already here, and returns the folder.
-import { useEffect, useState } from 'react'
-import { versionOf, type Repo } from '../../shared/workspace.ts'
+import { Fragment, useEffect, useState } from 'react'
+import type { Repo } from '../../shared/workspace.ts'
 import { api, knownRepos, readRepos, type FoundRepo } from '../api.ts'
 import { Brand, Icon, RepoTile } from './icons.tsx'
 import { Dialog, Popover, cx } from './shell.tsx'
@@ -21,10 +21,10 @@ export function useRepoChoice(initial?: Repo) {
   const [error, setError] = useState('')
   const [cloning, setCloning] = useState(false)
   useEffect(() => { void readRepos().then(list => { if (!known) setRepo(current => current ?? list[0]) }).catch(e => setError(e.message)).finally(() => setSearched(true)) }, [])
-  // Any folder: opened first, so a system already in it shows on the row
+  // Any folder: read first, so a system already in it shows on the row. Reading adds no project; the way does, once it completes.
   const open = async (path: string) => {
-    const opened = await api.open(path)
-    setRepo({ ...opened.repo, ...(opened.initialized ? { held: versionOf(opened.proposals) } : {}) })
+    const { scan: _scan, ...found } = await api.folder(path)
+    setRepo(found)
   }
   const choose = async () => {
     setError('')
@@ -83,6 +83,7 @@ export function CloneDialog({ close, onDone }: { close: () => void; onDone: (pat
   const q = query.trim().toLowerCase()
   const shown = repos.filter(item => !q || item.slug.toLowerCase().includes(q))
   const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path
+  const owner = (slug: string) => slug.split('/')[0]
   // Without a GitHub sign-in it asks for that first, as Publish does
   if (found && found.state !== 'ready') return <Dialog title="Clone from GitHub" lede="Declar copies one of your repos to this Mac." icon="github-logo" close={close}>
     <div className="repo"><span className="oi"><Brand name="github" size={18} /></span>
@@ -94,10 +95,13 @@ export function CloneDialog({ close, onDone }: { close: () => void; onDone: (pat
   if (!found) return null
   return <Dialog title="Clone from GitHub" lede="Declar copies one of your repos to this Mac." icon="github-logo" close={close}>
     <label className="d-find" style={{ flex: 'none' }}><Icon name="magnifying-glass" size={14} /><input value={query} placeholder="Search your repos" aria-label="Search your repos" onChange={event => setQuery(event.target.value)} /></label>
-    <div className="np" role="radiogroup">{shown.map(item => <button key={item.slug} role="radio" aria-checked={slug === item.slug} className={cx('np-o', slug === item.slug && 'on')}
+    <div className="np" role="radiogroup">{shown.map((item, i) => <Fragment key={item.slug}>
+      {/* Grouped by owner, yours first, the owner's name above its rows (build question 2, 13 Dec; GitHub Desktop's list) */}
+      {owner(item.slug) !== owner(shown[i - 1]?.slug ?? '') && <div className="dlab">{owner(item.slug)}</div>}
+      <button role="radio" aria-checked={slug === item.slug} className={cx('np-o', slug === item.slug && 'on')}
       onClick={() => item.local ? onDone(item.local) : pick(item.slug)}>
       <span className="oi"><Brand name="github" size={18} /></span><div><b>{item.slug}</b><small>{item.local ? 'Already on this Mac · ' + home(item.local) : item.private ? 'Private' : 'Public'}</small></div>
-      {item.local && <span className="rec">Open instead</span>}<span className="rd" /></button>)}
+      {item.local && <span className="rec">Open instead</span>}<span className="rd" /></button></Fragment>)}
       {!shown.length && <p className="dupnote">{repos.length ? 'No repo of yours matches.' : 'Your GitHub account has no repos yet.'}</p>}</div>
     <div className="dlab">Clone to</div>
     <div className="repo"><span className="oi"><RepoTile /></span>
