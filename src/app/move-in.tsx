@@ -12,6 +12,8 @@ import { href } from './route.ts'
 
 type Origin = Extract<NonNullable<Proposal['origin']>, { kind: 'move-in' }>
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+// A Library system can add hundreds: the first dozen by name, then the count
+const names = (ids: string[]) => ids.length <= 12 ? ids.join(', ') : ids.slice(0, 12).join(', ') + ' and ' + (ids.length - 12) + ' more'
 
 export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChanged }: {
   workspace: Workspace; proposal: Proposal; agentReady: boolean; onDecide: (decision: 'apply' | 'reject') => void; onChanged: (next: Workspace) => void
@@ -75,7 +77,7 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
         {origin.roles === 'skipped' && !agentReady && <p className="mvwhy mvlast">Pairs by use need an agent</p>}</>}
       {error && <p className="d-err">{error}</p>}
       {edited.length > 0 && <div className="mvsec"><h3>Renamed in the code</h3><p>{edited.map(change => change.id + ' · ' + plural(change.kind === 'code' && change.value ? change.value.edits.length : 0, 'line')).join(', ')}.</p></div>}
-      <div className="mvsec"><h3>Added from {from}</h3><p>{origin.added.length ? plural(origin.added.length, 'token') + ' ' + app + ' doesn’t have: ' + origin.added.join(', ') + '.' : 'Nothing: ' + app + ' has every token ' + from + ' has.'}</p></div>
+      <div className="mvsec"><h3>Added from {from}</h3><p>{origin.added.length ? plural(origin.added.length, 'token') + ' ' + app + ' doesn’t have: ' + names(origin.added) + '.' : 'Nothing: ' + app + ' has every token ' + from + ' has.'}</p></div>
       <div className="mvsec"><h3>Left as they are</h3><p>{origin.left.length ? app + '’s other ' + plural(origin.left.length, 'token') + '. ' : ''}Nothing is deleted.</p></div>
     </div>
     {/* On a phone the decision sits in the floating bar, as on the Library's duplicate change */}

@@ -98,3 +98,20 @@ test('a Library system opens as a read-only workspace over HTTP', async () => {
     assert.throws(() => library.libraryRepo('0'.repeat(24)) ?? (() => { throw new Error('not a library') })(), /not a library/)
   } finally { app.close() }
 })
+
+test('Duplicate onto a project that already has tokens opens the move-in change page (D077)', async () => {
+  const current = repo('styled')
+  mkdirSync(join(current.path, 'src'))
+  const { writeFileSync } = await import('node:fs')
+  writeFileSync(join(current.path, 'src', 'app.css'), ':root {\n  --brand: #304EE2;\n}\n')
+  const app = await serve(current, 0, false)
+  try {
+    const made = await fetch(app.url + '/api/workspace/' + current.id + '/library', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'primer' }) }).then(r => r.json())
+    assert.equal(made.proposal.title, 'Duplicate Primer into styled')
+    assert.equal(made.proposal.origin.kind, 'move-in')
+    assert.deepEqual(made.proposal.origin.source, { library: 'primer' })
+    assert.equal(made.proposal.origin.imported, 'src/app.css')
+    assert.equal(made.thread.id, made.proposal.origin.thread)
+    assert.match(made.thread.messages[0].text, /^styled already has 1 token\./)
+  } finally { app.close() }
+})

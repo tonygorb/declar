@@ -45,10 +45,16 @@ export function pairUp(app: System, incoming: System, extra: Pair[] = []): Pairi
   const taken = { app: new Set<string>(), incoming: new Set<string>() }
   const take = (pair: Pair) => { pairs.push(pair); taken.app.add(pair.app); taken.incoming.add(pair.incoming) }
   for (const id of Object.keys(app.tokens)) if (incoming.tokens[id] && incoming.tokens[id].type === app.tokens[id].type) take({ app: id, incoming: id, by: 'name' })
-  for (const appId of Object.keys(app.tokens)) {
-    if (taken.app.has(appId)) continue
-    const match = Object.keys(incoming.tokens).find(id => !taken.incoming.has(id) && incoming.tokens[id].type === app.tokens[appId].type && sameEverywhere(app, appId, incoming, id))
-    if (match) take({ app: appId, incoming: match, by: 'value' })
+  // By value only when the match is one to one: a value several tokens share says nothing about which is which, so those are
+  // left to the pass by use
+  const same = (appId: string, id: string) => incoming.tokens[id].type === app.tokens[appId].type && sameEverywhere(app, appId, incoming, id)
+  const open = { app: Object.keys(app.tokens).filter(id => !taken.app.has(id)), incoming: Object.keys(incoming.tokens).filter(id => !taken.incoming.has(id)) }
+  // An alias of a token that matches is the same value by reference, not a rival: the token it points at is the one that pairs
+  const roots = (ids: string[], system: System) => ids.some(id => !isAlias(system.tokens[id].value)) ? ids.filter(id => !isAlias(system.tokens[id].value)) : ids
+  for (const appId of open.app) {
+    const matches = roots(open.incoming.filter(id => same(appId, id)), incoming)
+    const rivals = matches.length === 1 ? roots(open.app.filter(other => same(other, matches[0])), app) : []
+    if (rivals.length === 1 && rivals[0] === appId) take({ app: appId, incoming: matches[0], by: 'value' })
   }
   for (const pair of extra) {
     if (taken.app.has(pair.app) || taken.incoming.has(pair.incoming) || !app.tokens[pair.app] || !incoming.tokens[pair.incoming]) continue

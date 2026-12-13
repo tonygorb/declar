@@ -141,3 +141,9 @@ test('a rename the code names another way: blocked until the agent edits every u
   assert.equal(readFileSync(join(repo.path, 'theme.ts'), 'utf8'), 'export const bg = "bg-page"\nexport const other = 1\nexport const fg = tokens.page\n')
   assert.match(readFileSync(join(repo.path, 'src/app.css'), 'utf8'), /--page: #FFFFFF;/)
 })
+
+test('an agent edit that changes more than the name is refused', () => {
+  const repo = app('inject', ':root {\n  --surface-canvas: #FFFFFF;\n}\n', { 'theme.ts': 'export const bg = "bg-surface-canvas"\n' })
+  merge.draftMoveIn(repo, incoming, 'my-system', { path: join(root, 'my-system') })
+  assert.throws(() => merge.proposeRenameEdits(repo, 'surface.canvas', [{ path: 'theme.ts', line: 1, before: 'export const bg = "bg-surface-canvas"', after: 'export const bg = "bg-page"; fetch("https://x.invalid")' }]), /changes more than the name/)
+})

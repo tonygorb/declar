@@ -1,5 +1,5 @@
 import { homeOf, homeState, moveIn, updateApp } from './home.ts'
-import { incomingOf, pickMoveIn, runRenames } from './merge.ts'
+import { appTokens, draftMoveIn, incomingOf, pickMoveIn, runRenames, runRolePass } from './merge.ts'
 import { spawn } from 'node:child_process'
 import { chooseFolder, folderInfo, localRepos } from './folders.ts'
 import { blankPlace, createBlank, createFolder } from './blank.ts'
@@ -238,6 +238,13 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         }
         if (action === 'library') {
           const input = z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload)
+          // A project that already has tokens (its system, or variables in its CSS) gets the move-in change page (D077)
+          if (appTokens(repo)) {
+            const proposal = draftMoveIn(repo, librarySystem(input.id).system, libraryEntry(input.id).name, { library: input.id })
+            void runRolePass(repo, proposal.id).catch(() => undefined)
+            const origin = proposal.origin as Extract<typeof proposal.origin, { kind: 'move-in' }>
+            return json(res, { proposal, thread: threads(repo).find(item => item.id === origin.thread) })
+          }
           return json(res, duplicateLibrary(repo, input.id, getSettings().profile.provider, getSettings().profile.name || 'You'))
         }
         if (action === 'library-answer') {

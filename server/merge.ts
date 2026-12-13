@@ -57,7 +57,7 @@ function draftOf(app: Repo, incoming: System, origin: MoveOrigin, appName: strin
   const changes = [...byKey.values(), ...[...edits].map(([id, list]) => ({ kind: 'code' as const, id, value: { edits: list } }))]
   const kept = origin.pairs.filter(pair => pair.pick === 'keep').length
   return {
-    title: 'Move ' + origin.from + ' into ' + appName,
+    title: ('library' in origin.source ? 'Duplicate ' : 'Move ') + origin.from + ' into ' + appName,
     rationale: [base.imported ? 'Imported ' + base.imported.file + ' first.' : '', plural(origin.pairs.length, 'matched pair') + ': ' + kept + ' keep ' + appName + '’s, ' + (origin.pairs.length - kept) + ' use ' + origin.from + '’s.',
       plural(origin.added.length, 'token') + ' added. Nothing is deleted.'].filter(Boolean).join(' '),
     changes
@@ -166,6 +166,10 @@ export function proposeRenameEdits(app: Repo, pairId: string, edits: { path: str
   if (!pair) throw new Error('No pair ' + pairId + ' in the move-in change.')
   const files = sources(app)
   const byFile = new Map<string, { line: number; before: string; after: string }[]>()
+  // An edit may only swap the old name for the new one: the line, with every form of either name masked, must read the same
+  // before and after. So an agent's edit can't carry anything else into the change (security review, 13 Dec).
+  const forms = [pair.app, cssName(pair.app).slice(2), pair.incoming, cssName(pair.incoming).slice(2)].sort((a, b) => b.length - a.length)
+  const mask = (text: string) => forms.reduce((out, form) => out.replaceAll(form, '\u0000'), text)
   for (const edit of edits) {
     if (!pair.elsewhere.includes(edit.path)) throw new Error(edit.path + ' isn’t one of the files that name ' + pair.app + ' another way: ' + pair.elsewhere.join(', ') + '.')
     byFile.set(edit.path, [...(byFile.get(edit.path) ?? []), { line: edit.line, before: edit.before, after: edit.after }])
@@ -174,6 +178,7 @@ export function proposeRenameEdits(app: Repo, pairId: string, edits: { path: str
     const lines = file.text.split('\n')
     for (const edit of byFile.get(file.path) ?? []) {
       if (lines[edit.line - 1] !== edit.before) throw new Error(file.path + ' line ' + edit.line + ' doesn’t read “' + edit.before + '”. Read the uses again.')
+      if (mask(edit.before) !== mask(edit.after)) throw new Error(file.path + ' line ' + edit.line + ' changes more than the name. An edit may only rename ' + pair.app + ' to ' + pair.incoming + '.')
       lines[edit.line - 1] = edit.after
     }
     return { path: file.path, text: lines.join('\n') }
@@ -202,6 +207,9 @@ export async function runRolePass(app: Repo, proposalId: string) {
   const brief = JSON.stringify({ app: app.name, moving: origin.from, appUnpaired: side(base.system, origin.left), movingUnpaired: side(incoming, origin.added) })
   try {
     await compose(app, { thread: origin.thread, provider, text: 'Pair ' + app.name + '’s and ' + origin.from + '’s tokens by use. Call propose_pairs with only the pairs you are sure of.', context: [] }, () => undefined, AbortSignal.timeout(5 * 60_000), brief)
+    // The agent answered and paired nothing it was sure of: the pass is done. An agent that failed leaves it skipped.
+    const answer = threads(app).find(item => item.id === origin.thread)?.messages.at(-1)
+    if (answer?.role === 'assistant' && !answer.error && (proposalsOf(app).find(item => item.id === proposalId)?.origin as MoveOrigin | undefined)?.roles === 'running') set('done')
   } finally {
     const now = proposalsOf(app).find(item => item.id === proposalId)
     if ((now?.origin as MoveOrigin | undefined)?.roles === 'running') set('skipped')

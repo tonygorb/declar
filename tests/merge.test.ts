@@ -28,12 +28,13 @@ test('the same value means every mode, with aliases followed', () => {
   assert.deepEqual(result.pairs, [{ app: 'base', incoming: 'surface', by: 'value' }], 'card differs in Dark, so it is no pair')
 })
 
-test('each token pairs once, and role pairs only fill what is still free', () => {
+test('each token pairs once, a shared value pairs nothing, and role pairs only fill what is still free', () => {
   const app = sys({ ink: color('#0A0A0A'), 'ink.primary': color('#0A0A0A'), danger: color('#A12F3C') })
   const incoming = sys({ text: color('#0a0a0a'), red: color('#CF2F36') })
   const result = pairUp(app, incoming, [{ app: 'danger', incoming: 'red', by: 'role', reason: 'Both mark an error' }, { app: 'ink.primary', incoming: 'text', by: 'role', reason: 'x' }])
-  assert.deepEqual(result.pairs, [{ app: 'ink', incoming: 'text', by: 'value' }, { app: 'danger', incoming: 'red', by: 'role', reason: 'Both mark an error' }])
-  assert.deepEqual(result.left, ['ink.primary'])
+  // ink and ink.primary share text's value, so neither pairs by value; the pass by use decides
+  assert.deepEqual(result.pairs, [{ app: 'danger', incoming: 'red', by: 'role', reason: 'Both mark an error' }, { app: 'ink.primary', incoming: 'text', by: 'role', reason: 'x' }])
+  assert.deepEqual(result.left, ['ink'])
 })
 
 test('Not a pair moves both sides out: theirs stays, ours comes in under its own name', () => {
