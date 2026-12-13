@@ -1,0 +1,97 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "$description": "Carbon color palette in DTCG format. This is the source of truth for @carbon/colors.",
+  "gray": {
+    "10": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.956863,
+          0.956863,
+          0.956863
+        ],
+        "hex": "#f4f4f4"
+      },
+      "$description": "gray 10"
+    },
+    "100": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.086275,
+          0.086275,
+          0.086275
+        ],
+        "hex": "#161616"
+      },
+      "$description": "gray 100"
+    },
+    "30": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.776471,
+          0.776471,
+          0.776471
+        ],
+        "hex": "#c6c6c6"
+      },
+      "$description": "gray 30"
+    },
+    "70": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.321569,
+          0.321569,
+          0.321569
+        ],
+        "hex": "#525252"
+      },
+      "$description": "gray 70"
+    },
+    "80": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.223529,
+          0.223529,
+          0.223529
+        ],
+        "hex": "#393939"
+      },
+      "$description": "gray 80"
+    },
+    "90": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.14902,
+          0.14902,
+          0.14902
+        ],
+        "hex": "#262626"
+      },
+      "$description": "gray 90"
+    }
+  },
+  "white": {
+    "$type": "color",
+    "$value": {
+      "colorSpace": "srgb",
+      "components": [
+        1,
+        1,
+        1
+      ],
+      "hex": "#ffffff"
+    },
+    "$description": "white"
+  }
+}

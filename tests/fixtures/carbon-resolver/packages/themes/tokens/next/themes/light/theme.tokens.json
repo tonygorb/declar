@@ -1,0 +1,65 @@
+{
+  "background-brand": {
+    "$type": "color",
+    "$value": {
+      "colorSpace": "oklch",
+      "components": [
+        0.5565,
+        0.243,
+        262
+      ],
+      "hex": "#0f62fe"
+    },
+    "$description": "Brand background color.",
+    "$extensions": {
+      "com.ibm.carbon": {
+        "status": "confirmed",
+        "source": {
+          "type": "fixed"
+        }
+      }
+    }
+  },
+  "base": {
+    "$type": "color",
+    "$value": {
+      "colorSpace": "oklch",
+      "components": [
+        0.16,
+        0.004,
+        262
+      ],
+      "hex": "#0c0d0f"
+    },
+    "$description": "Shared dark base color.",
+    "$extensions": {
+      "com.ibm.carbon": {
+        "status": "confirmed",
+        "source": {
+          "type": "fixed"
+        }
+      }
+    }
+  },
+  "layer-01": {
+    "$type": "color",
+    "$value": {
+      "colorSpace": "oklch",
+      "components": [
+        0.97,
+        0.004,
+        262
+      ],
+      "hex": "#f4f5f8"
+    },
+    "$description": "Contextual surface for surface context 1.",
+    "$extensions": {
+      "com.ibm.carbon": {
+        "status": "confirmed",
+        "source": {
+          "type": "fixed"
+        }
+      }
+    }
+  }
+}

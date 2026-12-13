@@ -202,9 +202,11 @@ test('B3: figma/sds from code: scripts/tokens/tokens.json (the REST/plugin expor
   assert.equal(Object.keys(made.tokens).length + Object.keys(keptWhole(made)).length, 337)
   assert.deepEqual(Object.keys(made.settings ?? {}), ['responsive'])
   assert.equal(made.tokens['color_primitives.white.1000'].name, 'White/1000')
-  // The dialog counts the file's own variables, not what the stylesheets add (usability rerun 86a9fb3)
+  assert.match(found.summary ?? '', /^scripts\/tokens\/tokens\.json holds 337 tokens/)
+  // What the stylesheets add is never pinned on the file (usability rerun 86a9fb3), and the count is the one every path says
+  // (Carbon walk): the file and the stylesheet hold 339
   writeFileSync(join(r.path, 'extra.css'), ':root { --sds-x: 1px; --sds-y: 2px; }\n')
-  assert.match(scan(r).summary ?? '', /^scripts\/tokens\/tokens\.json holds 337 tokens/)
+  assert.match(scan(r).summary ?? '', /^scripts\/tokens\/tokens\.json and 1 more file hold 339 tokens/)
 })
 
 test('D072 §2: from code, the CSS generated from the tokens file is its code names, not a second set of tokens', async () => {

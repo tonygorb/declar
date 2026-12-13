@@ -1,0 +1,85 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "$description": "Carbon Design System theme tokens for the Gray 100 theme.",
+  "background": {
+    "$type": "color",
+    "$value": "{gray.100}",
+    "$description": "Default page background color. Use as the base surface for the entire application or page.",
+    "$extensions": {
+      "com.ibm.carbon": {
+        "group": "Background",
+        "properties": [
+          "background"
+        ],
+        "layer-set": "base"
+      }
+    }
+  },
+  "background-inverse": {
+    "$type": "color",
+    "$value": "{gray.10}",
+    "$description": "Inverse background color for dark UI elements. Use for tooltips, inverse buttons, or dark-themed sections.",
+    "$extensions": {
+      "com.ibm.carbon": {
+        "group": "Background",
+        "properties": [
+          "background"
+        ]
+      }
+    }
+  },
+  "text-primary": {
+    "$type": "color",
+    "$value": "{gray.10}",
+    "$description": "Primary. Token for primary in the design system.",
+    "$extensions": {
+      "com.ibm.carbon": {
+        "group": "Text",
+        "properties": [
+          "text"
+        ]
+      }
+    }
+  },
+  "text-on-color": {
+    "$type": "color",
+    "$value": "{white}",
+    "$description": "Color. Token for color in the design system.",
+    "$extensions": {
+      "com.ibm.carbon": {
+        "group": "Text",
+        "properties": [
+          "text"
+        ]
+      }
+    }
+  },
+  "layer-01": {
+    "$type": "color",
+    "$value": "{gray.90}",
+    "$description": "Primary layer background",
+    "$extensions": {
+      "com.ibm.carbon": {
+        "group": "Layer",
+        "properties": [
+          "background"
+        ],
+        "layer-set": "01"
+      }
+    }
+  },
+  "border-subtle-01": {
+    "$type": "color",
+    "$value": "{gray.70}",
+    "$description": "Subtle border color for layer 01. Use for low-contrast borders on first layer surfaces.",
+    "$extensions": {
+      "com.ibm.carbon": {
+        "group": "Borders",
+        "properties": [
+          "border"
+        ],
+        "layer-set": "01"
+      }
+    }
+  }
+}

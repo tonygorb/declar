@@ -245,7 +245,7 @@ export function importLine(changes: Change[], lead = 'from the file') {
 
 /** What Declar's message about an import says, saved with the run so the message is written from it each time the run is
  *  read: a run saved by an earlier version reads in today's words (usability recheck-02fd62c) */
-export type SummaryFacts = { kind: string; /** A JavaScript tokens package, named in the summary (D097), and the themes the app imports from it */ source?: string; used?: string[]; colors: number; other: number; modes: string[]; matching: number; replaced: number; moded: number; newModes: string[]; clashes: number; added: number; kept: number; questions: number; tokens: number }
+export type SummaryFacts = { kind: string; /** D096: another version of the system, found and left out, in one line */ leftOut?: string; /** A JavaScript tokens package, named in the summary (D097), and the themes the app imports from it */ source?: string; used?: string[]; colors: number; other: number; modes: string[]; matching: number; replaced: number; moded: number; newModes: string[]; clashes: number; added: number; kept: number; questions: number; tokens: number }
 export function summaryText(f: SummaryFacts) {
   const known = f.replaced + f.moded + f.matching + f.clashes
   const lead = (f.kind === 'css' ? 'Your CSS defines ' : f.kind === 'js' ? (f.source ?? 'The package') + ' holds ' : 'Your tokens file holds ') + plural(f.colors, 'color') + (f.other ? ' and ' + plural(f.other, 'other token') : '') + (f.modes.length > 1 ? (f.kind === 'js' ? ', in ' + f.modes.length + ' themes' + (f.used?.length ? ', ' + f.used.length + ' used by your app (' + f.used.join(', ') + ')' : '') : ', in ' + f.modes.join(' and ')) : '') + '.'
@@ -259,7 +259,7 @@ export function summaryText(f: SummaryFacts) {
   const plan = known ? ' ' + plural(known, 'is', 'are').replace(/^(\d+) /, '$1 of them ') + ' already tokens' + (parts.length ? ': ' + parts.join(', ') : '') + '.' + clash + (f.added ? ' It adds ' + f.added + '.' : '') : ' I’d bring them in as ' + plural(f.tokens, 'token') + '.'
   const kept = f.kept ? ' ' + plural(f.kept, 'value') + ' Declar can’t read yet ' + (f.kept === 1 ? 'comes' : 'come') + ' in as written.' : ''
   const ask = kept + (f.questions ? ' It’s one change on the right. ' + (f.questions === 1 ? 'One thing is yours to decide.' : f.questions + ' things are yours to decide.') : ' It’s one change on the right, with nothing to decide.')
-  return lead + plan + ask
+  return lead + plan + (f.leftOut ? ' ' + f.leftOut : '') + ask
 }
 
 /** Values kept as aliases, as the store holds them: each token or kept value whose value, a mode's value, or its source form

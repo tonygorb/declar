@@ -4,7 +4,7 @@
 // doesn't have yet. It never suggests merging values, near-identical or not: those are Check's findings (D092). Everything Declar keeps about a run sits in its data folder.
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, posix } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { check, typeSizesIn, type Finding } from '../shared/check.ts'
 import { typeScaleDraft } from '../shared/code-tokens.ts'
@@ -38,7 +38,7 @@ export function sources(repo: Repo) {
 // Every stylesheet with custom properties and every DTCG / Tokens Studio file is read (bug 4 in the design's
 // research/system-meets-app.md: only the biggest one used to be, and the rest were ignored without a word). The biggest
 // file leads (a tokens file before any stylesheet); a token two files define keeps the leading file's value, and each token remembers the file it came from.
-type Part = { file: string; kind: 'css' | 'dtcg' | 'tokens-studio' | 'js'; /** A JavaScript tokens package (D097): its app files, version and the themes the app uses */ js?: { name: string; version?: string; files: string[]; used: string[]; themes: number }; document: unknown; modes: string[]; issues: string[]; count: number; /** A stylesheet's text */ text?: string; rest?: { names: Record<string, string>; missing: Set<string> } }
+type Part = { file: string; kind: 'css' | 'dtcg' | 'tokens-studio' | 'js'; /** D096: the one line for another version of the system found and left out */ leftOut?: string; /** A JavaScript tokens package (D097): its app files, version and the themes the app uses */ js?: { name: string; version?: string; files: string[]; used: string[]; themes: number }; document: unknown; modes: string[]; issues: string[]; count: number; /** A stylesheet's text */ text?: string; rest?: { names: Record<string, string>; missing: Set<string> } }
 type Read = Part & { parts: Part[] }
 // A JavaScript tokens package is read once per installed version: the sandbox is a process of its own (D097)
 const jsCache = new Map<string, JsRead>()
@@ -84,7 +84,10 @@ function read(repo: Repo, js: () => (JsRead & { files?: string[] })[] = () => js
     const { resolver, modes, issues } = cssToResolver(css, { name: repo.name })
     parts.push({ file, kind: 'css', document: resolver, modes, issues, count, text: css })
   }
+  const { parts: versions, taken } = resolvers(repo)
+  parts.push(...versions)
   for (const file of repoFiles(repo, ['*.tokens.json', '*.tokens', 'tokens.json', '**/tokens.json', '**/tokens/*.json', '*.dtcg.json'], 5_000_000)) {
+    if (taken(file)) continue
     let json: unknown
     try { json = JSON.parse(readFileSync(join(repo.path, file), 'utf8')) } catch { continue }
     const kind = tokensFormat(json)
@@ -105,6 +108,47 @@ function read(repo: Repo, js: () => (JsRead & { files?: string[] })[] = () => js
   return parts.length ? { ...parts[0], parts } : undefined
 }
 
+/** D096 (card 13 Dec 20:52): a DTCG resolver (2025.10) names the files of one version of a system, and its modes. Each is
+ *  read whole, its file $refs brought inline, so its themes come in as modes and no file is read twice. When one resolver sits
+ *  inside another's folder (Carbon's next/themes.resolver.json under themes.resolver.json), it is another version of the same
+ *  system: the outer one is the version the repo ships, and the other is found and left out, said in one line. */
+function resolvers(repo: Repo) {
+  const files = repoFiles(repo, ['*.resolver.json', '**/*.resolver.json'], 5_000_000)
+  const dir = (file: string) => file.includes('/') ? file.slice(0, file.lastIndexOf('/') + 1) : ''
+  const inside = (file: string, other: string) => file !== other && dir(file) !== dir(other) && dir(file).startsWith(dir(other))
+  const outer = files.filter(file => !files.some(other => inside(file, other)))
+  const left = files.filter(file => !outer.includes(file))
+  const read = new Set<string>()
+  const parts: Part[] = []
+  for (const file of outer) {
+    let doc: unknown
+    try { doc = JSON.parse(readFileSync(join(repo.path, file), 'utf8')) } catch { continue }
+    if (!isRecord(doc) || !Array.isArray(doc.resolutionOrder)) continue
+    const issues: string[] = [], mine = new Set<string>()
+    const inline = (node: unknown): unknown => {
+      if (Array.isArray(node)) return node.map(inline)
+      if (!isRecord(node)) return node
+      if (typeof node.$ref === 'string' && !node.$ref.startsWith('#')) {
+        const path = posix.normalize(dir(file) + node.$ref)
+        if (path.startsWith('..') || path.startsWith('/')) { issues.push(file + ' points to ' + node.$ref + ', outside this repo. Declar left it out.'); return {} }
+        try { const json = JSON.parse(readFileSync(join(repo.path, path), 'utf8')); read.add(path); mine.add(path); return json }
+        catch { issues.push(file + ' points to ' + node.$ref + ', which Declar couldn’t read.'); return {} }
+      }
+      return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, inline(value)]))
+    }
+    const document = { ...doc, sets: inline(doc.sets), modifiers: inline(doc.modifiers) }
+    const count = [...mine].reduce((sum, path) => { try { return sum + countTokens(JSON.parse(readFileSync(join(repo.path, path), 'utf8'))) } catch { return sum } }, 0)
+    // The one line for a version left out, on the version read
+    const others = left.filter(item => inside(item, file)).map(dir)
+    const leftOut = others.length ? 'I found another version in ' + others.join(' and ') + ' and left it out: ' + file + ' points at the one this repo ships.' : undefined
+    if (count) parts.push({ file, kind: 'dtcg', document, modes: [], issues, count, ...(leftOut ? { leftOut } : {}) })
+  }
+  // A version left out is not read file by file either
+  const taken = (file: string) => read.has(file) || left.some(other => file.startsWith(dir(other)))
+  return { parts, taken }
+}
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+
 /** A custom property's value as the stylesheet first writes it, comments out */
 function declared(css: string, variable: string) {
   const found = new RegExp('(?:^|[;{\\s])' + variable.replace(/[-]/g, '\\-') + '\\s*:\\s*([^;{}]+?)\\s*(?:;|})').exec(css.replace(/\/\*[\s\S]*?\*\//g, ''))
@@ -121,7 +165,7 @@ const codeVariable = (id: string, token: Token) => {
 function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
   let merged: ReturnType<typeof importTokens> | undefined
   const from: Record<string, string> = {}
-  const files: { file: string; tokens: number; colors: number }[] = []
+  const files: { file: string; tokens: number; kept: number; colors: number }[] = []
   // D072 §2: a CSS variable that is a source token's code name (generated CSS), and what it names
   const named = new Map<string, string>()
   const shadow: System['tokens'] = {}
@@ -161,7 +205,9 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
       part.issues.push(...unmapped.map(item => item.reason), ...own.map(([key]) => names.reasons.get(key)).filter((reason): reason is string => !!reason))
     } else if (named.size) own = own.map(([key, token]) => [key, { ...token, value: renamed(token.value), ...(token.modes ? { modes: renamed(token.modes) as Token['modes'] } : {}) } as Token])
     for (const [key] of own) from[key] = part.file
-    files.push({ file: part.file, tokens: own.length, colors: own.filter(([, token]) => token.type === 'color').length })
+    // What this file alone keeps as written, so the files' counts add up to comeIn (one count on every path)
+    const kept = Object.keys(result.unread ?? {}).filter(key => !(merged?.unread && key in merged.unread) && !(merged && key in merged.tokens)).length
+    files.push({ file: part.file, tokens: own.length, kept, colors: own.filter(([, token]) => token.type === 'color').length })
     // A stylesheet's :root holds every mode's base: a variable its dark block leaves out has no Dark value of its own
     if (part.kind === 'css') delete result.given
     // A value kept as written points at the source tokens too, not at a variable that is their code name
@@ -169,12 +215,13 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
     if (!merged) { merged = { ...result, issues: [...part.issues, ...result.issues] }; continue }
     merged = { ...merged, tokens: { ...merged.tokens, ...Object.fromEntries(own) }, unread: { ...result.unread, ...merged.unread }, groups: { ...result.groups, ...merged.groups }, settings: { ...result.settings, ...merged.settings }, order: [...new Set([...(merged.order ?? []), ...(result.order ?? [])])], modes: [...(merged.modes ?? []), ...(result.modes ?? []).filter(mode => !(merged!.modes ?? []).includes(mode))], issues: [...merged.issues, ...part.issues.map(issue => part.file + ': ' + issue), ...result.issues.map(issue => part.file + ': ' + issue)] }
   }
-  return { result: merged!, from, files: files.filter(file => file.tokens) }
+  return { result: merged!, from, files: files.filter(file => file.tokens || file.kept) }
 }
 
 /** The one count of a JavaScript package's import (Fluent walk 1b6818b: 448, 535 and 459 disagreed): every token that comes in, a
  *  value kept as written included. The dialog, the overview and the receipt all say this number. */
-export const comeIn = (result: { tokens: Record<string, unknown>; unread?: Record<string, unknown> }) => Object.keys(result.tokens).length + Object.keys(result.unread ?? {}).length
+// A token with one mode Declar can't read is a token, that mode kept as written (D091): counted once, as importCounts counts it
+export const comeIn = (result: { tokens: Record<string, unknown>; unread?: Record<string, unknown> }) => Object.keys(result.tokens).length + Object.keys(result.unread ?? {}).filter(key => !(key in result.tokens)).length
 export type Scan = { /** A JavaScript tokens package and how its read went (D097): the dialog's sentence, or its red line with Try again */ js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string }
   file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string; summary?: string; /** The other files read, after the source */ files?: string[] }
 export function scan(repo: Repo): Scan {
@@ -190,7 +237,7 @@ export function scan(repo: Repo): Scan {
   if (!best) return { colors: 0, tokens: 0, modes: [], issues: [], dev, ...(state ? { js: state } : {}), ...(state?.state === 'missing' ? { summary: 'Found ' + state.name + ', but it isn’t installed yet. Declar asks before installing it.' } : {}) }
   const { result } = importRead(best, {})
   const colors = Object.values(result.tokens).filter(token => token.type === 'color').length
-  return { ...(state ? { js: state } : {}), file: best.file, kind: best.kind, colors, tokens: best.kind === 'js' ? comeIn(result) : Object.keys(result.tokens).length, modes: result.modes ?? best.modes, issues: [...best.issues, ...result.issues], dev, summary: scanSummary(repo, best, result.modes ?? best.modes, best.kind === 'js' ? comeIn(result) : Object.keys(result.tokens).length), ...(best.parts.length > 1 ? { files: best.parts.slice(1).map(part => part.file) } : {}) }
+  return { ...(state ? { js: state } : {}), file: best.file, kind: best.kind, colors, tokens: comeIn(result), modes: result.modes ?? best.modes, issues: [...new Set([...best.issues, ...result.issues])], dev, summary: scanSummary(repo, best, result.modes ?? best.modes, comeIn(result)), ...(best.parts.length > 1 ? { files: best.parts.slice(1).map(part => part.file) } : {}) }
 }
 
 /** Where a CSS file writes a mode, as the person would say it: [data-theme=dark], .dark or the media query. */
@@ -205,12 +252,17 @@ function scanSummary(repo: Repo, best: Read, modes: string[], tokens: number) {
   if (best.kind === 'js') return 'Found ' + plural(tokens, 'token') + ' in ' + best.js!.name + '.' + (modes.length > 1 ? ' Its ' + modes.length + ' themes come in as modes.' : '')
   // The other files read are the dialog's folded row (build questions, 13 Dec 16:57), not a list in this sentence
   const more = ''
-  // A tokens file counts its own variables only, not what the stylesheets add (usability rerun 86a9fb3: 351 for a file of 337)
-  if (best.kind !== 'css') return best.file + ' holds ' + plural(best.count, 'token') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '') + '.' + more
+  // One count on every path (Carbon walk: the dialog said 244, the overview and the change 554): what comes in, values kept as
+  // written included, the number comeIn gives the change and the overview. A file that leads others says so, so the count
+  // is never pinned on one file that holds fewer (usability rerun 86a9fb3: 351 for a file of 337)
+  const others = best.parts.length - 1
+  if (best.kind !== 'css') return best.file + (others ? ' and ' + plural(others, 'more file') + ' hold ' : ' holds ') + plural(tokens, 'token') + (modes.length > 1 ? ' in ' + series(modes) : '') + '.' + more + (best.leftOut ? ' ' + best.leftOut : '')
   const text = readFileSync(join(repo.path, best.file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
   const themes = modes.slice(1).map(mode => { const where = themeSelector(text, mode); return where ? 'a ' + mode + ' theme under ' + where : undefined }).filter(Boolean)
-  return best.file + ' holds ' + plural(tokens, 'token') + (themes.length ? ', with ' + themes.join(' and ') : '') + '.' + more
+  return best.file + (others ? ' and ' + plural(others, 'more file') + ' hold ' : ' holds ') + plural(tokens, 'token') + (themes.length ? ', with ' + themes.join(' and ') : '') + '.' + more
 }
+/** "white, g10, g90 and g100" */
+const series = (items: string[]) => items.length < 3 ? items.join(' and ') : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1]
 
 function importOf(repo: Repo, system: System) {
   const best = read(repo)
@@ -239,7 +291,7 @@ export function adopt(repo: Repo, author: string) {
   const { system } = readSystem(repo)
   const { best, result, changes } = importOf(repo, system)
   if (!changes.length) throw new Error('The system already has every token in ' + best.file + '.')
-  return draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${best.file}: ${Object.keys(result.tokens).length} tokens${result.modes?.length ? ' in ' + result.modes.join(' and ') : ''}.`, changes }, author)
+  return draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${best.file}: ${comeIn(result)} tokens${result.modes?.length ? ' in ' + series(result.modes) : ''}.`, changes }, author)
 }
 
 // ---------- The import run
@@ -291,14 +343,14 @@ function prepare(repo: Repo) {
     // "JavaScript · src/theme.ts, from @fluentui/tokens 1.0.0-alpha.25 · 7 themes · 459 tokens" (PRD section 2)
     if (part.kind === 'js') { const js = part.js!, where = js.files.length ? js.files[0] + (js.files.length > 1 ? ' and ' + (js.files.length - 1) + ' more' : '') + ', from ' : ''
       return { text: 'JavaScript · ' + where + js.name + (js.version ? ' ' + js.version : '') + (js.themes > 1 ? ' · ' + js.themes + ' themes' : ''), value: plural(comeIn(result), 'token') } }
-    return { text: 'Read ' + file.file, value: part.kind === 'css' ? plural(file.colors, 'color') : plural(file.tokens, 'token') } })
+    return { text: 'Read ' + file.file, value: part.kind === 'css' ? plural(file.colors, 'color') : plural(file.tokens + file.kept, 'token') } })
   const modes = result.modes ?? []
   if (modes.length > 1) {
     const others = modes.slice(1)
     const values = tokens.filter(([, token]) => token.modes && others.some(mode => token.modes && mode in token.modes)).length
     // JavaScript: the themes are counted, not listed (design questions, "D097 follow-ups from 8660d21")
     if (best.kind === 'js') steps.push({ text: 'Found ' + modes.length + ' themes in ' + best.js!.name + ', each one a mode', value: plural(values, 'value') })
-    else steps.push({ text: 'Found ' + (others.length === 1 ? 'a ' + others[0] + ' theme' : others.join(' and ') + ' themes') + (best.kind === 'css' ? ' in the CSS' : ' in the file'), value: plural(values, 'value') })
+    else steps.push({ text: 'Found ' + (others.length === 1 ? 'a ' + others[0] + ' theme' : series(others) + ' themes') + (best.kind === 'css' ? ' in the CSS' : ' in the file'), value: plural(values, 'value') })
   }
   // An import only adds modes (bug 1): a token with no value in one of the system's modes uses the first mode's value there
   const first = modesOf(applyChanges(system, changes))[0]
@@ -375,7 +427,7 @@ function summaryFacts(best: Read, result: ReturnType<typeof importTokens>, impor
   const colors = tokens.filter(([, token]) => token.type === 'color').length
   // D072 (design questions, bug 93): nothing is dropped; what Declar can't read yet comes in as written, counted with the
   // same count the change's card and page show (shared importCounts)
-  return { kind: best.kind, ...(best.js ? { source: best.js.name, used: best.js.used } : {}), colors, other: tokens.length - colors, modes: result.modes ?? [], matching: imported.matching, replaced: imported.replaced.length, moded: imported.moded.length, newModes: imported.newModes, clashes: imported.clashes.length, added: imported.added.length, kept: importCounts(imported.changes).kept, questions: questions.length, tokens: tokens.length }
+  return { kind: best.kind, ...(best.leftOut ? { leftOut: best.leftOut } : {}), ...(best.js ? { source: best.js.name, used: best.js.used } : {}), colors, other: tokens.length - colors, modes: result.modes ?? [], matching: imported.matching, replaced: imported.replaced.length, moded: imported.moded.length, newModes: imported.newModes, clashes: imported.clashes.length, added: imported.added.length, kept: importCounts(imported.changes).kept, questions: questions.length, tokens: tokens.length }
 }
 
 function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {

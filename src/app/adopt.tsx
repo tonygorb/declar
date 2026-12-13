@@ -4,6 +4,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Capture, ImportRow, ImportRun } from '../../server/adopt.ts'
 import { applyChanges, type Proposal, type System } from '../../shared/system.ts'
+import { importCounts } from '../../shared/changes.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import './adopt.css'
@@ -350,7 +351,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
   const acts = pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button>
     <button className={cx('d-btn primary', open.length > 0 && 'is-disabled')} disabled={open.length > 0} title={open.length ? 'Answer the ' + plural(open.length, 'question') + ' first' : undefined} onClick={() => void decide('apply')}>Apply change</button></>
   const status = <><span className={cx('d-status', proposal.status !== 'pending' && proposal.status)}>{proposal.status === 'pending' ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</span>
-    <span className="dim">&nbsp;· {pending && open.length ? plural(open.length, 'question') + ' before you can apply' : pending && run.questions.length ? 'ready to apply as version ' + (1 + workspace.proposals.filter(p => p.status === 'applied').length) : plural(c.tokens, 'token') + ' from ' + detail.source.file + ' · by ' + proposal.author}</span></>
+    <span className="dim">&nbsp;· {pending && open.length ? plural(open.length, 'question') + ' before you can apply' : pending && run.questions.length ? 'ready to apply as version ' + (1 + workspace.proposals.filter(p => p.status === 'applied').length) : plural(importCounts(proposal.changes).total, 'token') + ' from ' + detail.source.file + ' · by ' + proposal.author}</span></>
   const kept = c.keptColors
   const bar = c.colors + kept > 0 && <div className="flow39">
     <div className="bar39">{kept > 0 && <i className="a" style={{ flex: kept }} />}{c.newColors > 0 && <i className="b" style={{ flex: c.newColors }} />}{c.changedColors > 0 && <i className="c" style={{ flex: c.changedColors }} />}</div>
@@ -364,7 +365,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
     <div className="body">
       <div className="sum">
         <div><b>{totals.colors}{detail.source.kind === 'css' && c.distinctColors > 0 && <s>{c.distinctColors} distinct</s>}</b><small>{c.changedColors || c.modeColors ? [plural(c.newColors, 'new color'), c.changedColors ? c.changedColors + ' changed' : '', c.modeColors ? c.modeColors + ' ' + (c.modeColors === 1 ? 'gets ' : 'get ') + (detail.newModes.length === 1 ? 'a ' + detail.newModes[0] : detail.newModes.join(' and ')) + ' value' : ''].filter(Boolean).join(', ') : 'color tokens'}</small></div>
-        <div><b>{Math.max(1, modes.length)}{modes.length > 1 && <s>{modes.join(' and ')}</s>}</b><small>{modes.length > 1 ? 'modes' : 'mode'}</small></div>
+        <div><b>{Math.max(1, modes.length)}{modes.length > 1 && <s>{modes.length < 3 ? modes.join(' and ') : modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1]}</s>}</b><small>{modes.length > 1 ? 'modes' : 'mode'}</small></div>
         <div><b>{totals.typography}{c.fontSizes > 0 && <s>{plural(c.fontSizes, 'size')} in the code</s>}</b><small>type tokens</small></div>
         <div><b>{totals.radius}{c.radii > 0 && <s>{c.radii} in the code</s>}</b><small>radius tokens</small></div>
       </div>
