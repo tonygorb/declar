@@ -126,3 +126,11 @@ export function refusedLine(before: Change[], after: Change[], ask: RevisionAsk)
   if (merged.length) return 'The draft is unchanged. I couldn’t do that without making ' + two(merged[0].keys) + ' the same color.'
   return ''
 }
+
+/** The agent never tells the person about Declar's checks, even when a later try passed (97ef4a8 recheck: "Declar wouldn't let
+ *  me change the plain white page…"). Sentences that speak of a refusal are left out of the reply, as retry notes are. */
+const refusal = /\b(declar|the guard|the check|propose_change)\b[^.!?\n]*\b(wouldn['’]t|would not|won['’]t|will not|didn['’]t|did not|doesn['’]t|does not)\s+(let|allow|accept|take)\b|\b(declar|the guard|the check|propose_change)\b[^.!?\n]*\b(refused|rejected|blocked|turned down)\b|\b(was|were|got|been|kept being)\s+(refused|rejected|blocked)\b/i
+export function withoutRefusals(text: string) {
+  return text.split(/\n/).map(line => (line.match(/.+?(?:[.!?]+["”’)]*(?=\s|$)|$)\s*/g) ?? [line]).filter(sentence => !refusal.test(sentence)).join('').trimEnd())
+    .join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}

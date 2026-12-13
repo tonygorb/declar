@@ -271,9 +271,12 @@ test('the exact redo: less Linear, the warm Are.na feel, keep everything else', 
     ? { ...change, value: { ...(change.value as object), extensions: { 'org.declar.reference': muted && change.id === 'ink.muted' ? { from: null } : { from: 'www.are.na', modes: { Dark: { from: 'linear.app' } } } } } } as unknown as Change : change) }))
   credit(false)
   const request = 'Less Linear please. I like the warm Are.na feel more. Keep everything else.'
-  await run(target, { text: request, thread: thread.id })
+  process.env.FAKE_CLAUDE_TELLS = '1'
+  try { await run(target, { text: request, thread: thread.id }) } finally { delete process.env.FAKE_CLAUDE_TELLS }
   assert.ok(store.workspace(target).proposals[0].revised, 'the revision goes through')
-  assert.doesNotMatch(store.threads(target)[0].messages.at(-1)!.text, /Are only|rejected|error|rephrase/i)
+  const said = store.threads(target)[0].messages.at(-1)!.text
+  assert.doesNotMatch(said, /Are only|rejected|error|rephrase|wouldn’t let/i)
+  assert.match(said, /the colors and fonts each one uses\. Light and Dark are both drafted\./)
   // A try that changes a value from neither (ink.muted's own Dark is from Linear here, so make it move a radius instead) is refused,
   // and Declar's own line replaces the agent's account
   credit(true)

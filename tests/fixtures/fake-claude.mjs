@@ -161,7 +161,8 @@ const result = await client.callTool({ name: 'propose_change', arguments: { titl
 const text = result.content[0].text
 out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: !!result.isError, content: text }] } })
 const names = facts.map(f => f.kind === 'image' ? f.name : (f.url || '').replace(/^https?:\/\//, ''))
-const answer = result.isError ? text : 'A draft, shown on the right as one change. From ' + names.join(', ') + ': the colors and fonts each one uses. Light and Dark are both drafted.'
+// FAKE_CLAUDE_TELLS: an agent that speaks of a refusal in a reply that went through (97ef4a8 recheck)
+const answer = result.isError ? text : 'A draft, shown on the right as one change. From ' + names.join(', ') + ': the colors and fonts each one uses.' + (process.env.FAKE_CLAUDE_TELLS ? ' Declar wouldn’t let me change the plain white page to Are.na’s warm off-white, so it stays.' : '') + ' Light and Dark are both drafted.'
 if (process.env.FAKE_CLAUDE_RETRY) say(answer)
 out({ type: 'result', is_error: !!result.isError, result: answer, session_id: session })
 await client.close()

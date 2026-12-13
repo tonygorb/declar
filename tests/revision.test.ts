@@ -1,7 +1,7 @@
 // Guards on a references draft's revision (usability b1-redo-return-96dfbe0), and the contrast counts Declar states itself
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fromReference, refusedLine, revisionAsk, revisionIssues } from '../shared/revision.ts'
+import { fromReference, refusedLine, revisionAsk, revisionIssues, withoutRefusals } from '../shared/revision.ts'
 import { contrastChangeNote, contrastPairs } from '../shared/contrast.ts'
 import { applyChanges, emptySystem, hexColor, validateSystem, type Change } from '../shared/system.ts'
 
@@ -94,4 +94,10 @@ test('values from either named reference may change; a refused revision gets Dec
   const many = [modes, color('surface.page', '#ffffff', '#1a1918'), radius('radius.control', 4), radius('radius.panel', 10), radius('radius.chip', 8)]
   assert.equal(refusedLine(before, many, { scope: ['Color'], merge: false }), 'The draft is unchanged. I couldn’t do that without also changing radius.control, radius.panel and 1 more, which you asked to keep.')
   assert.equal(refusedLine(before, refused, ask), 'The draft is unchanged. I couldn’t do that without also changing radius.chip, which you asked to keep.')
+})
+
+test('a reply never speaks of Declar’s checks, even after a try passed', () => {
+  assert.equal(withoutRefusals('I warmed the page. Declar wouldn’t let me change the plain white page to Are.na’s warm off-white, so it stays. The corners are 6px now.'), 'I warmed the page. The corners are 6px now.')
+  assert.equal(withoutRefusals('My first try was rejected because it touched radius.panel.\n\n- Page: #faf6f2'), '- Page: #faf6f2')
+  assert.equal(withoutRefusals('The draft keeps Declar’s default radius. Linear’s blue is gone.'), 'The draft keeps Declar’s default radius. Linear’s blue is gone.')
 })
