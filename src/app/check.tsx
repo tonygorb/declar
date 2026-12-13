@@ -2,7 +2,7 @@
 // (filters by area, one row per finding with its one action, the evidence under its row, clean areas in one line), a
 // finding's fix as a change that edits the code, and the check status the Overview and the floating bar show.
 import { Prose } from './reply.tsx'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { CheckEvent, CheckRun } from '../../server/check.ts'
 import { checkAreas, checkSteps, type Area, type Finding, type Place } from '../../shared/check.ts'
 import { modesOf, type Proposal } from '../../shared/system.ts'
@@ -10,7 +10,7 @@ import type { Thread, Workspace } from '../../shared/workspace.ts'
 import { api, request, stream } from '../api.ts'
 import './adopt.css'
 import { Icon, RepoTile } from './icons.tsx'
-import { cssEditCells, plural, version } from './model.ts'
+import { NOT_SET, REMOVED, cssEditCells, plural, version } from './model.ts'
 import { ago } from './pages.tsx'
 import { WorkStage, type StagePill } from './references.tsx'
 import { areas as areaTitles, href } from './route.ts'
@@ -189,6 +189,8 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, che
   const literal = finding?.literal
   const token = finding?.token
   const steady = !finding?.sub.includes('follow the token')
+  // An agent's edit, one value per property; an empty side ("Not set", "Removed") keeps its place in ink-3 (design questions, sc-change)
+  const values = (list: string[], was: boolean) => <span className={was ? 'o' : undefined} title={list.join(', ')}>{list.map((v, i) => <Fragment key={i}>{i > 0 && ', '}{v === NOT_SET || v === REMOVED ? <span className="empty">{v}</span> : v}</Fragment>)}</span>
   const cell = (p: Place | undefined, text: string, swap: boolean) => {
     if (!p || !literal) return <span className={swap ? undefined : 'o'}>{text.trim()}</span>
     const parts = p.value.split(new RegExp('(' + literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i'))
@@ -205,7 +207,7 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, che
             // An agent's edit has no Check finding: the cells come from the CSS lines themselves (live re-test, 13 Dec)
             const c = p ? undefined : cssEditCells(e)
             return <div key={e.file + e.line}><span className="n">{e.line}</span><span className="r" title={files.length > 1 || (c && !c.rule) ? e.file : undefined}>{p?.selector ?? (c?.rule || e.file)}</span><span>{p?.property ?? c?.sets ?? ''}</span>
-              {c ? <><span className="o" title={c.now}>{c.now}</span><span title={c.after}>{c.after}</span></> : <>{cell(p, e.before, false)}{cell(p, e.after, true)}</>}</div>
+              {c ? <>{values(c.now, true)}{values(c.after, false)}</> : <>{cell(p, e.before, false)}{cell(p, e.after, true)}</>}</div>
           })}
         </div></div>
       <div className="pfl">

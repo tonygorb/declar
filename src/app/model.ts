@@ -93,6 +93,7 @@ export const sendsOnPick = (askedBySend: boolean, state?: { state: string }) => 
 
 /** One CSS edit as the change table reads it (design spacing-change: Line, Rule, Sets, Now, After): the rules it touches, the
  *  properties whose value it changes, and each value before and after. Lines that aren't plain declarations give no cells. */
+export const NOT_SET = 'Not set', REMOVED = 'Removed'
 export function cssEditCells(edit: { before: string; after: string }) {
   const decls = (text: string, selector = '') => {
     const out = new Map<string, { selector: string; value: string }>()
@@ -115,7 +116,8 @@ export function cssEditCells(edit: { before: string; after: string }) {
   return {
     rule: [...new Set(keys.map(key => (was.get(key) ?? now.get(key))!.selector).filter(Boolean))].join(', '),
     sets: keys.map(prop).join(', '),
-    now: keys.map(key => was.get(key)?.value ?? 'Not set').join(', '),
-    after: keys.map(key => now.get(key)?.value ?? 'Removed').join(', ')
+    // An empty side says so in place of the value (design questions, sc-change, 13 Dec); the page shows it in ink-3
+    now: keys.map(key => was.get(key)?.value ?? NOT_SET),
+    after: keys.map(key => now.get(key)?.value ?? REMOVED)
   }
 }
