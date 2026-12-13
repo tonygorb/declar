@@ -109,6 +109,16 @@ function importOf(repo: Repo, system: System) {
   return { best, result, plan, changes: plan.changes, from, files }
 }
 
+/** The tokens an app holds only in its CSS (or a tokens file), as Import from code reads them: the changes that would make its
+ *  system, and that system. Undefined when there's nothing to read (a move-in then is a plain one, D077). */
+export function codeSystem(repo: Repo) {
+  if (!read(repo)) return undefined
+  const empty: System = { version: 2, name: repo.name, description: '', tokens: {}, components: {}, guidelines: {} }
+  const { best, changes } = importOf(repo, empty)
+  if (!changes.length) return undefined
+  return { file: best.file, changes, system: applyChanges(empty, changes) }
+}
+
 // One pending change with every token the styles hold. Nothing is written to the repo until it's applied.
 export function adopt(repo: Repo, author: string) {
   const { system } = readSystem(repo)

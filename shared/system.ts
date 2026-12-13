@@ -61,6 +61,11 @@ export type Proposal = Draft & {
     | { kind: 'figma'; thread: string; asks: ('modes' | 'hidden')[]; answers: { modes?: 'all' | 'default'; hidden?: 'keep' | 'leave' } }
     // A change an outside agent (Cursor, Claude Code, Codex) drafted through Declar's MCP server; `calls` is what it did first, in words.
     | { kind: 'agent'; agent: string; calls: string[] }
+    // A system moved into an app that has tokens, or a Library system duplicated onto one (D077): its pairs with the choice for
+    // each, the tokens added under their own names, the app's tokens left as they are, and for each pair the files that name the
+    // token in a way only the agent can edit. `imported`: the app had tokens only in its CSS, read by Import from code first.
+    | { kind: 'move-in'; from: string; source: { path: string } | { library: string }; thread?: string; pairs: (import('./merge.ts').PickedPair & { elsewhere: string[] })[]
+        added: string[]; left: string[]; imported?: string; roles: 'done' | 'skipped' }
   // When it was applied or rejected; the pull request it went out in (Publish); the applied change it reverts (Revert)
   decided?: string
   published?: { number: number; url: string; state: 'open' | 'merged' | 'closed'; branch?: string }

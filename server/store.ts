@@ -207,13 +207,13 @@ export function draftProposal(repo: Repo, input: unknown, author: string, base?:
 }
 
 // A pending change redrawn with new contents (Import from code, once a question is answered): same id, same base.
-export function reviseProposal(repo: Repo, id: string, input: unknown) {
+export function reviseProposal(repo: Repo, id: string, input: unknown, origin?: Proposal['origin']) {
   return withLock(area(repo, 'system.lock'), () => {
     const list = proposals(repo)
     const index = list.findIndex(item => item.id === id)
     if (index < 0 || list[index].status !== 'pending') throw new Error('This change has already been reviewed.')
     const item = makeProposal(input, readSystem(repo).system, list[index].base, list[index].author)
-    list[index] = { ...item, id: list[index].id, created: list[index].created, base: list[index].base }
+    list[index] = { ...item, id: list[index].id, created: list[index].created, base: list[index].base, ...(origin ?? list[index].origin ? { origin: origin ?? list[index].origin } : {}) }
     write(area(repo, 'proposals.json'), list)
     return list[index]
   })

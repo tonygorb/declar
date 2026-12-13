@@ -1,0 +1,85 @@
+// D077: moving a system into an app that already has tokens is one pending change in the app's project, with a choice per pair.
+// The app here is a test copy: a temporary Git repo with a stylesheet, and the system a Start blank folder.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+
+const root = mkdtempSync(join(tmpdir(), 'declar-move-merge-'))
+process.env.HOME = join(root, 'home')
+process.env.DECLAR_DATA_DIR = join(root, 'data')
+mkdirSync(process.env.HOME, { recursive: true })
+const store = await import('../server/store.ts')
+const merge = await import('../server/merge.ts')
+after(() => rmSync(root, { recursive: true, force: true }))
+
+const hex = (h: string) => ({ colorSpace: 'srgb', components: [1, 2, 3].map(i => parseInt(h.slice(i * 2 - 1, i * 2 + 1), 16) / 255), hex: h })
+const incoming = { version: 2 as const, name: 'my-system', description: '', modes: ['Light', 'Dark'], components: {}, guidelines: {}, tokens: {
+  page: { type: 'color', value: hex('#FFFFFF'), modes: { Dark: hex('#0A0A0A') }, description: '' },
+  ink: { type: 'color', value: hex('#1D211F'), modes: { Dark: hex('#FAFAFA') }, description: '' },
+  warn: { type: 'color', value: hex('#B25E09'), modes: { Dark: hex('#F0A040') }, description: '' }
+} } as never
+
+function app(name: string, css: string, extra: Record<string, string> = {}) {
+  const path = join(root, name)
+  mkdirSync(join(path, 'src'), { recursive: true })
+  execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
+  writeFileSync(join(path, 'src', 'app.css'), css)
+  for (const [file, text] of Object.entries(extra)) writeFileSync(join(path, file), text)
+  return store.getRepo(path)
+}
+
+test('a CSS-only app: Import from code first, inside the one change; pairs start on Keep', () => {
+  const repo = app('shop', ':root {\n  --surface-canvas: #FFFFFF;\n  --ink: #1D211F;\n  --brand: #304EE2;\n}\nbody { background: var(--surface-canvas); color: var(--ink); }\n')
+  const proposal = merge.draftMoveIn(repo, incoming, 'my-system', { path: '/x/my-system' })
+  assert.equal(proposal.title, 'Move my-system into shop')
+  const origin = proposal.origin as Extract<typeof proposal.origin, { kind: 'move-in' }>
+  assert.equal(origin.imported, 'src/app.css')
+  assert.deepEqual(origin.pairs.map(p => [p.app, p.incoming, p.by, p.pick]), [['ink', 'ink', 'name', 'keep'], ['surface.canvas', 'page', 'value', 'keep']])
+  assert.deepEqual(origin.added, ['warn'])
+  assert.deepEqual(origin.left, ['brand'])
+  const ids = proposal.changes.map(c => c.kind + ':' + c.id)
+  assert.ok(ids.includes('token:surface.canvas') && ids.includes('token:brand') && ids.includes('token:warn') && ids.includes('modes:modes'))
+  assert.ok(!ids.some(id => id.startsWith('code:')), 'Keep edits no code')
+})
+
+test('Use renames the token and edits every CSS variable use in the same change', () => {
+  const repo = store.getRepo(join(root, 'shop'))
+  const pending = store.proposalsOf(repo).find(p => p.status === 'pending')!
+  const used = merge.pickMoveIn(repo, incoming, pending.id, { pair: 'surface.canvas', pick: 'use' })
+  const code = used.changes.find(c => c.kind === 'code')!
+  assert.deepEqual(code, { kind: 'code', id: 'src/app.css', value: { edits: [
+    { line: 2, before: '  --surface-canvas: #FFFFFF;', after: '  --page: #FFFFFF;' },
+    { line: 6, before: 'body { background: var(--surface-canvas); color: var(--ink); }', after: 'body { background: var(--page); color: var(--ink); }' }] } })
+  assert.ok(used.changes.some(c => c.kind === 'token' && c.id === 'page'))
+  assert.ok(!used.changes.some(c => c.kind === 'token' && c.id === 'surface.canvas'), 'the imported old name is not added')
+  store.decideProposal(repo, used.id, 'apply')
+  assert.match(readFileSync(join(repo.path, 'src/app.css'), 'utf8'), /--page: #FFFFFF;[\s\S]*var\(--page\)/)
+  const system = store.readSystem(repo).system
+  assert.deepEqual(system.modes, ['Light', 'Dark'])
+  assert.ok(system.tokens.page && system.tokens.warn && system.tokens.brand && !system.tokens['surface.canvas'])
+})
+
+test('a pair the code names another way can’t be renamed without the agent, and keeps its name', () => {
+  const repo = app('blog', ':root {\n  --surface-canvas: #FFFFFF;\n}\n', { 'src/theme.ts': 'export const bg = "bg-surface-canvas"\n' })
+  const proposal = merge.draftMoveIn(repo, incoming, 'my-system', { path: '/x/my-system' })
+  const origin = proposal.origin as Extract<typeof proposal.origin, { kind: 'move-in' }>
+  assert.deepEqual(origin.pairs.find(p => p.app === 'surface.canvas')!.elsewhere, ['src/theme.ts'])
+  assert.throws(() => merge.pickMoveIn(repo, incoming, proposal.id, { pair: 'surface.canvas', pick: 'use' }), /Renaming needs an agent to edit the code/)
+  const all = merge.pickMoveIn(repo, incoming, proposal.id, { pick: 'use' })
+  const after = all.origin as typeof origin
+  assert.equal(after.pairs.find(p => p.app === 'surface.canvas')!.pick, 'keep', 'Set all to skips it')
+  assert.ok(!all.changes.some(c => c.kind === 'code'))
+})
+
+test('Not a pair: both sides move out; theirs stays, ours comes in under its own name', () => {
+  const repo = store.getRepo(join(root, 'blog'))
+  const pending = store.proposalsOf(repo).find(p => p.status === 'pending')!
+  const next = merge.pickMoveIn(repo, incoming, pending.id, { pair: 'surface.canvas', pick: 'unpair' })
+  const origin = next.origin as Extract<typeof next.origin, { kind: 'move-in' }>
+  assert.equal(origin.pairs.length, 0)
+  assert.ok(origin.added.includes('page') && origin.left.includes('surface.canvas'))
+  assert.ok(next.changes.some(c => c.kind === 'token' && c.id === 'page'))
+})
