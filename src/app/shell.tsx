@@ -2,7 +2,7 @@
 // tools/components.py: abar, area_menu, fbar, phead, toolbar). Class names stay the design's so hub/screens.css and
 // hub/components.css apply unchanged.
 import { Children, Fragment, createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { initialOf, type Project, type ProviderState } from '../../shared/workspace.ts'
+import { clashingFolders, initialOf, type Project, type ProviderState } from '../../shared/workspace.ts'
 import { AgentMark, Icon, Logo, Wordmark, type AgentName } from './icons.tsx'
 import { go, href, type Area, areas, viewsOf } from './route.ts'
 
@@ -22,6 +22,7 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
 }) {
   const nv = (key: string, icon: string, text: string, to?: string, action?: () => void) =>
     <a className={cx('nv', on === key && 'on')} href={to} onClick={action ? e => { e.preventDefault(); action() } : undefined}><Icon name={icon} />{text}</a>
+  const folders = clashingFolders(projects)
   return <nav className="d-side" aria-label="Declar">
     <a className="brand" href={href({ page: 'home' })} aria-label="Declar, Home"><span className="mark"><Logo size={14} /></span><Wordmark /></a>
     {nv('search', 'magnifying-glass', 'Search', '#', onSearch)}
@@ -29,7 +30,7 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
     {nv('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
     {!!projects.length && <span className="lbl">Projects</span>}
     {projects.map(project => <a key={project.id} className={cx('pj', project.id === current && 'on')} href={href({ page: 'project', id: project.id, area: 'overview' })}>
-      <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} />{project.title}</a>)}
+      <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} /><span className="pjt">{project.title}{folders.has(project.id) && <span className="pjf">{' · ' + folders.get(project.id)}</span>}</span></a>)}
     <span className="sp" style={{ flex: 1 }} />
     {nv('library', 'books', 'Library', href({ page: 'library' }))}
     {/* The name; with none, the GitHub login; with neither, Add your name, which opens Profile (build-questions, 12 Dec 23:15) */}

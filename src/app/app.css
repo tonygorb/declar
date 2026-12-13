@@ -195,3 +195,5 @@ html, body { margin: 0; background: var(--page); }
 .d-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 button.d-tk { border: 0; cursor: pointer; }
 .d-you .yc { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+/* Two projects with one title: each row adds its folder in ink-3 (design answer, 13 Dec) */
+.d-side .pj .pjt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .d-side .pj .pjf { color: var(--ink-3); }

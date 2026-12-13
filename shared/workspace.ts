@@ -50,3 +50,11 @@ export const noToolsLine = 'Declar needs Apple’s command line tools to keep ve
 /** Start blank, when Git is there but fails in the chosen folder (build questions, onboarding copy follow-ups, 13 Dec). The
  *  technical error goes to the server's log only; New project offers Choose another folder with it. */
 export const noStartLine = 'Declar couldn’t start keeping versions in this folder.'
+
+/** The folder name a sidebar row adds when two projects share a title (and only then), as "Declar Starter · beta" (design answer,
+ *  13 Dec: a repo and its worktree both hold a system named Declar Starter). */
+export function clashingFolders(projects: { id: string; title: string; path: string }[]) {
+  const count = new Map<string, number>()
+  for (const project of projects) count.set(project.title, (count.get(project.title) ?? 0) + 1)
+  return new Map(projects.filter(project => (count.get(project.title) ?? 0) > 1).map(project => [project.id, project.path.split('/').filter(Boolean).pop() ?? project.path]))
+}
