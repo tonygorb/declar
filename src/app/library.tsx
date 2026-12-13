@@ -142,13 +142,13 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
   const ids = Object.keys(tokens)
   const modes = (proposal.changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined) ?? []
   const groups = useMemo(() => {
-    // The system's own groups where it names them (Primer's semantic, component and syntax colors), then what is left by area
+    // The system's own groups where it names them (Primer's semantic, component and syntax groups), then what is left by area
     const named = Object.entries(data?.groups ?? {}).map(([name, list]) => [name, list.filter(id => tokens[id])] as [string, string[]]).filter(([, list]) => list.length)
     const taken = new Set(named.flatMap(([, list]) => list))
     const byArea: Record<string, string[]> = {}
     for (const id of ids) if (!taken.has(id)) (byArea[areaOf(id, tokens[id] as Token) ?? 'other'] ??= []).push(id)
     const title: Record<string, string> = { color: 'colors', typography: 'typography', spacing: 'spacing', radius: 'radius', other: 'other tokens' }
-    const order = ['semantic colors', 'component colors']
+    const order = ['semantic', 'component']
     named.sort((a, b) => (order.indexOf(a[0]) + 1 || 9) - (order.indexOf(b[0]) + 1 || 9))
     return withKeptGroups([...named, ...Object.entries(byArea).map(([area, list]) => [title[area] || area, list] as [string, string[]])], keptOf(proposal), () => title.other)
   }, [data, tokens, ids, proposal])
@@ -162,7 +162,7 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
       <div className="row"><h1>{'Duplicate ' + name}</h1><div className="acts">{decide}</div></div>
       <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {plural(ids.length, 'token')}{modes.length > 1 ? ' · ' + modes.length + ' themes' : ''}</p></div>
     <div className="body">{question}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, all new</small></div>
-      <GroupList groups={groups} tokens={tokens as Record<string, Token>} kept={keptOf(proposal)} strip={group => group === 'semantic colors' || group === 'colors'} /></div></div>
+      <GroupList groups={groups} tokens={tokens as Record<string, Token>} kept={keptOf(proposal)} strip={group => group === 'semantic' || group === 'colors'} /></div></div>
     {compact && decide && <ChangeBar>{decide}</ChangeBar>}
   </>
 }

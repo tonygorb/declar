@@ -205,12 +205,13 @@ export function convert() {
   system.description = 'GitHub’s design system, from @primer/primitives ' + version + ' (MIT), in full: every token in 14 themes and both pointers, with Primer’s own names, aliases and notes.'
   // Primer's own names (its docs' keys, its CSS names without the dashes): the path joined by hyphens
   for (const [id, item] of [...Object.entries(system.tokens), ...Object.entries(system.unread ?? {})]) item.name = id.split('.').join('-')
-  // Color groups, as Primer's own Figma extension names them
+  // Color groups: Primer's own Figma group, verbatim (semantic, component, component (internal), syntax). A color with no
+  // Figma group takes the no-groups rule, its top path segment (the base colors are "base"; button.default is "button")
   const groups: Record<string, string[]> = {}
   for (const [id, token] of Object.entries(system.tokens)) {
     if (token.type !== 'color') continue
     const group = ((token.extensions?.['org.primer.figma'] as { group?: string } | undefined)?.group || '').trim()
-    const name = group ? (group === 'component (internal)' ? 'internal component' : group) + ' colors' : id.startsWith('base.') ? 'base colors' : 'component colors'
+    const name = group || id.split('.')[0]
     ;(groups[name] ??= []).push(id)
   }
   return {

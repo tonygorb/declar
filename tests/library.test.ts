@@ -166,3 +166,13 @@ test('D072 PRD section 3: counts come from the store, each token once, and the r
   assert.equal(tokensIn(tailwind, 'color').length, 288)
   assert.deepEqual([tw.ramps.length, tw.stepNames, tw.others.length], [26, [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950], 2])
 })
+
+test('Primer’s color groups are its own Figma groups verbatim; a color with none takes its top path segment', () => {
+  const { groups } = library.librarySystem(library.libraryIndex().find(entry => entry.name === 'Primer')!.id)
+  // Store order, each token once: 290 + 106 + 174 + 83 + 1 + 551 = 1,205 colors
+  assert.deepEqual(Object.entries(groups).map(([name, list]) => [name, list.length]),
+    [['base', 290], ['syntax', 106], ['component (internal)', 174], ['semantic', 83], ['button', 1], ['component', 551]])
+  assert.ok(groups.button[0].startsWith('button.default.'))
+  const tailwind = library.librarySystem(library.libraryIndex().find(entry => entry.name === 'Tailwind CSS')!.id)
+  assert.equal(Object.keys(tailwind.groups ?? {}).length, 0)
+})
