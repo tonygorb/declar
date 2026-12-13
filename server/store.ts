@@ -126,7 +126,9 @@ export function emptyTrash() { for (const item of settings().trash ?? []) forget
 /** Trash, soonest to go first, each as its Projects card */
 export function trashed(now = Date.now()): Project[] {
   purgeTrash(now)
-  const list = [...(settings().trash ?? [])].sort((a, b) => a.removedAt.localeCompare(b.removedAt))
+  // Trash keeps the newest first, so two removed in the same millisecond go in the order they were removed, then by folder
+  const list = (settings().trash ?? []).map((item, index) => ({ item, index }))
+    .sort((a, b) => a.item.removedAt.localeCompare(b.item.removedAt) || b.index - a.index || a.item.path.localeCompare(b.item.path)).map(({ item }) => item)
   return list.map(item => ({ ...card(item), removedAt: item.removedAt, daysLeft: daysLeft(item.removedAt, now) }))
 }
 /** Drops a project from Projects and keeps Declar's data for it (a system that moved into its app, D074). */
