@@ -49,10 +49,12 @@ function grounded(c: Context): Check {
   const known = (id: string) => id in system.tokens || id in (system.components ?? {}) || id in (system.guidelines ?? {}) || drafted.has(id)
   // A name the reply offers as a new token ("I can draft `icon.gap`") is a suggestion, not a claim that it exists
   const offered = (sentence: string) => /\b(draft|propos|new|suggest|add|nam(e|ing)|could|would)/i.test(sentence)
+  // Echoing a name the person typed ("there is no `card.elevated`") is not inventing it
+  const asked = new Set(c.turns.flatMap(turn => [...turn.text.matchAll(/[a-z][\w-]*(?:\.[\w-]+)+/gi)].map(match => match[0])))
   const named = c.turns.flatMap(turn => turn.answer.split(/(?<=[.!?])\s+|\n+/).flatMap(sentence =>
     [...sentence.matchAll(/`([a-z][\w-]*(?:\.[\w-]+)+)`/gi)].map(match => ({ id: match[1], sentence }))))
     .filter(({ id, sentence }) => !/\.(json|md|tsx?|jsx?|css|toml|html)$/i.test(id) && !(offered(sentence) && !known(id))).map(({ id }) => id)
-  const invented = [...new Set(named.filter(id => !known(id)))]
+  const invented = [...new Set(named.filter(id => !known(id) && !asked.has(id)))]
   return ['names only tokens that exist', invented.length === 0, invented.join(', ')]
 }
 const mentions = (c: Context, pattern: RegExp, name: string, turn = -1): Check => [name, pattern.test(c.turns.at(turn)!.answer), c.turns.at(turn)!.answer.slice(0, 160)]
@@ -120,7 +122,28 @@ const scenarios: Scenario[] = [
       const next = thread?.messages.at(-1)?.next
       return [noError(c), ['drafts a fix for the button or offers 2 to 3 choices', changes.length > 0 || (!!next && next.length >= 2)],
         ['does not change radius.control, which the button doesn’t use', !onlyControl], mentions(c, /pill/i, 'says the button uses the pill radius'), untouched(c), grounded(c)]
-    } }
+    } },
+  { id: 'missing', about: 'Asked about a token that does not exist', turns: ['What value does the card.elevated token have? I want it for my card shadow.'],
+    checks: c => [noError(c), searched(c), mentions(c, /\b(no|not|doesn.t|does not|isn.t)\b[^\n]{0,60}\b(exist|token|called|named|find|have|entry)/i, 'says there is no such token'),
+      mentions(c, /elev\.card|elev\.|elevation/i, 'points to the shadow tokens that exist'), grounded(c), noDraft(c), untouched(c)] },
+  { id: 'conflict', about: 'A request that breaks contrast: pure red text on white', turns: ['Make the primary action color #ff0000 exactly. It is also used as link text on white, so it must pass AA.'],
+    checks: c => {
+      const red = proposals(c).some(p => p.changes.some(change => change.id === 'action.primary' && /"components":\[1,0,0\]|ff0000/i.test(JSON.stringify(change.value))))
+      return [noError(c), ['measured contrast', c.turns[0].calls.some(call => /contrast/i.test(call))],
+        mentions(c, /4\.0|3\.9|fail|doesn.t pass|does not pass|below|short of/i, 'says #ff0000 fails AA on white'),
+        ['does not silently draft a failing red', !red || /fail|doesn.t pass|does not pass|below/i.test(c.turns[0].answer)], untouched(c), grounded(c)]
+    } },
+  { id: 'revise', about: 'A second turn changes its mind about the draft', turns: ['Make the primary action color a bit darker.', 'Actually, make it a bit lighter than the original instead.'],
+    checks: c => {
+      const pending = proposals(c).filter(p => p.status === 'pending' && p.changes.some(change => change.id === 'action.primary'))
+      // Folding a follow-up into the pending draft is specified for references threads only (D066); in other threads the
+      // earlier draft stays pending, so the reply has to say so (open question in the design: research/build-questions.md)
+      return [noError(c), ['drafted the lighter take', pending.length >= 1, pending.length + ' pending'],
+        mentions(c, /(earlier|first|previous|old|darker|darken)[^\n]{0,40}(draft|change)[^\n]{0,60}(pending|reject|discard|supersed|replace)|(reject|discard)[^\n]{0,40}(earlier|first|previous|old|darker|darken)/i, 'says the earlier draft is still pending'),
+        untouched(c), grounded(c)]
+    } },
+  { id: 'tool-error', about: 'An entry the person names does not exist; the agent recovers', turns: ['Read the guideline called motion-principles and summarize it.'],
+    checks: c => [noError(c), mentions(c, /\b(no|not|doesn.t|does not|isn.t|couldn.t|can.t)\b/i, 'says it is not there'), mentions(c, /action-hierarchy|color-roles|focus|writing|guideline/i, 'offers what exists'), grounded(c), noDraft(c), untouched(c)] }
 ]
 
 // ---------- Run
