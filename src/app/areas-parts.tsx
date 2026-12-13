@@ -36,6 +36,12 @@ export const copy = (text: string) => { void navigator.clipboard?.writeText(text
 export type Cells = { key: string; cells: ReactNode[]; removed?: boolean }
 export type TableProps = { cols: string; labels: string[]; groups: { name: string; rows: Cells[]; labels?: string[] }[]; selected?: string; onSelect?: (key: string) => void
   onEdit?: (key: string) => void; menu?: (key: string, close: () => void) => ReactNode; empty?: ReactNode }
+/** A token's name in a table: on a phone a long name wraps, after a ".", "-" or "/" first, never cut (design thread, 13 Dec) */
+export function TokenName({ text }: { text: string }) {
+  const parts = text.split(/(?<=[./-])/)
+  return <>{parts.map((part, i) => <Fragment key={i}>{part}{i < parts.length - 1 && <wbr />}</Fragment>)}</>
+}
+
 export function Table({ cols, labels, groups, selected, onSelect, onEdit, menu, empty }: TableProps) {
   const [open, setOpen] = useState('')
   const close = useCallback(() => setOpen(''), [])

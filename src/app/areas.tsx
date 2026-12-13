@@ -19,7 +19,7 @@ import { ComponentPage, Components, GuidelinePage, Guidelines } from './areas-it
 import { BorderTiles, EmptyRow, MotionTiles, ShadowTiles, bordersEmpty, elevationEmpty, motionEmpty, motionIn, shadowsIn } from './areas-code.tsx'
 import { useCode, whereOf } from './code.ts'
 import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, isCorner, msOf } from './specimens.tsx'
-import { Frame, ModePick, More, Table, Toolbar, colsFor, useNarrow, copy, matches, pendingLine, pendingOf, type AreaProps, type AreaUi, type ProjectRoute } from './areas-parts.tsx'
+import { Frame, ModePick, More, Table, TokenName, Toolbar, colsFor, useNarrow, copy, matches, pendingLine, pendingOf, type AreaProps, type AreaUi, type ProjectRoute } from './areas-parts.tsx'
 import './areas.css'
 
 export type { AreaProps, AreaUi, ProjectRoute }
@@ -107,7 +107,7 @@ function keptRow([key, kept]: [string, Kept], shown: string[], first: string | u
     if (mode && mode !== first) return kept.modes && Object.hasOwn(kept.modes, mode) ? <span className="kv">{keptText(kept.modes[mode])}</span> : <span className="m">Same as {first}</span>
     return <span className="kv" title={keptText(kept.value)}>{keptText(kept.value)}</span>
   }
-  return { key, cells: [<span className="k kept" key="k" title={key}>{kept.name ?? key}<small>Kept as written · {kept.reason}{type ? ' · ' + type : ''}</small></span>,
+  return { key, cells: [<span className="k kept" key="k" title={key}><TokenName text={kept.name ?? key} /><small>Kept as written · {kept.reason}{type ? ' · ' + type : ''}</small></span>,
     ...shown.map(mode => <span key={mode || 'v'}>{at(mode)}</span>), ...(preview ? [<span key="p" />] : [])] }
 }
 // Kept rows join the group of the same name, or open their own after the others
@@ -153,7 +153,7 @@ function OtherPage(p: AreaProps) {
   const shown = p.compact && modes.length > 1 ? [modes[0]] : modes.length ? columns.shown : ['']
   const tokens = tokensIn(system, 'other'), all = keptIn(system, 'other')
   const kept = all.filter(([key, item]) => matches(q, key, item.name ?? key, keptText(item.value)))
-  const rows = (group: Group<Entry>, varies?: Varies) => group.rows.map(([key, token]) => ({ key, cells: varies ? [<span className="k" key="k" title={key}>{token.name ?? key}</span>, ...settingCells(system, key, token, varies, p.compact)] : [<span className="k" key="k" title={key}>{token.name ?? key}</span>,
+  const rows = (group: Group<Entry>, varies?: Varies) => group.rows.map(([key, token]) => ({ key, cells: varies ? [<span className="k" key="k" title={key}><TokenName text={token.name ?? key} /></span>, ...settingCells(system, key, token, varies, p.compact)] : [<span className="k" key="k" title={key}><TokenName text={token.name ?? key} /></span>,
     ...shown.map(mode => <span key={mode || 'v'}><Value system={system} tokenKey={key} token={token} mode={mode || undefined} first={modes[0]} /></span>)] }))
   const readable = groupRows(tokens.filter(([key, token]) => matches(q, key, token.name ?? key, tokenValue(token))), ([key]) => head(key), nameOf)
   const groups = withKept(readable.map(group => { const varies = variesBy(system, group.rows.map(([key]) => key)); return { name: group.name, rows: rows(group, varies), labels: settingLabels(varies, p.compact) } }), kept, key => nameOf(head(key)), entry => keptRow(entry, shown, modes[0], false), system.order)
@@ -255,7 +255,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
     }
     return <Value system={showing ? view : system} tokenKey={key} token={(showing ? next : now) ?? token} mode={m} first={first} />
   }
-  const rows = (group: Group<Entry>) => group.rows.map(entry => ({ key: entry[0], removed: false, cells: [<span className="k" key="k" title={entry[0]}>{entry[1].name ?? entry[0]}</span>, ...shown.map(mode => <span key={mode || 'v'}>{cell(entry, mode)}</span>)] }))
+  const rows = (group: Group<Entry>) => group.rows.map(entry => ({ key: entry[0], removed: false, cells: [<span className="k" key="k" title={entry[0]}><TokenName text={entry[1].name ?? entry[0]} /></span>, ...shown.map(mode => <span key={mode || 'v'}>{cell(entry, mode)}</span>)] }))
   const set = (key: string) => p.ui.setEditing('token:' + key)
   const menu = (key: string, close: () => void) => <>
     <button className="it" onClick={() => { close(); set(key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
@@ -322,8 +322,8 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
     if (area === 'radius') return <WidthBar px={value} />
     return <SpacingBar px={value} />
   }
-  const rows = (group: Group<Entry>, varies?: Varies) => group.rows.map(([key, token]) => ({ key, cells: varies ? [<span className="k" key="k" title={key}>{token.name ?? key}</span>, ...settingCells(system, key, token, varies, compact)] : [
-    <span className="k" key="k" title={key}>{token.name ?? key}</span>,
+  const rows = (group: Group<Entry>, varies?: Varies) => group.rows.map(([key, token]) => ({ key, cells: varies ? [<span className="k" key="k" title={key}><TokenName text={token.name ?? key} /></span>, ...settingCells(system, key, token, varies, compact)] : [
+    <span className="k" key="k" title={key}><TokenName text={token.name ?? key} /></span>,
     area === 'elevation' || area === 'motion'
       ? <span key="v" className="vt" title={tokenValue(token)}><Value system={system} tokenKey={key} token={token} /></span>
       : <span key="v" className="cellpend"><Value system={system} tokenKey={key} token={token} /> {(() => { const v = px(key); return isAlias(token.value) && v !== undefined ? <span className="m">{v}px</span> : null })()}{pending.tokens.has(key) && <span className="d-status">Pending</span>}</span>,
@@ -433,7 +433,7 @@ function ContrastPage(p: AreaProps) {
       {next && <span className="lv" style={{ color: 'var(--ink-3)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }} title="After the pending change"><Icon name="arrow-right" size={12} />{ratioText(next.ratio)}</span>}</span>
   }
   const rows = shown.map(pair => ({ key: pair.fg + '|' + pair.bg, cells: [
-    <span className="blk" key="n"><span className="k" style={{ display: 'block' }}>{pair.fg}</span><span className="m" style={{ font: 'var(--type-label)' }}>on {pair.bg}</span></span>,
+    <span className="blk" key="n"><span className="k" style={{ display: 'block' }}><TokenName text={pair.fg} /></span><span className="m" style={{ font: 'var(--type-label)' }}>on {pair.bg}</span></span>,
     ...(p.compact ? [<span className="blk" key="m">{columns.map(mode => <span key={mode} style={{ display: 'block', font: 'var(--type-label)' }}><span className="m">{mode ? mode + ' ' : ''}</span>{pair.modes[mode] ? ((Math.floor(pair.modes[mode]!.ratio * 10 + 1e-9) / 10).toFixed(1)) + ' ' : ''}
       {pair.modes[mode] && (pair.modes[mode]!.pass ? pair.modes[mode]!.level : 'Fails')}</span>)}</span>] : columns.map(mode => <span key={mode}>{cell(pair, mode)}</span>))] }))
   const line = pairs.length ? [`Text needs ${needed('text', level)}, focus rings 3`, failing.length ? (sameFail ? failing.length + ' fail, all ' + failing[0].fg + ' in ' + failModes[0] : plural(failing.length, 'pair') + ' fail') : 'every pair passes', pendingLine(pending.list.length) + (fixed ? ' fixes them' : '')].filter(Boolean).join(' · ') : ''
