@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { command } from './process.ts'
 import { connectedApps, linkFile, pinText } from './agents.ts'
 import { reach, say, signedIn, slugOf } from './publish.ts'
-import { appTokens, draftMoveIn } from './merge.ts'
+import { appTokens, draftMoveIn, runRolePass } from './merge.ts'
 import { dropRepo, getRepo, proposalsOf, readData, readSystem, rememberRepo, systemFile, threads, workspace, writeData } from './store.ts'
 import { versionOf, type Repo } from '../shared/workspace.ts'
 
@@ -154,6 +154,8 @@ export async function moveIn(repo: Repo, appPath: string, threadId?: string) {
     const proposal = draftMoveIn(app, readSystem(repo).system, name, { path: repo.path })
     rememberRepo(app)
     writeData(repo, 'moving.json', { app: app.path, proposal: proposal.id } satisfies Moving)
+    // Pass 3 runs once, in the background, with the person's agent; the change page shows it working
+    void runRolePass(app, proposal.id).catch(() => undefined)
     return homeState(repo)
   }
   const title = 'Move ' + name + ' into ' + app.name

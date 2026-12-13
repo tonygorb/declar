@@ -33,7 +33,7 @@ process.env.PATH = bin + ':' + process.env.PATH
 const store = await import('../server/store.ts')
 const agents = await import('../server/agents.ts')
 const cli = fileURLToPath(new URL('../server/cli.ts', import.meta.url))
-const tools = ['search_system', 'read_entry', 'export_system', 'propose_change', 'propose_token_import', 'measure_contrast', 'read_source', 'read_styles']
+const tools = ['search_system', 'read_entry', 'export_system', 'propose_change', 'propose_token_import', 'measure_contrast', 'read_source', 'read_styles', 'propose_pairs', 'read_rename_uses', 'propose_rename_edits']
 
 const path = join(root, 'app')
 mkdirSync(path)

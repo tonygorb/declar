@@ -10,6 +10,7 @@ import type { Proposal } from '../shared/system.ts'
 import { agentNames, agentOf, recordCall } from './agents.ts'
 import { draftProposal, readSystem, readVersion } from './store.ts'
 import { repoFiles } from './adopt.ts'
+import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
 import { isLibraryRepo } from './library.ts'
 
 const kind = z.enum(['token', 'component', 'guideline'])
@@ -23,7 +24,10 @@ export const toolSpecs = [
   { name: 'read_source', description: 'Read the code of an approved component from its source file in the repo, to see which tokens and props it really uses before recommending or changing it. Read-only; only the file a component entry names.', input: z.object({ id: z.string().max(160) }) },
   { name: 'propose_token_import', description: 'Validate a DTCG JSON file, or a DTCG resolver document whose sources are inline, and draft the import for review. A resolver\u2019s modifier becomes the system\u2019s modes.', input: z.object({ tokens: z.record(z.string(), z.unknown()), rationale: z.string().max(4000) }) },
   { name: 'read_styles', description: 'Read the stylesheet rules that style an approved component: the class names its code sets, and every rule in the repo\u2019s CSS, SCSS or Less files whose selector uses one of them, with line numbers. Read-only. To change how the component looks, include these lines as a code change in propose_change.', input: z.object({ id: z.string().max(160) }) },
-] as const
+  // A move into an app that has tokens (D077): the agent pairs tokens by use, and renames the uses only it can edit
+  { name: 'propose_pairs', description: 'On the move-in change waiting in this project: pair tokens by use that the name and value passes left apart, such as two tokens that are both the page background. app is the app’s token id, incoming the moving system’s. Pair only when sure, with one short reason a person reads under the pair (“Both are the page background”). Unsure tokens stay unpaired. Only tokens still unpaired on both sides can pair.', input: z.object({ pairs: z.array(z.object({ app: z.string().max(160), incoming: z.string().max(160), reason: z.string().trim().min(3).max(120) })).min(1).max(200) }) },
+  { name: 'read_rename_uses', description: 'On the move-in change: for one pair (its app token id), every line in the app’s code that names the old token in a way Declar can’t rename itself (a script path such as tokens.surface.canvas, a class such as bg-surface-canvas), with line numbers. Declar renames the CSS variable itself.', input: z.object({ pair: z.string().max(160) }) },
+  { name: 'propose_rename_edits', description: 'On the move-in change: the edits that rename one pair’s remaining uses to the new name. Each edit is { path, line, before, after }: before is the exact line as read_rename_uses returned it, after the whole line as it should read, with every rename on that line (the CSS variable too). Refused unless every use is renamed; then the pair is set to use the moving system’s token. Nothing is written until a person applies the change.', input: z.object({ pair: z.string().max(160), edits: z.array(z.object({ path: z.string().max(500), line: z.number().int().min(1), before: z.string().max(4000), after: z.string().max(4000) })).min(1).max(2000) }) }] as const
 
 /** A compact view of an entry so agents can choose without reading each one. */
 export function summarize(system: System, entry: ReturnType<typeof searchSystem>[number]) {
@@ -69,6 +73,9 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     }
     case 'export_system': return { revision, contents: exportSystem[toolSpecs[2].input.parse(data).format](system) }
     case 'propose_change': return propose(data)
+    case 'propose_pairs': return addRolePairs(repo, toolSpecs[8].input.parse(data).pairs)
+    case 'read_rename_uses': return renameUses(repo, toolSpecs[9].input.parse(data).pair)
+    case 'propose_rename_edits': { const input = toolSpecs[10].input.parse(data); return proposeRenameEdits(repo, input.pair, input.edits) }
     case 'measure_contrast': return measureContrast(system, toolSpecs[4].input.parse(data))
     case 'read_source': {
       const input = toolSpecs[5].input.parse(data)
@@ -266,6 +273,9 @@ export function stepOf(name: string, input: any, result: any): TurnStep | undefi
     case 'read_source': return { label: 'Read the code of ' + String(input?.id ?? '').slice(0, 40), detail: result.file + (result.truncated ? ', in part' : '') }
     case 'read_styles': return { label: 'Read the styles of ' + String(input?.id ?? '').slice(0, 40), detail: result.sheets?.length ? result.sheets.map((sheet: { file: string }) => sheet.file).join(', ') : 'no rule found' }
     case 'propose_change': case 'propose_token_import': return { label: 'Drafted 1 change', detail: 'pending' }
+    case 'propose_pairs': return { label: 'Paired by use', detail: (result.paired?.length ?? 0) + ' pair' + (result.paired?.length === 1 ? '' : 's') }
+    case 'read_rename_uses': return { label: 'Read the uses of ' + String(input?.pair ?? '').slice(0, 40), detail: (result.files ?? []).map((file: { path: string }) => file.path).join(', ') }
+    case 'propose_rename_edits': return { label: 'Renamed ' + String(input?.pair ?? '').slice(0, 40) + ' in the code', detail: (result.files ?? []).join(', ') }
   }
   return undefined
 }

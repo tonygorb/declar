@@ -17,6 +17,51 @@ const mcp = JSON.parse(flag('--mcp-config') || '{"mcpServers":{}}').mcpServers.d
 const facts = JSON.parse(/References \(data, measured by Declar\): (.*)/.exec(prompt)?.[1] || '[]')
 const asks = /User asks: ([\s\S]*)$/.exec(prompt)?.[1]?.trim() || ''
 if (mcp && !facts.length && /focus/i.test(asks)) { await fixFocus(); process.exit(0) }
+const brief = JSON.parse(/From Declar \(data\): (.*)/.exec(prompt)?.[1] || 'null')
+if (mcp && brief?.appUnpaired) { await pairByUse(); process.exit(0) }
+if (mcp && brief?.rename) { await renameUses(); process.exit(0) }
+
+// A move-in's rename: reads the uses of the old name and rewrites each line with every form of the new one. FAKE_RENAME_PARTIAL
+// leaves the last use alone, as an agent that stops short would.
+async function renameUses() {
+  const client = new Client({ name: 'fake-claude', version: '0' })
+  await client.connect(new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...process.env } }))
+  const call = async (name, args, id) => {
+    out({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'mcp__declar__' + name, input: args }] } })
+    const result = await client.callTool({ name, arguments: args })
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: !!result.isError, content: result.content[0].text }] } })
+    return { error: result.isError ? result.content[0].text : undefined, value: result.isError ? undefined : JSON.parse(result.content[0].text) }
+  }
+  const { pair } = brief.rename
+  const uses = (await call('read_rename_uses', { pair }, 't1')).value
+  const dash = id => id.replaceAll('.', '-')
+  const swap = text => text.replaceAll(uses.from, uses.to).replaceAll(dash(uses.from), dash(uses.to))
+  let edits = uses.files.flatMap(file => file.lines.map(line => ({ path: file.path, line: line.line, before: line.text, after: swap(line.text) })))
+  if (process.env.FAKE_RENAME_PARTIAL) edits = edits.slice(0, -1)
+  const done = await call('propose_rename_edits', { pair, edits }, 't2')
+  await client.close()
+  out({ type: 'result', is_error: false, result: done.error ? 'I couldn’t rename every use of ' + pair + ', so it keeps its name.' : 'Renamed ' + pair + ' to ' + uses.to + ' in ' + done.value.files.join(', ') + '.', session_id: session })
+}
+
+// A move-in's pass by use: pairs each of the app's unpaired tokens with the moving system's unpaired token of the same type whose
+// last name part matches (canvas and page are both backgrounds in the fixtures' words), the way a careful agent pairs only when sure.
+async function pairByUse() {
+  const client = new Client({ name: 'fake-claude', version: '0' })
+  await client.connect(new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...process.env } }))
+  const words = { canvas: 'background', page: 'background', bg: 'background', text: 'text', ink: 'text', fg: 'text' }
+  const role = id => words[id.split('.').pop()]
+  const used = new Set(), pairs = []
+  for (const [app, a] of Object.entries(brief.appUnpaired)) {
+    const match = Object.entries(brief.movingUnpaired).find(([id, m]) => !used.has(id) && m.type === a.type && role(id) && role(id) === role(app))
+    if (match) { used.add(match[0]); pairs.push({ app, incoming: match[0], reason: 'Both are the ' + role(app) + ' color' }) }
+  }
+  const id = 't1'
+  out({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'mcp__declar__propose_pairs', input: { pairs } }] } })
+  const result = pairs.length ? await client.callTool({ name: 'propose_pairs', arguments: { pairs } }) : { content: [{ text: '{"paired":[]}' }] }
+  out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: !!result.isError, content: result.content[0].text }] } })
+  await client.close()
+  out({ type: 'result', is_error: false, result: pairs.length ? 'Paired ' + pairs.length + ' by use.' : 'No pair by use I’m sure of.', session_id: session })
+}
 if (!mcp || !facts.length) {
   out({ type: 'result', is_error: false, result: 'This is a scripted test agent. It only drafts from references, and fixes a focus ring that is hard to see.', session_id: session })
   process.exit(0)

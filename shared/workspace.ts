@@ -26,7 +26,7 @@ export type Reference = { kind: 'link'; url: string } | { kind: 'image'; name: s
 export type ChatMessage = { role: 'user' | 'assistant'; text: string; attached?: string[]; proposals?: string[]; sources?: string[]; error?: boolean; steps?: TurnStep[]; question?: TurnQuestion; next?: TurnNext[]
   // An agent run's record: the steps it took ("see what I did") and how long it ran
   log?: TurnStep[]; seconds?: number; at?: string }
-export type Thread = { id: string; title: string; provider: Provider; session?: string; messages: ChatMessage[]; created: string; kind?: 'references' | 'library' | 'figma'; references?: Reference[]; facts?: unknown[] }
+export type Thread = { id: string; title: string; provider: Provider; session?: string; messages: ChatMessage[]; created: string; kind?: 'references' | 'library' | 'figma' | 'move-in'; references?: Reference[]; facts?: unknown[] }
 export type ComposerEvent =
   | { type: 'delta'; text: string }
   | { type: 'activity'; text: string }

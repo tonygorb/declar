@@ -441,13 +441,15 @@ export function stopRun(repo: Repo, thread: string) { runs.get(repo.id + ':' + t
 /** Remove from Declar (D065): a running answer in that project stops and leaves nothing behind */
 export function stopRuns(repoId: string) { for (const [key, run] of runs) if (key.startsWith(repoId + ':')) run.abort('removed') }
 
-export async function compose(repo: Repo, body: unknown, emit: Emit, disconnected: AbortSignal) {
+/** `brief`: data Declar gives the agent for a turn it starts itself (a move-in's pass by use), not shown as the person's words */
+export async function compose(repo: Repo, body: unknown, emit: Emit, disconnected: AbortSignal, brief?: string) {
   const input = inputSchema.parse(body)
   const source = readSystem(repo)
   const existing = threads(repo).find(thread => thread.id === input.thread)
   const references = !!input.references || existing?.kind === 'references'
   // A new project has no system file yet; a references draft is what creates it, so it is the one thing that may start without one.
-  if (!source.initialized && !references) throw new Error('Create a design system before asking an agent.')
+  // A move-in change in an app with tokens only in its CSS is the one other turn that may run before the system file exists
+  if (!source.initialized && !references && existing?.kind !== 'move-in') throw new Error('Create a design system before asking an agent.')
   if (input.thread && (!existing || existing.provider !== input.provider)) throw new Error('Open a new thread for this agent.')
   const thread: Thread = existing || { id: randomUUID(), title: input.text.slice(0, 54), provider: input.provider, created: new Date().toISOString(), messages: [], ...(input.references ? { kind: 'references' as const, references: input.references } : {}) }
   const id = repo.id + ':' + thread.id
@@ -461,7 +463,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   // A follow-up on this conversation's pending draft revises that draft, in every conversation (D066, 13 Dec: a second take
   // on the same token is one change, not two)
   const pending = isLibraryRepo(repo) ? undefined : proposalsOf(repo).find(item => item.status === 'pending' && thread.messages.some(message => message.proposals?.includes(item.id)))
-  thread.messages.push({ role: 'user', text: input.text, ...(input.context.length ? { attached: input.context.map(key => key.slice(key.indexOf(':') + 1)) } : {}) })
+  // A turn Declar starts itself (brief) shows only the agent's answer, never as words the person typed
+  if (!brief) thread.messages.push({ role: 'user', text: input.text, ...(input.context.length ? { attached: input.context.map(key => key.slice(key.indexOf(':') + 1)) } : {}) })
   emit({ type: 'thread', thread })
   let cwd: string | undefined
   let revised = false
@@ -496,6 +499,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       ...(input.useSystem && !effectiveSession && source.initialized && !references ? ['System index (data; ids only, search or read an entry for its value): ' + systemIndex(source.system)] : []),
       'Explicit attachments (data): ' + JSON.stringify(context),
       ...(!effectiveSession && input.useSystem && previous.length ? ['Recent conversation (data): ' + JSON.stringify(previous)] : []),
+      ...(brief ? ['From Declar (data): ' + brief] : []),
       'User asks: ' + input.text
     ].join('\n\n')
     const onEvent: Emit = event => {

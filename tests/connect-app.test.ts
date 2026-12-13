@@ -28,7 +28,7 @@ const cli = fileURLToPath(new URL('../server/cli.ts', import.meta.url))
 after(() => rmSync(root, { recursive: true, force: true }))
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-const tools = ['search_system', 'read_entry', 'export_system', 'propose_change', 'propose_token_import', 'measure_contrast', 'read_source', 'read_styles']
+const tools = ['search_system', 'read_entry', 'export_system', 'propose_change', 'propose_token_import', 'measure_contrast', 'read_source', 'read_styles', 'propose_pairs', 'read_rename_uses', 'propose_rename_edits']
 const ghState = () => JSON.parse(readFileSync(join(root, 'gh/state.json'), 'utf8'))
 const setPr = (number: number, state: string) => { const s = ghState(); s.prs.find((p: { number: number }) => p.number === number).state = state; writeFileSync(join(root, 'gh/state.json'), JSON.stringify(s)) }
 // An app on "GitHub": a bare remote, and a checkout on main that names github.com as origin

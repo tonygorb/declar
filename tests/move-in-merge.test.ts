@@ -102,3 +102,42 @@ test('Move in onto an app with tokens drafts the change there; the system leaves
   assert.deepEqual(done, { state: 'merged', project: target.id })
   assert.ok(!store.projects().some(p => p.id === system.id), 'my-system left Projects')
 })
+
+test('pass 3: role pairs only between tokens still unpaired on both sides, with their reason', () => {
+  const repo = app('roles', ':root {\n  --canvas: #FAFAFA;\n  --text: #222222;\n  --alert: #CC0000;\n}\n')
+  const proposal = merge.draftMoveIn(repo, incoming, 'my-system', { path: join(root, 'my-system') })
+  const before = proposal.origin as Extract<typeof proposal.origin, { kind: 'move-in' }>
+  assert.equal(before.pairs.length, 0)
+  const result = merge.addRolePairs(repo, [
+    { app: 'canvas', incoming: 'page', reason: 'Both are the page background' },
+    { app: 'text', incoming: 'page', reason: 'Taken already' },
+    { app: 'nope', incoming: 'ink', reason: 'No such token' }])
+  assert.deepEqual(result, { paired: [{ app: 'canvas', incoming: 'page', reason: 'Both are the page background' }], skipped: 2 })
+  const origin = store.proposalsOf(repo).find(p => p.id === proposal.id)!.origin as typeof before
+  assert.equal(origin.roles, 'done')
+  assert.deepEqual(origin.pairs.map(p => [p.app, p.incoming, p.by, p.reason, p.pick]), [['canvas', 'page', 'role', 'Both are the page background', 'keep']])
+  assert.ok(!origin.left.includes('canvas') && !origin.added.includes('page'))
+  store.decideProposal(repo, proposal.id, 'reject')
+})
+
+test('a rename the code names another way: blocked until the agent edits every use; a partial edit keeps Keep', () => {
+  const repo = app('tw', ':root {\n  --surface-canvas: #FFFFFF;\n}\n', { 'theme.ts': 'export const bg = "bg-surface-canvas"\nexport const other = 1\nexport const fg = tokens.surface.canvas\n' })
+  const proposal = merge.draftMoveIn(repo, incoming, 'my-system', { path: join(root, 'my-system') })
+  assert.throws(() => merge.pickMoveIn(repo, incoming, proposal.id, { pair: 'surface.canvas', pick: 'use' }), /Renaming needs an agent/)
+  const uses = merge.renameUses(repo, 'surface.canvas')
+  assert.deepEqual(uses.files, [{ path: 'theme.ts', lines: [{ line: 1, text: 'export const bg = "bg-surface-canvas"' }, { line: 3, text: 'export const fg = tokens.surface.canvas' }] }])
+  assert.throws(() => merge.proposeRenameEdits(repo, 'surface.canvas', [{ path: 'theme.ts', line: 1, before: 'export const bg = "bg-surface-canvas"', after: 'export const bg = "bg-page"' }]), /Not every use is renamed: theme.ts/)
+  assert.throws(() => merge.proposeRenameEdits(repo, 'surface.canvas', [{ path: 'theme.ts', line: 2, before: 'wrong', after: 'x' }]), /doesn’t read/)
+  let origin = store.proposalsOf(repo).find(p => p.id === proposal.id)!.origin as Extract<typeof proposal.origin, { kind: 'move-in' }>
+  assert.equal(origin.pairs[0].pick, 'keep')
+  merge.proposeRenameEdits(repo, 'surface.canvas', [
+    { path: 'theme.ts', line: 1, before: 'export const bg = "bg-surface-canvas"', after: 'export const bg = "bg-page"' },
+    { path: 'theme.ts', line: 3, before: 'export const fg = tokens.surface.canvas', after: 'export const fg = tokens.page' }])
+  const now = store.proposalsOf(repo).find(p => p.id === proposal.id)!
+  origin = now.origin as typeof origin
+  assert.equal(origin.pairs[0].pick, 'use')
+  assert.deepEqual(now.changes.filter(c => c.kind === 'code').map(c => c.id).sort(), ['src/app.css', 'theme.ts'])
+  store.decideProposal(repo, proposal.id, 'apply')
+  assert.equal(readFileSync(join(repo.path, 'theme.ts'), 'utf8'), 'export const bg = "bg-page"\nexport const other = 1\nexport const fg = tokens.page\n')
+  assert.match(readFileSync(join(repo.path, 'src/app.css'), 'utf8'), /--page: #FFFFFF;/)
+})

@@ -1,5 +1,5 @@
 import { homeOf, homeState, moveIn, updateApp } from './home.ts'
-import { incomingOf, pickMoveIn } from './merge.ts'
+import { incomingOf, pickMoveIn, runRenames } from './merge.ts'
 import { spawn } from 'node:child_process'
 import { chooseFolder, folderInfo, localRepos } from './folders.ts'
 import { blankPlace, createBlank, createFolder } from './blank.ts'
@@ -181,7 +181,12 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           const input = z.object({ proposal: z.string().min(1).max(100), pair: z.string().min(1).max(160).optional(), pick: z.enum(['keep', 'use', 'unpair']) }).parse(payload)
           const origin = workspace(repo).proposals.find(item => item.id === input.proposal)?.origin
           if (origin?.kind !== 'move-in') throw new Error('This change has already been reviewed.')
-          pickMoveIn(repo, incomingOf(origin.source), input.proposal, { pair: input.pair, pick: input.pick })
+          // Use on a pair the code names another way: Declar's agent renames those uses when it is ready (D077); the pair turns
+          // to Use only once every use is renamed
+          const others = input.pick === 'use' ? origin.pairs.filter(pair => (!input.pair || pair.app === input.pair) && pair.elsewhere.length && !pair.agentEdits && pair.renaming !== 'running').map(pair => pair.app) : []
+          const agent = others.length > 0 && (await connections())[getSettings().profile.provider]?.state === 'ready'
+          if (!(agent && input.pair)) pickMoveIn(repo, incomingOf(origin.source), input.proposal, { pair: input.pair, pick: input.pick })
+          if (agent) void runRenames(repo, input.proposal, others).catch(() => undefined)
           return json(res, workspace(repo))
         }
         if (action === 'app-update') { await updateApp(repo, z.object({ app: z.string().min(1).max(4096) }).parse(payload).app); return json(res, homeState(repo)) }
