@@ -114,6 +114,7 @@ export const api = {
   agents: (repo: string, app?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents' + (app ? '?app=' + encodeURIComponent(app) : '')),
   agentsAppMove: (repo: string, from: string, to?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-app-move', { from, to }),
   blankPlace: () => request<{ path: string; name: string }>('/api/blank'),
+  createFolder: (path?: string) => request<Repo>('/api/folder/new', { path }),
   createBlank: (path?: string) => request<Workspace>('/api/blank', { path }),
   runs: (): Promise<Run[]> => isPublic ? Promise.resolve([]) : request('/api/runs'),
   limits: (provider: Provider): Promise<Limits> => isPublic ? Promise.resolve({ provider, meters: [] }) : request('/api/usage/' + provider, {}),

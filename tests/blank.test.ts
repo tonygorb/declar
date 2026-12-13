@@ -15,7 +15,7 @@ mkdirSync(bin, { recursive: true })
 writeFileSync(join(bin, 'grok'), '#!/bin/sh\nf=.grok/config.toml\nif [ "$2" = add ]; then mkdir -p .grok; printf \'[mcp_servers.%s]\\ncommand = "%s"\\nargs = [\\n    "mcp",\\n    "--repo",\\n    "%s",\\n]\\n\' "$3" "$7" "${10}" >> "$f"; fi\nif [ "$2" = remove ]; then : > "$f"; fi\n')
 chmodSync(join(bin, 'grok'), 0o755)
 process.env.PATH = bin + ':' + process.env.PATH
-const { createBlank } = await import('../server/blank.ts')
+const { createBlank, createFolder } = await import('../server/blank.ts')
 const agents = await import('../server/agents.ts')
 const { threads } = await import('../server/store.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -47,4 +47,13 @@ test('An app connects to the system: its settings go in the app, pointing at the
   const off = agents.disconnectAgent(system, 'grok', [], moved)
   assert.equal(off.apps.length, 0)
   assert.equal(existsSync(join(moved, '.grok', 'config.toml')), false)
+})
+
+test('Start from references drafts into a new folder: Git, no system yet, and no first turn', () => {
+  const repo = createFolder({ path: join(root, 'home', 'Projects', 'refs') })
+  assert.equal(repo.name, 'refs')
+  assert.ok(existsSync(join(repo.path, '.git')))
+  assert.ok(!existsSync(join(repo.path, '.declar')))
+  assert.equal(threads(repo).length, 0)
+  assert.throws(() => createFolder({ path: join(root, 'home', 'Projects', 'refs') }), /already has files/)
 })

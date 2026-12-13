@@ -60,7 +60,7 @@ export function linkReference(text: string): Reference | undefined {
 
 // ---------- 1 · References (screens references): what to start from, and where
 export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?: Repo; close: () => void; onBack: () => void; onDraft: (repo: Repo, references: Reference[]) => Promise<void> }) {
-  const choice = useRepoChoice(initial)
+  const choice = useRepoChoice(initial, { fresh: true })
   const [items, setItems] = useState<{ reference: Reference; thumb?: string }[]>([])
   const [text, setText] = useState('')
   const [error, setError] = useState('')
@@ -89,10 +89,10 @@ export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?
   const draft = async () => {
     // A link still in the field goes with the others
     const all = typed && room > 0 && !items.some(item => item.reference.kind === 'link' && typed.kind === 'link' && item.reference.url === typed.url) ? [...items, { reference: typed }] : items
-    if (!choice.repo || !all.length) return
+    if (!(choice.repo || choice.place) || !all.length) return
     if (all !== items) { setItems(all); setText('') }
     setBusy(true); setError('')
-    try { await onDraft(choice.repo, all.map(item => item.reference)) } catch (e) { setError((e as Error).message); setBusy(false) }
+    try { const repo = await choice.target(); if (repo) await onDraft(repo, all.map(item => item.reference)) } catch (e) { setError((e as Error).message); setBusy(false) }
   }
   // Open with the folder row final: wait for the repos read at start (readRepos), never "Looking for repos…" swapping in
   if (!choice.searched) return null
@@ -122,7 +122,7 @@ export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?
     <SourceRow choice={choice} plain />
     {(error || choice.error) && <p className="d-err">{error || choice.error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={onBack}>Back</button>
-      <button className="d-btn primary" disabled={!choice.repo || !(items.length || typed) || busy} onClick={() => void draft()}>Draft a system</button></div>
+      <button className="d-btn primary" disabled={!(choice.repo || choice.place) || !(items.length || typed) || busy} onClick={() => void draft()}>Draft a system</button></div>
   </Dialog>
 }
 

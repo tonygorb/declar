@@ -12,40 +12,50 @@ export type Chosen = Repo & { held?: number }
 
 /** The folder a dialog puts its project in. Starts at the given repo or the one used last; `held` is the version of a system
  *  the folder already has (sc-new-project-existing). While Clone from GitHub is open, the dialog shows it in its place. */
-export function useRepoChoice(initial?: Repo) {
-  // The repos read before (readRepos): the row opens final instead of "Looking for repos…" swapping to a repo
+export function useRepoChoice(initial?: Repo, options: { fresh?: boolean } = {}) {
+  // Nothing is picked unless the dialog opened inside a project (build questions, 13 Dec 11:55: no default from Home). With
+  // `fresh` (Start from references), it starts at a new folder, ~/Projects/my-system, made when the way completes.
   const known = knownRepos()
   const held = (repo?: Repo) => repo && known?.find(item => item.id === repo.id)?.held
-  const [repo, setRepo] = useState<Chosen | undefined>(() => initial ? { ...initial, held: held(initial) } : known?.[0])
-  const [searched, setSearched] = useState(!!known)
+  const [repo, setRepo] = useState<Chosen | undefined>(() => initial ? { ...initial, held: held(initial) } : undefined)
+  const [place, setPlace] = useState<string>()
+  const [searched, setSearched] = useState(!!known && (!!initial || !options.fresh))
   const [error, setError] = useState('')
   const [cloning, setCloning] = useState(false)
-  useEffect(() => { void readRepos().then(list => { if (!known) setRepo(current => current ?? list[0]) }).catch(e => setError(e.message)).finally(() => setSearched(true)) }, [])
+  useEffect(() => {
+    const reading = readRepos().catch(e => setError(e.message))
+    const placing = !initial && options.fresh ? api.blankPlace().then(found => setPlace(found.path), e => setError(e.message)) : undefined
+    void Promise.all([reading, placing]).finally(() => setSearched(true))
+  }, [])
   // Any folder: read first, so a system already in it shows on the row. Reading adds no project; the way does, once it completes.
   const open = async (path: string) => {
     const { scan: _scan, ...found } = await api.folder(path)
+    setPlace(undefined)
     setRepo(found)
   }
   const choose = async () => {
     setError('')
     try { const picked = await api.chooseFolder(); if (picked.path) await open(picked.path) } catch (e) { setError((e as Error).message) }
   }
-  const pick = (next: FoundRepo) => { setError(''); setRepo(next) }
+  const pick = (next: FoundRepo) => { setError(''); setPlace(undefined); setRepo(next) }
+  // The repo the way goes into: the one picked, or the new folder, made now
+  const target = async () => repo ?? (place ? await api.createFolder(place) : undefined)
   const cloned = (path: string) => { setCloning(false); setError(''); void open(path).catch(e => setError((e as Error).message)) }
-  return { repo, setRepo, choose, pick, error, setError, searched, cloning, setCloning, cloned, list: knownRepos }
+  return { repo, place, target, setRepo, choose, pick, error, setError, searched, cloning, setCloning, cloned, list: knownRepos }
 }
 export type RepoChoice = ReturnType<typeof useRepoChoice>
 
 /** The folder row: the repo, its path and what it holds; Change opens this Mac's repos, Choose a folder… and Clone from GitHub… */
 /** `plain`: the folder only, never "Git" or a branch (D056: Start blank and references never say repo or Git) */
 export function SourceRow({ choice, plain }: { choice: RepoChoice; plain?: boolean }) {
-  const { repo } = choice
+  const { repo, place } = choice
+  const folder = (path: string) => path.split('/').filter(Boolean).pop() ?? path
   const [menu, setMenu] = useState(false)
   const close = () => setMenu(false)
   const mac = (choice.list() ?? []).slice(0, 6)
   return <div className="repo" style={{ position: 'relative' }}><span className="oi"><RepoTile /></span>
-    <div><b>{repo ? repo.name : 'No repo yet'}</b><small>{repo ? home(repo.path) + (repo.held ? ' · Has a system · version ' + repo.held : plain ? '' : ' · Git · ' + repo.branch) : 'Any folder with a Git repo'}</small></div>
-    <button className={cx('d-btn on-window', menu && 'is-press')} aria-expanded={menu} onClick={() => setMenu(!menu)}>{repo ? 'Change' : 'Choose'}</button>
+    <div><b>{repo ? repo.name : place ? folder(place) : 'No repo yet'}</b><small>{!repo && place ? 'Saved in ' + home(place) + ' · no app needed yet' : repo ? home(repo.path) + (repo.held ? ' · Has a system · version ' + repo.held : plain ? '' : ' · Git · ' + repo.branch) : 'Any folder with a Git repo'}</small></div>
+    <button className={cx('d-btn on-window', menu && 'is-press')} aria-expanded={menu} onClick={() => setMenu(!menu)}>{repo || place ? 'Change' : 'Choose'}</button>
     {menu && <Popover className="d-menu srcm" style={{ width: 288 }} close={close}>
       {!!mac.length && <><div className="hd">On this Mac</div>
         {mac.map(item => <button key={item.id} className={cx('it', item.id === repo?.id && 'on')} onClick={() => { close(); choice.pick(item) }}>

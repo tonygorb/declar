@@ -19,16 +19,23 @@ export function blankPlace() {
   throw new Error('Choose a folder for the new system.')
 }
 
-/** Makes the folder (or uses an empty one the person chose), starts Git in it, writes an empty system and opens it. */
-export function createBlank(input: { path?: string }) {
+/** Makes the folder (or uses an empty one the person chose) and starts Git in it. Start from references drafts into it. */
+export function createFolder(input: { path?: string }) {
   const path = resolve(input.path || blankPlace().path)
   if (!empty(path)) throw new Error(basename(path) + ' already has files in it. Choose an empty folder, or a new one.')
-  if (!existsSync(dirname(path))) throw new Error('Declar can’t find ' + dirname(path) + '.')
+  // ~/Projects, the default's parent, is made when it isn't there yet; a folder the person chose must have a parent that is
+  if (dirname(path) !== projectsDir() && !existsSync(dirname(path))) throw new Error('Declar can’t find ' + dirname(path) + '.')
   mkdirSync(path, { recursive: true })
   const git = spawnSync('git', ['init', '--quiet'], { cwd: path, encoding: 'utf8' })
   if (git.status !== 0) throw new Error((git.stderr || 'Git couldn’t start in this folder.').trim())
   const repo = getRepo(path)
   rememberRepo(repo)
+  return repo
+}
+
+/** Makes the folder, starts Git in it, writes an empty system and opens it. */
+export function createBlank(input: { path?: string }) {
+  const repo = createFolder(input)
   initSystem(repo, { mode: 'blank', name: repo.name })
   // Declar's first turn in the new system (sc-blank-overview, D056 as redone on #172-#175): one sentence, and every way to
   // start sits here only, never on the page as well

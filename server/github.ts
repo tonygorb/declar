@@ -1,6 +1,6 @@
 // Clone from GitHub (D069 as redone on 13 Dec cards, frame clone-github): your repos, through the gh sign-in Declar
 // already uses for Publish. Declar holds no token; a repo already on this Mac says so, and the clone lands in a folder of its own.
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { localRepos } from './folders.ts'
@@ -71,6 +71,8 @@ export async function cloneRepo(input: { slug: string; path: string }) {
   if (!isAbsolute(input.path)) throw new Error('Choose a folder to clone into.')
   const path = resolve(input.path)
   if (!empty(path)) throw new Error(basename(path) + ' already has files in it. Choose another folder.')
+  // ~/Projects, the default's parent, is made when it isn't there yet
+  if (dirname(path) === join(homedir(), 'Projects')) mkdirSync(dirname(path), { recursive: true })
   if (!existsSync(dirname(path))) throw new Error('Declar can’t find ' + dirname(path) + '.')
   try { await command('gh', ['repo', 'clone', input.slug, path], dirname(path), 300000) }
   catch (error) {

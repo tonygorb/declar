@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { chooseFolder, folderInfo, localRepos } from './folders.ts'
-import { blankPlace, createBlank } from './blank.ts'
+import { blankPlace, createBlank, createFolder } from './blank.ts'
 import { clonePlace, cloneRepo, githubRepos, githubRepo } from './github.ts'
 import { adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, retryCapture, scan, startImport, stopImport } from './adopt.ts'
 import { codeOf, draftCodeTokens, fixFinding, lastCheck, noteDecision, runCheckLive } from './check.ts'
@@ -116,6 +116,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'GET' && url.pathname === '/api/github/place') return json(res, clonePlace(z.string().max(200).parse(url.searchParams.get('slug') ?? ''), url.searchParams.get('parent') || undefined))
       if (req.method === 'POST' && url.pathname === '/api/github/clone') return json(res, await cloneRepo(z.object({ slug: z.string().max(200), path: z.string().min(1).max(4096) }).parse(payload)))
       if (req.method === 'GET' && url.pathname === '/api/blank') return json(res, blankPlace())
+      if (req.method === 'POST' && url.pathname === '/api/folder/new') return json(res, createFolder(z.object({ path: z.string().min(1).max(4096).optional() }).parse(payload)))
       if (req.method === 'POST' && url.pathname === '/api/blank') return json(res, createBlank(z.object({ path: z.string().min(1).max(4096).optional() }).parse(payload)))
       // Read only: a folder's repo, the system it holds and what an import would find, without making it a project
       if (req.method === 'POST' && url.pathname === '/api/folder') { const info = folderInfo(z.object({ path: z.string().min(1).max(4096) }).parse(payload).path); return json(res, { ...info, scan: scan(info) }) }
