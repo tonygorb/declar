@@ -49,3 +49,18 @@ test('Trash is soonest to go first; 30 days on, Declar forgets it; Delete now fo
   store.rememberRepo(store.getRepo(e.path))
   assert.equal(store.trashed().length, 0)
 })
+
+test('A git worktree of a listed repo is not a second project: the main checkout shows, or the one Declar started in', () => {
+  const main = repo('wt-main')
+  execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'one'], { cwd: main.path })
+  const tree = join(root, 'wt-main', '.claude', 'worktrees', 'beta')
+  execFileSync('git', ['worktree', 'add', '-q', '-b', 'beta', tree], { cwd: main.path })
+  const beta = store.getRepo(tree)
+  store.rememberRepo(beta)
+  const other = repo('wt-other')
+  assert.notEqual(beta.id, main.id)
+  const ids = (prefer?: string) => store.projects(prefer).map(p => p.id).filter(id => [main.id, beta.id, other.id].includes(id)).sort()
+  assert.deepEqual(ids(), [main.id, other.id].sort())
+  // Declar started inside the worktree (the beta server) shows that checkout, once
+  assert.deepEqual(ids(beta.id), [beta.id, other.id].sort())
+})

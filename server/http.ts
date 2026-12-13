@@ -89,7 +89,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       }
       if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current: opened() ?? { id: '', name: basename(startDir || ''), path: startDir || '', branch: '' }, ...(openError ? { openError } : {}), appRepo: resolve(project), ...getSettings(), dataPath, version: '0.1.0' })
       if (req.method === 'GET' && url.pathname === '/api/connections') return json(res, await connections())
-      if (req.method === 'GET' && url.pathname === '/api/projects') return json(res, projects())
+      if (req.method === 'GET' && url.pathname === '/api/projects') return json(res, projects(opened()?.id))
       if (req.method === 'GET' && url.pathname === '/api/agents') return json(res, agentsOverview(outsideTools.map(tool => tool.name)))
       // Settings › Usage (sc-settings-usage, D063): Declar's agent runs in every project, and an agent's limits as it reports them
       if (req.method === 'GET' && url.pathname === '/api/runs') return json(res, allRuns())

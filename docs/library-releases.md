@@ -6,7 +6,8 @@ Duplicating the same system at another release opens Replaces (sc-library-replac
 
 To reach Replaces by hand, give a test repo a real Duplicate of Primer 11.0.0. The script runs the app's own Duplicate, themes
 answer and Apply, with the 11.0.0 package from `tests/fixtures/packages`. It is a dev script: it is not in the npm package, the
-app has no flag for it, and it refuses the real data folder (`~/.declar`) and a folder that already has a system.
+app has no flag for it, and it refuses the real data folder (`~/.declar`) and a folder that already has a system. It needs no
+network: it reads only the fixture. When something fails it says so in one sentence.
 
 ```bash
 node scripts/library/seed-release.ts /path/to/test-data /path/to/new-repo

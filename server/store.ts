@@ -453,8 +453,21 @@ function updateProposalAny(repo: Repo, id: string, revise: (item: Proposal) => P
 
 // Every project Declar knows, with what its card shows: the system's name, four of its colors and its font.
 const cardRoles = ['action.primary', 'ink.primary', 'ink.muted', 'surface.quiet']
-export function projects(): Project[] {
-  return settings().recent.map(card)
+// A git worktree of a repo is the same project, not a second one: projects sharing one Git common dir show once, the checkout
+// Declar was started in if it is one of them, else the main checkout (whose own .git is the common dir). Settings keep both.
+const commons = new Map<string, string>()
+export function commonDir(path: string) {
+  if (!commons.has(path)) { try { commons.set(path, realpathSync(gitSync(path, 'rev-parse', '--path-format=absolute', '--git-common-dir'))) } catch { commons.set(path, path) } }
+  return commons.get(path)!
+}
+export function distinctRepos<T extends { id: string; path: string }>(list: T[], prefer?: string): T[] {
+  const groups = new Map<string, T[]>()
+  for (const repo of list) { const key = commonDir(repo.path); groups.set(key, [...(groups.get(key) ?? []), repo]) }
+  const keep = new Set([...groups].map(([key, same]) => (same.find(repo => repo.id === prefer) ?? same.find(repo => join(repo.path, '.git') === key) ?? same[0]).id))
+  return list.filter(repo => keep.has(repo.id))
+}
+export function projects(prefer?: string): Project[] {
+  return distinctRepos(settings().recent, prefer).map(card)
 }
 function card(repo: Repo & { opened?: string }): Project {
   try {
