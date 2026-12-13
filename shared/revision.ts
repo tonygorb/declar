@@ -7,9 +7,12 @@ import { areaOf, type Area } from './check.ts'
 /** What the person asked for, read from their words (build questions, "Revision contrast line and scope"):
  *  - scope: the areas the request names. Redo colors or Redo type, or a message that names one area, changes only that area;
  *    with "keep everything else", "only" or "just" it locks every value outside the areas it names.
- *  - reference: "less Linear" covers exactly the values whose stored source is that reference; the rest stay.
+ *  - references: "less Linear" covers exactly the values whose stored source is that reference, and "less Linear, the warm Are.na
+ *    feel" the values from either; the rest stay. A reference counts only as "less X", "more X", "like X", "X's" (X its name
+ *    or its address) or its full address ("are.na", "linear.app"); the bare name never does (build questions, "Check asks first,
+ *    build calls" 4)
  *  - merge: the person asked to merge tokens. */
-export type RevisionAsk = { scope?: Area[]; reference?: { name: string; from: string }; merge: boolean }
+export type RevisionAsk = { scope?: Area[]; references?: { name: string; from: string }[]; merge: boolean }
 const areaWords: [Area, RegExp][] = [
   ['Color', /\b(colou?rs?|palette)\b/], ['Typography', /\b(type|typography|fonts?|type ?scale|text sizes?)\b/],
   ['Radius and borders', /\b(radius|radii|corners?|rounding|roundness|borders?|hairlines?)\b/], ['Spacing', /\b(spacing|space|padding|gaps?|margins?)\b/],
@@ -20,13 +23,21 @@ export function revisionAsk(text: string, references: string[] = []): RevisionAs
   const named = areaWords.filter(([, re]) => re.test(words)).map(([area]) => area)
   const keep = /\b(keep everything else|keep the rest|only|just)\b/.test(words)
   // A reference is named by its site's first word, as people say it ("Linear" for linear.app)
-  const plain = (text: string) => ' ' + text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' '
-  const reference = references.map(from => ({ from, word: plain(from.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[./]/)[0]).trim() }))
-    .find(item => item.word.length > 1 && plain(text).includes(' ' + item.word + ' '))
-  const nameIn = reference ? text.match(new RegExp(reference.word.split(' ').join('[^a-z0-9]+'), 'i'))?.[0] : undefined
+  const found = references.flatMap(from => {
+    const address = from.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')
+    const name = address.split('.')[0]
+    const esc = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    // The address as a whole token, dots included; the name only in "less X", "more X", "like X" or "X's"
+    const whole = new RegExp('(?<![\\w.-])' + esc(address) + '(?![\\w-]|\\.\\w)', 'i')
+    const phrased = new RegExp('\\b(?:less|more|like)\\s+(' + esc(name) + ')(?![\\w.-]|\\.\\w)|(?<![\\w.-])(' + esc(name) + ')[’\']s\\b', 'i')
+    const hit = text.match(whole) ?? text.match(phrased)
+    if (!hit || name.length < 2) return []
+    const said = hit[2] ?? hit[1] ?? hit[0]
+    return [{ from, name: said.charAt(0).toUpperCase() + said.slice(1) }]
+  })
   return {
     ...(named.length && (keep || named.length === 1) ? { scope: named } : {}),
-    ...(reference ? { reference: { from: reference.from, name: nameIn ? nameIn.charAt(0).toUpperCase() + nameIn.slice(1) : reference.from } } : {}),
+    ...(found.length ? { references: found } : {}),
     merge: /\b(merge|combine|collapse|fewer|same as|consolidate)\b/.test(words)
   }
 }
@@ -56,31 +67,28 @@ function shown(tokens: Map<string, Token>, key: string, mode: string | undefined
   return '#' + hex(r) + hex(g) + hex(b) + ((parsed.data.alpha ?? 1) < 1 ? hex(parsed.data.alpha!) : '')
 }
 
-/** What is wrong with a revision, in words the agent can act on; empty when it may be shown */
-export function revisionIssues(before: Change[], after: Change[], ask: RevisionAsk): string[] {
-  const issues: string[] = []
+type Found = { asked: string[]; outside: string[]; merged: { keys: string[]; value: string; mode?: string; before: number }[] }
+function inspect(before: Change[], after: Change[], ask: RevisionAsk): Found {
   const was = tokensOf(before), now = tokensOf(after)
   const modes = modesOf(after).length ? modesOf(after) : modesOf(before)
-  // 1. A scoped redo changes only what it names: its areas, or the values from the reference it names
-  if (ask.scope || ask.reference) {
-    const outside: string[] = []
+  const outside: string[] = [], merged: Found['merged'] = []
+  const froms = new Set((ask.references ?? []).map(item => item.from))
+  // 1. A scoped redo changes only what it names: its areas, or the values from the references it names
+  if (ask.scope || froms.size) {
     for (const key of new Set([...was.keys(), ...now.keys()])) {
       const old = was.get(key), next = now.get(key)
       const token = (next ?? old)!
       if (ask.scope && !ask.scope.includes(areaOf(key, token))) { if (JSON.stringify(valueOf(old)) !== JSON.stringify(valueOf(next))) outside.push(key); continue }
-      if (!ask.reference) continue
-      const free = (mode: string | undefined) => fromIn(old, mode) === ask.reference!.from
+      if (!froms.size) continue
+      const free = (mode: string | undefined) => froms.has(fromIn(old, mode) ?? '')
       const moved = [undefined, ...new Set([...Object.keys(old?.modes ?? {}), ...Object.keys(next?.modes ?? {})])].some(mode =>
         !free(mode) && JSON.stringify(mode ? old?.modes?.[mode] ?? old?.value : old?.value) !== JSON.stringify(mode ? next?.modes?.[mode] ?? next?.value : next?.value))
       if (moved || (!old && next) || (old && !next && !free(undefined))) outside.push(key)
     }
-    const asked = [...(ask.scope ?? []).map(area => area === 'Color' ? 'the colors' : area === 'Typography' ? 'the type' : area === 'Radius and borders' ? 'the corners and borders' : 'the ' + area.toLowerCase()), ...(ask.reference ? ['the values from ' + ask.reference.name] : [])]
-    if (outside.length) issues.push('The person asked to change ' + asked.join(' and ') + ' only, but this revision also changes ' + outside.slice(0, 6).join(', ') + (outside.length > 6 ? ' and ' + (outside.length - 6) + ' more' : '') + '. Keep every other value exactly as it was.')
   }
   // 2. Colors that were different stay different, unless the person asked to merge them
   if (!ask.merge) {
     const keys = [...was.keys()].filter(key => was.get(key)!.type === 'color' && now.get(key)?.type === 'color')
-    const merged: string[] = []
     for (const mode of modes.length ? modes : [undefined]) {
       const m = mode && mode !== modes[0] ? mode : undefined
       const groups = new Map<string, string[]>()
@@ -90,10 +98,31 @@ export function revisionIssues(before: Change[], after: Change[], ask: RevisionA
       }
       for (const [value, group] of groups) {
         const distinctBefore = new Set(group.map(key => shown(was, key, m)))
-        if (group.length > 1 && distinctBefore.size > 1) merged.push(group.join(', ') + ' are all ' + value + (mode ? ' in ' + mode : '') + ' now; before they were ' + distinctBefore.size + ' different values')
+        if (group.length > 1 && distinctBefore.size > 1) merged.push({ keys: group, value, ...(mode ? { mode } : {}), before: distinctBefore.size })
       }
     }
-    if (merged.length) issues.push('This revision makes colors that were different the same: ' + merged.slice(0, 4).join('; ') + '. Keep them distinct; the person didn’t ask to merge them.')
   }
-  return issues
+  const asked = [...(ask.scope ?? []).map(area => area === 'Color' ? 'the colors' : area === 'Typography' ? 'the type' : area === 'Radius and borders' ? 'the corners and borders' : 'the ' + area.toLowerCase()),
+    ...(ask.references?.length ? ['the values from ' + ask.references.map(item => item.name).join(' or ')] : [])]
+  return { asked, outside, merged }
+}
+const listed = (keys: string[]) => keys.slice(0, 6).join(', ') + (keys.length > 6 ? ' and ' + (keys.length - 6) + ' more' : '')
+
+/** What is wrong with a revision, in words the agent can act on; empty when it may be shown. These go to the agent only:
+ *  the person never sees a refusal (usability redo-guard-ca6d3cb) */
+export function revisionIssues(before: Change[], after: Change[], ask: RevisionAsk): string[] {
+  const { asked, outside, merged } = inspect(before, after, ask)
+  return [
+    ...(outside.length ? ['The person asked to change ' + asked.join(' and ') + ' only, but this revision also changes ' + listed(outside) + '. Keep every other value exactly as it was.'] : []),
+    ...(merged.length ? ['This revision makes colors that were different the same: ' + merged.slice(0, 4).map(item => item.keys.join(', ') + ' are all ' + item.value + (item.mode ? ' in ' + item.mode : '') + ' now; before they were ' + item.before + ' different values').join('; ') + '. Keep them distinct; the person didn’t ask to merge them.'] : [])
+  ]
+}
+/** When every try was refused, Declar's own line to the person: what it couldn't change and why, plainly */
+export function refusedLine(before: Change[], after: Change[], ask: RevisionAsk) {
+  const { outside, merged } = inspect(before, after, ask)
+  const why = [
+    ...(outside.length ? ['also changed ' + listed(outside) + ', which you asked to keep'] : []),
+    ...(merged.length ? ['made ' + merged[0].keys.join(' and ') + ' the same color' + (merged[0].mode ? ' in ' + merged[0].mode : '') + ', and you didn’t ask to merge them'] : [])
+  ]
+  return why.length ? 'The draft is unchanged: the revision I made ' + why.join(', and ') + '.' : ''
 }

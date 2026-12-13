@@ -1,7 +1,7 @@
 // Guards on a references draft's revision (usability b1-redo-return-96dfbe0), and the contrast counts Declar states itself
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fromReference, revisionAsk, revisionIssues } from '../shared/revision.ts'
+import { fromReference, refusedLine, revisionAsk, revisionIssues } from '../shared/revision.ts'
 import { contrastChangeNote, contrastPairs } from '../shared/contrast.ts'
 import { applyChanges, emptySystem, hexColor, validateSystem, type Change } from '../shared/system.ts'
 
@@ -51,13 +51,25 @@ test('the asks: keep, only and just lock what the request doesn’t name; a refe
   assert.deepEqual(revisionAsk('Rounder corners, keep everything else'), { scope: ['Radius and borders'], merge: false })
   assert.deepEqual(revisionAsk('just the colors and the type'), { scope: ['Color', 'Typography'], merge: false })
   assert.deepEqual(revisionAsk('colors and type, warmer'), { merge: false }, 'two areas without keep: as today')
-  assert.deepEqual(revisionAsk('less Linear', ['are.na', 'linear.app']), { reference: { from: 'linear.app', name: 'Linear' }, merge: false })
-  assert.equal(revisionAsk('more linear spacing', []).reference, undefined)
+})
+
+// build questions, "Check asks first, build calls" 4, and usability redo-guard-ca6d3cb (Are.na split at its dot)
+test('a reference counts only as less/more/like X, X’s, or its full address, dots included; several make a union', () => {
+  const refs = ['https://www.are.na/', 'https://linear.app/', 'https://teenage.engineering/']
+  const names = (text: string) => revisionAsk(text, refs).references?.map(item => item.from + '=' + item.name)
+  assert.deepEqual(names('Less Linear please. I like the warm Are.na feel more. Keep everything else.'), ['https://www.are.na/=Are.na', 'https://linear.app/=Linear'])
+  assert.deepEqual(names('less linear'), ['https://linear.app/=Linear'])
+  assert.deepEqual(names('like Teenage'), ['https://teenage.engineering/=Teenage'])
+  assert.deepEqual(names('more like teenage.engineering'), ['https://teenage.engineering/=Teenage.engineering'])
+  assert.deepEqual(names('Linear’s corners'), ['https://linear.app/=Linear'])
+  assert.deepEqual(names('drop linear.app'), ['https://linear.app/=Linear.app'])
+  assert.equal(names('a linear type scale'), undefined, 'the bare name never counts')
+  assert.equal(names('are you sure? are na'), undefined)
 })
 
 test('"less Linear" changes only the values whose source is Linear, in any area', () => {
   const before = [modes, sourced(color('surface.page', '#f5f1f0', '#08090a'), 'are.na', { Dark: 'linear.app' }), sourced(radius('radius.control', 6), 'linear.app'), sourced(radius('radius.panel', 12), 'are.na')]
-  const ask = { reference: { from: 'linear.app', name: 'Linear' }, merge: false }
+  const ask = { references: [{ from: 'linear.app', name: 'Linear' }], merge: false }
   // Linear's 6px corner and Linear's dark page may change
   assert.deepEqual(revisionIssues(before, [modes, color('surface.page', '#f5f1f0', '#1a1a1a'), radius('radius.control', 4), radius('radius.panel', 12)], ask), [])
   // Are.na's 12px panel radius and Are.na's light page stay
@@ -71,4 +83,13 @@ test('action.link is text on surfaces, never a fill an on-token goes on', () => 
   const system = validateSystem(applyChanges(emptySystem('Draft'), [color('surface.page', '#ffffff'), color('action.primary', '#3d46c2'), color('action.link', '#3d46c2'), color('ink.onAction', '#ffffff'), color('action.focus', '#3d46c2')]))
   const pairs = contrastPairs(system).map(pair => pair.fg + ' on ' + pair.bg + ' ' + pair.need)
   assert.deepEqual(pairs.sort(), ['action.focus on surface.page 3', 'action.link on surface.page 4.5', 'ink.onAction on action.primary 4.5'])
+})
+
+test('values from either named reference may change; a refused revision gets Declar’s plain line', () => {
+  const before = [modes, sourced(color('surface.page', '#f5f1f0', '#08090a'), 'are.na', { Dark: 'linear.app' }), sourced(radius('radius.control', 6), 'linear.app'), sourced(radius('radius.panel', 12), 'are.na'), sourced(radius('radius.chip', 4), null)]
+  const ask = { references: [{ from: 'linear.app', name: 'Linear' }, { from: 'are.na', name: 'Are.na' }], merge: false }
+  assert.deepEqual(revisionIssues(before, [modes, color('surface.page', '#faf6f2', '#1a1918'), radius('radius.control', 4), radius('radius.panel', 10), radius('radius.chip', 4)], ask), [])
+  const refused = [modes, color('surface.page', '#faf6f2', '#1a1918'), radius('radius.control', 4), radius('radius.panel', 10), radius('radius.chip', 8)]
+  assert.equal(revisionIssues(before, refused, ask).length, 1)
+  assert.equal(refusedLine(before, refused, ask), 'The draft is unchanged: the revision I made also changed radius.chip, which you asked to keep.')
 })

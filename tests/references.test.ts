@@ -1,3 +1,4 @@
+import type { Change } from '../shared/system.ts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
@@ -256,4 +257,31 @@ test('less of a reference the draft has nothing from: Declar says so and the age
   assert.equal(messages.at(-1)!.text, 'Nothing in the draft comes from Settings-dark.')
   assert.deepEqual(messages.at(-1)!.next?.map(step => step.label), ['Apply', 'Redo colors', 'Redo type'])
   assert.deepEqual(store.workspace(target).proposals[0].changes, before)
+})
+
+// usability redo-guard-ca6d3cb: "Are.na" was split at its dot, so the exact request was refused every time
+test('the exact redo: less Linear, the warm Are.na feel, keep everything else', async () => {
+  const target = repo('dotted')
+  await run(target, { text: 'Start from settings-dark.png.', references: [image] })
+  const [draft] = store.workspace(target).proposals
+  const thread = store.threads(target)[0]
+  // The draft as two link references would leave it: its colors from Are.na in Light and Linear in Dark
+  store.saveThread(target, { ...thread, references: [...(thread.references ?? []), { kind: 'link', url: 'https://www.are.na/' }, { kind: 'link', url: 'https://linear.app/' }] })
+  const credit = (muted: boolean) => store.updateProposal(target, draft.id, item => ({ ...item, changes: item.changes.map(change => change.kind === 'token' && change.value && (change.value as { type: string }).type === 'color'
+    ? { ...change, value: { ...(change.value as object), extensions: { 'org.declar.reference': muted && change.id === 'ink.muted' ? { from: null } : { from: 'www.are.na', modes: { Dark: { from: 'linear.app' } } } } } } as unknown as Change : change) }))
+  credit(false)
+  const request = 'Less Linear please. I like the warm Are.na feel more. Keep everything else.'
+  await run(target, { text: request, thread: thread.id })
+  assert.ok(store.workspace(target).proposals[0].revised, 'the revision goes through')
+  assert.doesNotMatch(store.threads(target)[0].messages.at(-1)!.text, /Are only|rejected|error|rephrase/i)
+  // A try that changes a value from neither (ink.muted's own Dark is from Linear here, so make it move a radius instead) is refused,
+  // and Declar's own line replaces the agent's account
+  credit(true)
+  const before = store.workspace(target).proposals[0].changes
+  process.env.FAKE_CLAUDE_COLLAPSE = '1'
+  try { await run(target, { text: request, thread: thread.id }) } finally { delete process.env.FAKE_CLAUDE_COLLAPSE }
+  assert.deepEqual(store.workspace(target).proposals[0].changes, before)
+  const last = store.threads(target)[0].messages.at(-1)!
+  assert.match(last.text, /^The draft is unchanged: the revision I made also changed ink\.muted, which you asked to keep/)
+  assert.deepEqual(last.next?.map(step => step.label), ['Apply', 'Redo colors', 'Redo type'])
 })

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -61,7 +61,11 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       const pending = proposalsOf(repo).find(item => item.id === draft && item.status === 'pending')
       const changes = (input as { changes?: unknown })?.changes
       const issues = pending && Array.isArray(changes) ? revisionIssues(pending.changes, changes as Change[], ask) : []
-      if (issues.length) throw new Error('Not drafted. ' + issues.join(' ') + ' Call propose_change again with the whole draft.')
+      if (issues.length) {
+        // The last refused try, so Declar can tell the person plainly if no try passes (usability redo-guard-ca6d3cb)
+        try { writeFileSync(context.guard + '.refused', JSON.stringify(changes)) } catch { /* the refusal still stands */ }
+        throw new Error('Not drafted. ' + issues.join(' ') + ' Call propose_change again with the whole draft.')
+      }
     }
     const proposal = draftProposal(repo, input, context.author || 'External agent', context.base, context.origin)
     context.onProposal?.(proposal.id)
