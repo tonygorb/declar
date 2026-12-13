@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { logoPath } from './app/hub/logo.ts'
 import { ArrowUpRight, BadgeCheck, Check, ChevronDown, CircleAlert, Command, X } from 'lucide-react'
 
 export function Logo({ size = 30 }: { size?: number }) {
-  return <span className="logo" style={{ width: size, height: size }} aria-hidden="true"><span /><span /><span /></span>
+  // D013 final: the D on a tile, the design's path (src/app/hub/logo.ts)
+  return <span className="logo" style={{ width: size, height: size }} aria-hidden="true"><svg viewBox="0 0 140 124" fill="currentColor"><path d={logoPath} /></svg></span>
 }
 
 export function Button({ tone = 'secondary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: 'primary' | 'secondary' | 'quiet' | 'danger' }) {

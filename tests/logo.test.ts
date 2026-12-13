@@ -38,6 +38,35 @@ test('no other copy of a logo is drawn in the source', () => {
   assert.deepEqual(holders.map(path => path.slice(root.length)), ['src/app/hub/logo.ts'])
 })
 
+test('every D drawn in the source is the D013 path, and no older mark is left', () => {
+  const files: string[] = []
+  const walk = (dir: string) => { for (const name of readdirSync(dir)) { const path = join(dir, name); if (statSync(path).isDirectory()) walk(path); else if (/\.(tsx?|html|svg)$/.test(name)) files.push(path) } }
+  walk(join(root, 'src'))
+  for (const path of files) {
+    const text = readFileSync(path, 'utf8')
+    // A D is a path in the logo's 140 by 124 box, or a path that starts as the D does; either must be logoPath
+    for (const m of text.matchAll(/viewBox="0 0 140 124"[^>]*>\s*<path d=(?:"([^"]*)"|\{(\w+)\})/g)) assert.ok(m[1] === logoPath || m[2] === 'logoPath', path.slice(root.length) + ': ' + (m[1] ?? m[2]))
+    for (const m of text.matchAll(/d="(M0 0H\d[^"]*)"/g)) assert.equal(m[1], logoPath, path.slice(root.length))
+    // The three skewed bars (the mark before D013)
+    assert.ok(!/className="logo"[^>]*>\s*<span \/><span \/><span \/>/.test(text), path.slice(root.length) + ' draws the old mark')
+  }
+})
+
+test('every Declar tile is dark in Dark mode (D013 final: gray-800 tile, light D, faint top rim; never a white tile)', () => {
+  const tsx: string[] = []
+  const walk = (dir: string) => { for (const name of readdirSync(dir)) { const path = join(dir, name); if (statSync(path).isDirectory()) walk(path); else if (/\.tsx$/.test(name)) tsx.push(path) } }
+  walk(join(root, 'src/app'))
+  // The class of each element that holds the D: <span className="x"><Logo …/> or <Icon name="logo" …/>
+  const tiles = new Set<string>()
+  for (const path of tsx) for (const m of readFileSync(path, 'utf8').matchAll(/className="([\w-]+)"[^>]*>\s*<(?:Logo\b|Icon name="logo")/g)) tiles.add(m[1])
+  assert.ok(tiles.size >= 4, [...tiles].join(', '))
+  const css = readFileSync(join(root, 'src/app/hub/components.css'), 'utf8')
+  const rule = /\[data-theme="dark"\] :is\(([^)]*)\) \{ background: #282828; color: #f5f5f5; box-shadow: inset 0 \.5px 0 rgb\(255 255 255 \/ \.14\); \}/.exec(css)
+  assert.ok(rule, 'the dark tile rule')
+  const listed = rule![1].split(',').map(item => item.trim().split(' ').pop()!.replace(/^\./, ''))
+  for (const tile of tiles) assert.ok(listed.includes(tile), tile + ' has no dark tile in Dark')
+})
+
 test('two projects with one title each add their folder, and only then', () => {
   const folders = clashingFolders([
     { id: 'a', title: 'Declar Starter', path: '/Users/t/Desktop/declar' },
