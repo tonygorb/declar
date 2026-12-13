@@ -1,4 +1,5 @@
 import type { Proposal, System } from './system.ts'
+import type { SummaryFacts } from './changes.ts'
 
 // The agents Declar runs in its composer, each on its own sign-in (card 12 Dec 21:18). Cursor stays an outside agent.
 export const providers = ['claude', 'codex', 'opencode', 'grok'] as const
@@ -25,7 +26,8 @@ export type TurnNext = { icon: string; label: string; action: string }
 export type Reference = { kind: 'link'; url: string } | { kind: 'image'; name: string; width: number; height: number; palette: { hex: string; share: number }[] }
 export type ChatMessage = { role: 'user' | 'assistant'; text: string; attached?: string[]; proposals?: string[]; sources?: string[]; error?: boolean; steps?: TurnStep[]; question?: TurnQuestion; next?: TurnNext[]
   // An agent run's record: the steps it took ("see what I did") and how long it ran
-  log?: TurnStep[]; seconds?: number; at?: string }
+  log?: TurnStep[]; seconds?: number; at?: string
+  /** Declar's message about an import, written out again from these when read (shared/changes.ts summaryText) */ facts?: SummaryFacts }
 export type Thread = { id: string; title: string; provider: Provider; session?: string; messages: ChatMessage[]; created: string; kind?: 'references' | 'library' | 'figma' | 'move-in'; references?: Reference[]; facts?: unknown[] }
 export type ComposerEvent =
   | { type: 'delta'; text: string }

@@ -15,7 +15,7 @@ import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-
 import { afterRest, figmaRestToResolver, isFigmaRest } from '../shared/figma-rest.ts'
 import { codeNames } from '../shared/generated.ts'
 import { howChanged } from '../shared/reimport.ts'
-import { importCounts } from '../shared/changes.ts'
+import { importCounts, summaryText, type SummaryFacts } from '../shared/changes.ts'
 import { inSystemNames } from '../shared/figma-names.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
@@ -205,13 +205,13 @@ export type ImportRun = {
   /** Capture again (design answer, 13 Dec 18:46): only the screens again. The import's own conversation stays as it was
    *  (history); progress shows on Screens; the line at the end, and any question, go to the conversation open when it began. */
   recapture?: { thread: string; started: string; history: Pick<ImportRun, 'steps' | 'status' | 'started' | 'finished' | 'captures'> & { ask?: ImportRun['ask']; error?: string; output?: string; install?: string }; before: Record<string, string>; line?: string }
-  captures: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; questions: Question[]; changes: Change[]; summary: string
+  captures: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; questions: Question[]; changes: Change[]; summary: string; /** What the summary says, written out again when read */ facts?: SummaryFacts
   source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[]; /** Every file read, when there was more than one, and the file each token came from */ files?: string[]; from?: Record<string, string> }
 }
 const runFile = 'import.json'
 const active = new Map<string, { abort: AbortController; app?: Running }>()
 // A run saved before D092 may hold a merge question: it's gone, and both values stay as they came in
-export const importRun = (repo: Repo) => { const run = readData<ImportRun | null>(repo, runFile, null); if (run) run.questions = run.questions.filter(q => (q.kind as string) !== 'merge'); return run }
+export const importRun = (repo: Repo) => { const run = readData<ImportRun | null>(repo, runFile, null); if (run) { run.questions = run.questions.filter(q => (q.kind as string) !== 'merge'); if (run.facts) run.summary = summaryText(run.facts) } return run }
 const save = (repo: Repo, run: ImportRun) => { writeData(repo, runFile, run); return run }
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 const home = (path: string) => process.env.HOME && path.startsWith(process.env.HOME + '/') ? '~' + path.slice(process.env.HOME.length) : path
@@ -283,7 +283,7 @@ export function startImport(repo: Repo) {
   const listed = all.length && !['dev', 'start', 'serve'].includes(all[0].script) ? all.map(({ script, line, storybook }) => ({ script, command: line, ...(storybook ? { storybook } : {}) })) : undefined
   const run: ImportRun = {
     thread: thread.id, started: thread.created, status: 'asking', steps, folder: home(repo.path), captures: [], proposal: proposal.id, questions, changes,
-    summary: summary(best, result, plan, questions), command: dev?.command, script: dev?.script, ...(listed ? { scripts: listed } : {}), ask: dev ? 'run' : 'url', trusted: previous?.trusted,
+    summary: summaryText(summaryFacts(best, result, plan, questions)), facts: summaryFacts(best, result, plan, questions), command: dev?.command, script: dev?.script, ...(listed ? { scripts: listed } : {}), ask: dev ? 'run' : 'url', trusted: previous?.trusted,
     ...(dev && notInstalled(repo) ? { install: dev.manager + ' install' } : {}),
     source: { file: best.file, kind: best.kind, tokens: tokens.length, colors, modes, ...(files.length > 1 ? { files: files.map(file => file.file), from } : {}) }
   }
@@ -298,29 +298,12 @@ function swatch(system: System, key: string) {
   try { const rgb = toRgb(resolveToken(system.tokens, key).value as DtcgColor); return rgb ? hexOf(rgb) : key } catch { return key }
 }
 
-// The modes an import adds, by name ("a brand_b_light", "brand_b_light and brand_c_light")
-const newModesOf = (imported: ImportPlan) => imported.newModes.length === 1 ? 'a ' + imported.newModes[0] : imported.newModes.length ? imported.newModes.join(' and ') : 'a new mode'
-function summary(best: Read, result: ReturnType<typeof importTokens>, imported: ImportPlan, questions: Question[]) {
+function summaryFacts(best: Read, result: ReturnType<typeof importTokens>, imported: ImportPlan, questions: Question[]): SummaryFacts {
   const tokens = Object.entries(result.tokens)
-  const colors = tokens.filter(([, token]) => token.type === 'color')
-  const known = imported.replaced.length + imported.moded.length + imported.matching + imported.clashes.length
-  const other = tokens.length - colors.length
-  const modes = result.modes ?? []
-  const lead = (best.kind === 'css' ? 'Your CSS defines ' : 'Your tokens file holds ') + plural(colors.length, 'color') + (other ? ' and ' + plural(other, 'other token') : '') + (modes.length > 1 ? ', in ' + modes.join(' and ') : '') + '.'
-  // Same name, other value: said outright, never "updates the rest" (bug 2): the change replaces them, and they lead it
-  // Design's words (design questions, 02fd62c labels): "326 of them are already tokens: 191 match, 6 get new values,
-  // 129 get a brand_b_light value. It adds 26."
-  const parts = [imported.matching && imported.matching + (imported.matching === 1 ? ' matches' : ' match'),
-    imported.replaced.length && (imported.replaced.length === 1 ? '1 gets a new value' : imported.replaced.length + ' get new values'),
-    imported.moded.length && imported.moded.length + (imported.moded.length === 1 ? ' gets ' : ' get ') + newModesOf(imported) + ' value' + (imported.newModes.length > 1 ? 's' : '')].filter(Boolean)
-  const clash = imported.clashes.length ? ' ' + plural(imported.clashes.length, 'is', 'are') + ' another type, so I’ll ask before replacing ' + (imported.clashes.length === 1 ? 'it.' : 'them.') : ''
-  const plan = known ? ' ' + plural(known, 'is', 'are').replace(/^(\d+) /, '$1 of them ') + ' already tokens' + (parts.length ? ': ' + parts.join(', ') : '') + '.' + clash + (imported.added.length ? ' It adds ' + imported.added.length + '.' : '') : ' I’d bring them in as ' + plural(tokens.length, 'token') + '.'
-  // D072 (design questions, bug 93): nothing is dropped; what Declar can't read yet comes in as written, counted here
-  // The same count the change's card and page show (shared importCounts)
-  const unread = importCounts(imported.changes).kept
-  const kept = unread ? ' ' + plural(unread, 'value') + ' Declar can’t read yet ' + (unread === 1 ? 'comes' : 'come') + ' in as written.' : ''
-  const ask = kept + (questions.length ? ' It’s one change on the right. ' + (questions.length === 1 ? 'One thing is yours to decide.' : questions.length + ' things are yours to decide.') : ' It’s one change on the right, with nothing to decide.')
-  return lead + plan + ask
+  const colors = tokens.filter(([, token]) => token.type === 'color').length
+  // D072 (design questions, bug 93): nothing is dropped; what Declar can't read yet comes in as written, counted with the
+  // same count the change's card and page show (shared importCounts)
+  return { kind: best.kind, colors, other: tokens.length - colors, modes: result.modes ?? [], matching: imported.matching, replaced: imported.replaced.length, moded: imported.moded.length, newModes: imported.newModes, clashes: imported.clashes.length, added: imported.added.length, kept: importCounts(imported.changes).kept, questions: questions.length, tokens: tokens.length }
 }
 
 function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
@@ -329,7 +312,7 @@ function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
   active.delete(repo.id)
   const thread = threads(repo).find(item => item.id === run.thread)
   if (thread && !run.recapture && !thread.messages.some(message => message.role === 'assistant')) {
-    thread.messages.push({ role: 'assistant', text: run.summary, proposals: run.proposal ? [run.proposal] : [] })
+    thread.messages.push({ role: 'assistant', text: run.summary, ...(run.facts ? { facts: run.facts } : {}), proposals: run.proposal ? [run.proposal] : [] })
     saveThread(repo, thread)
   }
   return save(repo, run)

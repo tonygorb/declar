@@ -97,6 +97,8 @@ function valuesLine(system: Pick<System, 'modes' | 'settings'>, token: Token, id
 export function touches(proposal: Pick<Proposal, 'changes'>) {
   const n = (kind: Change['kind']) => proposal.changes.filter(change => change.kind === kind).length
   const lines = proposal.changes.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? change.value.edits.length : 0), 0)
+  // An import (a mode list or values kept as written come with it): the same count its card and message give, in founder words
+  if (n('modes') || n('unread')) { const c = importCounts(proposal.changes); return [c.tokens.toLocaleString('en-US') + (c.tokens === 1 ? ' token' : ' tokens'), c.kept ? c.kept.toLocaleString('en-US') + ' kept as written' : '', c.modes > 1 ? plural(c.modes, 'mode') : '', lines ? plural(lines, 'line') : ''].filter(Boolean).join(' · ') }
   return [n('token') && plural(n('token'), 'token'), n('component') && plural(n('component'), 'component'), n('guideline') && plural(n('guideline'), 'guideline'),
     n('modes') && 'modes', lines && plural(lines, 'line')].filter(Boolean).join(', ')
 }
@@ -237,4 +239,23 @@ export function importLine(changes: Change[], lead = 'from the file') {
   const n = importCounts(changes)
   const count = (value: number, one: string, many = one + 's') => value.toLocaleString('en-US') + ' ' + (value === 1 ? one : many)
   return [n.total.toLocaleString('en-US') + ' ' + lead, count(n.tokens, 'token'), n.kept ? n.kept.toLocaleString('en-US') + ' kept as written' : '', n.modes > 1 ? count(n.modes, 'mode') : ''].filter(Boolean).join(' · ')
+}
+
+/** What Declar's message about an import says, saved with the run so the message is written from it each time the run is
+ *  read: a run saved by an earlier version reads in today's words (usability recheck-02fd62c) */
+export type SummaryFacts = { kind: string; colors: number; other: number; modes: string[]; matching: number; replaced: number; moded: number; newModes: string[]; clashes: number; added: number; kept: number; questions: number; tokens: number }
+export function summaryText(f: SummaryFacts) {
+  const known = f.replaced + f.moded + f.matching + f.clashes
+  const lead = (f.kind === 'css' ? 'Your CSS defines ' : 'Your tokens file holds ') + plural(f.colors, 'color') + (f.other ? ' and ' + plural(f.other, 'other token') : '') + (f.modes.length > 1 ? ', in ' + f.modes.join(' and ') : '') + '.'
+  const newModes = f.newModes.length === 1 ? 'a ' + f.newModes[0] : f.newModes.length ? f.newModes.join(' and ') : 'a new mode'
+  // Same name, other value: said outright, never "updates the rest" (bug 2). Design's words (design questions, 02fd62c
+  // labels): "326 of them are already tokens: 191 match, 6 get new values, 129 get a brand_b_light value. It adds 26."
+  const parts = [f.matching && f.matching + (f.matching === 1 ? ' matches' : ' match'),
+    f.replaced && (f.replaced === 1 ? '1 gets a new value' : f.replaced + ' get new values'),
+    f.moded && f.moded + (f.moded === 1 ? ' gets ' : ' get ') + newModes + ' value' + (f.newModes.length > 1 ? 's' : '')].filter(Boolean)
+  const clash = f.clashes ? ' ' + plural(f.clashes, 'is', 'are') + ' another type, so I’ll ask before replacing ' + (f.clashes === 1 ? 'it.' : 'them.') : ''
+  const plan = known ? ' ' + plural(known, 'is', 'are').replace(/^(\d+) /, '$1 of them ') + ' already tokens' + (parts.length ? ': ' + parts.join(', ') : '') + '.' + clash + (f.added ? ' It adds ' + f.added + '.' : '') : ' I’d bring them in as ' + plural(f.tokens, 'token') + '.'
+  const kept = f.kept ? ' ' + plural(f.kept, 'value') + ' Declar can’t read yet ' + (f.kept === 1 ? 'comes' : 'come') + ' in as written.' : ''
+  const ask = kept + (f.questions ? ' It’s one change on the right. ' + (f.questions === 1 ? 'One thing is yours to decide.' : f.questions + ' things are yours to decide.') : ' It’s one change on the right, with nothing to decide.')
+  return lead + plan + ask
 }

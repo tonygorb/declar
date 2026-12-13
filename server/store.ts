@@ -9,7 +9,7 @@ import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, initialOf, providers, versionOf, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 const cssColor = (token: ReturnType<typeof resolveToken>) => cssValue(token as Token)
 import { formatLike } from './format.ts'
-import { describe, revertDraft } from '../shared/changes.ts'
+import { describe, revertDraft, summaryText } from '../shared/changes.ts'
 
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
 export const systemFile = '.declar/system.json'
@@ -439,7 +439,8 @@ export function saveSettings(repo: Repo, input: unknown) {
   return workspace(repo)
 }
 
-export const threads = (repo: Repo) => read<Thread[]>(area(repo, 'threads.json'), [])
+// Declar's message about an import is written out again from its facts, so a saved one reads in today's words
+export const threads = (repo: Repo) => read<Thread[]>(area(repo, 'threads.json'), []).map(thread => thread.messages.some(m => m.facts) ? { ...thread, messages: thread.messages.map(m => m.facts ? { ...m, text: summaryText(m.facts) } : m) } : thread)
 export function saveThread(repo: Repo, thread: Thread) {
   withLock(area(repo, 'threads.lock'), () => {
     write(area(repo, 'threads.json'), [thread, ...threads(repo).filter(item => item.id !== thread.id)].slice(0, 100))

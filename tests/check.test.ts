@@ -472,7 +472,7 @@ test('Import from code onto a system from the .fig reads the code in the systemâ
   writeFileSync(join(path, 'package.json'), '{"name":"sds"}')
   const repo = store.getRepo(path)
   const sds = readFileSync(new URL('sds-fig/simple-design-system-community.fig', fixtures)).toString('base64')
-  return import('../server/figma.ts').then(({ startUpload, answerUpload }) => {
+  return import('../server/figma.ts').then(async ({ startUpload, answerUpload }) => {
     const fig = startUpload(repo, [{ name: 'sds.fig', path: 'sds.fig', data: sds }], 'claude', 'T').proposal
     for (const ask of fig.origin?.kind === 'figma' ? fig.origin.asks : []) answerUpload(repo, fig.id, ask, ask === 'modes' ? 'all' : 'keep')
     const system = store.decideProposal(repo, fig.id, 'apply').system
@@ -493,6 +493,19 @@ test('Import from code onto a system from the .fig reads the code in the systemâ
     const rows = detail.areas.flatMap(area => area.rows)
     assert.deepEqual([rows.filter(row => row.status === 'changed').length, rows.filter(row => row.status === 'mode').length, rows.filter(row => row.status === 'new').length], [6, 129, 0])
     adopt.answerImport(repo, { choice: 'skip' })
+    // The version line and totals cards state the system after apply (sc-adopt-proposal-ready), not the 135 colors touched
+    const { totalsAfter } = await import('../src/app/model.ts')
+    const proposal = store.workspace(repo).proposals.find(p => p.id === run.proposal)!
+    assert.deepEqual(totalsAfter(store.readSystem(repo).system, proposal), { colors: 236, typography: 38, radius: 6 })
+    // Declar's message is written from its facts each time it is read: a run and a thread saved in earlier words read in today's
+    const { summaryText } = await import('../shared/changes.ts')
+    const today = summaryText(adopt.importRun(repo)!.facts!)
+    assert.equal(adopt.importRun(repo)!.summary, today)
+    const file = join(store.dataDir(repo), 'import.json')
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), summary: 'The change replaces 6 with new values.' }))
+    assert.equal(adopt.importRun(repo)!.summary, today)
+    const thread = store.threads(repo).find(t => t.id === run.thread)!
+    assert.equal(thread.messages.find(m => m.role === 'assistant')!.text, today)
   })
 })
 

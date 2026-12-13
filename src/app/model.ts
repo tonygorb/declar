@@ -1,5 +1,5 @@
 // What the pages read from a system: which tokens belong to which area, counts, versions, and the values the specimens draw.
-import { cssValue, inOrder, modesOf, resolveToken, valueIn, type System, type Token, keptWhole } from '../../shared/system.ts'
+import { applyChanges, cssValue, inOrder, type Proposal, modesOf, resolveToken, valueIn, type System, type Token, keptWhole } from '../../shared/system.ts'
 import { valueText } from '../../shared/tokens.ts'
 import { versionOf, type ChatMessage, type Workspace } from '../../shared/workspace.ts'
 import type { Area } from './route.ts'
@@ -49,6 +49,15 @@ export function tokensIn(system: System, area: Area): Entry[] {
   const list = Object.entries(system.tokens).filter(([key, token]) => (areaOf(key, token) ?? 'other') === area)
   // In the source's order where the system keeps one (D072)
   return system.order ? inOrder(system, list) : list
+}
+/** The system's totals once a change is applied, as the area pages count them (values kept as written included): what
+ *  "Applying makes this version 2: 15 colors" and the import's totals cards state in sc-adopt-proposal-ready (15 = 9 there
+ *  + 6 new), never only the tokens the change touches (usability recheck-02fd62c) */
+export function totalsAfter(system: System, proposal: Pick<Proposal, 'status' | 'changes'>) {
+  let after = system
+  if (proposal.status === 'pending') try { after = applyChanges(system, proposal.changes) } catch { /* a change that no longer applies: the system as it is */ }
+  const all = (area: Area) => tokensIn(after, area).length + keptIn(after, area).length
+  return { colors: all('color'), typography: all('typography'), radius: all('radius') }
 }
 // ---------- A second setting (D075: Primer's pointer, a Brand), drawn in sc-library-pointer
 export type Varies = { name: string; contexts: string[]; at: (key: string, context: string) => unknown }
