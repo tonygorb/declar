@@ -134,7 +134,7 @@
     },
     {
      "title": "Pick a way in",
-     "text": "Start blank, Import from code, Import from Figma, Start from the Library, Start from references, or Check an existing system.",
+     "text": "Start blank, Import from code, Start from GitHub, Import from Figma, Start from the Library, or Start from references. Every import ends with a Check summary.",
      "shot": "new-project",
      "command": ""
     }

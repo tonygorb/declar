@@ -113,3 +113,23 @@ export function appliedLine(finding: Finding, version: number) {
   if (finding.kind === 'hard-coded' && finding.places) return 'Applied. ' + (finding.places.length === 1 ? 'The place now reads ' : 'The ' + finding.places.length + ' places now read ') + finding.token + ', as version ' + version + '.' + (finding.sub.includes('follow the token') ? '' : ' Nothing looks different.') + ' Publishing opens it as a pull request.'
   return 'Applied, as version ' + version + '.'
 }
+
+/** D100: the line an applied import ends with. "Checked it: 4 contrast fails, all in Dark dimmed." The worst finding kind
+ *  leads (contrast, then values written out instead of tokens, near-duplicates, the type scale, unused tokens); none: "nothing to fix". */
+export function checkedLine(findings: Finding[], modes: string[] = []) {
+  if (!findings.length) return 'Checked it: nothing to fix.'
+  const order: Finding['kind'][] = ['contrast', 'hard-coded', 'duplicate', 'type-scale', 'unused']
+  const worst = order.find(kind => findings.some(f => f.kind === kind))!
+  const of = findings.filter(f => f.kind === worst)
+  const count = (n: number, one: string, many: string) => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
+  let clause: string
+  if (worst === 'contrast') {
+    const pairs = of.flatMap(f => f.pairs ?? [])
+    const inModes = [...new Set(pairs.map(p => p.mode).filter(Boolean))]
+    clause = count(pairs.length || of.length, 'contrast fail', 'contrast fails') + (inModes.length === 1 && modes.length > 1 ? (pairs.length > 1 ? ', all' : '') + ' in ' + inModes[0] : '')
+  } else if (worst === 'hard-coded') clause = count(of.reduce((n, f) => n + (f.places?.length ?? 1), 0), 'value written out instead of a token', 'values written out instead of tokens')
+  else if (worst === 'duplicate') clause = count(of.length, 'set of near-duplicate tokens', 'sets of near-duplicate tokens')
+  else if (worst === 'type-scale') clause = 'font sizes written out with no type scale'
+  else clause = count(of.reduce((n, f) => n + (f.tokens?.length ?? 1), 0), 'unused token', 'unused tokens')
+  return 'Checked it: ' + (of.length === findings.length ? clause : count(findings.length, 'finding', 'findings') + ', the worst ' + clause) + '.'
+}

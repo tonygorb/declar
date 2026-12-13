@@ -34,8 +34,8 @@ export const ways = [
   { id: 'github', title: 'Start from GitHub', line: 'Clone a repo of yours, then import its styles', mark: () => <Brand name="github" size={18} />, small: () => <span className="ft2 bt"><Brand name="github" size={14} /></span> },
   { id: 'figma', title: 'Import from Figma', line: 'A .fig file or a variables export', mark: () => <Brand name="figma-color" size={18} />, small: () => <span className="ft2 bt"><Brand name="figma-color" size={14} /></span> },
   { id: 'library', title: 'Start from the Library', line: 'Duplicate an open system', mark: () => <Tile icon="books" color={tileColor.library} />, small: () => <Tile icon="books" color={tileColor.library} size={13} /> },
-  { id: 'references', title: 'Start from references', line: 'Links or images to start from', mark: () => <Tile icon="images" color={tileColor.references} />, small: () => <Tile icon="images" color={tileColor.references} size={13} /> },
-  { id: 'check', title: 'Check an existing system', line: 'Import it, then see what to fix', mark: () => <Tile icon="seal-check" color={tileColor.check} />, small: () => <Tile icon="seal-check" color={tileColor.check} size={13} /> }
+  { id: 'references', title: 'Start from references', line: 'Links or images to start from', mark: () => <Tile icon="images" color={tileColor.references} />, small: () => <Tile icon="images" color={tileColor.references} size={13} /> }
+  // D100 (card 13 Dec 22:31): Check an existing system left the ways in; every import ends with a Check summary
 ] as const
 export type Way = typeof ways[number]['id']
 

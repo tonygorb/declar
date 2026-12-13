@@ -296,7 +296,9 @@ function prepare(repo: Repo) {
   if (modes.length > 1) {
     const others = modes.slice(1)
     const values = tokens.filter(([, token]) => token.modes && others.some(mode => token.modes && mode in token.modes)).length
-    steps.push({ text: 'Found ' + (others.length === 1 ? 'a ' + others[0] + ' theme' : others.join(' and ') + ' themes') + (best.kind === 'css' ? ' in the CSS' : ' in the file'), value: plural(values, 'value') })
+    // JavaScript: the themes are counted, not listed (design questions, "D097 follow-ups from 8660d21")
+    if (best.kind === 'js') steps.push({ text: 'Found ' + modes.length + ' themes in ' + best.js!.name + ', each one a mode', value: plural(values, 'value') })
+    else steps.push({ text: 'Found ' + (others.length === 1 ? 'a ' + others[0] + ' theme' : others.join(' and ') + ' themes') + (best.kind === 'css' ? ' in the CSS' : ' in the file'), value: plural(values, 'value') })
   }
   // An import only adds modes (bug 1): a token with no value in one of the system's modes uses the first mode's value there
   const first = modesOf(applyChanges(system, changes))[0]

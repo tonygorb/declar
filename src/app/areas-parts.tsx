@@ -14,6 +14,8 @@ export type AreaProps = {
   onEntry: (key: string) => void; onExport: () => void; onReview: (id: string) => void; onRefresh: () => Promise<void>
   /** A draft's area, before Apply (sc-references-draft-color): values only, no way to add or edit */
   readOnly?: boolean
+  /** The last Check, as the footer says it: "Checked · 4 findings" (D100, sc-figma-tokens) */
+  checks?: string
 }
 
 // ---------- Pending changes: the system with every pending proposal applied, and what differs
@@ -107,7 +109,7 @@ export const matches = (q: string, ...texts: string[]) => !q.trim() || texts.som
 
 
 export const Frame = ({ p, children, seg, on, onSeg }: { p: AreaProps; children: ReactNode; seg?: string[]; on?: string; onSeg?: (value: string) => void }) => {
-  return <>{children}{!p.readOnly && <FloatBar seg={seg} on={on} onSeg={onSeg} />}</>
+  return <>{children}{!p.readOnly && <FloatBar seg={seg} on={on} onSeg={onSeg} checks={p.checks} />}</>
 }
 
 

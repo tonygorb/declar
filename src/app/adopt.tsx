@@ -95,7 +95,9 @@ const Steps = ({ steps }: { steps: ImportRun['steps'] }) => <ul className="d-ste
   <li key={i} className={step.bad ? 'bad' : undefined}><Icon name={step.bad ? 'x' : 'check'} size={12} /><span>{step.text}</span><span className="v">{step.value}</span></li>)}</ul>
 
 // ---------- The import thread, in the conversation
-export function ImportThread({ state, workspace, shown, onReview, onReject, again }: { state: ImportState; workspace: Workspace; shown?: string; onReview: (id: string) => void; onReject: (id: string) => void; again?: boolean }) {
+export function ImportThread({ state, workspace, shown, onReview, onReject, again, tail }: { state: ImportState; workspace: Workspace; shown?: string; onReview: (id: string) => void; onReject: (id: string) => void; again?: boolean
+  /** What was said after the import's own turns (D100: "Applied, as version 1." and "Checked it: …"), drawn as the conversation draws it */
+  tail?: ReactNode }) {
   // The import's own conversation shows the run as it was before any Capture again; Capture again's shows only its cards
   const run = state.run?.recapture && !again ? { ...state.run, ...state.run.recapture.history } : state.run
   useTick(busy(run))
@@ -153,12 +155,10 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
       </div>}
       {/* D097, no dev script: the same ask-first card, for the install alone */}
       {run.status === 'asking' && run.ask === 'run' && run.pending && !run.command && <div className="qcard">
-        <span className="cnt">Before I install</span>
-        <span className="q">{run.pending} isn’t installed. To read its tokens I’ll run {run.install} in {run.folder}. It stays on this computer.</span>
-        <div className="opts">
-          <button className="opt on" onClick={() => void state.answer({ choice: 'install' })}>Install {run.pending}<small>Recommended</small></button>
-          <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Not now</button>
-        </div>
+        {/* Copy and buttons as design confirmed (design questions, "D097 follow-ups from 8660d21") */}
+        <span className="q">{run.pending} isn’t installed. To read it, I’ll run {run.install} in {run.folder}.</span>
+        <div className="acts"><button className="d-btn quiet" onClick={() => void state.answer({ choice: 'skip' })}>Not now</button>
+          <button className="d-btn primary" onClick={() => void state.answer({ choice: 'install' })}>Install {run.pending}</button></div>
       </div>}
       {run.status === 'asking' && run.ask === 'run' && !run.scripts && !(run.pending && !run.command) && <div className="qcard">
         <span className="cnt">Before I start the app</span>
@@ -229,6 +229,7 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
         <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>
     </div>}
     {ended && proposal && proposal.id !== shown && <div className="d-turn">{<ChangeCard proposal={proposal} onReview={() => onReview(proposal.id)} onReject={() => onReject(proposal.id)} />}</div>}
+    {ended && tail}
   </>
 }
 

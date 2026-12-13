@@ -5,7 +5,7 @@ import { chooseFolder, folderInfo, localRepos } from './folders.ts'
 import { blankPlace, createBlank, createFolder } from './blank.ts'
 import { clonePlace, cloneRepo, githubOwnerRepos, githubOwners, githubRepos, githubRepo } from './github.ts'
 import { adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, retryCapture, scan, startImport, stopImport } from './adopt.ts'
-import { codeOf, draftCodeTokens, fixFinding, lastCheck, noteDecision, runCheckLive } from './check.ts'
+import { checkAfterImport, codeOf, draftCodeTokens, fixFinding, lastCheck, noteDecision, runCheckLive } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createReadStream, readdirSync, statSync } from 'node:fs'
 import { captureDir } from './capture.ts'
@@ -245,7 +245,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           const input = z.object({ id: z.uuid(), decision: z.enum(['apply', 'reject']), say: z.string().max(80).optional() }).parse(payload)
           const next = decideProposal(repo, input.id, input.decision)
           noteDecision(repo, input.id, input.decision)
-          if (input.decision === 'apply') { afterApply(repo, input.id, input.say); afterUpload(repo, input.id) }
+          if (input.decision === 'apply') { afterApply(repo, input.id, input.say); afterUpload(repo, input.id); checkAfterImport(repo, input.id) }
           return json(res, next)
         }
         if (action === 'library') {

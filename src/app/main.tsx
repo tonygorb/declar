@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import './fonts.css'
 import { modesOf, writeCss } from '../../shared/system.ts'
 import { starterSystem } from '../../shared/starter.ts'
-import { defaultProfile, type Boot, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Workspace } from '../../shared/workspace.ts'
+import { defaultProfile, type Boot, type ChatMessage, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, readRepos } from '../api.ts'
 import { AgentDraft, ConnectDialog } from './agents.tsx'
 import { ConnectApp, homeLine } from './connect-app.tsx'
@@ -71,6 +71,14 @@ function useScrollMemory(place: string) {
     // A page that fills in after it loads gets its place back once it has height
     if (at) { const frame = requestAnimationFrame(put); const late = setTimeout(put, 300); return () => { cancelAnimationFrame(frame); clearTimeout(late) } }
   }, [place])
+}
+
+/** D100: the turns an import's conversation gained after the import's own (Apply's "Applied, as version 1." with its Check line):
+ *  everything after the turn that carried the change, or after the summary when no turn did */
+const afterImport = (messages: ChatMessage[], proposal?: string) => {
+  const at = proposal ? messages.findIndex(m => m.proposals?.includes(proposal)) : -1
+  const from = at >= 0 ? at + 1 : messages.findIndex(m => m.role === 'assistant') + 1
+  return from > 0 ? messages.slice(from) : []
 }
 
 function App() {
@@ -189,9 +197,6 @@ function App() {
   const conversation = useConversation(workspace, profile.provider, refresh, useCallback((end: RunEnd) => runEnded.current?.(end), []))
   const imports = useImport(workspace, conversation.show, refresh, conversation.thread?.id)
   const checker = useCheck(workspace, conversation.show, refresh)
-  // New project › Check an existing system on a repo that has one (D065): the Check runs once that project has opened
-  const [checkFor, setCheckFor] = useState('')
-  useEffect(() => { if (checkFor && workspace?.repo.id === checkFor && workspace.initialized) { setCheckFor(''); void checker.start(true) } }, [checkFor, workspace, checker])
   useMergedCheck(workspace, () => { void refresh(); void conversation.reload() })
   const files = useFileImport()
   // The open project's system file, the service and any agent at work are watched while the page is open (states.tsx)
@@ -278,7 +283,6 @@ function App() {
     if (way === 'references') { setInto(repo); setOverlay('references'); return }
     if (way === 'figma') { setOverlay(''); files.open(undefined, repo); return }
     const opened = await api.open(repo.path)
-    if (way === 'check' && opened.initialized) { await loadProjects(); setOverlay(''); setCheckFor(opened.repo.id); go({ page: 'project', id: opened.repo.id, area: 'overview', view: 'check' }); return }
     if (way === 'starter' && !opened.initialized) await api.init(opened.repo.id, 'starter', opened.repo.name)
     if (way === 'code' && !opened.initialized) await importApi.start(opened.repo.id).catch(() => undefined)
     await loadProjects()
@@ -393,7 +397,7 @@ function App() {
   // Each way in opens its own first step (D043), which chooses its folder (#209, #210, 13 Dec): code and Check at the Import
   // from code dialog, GitHub at Clone from GitHub, Figma at its import dialog, the Library at its page, references at their dialog.
   const openNew = (way?: Way) => {
-    if (way === 'code' || way === 'check') return openCode()
+    if (way === 'code') return openCode()
     // Start from GitHub (clone-github): clone a repo of yours, then Import from code opens on it
     if (way === 'github') { setOverlay('clone'); return }
     if (way === 'figma') { setOverlay(''); files.open(); return }
@@ -445,6 +449,8 @@ function App() {
         // A finding that asks first (build questions, "Demo Check, contrast fix"): its options carry the answer
         else if (action.startsWith('finding-choice:')) { const [choice, ...rest] = action.slice(15).split(':'); const f = checker.run?.findings.find(item => item.id === rest.join(':')); if (f) void checker.fix(f.id, choice).then(change => review(change.id), e => alert((e as Error).message)) }
         else if (action.startsWith('finding:')) { const f = checker.run?.findings.find(item => item.id === action.slice(8)); if (f) void checker.fix(f.id).then(change => review(change.id), e => alert((e as Error).message)) }
+        // D100: See findings opens the Check that ran after the import, it doesn't run another
+        else if (action === 'findings') go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' })
         else if (action === 'check') { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }
         // Add tokens on a blank system: Color › Tokens with Add token open (sc-add-token), since there are no rows yet
         else if (action === 'add-token:color') { go({ page: 'project', id: workspace.repo.id, area: 'color', view: 'tokens' }); areaUi.setDialog('add-token:color') }
@@ -478,7 +484,8 @@ function App() {
       const left = <>
         <Conversation name={workspace.system.name || workspace.repo.name} color={color} menuOpen={overlay === 'project-menu'} onMenu={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}
           historyOpen={overlay === 'history'} onHistory={() => setOverlay(o => o === 'history' ? '' : 'history')} onNew={() => { conversation.fresh(); setFocus(f => f + 1) }}>
-          {fileRun ? <ImportRunThread run={fileRun} /> : imports.run && conversation.thread?.id === imports.run.thread ? <ImportThread state={imports} workspace={workspace} shown={entry?.id} onReview={review} onReject={id => void reject(id)} />
+          {fileRun ? <ImportRunThread run={fileRun} /> : imports.run && conversation.thread?.id === imports.run.thread ? <ImportThread state={imports} workspace={workspace} shown={entry?.id} onReview={review} onReject={id => void reject(id)}
+            tail={(rest => rest.length ? <Thread state={{ ...conversation, thread: { ...conversation.thread!, messages: rest }, run: undefined, last: undefined }} workspace={workspace} onReview={review} onReject={id => void reject(id)} extra={extras} onToken={onEntry} /> : null)(afterImport(conversation.thread.messages, imports.run.proposal))} />
           : imports.run?.recapture && conversation.thread?.id === imports.run.recapture.thread ? <><Thread state={conversation} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />
             <ImportThread state={imports} workspace={workspace} onReview={review} onReject={id => void reject(id)} again /></>
           : <Thread state={conversation} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
@@ -541,7 +548,8 @@ function App() {
         page = <DraftHead.Provider value={{ up: { text: 'The draft', to: href({ page: 'project', id: workspace.repo.id, area: 'overview' }) }, line: draftStatus(modesOf(concept.system), draft.revised?.at) }}>
           <AreaPage readOnly workspace={concept} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh} /></DraftHead.Provider>
       }
-      else if (isAreaPage(area)) page = <AreaPage workspace={workspace} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh} />
+      else if (isAreaPage(area)) page = <AreaPage workspace={workspace} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh}
+        checks={checker.run ? (checker.run.findings.length ? 'Checked · ' + checker.label : 'No findings') : undefined} />
       else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar checks={checker.label} /></>
       if (watch.problem) page = <><div className="d-pbar" /><CouldntOpen message={watch.problem} onRetry={() => { watch.retry(); void refresh() }} /></>
       page = <><Notices repoId={workspace.repo.id} watch={watch} onReload={() => refresh()} onDisconnect={agent => void disconnect(workspace.repo.id, agent)} />{page}</>

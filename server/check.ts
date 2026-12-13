@@ -3,8 +3,8 @@
 import { randomUUID } from 'node:crypto'
 import { codeTokensDraft, typeScaleDraft, type CodeArea } from '../shared/code-tokens.ts'
 import { chosenLabel, codeValues, fixFor, matchNote, type Area, type CheckResult, type CheckStep, type CodeValues } from '../shared/check.ts'
-import { appliedLine, checkReply, runCheckSteps as runSteps, draftedLine, retried, type CheckEvent, type CheckRun } from '../shared/check-run.ts'
-import type { Repo, Thread } from '../shared/workspace.ts'
+import { appliedLine, checkedLine, checkReply, runCheckSteps as runSteps, draftedLine, retried, type CheckEvent, type CheckRun } from '../shared/check-run.ts'
+import { versionOf, type Repo, type Thread } from '../shared/workspace.ts'
 import { afterImportApplied, importRun, sources } from './adopt.ts'
 import { draftProposal, getSettings, readData, readSystem, saveThread, threads, workspace, writeData } from './store.ts'
 
@@ -80,7 +80,8 @@ export function noteDecision(repo: Repo, id: string, decision: 'apply' | 'reject
   const thread = threads(repo).find(t => t.id === threadId)
   if (!thread) { if (typeScale) afterImportApplied(repo); return }
   const ws = workspace(repo)
-  const version = 1 + ws.proposals.filter(p => p.status === 'applied').length
+  // The same number the app shows and Publish names (versionOf): a first import into an empty system is version 1
+  const version = versionOf(ws.proposals)
   let text: string
   if (decision === 'reject') text = 'Rejected. Nothing changed.'
   else if (finding) text = appliedLine(finding, version)
@@ -104,4 +105,25 @@ export function draftCodeTokens(repo: Repo, area: CodeArea) {
   const draft = codeTokensDraft(area, system, sources(repo))
   const open = workspace(repo).proposals.find(p => p.status === 'pending' && p.base === revision && p.title === draft.title && JSON.stringify(p.changes) === JSON.stringify(draft.changes))
   return open ?? draftProposal(repo, draft, 'Declar')
+}
+
+/** D100 (card 13 Dec 22:31): every applied import ends with a Check of the new version, in the import's own reply: one
+ *  line, "Checked it: …", with See findings and Publish version N, or "Checked it: nothing to fix." with Publish alone. */
+export function checkAfterImport(repo: Repo, id: string) {
+  const proposal = workspace(repo).proposals.find(item => item.id === id)
+  if (!proposal || proposal.status !== 'applied') return
+  const origin = proposal.origin as { kind?: string; thread?: string } | undefined
+  const imported = importRun(repo)
+  const threadId = imported?.proposal === id ? imported.thread : origin && ['figma', 'library', 'references'].includes(origin.kind ?? '') ? origin.thread : undefined
+  const thread = threadId && threads(repo).find(item => item.id === threadId)
+  if (!thread) return
+  let line: string, findings = 0
+  try { const run = runCheck(repo); findings = run.findings.length; line = checkedLine(run.findings, run.modes) } catch { return }
+  const version = versionOf(workspace(repo).proposals)
+  const next = [...(findings ? [{ icon: 'list-checks', label: 'See findings', action: 'findings' }] : []), { icon: 'git-pull-request', label: 'Publish version ' + version, action: 'publish' }]
+  const messages = [...thread.messages]
+  const last = messages.map(message => message.role).lastIndexOf('assistant')
+  if (last < 0) return
+  messages[last] = { ...messages[last], text: messages[last].text + '\n\n' + line, next }
+  saveThread(repo, { ...thread, messages })
 }
