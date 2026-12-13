@@ -340,7 +340,11 @@ test('D072 §2: tokens.json re-imported over the applied SDS .fig merges, never 
   console.log('re-import: ' + changed + ' really changed, ' + same + ' the same')
   assert.equal(lost, 0)
   assert.equal(downgraded, 0)
-  assert.ok(changed < 325, String(changed))
+  assert.equal(changed, 6)
+  // Kept values sit in the system's own collections, as after the .fig import: 6 groups, not 10
+  const detail = importDetail(r, proposal.id)
+  assert.deepEqual(detail.groups.map(([name]) => name).sort(), ['Color', 'Color Primitives', 'Responsive', 'Size', 'Typography', 'Typography Primitives'])
+  assert.ok(detail.groups.find(([name]) => name === 'Typography Primitives')![1].includes('Typography-Primitives.Weight-Thin-Italic'))
 })
 
 test('D072 §2 rules, one token at a time: extensions by key, no type downgrade, a rounded color is the same color', async () => {

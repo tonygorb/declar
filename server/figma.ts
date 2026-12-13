@@ -215,7 +215,27 @@ export function importDetail(repo: Repo, proposal: string) {
   // Groups and hidden variables as the change names them (D089: the system's names on Keep)
   const origin = proposalsOf(repo).find(item => item.id === proposal)?.origin
   const read: Stored = origin?.kind === 'figma' && origin.names ? { ...keepNames(stored, origin.names), name: stored.name } : stored
-  return { kind: read.kind, name: read.name, format: read.format, modes: read.modes, variables: read.variables, groups: read.groups, hidden: read.hidden, skipped: read.skipped, issues: read.issues }
+  return { kind: read.kind, name: read.name, format: read.format, modes: read.modes, variables: read.variables, groups: regroup(read, readSystem(repo).system), hidden: read.hidden, skipped: read.skipped, issues: read.issues }
+}
+
+/** A re-import's groups are the system's (D091): a token or kept value the system already has sits in the collection its current
+ *  one sits in, kept values included, so "What comes in" lists the system's collections, not the file's spelling of them */
+function regroup(read: Stored, system: System): [string, string[]][] {
+  const collection = (id: string) => {
+    const item = system.tokens[id] ?? (Object.hasOwn(system.unread ?? {}, id) ? system.unread![id] : undefined)
+    const named = (item as { extensions?: Record<string, { collection?: unknown }> } | undefined)?.extensions?.['org.declar.figma']?.collection
+    return typeof named === 'string' ? named : undefined
+  }
+  const ids = [...read.groups.flatMap(([, list]) => list), ...Object.keys(read.unread ?? {})]
+  if (!ids.some(id => collection(id))) return read.groups
+  const home = new Map(read.groups.flatMap(([name, list]) => list.map(id => [id, name] as const)))
+  const groups = new Map<string, string[]>()
+  for (const id of ids) {
+    const name = collection(id) ?? home.get(id)
+    if (name === undefined) continue
+    groups.set(name, [...(groups.get(name) ?? []), id])
+  }
+  return [...groups]
 }
 
 /** One answer: set on the pending change (which is redrawn from the files), and written into the conversation. */
