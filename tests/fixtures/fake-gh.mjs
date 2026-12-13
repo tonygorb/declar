@@ -42,6 +42,21 @@ else if (a === 'repo' && b === 'list') {
   const all = state.repos ?? [{ nameWithOwner: 'tester/app', isPrivate: true }, { nameWithOwner: 'tester/site', isPrivate: false }]
   console.log(JSON.stringify(all.filter(item => item.nameWithOwner.split('/')[0] === owner)))
 }
+// Publish to a new repo (D073): a bare repo under $FAKE_GH_DIR/remotes stands for github.com/owner/name; origin points there
+else if (a === 'repo' && b === 'create') {
+  const slug = args[2], source = flag('--source'), remote = flag('--remote') || 'origin'
+  if ((state.created ?? []).some(item => item.slug === slug) || (state.repos ?? []).some(item => item.nameWithOwner === slug)) fail('GraphQL: Name already exists on this account (createRepository)')
+  const bare = join(dir, 'remotes', slug + '.git')
+  mkdirSync(bare, { recursive: true })
+  execFileSync('git', ['init', '-q', '--bare', bare])
+  const url = 'https://' + 'github.com/' + slug + '.git'
+  execFileSync('git', ['remote', 'add', remote, url], { cwd: source })
+  execFileSync('git', ['config', 'url.' + bare + '.insteadOf', url], { cwd: source })
+  if (args.includes('--push')) execFileSync('git', ['push', '-q', '-u', remote, 'HEAD'], { cwd: source })
+  state.created = [...(state.created ?? []), { slug, private: args.includes('--private') }]
+  save()
+  console.log('https://' + 'github.com/' + slug)
+}
 // A repo named by a link: state.public holds the ones you can read but not push to
 else if (a === 'repo' && b === 'view') {
   const slug = args[2], all = [...(state.repos ?? [{ nameWithOwner: 'tester/app', isPrivate: true }, { nameWithOwner: 'tester/site', isPrivate: false }]), ...(state.public ?? [])]

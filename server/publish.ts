@@ -10,6 +10,7 @@ import { dirname, join, resolve } from 'node:path'
 import { describe } from '../shared/changes.ts'
 import type { Proposal } from '../shared/system.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
+import { isStandalone } from './home.ts'
 import { command } from './process.ts'
 import { getSettings, markPublished, publicationState, readSystem, savePublication, saveThread, setPublishedState, systemFile, threads, workspace } from './store.ts'
 
@@ -26,6 +27,8 @@ export type OpenPr = { number: number; url: string; title: string; branch: strin
 export type PublishPreview = {
   slug?: string; base?: string; head?: string; upstream?: string; behind: number; touching: string[]; conflict: string[]
   title: string; files: PublishFile[]; proposals: string[]; open?: OpenPr; openFiles?: PublishFile[]; blocked?: Blocked; digest: string
+  /** D073: a system's own folder that isn't on GitHub yet. Publish creates the repo and pushes version 1. */
+  newRepo?: { owner: string; name: string }
 }
 
 /** owner/name from origin's URL as written in the repo's config (so a test can point it elsewhere with insteadOf). */
@@ -91,6 +94,46 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
   return files.sort((a, b) => Number(b.path === systemFile) - Number(a.path === systemFile))
 }
 
+/** Version 1 of a system's own folder: every file in it that Git would take, the system file first. */
+async function versionOne(repo: Repo): Promise<PublishFile[]> {
+  const listed = (await git(repo.path, 'ls-files', '--cached', '--others', '--exclude-standard')).split('\n').filter(Boolean)
+  const files: PublishFile[] = []
+  for (const path of [...new Set(listed)]) {
+    const diff = parseDiff(await noIndex(repo, path))
+    files.push({ path, what: path === systemFile ? 'version 1' : plural(diff.added, 'line'), added: diff.added, removed: 0, diff: diff.lines })
+  }
+  return files.sort((a, b) => Number(b.path === systemFile) - Number(a.path === systemFile))
+}
+
+/** D073 (frame publish-new-repo): creates owner/name on GitHub with your gh sign-in, Private unless you pick Public, commits the
+ *  folder as version 1 on main and pushes it. Later changes open pull requests, as usual. */
+export async function publishNewRepo(repo: Repo, input: { owner: string; name: string; visibility: 'private' | 'public'; digest: string; thread?: string }) {
+  if (active.has(repo.id)) throw new Error('Publish is already running for this project.')
+  active.add(repo.id)
+  try {
+    const preview = await previewPublish(repo)
+    if (!preview.newRepo) throw new Error(preview.blocked?.text ?? repo.name + ' is already on GitHub.')
+    if (preview.digest !== input.digest) throw new Error('Something changed since you opened this. The files are updated; review them, then publish.')
+    if (!/^[\w.-]+$/.test(input.owner) || !/^[\w.-]+$/.test(input.name) || /^\.+$/.test(input.name)) throw new Error('A repo name can use letters, numbers, ., - and _.')
+    const slug = input.owner + '/' + input.name
+    const paths = preview.files.map(file => file.path)
+    // Version 1 is one commit on main, made with hooks off as Publish's commits are
+    await git(repo.path, 'add', '--', ...paths)
+    const staged = await git(repo.path, 'diff', '--cached', '--name-only').then(out => !!out, () => true)
+    if (staged) await git(repo.path, '-c', 'core.hooksPath=/dev/null', 'commit', '-m', 'Version 1 of ' + readSystem(repo).system.name, '--', ...paths)
+    await git(repo.path, 'branch', '-M', 'main')
+    await reach(() => gh(repo, ['repo', 'create', slug, input.visibility === 'public' ? '--public' : '--private', '--source', repo.path, '--remote', 'origin', '--push'], 120000))
+    const url = 'https://github.com/' + slug
+    const items = workspace(repo).proposals.filter(item => preview.proposals.includes(item.id))
+    if (items.length) markPublished(repo, items.map(item => item.id), { number: 0, url, state: 'merged', branch: 'main' })
+    const thread = say(repo, input.thread, [{ role: 'user', text: 'Publish it.' }, {
+      role: 'assistant', text: 'Created ' + slug + ' on GitHub, ' + (input.visibility === 'public' ? 'public' : 'private') + ', and pushed version 1 to main. Later changes open pull requests, as usual.',
+      next: [{ icon: 'arrow-square-out', label: 'Open on GitHub', action: 'url:' + url }]
+    }], 'Publish to GitHub')
+    return { url, slug, thread }
+  } finally { active.delete(repo.id) }
+}
+
 const contents = (repo: Repo, files: { path: string }[]) => files.map(file => readFileSync(join(repo.path, file.path), 'utf8'))
 
 export async function previewPublish(repo: Repo): Promise<PublishPreview> {
@@ -99,7 +142,16 @@ export async function previewPublish(repo: Repo): Promise<PublishPreview> {
   const files = await filesOf(repo, items)
   const empty = { behind: 0, touching: [], conflict: [], title, files, proposals: items.map(item => item.id), digest: digest(JSON.stringify(contents(repo, files))) }
   const slug = await slugOf(repo)
-  if (!slug) return { ...empty, blocked: { reason: 'no-remote', text: 'This repo has no GitHub remote. Add one as origin, then publish.' } }
+  if (!slug) {
+    const noRemote = { ...empty, blocked: { reason: 'no-remote' as const, text: 'This repo has no GitHub remote. Add one as origin, then publish.' } }
+    if (!isStandalone(repo)) return noRemote
+    // D073: a system's own folder (Start blank, references) isn't on GitHub yet: Publish creates the repo with your sign-in
+    const blocked = await signedIn(repo)
+    if (blocked) return { ...empty, blocked }
+    const owner = (await gh(repo, ['api', 'user', '--jq', '.login'])).trim()
+    const first = await versionOne(repo)
+    return { ...empty, files: first, digest: digest(JSON.stringify(contents(repo, first))), newRepo: { owner, name: repo.name } }
+  }
   const blocked = await signedIn(repo)
   if (blocked) return { ...empty, slug, blocked }
   const base = await gh(repo, ['repo', 'view', slug, '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name']).catch(error => { if (unreachable(error)) throw new Error('Couldn’t reach GitHub. Your change is saved here.'); return '' })

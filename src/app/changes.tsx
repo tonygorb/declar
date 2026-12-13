@@ -29,6 +29,7 @@ export const changesApi = {
   context: (repo: string, id: string) => request<Context[][]>(scope(repo) + '/code-context', { id }),
   preview: (repo: string) => request<PublishPreview>(scope(repo) + '/publish'),
   publish: (repo: string, input: { title: string; digest: string; mode: 'new' | 'update'; update?: boolean; thread?: string }) => request<{ number: number; url: string; updated: boolean; thread: string }>(scope(repo) + '/publish', input),
+  publishNew: (repo: string, input: { owner: string; name: string; visibility: 'private' | 'public'; digest: string; thread?: string }) => request<{ url: string; slug: string; thread: string }>(scope(repo) + '/publish-new', input),
   updateMain: (repo: string, thread?: string) => request<{ pulled: number; thread?: string }>(scope(repo) + '/update-main', thread ? { thread } : {}),
   ready: (repo: string, number: number) => request(scope(repo) + '/pr-ready', { number }),
   prState: (repo: string) => request<{ state?: string }>(scope(repo) + '/pr-state', {})

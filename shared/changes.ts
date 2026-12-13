@@ -173,6 +173,8 @@ export function versionOf(proposals: Tracked[], id: string) {
 export function statusOf(proposals: Tracked[], item: Tracked): { label: string; cls: '' | 'applied' | 'rejected'; icon: string; group: 'pending' | 'applied' | 'published' | 'rejected' } {
   if (item.status === 'pending') return { label: 'Pending', cls: '', icon: 'circle-dashed', group: 'pending' }
   if (item.status === 'rejected') return { label: 'Rejected', cls: 'rejected', icon: 'x-circle', group: 'rejected' }
+  // Pushed as version 1 when Publish created the repo (D073): no pull request
+  if (item.published?.state === 'merged' && !item.published.number) return { label: 'Published · version 1', cls: 'applied', icon: 'git-commit', group: 'published' }
   if (item.published?.state === 'merged') return { label: 'Merged · PR #' + item.published.number, cls: 'applied', icon: 'git-merge', group: 'published' }
   if (item.published) return { label: 'Published · PR #' + item.published.number, cls: 'applied', icon: 'git-pull-request', group: 'published' }
   const v = versionOf(proposals, item.id)

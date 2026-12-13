@@ -16,7 +16,7 @@ import { exportSystem, importTokens, modesOf, type ExportFormat } from '../share
 import { providers, signInCommands, type Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun, stopRuns } from './composer.ts'
 import { codeContext, dataDir, dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
-import { markReady, previewPublish, publish, pullRequestState, updateFromMain } from './publish.ts'
+import { markReady, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMain } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
 import { toolSpecs } from './tools.ts'
@@ -233,6 +233,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'publish') {
           const input = z.object({ title: z.string().max(200), digest: z.string().max(64), mode: z.enum(['new', 'update']), update: z.boolean().optional(), thread: z.uuid().optional() }).parse(payload)
           return json(res, await publish(repo, input))
+        }
+        if (action === 'publish-new') {
+          const input = z.object({ owner: z.string().max(100), name: z.string().max(100), visibility: z.enum(['private', 'public']), digest: z.string().max(64), thread: z.uuid().optional() }).parse(payload)
+          return json(res, await publishNewRepo(repo, input))
         }
         if (action === 'update-main') return json(res, await updateFromMain(repo, z.object({ thread: z.uuid().optional() }).parse(payload).thread))
         if (action === 'pr-ready') return json(res, await markReady(repo, z.object({ number: z.number().int().min(1) }).parse(payload).number))

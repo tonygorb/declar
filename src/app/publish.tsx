@@ -7,7 +7,7 @@ import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Brand, Icon } from './icons.tsx'
 import { plural } from './model.ts'
-import { cx, Dialog } from './shell.tsx'
+import { cx, Dialog, Popover } from './shell.tsx'
 import { Banner } from './states.tsx'
 import { changesApi } from './changes.tsx'
 import './changes.css'
@@ -41,6 +41,8 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
     try { const result = await changesApi.publish(repo, { title, digest: preview.digest, mode: update ? 'update' : 'new', update: preview.behind > 0, ...(thread ? { thread } : {}) }); done({ thread: result.thread }) }
     catch (e) { setError((e as Error).message); void load() } finally { setBusy(false) }
   }
+  // D073 (frame publish-new-repo): a system's own folder that isn't on GitHub yet
+  if (preview?.newRepo) return <NewRepo workspace={workspace} preview={preview} thread={thread} close={close} done={done} reload={() => void load()} />
   const b = preview?.blocked
   // What went wrong, drawn as the design's States do: one banner with its one action (sc-states-3 Offline, sc-states-4 Changed while open and Half done)
   const kind = /^Something changed since you opened this/.test(error) ? 'changed' : /is on GitHub, but the pull request wasn’t created/.test(error) ? 'half' : /^Couldn’t reach GitHub/.test(error) ? 'offline' : ''
@@ -76,5 +78,51 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
     {error && !kind && <p className="d-err">{error}</p>}
     <div className="acts">{update && <button className="d-btn quiet" style={{ marginRight: 'auto' }} onClick={() => setFresh(true)}>Open a new one</button>}
       <button className="d-btn quiet" onClick={close}>Cancel</button>{action}</div>
+  </Dialog>
+}
+
+// Publish to a new GitHub repo (D073, frame publish-new-repo): the repo Declar creates with your gh sign-in, Private or Public, the
+// files of version 1, and one action. Pattern: GitHub Desktop's Publish repository and github.com/new.
+function NewRepo({ workspace, preview, thread, close, done, reload }: { workspace: Workspace; preview: PublishPreview; thread?: string; close: () => void; done: (result: { thread?: string }) => void; reload: () => void }) {
+  const [visibility, setVisibility] = useState<'private' | 'public'>('private')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  // Change turns the row into an Owner menu (you, then your organizations) and a Name field, in place (design answer, 13 Dec)
+  const [owner, setOwner] = useState(preview.newRepo!.owner)
+  const [name, setName] = useState(preview.newRepo!.name)
+  const [editing, setEditing] = useState(false)
+  const [owners, setOwners] = useState<string[]>([preview.newRepo!.owner])
+  const [menu, setMenu] = useState(false)
+  useEffect(() => { if (editing) void api.githubOwners().then(who => { if (who.state === 'ready') setOwners(who.owners) }, () => undefined) }, [editing])
+  const valid = /^[\w.-]+$/.test(name) && !/^\.+$/.test(name)
+  const go = async () => {
+    setBusy(true); setError('')
+    try { const result = await changesApi.publishNew(workspace.repo.id, { owner, name, visibility, digest: preview.digest, ...(thread ? { thread } : {}) }); done({ thread: result.thread }) }
+    catch (e) { setError((e as Error).message); reload() } finally { setBusy(false) }
+  }
+  const choice = (id: 'private' | 'public', icon: string, title: string, line: string) =>
+    <button role="radio" aria-checked={visibility === id} className={cx('np-o', visibility === id && 'on')} onClick={() => setVisibility(id)}>
+      <span className="oi"><Icon name={icon} size={18} /></span><div><b>{title}</b><small>{line}</small></div><span className="rd" /></button>
+  return <Dialog title="Publish to GitHub" icon="git-pull-request" close={close} width={520}
+    lede={workspace.repo.name + ' isn’t on GitHub yet. Declar creates the repo with your GitHub sign-in, then pushes version 1.'}>
+    <div className="dlab">New repository</div>
+    {editing ? <div className="repo nrepo" style={{ position: 'relative' }}><span className="oi"><Brand name="github" size={18} /></span>
+      <button className={cx('d-btn on-window', menu && 'is-press')} aria-label="Owner" aria-expanded={menu} onClick={() => setMenu(!menu)}>{owner}<Icon name="caret-down" size={12} /></button>
+      <span className="sl">/</span>
+      <label className="d-field"><input value={name} onChange={e => setName(e.target.value.trim())} maxLength={100} aria-label="Repository name" /></label>
+      {menu && <Popover className="d-menu" style={{ width: 220 }} close={() => setMenu(false)}>
+        {owners.map(item => <button key={item} className={cx('it', item === owner && 'on')} onClick={() => { setOwner(item); setMenu(false) }}><span>{item}</span></button>)}</Popover>}</div>
+      : <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{owner + '/' + name}</b><small>{'From ' + workspace.repo.path.replace(/^\/(Users|home)\/[^/]+/, '~')}</small></div>
+        <button className="d-btn on-window" onClick={() => setEditing(true)}>Change</button></div>}
+    {editing && !valid && <p className="d-err">A repo name can use letters, numbers, ., - and _.</p>}
+    <div className="np" role="radiogroup" aria-label="Who can see it">
+      {choice('private', 'lock-simple', 'Private', 'Only you and people you add')}
+      {choice('public', 'globe-simple', 'Public', 'Anyone can see it; only you change it')}</div>
+    <div className="dlab">{plural(preview.files.length, 'file')}</div>
+    <div className="pfl">{preview.files.map(file => <FileRow key={file.path} file={file} />)}</div>
+    <p className="pnote2">Later changes open pull requests, as usual.</p>
+    {error && <p className="d-err">{error}</p>}
+    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
+      <button className="d-btn primary" disabled={busy || !preview.files.length || !valid} onClick={() => void go()}><Icon name="github-logo" size={14} />{busy ? 'Publishing…' : 'Create repo and publish'}</button></div>
   </Dialog>
 }
