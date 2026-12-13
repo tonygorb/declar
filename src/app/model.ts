@@ -1,5 +1,5 @@
 // What the pages read from a system: which tokens belong to which area, counts, versions, and the values the specimens draw.
-import { cssValue, modesOf, resolveToken, valueIn, type System, type Token } from '../../shared/system.ts'
+import { cssValue, inOrder, modesOf, resolveToken, valueIn, type System, type Token } from '../../shared/system.ts'
 import { valueText } from '../../shared/tokens.ts'
 import { versionOf, type Workspace } from '../../shared/workspace.ts'
 import type { Area } from './route.ts'
@@ -45,7 +45,9 @@ export function keptIn(system: System, area: Area): [string, Kept][] {
 /** A kept value as its source wrote it */
 export const keptText = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value)
 export function tokensIn(system: System, area: Area): Entry[] {
-  return Object.entries(system.tokens).filter(([key, token]) => areaOf(key, token) === area)
+  const list = Object.entries(system.tokens).filter(([key, token]) => areaOf(key, token) === area)
+  // In the source's order where the system keeps one (D072)
+  return system.order ? inOrder(system, list) : list
 }
 export function counts(workspace: Workspace): Partial<Record<Area, number>> {
   const { system } = workspace

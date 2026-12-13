@@ -110,12 +110,17 @@ function keptRow([key, kept]: [string, Kept], shown: string[], first: string | u
     ...shown.map(mode => <span key={mode || 'v'}>{at(mode)}</span>), ...(preview ? [<span key="p" />] : [])] }
 }
 // Kept rows join the group of the same name, or open their own after the others
-function withKept(groups: { name: string; rows: TableRow[] }[], kept: [string, Kept][], groupOf: (key: string) => string, row: (entry: [string, Kept]) => TableRow) {
+// Where the system keeps its source order (D072), a kept row takes its source position in the group
+function withKept(groups: { name: string; rows: TableRow[] }[], kept: [string, Kept][], groupOf: (key: string) => string, row: (entry: [string, Kept]) => TableRow, order?: string[]) {
   const out = groups.map(group => ({ ...group, rows: [...group.rows] }))
   for (const entry of kept) {
     const name = groupOf(entry[0])
     const into = out.find(group => group.name === name)
     if (into) into.rows.push(row(entry)); else out.push({ name, rows: [row(entry)] })
+  }
+  if (order && kept.length) {
+    const at = new Map(order.map((id, index) => [id, index]))
+    for (const group of out) group.rows.sort((a, b) => (at.get(a.key) ?? Infinity) - (at.get(b.key) ?? Infinity))
   }
   return out
 }
@@ -132,7 +137,7 @@ function OtherPage(p: AreaProps) {
   const shown = p.compact && modes.length > 1 ? [modes[0]] : modes.length ? modes : ['']
   const all = keptIn(system, 'other')
   const kept = all.filter(([key, item]) => matches(q, key, keptText(item.value)))
-  const groups = withKept([], kept, key => nameOf(head(key)), entry => keptRow(entry, shown, modes[0], false))
+  const groups = withKept([], kept, key => nameOf(head(key)), entry => keptRow(entry, shown, modes[0], false), system.order)
   const onSelect = (key: string) => { if (p.route.entry !== key) go({ ...p.route, entry: key }); p.onEntry('token:' + key) }
   const editable = !(p.readOnly || p.workspace.library)
   return <Frame p={p}>{p.bar}
@@ -246,7 +251,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
   const keptAll = keptIn(system, area)
   const keptGroup = (key: string) => area === 'color' ? nameOf(head(key)) : 'Styles'
   const kept = keptAll.filter(([key, item]) => matches(q, key, keptText(item.value)) && (compact || filter === 'All' || keptGroup(key) === filter))
-  const tableGroups = withKept(page.map(g => ({ name: g.name, rows: rows(g) })), kept, keptGroup, entry => keptRow(entry, shown, first, false))
+  const tableGroups = withKept(page.map(g => ({ name: g.name, rows: rows(g) })), kept, keptGroup, entry => keptRow(entry, shown, first, false), system.order)
   const keptNames = [...new Set(keptAll.map(([key]) => keptGroup(key)))].filter(name => !allGroups.some(g => g.name === name))
   const rowMenu = (key: string, close: () => void) => system.tokens[key] ? menu(key, close) : keptMenu(p, system.unread![key], key, close)
   const line = [plural(base.length + keptAll.length, 'token'), paged ? 'showing ' + limit : area === 'color' ? (columns.many && !compact ? modes.length + ' modes, ' + columns.shown.length + ' shown' : modesLine(system)) : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
@@ -332,7 +337,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const kept = keptIn(system, area).filter(([key, item]) => matches(q, key, keptText(item.value)))
   const rowMenu = (key: string, close: () => void) => system.tokens[key] ? menu(key, close) : keptMenu(p, system.unread![key], key, close)
   const table = <Table cols={compact ? 'minmax(0,1fr) auto' : 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)'} labels={compact ? ['Value'] : ['Value', '']} empty={empty}
-    groups={withKept(groups.map(g => ({ name: g.name, rows: rows(g) })), kept, key => nameOf(head(key)), entry => keptRow(entry, [''], undefined, !compact))} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, ...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu: rowMenu }) })} />
+    groups={withKept(groups.map(g => ({ name: g.name, rows: rows(g) })), kept, key => nameOf(head(key)), entry => keptRow(entry, [''], undefined, !compact), system.order)} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, ...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu: rowMenu }) })} />
   return <Frame p={p}>{p.bar}
     <PageHead title={title} line={line} tools={tools} />
     <div className="body">{rad}

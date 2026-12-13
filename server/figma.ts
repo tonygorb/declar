@@ -1,7 +1,7 @@
 // Import from Figma or a tokens file, on the server (D019, D043): the dropped files are read here, on this computer, and become
 // one pending change in the repo with the conversation that explains it. A .fig file is recognized but not read (see readUpload).
 import { randomUUID } from 'node:crypto'
-import { modesOf, resolveToken, valueIn, type Change, type Draft, type Proposal, type System, type Token } from '../shared/system.ts'
+import { modesOf, orderAfter, resolveToken, valueIn, type Change, type Draft, type Proposal, type System, type Token } from '../shared/system.ts'
 import { isAlias, referencesIn } from '../shared/tokens.ts'
 import { aliasCount, readDropped, summary, type Read, type TokenFile } from '../shared/figma.ts'
 import type { ChatMessage, Provider, Repo, Thread, TurnQuestion } from '../shared/workspace.ts'
@@ -103,6 +103,9 @@ function draftOf(read: Stored, system: System, answers: Answers): Draft {
     ...Object.entries(read.unread ?? {}).map(([id, value]) => ({ kind: 'unread' as const, id, value })),
     ...Object.entries(read.meta ?? {}).map(([id, value]) => ({ kind: 'group' as const, id, value }))
   ]
+  // D072: the file's own order of its tokens comes with them
+  const order = orderAfter({ tokens, order: read.order?.filter(id => id in tokens || id in (read.unread ?? {})) }, system)
+  if (order && order.join('\n') !== (system.order ?? []).join('\n')) changes.push({ kind: 'order', id: 'order', value: order })
   const n = Object.keys(tokens).length
   return {
     title: read.kind === 'figma' ? 'Import from Figma' : 'Import ' + read.name,
@@ -194,7 +197,7 @@ export function answerUpload(repo: Repo, proposalId: string, ask: Ask, value: st
   const { system } = readSystem(repo)
   const draft = draftOf(read, system, answers)
   const had = (from: Record<string, unknown> | undefined, id: string) => from && Object.hasOwn(from, id) ? from[id] : null
-  const before = draft.changes.map(change => change.kind === 'token' ? had(system.tokens, change.id) : change.kind === 'unread' ? had(system.unread, change.id) : change.kind === 'group' ? had(system.groups, change.id) : change.kind === 'modes' ? system.modes ?? null : null) as Proposal['before']
+  const before = draft.changes.map(change => change.kind === 'token' ? had(system.tokens, change.id) : change.kind === 'unread' ? had(system.unread, change.id) : change.kind === 'group' ? had(system.groups, change.id) : change.kind === 'modes' ? system.modes ?? null : change.kind === 'order' ? system.order ?? null : null) as Proposal['before']
   const next = updateProposal(repo, proposalId, item => ({ ...item, changes: draft.changes, rationale: draft.rationale, before, origin: { ...origin, answers } }))
   const thread = threads(repo).find(item => item.id === origin.thread)
   if (thread) {

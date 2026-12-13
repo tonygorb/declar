@@ -42,6 +42,9 @@ export const systemSchema = z.object({
   tokens: z.record(id, tokenSchema),
   groups: z.record(id, groupSchema).optional(),
   unread: z.record(id, unreadSchema).optional(),
+  // D072: the source's own order of its tokens (kept values included), for the Overview and the round trip. Tokens added
+  // later follow it, in name order.
+  order: z.array(id).max(50000).optional(),
   components: z.record(id, componentSchema),
   guidelines: z.record(id, guidelineSchema)
 })
@@ -54,6 +57,7 @@ export const changeSchema = z.discriminatedUnion('kind', [
   // D072: a group's own description and flags, and a value kept as written
   z.object({ kind: z.literal('group'), id, value: groupSchema.nullable() }),
   z.object({ kind: z.literal('unread'), id, value: unreadSchema.nullable() }),
+  z.object({ kind: z.literal('order'), id: z.literal('order'), value: z.array(id).max(50000).nullable() }),
   // Edits to one file of the app's code (Check's fixes, Import from code): each line as it reads now and after. Applying
   // checks every line still reads as it did, so nothing is overwritten. The system file itself doesn't change.
   z.object({ kind: z.literal('code'), id: codePath, value: z.object({ edits: z.array(codeEdit).min(1).max(2000) }).nullable() })
@@ -163,6 +167,11 @@ export function applyChanges(system: System, changes: Change[]): System {
       else delete next.modes
       continue
     }
+    if (change.kind === 'order') {
+      if (change.value?.length) next.order = change.value
+      else delete next.order
+      continue
+    }
     if (change.kind === 'group' || change.kind === 'unread') {
       const into = (change.kind === 'group' ? next.groups ??= {} : next.unread ??= {}) as Record<string, unknown>
       if (change.value === null) delete into[change.id]
@@ -191,6 +200,7 @@ export function makeProposal(draftInput: unknown, system: System, base: string, 
     ...draft, base, author, id: crypto.randomUUID(), created: new Date().toISOString(), status: 'pending',
     before: draft.changes.map(change => {
       if (change.kind === 'modes') return system.modes ?? null
+      if (change.kind === 'order') return system.order ?? null
       if (change.kind === 'code') return null
       if (change.kind === 'group' || change.kind === 'unread') { const from = (change.kind === 'group' ? system.groups : system.unread) ?? {}; return Object.hasOwn(from, change.id) ? from[change.id] : null }
       const entries = system[section[change.kind]]
@@ -414,7 +424,8 @@ export function importTokens(input: unknown, existing: System['tokens'] = {}, op
   if (options.mode && !modes.includes(options.mode)) issues.push(options.mode + ' is not a mode of this system.')
   const other = options.mode && options.mode !== modes[0]
   const tokens = build(other ? new Map() : found, other ? { [options.mode!]: found } : {}, existing, modes, issues, unread)
-  return check(tokens, existing, modes, found.size, issues, unread, groups)
+  // The source's own order of its tokens (D072)
+  return { ...check(tokens, existing, modes, found.size, issues, unread, groups), order: [...found.keys()] }
 }
 
 function importResolver(doc: Record<string, unknown>, existing: System['tokens'], current: string[], issues: string[]) {
@@ -457,7 +468,8 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
     }
   }
   const tokens = build(base, perMode, existing, modes, issues, unread)
-  return check(tokens, existing, modes, base.size + Object.values(perMode).reduce((sum, map) => sum + map.size, 0), issues, unread, groups)
+  const order = [...new Set([...base.keys(), ...Object.values(perMode).flatMap(map => [...map.keys()])])]
+  return { ...check(tokens, existing, modes, base.size + Object.values(perMode).reduce((sum, map) => sum + map.size, 0), issues, unread, groups), order }
 }
 
 /** What an import does to a system (design, bugs 1 to 3). One rule: it adds and updates, never deletes.
@@ -470,7 +482,18 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
 const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : isObject(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value
 const same = (a: unknown, b: unknown) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b))
 export type ImportPlan = { changes: Change[]; replaced: string[]; added: string[]; matching: number; clashes: { key: string; from: Token['type']; to: Token; }[]; missing: { key: string; mode: string }[] }
-export function importPlan(result: { tokens: System['tokens']; modes?: string[]; unread?: System['unread']; groups?: System['groups'] }, system: System): ImportPlan {
+type Imported = { tokens: System['tokens']; modes?: string[]; unread?: System['unread']; groups?: System['groups']; order?: string[] }
+/** The order an import leaves (D072): the source's own into a system with no tokens yet; into one that keeps an order, the new
+ *  ones after it. A system that has tokens in name order keeps name order. */
+export function orderAfter(result: Imported, system: System) {
+  if (!result.order?.length) return undefined
+  const fresh = !Object.keys(system.tokens).length && !Object.keys(system.unread ?? {}).length
+  if (fresh) return result.order
+  if (!system.order) return undefined
+  const known = new Set(system.order)
+  return [...system.order, ...result.order.filter(id => !known.has(id))]
+}
+export function importPlan(result: Imported, system: System): ImportPlan {
   const current = modesOf(system)
   const incoming = result.modes ?? []
   const fresh = incoming.filter(mode => !current.includes(mode))
@@ -493,12 +516,14 @@ export function importPlan(result: { tokens: System['tokens']; modes?: string[];
   const kept: Change[] = [
     ...Object.entries(result.unread ?? {}).filter(([id, value]) => !same(system.unread?.[id], value)).map(([id, value]) => ({ kind: 'unread' as const, id, value })),
     ...Object.entries(result.groups ?? {}).filter(([id, value]) => !same(system.groups?.[id], value)).map(([id, value]) => ({ kind: 'group' as const, id, value }))]
-  plan.changes = [...modeChange, ...replacing, ...adding, ...kept]
+  const order = orderAfter(result, system)
+  const ordered: Change[] = order && order.join('\n') !== (system.order ?? []).join('\n') ? [{ kind: 'order', id: 'order', value: order }] : []
+  plan.changes = [...modeChange, ...replacing, ...adding, ...kept, ...ordered]
   return plan
 }
 
 /** The changes that apply an import (importPlan): new modes, then the tokens it replaces, then the ones it adds. */
-export function importChanges(result: { tokens: System['tokens']; modes?: string[]; unread?: System['unread']; groups?: System['groups'] }, system: System): Change[] {
+export function importChanges(result: Imported, system: System): Change[] {
   return importPlan(result, system).changes
 }
 
@@ -506,7 +531,7 @@ type Entry = [string, unknown, unknown, unknown, { deprecated?: unknown; extensi
 // A token tree. `groups` writes each group's own $description, $deprecated and $extensions (D072).
 function tree(entries: Entry[], groups: System['groups'] = {}) {
   const root: Record<string, unknown> = Object.create(null)
-  for (const [key, type, value, description, more] of entries.sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [key, type, value, description, more] of entries) {
     let group = root
     for (const part of key.split('.')) group = (group[part] ??= Object.create(null)) as Record<string, unknown>
     group.$root = { ...(type !== undefined ? { $type: type } : {}), $value: value, ...(description ? { $description: description } : {}),
@@ -521,13 +546,18 @@ function tree(entries: Entry[], groups: System['groups'] = {}) {
   }
   return simplify(root, '')
 }
+/** Entries in the source's order (D072), then any the order doesn't name, by name. With no order, by name. */
+export function inOrder<T extends [string, ...unknown[]]>(system: System, list: T[]): T[] {
+  const at = new Map((system.order ?? []).map((id, index) => [id, index]))
+  return [...list].sort(([a], [b]) => (at.get(a) ?? Infinity) - (at.get(b) ?? Infinity) || a.localeCompare(b))
+}
 // Every entry of the system in a mode: its tokens, and the values it keeps as written (D072)
 function entries(system: System, mode?: string, only?: (modes?: Record<string, unknown>) => boolean): Entry[] {
   const more = (item: { deprecated?: unknown; extensions?: unknown }) => ({ deprecated: item.deprecated, extensions: item.extensions })
-  return [
+  return inOrder(system, [
     ...Object.entries(system.tokens).filter(([, token]) => !only || only(token.modes)).map(([key, token]): Entry => [key, token.type, valueIn(token, mode), token.description, more(token)]),
     ...Object.entries(system.unread ?? {}).filter(([, item]) => !only || only(item.modes)).map(([key, item]): Entry => [key, item.type, mode && item.modes && Object.hasOwn(item.modes, mode) ? item.modes[mode] : item.value, item.description, more(item)])
-  ]
+  ])
 }
 
 /** One plain DTCG file with every token's value in `mode` (the first mode when not given). */
@@ -557,7 +587,8 @@ export function cssValue(token: Token, mode?: string) {
 }
 
 function declarations(system: System, mode?: string, every = false) {
-  return Object.entries(system.tokens).sort(([a], [b]) => a.localeCompare(b)).flatMap(([key, token]) => {
+  // In the source's order where the system keeps one (D072), else by name
+  return inOrder(system, Object.entries(system.tokens)).flatMap(([key, token]) => {
     if (mode && !every && !(token.modes && Object.hasOwn(token.modes, mode))) return []
     const lines = [cssName(key) + ': ' + cssValue(token, mode)]
     const value = valueIn(token, mode)
