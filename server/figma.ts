@@ -101,7 +101,8 @@ function draftOf(read: Stored, system: System, answers: Answers): Draft {
     ...Object.entries(tokens).map(([id, value]) => ({ kind: 'token' as const, id, value })),
     // D072: nothing the source has is left out
     ...Object.entries(read.unread ?? {}).map(([id, value]) => ({ kind: 'unread' as const, id, value })),
-    ...Object.entries(read.meta ?? {}).map(([id, value]) => ({ kind: 'group' as const, id, value }))
+    ...Object.entries(read.meta ?? {}).map(([id, value]) => ({ kind: 'group' as const, id, value })),
+    ...Object.entries(read.settings ?? {}).map(([id, value]) => ({ kind: 'setting' as const, id, value }))
   ]
   // D072: the file's own order of its tokens comes with them
   const order = orderAfter({ tokens, order: read.order?.filter(id => id in tokens || id in (read.unread ?? {})) }, system)

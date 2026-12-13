@@ -1,7 +1,7 @@
 // Import from Figma or a tokens file, on real files (tests/fixtures/figma/SOURCES.txt says where each comes from).
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -48,11 +48,13 @@ test('Figma’s variables export: modes per file, collections, and aliases into 
   assert.equal(Object.entries(read.tokens).find(([id]) => id.startsWith('spacing.'))![1].type, 'dimension')
   assert.equal(Object.entries(read.tokens).find(([id]) => id.startsWith('opacity.'))![1].type, 'number')
   assert.equal(read.tokens['font.family.sans'].value, 'Suisse Intl')
-  // font/style/italic and not-italic are text values Declar has no type for
-  assert.deepEqual(read.skipped, [{ what: 'text values', count: 2 }])
+  // font/style/italic and not-italic are text values Declar has no type for: kept as written (D072), never left out
+  assert.deepEqual(read.skipped, [])
+  assert.deepEqual(Object.keys(read.unread ?? {}), ['font.style.italic', 'font.style.not-italic'])
+  assert.equal(read.unread!['font.style.italic'].reason, 'Declar can’t show this type yet')
   assert.deepEqual(read.issues, [])
   validateSystem({ ...emptySystem(), modes: read.modes, tokens: read.tokens })
-  assert.equal(summary(read), '343 variables in 2 modes: 219 colors, 90 sizes, 21 numbers, 9 font weights and 2 font families. 2 text values stay in Figma; Declar doesn’t hold those yet. A variables export has no components.')
+  assert.equal(summary(read), '343 variables in 2 modes: 219 colors, 90 sizes, 21 numbers, 9 font weights and 2 font families. 2 values Declar can’t read yet come in as written. A variables export has no components.')
 })
 
 test('a collection Figma zipped (Export modes) is read from the zip, its name from the zip', () => {
@@ -186,4 +188,19 @@ test('D072: a tokens file with values Declar can’t read yet brings them in as 
   assert.equal(store.decideProposal(r, edit.id, 'apply').system.unread!.motion.value, 'oblique')
   const remove = store.draftProposal(r, { title: 'Remove color.ghost', rationale: 'Removed.', changes: [{ kind: 'unread', id: 'color.ghost', value: null }] }, 'Tom Green')
   assert.deepEqual(Object.keys(store.decideProposal(r, remove.id, 'apply').system.unread!), ['motion'])
+})
+
+test('B3: figma/sds from code: scripts/tokens/tokens.json (the REST/plugin export) comes in whole, every mode kept', async () => {
+  const { scan, codeSystem } = await import('../server/adopt.ts')
+  const r = repo('sds')
+  mkdirSync(join(r.path, 'scripts', 'tokens'), { recursive: true })
+  writeFileSync(join(r.path, 'scripts', 'tokens', 'tokens.json'), text('sds/tokens.json'))
+  const found = scan(r)
+  assert.equal(found.file, 'scripts/tokens/tokens.json')
+  assert.deepEqual(found.modes, ['sds_light', 'sds_dark', 'brand_b_light'])
+  assert.ok(!found.issues.some(issue => /Unknown token/i.test(issue)), found.issues.join(' '))
+  const made = codeSystem(r)!.system
+  assert.equal(Object.keys(made.tokens).length + Object.keys(made.unread ?? {}).length, 337)
+  assert.deepEqual(Object.keys(made.settings ?? {}), ['responsive'])
+  assert.equal(made.tokens['color_primitives.white.1000'].name, 'White/1000')
 })

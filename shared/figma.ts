@@ -4,9 +4,10 @@
 //   "{group.name}"; an alias into another collection is the resolved value plus com.figma.aliasData naming the target.
 // - A loose tokens file: DTCG 2025.10 (a file or a resolver document), a Tokens Studio export, or Adobe Spectrum's token format.
 // Everything becomes Declar tokens with modes, aliases kept as aliases where their target came in too.
-import { cssName, emptySystem, modeName, resolveToken, tokenSchema, validateSystem, valueIn, importTokens, type System, type Token } from './system.ts'
-import { isAlias, referencesIn, type TokenType } from './tokens.ts'
+import { cssName, emptySystem, keptReasons, modeName, resolveToken, settingSchema, tokenSchema, validateSystem, valueIn, importTokens, type System, type Token } from './system.ts'
+import { isAlias, referencesIn, valueText, type TokenType } from './tokens.ts'
 import { tokensFormat, tokensStudioToDtcg } from './tokens-file.ts'
+import { figmaRestToResolver, isFigmaRest } from './figma-rest.ts'
 import { readColor, readValue } from './css-tokens.ts'
 
 /** One JSON file; `from` names the zip or folder it came in, when it came in one. */
@@ -22,6 +23,8 @@ export type Read = {
   /** The file's own order of its tokens (D072) */
   order?: string[]
   meta?: System['groups']
+  /** Each further collection's modes, as a setting (D075) */
+  settings?: System['settings']
   groups: [string, string[]][]
   hidden: string[]
   deprecated: number
@@ -110,12 +113,12 @@ function literal(type: TokenType, raw: unknown): unknown {
   return undefined
 }
 
+/** A collection's name as a setting's name (D075), when Declar can use it */
+const settingName = (name: string) => /^[A-Za-z0-9][\w -]{0,79}$/.test(name) ? name : undefined
 const slug = (part: string) => part.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || '_'
 
 export function readFigma(files: TokenFile[]): Read {
   const issues: string[] = []
-  const skipped = new Map<string, number>()
-  const skip = (what: string) => skipped.set(what, (skipped.get(what) ?? 0) + 1)
   // 1 · Each file is one mode of one collection
   const parsed = files.flatMap(file => {
     let doc: unknown
@@ -159,7 +162,6 @@ export function readFigma(files: TokenFile[]): Read {
   // 3 · The system's modes: the collection with the most modes. Light leads when there is one, as the first mode is the default.
   const primary = collections.reduce<Collection | undefined>((best, c) => !best || c.modes.length > best.modes.length ? c : best, undefined)
   const modes = primary && primary.modes.length > 1 ? [...primary.modes].sort((a, b) => Number(/^light$/i.test(b)) - Number(/^light$/i.test(a))) : []
-  for (const c of collections) if (c !== primary && c.modes.length > 1) issues.push(`${c.name} has its own modes (${list(c.modes)}). Declar keeps one set of modes, so ${c.name} comes in with ${c.modes[0]}.`)
   for (const name of modes) if (!modeName.safeParse(name).success) { issues.push(name + ' is not a mode name Declar can use.'); return empty(files, issues) }
   // 4 · Ids: the variable's name, its groups as dots. A name two collections share takes its collection's name in front.
   const owners = new Map<string, number>()
@@ -199,20 +201,34 @@ export function readFigma(files: TokenFile[]): Read {
       if (a === 'number' && b === 'dimension') { typeOf.set(v, 'dimension'); changed = true }
     }
   }
-  // 6 · Values per mode
+  // 6 · Values per mode. D072: nothing stays out: a variable Declar can't read is kept as written with every mode's value; each
+  // keeps its Figma name, its own $extensions (scopes, ids) and its collection; a further collection with modes is a setting (D075).
   const tokens: System['tokens'] = {}
+  const unread: NonNullable<System['unread']> = {}
+  const settings: NonNullable<System['settings']> = {}
   const hidden: string[] = []
   const groupOf = new Map<string, string>()
   let unresolved = 0
   let variables = 0
   for (const c of collections) {
-    const order = c === primary ? modes : c.modes.slice(0, 1)
+    const own = c === primary ? modes : c.modes
+    const setting = c !== primary && c.modes.length > 1 && settingName(c.name)
+    const contexts: Record<string, Record<string, Record<string, unknown>>> = Object.fromEntries(setting ? c.modes.map(mode => [mode, {}]) : [])
     for (const [key, v] of c.vars) {
       variables++
-      const type = typeOf.get(v)
-      if (!type) { skip(v.type === 'boolean' ? 'true/false values' : v.type === 'easing' ? 'easing curves' : 'text values'); continue }
       const id = c.ids.get(key)!
+      const first = v.values.get(own[0] ?? c.modes[0]) ?? [...v.values.values()][0]
+      const { 'com.figma.aliasData': _, ...ext } = isObject(first.$extensions) ? first.$extensions : {}
+      // An alias whose target isn't in these files comes in as its value; the variable it names is kept, mode by mode
+      const away = Object.fromEntries(c.modes.flatMap(mode => {
+        const node = v.values.get(mode), data = node && isObject(node.$extensions) ? node.$extensions['com.figma.aliasData'] : undefined
+        return isObject(data) && !target(c, node!) ? [[mode, data]] : []
+      }))
+      const extensions = { ...ext, 'org.declar.figma': { collection: c.name, modes: c.modes, type: first.$type ?? v.type, ...(Object.keys(away).length ? { aliasData: away } : {}) } }
+      const rawIn = (mode: string) => (v.values.get(mode) ?? first).$value
+      const type = typeOf.get(v)
       const valueIn = (mode: string): unknown => {
+        if (!type) return undefined
         const node = v.values.get(mode) ?? v.values.get(c.modes[0])
         if (!node) return undefined
         const to = target(c, node)
@@ -222,27 +238,111 @@ export function readFigma(files: TokenFile[]): Read {
         if (!to && isObject(node.$extensions) && isObject(node.$extensions['com.figma.aliasData'])) unresolved++
         return literal(type, node.$value)
       }
-      const values = (order.length ? order : c.modes.slice(0, 1)).map(valueIn)
-      if (values.some(value => value === undefined)) { issues.push(v.path.join('/') + ' has a value Declar can’t read.'); continue }
-      const others = order.length > 1 ? Object.fromEntries(order.slice(1).map((mode, i) => [mode, values[i + 1]]).filter(([, value]) => JSON.stringify(value) !== JSON.stringify(values[0]))) : {}
-      const parsed = tokenSchema.safeParse({ type, value: values[0], ...(Object.keys(others).length ? { modes: others } : {}), description: v.description })
-      if (!parsed.success) { issues.push(v.path.join('/') + ' has a value Declar can’t read.'); continue }
-      tokens[id] = parsed.data
+      const order = own.length ? own : c.modes.slice(0, 1)
+      const values = order.map(valueIn)
+      const others = order.length > 1 && !setting ? Object.fromEntries(order.slice(1).map((mode, i) => [mode, values[i + 1]]).filter(([, value]) => JSON.stringify(value) !== JSON.stringify(values[0]))) : {}
+      const parsed = type && !values.some(value => value === undefined) ? tokenSchema.safeParse({ type, value: values[0], ...(Object.keys(others).length ? { modes: others } : {}), description: v.description, name: v.path.join('/'), extensions }) : undefined
+      if (parsed?.success) {
+        tokens[id] = parsed.data
+        if (setting) c.modes.forEach((mode, i) => { contexts[mode][id] = { $type: type, $value: valueIn(mode) ?? values[0] }; void i })
+      } else {
+        // Kept as written: the source's own type and each mode's value
+        const raw = order.map(rawIn)
+        const rawOthers = order.length > 1 && !setting ? Object.fromEntries(order.slice(1).map((mode, i) => [mode, raw[i + 1]]).filter(([, value]) => JSON.stringify(value) !== JSON.stringify(raw[0]))) : {}
+        unread[id] = { type: first.$type ?? v.type, value: raw[0], ...(Object.keys(rawOthers).length ? { modes: rawOthers } : {}), ...(v.description ? { description: v.description } : {}), name: v.path.join('/'), extensions, reason: type ? keptReasons.value : keptReasons.unread }
+        if (setting) for (const mode of c.modes) contexts[mode][id] = { $type: first.$type ?? v.type, $value: rawIn(mode) }
+      }
       // A collection is a group when there are several and it has a name; otherwise its own top groups are
       groupOf.set(id, collections.length > 1 && c.named ? c.name : v.path[0])
       if (v.hidden) hidden.push(id)
     }
+    if (setting) {
+      const read = settingSchema.safeParse({ default: c.modes[0], contexts: Object.fromEntries(Object.entries(contexts).map(([mode, values]) => [mode, { values }])) })
+      if (read.success) settings[setting] = read.data
+      else issues.push(`${c.name}’s modes (${list(c.modes)}) aren’t names Declar can use, so ${c.name} comes in with ${c.modes[0]}.`)
+    }
   }
   if (unresolved) issues.push(plural(unresolved, 'value') + ' point to variables in a collection that isn’t in these files; they come in as plain values.')
-  const kept = settle(tokens, modes, issues)
+  // What settle leaves out is kept as written below, so only a system that can't be made is said
+  const settled: string[] = []
+  const kept = settle(tokens, modes, settled)
+  issues.push(...settled.filter(issue => !issue.endsWith('so it stays out.')))
+  // A token that doesn't resolve (its alias points at a kept value or at nothing) is kept as written too
+  for (const [id, token] of Object.entries(tokens)) if (!kept[id]) {
+    const refs = [token.value, ...Object.values(token.modes ?? {})].flatMap(referencesIn)
+    unread[id] = { ...token, reason: refs.some(ref => ref in unread) ? keptReasons.kept : keptReasons.missing }
+  }
   const byGroup = new Map<string, string[]>()
   for (const id of Object.keys(kept)) { const g = groupOf.get(id)!; byGroup.set(g, [...(byGroup.get(g) ?? []), id]) }
   return {
     kind: 'figma', format: 'Figma variables export', title: titleOf(files), modes, tokens: kept, groups: [...byGroup],
+    ...(Object.keys(unread).length ? { unread } : {}), ...(Object.keys(settings).length ? { settings } : {}),
     hidden: hidden.filter(id => kept[id]), deprecated: 0, variables,
-    skipped: [...skipped].map(([what, count]) => ({ what, count })),
+    skipped: [],
     collections: collections.map(c => ({ name: c.name, named: c.named, modes: c.modes, variables: c.vars.size })), issues
   }
+}
+
+// ---------- Written back as Figma's "Export modes" writes it (the round trip, D072)
+const hex2 = (n: number) => Math.round(n * 255).toString(16).padStart(2, '0').toUpperCase()
+type FigmaHome = { collection: string; modes: string[]; type?: unknown; aliasData?: Record<string, Json> }
+const homeOf = (item: { extensions?: Record<string, unknown> }) => {
+  const home = item.extensions?.['org.declar.figma']
+  return isObject(home) && typeof home.collection === 'string' && Array.isArray(home.modes) ? home as FigmaHome : undefined
+}
+
+/** Each collection's modes as files: <collection>/<mode>.tokens.json, every variable under its Figma name with its own $extensions. */
+export function writeFigmaVariables(system: System): TokenFile[] {
+  const items = [...Object.entries(system.tokens), ...Object.entries(system.unread ?? {})] as [string, (Token | NonNullable<System['unread']>[string])][]
+  const own = new Map(items.map(([id, item]) => [id, { item, home: homeOf(item) }]))
+  const modes = system.modes ?? []
+  // A value in one of its collection's modes: the system's modes, a setting's context, or its one value
+  const valueOf = (id: string, mode: string): unknown => {
+    const { item, home } = own.get(id)!
+    const setting = home && system.settings?.[home.collection]
+    if (setting) return setting.contexts[mode]?.values[id]?.$value ?? item.value
+    if (mode !== modes[0] && item.modes && Object.hasOwn(item.modes, mode)) return (item.modes as Record<string, unknown>)[mode]
+    return item.value
+  }
+  const literalOf = (type: unknown, figmaType: unknown, value: unknown): unknown => {
+    if (type === 'color' && isObject(value) && Array.isArray(value.components)) {
+      const [r, g, b] = value.components as number[]
+      return { colorSpace: value.colorSpace, components: value.components, ...(typeof value.alpha === 'number' && value.alpha !== 1 ? { alpha: value.alpha } : {}), hex: '#' + [r, g, b].map(hex2).join('') }
+    }
+    if (type === 'dimension' && isObject(value) && typeof value.value === 'number') return value.unit === 'rem' ? value.value * 16 : value.value
+    if (figmaType === 'string' && typeof type === 'string' && type !== 'fontFamily' && typeof value !== 'string') return valueText(type as TokenType, value, key => '{' + key + '}', true)
+    return value
+  }
+  const files = new Map<string, Json>()
+  for (const [id, { item, home }] of own) {
+    if (!home) continue
+    for (const mode of home.modes) {
+      const doc = files.get(home.collection + '/' + mode) ?? { $extensions: { 'com.figma.modeName': mode } }
+      files.set(home.collection + '/' + mode, doc)
+      const ext: Json = Object.fromEntries(Object.entries(item.extensions ?? {}).filter(([key]) => key !== 'org.declar.figma'))
+      let value = valueOf(id, mode)
+      const target = typeof value === 'string' && isAlias(value) ? own.get(value.slice(1, -1)) : undefined
+      if (target?.home && !('reason' in item)) {
+        const name = target.item.name ?? value
+        if (target.home.collection === home.collection) value = '{' + String(name).split('/').join('.') + '}'
+        else {
+          // Into another collection: the value it resolves to, and the variable it names
+          let resolved: unknown = value
+          try { resolved = resolveToken(system.tokens, (value as string).slice(1, -1), mode === modes[0] ? undefined : modes.includes(mode) ? mode : undefined).value } catch { /* kept as it is */ }
+          ext['com.figma.aliasData'] = { targetVariableName: name, targetVariableSetName: target.home.collection }
+          value = literalOf(item.type, home.type, resolved)
+        }
+      } else if (!('reason' in item)) {
+        value = literalOf(item.type, home.type, value)
+        if (home.aliasData?.[mode]) ext['com.figma.aliasData'] = home.aliasData[mode]
+      }
+      let at = doc
+      const path = (item.name ?? id).split('/')
+      for (const part of path.slice(0, -1)) at = (isObject(at[part]) ? at[part] : (at[part] = {})) as Json
+      at[path[path.length - 1]] = { $type: home.type ?? item.type, $value: value, ...(item.description ? { $description: item.description } : {}), $extensions: ext }
+    }
+  }
+  return [...files].map(([key, doc]) => { const [collection, mode] = key.split('/'); return { name: mode + '.tokens.json', collection, text: JSON.stringify(doc, null, 2) + '\n' } })
 }
 
 /** What was dropped: each zip or folder once, and each loose file. */
@@ -321,12 +421,15 @@ export function readTokensFile(file: TokenFile): Read {
   const issues: string[] = []
   let input: unknown
   try { input = JSON.parse(file.text) } catch { return { ...empty([file], [file.name + ' is not JSON.']), kind: 'tokens' } }
-  let doc: unknown = input, format = 'DTCG 2025.10', deprecated = 0
-  if (isSpectrum(input)) { const out = spectrumToResolver(input as Json, issues); doc = out.doc; deprecated = out.deprecated; format = 'Spectrum token format' }
+  let doc: unknown = input, format = 'DTCG 2025.10', deprecated = 0, names: Record<string, string> = {}
+  if (isFigmaRest(input)) { const out = figmaRestToResolver(input as Json, base(file.name)); doc = out.document; names = out.names; issues.push(...out.issues); format = 'Figma variables (REST export)' }
+  else if (isSpectrum(input)) { const out = spectrumToResolver(input as Json, issues); doc = out.doc; deprecated = out.deprecated; format = 'Spectrum token format' }
   else if (tokensFormat(input) === 'tokens-studio') { const out = tokensStudioToDtcg(input, base(file.name)); doc = out.document; issues.push(...out.issues); format = 'Tokens Studio' }
   else if (isObject(input) && Array.isArray(input.resolutionOrder)) format = 'DTCG resolver'
   else if (tokensFormat(input) !== 'dtcg') return { ...empty([file], [file.name + ' holds no tokens Declar can read: DTCG, Tokens Studio or Spectrum.']), kind: 'tokens' }
   const result = importTokens(doc)
+  // Each alias target's Figma name, as the file writes it (D072)
+  for (const [id, name] of Object.entries(names)) { const item = result.tokens[id] ?? result.unread?.[id]; if (item) item.name = name }
   // importTokens reports, it does not drop: keep what resolves, say what stayed out
   const tokens = result.issues.length ? settle(result.tokens, result.modes, issues) : result.tokens
   issues.push(...result.issues)
@@ -334,7 +437,7 @@ export function readTokensFile(file: TokenFile): Read {
   const byGroup = new Map<string, string[]>()
   for (const id of Object.keys(tokens)) byGroup.set(groupOf(id), [...(byGroup.get(groupOf(id)) ?? []), id])
   return {
-    kind: 'tokens', format, title: file.name, modes: result.modes, tokens, unread: result.unread, order: result.order, meta: result.groups, groups: [...byGroup], hidden: [], deprecated,
+    kind: 'tokens', format, title: file.name, modes: result.modes, tokens, unread: result.unread, order: result.order, meta: result.groups, settings: result.settings, groups: [...byGroup], hidden: [], deprecated,
     variables: Object.keys(tokens).length, skipped: [], collections: [], issues: [...new Set(issues)]
   }
 }
@@ -362,6 +465,8 @@ export function summary(read: Read) {
   if (read.kind === 'figma') {
     const out = [`${plural(read.variables, 'variable')}${modes}: ${list(kinds)}.`]
     if (skipped) out.push(`${list(read.skipped.map(s => plural(s.count, s.what.replace(/s$/, ''), s.what)))} stay in Figma; Declar doesn’t hold those yet.`)
+    const unread = Object.keys(read.unread ?? {}).length
+    if (unread) out.push(`${plural(unread, 'value')} Declar can’t read yet ${unread === 1 ? 'comes' : 'come'} in as written.`)
     out.push('A variables export has no components.')
     return out.join(' ')
   }
@@ -370,6 +475,8 @@ export function summary(read: Read) {
   const single = singleCount(read.tokens)
   if (read.modes.length > 1 && single) out.push(`${single.toLocaleString('en-US')} ${single === 1 ? 'has' : 'have'} one value for ${all}.`)
   if (read.deprecated) out.push(`${read.deprecated.toLocaleString('en-US')} ${read.deprecated === 1 ? 'is' : 'are'} marked deprecated.`)
+  const unread = Object.keys(read.unread ?? {}).length
+  if (unread) out.push(`${plural(unread, 'value')} Declar can’t read yet ${unread === 1 ? 'comes' : 'come'} in as written.`)
   if (!n) return 'No tokens Declar can read.'
   return out.join(' ')
 }
