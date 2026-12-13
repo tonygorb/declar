@@ -18,7 +18,7 @@ import { providers, signInCommands, type Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun, stopRuns } from './composer.ts'
 import { codeContext, dataDir, dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMain } from './publish.ts'
-import { afterUpload, answerUpload, importDetail as importFileDetail, readUpload, startUpload } from './figma.ts'
+import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
 import { outsideTools } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
@@ -206,6 +206,11 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'import-answer') return json(res, answerImport(repo, z.object({ choice: z.enum(['run', 'url', 'skip']), url: z.string().max(2000).optional(), remember: z.boolean().optional(), script: z.string().max(200).optional() }).parse(payload)))
         if (action === 'import-stop') return json(res, stopImport(repo))
         if (action === 'figma') return json(res, startUpload(repo, uploads.parse(payload).files, getSettings().profile.provider, getSettings().profile.name || 'You'))
+        if (action === 'figma-name') {
+          const input = z.object({ id: z.uuid(), row: z.string().min(1).max(400).optional(), kind: z.enum(['mode', 'setting', 'context', 'token']).optional(), pick: z.enum(['keep', 'use']) }).parse(payload)
+          pickUploadName(repo, input.id, input)
+          return json(res, workspace(repo))
+        }
         if (action === 'figma-answer') { const input = z.object({ id: z.uuid(), ask: z.enum(['modes', 'hidden']), value: z.string().max(20) }).parse(payload); return json(res, answerUpload(repo, input.id, input.ask, input.value)) }
         if (action === 'import-retry') return json(res, retryCapture(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
         if (action === 'import-again') return json(res, captureAgain(repo))

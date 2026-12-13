@@ -10,7 +10,7 @@ import { deflateRawSync } from 'node:zlib'
 const root = mkdtempSync(join(tmpdir(), 'declar-figma-test-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 const store = await import('../server/store.ts')
-const { decodeUploads, readUpload, startUpload, answerUpload, afterUpload, importDetail } = await import('../server/figma.ts')
+const { decodeUploads, readUpload, startUpload, answerUpload, afterUpload, importDetail, pickUploadName } = await import('../server/figma.ts')
 const { readDropped, readFigma, readTokensFile, summary, aliasCount } = await import('../shared/figma.ts')
 const { validateSystem, writeResolver, emptySystem } = await import('../shared/system.ts')
 const { unzip } = await import('../server/zip.ts')
@@ -249,4 +249,44 @@ test('No "dev" script: the scripts that start a dev server are listed, the app f
   // A "dev" script is the one, as before
   writeFileSync(join(r.path, 'package.json'), JSON.stringify({ scripts: { dev: 'next dev', storybook: 'storybook dev' } }))
   assert.deepEqual(devScripts(r).map(item => item.script), ['dev'])
+})
+
+test('D089: the same Figma file again (REST export, then the .fig) matches by Figma id, keeps the names, and Use renames', () => {
+  const r = repo('d089')
+  const rest = startUpload(r, [upload('sds/tokens.json')], 'claude', 'Tom Green').proposal
+  for (const ask of rest.origin?.kind === 'figma' ? rest.origin.asks : []) answerUpload(r, rest.id, ask, ask === 'modes' ? 'all' : 'keep')
+  store.decideProposal(r, rest.id, 'apply')
+  const before = store.readSystem(r).system
+  mkdirSync(join(r.path, 'src'))
+  writeFileSync(join(r.path, 'src', 'app.css'), '.card { color: var(--color_primitives-brand-100); }\n')
+  // The .fig on top: no refusal for "Two modes share the name SDS Light"
+  const { proposal } = startUpload(r, [upload('sds-fig/simple-design-system-community.fig')], 'claude', 'Tom Green')
+  const origin = proposal.origin?.kind === 'figma' ? proposal.origin : undefined
+  const rows = origin?.names ?? []
+  assert.deepEqual(rows.filter(row => row.kind === 'mode').map(row => [row.current, row.incoming, row.pick]), [['sds_light', 'SDS Light', 'keep'], ['sds_dark', 'SDS Dark', 'keep']])
+  assert.ok(rows.some(row => row.kind === 'token' && row.current === 'color_primitives.brand.100' && row.incoming === 'Brand.100'))
+  assert.ok(rows.every(row => row.pick === 'keep'))
+  // On Keep nothing is renamed: no token's name goes, no mode list changes, the values come in under the system's names
+  assert.ok(!proposal.changes.some(change => change.kind === 'token' && change.value === null))
+  assert.ok(!proposal.changes.some(change => change.kind === 'modes'))
+  assert.ok(!proposal.changes.some(change => change.kind === 'token' && change.id === 'Brand.100'))
+  assert.ok(!proposal.changes.some(change => change.kind === 'code'))
+  // Use on one row renames it, carries its alias and its CSS variable, and nothing else
+  const used = pickUploadName(r, proposal.id, { row: 'color_primitives.brand.100', kind: 'token', pick: 'use' })
+  assert.ok(used.changes.some(change => change.kind === 'token' && change.id === 'color_primitives.brand.100' && change.value === null))
+  assert.ok(used.changes.some(change => change.kind === 'token' && change.id === 'Brand.100' && change.value))
+  const code = used.changes.find(change => change.kind === 'code')
+  assert.deepEqual(code && (code.value as { edits: unknown[] }).edits, [{ line: 1, before: '.card { color: var(--color_primitives-brand-100); }', after: '.card { color: var(--Brand-100); }' }])
+  const pointing = Object.entries(before.tokens).filter(([, token]) => JSON.stringify(token).includes('{color_primitives.brand.100}')).map(([id]) => id)
+  for (const id of pointing) {
+    const change = used.changes.find(item => item.kind === 'token' && item.id === id)
+    assert.ok(change && JSON.stringify(change.value).includes('{Brand.100}'), id)
+  }
+  // Back to Keep, every row (Set all to): the change is what it was
+  const back = pickUploadName(r, proposal.id, { pick: 'keep' })
+  assert.deepEqual(back.changes, proposal.changes)
+  for (const ask of origin!.asks) answerUpload(r, proposal.id, ask, ask === 'modes' ? 'all' : 'keep')
+  const system = store.decideProposal(r, proposal.id, 'apply').system
+  assert.deepEqual(system.modes, before.modes)
+  assert.ok(system.tokens['color_primitives.brand.100'])
 })

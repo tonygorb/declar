@@ -95,7 +95,9 @@ export type Proposal = Draft & {
   // or a system Declar drafted from the person's references. `thread` is the conversation it was made in.
   origin?: { kind: 'library'; id: string; thread: string; themes?: 'all' | 'default' } | { kind: 'references'; thread: string }
     // Import from Figma or a tokens file: the questions it asks (all modes or the first two; hidden variables or not) and their answers
-    | { kind: 'figma'; thread: string; asks: ('modes' | 'hidden')[]; answers: { modes?: 'all' | 'default'; hidden?: 'keep' | 'leave' } }
+    | { kind: 'figma'; thread: string; asks: ('modes' | 'hidden')[]; answers: { modes?: 'all' | 'default'; hidden?: 'keep' | 'leave' }
+      // The same Figma file again (D089): each name it spells another way, on Keep the system's (the default) or Use the file's
+      names?: import('./figma-names.ts').NameRow[] }
     // A change an outside agent (Cursor, Claude Code, Codex) drafted through Declar's MCP server; `calls` is what it did first, in words.
     | { kind: 'agent'; agent: string; calls: string[] }
     // A system moved into an app that has tokens, or a Library system duplicated onto one (D077): its pairs with the choice for

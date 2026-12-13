@@ -11,7 +11,7 @@ import { GroupList, keptOf, withKeptGroups } from './library.tsx'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import { plural } from './model.ts'
 import { WorkStage, type StagePill } from './references.tsx'
-import { Dialog, Mark, cx, useCompact } from './shell.tsx'
+import { Dialog, Mark, Popover, cx, useCompact } from './shell.tsx'
 import { Banner } from './states.tsx'
 import './figma.css'
 
@@ -26,7 +26,8 @@ export const fileImportApi = {
   read: (files: Upload[]) => request<Summary>('/api/tokens-read', { files }),
   start: (repo: string, files: Upload[]) => request<Started>(scope(repo) + '/figma', { files }),
   detail: (repo: string, proposal: string) => request<Detail>(scope(repo) + '/figma?proposal=' + proposal),
-  answer: (repo: string, id: string, ask: 'modes' | 'hidden', value: string) => request<Proposal>(scope(repo) + '/figma-answer', { id, ask, value })
+  answer: (repo: string, id: string, ask: 'modes' | 'hidden', value: string) => request<Proposal>(scope(repo) + '/figma-answer', { id, ask, value }),
+  name: (repo: string, id: string, pick: 'keep' | 'use', row?: { current: string; kind: string }) => request<Workspace>(scope(repo) + '/figma-name', { id, pick, ...(row ? { row: row.current, kind: row.kind } : {}) })
 }
 
 // ---------- Files as they were dropped or picked; a dropped folder keeps its name, which names the collection
@@ -160,7 +161,48 @@ function useSeconds() {
 }
 
 // ---------- 3 · The proposal (figma-proposal): one plain list, each group with its count, open it to see its tokens
-export function FileImportProposal({ workspace, proposal, onApply, onReject, question }: { workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void; question?: ReactNode }) {
+/** The same Figma file again (D089): each name the file spells another way, one row each, as the move-in change draws its
+ *  pairs (D077, sc-move-in-change): the system's name and the file's, Keep or Use, and Set all to. Every row starts on Keep. */
+function NameRows({ workspace, proposal, from, onChanged }: { workspace: Workspace; proposal: Proposal; from: string; onChanged?: (next: Workspace) => void }) {
+  const origin = proposal.origin?.kind === 'figma' ? proposal.origin : undefined
+  const rows = origin?.names ?? []
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [setAll, setSetAll] = useState(false)
+  const app = workspace.repo.name, pending = proposal.status === 'pending'
+  const pick = async (choice: 'keep' | 'use', row?: (typeof rows)[number]) => {
+    setBusy(true); setError(''); setSetAll(false)
+    try { const next = await fileImportApi.name(workspace.repo.id, proposal.id, choice, row); onChanged?.(next) } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+  }
+  const allUse = rows.every(row => row.pick === 'use')
+  const shown = (row: (typeof rows)[number]) => row.kind === 'context' ? row.current.replace('/', ' · ') : row.current
+  const side = (look: { text: string; swatch?: string } | undefined, name: string) => <span className="mvc">{look?.swatch && <i className="mv-sw" style={{ background: look.swatch }} />}<b>{name}</b>{look?.text && <small>{look.text}</small>}</span>
+  const edited = proposal.changes.filter(change => change.kind === 'code')
+  const lines = edited.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? change.value.edits.length : 0), 0)
+  return <div className="sec" aria-busy={busy || undefined}>
+    <div className="mvh"><span>{app} has</span><span>{from} has</span>
+      <span className="sa">Set all to<span style={{ position: 'relative' }}>
+        <button className="d-btn on-window" disabled={!pending || busy} aria-expanded={setAll} onClick={() => setSetAll(!setAll)}>{allUse ? 'Use ' + from + '’s' : 'Keep ' + app + '’s'}<Icon name="caret-down" size={12} /></button>
+        {setAll && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 4px)', width: 220, zIndex: 5 }} close={() => setSetAll(false)}>
+          <button className="it" onClick={() => void pick('keep')}><span>Keep {app}’s</span></button>
+          <button className="it" onClick={() => void pick('use')}><span>Use {from}’s</span></button></Popover>}</span></span></div>
+    {rows.map(row => {
+      const blocked = !!row.elsewhere?.length
+      return <div className="mvr nmr" key={row.kind + ':' + row.current}>
+        {side(row.look?.current, shown(row))}
+        {side(row.look?.incoming, row.incoming)}
+        <span className="mvs"><span className="two mvseg" role="radiogroup" aria-label={shown(row)}>
+          <button role="radio" aria-checked={row.pick === 'keep'} className={cx(row.pick === 'keep' && 'on')} disabled={!pending || busy} onClick={() => void pick('keep', row)}>Keep {app}’s</button>
+          <button role="radio" aria-checked={row.pick === 'use'} className={cx(row.pick === 'use' && 'on')} disabled={!pending || busy || blocked} onClick={() => void pick('use', row)}>Use {from}’s</button></span></span>
+        {blocked && <span className="mvy">Renaming needs an agent to edit the code</span>}
+      </div>
+    })}
+    {error && <p className="d-err">{error}</p>}
+    {edited.length > 0 && <p className="mvy mvlast">Renamed in the code: {plural(lines, 'line')} in {plural(edited.length, 'file')}</p>}
+  </div>
+}
+
+export function FileImportProposal({ workspace, proposal, onApply, onReject, question, onChanged }: { workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void; question?: ReactNode; onChanged?: (next: Workspace) => void }) {
   const compact = useCompact()
   const origin = proposal.origin?.kind === 'figma' ? proposal.origin : undefined
   const [detail, setDetail] = useState<Detail>()
@@ -190,7 +232,7 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, que
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
       <div className="row"><h1>{proposal.title}</h1><div className="acts">{decide}</div></div>
       <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {counted}{modes.length > 1 ? ' · ' + modes.length + ' modes' : ''}</p></div>
-    <div className="body">{question}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {changed ? plural(ids.length - changed, 'new token') + ', ' + changed + ' changed' : 'all new'}</small></div>
+    <div className="body">{question}{origin?.names?.length && detail ? <NameRows workspace={workspace} proposal={proposal} from={detail.name} onChanged={onChanged} /> : null}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {changed ? plural(ids.length - changed, 'new token') + ', ' + changed + ' changed' : 'all new'}</small></div>
       <GroupList groups={groups} tokens={tokens} kept={kept} strip={group => group === firstColors}
         tag={group => hiddenAsk >= 0 && groups.find(([name]) => name === group)?.[1].some(id => hidden.has(id)) ? <span className="qq">Question {hiddenAsk + 1}</span> : null} /></div></div>
     {compact && decide && <div className="fb"><span className="fr">{decide}</span></div>}

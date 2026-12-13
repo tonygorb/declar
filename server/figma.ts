@@ -8,6 +8,9 @@ import type { ChatMessage, Provider, Repo, Thread, TurnQuestion } from '../share
 import { draftProposal, proposalsOf, readData, readSystem, saveThread, threads, updateProposal, writeData } from './store.ts'
 import { figVariables, readCanvas, readFig } from './fig.ts'
 import { isZip, unzip } from './zip.ts'
+import { keepNames, nameRows, useNames, type NameRow } from '../shared/figma-names.ts'
+import { lookOf, renameEdits } from '../shared/merge.ts'
+import { sources } from './adopt.ts'
 
 export type Upload = { name: string; data: string; path?: string }
 export type Ask = 'modes' | 'hidden'
@@ -104,15 +107,25 @@ function fit(read: Read, system: System, answers: Answers) {
   return { tokens: fitted, modes: merged }
 }
 
-function draftOf(read: Stored, system: System, answers: Answers): Draft {
-  const { tokens, modes } = fit(read, system, answers)
+function draftOf(stored: Stored, system: System, answers: Answers, names: NameRow[] = [], files: { path: string; text: string }[] = []): Draft {
+  // D089: the file as the system names it (rows on Keep), and the system renamed to the file's spelling (rows on Use)
+  const read = { ...keepNames(stored, names), name: stored.name }
+  const { system: base, ids } = useNames(system, names)
+  const { tokens, modes } = fit(read, base, answers)
   const changes: Change[] = [
     ...(modes.join('\n') !== modesOf(system).join('\n') ? [{ kind: 'modes' as const, id: 'modes' as const, value: modes.length ? modes : null }] : []),
     ...Object.entries(tokens).map(([id, value]) => ({ kind: 'token' as const, id, value })),
+    // A renamed variable's old name goes; the system's own tokens that pointed at it, or held a renamed mode, follow
+    ...[...ids.keys()].filter(id => !(id in tokens) && id in system.tokens).map(id => ({ kind: 'token' as const, id, value: null })),
+    ...Object.entries(base.tokens).filter(([id, token]) => !(id in tokens) && JSON.stringify(token) !== JSON.stringify(system.tokens[id])).map(([id, value]) => ({ kind: 'token' as const, id, value })),
     // D072: nothing the source has is left out
     ...Object.entries(read.unread ?? {}).map(([id, value]) => ({ kind: 'unread' as const, id, value })),
+    ...[...ids.keys()].filter(id => !(id in (read.unread ?? {})) && Object.hasOwn(system.unread ?? {}, id)).map(id => ({ kind: 'unread' as const, id, value: null })),
     ...Object.entries(read.meta ?? {}).map(([id, value]) => ({ kind: 'group' as const, id, value })),
-    ...Object.entries(read.settings ?? {}).map(([id, value]) => ({ kind: 'setting' as const, id, value }))
+    ...Object.entries(read.settings ?? {}).map(([id, value]) => ({ kind: 'setting' as const, id, value })),
+    ...names.filter(row => row.kind === 'setting' && row.pick === 'use' && !(row.current in (read.settings ?? {}))).map(row => ({ kind: 'setting' as const, id: row.current, value: null })),
+    // Use carries the rename into the code, every --old-name, as D077's Use does
+    ...[...ids].flatMap(([from, to]) => renameEdits(files, from, to).changes)
   ]
   // D072: the file's own order of its tokens comes with them
   const order = orderAfter({ tokens, order: read.order?.filter(id => id in tokens || id in (read.unread ?? {})) }, system)
@@ -151,7 +164,11 @@ export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, a
   const asks: Ask[] = [...(read.modes.length > 2 ? ['modes' as const] : []), ...(read.hidden.length ? ['hidden' as const] : [])]
   const thread: Thread = { id: randomUUID(), title: read.kind === 'figma' ? 'Import from Figma' : 'Import ' + read.title, provider, created: new Date().toISOString(), kind: 'figma', messages: [] }
   const { system } = readSystem(repo)
-  const proposal = draftProposal(repo, draftOf(stored, system, {}), author, undefined, { kind: 'figma', thread: thread.id, asks, answers: {} })
+  // D089: the same file again; every name spelled another way starts on Keep the system's
+  const code = sources(repo)
+  const incoming = { ...system, tokens: stored.tokens, modes: stored.modes }
+  const renames = nameRows(stored, system).map(row => row.kind === 'token' ? { ...row, elsewhere: renameEdits(code, row.current, row.incoming).elsewhere, look: { current: lookOf(system, row.current), incoming: lookOf(incoming, row.incoming) } } : row)
+  const proposal = draftProposal(repo, draftOf(stored, system, {}, renames, code), author, undefined, { kind: 'figma', thread: thread.id, asks, answers: {}, ...(renames.length ? { names: renames } : {}) })
   writeData(repo, file(proposal.id), stored)
   const primary = read.collections.reduce<Read['collections'][number] | undefined>((best, c) => !best || c.modes.length > best.modes.length ? c : best, undefined)
   const others = read.collections.filter(c => c !== primary)
@@ -193,8 +210,11 @@ function pills(read: Read) {
 
 /** What the proposal page lists: the import's groups (collections, or the file's own top groups), which are hidden, and the counts. */
 export function importDetail(repo: Repo, proposal: string) {
-  const read = readData<Stored | null>(repo, file(proposal), null)
-  if (!read) throw new Error('This import’s files are no longer here.')
+  const stored = readData<Stored | null>(repo, file(proposal), null)
+  if (!stored) throw new Error('This import’s files are no longer here.')
+  // Groups and hidden variables as the change names them (D089: the system's names on Keep)
+  const origin = proposalsOf(repo).find(item => item.id === proposal)?.origin
+  const read: Stored = origin?.kind === 'figma' && origin.names ? { ...keepNames(stored, origin.names), name: stored.name } : stored
   return { kind: read.kind, name: read.name, format: read.format, modes: read.modes, variables: read.variables, groups: read.groups, hidden: read.hidden, skipped: read.skipped, issues: read.issues }
 }
 
@@ -208,7 +228,7 @@ export function answerUpload(repo: Repo, proposalId: string, ask: Ask, value: st
   if (!read) throw new Error('This import’s files are no longer here.')
   const answers = { ...origin.answers, [ask]: value } as Answers
   const { system } = readSystem(repo)
-  const draft = draftOf(read, system, answers)
+  const draft = draftOf(read, system, answers, origin.names, sources(repo))
   const had = (from: Record<string, unknown> | undefined, id: string) => from && Object.hasOwn(from, id) ? from[id] : null
   const before = draft.changes.map(change => change.kind === 'token' ? had(system.tokens, change.id) : change.kind === 'unread' ? had(system.unread, change.id) : change.kind === 'setting' ? had(system.settings, change.id) : change.kind === 'group' ? had(system.groups, change.id) : change.kind === 'modes' ? system.modes ?? null : change.kind === 'order' ? system.order ?? null : null) as Proposal['before']
   const next = updateProposal(repo, proposalId, item => ({ ...item, changes: draft.changes, rationale: draft.rationale, before, origin: { ...origin, answers } }))
@@ -224,6 +244,27 @@ export function answerUpload(repo: Repo, proposalId: string, ask: Ask, value: st
     saveThread(repo, { ...thread, messages })
   }
   return next
+}
+
+/** A name row's choice (D089), or every row's (Set all to): the change is drawn again from the files. Use on a variable the
+ *  code names some other way is refused, as D077's: that rename needs an agent's edits, and never ships without every edit. */
+export function pickUploadName(repo: Repo, proposalId: string, choice: { row?: string; kind?: NameRow['kind']; pick: 'keep' | 'use' }) {
+  const proposal = proposalsOf(repo).find(item => item.id === proposalId)
+  if (!proposal || proposal.status !== 'pending' || proposal.origin?.kind !== 'figma' || !proposal.origin.names?.length) throw new Error('This change has already been reviewed.')
+  const origin = proposal.origin
+  const rows = origin.names!
+  if (choice.row !== undefined && !rows.some(row => row.current === choice.row && (!choice.kind || row.kind === choice.kind))) throw new Error('That name is gone.')
+  const can = (row: NameRow) => choice.pick === 'keep' || !row.elsewhere?.length
+  if (choice.row !== undefined && !rows.filter(row => row.current === choice.row && (!choice.kind || row.kind === choice.kind)).every(can)) throw new Error('Renaming needs an agent to edit the code')
+  const names = rows.map(row => (choice.row === undefined || (row.current === choice.row && (!choice.kind || row.kind === choice.kind))) && can(row) ? { ...row, pick: choice.pick } : row)
+  const read = readData<Stored | null>(repo, file(proposalId), null)
+  if (!read) throw new Error('This import’s files are no longer here.')
+  const { system } = readSystem(repo)
+  const draft = draftOf(read, system, origin.answers, names, sources(repo))
+  const had = (from: Record<string, unknown> | undefined, id: string) => from && Object.hasOwn(from, id) ? from[id] : null
+  const before = draft.changes.map(change => change.kind === 'token' ? had(system.tokens, change.id) : change.kind === 'unread' ? had(system.unread, change.id) : change.kind === 'setting' ? had(system.settings, change.id)
+    : change.kind === 'group' ? had(system.groups, change.id) : change.kind === 'modes' ? system.modes ?? null : change.kind === 'order' ? system.order ?? null : null)
+  return updateProposal(repo, proposalId, item => ({ ...item, changes: draft.changes, rationale: draft.rationale, before: before as Proposal['before'], origin: { ...origin, names } }))
 }
 
 /** After the import is applied, Declar says what happened in the same conversation. */
