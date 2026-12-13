@@ -1,10 +1,10 @@
 // First run (design flow "First run", tools/more.py first_launch): a welcome that asks nothing, then one conversation with
 // four questions (your name, agent, repo, how to start; #199, D057) and the result as area cards. Modeled on Surf's walked onboarding.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { providerNames, providers, type Connections, type Provider, type Repo, type Workspace } from '../../shared/workspace.ts'
+import { noToolsLine, providerNames, providers, type Connections, type Provider, type Repo, type Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, Logo, RepoTile, Tile, tileColor } from './icons.tsx'
-import { css, fontOf, modesLine, plural, tokensIn } from './model.ts'
+import { css, fontOf, modesLine, plural, px, tokensIn } from './model.ts'
 import { Mark, cx } from './shell.tsx'
 
 const here = /Mac/.test(navigator.platform) ? 'this Mac' : 'this computer'
@@ -39,7 +39,7 @@ function Say({ text, children }: { text: string; children?: ReactNode }) {
     {children && <div className="obin" style={{ animationDelay: after + 'ms' }}>{children}</div>}</div>
 }
 const Pick = ({ label, children }: { label: string; children: ReactNode }) => <div className="pick"><span className="plab">{label}</span>{children}</div>
-const Pk = ({ mark, title, line, right, onClick, disabled }: { mark: ReactNode; title: string; line: string; right?: ReactNode; onClick?: () => void; disabled?: boolean }) =>
+const Pk = ({ mark, title, line, right, onClick, disabled }: { mark: ReactNode; title: string; line: ReactNode; right?: ReactNode; onClick?: () => void; disabled?: boolean }) =>
   <button className="pk" onClick={onClick} disabled={disabled}><span className="ti">{mark}</span><span><b>{title}</b><small>{line}</small></span><span>{right}</span><span className="chev"><Icon name="caret-right" size={14} /></span></button>
 const Ok = ({ text }: { text: string }) => <span className="st2"><Icon name="check-circle" size={14} />{text}</span>
 const You = ({ text, onClick }: { text: string; onClick: () => void }) => <button className="d-you obyou" onClick={onClick} title="Change this answer">{text}</button>
@@ -98,8 +98,28 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
     return () => { clearInterval(timer); removeEventListener('focus', onRecheck) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step])
-  // Typed models that run through an agent (design First run 1b): Qwen through OpenCode
-  const [typed, setTyped] = useState<string>()
+  // What was typed at the agent question (design First run 1b; build questions 13 Dec 12:25): a model that runs through OpenCode
+  // (its Ollama row only when Ollama lists it here), one of the four agents that isn't ready yet, or a name Declar doesn't know
+  type Typed = { text: string; kind: 'model'; label: string; ollama?: string; opencode?: string } | { text: string; kind: 'agent'; agent: Provider } | { text: string; kind: 'unknown' }
+  const [typed, setTyped] = useState<Typed>()
+  // Rows whose Install opened Terminal; "With a provider key" waiting for `opencode auth login` (Declar never holds a key)
+  const [installing, setInstalling] = useState<Provider[]>([])
+  const [keyFor, setKeyFor] = useState<{ model?: string; copied?: boolean }>()
+  useEffect(() => {
+    if (!keyFor?.copied) return
+    const back = () => pickAgent('opencode', keyFor.model)
+    addEventListener('focus', back)
+    return () => removeEventListener('focus', back)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyFor])
+  // Versions need Git; on a Mac without Apple's command line tools the repo step says so (never "Git") and offers the installer
+  const [versions, setVersions] = useState(true)
+  useEffect(() => {
+    if (step !== 1) return
+    const check = () => void api.machine().then(m => setVersions(m.versions)).catch(() => undefined)
+    check(); addEventListener('focus', check)
+    return () => removeEventListener('focus', check)
+  }, [step])
   // An answer the page no longer holds (a reload, a jump ahead) sends it back to the question that asks for it
   // (main renders the first run only once Boot answered, so the name here is the saved one, not the empty default)
   useEffect(() => {
@@ -110,9 +130,14 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step])
 
-  const pickAgent = (id: Provider, model?: string) => { setAgent(id); onProvider(id, model); setTyped(undefined); setStep(1); setError('') }
-  // A row that isn't ready installs or signs in; it is picked once it reads Ready
-  const tryAgent = (id: Provider, model?: string) => connections?.[id]?.state === 'ready' ? pickAgent(id, model) : void api.signIn(id)
+  const pickAgent = (id: Provider, model?: string) => { setAgent(id); onProvider(id, model); setTyped(undefined); setKeyFor(undefined); setStep(1); setError('') }
+  // A row that isn't ready installs or signs in (in Terminal); it is picked once it reads Ready
+  const tryAgent = (id: Provider, model?: string) => {
+    const state = connections?.[id]?.state
+    if (state === 'ready') return pickAgent(id, model)
+    if (state === 'unavailable') setInstalling(list => list.includes(id) ? list : [...list, id])
+    void api.signIn(id)
+  }
   const skipAgent = () => { setAgent('none'); onSkipAgent(); setStep(1); setError('') }
   const skipRepo = async () => { setError(''); setBusy(true); try { await onSkipRepo() } catch (e) { setError((e as Error).message); setBusy(false) } }
   const openRepo = async (path: string) => {
@@ -138,10 +163,15 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
     setText('')
     if (step === -1) { onName(value.slice(0, 70)); setStep(0); setError('') }
     else if (step === 0) {
-      if (/qwen/i.test(value)) { setTyped(value); setError(''); return }
-      // A typed agent passes the same check as its row: one that isn't installed or signed in isn't taken
+      setError(''); setKeyFor(undefined)
+      // A typed agent passes the same check as its row: one that isn't ready gets its Install (or Sign in) row
       const id = engines.find(e => new RegExp(e.id === 'claude' ? 'claude' : e.id, 'i').test(value))?.id
-      if (id) tryAgent(id); else setError('Declar runs Claude Code, Codex, OpenCode or Grok Build today. Pick one above.')
+      if (id) { if (connections?.[id]?.state === 'ready') pickAgent(id); else setTyped({ text: value, kind: 'agent', agent: id }); return }
+      const label = value.charAt(0).toUpperCase() + value.slice(1)
+      if (/qwen/i.test(value)) { setTyped({ text: value, kind: 'model', label: 'Qwen', ollama: 'ollama/qwen3-coder' }); return }
+      void api.models(value).then(found => setTyped(found.opencode.length || found.ollama.length
+        ? { text: value, kind: 'model', label, ollama: found.ollama[0] && 'ollama/' + found.ollama[0], opencode: found.opencode[0] }
+        : { text: value, kind: 'unknown' })).catch(() => setTyped({ text: value, kind: 'unknown' }))
     }
     // ~ is the home folder: the server expands it
     else if (step === 1) void openRepo(value)
@@ -157,32 +187,57 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   const name = repo?.repo.name || ''
   const q3 = !repo ? '' : repo.initialized
     ? `${name} already has a system file with ${plural(Object.keys(repo.system.tokens).length, 'token')}. Last one: how do you want to start?`
-    : scan?.file ? `${name} has no system file yet, but ${scan.file} holds ${plural(scan.colors, 'color')}${scan.modes.length > 1 ? ' and a ' + scan.modes.slice(1).join(' and ') + ' theme' : ''}. Last one: how do you want to start?`
+    : scan?.file ? `${name} has no system file yet, but ${scan.file} holds ${plural(scan.tokens, 'token')}${scan.modes.length > 1 ? ' and a ' + scan.modes.slice(1).join(' and ') + ' theme' : ''}. Last one: how do you want to start?`
       : `${name} has no system file yet, and I found no stylesheet variables to import. Last one: how do you want to start?`
 
   // Declar looks before it speaks: the working line until it knows which agents are here, then the question streams in once
   const thread: ReactNode[] = [<Say key="q0" text={q0} />]
   if (step >= 0) thread.push(<You key="a0" text={you.trim()} onClick={() => setStep(-1)} />)
-  if (step >= 0) thread.push(...(!connections ? [<div key="look" className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
-    <div className="d-status-line"><span className="d-dots"><i /><i /><i /><i /></span>Looking for agents on {here}…</div></div>] : [<Say key="q1" text={q1}>{step === 0 && !typed && <Pick label="Pick your agent">{engines.map(e => {
-    const s = connections?.[e.id]
+  // An agent's row: Ready, or its Install / Sign in. After Install the row itself says what happens next, and the agents are
+  // read again when the window comes back (build questions 13 Dec 12:25)
+  const agentRow = (e: typeof engines[number]) => {
+    const s = connections?.[e.id], waiting = s?.state !== 'ready' && installing.includes(e.id)
     return <Pk key={e.id} mark={<AgentMark name={e.name} />} title={e.name} onClick={() => tryAgent(e.id)}
-      line={e.id === 'opencode' ? (s?.state === 'ready' ? `Found on ${here} · ` : '') + 'Any model provider, or local models with Ollama'
+      line={waiting ? <><span className="d-dots"><i /><i /><i /><i /></span> Installing in Terminal · come back when it’s done</>
+        : e.id === 'opencode' ? (s?.state === 'ready' ? `Found on ${here} · ` : '') + 'Any model provider, or local models with Ollama'
         : s?.state === 'ready' ? `Found on ${here} · signed in with ${e.plan}` : s?.state === 'unavailable' ? `Not installed · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}` : `Not signed in · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}`}
       right={s?.state === 'ready' ? <Ok text="Ready" /> : <span className="d-btn on-window">{s?.state === 'unavailable' ? 'Install' : 'Sign in'}</span>} />
-  })}</Pick>}{step === 0 && !typed && <button className="d-btn skip" onClick={skipAgent}>Skip for now, pick one when I need it</button>}</Say>]))
- if (step === 0 && typed) {
+  }
+  if (step >= 0) thread.push(...(!connections ? [<div key="look" className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
+    <div className="d-status-line"><span className="d-dots"><i /><i /><i /><i /></span>Looking for agents on {here}…</div></div>] : [<Say key="q1" text={q1}>{step === 0 && !typed && <Pick label="Pick your agent">{engines.map(agentRow)}</Pick>}
+    {step === 0 && !typed && <button className="d-btn skip" onClick={skipAgent}>Skip for now, pick one when I need it</button>}</Say>]))
+  if (step === 0 && typed) {
     const opencode = connections?.opencode?.state === 'ready'
-    thread.push(<You key="t0" text={typed} onClick={() => setTyped(undefined)} />)
-    thread.push(<Say key="t1" text="Qwen runs through OpenCode, either on this Mac with Ollama or with your own key from a provider. Which one?"><Pick label="Run Qwen with">
-      <Pk mark={<AgentMark name="Ollama" />} title="On this Mac, with Ollama" line="qwen3-coder · free, private, slower on large repos" right={REC} onClick={() => opencode ? pickAgent('opencode', 'ollama/qwen3-coder') : void api.signIn('opencode')} />
-      <Pk mark={<AgentMark name="OpenCode" />} title="With a provider key" line="OpenRouter, Alibaba Cloud or any provider OpenCode supports" onClick={() => tryAgent('opencode')} />
-    </Pick></Say>)
-    thread.push(<Say key="t2" text="Any agent with its own app, such as Qwen Code or Gemini CLI, can also connect to Declar from there. It can read your system and propose changes, and you still approve each one." />)
+    thread.push(<You key="t0" text={typed.text} onClick={() => { setTyped(undefined); setKeyFor(undefined) }} />)
+    if (typed.kind === 'agent') {
+      const e = engines.find(item => item.id === typed.agent)!
+      thread.push(<Say key="t1" text={connections?.[e.id]?.state === 'unavailable' ? `${e.name} isn’t on ${here} yet. Install it and sign in once; I’ll pick it up here.` : `${e.name} isn’t signed in on ${here} yet. Sign in once; I’ll pick it up here.`}>
+        <Pick label="Pick your agent">{agentRow(e)}</Pick></Say>)
+    } else if (typed.kind === 'unknown') {
+      thread.push(<Say key="t1" text={`I don’t know ${typed.text}. Pick Claude Code, Codex, OpenCode or Grok Build, or connect your own agent to Declar later from Settings.`}>
+        <Pick label="Pick your agent">{engines.map(agentRow)}</Pick></Say>)
+    } else {
+      const local = typed.ollama, model = local?.split('/').slice(1).join('/')
+      thread.push(<Say key="t1" text={`${typed.label} runs through OpenCode, ${local ? 'either on this Mac with Ollama or ' : ''}with your own key from a provider. Which one?`}><Pick label={`Run ${typed.label} with`}>
+        {local && <Pk mark={<AgentMark name="Ollama" />} title="On this Mac, with Ollama" line={model + ' · free, private, slower on large repos'} right={REC} onClick={() => opencode ? pickAgent('opencode', local) : tryAgent('opencode')} />}
+        <Pk mark={<AgentMark name="OpenCode" />} title="With a provider key" line="OpenRouter, Alibaba Cloud or any provider OpenCode supports" onClick={() => opencode ? setKeyFor({ model: typed.opencode }) : tryAgent('opencode')} />
+      </Pick></Say>)
+      if (keyFor) {
+        thread.push(<You key="k0" text="With a provider key" onClick={() => setKeyFor(undefined)} />)
+        thread.push(<Say key="k1" text="OpenCode keeps your key, not me. Run opencode auth login in Terminal, pick your provider, then come back."><Pick label="In Terminal">
+          <Pk mark={<Tile icon="terminal-window" color={tileColor.code} />} title="opencode auth login" line={keyFor.copied ? <><span className="d-dots"><i /><i /><i /><i /></span> Come back when it’s done</> : 'In Terminal · come back when it’s done'}
+            right={<span className="d-btn on-window">{keyFor.copied ? 'Copied' : 'Copy'}</span>} onClick={() => { void navigator.clipboard?.writeText('opencode auth login'); setKeyFor({ ...keyFor, copied: true }) }} />
+        </Pick></Say>)
+      }
+      thread.push(<Say key="t2" text={`Any agent with its own app, such as Qwen Code or Gemini CLI, can also connect to Declar from there. It can read your system and propose changes, and you still approve each one.`} />)
+    }
   }
   if (step >= 1 && agent) {
     thread.push(<You key="a1" text={agentName || 'Skip for now'} onClick={() => setStep(0)} />)
-    thread.push(<Say key="q2" text={q2}>{step === 1 && <Pick label={`Repos on ${here}`}>
+    thread.push(<Say key="q2" text={q2}>{step === 1 && !versions && <div className="pick"><p className="obnote">{noToolsLine}</p>
+      <span>{/Mac/.test(navigator.platform) ? <button className="d-btn primary" onClick={() => void api.installTools()}>Install tools</button>
+        : <a className="d-btn primary" href="https://git-scm.com/downloads" target="_blank" rel="noreferrer">Install tools</a>}</span></div>}
+      {step === 1 && versions && <Pick label={`Repos on ${here}`}>
       {(repos || []).slice(0, 3).map(r => <Pk key={r.id} mark={<RepoTile />} title={r.name} line={home(r.path) + ' · ' + r.branch} right={r.id === best ? REC : undefined} disabled={busy} onClick={() => void openRepo(r.path)} />)}
       <Pk mark={<Tile icon="folder-plus" color={tileColor.repo} />} title="Choose another folder" line="Any folder with a Git repo" disabled={busy} onClick={() => void choose()} />
     </Pick>}{step === 1 && <button className="d-btn skip" disabled={busy} onClick={() => void skipRepo()}>Skip for now, look around first</button>}</Say>)
@@ -222,7 +277,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} /></div>
       <div className="bar"><button className="d-ib round" aria-label="Attach"><Icon name="plus" size={14} /></button><span className="sp" />
         <button className={cx('d-ib send', !text.trim() && 'is-disabled')} disabled={!text.trim() || step >= 2} aria-label="Send" onClick={send}><Icon name="arrow-up" size={14} /></button></div></div>
-    <p className="obft">Click any answer to change it</p>
+    {/* The name stops at 70 characters; only once it's reached does the line say so (build questions 13 Dec 12:25) */}
+    <p className="obft">{step === -1 && text.length >= 70 ? 'Up to 70 characters' : 'Click any answer to change it'}</p>
   </div>
 }
 
@@ -235,24 +291,37 @@ function Result({ busy, result, scan, name, onOpen }: { busy: boolean; result?: 
   const tokens = Object.fromEntries((pending?.changes || []).filter(c => c.kind === 'token' && c.value).map(c => [c.id, c.value])) as Workspace['system']['tokens']
   const modes = (pending?.changes.find(c => c.kind === 'modes')?.value as string[] | null) || result.system.modes
   const system = { ...result.system, modes: modes || undefined, tokens: { ...result.system.tokens, ...tokens } }
+  // One card per area that has tokens, never one for an empty area; each counts its area's tokens and the summary line is
+  // their sum, so the two always agree (build questions 13 Dec 12:25: the result reads like the project Overview)
   const colors = tokensIn(system, 'color')
   const shown = colors.slice(0, 8).map(([key]) => css(system, key))
   const font = fontOf(system)
-  const type = tokensIn(system, 'typography').length
+  const space = tokensIn(system, 'spacing').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined && v > 0).sort((a, b) => a - b).slice(0, 6)
+  const radii = tokensIn(system, 'radius').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined).sort((a, b) => a - b).filter((v, i, all) => all.indexOf(v) === i).slice(0, 3)
+  const shadows = tokensIn(system, 'elevation').map(([key]) => css(system, key)).filter(Boolean).slice(0, 3)
   const comps = Object.keys(system.components).length
-  const card = (spec: ReactNode, title: string, sub: string, none = false) => <div className="frk"><div className={cx('t', none && 'none')}>{spec}</div><b>{title}</b><small>{sub}</small></div>
-  const steps: [string, string][] = [[`Read ${scan?.file}`, plural(scan?.colors || 0, 'color')], ...(modes && modes.length > 1 ? [[`Found a ${modes.slice(1).join(' and ')} theme`, plural(modes.length, 'mode')] as [string, string]] : []), ['Drafted one change', plural(Object.keys(tokens).length, 'token')]]
+  const card = (key: string, spec: ReactNode, title: string, sub: string) => <div className="frk" key={key}><div className="t">{spec}</div><b>{title}</b><small>{sub}</small></div>
+  const areaCards: { key: string; count: number; title: string; spec: ReactNode; sub?: string; unit?: string }[] = [
+    { key: 'color', count: colors.length, title: 'Color', sub: modes && modes.length > 1 ? modesLine(system) : 'Light only',
+      spec: <span className="bndw"><span className="bnd">{shown.map((c, i) => <i key={i} style={{ background: c }} />)}</span>{colors.length > 8 && <em>+{colors.length - 8}</em>}</span> },
+    { key: 'typography', count: tokensIn(system, 'typography').length, title: 'Typography', sub: font ? font.split(',')[0].replace(/["']/g, '') : undefined,
+      spec: <span style={{ font: `500 40px/1 ${font || 'system-ui'}`, letterSpacing: '-.03em' }}>Aa</span> },
+    { key: 'spacing', count: tokensIn(system, 'spacing').length, title: 'Spacing', spec: <span className="ovb">{space.map((v, i) => <span key={i}><i style={{ width: Math.min(v * 2, 72) }} /><em>{v}</em></span>)}</span> },
+    { key: 'radius', count: tokensIn(system, 'radius').length, title: 'Radius', spec: <span className="ovr">{radii.map((v, i) => <span key={i}><i style={{ borderRadius: v }} /><em>{v}</em></span>)}</span> },
+    { key: 'elevation', count: tokensIn(system, 'elevation').length, title: 'Elevation', spec: <span style={{ display: 'flex', gap: 16 }}>{shadows.map((v, i) => <i key={i} style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--page)', boxShadow: v }} />)}</span> },
+    { key: 'motion', count: tokensIn(system, 'motion').length, title: 'Motion', spec: <span className="ove"><Icon name="wave-sine" size={22} /></span> },
+    { key: 'components', count: comps, title: 'Components', unit: 'component', spec: <span className="cbt"><span className="b1">Save changes</span><span className="b2">Cancel</span></span> }
+  ].filter(area => area.count)
+  const sum = areaCards.filter(area => !area.unit).reduce((total, area) => total + area.count, 0)
+  const type = areaCards.some(area => area.key === 'typography')
+  const steps: [string, string][] = [[`Read ${scan?.file}`, plural(scan?.tokens || 0, 'token')], ...(modes && modes.length > 1 ? [[`Found a ${modes.slice(1).join(' and ')} theme`, plural(modes.length, 'mode')] as [string, string]] : []), ['Drafted one change', plural(sum, 'token')]]
   return <div className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
     <div className="d-ans"><p>Here is {name}’s system as it is today, drawn from its own values. Nothing is written to the repo until you apply it.</p></div>
     <ul className="d-steps">{steps.map(([t, v]) => <li key={t}><Icon name="check" size={12} /><span>{t}</span><span className="v">{v}</span></li>)}</ul>
     <div className="res"><div className="frg">
-      {card(<span className="bndw"><span className="bnd">{shown.map((c, i) => <i key={i} style={{ background: c }} />)}</span>{colors.length > 8 && <em>+{colors.length - 8}</em>}</span>, 'Color', plural(colors.length, 'token') + ' · ' + (modes && modes.length > 1 ? modesLine(system) : 'Light only'), !colors.length)}
-      {type ? card(<span style={{ font: `500 40px/1 ${font || 'system-ui'}`, letterSpacing: '-.03em' }}>Aa</span>, 'Typography', plural(type, 'token') + (font ? ' · ' + font.split(',')[0].replace(/["']/g, '') : ''))
-        : card(<span className="ghost" style={{ font: '400 40px/1 Times New Roman,serif' }}>Aa</span>, 'Typography', 'Not set · browser default', true)}
-      {comps ? card(<span className="cbt"><span className="b1">Save changes</span><span className="b2">Cancel</span></span>, 'Components', plural(comps, 'component'))
-        : card(<span className="cbt ghost"><span className="g1" /><span className="g2" /></span>, 'Components', 'None yet', true)}
+      {areaCards.map(area => card(area.key, area.spec, area.title, plural(area.count, area.unit || 'token') + (area.sub ? ' · ' + area.sub : '')))}
     </div>
-      <div className="frs"><div><Icon name="file-css" /><span>{plural(Object.keys(tokens).length, 'token')} from {scan?.file}</span></div>
+      <div className="frs"><div><Icon name="file-css" /><span>{plural(sum, 'token')} from {scan?.file}</span></div>
         {!type && !comps && <div><Icon name="sparkle" /><span>Declar can draft type and components</span></div>}
         {!!scan?.issues.length && <div className="w"><Icon name="warning" /><span>{plural(scan.issues.length, 'value')} Declar couldn’t read, listed in the change</span></div>}</div></div>
     <div className="obacts"><span className="sp" /><button className="d-btn primary" onClick={onOpen}>Open {name}</button></div>

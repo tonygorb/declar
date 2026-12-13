@@ -44,3 +44,6 @@ export type Project = Repo & { title: string; initialized: boolean; colors: stri
 
 /** A system's version as Declar counts it: 1, plus one for each change applied on top of a system file (D065: "Has a system · version N") */
 export const versionOf = (proposals: { status: string; base: string }[]) => Math.max(1, 1 + proposals.filter(item => item.status === 'applied' && item.base !== 'empty').length)
+
+/** Said where versions can't be kept yet, in the first run and Start blank. Never "Git" (D056; build questions 13 Dec 12:25). */
+export const noToolsLine = 'Declar needs Apple’s command line tools to keep versions. Install them, then come back.'

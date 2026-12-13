@@ -139,7 +139,7 @@ test('Import from code reads globals.css, drafts one change and asks before it r
   const found = adopt.scan(repo)
   assert.deepEqual({ ...found, issues: undefined, summary: undefined }, { file: 'app/globals.css', kind: 'css', colors: 31, tokens: 32, modes: ['Light', 'Dark'], issues: undefined, dev: 'npm run dev', summary: undefined })
   // The dialog's one sentence: the colors the file writes, and where its Dark theme lives
-  assert.match(found.summary!, /^app\/globals\.css uses \d+ colors, with a Dark theme under \.dark\.$/)
+  assert.match(found.summary!, /^app\/globals\.css holds \d+ tokens, with a Dark theme under \.dark\.$/)
   const run = adopt.startImport(repo)
   assert.equal(run.status, 'asking')
   assert.equal(run.ask, 'run')

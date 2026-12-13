@@ -19,6 +19,7 @@ import { markReady, previewPublish, publish, pullRequestState, updateFromMain } 
 import { afterUpload, answerUpload, importDetail as importFileDetail, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
 import { toolSpecs } from './tools.ts'
+import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { allRuns, limitsOf } from './usage.ts'
 import { afterApply, answerLibrary, duplicateLibrary, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
@@ -98,6 +99,9 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       // Dropped token files travel as base64 and can be large (a Figma export of nine modes is a few MB)
       const payload = req.method === 'POST' ? await body(req, /^\/api\/(tokens-read|workspace\/[a-f0-9]{24}\/figma)$/.test(url.pathname) ? 80 * 1024 * 1024 : undefined) : undefined
       if (req.method === 'POST' && url.pathname === '/api/choose-folder') return json(res, { path: await chooseFolder(z.object({ prompt: z.enum(['repo', 'system', 'app']).optional() }).parse(payload ?? {}).prompt) })
+      if (req.method === 'GET' && url.pathname === '/api/machine') return json(res, { versions: versionsReady() })
+      if (req.method === 'POST' && url.pathname === '/api/install-tools') return json(res, installTools())
+      if (req.method === 'GET' && url.pathname === '/api/models') return json(res, await modelsFor(z.string().max(80).parse(url.searchParams.get('q') ?? '')))
       if (req.method === 'POST' && url.pathname === '/api/sign-in') {
         // Sign-in happens in the tool itself, on the person's own account; Declar only opens it in a terminal.
         const tool = z.object({ tool: z.enum([...providers, 'github']) }).parse(payload).tool

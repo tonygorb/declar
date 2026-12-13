@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { noToolsLine } from '../shared/workspace.ts'
+import { versionsReady } from './machine.ts'
 import { getRepo, getSettings, initSystem, rememberRepo, saveThread, workspace } from './store.ts'
 
 const projectsDir = () => join(homedir(), 'Projects')
@@ -27,7 +29,8 @@ export function createFolder(input: { path?: string }) {
   if (dirname(path) !== projectsDir() && !existsSync(dirname(path))) throw new Error('Declar can’t find ' + dirname(path) + '.')
   mkdirSync(path, { recursive: true })
   const git = spawnSync('git', ['init', '--quiet'], { cwd: path, encoding: 'utf8' })
-  if (git.status !== 0) throw new Error((git.stderr || 'Git couldn’t start in this folder.').trim())
+  // No Git on this computer (on a Mac, Apple's command line tools aren't installed): say what is needed, never blame the folder
+  if (git.error || git.status !== 0) throw new Error(versionsReady() ? (git.stderr || 'Git couldn’t start in this folder.').trim() : noToolsLine)
   const repo = getRepo(path)
   rememberRepo(repo)
   return repo

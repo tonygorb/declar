@@ -93,3 +93,10 @@
   .ob .frk .t { height: 104px; overflow: hidden; } .ob .frk .t > * { transform: scale(.78); }
   .ob .bnd { width: min(176px, 100%); } .ob .bndw { max-width: 100%; min-width: 0; }
 }
+.ob .obnote { margin: 0; font: var(--type-body); color: var(--ink-2); }
+/* Under 500 px tall (a phone on its side): no logo or progress row; the conversation takes the full height above the
+   composer, as the phone conversation region does (build questions 13 Dec 12:25) */
+@media (max-height: 499px) {
+  .ob { grid-template-rows: 1fr auto; } .ob .top, .ob .obp { display: none; }
+  .ob .th2 { padding-top: 12px; -webkit-mask-image: none; mask-image: none; }
+}

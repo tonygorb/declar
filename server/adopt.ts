@@ -81,7 +81,7 @@ export function scan(repo: Repo): Scan {
   if (!best) return { colors: 0, tokens: 0, modes: [], issues: [], dev }
   const { result } = importRead(best, {})
   const colors = Object.values(result.tokens).filter(token => token.type === 'color').length
-  return { file: best.file, kind: best.kind, colors, tokens: Object.keys(result.tokens).length, modes: result.modes ?? best.modes, issues: [...best.issues, ...result.issues], dev, summary: scanSummary(repo, best, result.modes ?? best.modes) }
+  return { file: best.file, kind: best.kind, colors, tokens: Object.keys(result.tokens).length, modes: result.modes ?? best.modes, issues: [...best.issues, ...result.issues], dev, summary: scanSummary(repo, best, result.modes ?? best.modes, Object.keys(result.tokens).length) }
 }
 
 /** Where a CSS file writes a mode, as the person would say it: [data-theme=dark], .dark or the media query. */
@@ -90,20 +90,14 @@ function themeSelector(css: string, mode: string) {
   return found && (/^prefers/i.test(found) ? '@media (prefers-color-scheme: ' + mode.toLowerCase() + ')' : found)
 }
 
-/** The one sentence the Import from code dialog shows: the colors the file writes, how many the system already holds, and its other themes. */
-function scanSummary(repo: Repo, best: Read, modes: string[]) {
+/** The one sentence the Import from code dialog shows: the tokens the import finds, and the file's other themes. It counts
+ *  tokens, as the first run does, because the next step lists tokens; distinct values are not shown (build questions 13 Dec 12:25). */
+function scanSummary(repo: Repo, best: Read, modes: string[], tokens: number) {
   const more = best.parts.length > 1 ? ' Declar reads ' + best.parts.slice(1).map(part => part.file).join(', ') + ' too.' : ''
-  if (best.kind !== 'css') return best.file + ' holds ' + plural(best.count, 'token') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '') + '.' + more
+  if (best.kind !== 'css') return best.file + ' holds ' + plural(tokens, 'token') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '') + '.' + more
   const text = readFileSync(join(repo.path, best.file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-  const key = (value: string) => { const c = readColor(value); const rgb = c && toRgb(c); return rgb ? hexOf(rgb) + rgb.a.toFixed(2) : undefined }
-  const literals = new Set<string>()
-  for (const m of text.matchAll(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\([^()]*\)/gi)) { const k = key(m[0]); if (k) literals.add(k) }
-  const held = new Set<string>()
-  const { system } = readSystem(repo)
-  for (const [name, token] of Object.entries(system.tokens)) if (token.type === 'color') try { const rgb = toRgb(resolveToken(system.tokens, name).value as DtcgColor); if (rgb) held.add(hexOf(rgb) + rgb.a.toFixed(2)) } catch { /* unresolved */ }
-  const known = [...literals].filter(k => held.has(k)).length
   const themes = modes.slice(1).map(mode => { const where = themeSelector(text, mode); return where ? 'a ' + mode + ' theme under ' + where : undefined }).filter(Boolean)
-  return best.file + ' uses ' + plural(literals.size, 'color') + (known ? ', ' + known + ' of them already tokens' : '') + (themes.length ? ', with ' + themes.join(' and ') : '') + '.' + more
+  return best.file + ' holds ' + plural(tokens, 'token') + (themes.length ? ', with ' + themes.join(' and ') : '') + '.' + more
 }
 
 function importOf(repo: Repo, system: System) {

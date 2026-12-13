@@ -4,6 +4,7 @@ import { connect, draftChanges, factsOf, record } from './fake-agent.mjs'
 
 const args = process.argv.slice(2)
 if (args[0] === '--version') { console.log('2.4.4'); process.exit(0) }
+if (args[0] === 'models') { console.log(['opencode/big-pickle', 'openrouter/qwen/qwen3-coder', 'openrouter/deepseek/deepseek-v4', 'anthropic/claude-sonnet-5-5'].join('\n')); process.exit(0) }
 record('opencode')
 const out = (type, data) => console.log(JSON.stringify({ type, timestamp: Date.now(), sessionID: session, ...data }))
 const session = args.includes('--session') ? args[args.indexOf('--session') + 1] : 'ses_' + Math.random().toString(36).slice(2)
