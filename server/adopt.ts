@@ -9,7 +9,7 @@ import { check, nearColors, type Finding } from '../shared/check.ts'
 import { typeScaleDraft } from '../shared/code-tokens.ts'
 import { hexOf, toRgb, type DtcgColor } from '../shared/color.ts'
 import { cssToResolver, readColor } from '../shared/css-tokens.ts'
-import { applyChanges, cssName, importPlan, importTokens, modesOf, resolveToken, tokenValue, type Change, type System, type Token } from '../shared/system.ts'
+import { applyChanges, cssName, importPlan, importTokens, type ImportPlan, modesOf, resolveToken, tokenValue, type Change, type System, type Token } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
 import { browser, captureDir, devScript, heldPort, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
@@ -176,7 +176,7 @@ export function startImport(repo: Repo) {
   const dev = devScript(repo)
   const run: ImportRun = {
     thread: thread.id, started: thread.created, status: 'asking', steps, folder: home(repo.path), captures: [], proposal: proposal.id, questions, changes,
-    summary: summary(best, result, system, questions), command: dev?.command, ask: dev ? 'run' : 'url', trusted: previous?.trusted,
+    summary: summary(best, result, plan, questions), command: dev?.command, ask: dev ? 'run' : 'url', trusted: previous?.trusted,
     source: { file: best.file, kind: best.kind, tokens: tokens.length, colors, modes }
   }
   saveThread(repo, thread)
@@ -189,14 +189,16 @@ function swatch(system: System, key: string) {
   try { const rgb = toRgb(resolveToken(system.tokens, key).value as DtcgColor); return rgb ? hexOf(rgb) : key } catch { return key }
 }
 
-function summary(best: Read, result: ReturnType<typeof importTokens>, system: System, questions: Question[]) {
+function summary(best: Read, result: ReturnType<typeof importTokens>, imported: ImportPlan, questions: Question[]) {
   const tokens = Object.entries(result.tokens)
   const colors = tokens.filter(([, token]) => token.type === 'color')
-  const known = tokens.filter(([key]) => system.tokens[key]).length
+  const known = imported.replaced.length + imported.matching + imported.clashes.length
   const other = tokens.length - colors.length
   const modes = result.modes ?? []
   const lead = (best.kind === 'css' ? 'Your CSS defines ' : 'Your tokens file holds ') + plural(colors.length, 'color') + (other ? ' and ' + plural(other, 'other token') : '') + (modes.length > 1 ? ', in ' + modes.join(' and ') : '') + '.'
-  const plan = known ? ' ' + plural(known, 'is', 'are').replace(/^(\d+) /, '$1 of them ') + ' already tokens; the change adds ' + (tokens.length - known) + ' and updates the rest.' : ' I’d bring them in as ' + plural(tokens.length, 'token') + '.'
+  // Same name, other value: said outright, never "updates the rest" (bug 2): the change replaces them, and they lead it
+  const parts = [imported.matching && plural(imported.matching, 'matches', 'match') + ' already.', imported.replaced.length && 'The change replaces ' + imported.replaced.length + ' with new values.', imported.clashes.length && plural(imported.clashes.length, 'is', 'are') + ' another type, so I’ll ask before replacing ' + (imported.clashes.length === 1 ? 'it.' : 'them.')].filter(Boolean)
+  const plan = known ? ' ' + plural(known, 'is', 'are').replace(/^(\d+) /, '$1 of them ') + ' already tokens. ' + parts.join(' ') + (imported.added.length ? ' It adds ' + imported.added.length + '.' : '') : ' I’d bring them in as ' + plural(tokens.length, 'token') + '.'
   const ask = questions.length ? ' It’s one change on the right. ' + (questions.length === 1 ? 'One thing is yours to decide.' : questions.length + ' things are yours to decide.') : ' It’s one change on the right, with nothing to decide.'
   return lead + plan + ask
 }

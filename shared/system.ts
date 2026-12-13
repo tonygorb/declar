@@ -388,6 +388,9 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
  *  - Same name, different value: the token is replaced. These lead the change and are listed in `replaced`.
  *  - Same name, different type: never replaced. It is left out and listed in `clashes`, for the person to decide.
  *  - Same name, same value: nothing to change. */
+// Equal whatever the order of their keys
+const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : isObject(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value
+const same = (a: unknown, b: unknown) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b))
 export type ImportPlan = { changes: Change[]; replaced: string[]; added: string[]; matching: number; clashes: { key: string; from: Token['type']; to: Token; }[]; missing: { key: string; mode: string }[] }
 export function importPlan(result: { tokens: System['tokens']; modes?: string[] }, system: System): ImportPlan {
   const current = modesOf(system)
@@ -403,7 +406,7 @@ export function importPlan(result: { tokens: System['tokens']; modes?: string[] 
     // Values in modes the source doesn't write stay as they were
     const kept = before?.modes ? Object.fromEntries(Object.entries(before.modes).filter(([mode]) => !(token.modes && mode in token.modes))) : {}
     const value = (Object.keys(kept).length ? { ...token, modes: { ...kept, ...token.modes } } : token) as Token
-    if (before && JSON.stringify(before) === JSON.stringify(value)) { plan.matching++; continue }
+    if (before && same(before, value)) { plan.matching++; continue }
     for (const mode of modes.slice(1)) if (!(value.modes && mode in value.modes)) plan.missing.push({ key: id, mode })
     ;(before ? replacing : adding).push({ kind: 'token', id, value })
     ;(before ? plan.replaced : plan.added).push(id)

@@ -320,3 +320,21 @@ test('"Make a type scale now" drafts a second pending change once the import is 
   assert.match(readFileSync(join(repo.path, 'app/app.css'), 'utf8'), /font-size: var\(--font-size-1\)/)
   assert.equal(runCheck(repo).findings.some(f => f.kind === 'type-scale'), false)
 })
+
+test('Import from code into a system says which tokens it replaces, leads with them, and asks before it replaces a token of another type', () => {
+  const repo = shadcnRepo('replaces')
+  store.rememberRepo(repo)
+  const { resolver, modes } = cssToResolver(globals)
+  const incoming = importTokens(resolver, {}, { modes }).tokens
+  const [same, other, clash] = Object.keys(incoming).filter(key => incoming[key].type === 'color' && typeof incoming[key].value !== 'string')
+  const system = validateSystem({ ...emptySystem('replaces'), modes, tokens: { [same]: incoming[same], [other]: { ...incoming[other], value: { colorSpace: 'srgb', components: [0.1, 0.2, 0.3] } }, [clash]: { type: 'dimension', value: { value: 4, unit: 'px' }, description: '' } } })
+  mkdirSync(join(repo.path, '.declar'), { recursive: true })
+  writeFileSync(join(repo.path, '.declar/system.json'), JSON.stringify(system, null, 2) + '\n')
+  const run = adopt.startImport(repo)
+  assert.match(run.summary, /3 of them are already tokens. 1 matches already. The change replaces 1 with new values. 1 is another type, so I’ll ask before replacing it. It adds \d+./)
+  // The replaced token leads the change; the matching one and the other type are not in it
+  const proposal = store.workspace(repo).proposals.find(p => p.id === run.proposal)!
+  assert.deepEqual(proposal.changes.filter(c => c.kind === 'token').map(c => c.id)[0], other)
+  assert.ok(!proposal.changes.some(c => c.id === same || c.id === clash))
+  adopt.stopImport(repo)
+})
