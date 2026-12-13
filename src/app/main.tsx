@@ -46,7 +46,7 @@ import './phone.css'
 // What needs Declar on the Mac (D085, flow Browser demo): in the browser demo these open the one dialog instead
 const macOnly: Overlay[] = ['new', 'blank', 'clone', 'references', 'duplicate', 'code-import', 'publish', 'connect', 'connect-app']
 const startOver = () => { forget(); location.hash = href({ page: 'project', id: 'example', area: 'overview' }); location.reload() }
-type Overlay = '' | 'project-context' | 'mac' | 'clone' | 'search' | 'account' | 'new' | 'blank' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import' | 'shortcuts'
+type Overlay = '' | 'project-context' | 'mac' | 'clone' | 'search' | 'account' | 'new' | 'blank' | 'remove' | 'project-menu' | 'project-menu-page' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import' | 'shortcuts'
 
 // A new page starts at the top; Back and Forward return to where that page was (12 Dec 23:50). place is the route
 // without its selected entry, so picking a row in a table doesn't move the page. Each history entry keeps a key in its state.
@@ -490,7 +490,7 @@ function App() {
         line={conversation.run?.steps.some(step => /Drafting/.test(step.text)) ? 'Drafting the system' : 'Reading your references'} /></div></>
       // The draft opens as its change page too (D045, sc-references-draft): it was blank there (walkthrough B1, finding 5)
       else if (draft && (area === 'overview' || (area === 'changes' && entry?.id === draft.id))) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={draftLine(workspace)}
-        acts={<button className={cx('d-ib', overlay === 'project-menu' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu'} onClick={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}><Icon name="dots-three" /></button>} />
+        acts={<button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button>} />
         <div className="body"><DraftOverview workspace={workspace} proposal={draft} applying={false} onApply={() => void applyDraft(draft.id, 'Apply')} /></div><FloatBar /></>
       else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} onChanged={setWorkspace} /></>
       else if (area === 'changes' && entry && (isPlainChange(entry) || (entry.origin?.kind === 'references' && entry.status !== 'pending'))) page = <>{bar}<ChangePage workspace={workspace} proposal={entry} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}
@@ -507,7 +507,7 @@ function App() {
           <h2>{(workspace.system.name || workspace.repo.name) + ' is empty'}</h2><p>Describe the look in the conversation and Declar drafts every area as one change.</p></div>
         <FloatBar checks="No findings" /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={homeLine(homeInfo, version(workspace)) ?? factsLine(workspace, isPublic)}
-        acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={() => { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }}><Icon name="list-checks" size={14} />Check</button><button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button></>} />
+        acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={() => { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }}><Icon name="list-checks" size={14} />Check</button><button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button></>} />
         <div className="body"><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><GitHubBanner connections={isPublic ? undefined : connections} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{workspace.initialized || workspace.proposals.some(p => p.status === 'pending')
           ? <Overview workspace={workspace} onReview={review} findings={checker.run?.findings.length ? <FindingRows state={checker} onReview={review} /> : undefined}
             flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = (Object.keys(areas) as Area[]).find(key => areas[key].title === f.area); return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />
@@ -524,7 +524,8 @@ function App() {
       page = <><Notices repoId={workspace.repo.id} watch={watch} onReload={() => refresh()} onDisconnect={agent => void disconnect(workspace.repo.id, agent)} />{page}</>
       const projectOver = <>
         {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}
-        {overlay === 'project-menu' && <ProjectMenu onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
+        {/* One menu, two triggers, each with its own open state (13 Dec 21:21): only the one that opened it shows pressed */}
+        {(overlay === 'project-menu' || overlay === 'project-menu-page') && <ProjectMenu onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
           onConnect={homeInfo?.standalone && !lib ? () => setOverlay('connect-app') : undefined}
           onRemove={() => { setRemoving({ id: workspace.repo.id, name: workspace.system.name || workspace.repo.name }); setOverlay('remove') }} />}
         {(overlay === 'settings' || overlay === 'rename') && <ProjectSettings onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} workspace={workspace} close={close} saved={next => { setWorkspace(next); void loadProjects() }} focusName={overlay === 'rename'}

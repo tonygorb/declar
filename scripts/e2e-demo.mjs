@@ -61,10 +61,16 @@ try {
         expect(Math.abs(gap - 6) <= 1, at + what + ' menu is 6px from it (' + Math.round(gap) + ')')
         expect(edge <= 1 || m.x <= 9 || m.x + m.width >= width - 9, at + what + ' menu lines up with it (' + Math.round(edge) + ')')
         expect(m.x >= 0 && m.y >= 0 && m.x + m.width <= width && m.y + m.height <= height, at + what + ' menu stays in the window')
+        // Only the control that opened it shows open (13 Dec 21:21: the header's "..." also pressed the name pill)
+        const open = await page.evaluate(() => [...document.querySelectorAll('[aria-expanded="true"], .is-open, .d-ib.on, .is-ctx')].filter(e => e.offsetParent && !e.closest('[role="menu"]')).length)
+        expect(open === 1, at + what + ': one control shows open (' + open + ')')
         await page.keyboard.press('Escape'); await page.waitForTimeout(250)
       }
       await menuAt(page.getByRole('button', { name: 'Project menu' }), 'the header "..."')
       await menuAt(page.locator('.d-pbar .d-sub'), 'the area')
+      await tab('Conversation')
+      await menuAt(page.locator('.pjn'), 'the name pill')
+      await tab('Page')
       // Start: Declar's line and the two prompts, no change, no Check run
       await tab('Conversation')
       expect(await page.getByText('This is Declar Starter, an example system.').isVisible(), at + 'opening line')
