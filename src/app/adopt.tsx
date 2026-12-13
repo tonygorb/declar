@@ -95,6 +95,7 @@ export function ImportThread({ state, workspace, shown, onReview, onReject }: { 
   const [pick, setPick] = useState<string>()
   const [skipped, setSkipped] = useState(false)
   const [open, setOpen] = useState(false)
+  const [log, setLog] = useState(false)
   if (!run) return null
   const proposal = workspace.proposals.find(p => p.id === run.proposal)
   const waiting = run.status === 'asking' || run.status === 'wont-start'
@@ -103,7 +104,9 @@ export function ImportThread({ state, workspace, shown, onReview, onReject }: { 
   const failed = run.captures.filter(c => c.status === 'failed' && c.error !== 'Stopped')
   // Not one page loaded: the step says why
   const nothing = !run.captures.some(c => c.status === 'done') && !failed.length ? run.steps.find(step => step.bad && step.text.startsWith('Couldn’t capture')) : undefined
-  const port = run.error && /:(\d{2,5})$/.exec(run.error)?.[1]
+  const port = run.error && (/^EADDRINUSE :(\d{2,5})$/.exec(run.error)?.[1] ?? /^Port (\d{2,5}) is in use$/.exec(run.error)?.[1])
+  // The command that failed: the install, or the dev script (its run line)
+  const failedCommand = [...run.steps].reverse().find(step => step.bad)?.text ?? run.command
   const urlField = <form className="opt-url" onSubmit={e => { e.preventDefault(); void state.answer({ choice: 'url', url: url || '' }) }}>
     <input autoFocus value={url ?? ''} placeholder="http://localhost:3000" aria-label="The app’s address" onChange={e => setUrl(e.target.value)} />
     <button className="d-btn primary" disabled={!url}>Capture</button></form>
@@ -141,18 +144,19 @@ export function ImportThread({ state, workspace, shown, onReview, onReject }: { 
           {url === undefined ? <button className="opt" onClick={() => setUrl('')}>Or paste a running URL</button> : urlField}
         </div>
         {url === undefined && <>
-          <span className="q">To capture your screens I’ll run {chosenCommand} in {run.folder}. It stays on this computer and stops when the capture ends.</span>
+          <span className="q">{run.install ? <>The app’s packages aren’t installed. To capture your screens I’ll run {run.install}, then {chosenCommand}, in {run.folder}.</> : <>To capture your screens I’ll run {chosenCommand} in {run.folder}.</>} It stays on this computer and stops when the capture ends.</span>
           <div className="opts">
-            <button className="opt on" onClick={() => void state.answer({ choice: 'run', remember, script: chosen })}>Run {chosenCommand}{chosen === run.scripts[0]?.script && <small>Recommended</small>}</button>
+            <button className="opt on" onClick={() => void state.answer({ choice: 'run', remember, script: chosen })}>{run.install ? 'Install and run' : 'Run ' + chosenCommand}{chosen === run.scripts[0]?.script && <small>Recommended</small>}</button>
             <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Skip screens</button>
           </div></>}
         <label className={cx('chk', remember && 'on')}><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /><i />Don’t ask again for this project</label>
       </div>}
       {run.status === 'asking' && run.ask === 'run' && !run.scripts && <div className="qcard">
         <span className="cnt">Before I start the app</span>
-        <span className="q">To capture your screens I’ll run {run.command} in {run.folder}. It stays on this computer and stops when the capture ends.</span>
+        {/* Packages missing: the same card names the install first (build questions, 13 Dec 17:32) */}
+        <span className="q">{run.install ? <>The app’s packages aren’t installed. To capture your screens I’ll run {run.install}, then {run.command}, in {run.folder}.</> : <>To capture your screens I’ll run {run.command} in {run.folder}.</>} It stays on this computer and stops when the capture ends.</span>
         <div className="opts">
-          <button className="opt on" onClick={() => void state.answer({ choice: 'run', remember })}>Run {run.command}<small>Recommended</small></button>
+          <button className="opt on" onClick={() => void state.answer({ choice: 'run', remember })}>{run.install ? 'Install and run' : 'Run ' + run.command}<small>Recommended</small></button>
           {url === undefined ? <button className="opt" onClick={() => setUrl('')}>Use a running URL instead</button> : urlField}
           <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Skip screens</button>
         </div>
@@ -166,15 +170,19 @@ export function ImportThread({ state, workspace, shown, onReview, onReject }: { 
       </div>}
       {run.status === 'wont-start' && <>
         <div className="d-ans"><p>I read the code but couldn’t start the app, so there are no screens yet.</p></div>
+        {/* The full output folds under "see what I did" (sc-run-log), never on the page (build questions, 13 Dec 17:32) */}
+        {run.output && <><button className="d-run" onClick={() => setLog(!log)} aria-expanded={log}><b>Stopped after {elapsed(run.started, run.finished)}</b><span>· {log ? 'hide steps' : 'see what I did'}</span><Icon name="caret-down" size={12} /></button>
+          {log && <pre className="d-out">{run.output}</pre>}</>}
         <div className="qcard"><span className="cnt">Question 1 of 1</span>
-          <span className="q">{run.command} stopped: {run.error?.replace(/^EADDRINUSE :(\d+)$/, 'port $1 is already in use')}. Is the app running somewhere already?</span>
+          <span className="q">{port ? <>{run.command} stopped: port {port} is already in use. Is the app running somewhere already?</> : <>{failedCommand} stopped: {run.error}.{run.install ? ' The app’s packages aren’t installed. Trying again runs ' + run.install + ' first.' : ''}</>}</span>
           <div className="opts">
             {port && <button className="opt on" onClick={() => void state.answer({ choice: 'url', url: 'http://localhost:' + port })}>It’s at localhost:{port}<small>Recommended</small></button>}
-            {url === undefined ? <button className={cx('opt', !port && 'on')} onClick={() => setUrl('')}>Use another URL</button> : urlField}
+            {!port && <button className={cx('opt', !!run.install && 'on')} onClick={() => void state.answer({ choice: 'run', script: run.script })}>Try again{run.install && <small>Recommended</small>}</button>}
+            {url === undefined ? <button className="opt" onClick={() => setUrl('')}>Use another URL</button> : urlField}
             <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Skip screens for now</button>
           </div></div>
       </>}
-      {busy(run) && <div className="d-status-line" role="status" aria-live="polite"><span className="shine">{run.status === 'starting' ? 'Starting ' + run.command : capturing ? 'Capturing ' + capturing.name : 'Finding your pages'}</span></div>}
+      {busy(run) && <div className="d-status-line" role="status" aria-live="polite"><span className="shine">{run.status === 'starting' ? (run.install ? 'Running ' + run.install : 'Starting ' + run.command) : capturing ? 'Capturing ' + capturing.name : 'Finding your pages'}</span></div>}
       {waiting && state.error && <div className="d-note"><Icon name="x-circle" size={14} /><span>{state.error}</span></div>}
     </div>
     {ended && answered.map(q => <div className="d-you" key={q.id}>{q.options.find(o => o.id === q.answer)!.label}.</div>)}
@@ -207,7 +215,7 @@ const captureLine = (run?: ImportRun | null) => {
   const modes = [...new Set(run.captures.filter(c => c.status === 'done').map(c => c.mode))]
   const where = run.url ? ' · ' + new URL(run.url).host : ''
   if (run.status === 'asking') return 'Waiting for your answer'
-  if (run.status === 'wont-start') return 'Waiting for the app'
+  if (run.status === 'wont-start') return 'Couldn’t start the app · see the conversation'
   if (run.status === 'starting') return 'Starting the app'
   if (run.status === 'capturing') return run.captures.length ? done + ' of ' + run.captures.length + ' captured' + where : 'Finding your pages' + where
   if (!run.captures.length) return 'No captures yet'

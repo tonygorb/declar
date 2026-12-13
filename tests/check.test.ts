@@ -379,3 +379,52 @@ test('a tokens file leads over a stylesheet made from it: its values win', () =>
   assert.equal(run.source.from!['color.extra'], 'app/generated.css')
   adopt.stopImport(repo)
 })
+
+test('Import from code: packages not installed are installed first, after asking; a dev script that fails keeps its output', async () => {
+  const { managerOf } = await import('../server/capture.ts')
+  // A stand-in package manager: install makes node_modules (or fails when asked to); run prints what a missing vite prints
+  const bin = join(root, 'bin-pnpm')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'pnpm'), `#!/bin/sh
+if [ "$1" = "install" ]; then
+  if [ -f fail-install ]; then echo "ERR_PNPM_FETCH_404 GET https://registry.npmjs.org/nope: Not Found - 404" >&2; exit 1; fi
+  mkdir -p node_modules; echo "Done in 1s"; exit 0
+fi
+echo "> sds@0.1.0 app:dev"; echo "sh: vite: command not found" >&2; exit 127
+`, { mode: 0o755 })
+  const path = process.env.PATH
+  process.env.PATH = bin + ':' + path
+  try {
+    const dir = join(root, 'sds-install')
+    mkdirSync(join(dir, 'app'), { recursive: true })
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir })
+    copyFileSync(new URL('./fixtures/shadcn/globals.css', import.meta.url), join(dir, 'app/globals.css'))
+    // package.json's packageManager wins over a lockfile
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'sds', packageManager: 'pnpm@9.15.0', scripts: { 'app:dev': 'vite' } }))
+    writeFileSync(join(dir, 'yarn.lock'), '')
+    const repo = store.getRepo(dir)
+    assert.equal(managerOf(repo, { packageManager: 'pnpm@9.15.0' }), 'pnpm')
+    assert.equal(managerOf(repo, {}), 'yarn')
+    const wait = async (status: string) => { for (let i = 0; i < 100 && adopt.importRun(repo)?.status !== status; i++) await new Promise(done => setTimeout(done, 50)); return adopt.importRun(repo)! }
+    // The same ask-before-running card names the install first, even for a project that said don't ask again
+    const asked = adopt.startImport(repo)
+    assert.equal(asked.status, 'asking')
+    assert.equal(asked.install, 'pnpm install')
+    assert.equal(asked.command, 'pnpm run app:dev')
+    // The install fails: the run line is the install and its last error line
+    writeFileSync(join(dir, 'fail-install'), '')
+    adopt.answerImport(repo, { choice: 'run', script: 'app:dev', remember: true })
+    let run = await wait('wont-start')
+    assert.deepEqual(run.steps.at(-1), { text: 'pnpm install', value: 'ERR_PNPM_FETCH_404 GET https://registry.npmjs.org/nope: Not Found - 404', bad: true })
+    assert.equal(run.install, 'pnpm install')
+    assert.match(run.output!, /ERR_PNPM_FETCH_404/)
+    // Try again: the install works, then the dev script fails as a missing vite does
+    rmSync(join(dir, 'fail-install'))
+    adopt.answerImport(repo, { choice: 'run', script: 'app:dev' })
+    run = await wait('wont-start')
+    assert.deepEqual(run.steps.slice(-2), [{ text: 'Installed the app’s packages', value: 'pnpm install' }, { text: 'pnpm run app:dev', value: 'sh: vite: command not found', bad: true }])
+    assert.equal(run.install, undefined)
+    assert.match(run.output!, /> sds@0\.1\.0 app:dev\nsh: vite: command not found/)
+    adopt.answerImport(repo, { choice: 'skip' })
+  } finally { process.env.PATH = path }
+})

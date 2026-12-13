@@ -281,3 +281,5 @@ button.d-tk { border: 0; cursor: pointer; }
 .qcard .opts[role=radiogroup] .opt { height: auto; min-height: 36px; padding-top: 8px; padding-bottom: 8px; }
 .qcard .opt .dvs { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; overflow-wrap: anywhere; }
 .qcard .opt .dvs small { white-space: nowrap; }
+/* A dev script's output, folded under "see what I did" when it won't start (build questions, 13 Dec 17:32) */
+.d-out { margin: var(--space-1) 0 var(--space-2); padding: var(--space-2-5) var(--space-3); border-radius: var(--r-inner); background: var(--window); font: var(--type-label); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }

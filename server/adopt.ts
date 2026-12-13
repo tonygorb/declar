@@ -14,7 +14,7 @@ import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-
 import { afterRest, figmaRestToResolver, isFigmaRest } from '../shared/figma-rest.ts'
 import { codeNames } from '../shared/generated.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
-import { browser, captureDir, devScript, devScripts, heldPort, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
+import { browser, captureDir, devScript, devScripts, heldPort, installPackages, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
 
 // ---------- The repo's files
@@ -193,6 +193,8 @@ export type ImportRun = {
   steps: Step[]; ask?: 'run' | 'url'; command?: string; /** The script picked (no "dev" script: one of `scripts`) */ script?: string
   /** No "dev" script: the scripts that start a dev server, the app's first (build questions, usability rerun 7c80981) */ scripts?: { script: string; command: string; storybook?: boolean }[]
   folder: string; url?: string; error?: string; trusted?: boolean
+  /** The app's packages aren't installed: the install command Declar runs before the dev script, asked in the same card */ install?: string
+  /** The failed dev script's output, folded under "see what I did" */ output?: string
   captures: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; questions: Question[]; changes: Change[]; summary: string
   source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[]; /** Every file read, when there was more than one, and the file each token came from */ files?: string[]; from?: Record<string, string> }
 }
@@ -272,11 +274,12 @@ export function startImport(repo: Repo) {
   const run: ImportRun = {
     thread: thread.id, started: thread.created, status: 'asking', steps, folder: home(repo.path), captures: [], proposal: proposal.id, questions, changes,
     summary: summary(best, result, plan, questions), command: dev?.command, script: dev?.script, ...(listed ? { scripts: listed } : {}), ask: dev ? 'run' : 'url', trusted: previous?.trusted,
+    ...(dev && notInstalled(repo) ? { install: dev.manager + ' install' } : {}),
     source: { file: best.file, kind: best.kind, tokens: tokens.length, colors, modes, ...(files.length > 1 ? { files: files.map(file => file.file), from } : {}) }
   }
   saveThread(repo, thread)
   save(repo, run)
-  if (dev && run.trusted) return answerImport(repo, { choice: 'run', script: dev.script })
+  if (dev && run.trusted && !run.install) return answerImport(repo, { choice: 'run', script: dev.script })
   return run
 }
 
@@ -330,9 +333,11 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
   const dev = devScript(repo, input.script ?? run.script)
   if (input.choice === 'run' && !dev) throw new Error('This repo has no dev script in package.json.')
   if (input.choice === 'run' && dev) { run.script = dev.script; run.command = dev.command }
+  // Packages missing: install them first, with the manager the card named (build questions, 13 Dec 17:32)
+  const install = input.choice === 'run' && dev && notInstalled(repo) ? dev.manager + ' install' : undefined
   const abort = new AbortController()
   active.set(repo.id, { abort })
-  delete run.ask; delete run.error
+  delete run.ask; delete run.error; delete run.output
   if (url) {
     run.url = url.href
     run.status = 'capturing'
@@ -341,6 +346,7 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
     return run
   }
   run.status = 'starting'
+  if (install) run.install = install; else delete run.install
   save(repo, run)
   // The app may already be running (a terminal's npm run dev): use it instead of starting a second copy
   const already = (found: string, text: string) => {
@@ -352,7 +358,25 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
     save(repo, current)
     return capture(repo, abort.signal)
   }
-  void runningApp(repo).then(found => found ? already(found, 'Found the app already running') : start(), () => start())
+  const failed = (command: string, error: Error & { output?: string }) => {
+    const current = importRun(repo)
+    if (!current || abort.signal.aborted) return
+    active.delete(repo.id)
+    current.steps.push({ text: command, value: error.message, bad: true })
+    current.status = 'wont-start'; current.ask = 'url'; current.error = error.message
+    if (error.output) current.output = error.output.trim().split('\n').slice(-60).join('\n')
+    if (dev && notInstalled(repo)) current.install = dev.manager + ' install'; else delete current.install
+    save(repo, current)
+  }
+  const installed = () => !install ? Promise.resolve(true) : installPackages(repo, dev!.manager, abort.signal).then(() => {
+    const current = importRun(repo)
+    if (!current || abort.signal.aborted) return false
+    current.steps.push({ text: 'Installed the app’s packages', value: install })
+    delete current.install
+    save(repo, current)
+    return true
+  }, error => { failed(install, error); return false })
+  void installed().then(ok => { if (ok) void runningApp(repo).then(found => found ? already(found, 'Found the app already running') : start(), () => start()) })
   const start = () => startApp(repo, dev!, abort.signal).then(app => {
     const job = active.get(repo.id)
     if (!job || abort.signal.aborted) { app.stop(); return }
@@ -367,12 +391,7 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
     // The port was taken: when what holds it answers, it's most likely this app, started before
     const held = await heldPort((error as Error).message)
     if (held) return already(held, 'Found the app already running')
-    const current = importRun(repo)
-    if (!current || abort.signal.aborted) return
-    active.delete(repo.id)
-    current.steps.push({ text: dev!.command, value: (error as Error).message, bad: true })
-    current.status = 'wont-start'; current.ask = 'url'; current.error = (error as Error).message
-    save(repo, current)
+    failed(dev!.command, error as Error)
   })
   return run
 }

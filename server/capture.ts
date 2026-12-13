@@ -18,16 +18,43 @@ const devServer = /(?:^|[\s;&|(])(?:vite(?![\w-]|\s+(?:build|preview|optimize))|
 /** The scripts that start the app: the "dev" (or start, serve) script alone when there is one; otherwise every script whose
  *  command starts a dev server, the app's before Storybook's */
 export function devScripts(repo: Repo): DevScript[] {
-  let pkg: { scripts?: Record<string, string> }
+  let pkg: { scripts?: Record<string, string>; packageManager?: unknown }
   try { pkg = JSON.parse(readFileSync(join(repo.path, 'package.json'), 'utf8')) } catch { return [] }
   const scripts = Object.entries(pkg.scripts ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
-  const manager = existsSync(join(repo.path, 'pnpm-lock.yaml')) ? 'pnpm' : existsSync(join(repo.path, 'yarn.lock')) ? 'yarn' : existsSync(join(repo.path, 'bun.lockb')) || existsSync(join(repo.path, 'bun.lock')) ? 'bun' : 'npm'
+  const manager = managerOf(repo, pkg)
   const of = ([script, line]: [string, string]): DevScript => ({ manager, script, line, command: manager + ' run ' + script, ...(/storybook/.test(line) ? { storybook: true } : {}) })
   const plain = ['dev', 'start', 'serve'].map(name => scripts.find(([key]) => key === name)).find(Boolean)
   if (plain) return [of(plain)]
   const found = scripts.filter(([, line]) => devServer.test(line)).map(of)
   return [...found.filter(item => !item.storybook), ...found.filter(item => item.storybook)]
 }
+/** The repo's package manager (build questions, 13 Dec 17:32): package.json "packageManager" first ("pnpm@9.1.0"), else the
+ *  lockfile (pnpm-lock.yaml, yarn.lock, bun.lock or bun.lockb, package-lock.json), else npm */
+export function managerOf(repo: Repo, pkg: { packageManager?: unknown }) {
+  const named = typeof pkg.packageManager === 'string' ? /^(npm|pnpm|yarn|bun)@/.exec(pkg.packageManager)?.[1] : undefined
+  if (named) return named
+  const has = (file: string) => existsSync(join(repo.path, file))
+  return has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : has('bun.lock') || has('bun.lockb') ? 'bun' : 'npm'
+}
+/** The app's packages aren't installed: no node_modules folder next to its package.json */
+export const notInstalled = (repo: Repo) => existsSync(join(repo.path, 'package.json')) && !existsSync(join(repo.path, 'node_modules'))
+
+/** Installs the app's packages with its own manager, in its folder. Rejects with the last error line, and the output. */
+export function installPackages(repo: Repo, manager: string, signal: AbortSignal, timeout = 600000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(manager, ['install'], { cwd: repo.path, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, FORCE_COLOR: '0', CI: '1' } })
+    let output = '', settled = false
+    const stop = () => { try { if (child.pid) process.kill(-child.pid, 'SIGTERM') } catch { child.kill('SIGTERM') } }
+    const done = (error?: string) => { if (settled) return; settled = true; clearTimeout(timer); if (error) { stop(); reject(Object.assign(new Error(error), { output })) } else resolve() }
+    const timer = setTimeout(() => done(manager + ' install took over ' + Math.round(timeout / 60000) + ' minutes'), timeout)
+    signal.addEventListener('abort', () => done('Stopped'), { once: true })
+    const read = (data: Buffer) => { output = (output + data.toString()).replace(ansi, '').slice(-8000) }
+    child.stdout!.on('data', read); child.stderr!.on('data', read)
+    child.once('error', error => done((error as NodeJS.ErrnoException).code === 'ENOENT' ? manager + ' isn’t installed' : error.message))
+    child.once('exit', code => code ? done(reason(output) || manager + ' install exited with code ' + code) : done())
+  })
+}
+
 /** The script that starts the app: the one picked, else the first */
 export function devScript(repo: Repo, script?: string): DevScript | undefined {
   const all = devScripts(repo)
@@ -43,7 +70,8 @@ export function startApp(repo: Repo, dev: DevScript, signal: AbortSignal, timeou
     const child = spawn(dev.manager, ['run', dev.script], { cwd: repo.path, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: 'none', FORCE_COLOR: '0', CI: '1' } })
     let output = '', settled = false
     const stop = () => { try { if (child.pid) process.kill(-child.pid, 'SIGTERM') } catch { child.kill('SIGTERM') } }
-    const fail = (reason: string) => { if (settled) return; settled = true; clearTimeout(timer); stop(); reject(new Error(reason)) }
+    // The error carries the output, which the conversation folds under "see what I did" (build questions, 13 Dec 17:32)
+    const fail = (reason: string) => { if (settled) return; settled = true; clearTimeout(timer); stop(); reject(Object.assign(new Error(reason), { output })) }
     const timer = setTimeout(() => fail('No address after ' + Math.round(timeout / 1000) + 's'), timeout)
     signal.addEventListener('abort', () => fail('Stopped'), { once: true })
     const read = (data: Buffer) => {
