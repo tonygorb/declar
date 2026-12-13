@@ -630,3 +630,15 @@ test('The SDS code import over its own .fig system reads design’s line and sum
   assert.equal(importLine(proposal.changes), '337 from the file · 326 tokens · 11 kept as written · 3 modes')
   adopt.answerImport(repo, { choice: 'skip' })
 })
+
+test('Two states are never duplicates: a state word in the name is part of the match (PRD section 2, under D092)', async () => {
+  const { stateOf } = await import('../shared/check.ts')
+  assert.deepEqual(['colorBrandBackgroundHover', 'button.bg.PRESSED', 'bgColor-disabled', 'link-visited', 'colorBrandStroke2Contrast', 'restaurant.bg'].map(stateOf), ['hover', 'pressed', 'disabled', 'visited', '', ''])
+  const color = (hex: string) => ({ type: 'color', value: { colorSpace: 'srgb', components: [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255], alpha: 1 } })
+  const system = validateSystem({ ...emptySystem('States'), tokens: {
+    colorBrandBackgroundHover: color('#115ea3'), colorBrandBackgroundPressed: color('#115ea3'),
+    colorNeutralBackground1Hover: color('#f5f5f5'), colorNeutralBackground2Hover: color('#f5f5f5'),
+    colorNeutralBackground3: color('#ebebeb'), colorNeutralBackground4: color('#ebebeb') } })
+  const pairs = check(system, []).findings.filter(f => f.kind === 'duplicate').map(f => [f.token, ...f.tokens!].sort().join(' '))
+  assert.deepEqual(pairs.sort(), ['colorNeutralBackground1Hover colorNeutralBackground2Hover', 'colorNeutralBackground3 colorNeutralBackground4'])
+})
