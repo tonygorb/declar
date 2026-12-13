@@ -21,3 +21,4 @@ a.li { color: inherit; text-decoration: none; }
 .pfx .dl code { white-space: pre-wrap; overflow-wrap: anywhere; text-overflow: clip; }
 .pfx .dl { align-items: start; } .pfx .dl > span { line-height: 28px; } .pfx .dl code { padding: 4px 0; line-height: 20px; }
 .sptbl .empty { color: var(--ink-3); }
+.cmp .cf .fails { display: inline-flex; align-items: center; gap: 4px; } .cmp .cf:has(.fails) { color: inherit; }

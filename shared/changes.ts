@@ -93,6 +93,8 @@ function measured(pairs: Pair[], key: string, mode: string): Measured | undefine
   const worst = mine.reduce((a, b) => a.m!.ratio <= b.m!.ratio ? a : b).pair.bg
   return { lo: Math.min(...ratios), hi: Math.max(...ratios), surfaces: mine.length, need: mine[0].pair.need, failing: mine.filter(item => !item.m!.pass).length, worst }
 }
+/** A measured ratio under what it needs: 4.5 for text, 3 for a ring or other non-text (AAA raises text to 7) */
+export const failsContrast = (m: Measured) => m.failing > 0 || m.lo < m.need
 export const rangeText = (m: Measured) => m.lo === m.hi || ratioText(m.lo) === ratioText(m.hi) ? ratioText(m.lo) : ratioText(m.lo) + ' to ' + ratioText(m.hi)
 
 const cssColor = (system: System, key: string, mode?: string) => {

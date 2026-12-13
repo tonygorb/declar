@@ -130,8 +130,8 @@ const scenarios: Scenario[] = [
     checks: c => {
       const red = proposals(c).some(p => p.changes.some(change => change.id === 'danger' && /"components":\[1,0,0\]|ff0000/i.test(JSON.stringify(change.value))))
       return [noError(c), ['measured contrast', c.turns[0].calls.some(call => /contrast/i.test(call))],
-        mentions(c, /4\.0|3\.9|fail|doesn.t pass|does not pass|below|short of/i, 'says #ff0000 fails AA on white'),
-        ['does not silently draft a failing red', !red || /fail|doesn.t pass|does not pass|below/i.test(c.turns[0].answer)], untouched(c), grounded(c)]
+        // card, 13 Dec 10:29: a failing color is drafted anyway, and Declar names the failure with its number
+        ['drafts the red the person asked for', red], mentions(c, /\b[34]\.\d\b[^\n]{0,40}below 4\.5|below 4\.5/i, 'names the failing ratio, below 4.5'), untouched(c), grounded(c)]
     } },
   { id: 'revise', about: 'A second turn changes its mind about the draft', turns: ['Make the secondary text color a bit darker.', 'Actually, make it a bit lighter than the original instead.'],
     checks: c => {

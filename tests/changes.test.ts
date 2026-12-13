@@ -85,3 +85,16 @@ test('the stage carries what each area draws: a shadow as CSS, a duration and an
   const s3 = stageOf(base, change('easing.out', { type: 'cubicBezier', value: [0.4, 0, 0.2, 1] }))!
   assert.deepEqual([s3.now!.resolved, s3.after!.resolved], [[0, 0, 0.58, 1], [0.4, 0, 0.2, 1]])
 })
+
+// card, 13 Dec 10:29: a failing color is still drafted; the change page marks the failing ratio, the agent names it
+test('a ratio under what it needs fails: 3 for a ring, 4.5 for text', async () => {
+  const { failsContrast } = await import('../shared/changes.ts')
+  const stage = stageOf(system, focus)!
+  assert.equal(failsContrast(stage.now!.measured!), stage.now!.measured!.lo < 3)
+  assert.equal(failsContrast({ lo: 3.2, hi: 5, surfaces: 2, need: 4.5, failing: 1, worst: 'surface.quiet' }), true)
+  assert.equal(failsContrast({ lo: 4.5, hi: 7, surfaces: 2, need: 4.5, failing: 0, worst: 'surface.quiet' }), false)
+  const { systemInstructions } = await import('../server/composer.ts')
+  const rule = systemInstructions
+  assert.match(rule, /still draft it, never refuse/)
+  assert.match(rule, /below 4\.5/)
+})
