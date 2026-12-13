@@ -1,6 +1,6 @@
 // First run (design flow "First run", tools/more.py first_launch): a welcome that asks nothing, then one conversation with
 // four questions (your name, agent, repo, how to start; #199, D057) and the result as area cards. Modeled on Surf's walked onboarding.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { providerNames, providers, type Connections, type Provider, type Repo, type Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, Logo, RepoTile, Tile, tileColor } from './icons.tsx'
@@ -56,8 +56,12 @@ const starts: Record<Exclude<Start, 'starter'>, { title: string; line: string; m
 // The step lives in the address (#/first/1 to 5), so the browser's Back and Forward move between the questions, and a
 // reload keeps the answers it can: the name and the agent are the profile's, a repo has to be picked again.
 // Step -1 is the name (design first-name), 0 the agent, 1 the repo, 2 the way in, 3 the result.
-export function FirstRun({ connections, provider, onProvider, you, onName, onDone, onOpen, at, go, noAgent, onSkipAgent, onSkipRepo }: {
-  connections?: Connections; provider: Provider; onProvider: (provider: Provider) => void; you: string; onName: (name: string) => void
+export function FirstRun({ connections, provider, onProvider, you, onName, onDone, onOpen, at, go, noAgent, onSkipAgent, onSkipRepo, current, onRecheck }: {
+  connections?: Connections; provider: Provider; onProvider: (provider: Provider, model?: string) => void; you: string; onName: (name: string) => void
+  /** The repo Declar was started in (its id is empty when that folder isn't a Git repo); it is the Best fit */
+  current?: Repo
+  /** Reads the agents again: after Install or Sign in, the rows catch up without a reload */
+  onRecheck: () => void
   // D068: no step is a gate. The agent can wait for the first message; the repo for the first thing that must be written.
   noAgent?: boolean; onSkipAgent: () => void; onSkipRepo: () => Promise<void>
   onDone: () => Promise<void>; onOpen: (repo: Repo, start: Start) => void; at: number; go: (step: number, replace?: boolean) => void
@@ -73,17 +77,42 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  useEffect(() => { void api.repos().then(setRepos).catch(() => setRepos([])) }, [])
-  // An answer the page no longer holds (a reload, a jump ahead) sends it back to the question that asks for it
+  // Best fit: the folder Declar was started in, when it is a repo; otherwise the first repo with styles to import
+  const [styled, setStyled] = useState<string>()
   useEffect(() => {
-    if (step >= 0 && !you.trim()) go(1, true)
+    void api.repos().then(async list => {
+      const here = current?.id ? [{ ...current, modified: Date.now() }, ...list.filter(r => r.id !== current.id)] : list
+      setRepos(here)
+      if (current?.id) return
+      for (const r of here.slice(0, 3)) { const found = await api.folder(r.path).catch(() => undefined); if (found?.scan.file) { setStyled(r.id); return } }
+    }).catch(() => setRepos([]))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const best = current?.id || styled
+  // Install and Sign in happen outside Declar (Terminal, the agent's own sign-in): the rows read again when the window
+  // comes back, and every few seconds while the question is open
+  useEffect(() => {
+    if (step !== 0) return
+    const timer = setInterval(onRecheck, 4000)
+    addEventListener('focus', onRecheck)
+    return () => { clearInterval(timer); removeEventListener('focus', onRecheck) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step])
+  // Typed models that run through an agent (design First run 1b): Qwen through OpenCode
+  const [typed, setTyped] = useState<string>()
+  // An answer the page no longer holds (a reload, a jump ahead) sends it back to the question that asks for it
+  // (main renders the first run only once Boot answered, so the name here is the saved one, not the empty default)
+  useEffect(() => {
+    if (step >= 0 && !you.trim()) return go(1, true)
     if (step >= 1 && !agent) setAgent(noAgent ? 'none' : provider)
-    if (step >= 2 && !repo && !busy) go(3, true)
-    if (step >= 3 && start !== 'code') go(4, true)
+    if (step >= 2 && !repo && !busy) return go(3, true)
+    if (step >= 3 && start !== 'code') return go(4, true)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step])
 
-  const pickAgent = (id: Provider) => { setAgent(id); onProvider(id); setStep(1); setError('') }
+  const pickAgent = (id: Provider, model?: string) => { setAgent(id); onProvider(id, model); setTyped(undefined); setStep(1); setError('') }
+  // A row that isn't ready installs or signs in; it is picked once it reads Ready
+  const tryAgent = (id: Provider, model?: string) => connections?.[id]?.state === 'ready' ? pickAgent(id, model) : void api.signIn(id)
   const skipAgent = () => { setAgent('none'); onSkipAgent(); setStep(1); setError('') }
   const skipRepo = async () => { setError(''); setBusy(true); try { await onSkipRepo() } catch (e) { setError((e as Error).message); setBusy(false) } }
   const openRepo = async (path: string) => {
@@ -108,8 +137,14 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
     const value = text.trim(); if (!value) return
     setText('')
     if (step === -1) { onName(value.slice(0, 70)); setStep(0); setError('') }
-    else if (step === 0) { const id = engines.find(e => new RegExp(e.id === 'claude' ? 'claude' : e.id, 'i').test(value))?.id; if (id) pickAgent(id); else setError('Declar runs Claude Code, Codex, OpenCode or Grok Build today. Pick one above.') }
-    else if (step === 1) void openRepo(value.replace(/^~(?=\/)/, ''))
+    else if (step === 0) {
+      if (/qwen/i.test(value)) { setTyped(value); setError(''); return }
+      // A typed agent passes the same check as its row: one that isn't installed or signed in isn't taken
+      const id = engines.find(e => new RegExp(e.id === 'claude' ? 'claude' : e.id, 'i').test(value))?.id
+      if (id) tryAgent(id); else setError('Declar runs Claude Code, Codex, OpenCode or Grok Build today. Pick one above.')
+    }
+    // ~ is the home folder: the server expands it
+    else if (step === 1) void openRepo(value)
   }
 
   const ready = engines.filter(e => connections?.[e.id]?.state === 'ready')
@@ -129,17 +164,26 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   const thread: ReactNode[] = [<Say key="q0" text={q0} />]
   if (step >= 0) thread.push(<You key="a0" text={you.trim()} onClick={() => setStep(-1)} />)
   if (step >= 0) thread.push(...(!connections ? [<div key="look" className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
-    <div className="d-status-line"><span className="d-dots"><i /><i /><i /><i /></span>Looking for agents on {here}…</div></div>] : [<Say key="q1" text={q1}>{step === 0 && <Pick label="Pick your agent">{engines.map(e => {
+    <div className="d-status-line"><span className="d-dots"><i /><i /><i /><i /></span>Looking for agents on {here}…</div></div>] : [<Say key="q1" text={q1}>{step === 0 && !typed && <Pick label="Pick your agent">{engines.map(e => {
     const s = connections?.[e.id]
-    return <Pk key={e.id} mark={<AgentMark name={e.name} />} title={e.name} onClick={() => s?.state === 'ready' ? pickAgent(e.id) : void api.signIn(e.id)}
+    return <Pk key={e.id} mark={<AgentMark name={e.name} />} title={e.name} onClick={() => tryAgent(e.id)}
       line={e.id === 'opencode' ? (s?.state === 'ready' ? `Found on ${here} · ` : '') + 'Any model provider, or local models with Ollama'
         : s?.state === 'ready' ? `Found on ${here} · signed in with ${e.plan}` : s?.state === 'unavailable' ? `Not installed · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}` : `Not signed in · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}`}
       right={s?.state === 'ready' ? <Ok text="Ready" /> : <span className="d-btn on-window">{s?.state === 'unavailable' ? 'Install' : 'Sign in'}</span>} />
-  })}</Pick>}{step === 0 && <button className="d-btn skip" onClick={skipAgent}>Skip for now, pick one when I need it</button>}</Say>]))
+  })}</Pick>}{step === 0 && !typed && <button className="d-btn skip" onClick={skipAgent}>Skip for now, pick one when I need it</button>}</Say>]))
+ if (step === 0 && typed) {
+    const opencode = connections?.opencode?.state === 'ready'
+    thread.push(<You key="t0" text={typed} onClick={() => setTyped(undefined)} />)
+    thread.push(<Say key="t1" text="Qwen runs through OpenCode, either on this Mac with Ollama or with your own key from a provider. Which one?"><Pick label="Run Qwen with">
+      <Pk mark={<AgentMark name="Ollama" />} title="On this Mac, with Ollama" line="qwen3-coder · free, private, slower on large repos" right={REC} onClick={() => opencode ? pickAgent('opencode', 'ollama/qwen3-coder') : void api.signIn('opencode')} />
+      <Pk mark={<AgentMark name="OpenCode" />} title="With a provider key" line="OpenRouter, Alibaba Cloud or any provider OpenCode supports" onClick={() => tryAgent('opencode')} />
+    </Pick></Say>)
+    thread.push(<Say key="t2" text="Any agent with its own app, such as Qwen Code or Gemini CLI, can also connect to Declar from there. It can read your system and propose changes, and you still approve each one." />)
+  }
   if (step >= 1 && agent) {
     thread.push(<You key="a1" text={agentName || 'Skip for now'} onClick={() => setStep(0)} />)
     thread.push(<Say key="q2" text={q2}>{step === 1 && <Pick label={`Repos on ${here}`}>
-      {(repos || []).slice(0, 3).map((r, i) => <Pk key={r.id} mark={<RepoTile />} title={r.name} line={home(r.path) + ' · ' + r.branch} right={i === 0 ? REC : undefined} disabled={busy} onClick={() => void openRepo(r.path)} />)}
+      {(repos || []).slice(0, 3).map(r => <Pk key={r.id} mark={<RepoTile />} title={r.name} line={home(r.path) + ' · ' + r.branch} right={r.id === best ? REC : undefined} disabled={busy} onClick={() => void openRepo(r.path)} />)}
       <Pk mark={<Tile icon="folder-plus" color={tileColor.repo} />} title="Choose another folder" line="Any folder with a Git repo" disabled={busy} onClick={() => void choose()} />
     </Pick>}{step === 1 && <button className="d-btn skip" disabled={busy} onClick={() => void skipRepo()}>Skip for now, look around first</button>}</Say>)
   }
@@ -154,13 +198,27 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
     thread.push(<You key="a3" text="Import from code" onClick={() => setStep(2)} />)
     thread.push(<Result key="r" busy={busy} result={result} scan={scan} name={name} onOpen={async () => { await onDone(); onOpen(repo!.repo, 'code') }} />)
   }
+  // The thread scrolls like the project conversation: it follows the newest turn while you're at the bottom and keeps your
+  // place once you scroll up. A new question takes the focus to its first choice (or the composer, for the name), so Tab
+  // starts there and a screen reader hears it (the thread is a polite live log).
+  const box = useRef<HTMLDivElement>(null), stuck = useRef(true), composer = useRef<HTMLTextAreaElement>(null)
+  const onScroll = () => { const el = box.current; if (el) stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24 }
+  const turns = thread.length + (busy ? 1 : 0) + (error ? 1 : 0)
+  useLayoutEffect(() => { stuck.current = true }, [step, turns])
+  useLayoutEffect(() => { const el = box.current; if (el && stuck.current) el.scrollTop = el.scrollHeight })
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const first = step === -1 ? undefined : [...el.querySelectorAll<HTMLButtonElement>('.obin .pk:not(:disabled)')].at(0)
+    ;(first ?? composer.current)?.focus({ preventScroll: true })
+  }, [step, typed, repos, connections === undefined])
   const pct = [4, 8, 34, 62, 100][step + 1]
   const placeholder = ['Your name', 'Or name another agent or model', 'Or paste a repo path', 'Or describe the system you want', 'Ask about the result'][step + 1]
   return <div className="ob" style={{ position: 'relative' }}>
     <i className="obp" style={{ width: pct + '%' }} />
     <div className="top"><span className="mark"><Logo size={14} /></span><span className="sp" style={{ flex: 1 }} /></div>
-    <div className="th2">{thread}{error && <div className="d-turn"><div className="d-note"><Icon name="x-circle" size={14} /><span>{error}</span></div></div>}</div>
-    <div className="d-win d-comp cmp2"><div className="ta"><textarea rows={1} value={text} placeholder={placeholder} aria-label={placeholder} onChange={e => setText(e.target.value)}
+    <div className="th2" ref={box} onScroll={onScroll} role="log" aria-live="polite" aria-label="First run">{thread}{error && <div className="d-turn"><div className="d-note"><Icon name="x-circle" size={14} /><span>{error}</span></div></div>}</div>
+    <div className="d-win d-comp cmp2"><div className="ta"><textarea ref={composer} rows={1} value={text} placeholder={placeholder} aria-label={placeholder} maxLength={step === -1 ? 70 : undefined} onChange={e => setText(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} /></div>
       <div className="bar"><button className="d-ib round" aria-label="Attach"><Icon name="plus" size={14} /></button><span className="sp" />
         <button className={cx('d-ib send', !text.trim() && 'is-disabled')} disabled={!text.trim() || step >= 2} aria-label="Send" onClick={send}><Icon name="arrow-up" size={14} /></button></div></div>

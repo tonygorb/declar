@@ -24,7 +24,7 @@ import { counts, factsLine, followTo, isBlank, type RunEnd } from './model.ts'
 import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, draftStatus, draftWorkspace, startText } from './references.tsx'
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, type Way } from './pages.tsx'
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
-import { areas, go, href, settingsSlugs, useRoute, type Area } from './route.ts'
+import { areas, go, href, parse, settingsSlugs, useRoute, type Area } from './route.ts'
 import { CouldntOpen, EngineBanner, GitHubBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
 import { AppShell, AreaBar, AreaMenu, Conversation, DraftHead, EnginePicker, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts } from './shell.tsx'
 import './hub/components.css'
@@ -105,9 +105,15 @@ function App() {
     }).catch(e => setLoadError((e as Error).message))
     void loadProjects(); loadConnections()
   }, [])
+  // Before the first run is done, every address leads to the welcome (a project link opened early found no project)
+  useEffect(() => {
+    if (boot && !isPublic && !boot.onboarded && route.page !== 'welcome' && route.page !== 'first') go({ page: 'welcome' })
+  }, [boot, route.page])
   // Once onboarded, the welcome and the first run are behind you: Back from Home lands on Home, not on the first question
   useEffect(() => {
-    if (!boot?.onboarded || isPublic || (route.page !== 'welcome' && route.page !== 'first')) return
+    // Read the address itself: a way in that just left the first run (the Library, references) has moved it on already
+    const at = parse(location.hash).page
+    if (!boot?.onboarded || isPublic || (at !== 'welcome' && at !== 'first')) return
     history.replaceState(null, '', href({ page: 'home' })); dispatchEvent(new HashChangeEvent('hashchange'))
   }, [boot?.onboarded, route.page])
   const refresh = useCallback(async () => {
@@ -139,7 +145,8 @@ function App() {
   const themeCss = useMemo(() => writeCss(own), [own])
   const saveProfile = (next: Profile) => { setProfile(next); void api.profile(next).then(setProfile) }
   const setTheme = (theme: Profile['theme']) => { const next = { ...profile, theme }; setProfile(next); void api.profile(next) }
-  const setProvider = (provider: Provider) => { const next = { ...profile, provider, noAgent: undefined }; setProfile(next); void api.profile(next) }
+  // A model is kept only for the agent it was picked with (First run 1b: Qwen through OpenCode with Ollama)
+  const setProvider = (provider: Provider, model?: string) => { const next = { ...profile, provider, model, noAgent: undefined }; setProfile(next); void api.profile(next) }
 
   // D069: the page opens the change a run drafted, once, at the end (decided further down, where the page's state is)
   const runEnded = useRef<(end: RunEnd) => void>(undefined)
@@ -242,6 +249,11 @@ function App() {
     setOverlay('')
     go({ page: 'project', id: opened.repo.id, area: way === 'code' ? 'screens' : 'overview' })
   }
+  // The first run's Import from code already drafted its one change: Open goes to the project, it doesn't import again
+  const openDrafted = async (repo: Repo) => {
+    await loadProjects()
+    go({ page: 'project', id: repo.id, area: 'overview' })
+  }
   // Import from code starts at its dialog; Import there opens the repo and starts the import
   const importCode = async (repo: Repo) => {
     const opened = await api.open(repo.path)
@@ -328,13 +340,14 @@ function App() {
       onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onAddName={() => openSettings('Profile')} onSearch={() => { setSheet(false); setOverlay('search') }} />
   let screen: ReactNode
   if (route.page === 'welcome') screen = <Welcome onStart={() => go({ page: 'first', step: 1 })} />
-  else if (route.page === 'first') screen = <FirstRun connections={connections} provider={profile.provider} onProvider={setProvider} at={route.step}
+  // The first run waits for Boot: its questions are skipped by what the saved profile already answers
+  else if (route.page === 'first') screen = !boot ? <div className="ob" /> : <FirstRun current={boot.current} onRecheck={loadConnections} connections={connections} provider={profile.provider} onProvider={setProvider} at={route.step}
     you={profile.name} onName={name => saveProfile({ ...profile, name })}
     go={(step, replace) => { const to = href({ page: 'first', step }); if (replace) history.replaceState(null, '', to); else location.hash = to; if (replace) dispatchEvent(new HashChangeEvent('hashchange')) }}
     onDone={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }) }}
     noAgent={profile.noAgent} onSkipAgent={() => saveProfile({ ...profile, noAgent: true })}
     onSkipRepo={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }); await loadProjects(); go({ page: 'home' }) }}
-    onOpen={(repo, start) => void create(repo, start === 'code' ? 'code' : start === 'starter' ? 'starter' : start as Way)} />
+    onOpen={(repo, start) => void (start === 'code' ? openDrafted(repo) : create(repo, start === 'starter' ? 'starter' : start as Way))} />
   else if (route.page === 'project') {
     const project = projects.find(p => p.id === route.id)
     const lib = workspace?.library ? library?.find(item => item.id === workspace.library) : undefined

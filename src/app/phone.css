@@ -82,3 +82,14 @@
 .phone .srow .sp ~ :last-child:not(:nth-child(-n+3)) { margin-left: auto; }
 .phone .ovk .t .ovg { width: auto; max-width: 100%; box-sizing: border-box; }
 .phone .d-seg2 { max-width: 100%; overflow-x: auto; scrollbar-width: none; } .phone .d-seg2 button { flex: none; }
+/* First run: the thread scrolls (stress test, 13 Dec: answers above the top were out of reach, and at 844x390 the current
+   choices were cut off). It keeps the design's bottom anchoring while it is short (margin-top: auto in place of flex-end, which
+   leaves overflow at the top unreachable). */
+.ob .th2 { overflow-y: auto; justify-content: flex-start; min-height: 0; overscroll-behavior: contain; }
+.ob .th2 > :first-child { margin-top: auto; }
+/* The result's area cards on a phone follow the phone Overview's (sc-phone-overview): two columns, specimens at 78% */
+@media (max-width: 599px) {
+  .ob .frg { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
+  .ob .frk .t { height: 104px; overflow: hidden; } .ob .frk .t > * { transform: scale(.78); }
+  .ob .bnd { width: min(176px, 100%); } .ob .bndw { max-width: 100%; min-width: 0; }
+}
