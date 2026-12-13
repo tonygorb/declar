@@ -26,7 +26,7 @@ function rounderDraft(state: DemoState) {
   // Asking again opens the same change, as Check's fixes and code tokens do
   const open = proposals.find(p => p.status === 'pending' && p.base === revision && JSON.stringify(p.changes) === JSON.stringify(changes))
   if (open) return open
-  const proposal: Proposal = makeProposal({ title: prompts.rounder, rationale: 'Cards round with r.object. It points to radius.20 instead of radius.14, the same in Light and Dark.', changes }, system, revision, 'Declar')
+  const proposal: Proposal = makeProposal({ title: prompts.rounder, rationale: 'Cards round with r.object. It points to radius.20 (20px) instead of radius.14 (14px), the same in Light and Dark.', changes }, system, revision, 'Declar')
   state.workspace = { ...state.workspace, proposals: [proposal, ...proposals] }
   return proposal
 }
@@ -52,8 +52,8 @@ export function* composeTurn(state: DemoState, input: { thread?: string; provide
       log.push({ label: 'Drafted 1 change', detail: 'pending' })
       yield { type: 'step', step: log[1] }
       yield { type: 'proposal', id: proposal.id }
-      Object.assign(answer, { text: 'Drafted it as one change: ' + rounder.id + ' points to radius.20 instead of radius.14, the same in Light and Dark. It waits in Changes.', next: undefined, proposals: [proposal.id], log })
-    } else Object.assign(answer, { text: 'Cards already point to ' + String(token?.value ?? '').replace(/^\{|\}$/g, '') + '. Start over to run it again.', next: undefined, log })
+      Object.assign(answer, { text: 'Drafted it as one change: r.object points to radius.20 (20px) instead of radius.14 (14px), the same in Light and Dark. It waits in Changes.', next: undefined, proposals: [proposal.id], log })
+    } else Object.assign(answer, { text: 'Cards already use radius.20. Start over to try it again.', next: undefined, log })
   }
   for (const word of answer.text.split(/(?<= )/)) yield { type: 'delta', text: word }
   // Only the latest answer keeps its next steps

@@ -51,7 +51,7 @@ try {
       expect(await page.getByText('This is Declar Starter, an example system.').isVisible(), at + 'opening line')
       step = 'rounder'
       await page.getByRole('button', { name: 'Make cards rounder' }).first().click()
-      await page.getByText(/^Drafted it as one change: r\.object/).waitFor({ timeout: 8000 })
+      await page.getByText(/^Drafted it as one change: r\.object points to radius\.20 \(20px\)/).waitFor({ timeout: 8000 })
       await tab('Conversation')
       await page.getByRole('button', { name: 'Review' }).first().click().catch(() => undefined)
       await tab('Page')

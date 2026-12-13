@@ -61,11 +61,15 @@ test('Make cards rounder drafts one change, r.object from {radius.14} to {radius
   assert.equal((change.before[0] as { value: string }).value, '{radius.14}')
   const thread = (events.at(-1) as { thread: Thread }).thread
   assert.match(thread.messages.at(-1)!.text, /^Drafted it as one change: r\.object/)
+  assert.equal(thread.messages.at(-1)!.text, 'Drafted it as one change: r.object points to radius.20 (20px) instead of radius.14 (14px), the same in Light and Dark. It waits in Changes.')
+  assert.equal(change.rationale, 'Cards round with r.object. It points to radius.20 (20px) instead of radius.14 (14px), the same in Light and Dark.')
   await compose('Make cards rounder', thread.id)
   assert.equal((demoRequest(ws) as Workspace).proposals.length, 1)
   // Apply makes it the system's; Revert drafts the opposite
   const applied = demoRequest(ws + '/decision', { id: change.id, decision: 'apply' }) as Workspace
   assert.equal(applied.system.tokens['r.object'].value, '{radius.20}')
+  const again = await compose('Make cards rounder', thread.id)
+  assert.equal((again.at(-1) as { thread: Thread }).thread.messages.at(-1)!.text, 'Cards already use radius.20. Start over to try it again.')
   const back = demoRequest(ws + '/revert', { id: change.id }) as Proposal
   assert.equal((back.changes[0].value as { value: string }).value, '{radius.14}')
 })
