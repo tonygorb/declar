@@ -310,6 +310,12 @@ function App() {
     toast(<>Moved <b>{name}</b> to Trash. Its folder stays on your Mac.</>, { label: 'Undo', run: () => void restore(id) })
   }
   const restore = async (id: string) => { await api.restore(id); await Promise.all([loadProjects(), loadTrash()]) }
+  // Restore from Trash (design questions, "Trash: Restore feedback"): the card leaves at once; the toast names it, with Open
+  const restoreFromTrash = async (project: Project) => {
+    setTrash(list => list?.filter(item => item.id !== project.id))
+    await restore(project.id)
+    toast(<>Restored <b>{project.title}</b>.</>, { label: 'Open', run: () => go({ page: 'project', id: project.id, area: 'overview' }) })
+  }
   const deleteNow = async () => {
     const target = deleting
     setDeleting(undefined)
@@ -582,7 +588,7 @@ function App() {
     else if (route.page === 'projects') body = <Projects projects={projects} trash={trash?.length} onNew={() => openNew()}
       context={overlay === 'project-context' && context?.card ? context.id : undefined}
       onContext={(project, at, row) => { if (overlay === 'project-context' && context?.id === project.id && !at) { setOverlay(''); return } setContext({ id: project.id, name: project.title, at, row, card: true }); setOverlay('project-context') }} />
-    else if (route.page === 'trash') body = <Trash items={trash} compact={compact} onRestore={p => void restore(p.id)} onDelete={p => setDeleting(p)} onDeleteAll={() => setDeleting('all')} />
+    else if (route.page === 'trash') body = <Trash items={trash} compact={compact} onRestore={p => void restoreFromTrash(p)} onDelete={p => setDeleting(p)} onDeleteAll={() => setDeleting('all')} />
     else if (route.page === 'guides') body = <GuidesPage guide={route.guide} />
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
     else body = boot?.openError && route.page === 'home' ? <CouldntOpen message={boot.openError} onRetry={() => void api.boot().then(setBoot)} /> : <Home engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={() => openNew('references')} onFiles={found => files.open(found)} />

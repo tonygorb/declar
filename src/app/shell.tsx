@@ -415,16 +415,21 @@ export function PhoneShell({ tab, onTab, title, account, onAccount, sheet, onShe
 // It can carry one action, as Undo after Remove from Declar (sc-project-removed)
 type ToastAction = { label: string; run: () => void }
 export const toast = (text: ReactNode, action?: ToastAction) => window.dispatchEvent(new CustomEvent('declar-toast', { detail: { text, action } }))
+// It stays 5 s, and holds while the pointer is on it or focus is in it, then runs out the rest (Radix Toast, Sonner; WCAG 2.2.2)
 export function Toasts() {
   const [shown, setShown] = useState<{ text: ReactNode; action?: ToastAction } | null>(null)
+  const clock = useRef<{ timer?: ReturnType<typeof setTimeout>; left: number; since: number; held: Set<string> }>({ left: 0, since: 0, held: new Set() })
+  const run = useCallback(() => { const c = clock.current; clearTimeout(c.timer); c.since = Date.now(); c.timer = setTimeout(() => setShown(null), c.left) }, [])
+  const hold = (why: string) => { const c = clock.current; if (!c.held.size && c.timer) { clearTimeout(c.timer); c.timer = undefined; c.left = Math.max(0, c.left - (Date.now() - c.since)) } c.held.add(why) }
+  const free = (why: string) => { const c = clock.current; c.held.delete(why); if (!c.held.size && !c.timer) run() }
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>
-    const on = (event: Event) => { setShown((event as CustomEvent<{ text: ReactNode; action?: ToastAction }>).detail); clearTimeout(timer); timer = setTimeout(() => setShown(null), 5000) }
+    const on = (event: Event) => { setShown((event as CustomEvent<{ text: ReactNode; action?: ToastAction }>).detail); const c = clock.current; c.held.clear(); c.left = 5000; run() }
     window.addEventListener('declar-toast', on)
-    return () => { window.removeEventListener('declar-toast', on); clearTimeout(timer) }
-  }, [])
-  return shown ? <div className="tw" role="status"><span className="d-toast"><span>{shown.text}</span>
-    {shown.action && <button className="d-btn" onClick={() => { shown.action!.run(); setShown(null) }}>{shown.action.label}</button>}</span></div> : null
+    return () => { window.removeEventListener('declar-toast', on); clearTimeout(clock.current.timer) }
+  }, [run])
+  return shown ? <div className="tw" role="status"><span className="d-toast" onPointerEnter={() => hold('pointer')} onPointerLeave={() => free('pointer')}
+    onFocus={() => hold('focus')} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) free('focus') }}><span>{shown.text}</span>
+    {shown.action && <button className="d-btn" onClick={() => { shown.action!.run(); clearTimeout(clock.current.timer); setShown(null) }}>{shown.action.label}</button>}</span></div> : null
 }
 
 /** A change page's actions on a phone (sc-phone-change, approved 13 Dec): a bar pinned to the bottom, Reject at a third and
