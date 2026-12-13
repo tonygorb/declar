@@ -345,3 +345,23 @@ test('Import from code into a system says which tokens it replaces, leads with t
   assert.equal((replaced.changes.find(c => c.id === clash) as { value: { type: string } }).value.type, 'color')
   adopt.stopImport(repo)
 })
+
+test('Import from code reads every stylesheet, keeps the leading file’s value for a token two files define, and remembers each token’s file', () => {
+  const repo = shadcnRepo('files')
+  writeFileSync(join(repo.path, 'app/brand.css'), ':root { --brand: #ff5500; --background: #000000; }\n')
+  store.rememberRepo(repo)
+  const found = adopt.scan(repo)
+  assert.equal(found.file, 'app/globals.css')
+  assert.match(found.summary!, / Declar reads app\/brand\.css too\.$/)
+  const run = adopt.startImport(repo)
+  assert.deepEqual(run.steps.filter(s => s.text.startsWith('Read ')).map(s => [s.text, s.value]), [['Read app/globals.css', '31 colors'], ['Read app/brand.css', '1 color']])
+  assert.deepEqual(run.source.files, ['app/globals.css', 'app/brand.css'])
+  assert.equal(run.source.from!.brand, 'app/brand.css')
+  assert.equal(run.source.from!.background, 'app/globals.css')
+  const proposal = store.workspace(repo).proposals.find(p => p.id === run.proposal)!
+  const background = proposal.changes.find(c => c.id === 'background') as { value: { value: unknown } }
+  assert.notDeepEqual(background.value.value, { colorSpace: 'srgb', components: [0, 0, 0] })
+  const detail = adopt.importDetail(repo)!
+  assert.equal(detail.areas.flatMap(a => a.rows).find(r => r.key === 'brand')!.file, 'app/brand.css')
+  adopt.stopImport(repo)
+})

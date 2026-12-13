@@ -28,26 +28,48 @@ export function sources(repo: Repo) {
 }
 
 // ---------- Where the styles are
-type Read = { file: string; kind: 'css' | 'dtcg' | 'tokens-studio'; document: unknown; modes: string[]; issues: string[]; count: number }
+// Every stylesheet with custom properties and every DTCG / Tokens Studio file is read (bug 4 in the design's
+// research/system-meets-app.md: only the biggest one used to be, and the rest were ignored without a word). The biggest
+// file leads; a token two files define keeps the leading file's value, and each token remembers the file it came from.
+type Part = { file: string; kind: 'css' | 'dtcg' | 'tokens-studio'; document: unknown; modes: string[]; issues: string[]; count: number }
+type Read = Part & { parts: Part[] }
 function read(repo: Repo): Read | undefined {
-  let best: Read | undefined
+  const parts: Part[] = []
   for (const file of repoFiles(repo, ['*.css'])) {
     const css = readFileSync(join(repo.path, file), 'utf8')
     const count = (css.match(/--[\w-]+\s*:/g) || []).length
-    if (!count || (best && count <= best.count)) continue
+    if (!count) continue
     const { resolver, modes, issues } = cssToResolver(css, { name: repo.name })
-    best = { file, kind: 'css', document: resolver, modes, issues, count }
+    parts.push({ file, kind: 'css', document: resolver, modes, issues, count })
   }
   for (const file of repoFiles(repo, ['*.tokens.json', '*.tokens', 'tokens.json', '**/tokens.json', '**/tokens/*.json', '*.dtcg.json'], 5_000_000)) {
     let json: unknown
     try { json = JSON.parse(readFileSync(join(repo.path, file), 'utf8')) } catch { continue }
     const kind = tokensFormat(json)
     const count = kind ? countTokens(json) : 0
-    if (!kind || !count || (best && count <= best.count)) continue
-    if (kind === 'dtcg') best = { file, kind, document: json, modes: [], issues: [], count }
-    else { const converted = tokensStudioToDtcg(json, repo.name); best = { file, kind, document: converted.document, modes: converted.modes, issues: converted.issues, count } }
+    if (!kind || !count || parts.some(part => part.file === file)) continue
+    if (kind === 'dtcg') parts.push({ file, kind, document: json, modes: [], issues: [], count })
+    else { const converted = tokensStudioToDtcg(json, repo.name); parts.push({ file, kind, document: converted.document, modes: converted.modes, issues: converted.issues, count }) }
   }
-  return best
+  parts.sort((a, b) => b.count - a.count || a.file.localeCompare(b.file))
+  return parts.length ? { ...parts[0], parts } : undefined
+}
+
+/** Imports every file read: the leading file's tokens first; another file adds the tokens it alone has. Each token's file is in `from`. */
+function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
+  let merged: ReturnType<typeof importTokens> | undefined
+  const from: Record<string, string> = {}
+  const files: { file: string; tokens: number; colors: number }[] = []
+  for (const part of best.parts) {
+    // A file whose tokens point at another file's (var(--brand) in a second stylesheet) is read with those tokens known
+    const result = importTokens(part.document, { ...existing, ...merged?.tokens }, { modes: part.modes.length ? part.modes : merged?.modes ?? modes })
+    const own = Object.entries(result.tokens).filter(([key]) => !(merged && key in merged.tokens))
+    for (const [key] of own) from[key] = part.file
+    files.push({ file: part.file, tokens: own.length, colors: own.filter(([, token]) => token.type === 'color').length })
+    if (!merged) { merged = { ...result, issues: [...part.issues, ...result.issues] }; continue }
+    merged = { ...merged, tokens: { ...merged.tokens, ...Object.fromEntries(own) }, modes: [...(merged.modes ?? []), ...(result.modes ?? []).filter(mode => !(merged!.modes ?? []).includes(mode))], issues: [...merged.issues, ...part.issues.map(issue => part.file + ': ' + issue), ...result.issues.map(issue => part.file + ': ' + issue)] }
+  }
+  return { result: merged!, from, files: files.filter(file => file.tokens) }
 }
 
 export type Scan = { file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string; summary?: string }
@@ -55,7 +77,7 @@ export function scan(repo: Repo): Scan {
   const best = read(repo)
   const dev = devScript(repo)?.command
   if (!best) return { colors: 0, tokens: 0, modes: [], issues: [], dev }
-  const result = importTokens(best.document, {}, { modes: best.modes.length ? best.modes : undefined })
+  const { result } = importRead(best, {})
   const colors = Object.values(result.tokens).filter(token => token.type === 'color').length
   return { file: best.file, kind: best.kind, colors, tokens: Object.keys(result.tokens).length, modes: result.modes ?? best.modes, issues: [...best.issues, ...result.issues], dev, summary: scanSummary(repo, best, result.modes ?? best.modes) }
 }
@@ -68,7 +90,8 @@ function themeSelector(css: string, mode: string) {
 
 /** The one sentence the Import from code dialog shows: the colors the file writes, how many the system already holds, and its other themes. */
 function scanSummary(repo: Repo, best: Read, modes: string[]) {
-  if (best.kind !== 'css') return best.file + ' holds ' + plural(best.count, 'token') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '') + '.'
+  const more = best.parts.length > 1 ? ' Declar reads ' + best.parts.slice(1).map(part => part.file).join(', ') + ' too.' : ''
+  if (best.kind !== 'css') return best.file + ' holds ' + plural(best.count, 'token') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '') + '.' + more
   const text = readFileSync(join(repo.path, best.file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
   const key = (value: string) => { const c = readColor(value); const rgb = c && toRgb(c); return rgb ? hexOf(rgb) + rgb.a.toFixed(2) : undefined }
   const literals = new Set<string>()
@@ -78,16 +101,16 @@ function scanSummary(repo: Repo, best: Read, modes: string[]) {
   for (const [name, token] of Object.entries(system.tokens)) if (token.type === 'color') try { const rgb = toRgb(resolveToken(system.tokens, name).value as DtcgColor); if (rgb) held.add(hexOf(rgb) + rgb.a.toFixed(2)) } catch { /* unresolved */ }
   const known = [...literals].filter(k => held.has(k)).length
   const themes = modes.slice(1).map(mode => { const where = themeSelector(text, mode); return where ? 'a ' + mode + ' theme under ' + where : undefined }).filter(Boolean)
-  return best.file + ' uses ' + plural(literals.size, 'color') + (known ? ', ' + known + ' of them already tokens' : '') + (themes.length ? ', with ' + themes.join(' and ') : '') + '.'
+  return best.file + ' uses ' + plural(literals.size, 'color') + (known ? ', ' + known + ' of them already tokens' : '') + (themes.length ? ', with ' + themes.join(' and ') : '') + '.' + more
 }
 
 function importOf(repo: Repo, system: System) {
   const best = read(repo)
   if (!best) throw new Error('Declar found no colors, sizes or fonts to import here.')
   const current = modesOf(system)
-  const result = importTokens(best.document, system.tokens, { modes: best.modes.length ? best.modes : current.length ? current : undefined })
+  const { result, from, files } = importRead(best, system.tokens, current.length ? current : undefined)
   const plan = importPlan(result, system)
-  return { best, result, plan, changes: plan.changes }
+  return { best, result, plan, changes: plan.changes, from, files }
 }
 
 // One pending change with every token the styles hold. Nothing is written to the repo until it's applied.
@@ -107,7 +130,7 @@ export type ImportRun = {
   status: 'asking' | 'starting' | 'capturing' | 'wont-start' | 'done' | 'stopped'
   steps: Step[]; ask?: 'run' | 'url'; command?: string; folder: string; url?: string; error?: string; trusted?: boolean
   captures: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; questions: Question[]; changes: Change[]; summary: string
-  source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[] }
+  source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[]; /** Every file read, when there was more than one, and the file each token came from */ files?: string[]; from?: Record<string, string> }
 }
 const runFile = 'import.json'
 const active = new Map<string, { abort: AbortController; app?: Running }>()
@@ -129,11 +152,12 @@ export function startImport(repo: Repo) {
   if (active.has(repo.id)) throw new Error('An import is already running.')
   const previous = importRun(repo)
   const { system, initialized } = readSystem(repo)
-  const { best, result, plan, changes } = importOf(repo, system)
+  const { best, result, plan, changes, from, files } = importOf(repo, system)
   if (!changes.length) throw new Error('The system already has every token in ' + best.file + '.')
   const tokens = Object.entries(result.tokens)
   const colors = tokens.filter(([, token]) => token.type === 'color').length
-  const steps: Step[] = [{ text: 'Read ' + best.file, value: best.kind === 'css' ? plural(colors, 'color') : plural(tokens.length, 'token') }]
+  // The receipt lists every file read and what came from it (bug 4)
+  const steps: Step[] = files.map(file => ({ text: 'Read ' + file.file, value: best.parts.find(part => part.file === file.file)!.kind === 'css' ? plural(file.colors, 'color') : plural(file.tokens, 'token') }))
   const modes = result.modes ?? []
   if (modes.length > 1) {
     const others = modes.slice(1)
@@ -175,14 +199,14 @@ export function startImport(repo: Repo) {
     questions.push({ id: 'fontsize', kind: 'fontsize', values: sizes.length, text: 'Your CSS writes out ' + plural(sizes.length, 'font size') + (sizes.length > 1 ? ', from ' + trimPx(sizes[0]) + ' to ' + trimPx(sizes[sizes.length - 1]) : ', ' + trimPx(sizes[0])) + (half.length ? ', ' + half.length + ' of them ' + (half.every(px => px % 1 === 0.5) ? 'on half pixels' : 'between whole pixels') : '') + ', and the system has no type tokens for them.',
       options: [{ id: 'scale', label: 'Make a type scale now' }, { id: 'keep', label: 'Keep the font sizes for now', recommended: true }] })
   }
-  const proposal = draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${best.file}: ${plural(tokens.length, 'token')}${modes.length ? ' in ' + modes.join(' and ') : ''}.`, changes }, 'Declar')
+  const proposal = draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${files.map(file => file.file).join(', ')}: ${plural(tokens.length, 'token')}${modes.length ? ' in ' + modes.join(' and ') : ''}.`, changes }, 'Declar')
   const thread: Thread = { id: randomUUID(), title: 'Import from code', provider: getSettings().profile.provider, created: new Date().toISOString(),
     messages: [{ role: 'user', text: 'Import the styles already in this repo.' }] }
   const dev = devScript(repo)
   const run: ImportRun = {
     thread: thread.id, started: thread.created, status: 'asking', steps, folder: home(repo.path), captures: [], proposal: proposal.id, questions, changes,
     summary: summary(best, result, plan, questions), command: dev?.command, ask: dev ? 'run' : 'url', trusted: previous?.trusted,
-    source: { file: best.file, kind: best.kind, tokens: tokens.length, colors, modes }
+    source: { file: best.file, kind: best.kind, tokens: tokens.length, colors, modes, ...(files.length > 1 ? { files: files.map(file => file.file), from } : {}) }
   }
   saveThread(repo, thread)
   save(repo, run)
@@ -453,7 +477,7 @@ export function answerQuestion(repo: Repo, id: string, answer: string) {
 }
 
 // ---------- What the proposal page shows: the new tokens by area, each with its values, its variable and how often the code reads it
-export type ImportRow = { key: string; type: string; status: 'new' | 'changed'; values: string[]; swatches: (string | undefined)[]; variable: string; used: number; area: string }
+export type ImportRow = { key: string; type: string; status: 'new' | 'changed'; values: string[]; swatches: (string | undefined)[]; variable: string; used: number; area: string; /** The file it came from, when the import read more than one */ file?: string }
 export function importDetail(repo: Repo) {
   const run = importRun(repo)
   const ws = workspace(repo)
@@ -477,12 +501,12 @@ export function importDetail(repo: Repo) {
       if (token.type !== 'color' || (i > 0 && !(token.modes && mode in token.modes))) return undefined
       try { const rgb = toRgb(resolveToken(after.tokens, change.id, i ? mode : undefined).value as DtcgColor); return rgb ? 'rgba(' + [rgb.r, rgb.g, rgb.b].map(c => Math.round(c * 255)).join(',') + ',' + rgb.a + ')' : undefined } catch { return undefined }
     })
-    rows.push({ key: change.id, type: token.type, status: before ? 'changed' : 'new', values, swatches, variable: cssName(change.id), used: reads.get(cssName(change.id)) ?? 0, area: areaName(change.id, token) })
+    rows.push({ key: change.id, type: token.type, status: before ? 'changed' : 'new', values, swatches, variable: cssName(change.id), used: reads.get(cssName(change.id)) ?? 0, area: areaName(change.id, token), ...(run.source.from?.[change.id] ? { file: run.source.from[change.id] } : {}) })
   }
   // The colors written in the source file itself: distinct values
   const literals = new Set<string>()
   let text = ''
-  if (run.source.kind === 'css') try { text = readFileSync(join(repo.path, run.source.file), 'utf8') } catch { /* moved */ }
+  for (const file of run.source.files ?? [run.source.file]) if (file.endsWith('.css')) try { text += readFileSync(join(repo.path, file), 'utf8') + '\n' } catch { /* moved */ }
   for (const m of text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\([^()]*\)/gi)) { const c = readColor(m[0]); const rgb = c && toRgb(c); if (rgb) literals.add(hexOf(rgb) + rgb.a.toFixed(2)) }
   const sizes = new Set<string>(), radii = new Set<string>()
   for (const { path, text: body } of files) if (/\.(css|scss)$/.test(path)) {
