@@ -327,8 +327,6 @@ button.d-tk { border: 0; cursor: pointer; }
 
 /* Trash (D099: sc-project-removed, sc-projects-removed, -many, -empty, sc-phone-projects-removed), as the frames draw it */
 .prow { display: flex; align-items: baseline; } .prow h1 { flex: 1; }
-.rmb { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--r-pill); font: var(--type-label); color: var(--ink-2); text-decoration: none; }
-.rmb:hover { background: var(--window); color: var(--ink); }
 .ppage > .up { display: inline-flex; align-items: center; gap: 4px; font: var(--type-label); color: var(--ink-3); margin-bottom: 8px; text-decoration: none; }
 .ppage .lede { margin: -16px 0 24px; font: var(--type-body); color: var(--ink-3); }
 .ltools .sp { flex: 1; }
