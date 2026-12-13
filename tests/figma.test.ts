@@ -109,8 +109,9 @@ test('DTCG and Tokens Studio files read through the same import', () => {
   assert.deepEqual(studio.tokens['space.s'].value, { value: 8, unit: 'px' })
 })
 
-test('a .fig file is named, not read: Declar asks for the variables export', () => {
-  assert.equal(readUpload([{ name: 'Design.fig', data: Buffer.from('fig-kiwi....').toString('base64') }]).kind, 'fig')
+test('a .fig with no document says so, whatever its name; FigJam is named, not read', () => {
+  assert.throws(() => readUpload([{ name: 'Design.fig', data: Buffer.from('fig-kiwi....').toString('base64') }]), /This \.fig file has no document\./)
+  assert.equal(readUpload([{ name: 'Board.jam', data: Buffer.from('fig-jam.').toString('base64') }]).kind, 'fig')
   // A .fig saved locally is a ZIP holding canvas.fig; recognized by its contents whatever its name
   const zip = (name: string, data: Buffer) => {
     const raw = deflateRawSync(data), n = Buffer.from(name)
@@ -122,9 +123,7 @@ test('a .fig file is named, not read: Declar asks for the variables export', () 
   }
   const fig = zip('canvas.fig', Buffer.from('fig-kiwi' + 'x'.repeat(100)))
   assert.equal(unzip(new Uint8Array(fig))[0].name, 'canvas.fig')
-  const out = readUpload([{ name: 'copy.zip', data: fig.toString('base64') }])
-  assert.equal(out.kind, 'fig')
-  assert.match(out.summary, /can’t read variables from a \.fig file yet/)
+  assert.throws(() => readUpload([{ name: 'copy.zip', data: fig.toString('base64') }]), /This \.fig file has no document\./)
 })
 
 test('the import is one pending change: its questions, then Apply writes the system', () => {

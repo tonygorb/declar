@@ -169,8 +169,10 @@ export function readFigma(files: TokenFile[]): Read {
       ?? aliasData.find(data => names.has(String(data.targetVariableName)) && groups.filter(other => other.some(item => item.vars.some(v => v.path.join('/') === data.targetVariableName))).length === 1)?.targetVariableSetName
     return { name: typeof named === 'string' && named ? named : 'Collection ' + (index + 1), named: typeof named === 'string' && !!named, hint: group[0].file.collection, modes, vars, ids: new Map() }
   })
-  // 3 · The system's modes: the collection with the most modes. Light leads when there is one, as the first mode is the default.
-  const primary = collections.reduce<Collection | undefined>((best, c) => !best || c.modes.length > best.modes.length ? c : best, undefined)
+  // 3 · The system's modes: the collection with modes that holds the most variables, as the REST export is read (figma-rest.ts;
+  //     figma/sds: Color, not Responsive), the most modes on a tie. Light leads when there is one, as the first mode is the default.
+  const moded = collections.filter(c => c.modes.length > 1)
+  const primary = moded.reduce<Collection | undefined>((best, c) => !best || c.vars.size > best.vars.size || (c.vars.size === best.vars.size && c.modes.length > best.modes.length) ? c : best, undefined)
   const modes = primary && primary.modes.length > 1 ? [...primary.modes].sort((a, b) => Number(/^light$/i.test(b)) - Number(/^light$/i.test(a))) : []
   for (const name of modes) if (!modeName.safeParse(name).success) { issues.push(name + ' is not a mode name Declar can use.'); return empty(files, issues) }
   // 4 · Ids: the variable's name, its groups as dots. A name two collections share takes its collection's name in front.
@@ -229,10 +231,11 @@ export function readFigma(files: TokenFile[]): Read {
       const id = c.ids.get(key)!
       const first = v.values.get(own[0] ?? c.modes[0]) ?? [...v.values.values()][0]
       const { 'com.figma.aliasData': _, ...ext } = isObject(first.$extensions) ? first.$extensions : {}
-      // An alias whose target isn't in these files comes in as its value; the variable it names is kept, mode by mode
+      // An alias whose target isn't in these files comes in as its value; the variable it names is kept, mode by mode. So is
+      // every alias of a variable kept as written (a string pointing at another collection's: figma/sds Font Style Italic)
       const away = Object.fromEntries(c.modes.flatMap(mode => {
         const node = v.values.get(mode), data = node && isObject(node.$extensions) ? node.$extensions['com.figma.aliasData'] : undefined
-        return isObject(data) && !target(c, node!) ? [[mode, data]] : []
+        return isObject(data) && (!typeOf.get(v) || !target(c, node!)) ? [[mode, data]] : []
       }))
       const extensions: Json = { ...ext, 'org.declar.figma': { collection: c.name, modes: c.modes, type: first.$type ?? v.type, ...(Object.keys(away).length ? { aliasData: away } : {}) } }
       const rawIn = (mode: string) => (v.values.get(mode) ?? first).$value
@@ -356,7 +359,7 @@ export function writeFigmaVariables(system: System): TokenFile[] {
         const entry = isObject(src) ? (mode === first ? src : isObject(src.modes) ? src.modes[mode] : undefined) : undefined
         value = isObject(entry) && 'read' in entry && JSON.stringify(entry.read) === JSON.stringify(value) ? entry.$value : literalOf(item.type, home.type, value)
         if (home.aliasData?.[mode]) ext['com.figma.aliasData'] = home.aliasData[mode]
-      }
+      } else if (home.aliasData?.[mode]) ext['com.figma.aliasData'] = home.aliasData[mode]
       const path = (item.name ?? id).split('/')
       if (path.some(part => part === '__proto__' || part === 'constructor' || part === 'prototype')) continue
       let at = doc
@@ -490,7 +493,8 @@ export function summary(read: Read) {
     const unread = Object.keys(read.unread ?? {}).length
     if (unread) out.push(`${plural(unread, 'value')} Declar can’t read yet ${unread === 1 ? 'comes' : 'come'} in as written.`)
     out.push(...settingsSentence(read))
-    out.push('A variables export has no components.')
+    // A .fig has its components too; Declar reads its variables only (D019), so the sentence is for an export
+    if (read.format !== 'Figma file') out.push('A variables export has no components.')
     return out.join(' ')
   }
   const all = read.modes.length === 2 ? 'both' : read.modes.length === 3 ? 'all three' : 'all ' + read.modes.length

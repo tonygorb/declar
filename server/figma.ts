@@ -6,6 +6,7 @@ import { isAlias, referencesIn } from '../shared/tokens.ts'
 import { aliasCount, readDropped, summary, type Read, type TokenFile } from '../shared/figma.ts'
 import type { ChatMessage, Provider, Repo, Thread, TurnQuestion } from '../shared/workspace.ts'
 import { draftProposal, proposalsOf, readData, readSystem, saveThread, threads, updateProposal, writeData } from './store.ts'
+import { figVariables, readCanvas, readFig } from './fig.ts'
 import { isZip, unzip } from './zip.ts'
 
 export type Upload = { name: string; data: string; path?: string }
@@ -15,17 +16,25 @@ const list = (items: string[]) => items.length > 1 ? items.slice(0, -1).join(', 
 /** Collections by name; one Declar could not name (no zip, folder or alias names it) is counted, not called "Collection 3" */
 const names = (collections: Read['collections']) => { const unnamed = collections.filter(c => !c.named).length; return list([...collections.filter(c => c.named).map(c => c.name), ...(unnamed ? [plural(unnamed, collections.length > unnamed ? 'other collection' : 'collection')] : [])]) }
 
-/** The dropped files as text. A .fig file (Figma's own binary, a ZIP with canvas.fig inside, or the bare fig-kiwi blob) is named, not read. */
-export function decodeUploads(uploads: Upload[]): { files: TokenFile[]; fig?: string } {
+/** The dropped files as text. A .fig file (D019: Figma's own binary, a ZIP with canvas.fig inside, or the bare fig-kiwi
+ *  blob) is read for its local variables, as Figma's Export modes files; a FigJam or Slides file is named, not read. */
+export function decodeUploads(uploads: Upload[]): { files: TokenFile[]; fig?: string; title?: string } {
   const files: TokenFile[] = []
   for (const upload of uploads) {
     const bytes = new Uint8Array(Buffer.from(upload.data, 'base64'))
     const prelude = new TextDecoder().decode(bytes.subarray(0, 8))
-    if (/\.(fig|jam|deck)$/i.test(upload.name) || prelude === 'fig-kiwi') return { files: [], fig: upload.name }
+    if (/\.(jam|deck)$/i.test(upload.name)) return { files: [], fig: upload.name }
+    // A .fig saved locally is a ZIP holding canvas.fig: recognized by its contents whatever its name
+    const zipped = isZip(bytes) && unzip(bytes, 512 * 1024 * 1024, name => name === 'canvas.fig').length > 0
+    if (/\.fig$/i.test(upload.name) || prelude === 'fig-kiwi' || zipped) {
+      const { name, message } = prelude === 'fig-kiwi' ? { name: '', message: readCanvas(bytes) } : readFig(bytes)
+      const read = figVariables(message)
+      if (!read.length) return { files: [], fig: upload.name }
+      return { files: read.map(item => ({ ...item, from: upload.name })), title: name || upload.name.replace(/\.fig$/i, '') }
+    }
     const folder = upload.path?.includes('/') ? upload.path.split('/').slice(-2, -1)[0] : undefined
     if (isZip(bytes)) {
       const entries = unzip(bytes)
-      if (entries.some(entry => entry.name === 'canvas.fig')) return { files: [], fig: upload.name }
       for (const entry of entries) if (/\.json$/i.test(entry.name)) files.push({ name: entry.name.split('/').pop()!, text: new TextDecoder().decode(entry.data), collection: upload.name.replace(/\.zip$/i, ''), from: upload.name })
     } else files.push({ name: upload.name, text: new TextDecoder().decode(bytes), ...(folder ? { collection: folder, from: folder } : {}) })
   }
@@ -36,12 +45,13 @@ export type ReadSummary = { kind: 'figma' | 'tokens' | 'fig'; name: string; form
 
 /** What the dialog shows before anything is created: the file, one sentence of what it holds, and what can't come in. */
 export function readUpload(uploads: Upload[]): ReadSummary {
-  const { files, fig } = decodeUploads(uploads)
-  // The .fig format is Figma's own and unpublished. openfig-core (MIT) parses its container and node tree, but no parser reads
-  // variables and modes out of it, and Declar has no real .fig with variables to test against, so it asks for the export instead.
-  if (fig) return { kind: 'fig', name: fig, format: 'Figma file', summary: 'Declar can’t read variables from a .fig file yet. In Figma, open the Variables panel, right-click the collection and choose Export modes, then drop the files here.', tokens: 0, modes: [], issues: [] }
+  const { files, fig, title } = decodeUploads(uploads)
+  // A .fig is read (D019, server/fig.ts); one with no variables of its own, or a FigJam or Slides file, has nothing to bring in
+  if (fig) return { kind: 'fig', name: fig, format: 'Figma file', summary: 'This file has no variables Declar can bring in. In Figma, open the Variables panel, right-click the collection and choose Export modes, then drop the files here.', tokens: 0, modes: [], issues: [] }
   if (!files.length) return { kind: 'tokens', name: uploads[0]?.name ?? '', format: '', summary: 'No tokens Declar can read.', tokens: 0, modes: [], issues: ['Drop a Figma variables export, or a DTCG, Tokens Studio or Spectrum tokens file.'] }
   const read = readDropped(files)
+  // A .fig is named by its own name (meta.json), and read as Figma variables
+  if (title) Object.assign(read, { title, format: 'Figma file' })
   return { kind: read.kind, name: read.title, format: read.format + (read.collections.length > 1 ? ' · ' + plural(read.collections.length, 'collection') : ''), summary: summary(read), tokens: Object.keys(read.tokens).length, modes: read.modes, issues: read.issues }
 }
 
@@ -129,10 +139,12 @@ function questions(read: Stored, proposal: string, asks: Ask[]): TurnQuestion[] 
 
 /** The import as one pending change and the conversation that explains it. Steps are what was read, counted from the files. */
 export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, author: string) {
-  const { files, fig } = decodeUploads(uploads)
-  if (fig) throw new Error('Declar can’t read variables from a .fig file yet. Export the variables from Figma and drop those files.')
+  const { files, fig, title } = decodeUploads(uploads)
+  if (fig) throw new Error('This file has no variables Declar can bring in. Export the variables from Figma and drop those files.')
   if (!files.length) throw new Error('Drop a Figma variables export, or a DTCG, Tokens Studio or Spectrum tokens file.')
   const read = readDropped(files)
+  // A .fig is named by its own name (meta.json), and read as Figma variables
+  if (title) Object.assign(read, { title, format: 'Figma file' })
   const n = Object.keys(read.tokens).length
   if (!n && !Object.keys(read.unread ?? {}).length) throw new Error(read.issues[0] ?? 'These files hold no tokens Declar can read.')
   const stored: Stored = { ...read, name: read.title }

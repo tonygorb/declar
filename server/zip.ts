@@ -8,7 +8,7 @@ const isZip = (bytes: Uint8Array) => bytes.length > 22 && bytes[0] === 0x50 && b
 export { isZip }
 
 /** Every file in the archive, folders left out. Throws when the archive is not one Declar can read. */
-export function unzip(bytes: Uint8Array, limit = 64 * 1024 * 1024): ZipEntry[] {
+export function unzip(bytes: Uint8Array, limit = 64 * 1024 * 1024, only?: (name: string) => boolean): ZipEntry[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   // The end of central directory record sits in the last 64 KB + 22 bytes
   let end = -1
@@ -27,7 +27,7 @@ export function unzip(bytes: Uint8Array, limit = 64 * 1024 * 1024): ZipEntry[] {
     const local = view.getUint32(at + 42, true)
     const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength))
     at += 46 + nameLength + extra + comment
-    if (name.endsWith('/') || name.startsWith('__MACOSX/')) continue
+    if (name.endsWith('/') || name.startsWith('__MACOSX/') || (only && !only(name))) continue
     total += size
     if (total > limit) throw new Error('This ZIP file is larger than Declar reads.')
     const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true)

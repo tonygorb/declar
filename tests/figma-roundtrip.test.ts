@@ -169,3 +169,33 @@ test('sds rerun: a value pointing outside the file says so; the change lists eve
   assert.equal(rows.find(row => row.name === 'responsive.device-width')!.what, 'New · desktop 1200 · mobile 375 · tablet 768')
   assert.equal(rows.find(row => row.name === 'responsive.root-font-size')!.what, 'New · typography_primitives.scale-03')
 })
+
+test('figma/sds as a .fig (D019): the file’s own variables, as Figma’s Export modes reads them, written back exactly', async () => {
+  const { readFig, figVariables } = await import('../server/fig.ts')
+  const { readUpload } = await import('../server/figma.ts')
+  const bytes = readFileSync(join(dir, 'sds-fig', 'simple-design-system-community.fig'))
+  const { name, message } = readFig(new Uint8Array(bytes))
+  assert.equal(name, 'Simple Design System (Community)')
+  const files = figVariables(message)
+  // Six local collections; deleted variables and a library's collections are not the file's
+  assert.deepEqual([...new Set(files.map(file => file.collection))], ['Color Primitives', 'Color', 'Typography Primitives', 'Responsive', 'Size', 'Typography'])
+  const read = readFigma(files)
+  assert.equal(Object.keys(read.tokens).length + Object.keys(read.unread ?? {}).length, 347)
+  assert.deepEqual(read.modes, ['SDS Light', 'SDS Dark'])
+  assert.deepEqual(Object.keys(read.settings ?? {}), ['Responsive'])
+  assert.deepEqual(read.issues, [])
+  // Every variable of the REST export of figma/sds (tokens.json, 337) is in the .fig, by its Figma id
+  const rest = readTokensFile({ name: 'tokens.json', text: text('sds/tokens.json') })
+  const ids = new Set([...Object.values(read.tokens), ...Object.values(read.unread ?? {})].map(item => String(item.extensions?.['com.figma.variableId']).replace('VariableID:', '')))
+  const restIds = [...Object.values(rest.tokens), ...Object.values(rest.unread ?? {})].map(item => String((item.extensions?.['com.figma.sds'] as { figmaId?: string } | undefined)?.figmaId).replace('VariableID:', ''))
+  assert.equal(restIds.length, 337)
+  assert.deepEqual(restIds.filter(id => !ids.has(id)), [])
+  // Lossless: what Declar writes back holds every value of the file
+  const { differences, values } = compare(files, writeFigmaVariables(system(read)))
+  assert.deepEqual(differences, [])
+  assert.equal(values, 347 + 136 + 4 * 2)
+  // The drop reads it by its own name
+  const shown = readUpload([{ name: 'simple-design-system-community.fig', data: bytes.toString('base64') }])
+  assert.equal(shown.name, 'Simple Design System (Community)')
+  assert.equal(shown.format, 'Figma file · 6 collections')
+})
