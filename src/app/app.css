@@ -168,13 +168,13 @@ html, body { margin: 0; background: var(--page); }
 :is(.d-trow, .d-row, .pt .tr, .d-finding, .li):is(.is-sel, .sel, :hover) + :is(.d-trow, .d-row, .pt .tr, .d-finding, .li):hover:not(.sel, .is-sel),
 :is(.d-trow, .d-row, .pt .tr, .d-finding, .li):hover + :is(.d-trow, .d-row, .pt .tr, .d-finding, .li):is(.sel, .is-sel) { clip-path: inset(2px 0 0 round var(--r-inner)); }
 .li:is(.sel, .is-sel) + .li:is(.sel, .is-sel) { margin-top: 2px; }
-/* 12 Dec 23:50 (brand row hierarchy): the tile sits on the nav icons' center line, and the wordmark starts on the nav
-   labels' left edge, so the brand reads as the first row of the list, not a separate block. The tile is 24 (rail stays 28, it
-   stands alone); the wordmark is 12 tall, about half the tile, the same ratio as a 16px icon to its 13px label. */
-.d-side .brand { height: 32px; padding: 0 0 0 4px; gap: 6px; margin-bottom: 14px; }
-.d-side .brand .mark { width: 24px; height: 24px; border-radius: 7px; }
-.d-side .brand .mark svg.logo { width: 13px; height: 11.5px; }
-.d-side .brand svg.word { height: 12px; margin-top: 1px; }
+/* 13 Dec 22:07 (design, "Sidebar logo = rail logo"): the sidebar's mark is the rail's mark, same
+   28px tile and 15x13 symbol on the same spot (center x 28, y 30), so nothing jumps when the rail opens into the sidebar. The
+   wordmark is half the tile (14px), centered on the tile, 10px after it. */
+.d-side .brand { height: 28px; padding: 0 0 0 2px; gap: 10px; margin-bottom: 18px; }
+.d-side .brand .mark { width: 28px; height: 28px; border-radius: var(--r-inner); }
+.d-side .brand .mark svg.logo { width: 15px; height: 13px; }
+.d-side .brand svg.word { height: 14px; margin-top: 0; }
 /* D067 (12 Dec 23:57): what goes inside Declar's replies. Agents write Markdown; Declar renders it with these few pieces,
    never monospace (D006). Token names and code are quiet gray chips in the UI font; a color shows its swatch; hex values sit
    inline with a swatch; lists stay one level; a name list becomes a wrap of chips; a closing question becomes next-step buttons. */
