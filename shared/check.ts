@@ -373,7 +373,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   // So isn't a state's: colorBrandBackgroundHover and colorBrandBackgroundPressed holding one value are two states, not a
   // duplicate (PRD section 2, under D092). A state word is a path segment or camelCase part, in any case; tokens with the same
   // state word, or none, compare as before
-  const signature = (key: string) => JSON.stringify([system.tokens[key].type, areaOf(key, system.tokens[key]), role(key), stateOf(key), ...(modes.length ? modes : ['']).map(mode => resolved(system, key, mode && mode !== modes[0] ? mode : undefined))])
+  const signature = (key: string) => JSON.stringify([system.tokens[key].type, areaOf(key, system.tokens[key]), role(key), stateOf(key), axisOf(key), lineKindOf(key, areaOf(key, system.tokens[key])), ...(modes.length ? modes : ['']).map(mode => resolved(system, key, mode && mode !== modes[0] ? mode : undefined))])
   const bySig = new Map<string, string[]>()
   for (const key of literalKeys) { const sig = signature(key); bySig.set(sig, [...(bySig.get(sig) ?? []), key]) }
   for (const list of bySig.values()) {
@@ -567,9 +567,29 @@ export function matchNote(system: System, draft: Draft, finding: Finding) {
 /** The person's words when they pick a finding's fix: the next step they pressed */
 export const chosenLabel = (finding: Finding, choice?: 'disabled' | 'readable') => choice === 'disabled' ? 'Disabled only' : choice === 'readable' ? 'Make it readable' : finding.action
 
+const words = (key: string) => key.split(/[.\-_/\s]+/).flatMap(part => part.split(/(?<=[a-z0-9])(?=[A-Z])/)).map(part => part.toLowerCase()).filter(Boolean)
 const states = new Set(['rest', 'hover', 'pressed', 'active', 'selected', 'checked', 'focus', 'disabled', 'visited'])
 /** A token's state word (check step 4): the first path segment or camelCase part that names one, else '' */
 export function stateOf(key: string) {
-  const parts = key.split(/[.\-_/\s]+/).flatMap(part => part.split(/(?<=[a-z0-9])(?=[A-Z])/)).map(part => part.toLowerCase())
-  return parts.find(part => states.has(part)) ?? ''
+  return words(key).find(part => states.has(part)) ?? ''
+}
+
+/** A token's axis (check step 4): vertical, horizontal, inline or block, or x or y as a whole part (paddingX, space.y), else ''.
+ *  x and y count as the horizontal and vertical axes, so spacingX and spacingHorizontal are one axis */
+export function axisOf(key: string) {
+  for (const part of words(key)) {
+    if (part === 'vertical' || part === 'y') return 'vertical'
+    if (part === 'horizontal' || part === 'x') return 'horizontal'
+    if (part === 'inline' || part === 'block') return part
+  }
+  return ''
+}
+/** In Radius and borders, what a value is: a radius (radius, radii, rounded, corner) or a line width (width, stroke,
+ *  strokeWidth, outline, borderWidth). A radius never matches a line width; elsewhere '' */
+export function lineKindOf(key: string, area: string) {
+  if (area !== 'Radius and borders') return ''
+  const parts = words(key)
+  if (parts.some(part => ['radius', 'radii', 'rounded', 'corner'].includes(part))) return 'radius'
+  if (parts.some(part => ['width', 'stroke', 'outline'].includes(part))) return 'line'
+  return ''
 }

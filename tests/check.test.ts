@@ -642,3 +642,19 @@ test('Two states are never duplicates: a state word in the name is part of the m
   const pairs = check(system, []).findings.filter(f => f.kind === 'duplicate').map(f => [f.token, ...f.tokens!].sort().join(' '))
   assert.deepEqual(pairs.sort(), ['colorNeutralBackground1Hover colorNeutralBackground2Hover', 'colorNeutralBackground3 colorNeutralBackground4'])
 })
+
+test('Two axes are never duplicates, and in Radius and borders a radius never matches a line width (PRD section 2)', async () => {
+  const { axisOf, lineKindOf } = await import('../shared/check.ts')
+  assert.deepEqual(['spacingVerticalS', 'spacingHorizontalS', 'paddingX', 'space.y.2', 'margin-inline', 'blockSize', 'box', 'shadow.xy', 'yellow.500', 'gap'].map(axisOf),
+    ['vertical', 'horizontal', 'horizontal', 'vertical', 'inline', 'block', '', '', '', ''])
+  assert.deepEqual(['borderRadiusSmall', 'radii.md', 'rounded-lg', 'corner.s', 'strokeWidthThick', 'borderWidth', 'outline.focus', 'border.muted', 'widthScreen'].map(key => lineKindOf(key, 'Radius and borders')),
+    ['radius', 'radius', 'radius', 'radius', 'line', 'line', 'line', '', 'line'])
+  assert.equal(lineKindOf('strokeWidthThick', 'Spacing'), '')
+  const px = (value: number) => ({ type: 'dimension', value: { value, unit: 'px' } })
+  const system = validateSystem({ ...emptySystem('Axes'), tokens: {
+    spacingVerticalS: px(8), spacingHorizontalS: px(8), paddingX: px(12), spacingHorizontalM: px(12),
+    borderRadiusSmall: px(2), strokeWidthThick: px(2), borderRadiusMedium: px(4), borderRadiusLarge: px(4) } })
+  const pairs = check(system, []).findings.filter(f => f.kind === 'duplicate').map(f => [f.token, ...f.tokens!].sort().join(' ')).sort()
+  // Same axis (x is horizontal) and two radii still match; vertical vs horizontal and radius vs stroke width don't
+  assert.deepEqual(pairs, ['borderRadiusLarge borderRadiusMedium', 'paddingX spacingHorizontalM'])
+})
