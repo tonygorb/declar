@@ -128,7 +128,14 @@ test('D072 PRD acceptance 4: Primer 11.10.1 onto a repo with 11.0.0, counted fro
   const plan = updatePlan(older, newer)
   // The frame's 41 / 136 / 782 / 1 came from Primer's docs JSON; the store wins (PRD section 3). Every one of 11.10.1's
   // 1,488 unique entries (1,447 tokens + 41 kept as written) is replaced, new or unchanged, and 11.0.0's own are kept
-  assert.deepEqual([plan.replaces.length, plan.added.length, plan.unchanged.length, plan.kept.length], [50, 201, 1237, 7])
+  assert.deepEqual([plan.replaces.length, plan.added.length, plan.unchanged.length, plan.kept.length], [58, 201, 1229, 7])
+  // Reconciled with the PRD owner's 51 (tools/library_replaces.py, docs JSON): the same 26 colors and 5 borders (a border kept
+  // as written in 11.0.0 is compared in every theme too, so its Light colorblind change counts) and the 3 font stacks and 7 line
+  // heights. The store also lists the 10 typography composites, whose fontFamily alias now resolves to Mona Sans VF, and
+  // viewportRange.narrowLandscape, whose text changed. It lists 6 shadows, not 10: the 4 button shadows' definitions are the same
+  // in both releases (base.color.transparent at alpha 0); only 11.0.0's built CSS wrote them as #000000.
+  for (const id of ['border.closed.muted', 'border.danger.muted', 'border.severe.emphasis', 'border.severe.muted', 'focus.outline', 'text.body.shorthand.large', 'viewportRange.narrowLandscape']) assert.ok(plan.replaces.some(item => item.id === id), id)
+  for (const id of ['button.danger.shadow.selected', 'button.default.shadow.resting', 'button.outline.shadow.selected', 'button.primary.shadow.selected']) assert.ok(plan.unchanged.includes(id), id)
   assert.equal(plan.replaces.length + plan.added.length + plan.unchanged.length, 1488)
   assert.deepEqual(plan.kept, ['text.display.lineBoxHeight', 'shadow.floating.legacy', 'control.large.lineBoxHeight', 'control.medium.lineBoxHeight', 'control.small.lineBoxHeight', 'control.xlarge.lineBoxHeight', 'control.xsmall.lineBoxHeight'])
   const of = (id: string) => plan.replaces.find(item => item.id === id)!

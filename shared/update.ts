@@ -50,13 +50,8 @@ export function updatePlan(current: System, incoming: System): UpdatePlan {
   const has = (system: System, id: string) => Object.hasOwn(system.tokens, id) || Object.hasOwn(system.unread ?? {}, id)
   for (const id of [...Object.keys(incoming.tokens), ...Object.keys(incoming.unread ?? {})]) {
     if (!has(current, id)) { plan.added.push(id); continue }
-    if (!Object.hasOwn(incoming.tokens, id) || !Object.hasOwn(current.tokens, id)) {
-      // Kept as written on one side or both: the same when the values say the same, whatever the reason or notes beside them
-      const before = valueAt(current, id), after = valueAt(incoming, id)
-      if (before === after) plan.unchanged.push(id)
-      else plan.replaces.push({ id, modes: modes.slice(0, 1), before, after })
-      continue
-    }
+    // Kept as written on one side or both is compared the same way, in every theme: the same when the values say the same,
+    // whatever the reason or notes beside them (a border kept as written in 11.0.0 changes in Light colorblind in 11.10.1)
     const differ = (modes.length ? modes : [undefined]).filter((mode, i) => valueAt(current, id, i ? mode : undefined) !== valueAt(incoming, id, i ? mode : undefined))
     if (!differ.length) { plan.unchanged.push(id); continue }
     const first = modes.indexOf(differ[0] as string)
