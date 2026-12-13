@@ -128,19 +128,20 @@ test('D072 PRD acceptance 4: Primer 11.10.1 onto a repo with 11.0.0, counted fro
   const plan = updatePlan(older, newer)
   // The frame's 41 / 136 / 782 / 1 came from Primer's docs JSON; the store wins (PRD section 3). Every one of 11.10.1's
   // 1,488 unique entries (1,447 tokens + 41 kept as written) is replaced, new or unchanged, and 11.0.0's own are kept
-  assert.deepEqual([plan.replaces.length, plan.added.length, plan.unchanged.length, plan.kept.length], [58, 201, 1229, 7])
-  // Reconciled with the PRD owner's 51 (tools/library_replaces.py, docs JSON): the same 26 colors and 5 borders (a border kept
-  // as written in 11.0.0 is compared in every theme too, so its Light colorblind change counts) and the 3 font stacks and 7 line
-  // heights. The store also lists the 10 typography composites, whose fontFamily alias now resolves to Mona Sans VF, and
-  // viewportRange.narrowLandscape, whose text changed. It lists 6 shadows, not 10: the 4 button shadows' definitions are the same
-  // in both releases (base.color.transparent at alpha 0); only 11.0.0's built CSS wrote them as #000000.
-  for (const id of ['border.closed.muted', 'border.danger.muted', 'border.severe.emphasis', 'border.severe.muted', 'focus.outline', 'text.body.shorthand.large', 'viewportRange.narrowLandscape']) assert.ok(plan.replaces.some(item => item.id === id), id)
-  for (const id of ['button.danger.shadow.selected', 'button.default.shadow.resting', 'button.outline.shadow.selected', 'button.primary.shadow.selected']) assert.ok(plan.unchanged.includes(id), id)
+  // PRD section 4 ruling (13 Dec 21:07): each token's own source definition, in every theme. Color 19, Typography 10 (7 line
+  // heights, 3 font stacks), Radius and borders 1 (focus.outline), Elevation 6, Other 1 (viewportRange.narrowLandscape)
+  assert.deepEqual([plan.replaces.length, plan.added.length, plan.unchanged.length, plan.kept.length], [37, 201, 1250, 7])
+  // A token that only points at a changed value hasn't changed: fgColor.closed is still {fgColor.danger}, the border composites
+  // still name their color, the typography composites their font stack
+  for (const id of ['fgColor.closed', 'button.danger.fgColor.rest', 'border.danger.muted', 'text.body.shorthand.large', 'button.danger.shadow.selected']) assert.ok(plan.unchanged.includes(id), id)
+  // A definition rewritten as an alias to the same value is formatting: 16px to {base.text.size.md}
+  assert.ok(plan.unchanged.includes('text.body.size.large'))
+  for (const id of ['focus.outline', 'viewportRange.narrowLandscape', 'shadow.floating.large', 'fontStack.sansSerif', 'text.display.lineHeight']) assert.ok(plan.replaces.some(item => item.id === id), id)
   assert.equal(plan.replaces.length + plan.added.length + plan.unchanged.length, 1488)
   assert.deepEqual(plan.kept, ['text.display.lineBoxHeight', 'shadow.floating.legacy', 'control.large.lineBoxHeight', 'control.medium.lineBoxHeight', 'control.small.lineBoxHeight', 'control.xlarge.lineBoxHeight', 'control.xsmall.lineBoxHeight'])
   const of = (id: string) => plan.replaces.find(item => item.id === id)!
   // The frame's rows: one theme, and "and N more themes"
-  assert.deepEqual([of('fgColor.danger').modes, of('fgColor.danger').before, of('fgColor.danger').after], [['Light high contrast'], '"#86061dff"', '"#960d1eff"'])
+  assert.deepEqual([of('fgColor.danger').modes, of('fgColor.danger').before, of('fgColor.danger').after], [['Light high contrast'], '"{base.color.red.6}"', '"#960d1eff"'])
   assert.equal(of('controlKnob.borderColor.rest').modes.length, 7)
   assert.equal(of('color.prettylights.syntax.invalid.illegal.bg').modes.length, 14)
   // Formatting is never a change: sRGB in 11.0.0 and HSL in 11.10.1, px and rem, a value and an alias to it

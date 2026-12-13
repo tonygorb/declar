@@ -6,14 +6,35 @@
 //      value stays.
 //   4. A token is changed only when its value, alias or modes really differ after 2 and 3.
 import type { Token } from './system.ts'
+import { toRgb, type DtcgColor } from './color.ts'
 
 type Json = Record<string, unknown>
 const isObject = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value)
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const raw = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+// 1rem is 16px, the browsers' default root size, as Check and Primer's own px and rem files count it
+const length = (n: number, unit: string) => n === 0 ? 0 : unit === 'rem' ? n * 16 + 'px' : n + unit
+/** A source definition with its formatting taken out, the one comparison every path uses (D091; PRD section 4, 13 Dec 21:07):
+ *  colors as 8-bit hex with alpha (sRGB and HSL alike), lengths as px ("0.125rem" and "2px", "0px" and 0), object keys in
+ *  order. An alias stays its alias text: a token that only points at a value that changed has not changed itself. */
+export function plainValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(plainValue)
+  if (typeof value === 'string') { const m = /^(-?\d*\.?\d+)(px|rem|em|ms|s|%)$/.exec(value.trim()); return m ? length(Number(m[1]), m[2]) : value }
+  if (!isObject(value)) return value
+  if (typeof value.colorSpace === 'string' && Array.isArray(value.components)) {
+    const rgb = toRgb(value as unknown as DtcgColor)
+    if (rgb) return '#' + [rgb.r, rgb.g, rgb.b, rgb.a].map(c => Math.round(c * 255).toString(16).padStart(2, '0')).join('')
+  }
+  if (typeof value.value === 'number' && typeof value.unit === 'string' && Object.keys(value).length === 2) return length(value.value, value.unit)
+  return Object.fromEntries(Object.keys(value).sort().map(key => [key, plainValue(value[key])]))
+}
+/** Two definitions say the same value */
+export const sameValue = (a: unknown, b: unknown) => raw(a, b) || JSON.stringify(plainValue(a)) === JSON.stringify(plainValue(b))
+const same = sameValue
 
 /** One value against the current one: the current one when the new one says the same in a less precise or less specific form */
 function keepOrTake(current: unknown, incoming: unknown, currentType: string, incomingType: string): unknown {
-  if (same(current, incoming)) return current
+  if (raw(current, incoming)) return current
   // 2 · a plain number over a dimension of that number
   if (currentType === 'dimension' && incomingType === 'number' && typeof incoming === 'number') {
     if (isObject(current) && current.value === incoming) return current
@@ -36,7 +57,7 @@ export function mergeToken(current: Token, incoming: Token): Token {
   const modes = incoming.modes && Object.fromEntries(Object.entries(incoming.modes).map(([mode, slot]) =>
     [mode, keepOrTake((current.modes as Json | undefined)?.[mode] ?? current.value, slot, current.type, incoming.type)]))
   // 1 · extensions key by key; where every value stayed the current one, so does its source form (org.declar.source)
-  const kept = same(value, current.value) && same(modes ?? {}, current.modes ?? {})
+  const kept = raw(value, current.value) && raw(modes ?? {}, current.modes ?? {})
   const extensions = { ...(current.extensions ?? {}), ...(incoming.extensions ?? {}), ...(kept && current.extensions?.['org.declar.source'] ? { 'org.declar.source': current.extensions['org.declar.source'] } : {}) }
   if (kept && !current.extensions?.['org.declar.source']) delete extensions['org.declar.source']
   const { modes: _, ...rest } = { ...current, ...incoming }
