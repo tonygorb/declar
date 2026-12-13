@@ -186,7 +186,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     turns.push(<div className="d-turn" key="run">
       <div className="d-meta"><Mark /><b>Declar</b><Elapsed since={run.started} /></div>
       {run.log.length > 0 && <ul className="d-steps">{run.log.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}
-      <div className="d-status-line"><Dots />{run.live ? 'Writing the answer' : statusLine(run.steps[run.steps.length - 1]?.text)}…</div>
+      <div className="d-status-line" role="status"><Dots />{run.live ? 'Writing the answer' : statusLine(run.steps[run.steps.length - 1]?.text)}…</div>
       {run.live && <div className="d-ans"><Reply text={run.live} system={system ?? workspace.system} /></div>}
     </div>)
   } else if (last && (last.error || last.stopped) && !(thread && last.thread === thread.id && messages.length && messages[messages.length - 1].role === 'assistant')) {

@@ -22,7 +22,7 @@ store.initSystem(repo, { mode: 'starter' })
 test('a turn that runs past the limit says so; one the person stops reads Stopped.', async () => {
   const timed = AbortSignal.timeout(1)
   await new Promise(resolve => setTimeout(resolve, 20))
-  assert.match(stopped(AbortSignal.any([new AbortController().signal, timed]), 'Codex'), /^Codex was still working after 3 minutes, so Declar stopped it\. Nothing was applied\./)
+  assert.match(stopped(AbortSignal.any([new AbortController().signal, timed]), 'Codex'), /^Codex was still working after 3 minutes$/)
   const person = new AbortController()
   person.abort()
   assert.equal(stopped(person.signal, 'Codex'), 'Stopped.')
