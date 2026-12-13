@@ -3,7 +3,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { revisionAsk } from '../shared/revision.ts'
+import { fromReference, revisionAsk } from '../shared/revision.ts'
+/** A references draft's next steps */
+const draftNexts = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }]
 import { applyChanges, exportSystem, searchSystem, section, tidyDraft, type EntryKind, type ReferenceColors } from '../shared/system.ts'
 import { contrastChangeNote, contrastNote } from '../shared/contrast.ts'
 import { providers, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
@@ -517,6 +519,15 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       'User asks: ' + input.text
     ].join('\n\n')
     const referenceNames = (thread.references ?? []).map(label)
+    // "Less Linear" when nothing in the draft came from Linear: nothing to change, and Declar says so without asking the agent
+    // (build questions, "Revision contrast line and scope")
+    const ask = revisionAsk(input.text, referenceNames)
+    if (pending && references && ask.reference && !fromReference(pending.changes, ask.reference.from)) {
+      answer.text = 'Nothing in the draft comes from ' + ask.reference.name + '.'
+      answer.proposals.push(pending.id)
+      answer.next = draftNexts
+      return
+    }
     const onEvent: Emit = event => {
       if (event.type === 'session') {
         if (input.useSystem) thread.session = event.id
@@ -550,7 +561,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     let guard: string | undefined
     if (pending && references) {
       guard = join(providerDirectory, 'guard.json')
-      writeFileSync(guard, JSON.stringify({ draft: pending.id, ask: revisionAsk(input.text) }))
+      writeFileSync(guard, JSON.stringify({ draft: pending.id, ask }))
     }
     await adapter({ guard, repo, cwd: providerDirectory, text, session: effectiveSession, base: source.revision, useSystem: input.useSystem, instructions: references ? referenceInstructions : systemInstructions + (isLibraryRepo(repo) ? ' This is an open system from Declar’s Library, shown read-only. Answer questions about it from its tokens. Do not draft proposals; if the person wants to change it, tell them to duplicate it into their repo first.' : ''), signal, emit: onEvent })
     // D067: a closing choice becomes next-step buttons, the recommended one first; the options line leaves the text
@@ -570,7 +581,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       if (owned.length) answer.text = answer.text.trimEnd() + '\n\n' + owned.map(item => item.font + ' is ' + item.host + '’s own font, so you can’t use it in your app.').join(' ') + ' Ask me to use an open font instead.'
     }
     if (answer.proposals.length && revised) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }]
-    else if (references && answer.proposals.length) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }]
+    else if (references && answer.proposals.length) answer.next = draftNexts
   } catch (error) {
     answer.error = true
     const message = (error as Error).message

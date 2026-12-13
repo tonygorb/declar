@@ -1,7 +1,7 @@
 // Guards on a references draft's revision (usability b1-redo-return-96dfbe0), and the contrast counts Declar states itself
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { revisionAsk, revisionIssues } from '../shared/revision.ts'
+import { fromReference, revisionAsk, revisionIssues } from '../shared/revision.ts'
 import { contrastChangeNote, contrastPairs } from '../shared/contrast.ts'
 import { applyChanges, emptySystem, hexColor, validateSystem, type Change } from '../shared/system.ts'
 
@@ -10,8 +10,8 @@ const radius = (id: string, px: number): Change => ({ kind: 'token', id, value: 
 const modes: Change = { kind: 'modes', id: 'modes', value: ['Light', 'Dark'] }
 
 test('the asks Declar reads from the person’s words', () => {
-  assert.deepEqual(revisionAsk('Redo the colors.'), { scope: 'color', merge: false })
-  assert.deepEqual(revisionAsk('Redo the type.'), { scope: 'typography', merge: false })
+  assert.deepEqual(revisionAsk('Redo the colors.'), { scope: ['Color'], merge: false })
+  assert.deepEqual(revisionAsk('Redo the type.'), { scope: ['Typography'], merge: false })
   assert.deepEqual(revisionAsk('less Linear, keep everything else'), { merge: false })
   assert.equal(revisionAsk('merge surface.canvas and surface.sunken').merge, true)
 })
@@ -29,15 +29,41 @@ test('a revision that collapses distinct colors goes back to the agent, unless t
 test('a scoped redo may only change its scope; other changes go back to the agent', () => {
   const before = [modes, color('action.primary', '#3d46c2'), radius('radius.control', 8), radius('radius.panel', 12)]
   const after = [modes, color('action.primary', '#5e6ad2'), radius('radius.control', 6)]
-  assert.deepEqual(revisionIssues(before, after, { scope: 'color', merge: false }), ['The person asked to redo the colors only, but this revision also changes radius.control, radius.panel. Keep every other token exactly as it was.'])
-  assert.deepEqual(revisionIssues(before, [modes, color('action.primary', '#5e6ad2'), radius('radius.control', 8), radius('radius.panel', 12)], { scope: 'color', merge: false }), [])
+  assert.deepEqual(revisionIssues(before, after, { scope: ['Color'], merge: false }), ['The person asked to change the colors only, but this revision also changes radius.control, radius.panel. Keep every other value exactly as it was.'])
+  assert.deepEqual(revisionIssues(before, [modes, color('action.primary', '#5e6ad2'), radius('radius.control', 8), radius('radius.panel', 12)], { scope: ['Color'], merge: false }), [])
 })
 
 test('after a revision Declar states the real contrast counts, before and after', () => {
   const system = (link: string) => validateSystem(applyChanges(emptySystem('Draft'), [modes, color('surface.page', '#ffffff', '#08090a'), color('surface.raised', '#ffffff', '#1c1d1f'), color('ink.primary', '#111111', '#f5f5f5'), color('action.link', '#3d46c2', link)]))
+  // Only when the revision adds failures, in one sentence (build questions, "Revision contrast line and scope")
   const note = contrastChangeNote(system('#9aa3ff'), system('#4b52a8'))
-  assert.match(note, /^Contrast: 2 pairs fail now, 0 before this revision\. The lowest: action\.link on surface\.raised in Dark is 2\.\d, below 4\.5 for text/)
+  assert.match(note, /^This revision adds 2 contrast failures \(2 now\)\. The lowest: action\.link on surface\.(page|raised) in Dark is 2\.\d, below 4\.5 for text\.$/)
+  assert.equal(contrastChangeNote(system('#4b52a8'), system('#9aa3ff')), '', 'fewer failures: nothing said')
   assert.equal(contrastChangeNote(system('#9aa3ff'), system('#9aa3ff')), '')
+  const one = validateSystem(applyChanges(emptySystem('Draft'), [color('surface.page', '#ffffff'), color('ink.primary', '#111111')]))
+  const faint = validateSystem(applyChanges(emptySystem('Draft'), [color('surface.page', '#ffffff'), color('ink.primary', '#bbbbbb')]))
+  assert.match(contrastChangeNote(one, faint), /^This revision adds 1 contrast failure: ink\.primary on surface\.page is 1\.\d, below 4\.5 for text\.$/)
+})
+
+const sourced = (change: Change, from: string | null, modes?: Record<string, string | null>): Change => ({ ...change, value: { ...(change.value as object), extensions: { 'org.declar.reference': { from, ...(modes ? { modes: Object.fromEntries(Object.entries(modes).map(([m, f]) => [m, { from: f }])) } : {}) } } } } as Change)
+
+test('the asks: keep, only and just lock what the request doesn’t name; a reference by its first word', () => {
+  assert.deepEqual(revisionAsk('Rounder corners, keep everything else'), { scope: ['Radius and borders'], merge: false })
+  assert.deepEqual(revisionAsk('just the colors and the type'), { scope: ['Color', 'Typography'], merge: false })
+  assert.deepEqual(revisionAsk('colors and type, warmer'), { merge: false }, 'two areas without keep: as today')
+  assert.deepEqual(revisionAsk('less Linear', ['are.na', 'linear.app']), { reference: { from: 'linear.app', name: 'Linear' }, merge: false })
+  assert.equal(revisionAsk('more linear spacing', []).reference, undefined)
+})
+
+test('"less Linear" changes only the values whose source is Linear, in any area', () => {
+  const before = [modes, sourced(color('surface.page', '#f5f1f0', '#08090a'), 'are.na', { Dark: 'linear.app' }), sourced(radius('radius.control', 6), 'linear.app'), sourced(radius('radius.panel', 12), 'are.na')]
+  const ask = { reference: { from: 'linear.app', name: 'Linear' }, merge: false }
+  // Linear's 6px corner and Linear's dark page may change
+  assert.deepEqual(revisionIssues(before, [modes, color('surface.page', '#f5f1f0', '#1a1a1a'), radius('radius.control', 4), radius('radius.panel', 12)], ask), [])
+  // Are.na's 12px panel radius and Are.na's light page stay
+  assert.deepEqual(revisionIssues(before, [modes, color('surface.page', '#ffffff', '#1a1a1a'), radius('radius.control', 4), radius('radius.panel', 8)], ask), ['The person asked to change the values from Linear only, but this revision also changes surface.page, radius.panel. Keep every other value exactly as it was.'])
+  assert.equal(fromReference(before, 'linear.app'), true)
+  assert.equal(fromReference(before, 'vercel.com'), false)
 })
 
 // build questions, "Contrast: action fills vs action text": text when a name part says text, link, fg, foreground or ink

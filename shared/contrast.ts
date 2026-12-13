@@ -209,14 +209,17 @@ export function contrastNote(system: System) {
   return (pairs === 1 ? 'One pair fails contrast: ' : pairs + ' pairs fail contrast, for example ') + named.join('; ') + '. Apply stays on; Color › Contrast lists them.'
 }
 
-/** How many pairs fail contrast */
-export const failingPairs = (system: System) => contrastPairs(system).filter(pair => Object.values(pair.modes).some(m => m && !m.pass)).length
-/** After a revision Declar measures the draft itself and says what changed, from the run (b1-redo-return-96dfbe0: the agent
- *  called 11 fails, up from 5, "slightly under"): "Contrast: 11 pairs fail now, 5 before this revision." then the lowest ones */
+/** After a revision, one sentence only when it adds contrast failures (build questions, "Revision contrast line and scope"):
+ *  "This revision adds 6 contrast failures (11 now). The lowest: action.link on surface.raised in Dark is 2.9, below 4.5 for
+ *  text." Ratios are cut, not rounded. Nothing when the revision adds none. */
 export function contrastChangeNote(before: System, after: System) {
-  const was = failingPairs(before), now = failingPairs(after)
-  if (!was && !now) return ''
-  const lead = 'Contrast: ' + (now === 0 ? 'no pair fails now' : now === 1 ? '1 pair fails now' : now + ' pairs fail now') + ', ' + (was === now ? 'the same as' : String(was)) + ' before this revision.'
-  const detail = contrastNote(after).replace(/^(One pair fails contrast: |\d+ pairs fail contrast, for example )/, '').replace(/ Apply stays on; Color › Contrast lists them\.$/, '')
-  return lead + (now ? ' The lowest: ' + detail + ' Apply stays on; Color › Contrast lists them.' : '')
+  const failing = (system: System) => contrastPairs(system).filter(pair => Object.values(pair.modes).some(m => m && !m.pass))
+  const was = new Set(failing(before).map(pair => pair.fg + ' ' + pair.bg))
+  const now = failing(after)
+  const added = now.filter(pair => !was.has(pair.fg + ' ' + pair.bg))
+  if (!added.length) return ''
+  const cut = (n: number) => (Math.floor(n * 10 + 1e-9) / 10).toFixed(1)
+  const [lowest] = added.flatMap(pair => Object.entries(pair.modes).filter(([, m]) => m && !m.pass).map(([mode, m]) => ({ pair, mode, ratio: m!.ratio }))).sort((a, b) => a.ratio - b.ratio)
+  const named = lowest.pair.fg + ' on ' + lowest.pair.bg + (lowest.mode ? ' in ' + lowest.mode : '') + ' is ' + cut(lowest.ratio) + ', below ' + lowest.pair.need + (lowest.pair.kind === 'ring' ? ' for a focus ring.' : ' for text.')
+  return added.length === 1 ? 'This revision adds 1 contrast failure: ' + named : 'This revision adds ' + added.length + ' contrast failures (' + now.length + ' now). The lowest: ' + named
 }

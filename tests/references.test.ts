@@ -242,3 +242,18 @@ test('a revision that merges colors the person didn’t ask to merge is never sh
   assert.deepEqual(draft.changes, first.changes)
   assert.match(events.filter(event => event.type === 'error').map(event => event.text).join(' '), /ink\.primary, ink\.muted are all #[0-9a-f]{6} in Dark now; before they were 2 different values\. Keep them distinct/)
 })
+
+// build questions, "Revision contrast line and scope": "less <reference>" when nothing came from it changes nothing
+test('less of a reference the draft has nothing from: Declar says so and the agent isn’t asked', async () => {
+  const target = repo('nothing-from')
+  await run(target, { text: 'Start from settings-dark.png.', references: [image] })
+  const [draft] = store.workspace(target).proposals
+  store.updateProposal(target, draft.id, item => ({ ...item, changes: item.changes.map(change => change.kind === 'token' && change.value ? { ...change, value: { ...(change.value as object), extensions: undefined } as typeof change.value } : change) }))
+  const before = store.workspace(target).proposals[0].changes
+  const thread = store.threads(target)[0]
+  await run(target, { text: 'Less settings-dark', thread: thread.id })
+  const messages = store.threads(target)[0].messages
+  assert.equal(messages.at(-1)!.text, 'Nothing in the draft comes from Settings-dark.')
+  assert.deepEqual(messages.at(-1)!.next?.map(step => step.label), ['Apply', 'Redo colors', 'Redo type'])
+  assert.deepEqual(store.workspace(target).proposals[0].changes, before)
+})
