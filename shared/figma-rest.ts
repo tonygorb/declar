@@ -8,6 +8,15 @@ import { isAlias as isRef } from './tokens.ts'
 
 type Json = Record<string, unknown>
 const isObject = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value)
+// A key that would reach an object's prototype is never walked into or written (a file is untrusted input)
+const unsafe = (key: string) => key === '__proto__' || key === 'constructor' || key === 'prototype'
+/** Sets a value at a path in a tree of prototype-free objects */
+function setAt(tree: Json, path: string[], value: unknown) {
+  if (path.some(unsafe)) return
+  let at = tree
+  for (const part of path.slice(0, -1)) at = (Object.hasOwn(at, part) && isObject(at[part]) ? at[part] : (at[part] = Object.create(null))) as Json
+  at[path[path.length - 1]] = value
+}
 
 // The exporter's own rule for a key from a Figma name segment (fromFigma.mjs: split on non-alphanumerics, join with "-", lower case)
 const safe = (segment: string) => segment.split(/[^\da-zA-Z]+/).join('-').toLowerCase()
@@ -22,6 +31,7 @@ function namespaceOf(group: unknown) {
 export function isFigmaRest(input: unknown) {
   if (!isObject(input)) return false
   const groups = Object.entries(input).filter(([key]) => !key.startsWith('$'))
+  if (groups.some(([key]) => unsafe(key.slice(1)))) return false
   return groups.length > 0 && groups.every(([key, group]) => key.startsWith('@') && !!namespaceOf(group))
 }
 
@@ -30,7 +40,7 @@ function variablesOf(group: Json) {
   const found: Variable[] = []
   const walk = (node: Json, path: string[]) => {
     if ('$value' in node) { found.push({ path, node }); return }
-    for (const [key, child] of Object.entries(node)) if (!key.startsWith('$') && isObject(child)) walk(child, [...path, key])
+    for (const [key, child] of Object.entries(node)) if (!key.startsWith('$') && !unsafe(key) && isObject(child)) walk(child, [...path, key])
   }
   walk(group, [])
   return found
@@ -73,13 +83,9 @@ export function figmaRestToResolver(input: Json, name: string) {
     const modes = isObject(variable.node.$extensions) && isObject(variable.node.$extensions[namespace]) ? (variable.node.$extensions[namespace] as Json).modes : undefined
     return isObject(modes) && Object.hasOwn(modes, mode) ? modes[mode] : variable.node.$value
   }
-  const put = (tree: Json, path: string[], value: Json) => {
-    let at = tree
-    for (const part of path.slice(0, -1)) at = (isObject(at[part]) ? at[part] : (at[part] = {})) as Json
-    at[path[path.length - 1]] = value
-  }
+  const put = setAt
   // One set: each collection a group with its own $extensions, each variable in its first mode with its own words
-  const tree: Json = {}
+  const tree: Json = Object.create(null)
   for (const c of collections) {
     tree[c.id] = { $extensions: c.group.$extensions }
     for (const variable of c.variables) put(tree, [c.id, ...variable.path], node(variable, c.namespace, valueIn(variable, c.namespace, c.modes[0]), true))
@@ -93,7 +99,7 @@ export function figmaRestToResolver(input: Json, name: string) {
     const contexts = Object.fromEntries(c.modes.map((mode, i) => {
       // The modes' first is the set itself; a setting states every context's values, as the file does
       if (i === 0 && index === 0) return [mode, []]
-      const values: Json = {}
+      const values: Json = Object.create(null)
       for (const variable of c.variables) put(values, [c.id, ...variable.path], node(variable, c.namespace, valueIn(variable, c.namespace, mode), false))
       return [mode, [values]]
     }))
@@ -124,15 +130,15 @@ function written(value: unknown, system: System): unknown {
 
 /** The system as the exporter's file: each collection a "@" group with every variable's value in each of its modes. */
 export function writeFigmaRest(system: System) {
-  const out: Json = {}
+  const out: Json = Object.create(null)
   const settings = system.settings ?? {}
   for (const [group, meta] of Object.entries(system.groups ?? {})) {
     const extensions = meta.extensions
     const namespace = namespaceOf({ $extensions: extensions })
-    if (group.includes('.') || !extensions || !namespace) continue
+    if (group.includes('.') || unsafe(group) || !extensions || !namespace) continue
     const modes = ((extensions[namespace] as Json).modes as string[])
     const setting = settings[group]
-    const collection: Json = { $extensions: extensions }
+    const collection: Json = Object.assign(Object.create(null), { $extensions: extensions })
     for (const [id, item] of [...Object.entries(system.tokens), ...Object.entries(system.unread ?? {})]) {
       if (!id.startsWith(group + '.')) continue
       const valueIn = (mode: string, index: number) => {
@@ -145,10 +151,7 @@ export function writeFigmaRest(system: System) {
         $type: item.type, $value: written(valueIn(modes[0], 0), system), $description: item.description ?? '',
         $extensions: { ...ext, [namespace]: { ...(ext[namespace] as Json | undefined), modes: Object.fromEntries(modes.map((mode, index) => [mode, written(valueIn(mode, index), system)])) } }
       }
-      let at = collection
-      const path = id.slice(group.length + 1).split('.')
-      for (const part of path.slice(0, -1)) at = (isObject(at[part]) ? at[part] : (at[part] = {})) as Json
-      at[path[path.length - 1]] = node
+      setAt(collection, id.slice(group.length + 1).split('.'), node)
     }
     out['@' + group] = collection
   }

@@ -336,9 +336,10 @@ export function writeFigmaVariables(system: System): TokenFile[] {
         value = literalOf(item.type, home.type, value)
         if (home.aliasData?.[mode]) ext['com.figma.aliasData'] = home.aliasData[mode]
       }
-      let at = doc
       const path = (item.name ?? id).split('/')
-      for (const part of path.slice(0, -1)) at = (isObject(at[part]) ? at[part] : (at[part] = {})) as Json
+      if (path.some(part => part === '__proto__' || part === 'constructor' || part === 'prototype')) continue
+      let at = doc
+      for (const part of path.slice(0, -1)) at = (Object.hasOwn(at, part) && isObject(at[part]) ? at[part] : (at[part] = Object.create(null))) as Json
       at[path[path.length - 1]] = { $type: home.type ?? item.type, $value: value, ...(item.description ? { $description: item.description } : {}), $extensions: ext }
     }
   }
