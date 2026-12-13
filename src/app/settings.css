@@ -89,3 +89,5 @@ button.ut { width: 100%; padding: 0; background: none; } button.ut:hover { backg
 /* A fade at the edge where a sideways row of tabs is cut (D055), as the bottom bar's group filter */
 .utabs[data-cut] { --fade-l: 0px; --fade-r: 0px; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%); }
 .utabs[data-cut*="l"] { --fade-l: 24px; } .utabs[data-cut*="r"] { --fade-r: 24px; }
+/* About shows Declar's app icon, the design as shipped in public/favicon.svg (13 Dec 13:17) */
+.who .av.app { display: block; background: none; border-radius: 0; overflow: visible; } .who .av.app img { width: 64px; height: 64px; object-fit: contain; }

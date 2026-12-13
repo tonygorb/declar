@@ -7,7 +7,7 @@ import { href, settingsSlugs, slugOf, type SettingsSlug } from './route.ts'
 import { initialOf, providerNames, providers, type Connections, type Profile, type Provider, type ProviderState } from '../../shared/workspace.ts'
 import type { Limits, Run } from '../../server/usage.ts'
 import { api } from '../api.ts'
-import { AgentMark, Brand, Icon, Logo, Tile } from './icons.tsx'
+import { AgentMark, Brand, Icon, Tile } from './icons.tsx'
 import { ago } from './pages.tsx'
 import { cx, useEdgeCut } from './shell.tsx'
 import './settings.css'
@@ -69,7 +69,7 @@ export function SettingsPage({ tab, connections, profile, saveProfile, setTheme,
       return <Rows><Row name="Theme" line="Declar follows your Mac unless you pick one"
         act={<span className="two">{theme('light', <><Icon name="sun" size={14} />Light</>)}{theme('dark', <><Icon name="moon" size={14} />Dark</>)}{theme('system', 'System')}</span>} /></Rows>
     },
-    About: () => <><div className="who"><span className="av on"><Logo size={26} /></span><div><b>Declar</b><small>Version {version}</small></div></div>
+    About: () => <><div className="who"><span className="av app"><img src="./favicon.svg" alt="" /></span><div><b>Declar</b><small>Version {version}</small></div></div>
       <Rows>
         <Row name="Updates" line="New versions are published on GitHub" act={link('Check for updates', 'https://github.com/tonygorb/declar/releases')} />
         <Row name="License" line="AGPL-3.0, open source" act={link('View', 'https://github.com/tonygorb/declar/blob/main/LICENSE')} />
