@@ -59,7 +59,7 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
   } else if (update) {
     lead = <div className="repo"><span className="oi"><Icon name="git-pull-request" size={18} /></span><div><b>#{preview.open!.number} {preview.open!.title}</b><small>Open · {preview.slug} · into {preview.base}</small></div></div>
     note = <div className="pnote">{files.length ? 'This updates the open pull request. It gains ' + plural(files.length, 'changed file') + '.' : 'The open pull request already has everything applied here.'}</div>
-    action = <button className="d-btn primary" disabled={busy || !files.length} onClick={() => void go()}>{busy ? 'Updating…' : 'Update #' + preview.open!.number}</button>
+    action = <button className="d-btn primary" disabled={busy || !files.length} aria-busy={busy || undefined} onClick={() => void go()}>{busy && <span className="spn" />}{'Update #' + preview.open!.number}</button>
   } else {
     const behind = preview.behind > 0
     lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{preview.slug}</b><small>Draft pull request into {preview.base}{behind ? '' : ' · up to date'}</small></div>
@@ -67,7 +67,7 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
     if (behind && preview.conflict.length) note = <Banner icon="x-circle" text={preview.base + ' changed ' + preview.conflict.join(' and ') + ' on the same lines. Nothing was merged.'} action="Ask Declar to redraft" onAction={() => { close(); onRedraft('Redraft “' + preview.title + '” on the latest ' + preview.base + '.') }} />
     else if (behind) note = <div className="pnote">{preview.base + ' moved since you updated. ' + (preview.behind === 1 ? 'The new commit ' : 'The new commits ') + (preview.touching.length ? 'edit' + (preview.behind === 1 ? 's ' : ' ') + preview.touching.join(' and ') + ' elsewhere' : (preview.behind === 1 ? 'doesn’t' : 'don’t') + ' touch ' + files.map(f => f.path).join(' or ')) + ', so Publish brings ' + (preview.behind === 1 ? 'it' : 'them') + ' in first.'}</div>
     action = <button className="d-btn primary" disabled={busy || !files.length || !title.trim() || preview.conflict.length > 0} onClick={() => void go()}>
-      <Icon name={behind ? 'arrows-clockwise' : 'git-pull-request'} size={14} />{busy ? 'Publishing…' : behind ? 'Update and publish' : 'Create draft PR'}</button>
+      {busy ? <span className="spn" /> : <Icon name={behind ? 'arrows-clockwise' : 'git-pull-request'} size={14} />}{behind ? 'Update and publish' : 'Create draft PR'}</button>
   }
   return <Dialog title="Publish to GitHub" icon="git-pull-request" close={close} width={520}>
     {lead}{note}{banner}
@@ -123,6 +123,6 @@ function NewRepo({ workspace, preview, thread, close, done, reload }: { workspac
     <p className="pnote2">Later changes open pull requests, as usual.</p>
     {error && <p className="d-err">{error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
-      <button className="d-btn primary" disabled={busy || !preview.files.length || !valid} onClick={() => void go()}><Icon name="github-logo" size={14} />{busy ? 'Publishing…' : 'Create repo and publish'}</button></div>
+      <button className="d-btn primary" disabled={busy || !preview.files.length || !valid} aria-busy={busy || undefined} onClick={() => void go()}>{busy ? <span className="spn" /> : <Icon name="github-logo" size={14} />}Create repo and publish</button></div>
   </Dialog>
 }

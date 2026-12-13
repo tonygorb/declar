@@ -149,7 +149,7 @@ export function ImportRunThread({ run }: { run: Run }) {
     <div className="d-you">{run.thread.messages[0]?.text}</div>
     <div className="d-turn"><div className="d-meta"><Mark /><b>Declar</b><span className="dim">{seconds}s</span></div>
       {!!done.length && <ul className="d-steps">{done.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}
-      <div className="d-status-line"><span className="d-dots"><i /><i /><i /><i /></span>{now.line}</div></div>
+      <div className="d-status-line" role="status" aria-live="polite"><span className="shine">{now.line}</span></div></div>
   </>
 }
 function useSeconds() {

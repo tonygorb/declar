@@ -210,7 +210,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
       right={s?.state === 'ready' ? <Ok text="Ready" /> : <span className="d-btn on-window">{s?.state === 'unavailable' ? 'Install' : 'Sign in'}</span>} />
   }
   if (step >= 0) thread.push(...(!connections ? [<div key="look" className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
-    <div className="d-status-line"><span className="d-dots"><i /><i /><i /><i /></span>Looking for agents on {here}…</div></div>] : [<Say key="q1" text={q1}>{step === 0 && !typed && <Pick label="Pick your agent">{engines.map(agentRow)}</Pick>}
+    <div className="d-status-line" role="status" aria-live="polite"><span className="shine">Looking for agents on {here}…</span></div></div>] : [<Say key="q1" text={q1}>{step === 0 && !typed && <Pick label="Pick your agent">{engines.map(agentRow)}</Pick>}
     {step === 0 && !typed && <button className="d-btn skip" onClick={skipAgent}>Skip for now, pick one when I need it</button>}</Say>]))
   if (step === 0 && typed) {
     const opencode = connections?.opencode?.state === 'ready'
@@ -292,7 +292,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
 // The result reads like the project's Overview: one card per area with its own specimen (more.fr_result), then where it came from.
 function Result({ busy, result, scan, name, onOpen }: { busy: boolean; result?: Workspace; scan?: Awaited<ReturnType<typeof api.scan>>; name: string; onOpen: () => void }) {
   if (busy || !result) return <div className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
-    <div className="d-status-line"><span className="d-dots"><i /><i /><i /><i /></span>Reading {scan?.file || 'the repo'}…</div></div>
+    <div className="d-status-line" role="status" aria-live="polite"><span className="shine">Reading {scan?.file || 'the repo'}…</span></div></div>
   const pending = result.proposals.find(item => item.status === 'pending')
   // The pending change applied in memory, so the cards show what the system will hold
   const tokens = Object.fromEntries((pending?.changes || []).filter(c => c.kind === 'token' && c.value).map(c => [c.id, c.value])) as Workspace['system']['tokens']

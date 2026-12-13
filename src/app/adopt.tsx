@@ -83,7 +83,6 @@ function useTick(on: boolean) {
   const [, set] = useState(0)
   useEffect(() => { if (!on) return; const t = setInterval(() => set(n => n + 1), 1000); return () => clearInterval(t) }, [on])
 }
-const Dots = () => <span className="d-dots"><i /><i /><i /><i /></span>
 const Steps = ({ steps }: { steps: ImportRun['steps'] }) => <ul className="d-steps">{steps.map((step, i) =>
   <li key={i} className={step.bad ? 'bad' : undefined}><Icon name={step.bad ? 'x' : 'check'} size={12} /><span>{step.text}</span><span className="v">{step.value}</span></li>)}</ul>
 
@@ -154,7 +153,7 @@ export function ImportThread({ state, workspace, shown, onReview, onReject }: { 
             <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Skip screens for now</button>
           </div></div>
       </>}
-      {busy(run) && <div className="d-status-line"><Dots />{run.status === 'starting' ? 'Starting ' + run.command : capturing ? 'Capturing ' + capturing.name : 'Finding your pages'}</div>}
+      {busy(run) && <div className="d-status-line" role="status" aria-live="polite"><span className="shine">{run.status === 'starting' ? 'Starting ' + run.command : capturing ? 'Capturing ' + capturing.name : 'Finding your pages'}</span></div>}
       {waiting && state.error && <div className="d-note"><Icon name="x-circle" size={14} /><span>{state.error}</span></div>}
     </div>
     {ended && answered.map(q => <div className="d-you" key={q.id}>{q.options.find(o => o.id === q.answer)!.label}.</div>)}

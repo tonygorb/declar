@@ -225,6 +225,15 @@ export function Popover({ className, style, close, children }: { className: stri
     document.addEventListener('pointerdown', down); document.addEventListener('keydown', key)
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
   }, [close])
+  // D081: a menu opens from its trigger's corner, moving 4 px toward you: below the trigger it comes down, above it comes up
+  useLayoutEffect(() => {
+    const menu = box.current, trigger = menu?.parentElement?.querySelector<HTMLElement>('[aria-expanded="true"]')
+    if (!menu || !trigger) return
+    const m = menu.getBoundingClientRect(), t = trigger.getBoundingClientRect()
+    const below = m.top >= t.top, right = Math.abs(m.right - t.right) < Math.abs(m.left - t.left)
+    menu.style.setProperty('--menu-origin', (below ? 'top ' : 'bottom ') + (right ? 'right' : 'left'))
+    menu.style.setProperty('--menu-dy', below ? '-4px' : '4px')
+  }, [])
   return <div ref={box} className={className} style={style} role="menu">{children}</div>
 }
 

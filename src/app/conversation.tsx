@@ -124,7 +124,6 @@ function Elapsed({ since }: { since: number }) {
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer) }, [])
   return <span className="dim live">{Math.max(0, Math.round((now - since) / 1000))}s</span>
 }
-const Dots = () => <span className="d-dots"><i /><i /><i /><i /></span>
 
 function Steps({ steps }: { steps: Step[] }) {
   return <ul className="d-steps">{steps.map((step, index) => <li key={index}><Icon name="check" size={12} /><span>{statusLine(step.text)}</span><span className="v" /></li>)}</ul>
@@ -191,7 +190,8 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     turns.push(<div className="d-turn" key="run">
       <div className="d-meta"><Mark /><b>Declar</b><Elapsed since={run.started} /></div>
       {run.log.length > 0 && <ul className="d-steps">{run.log.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}
-      <div className="d-status-line" role="status"><Dots />{run.live ? 'Writing the answer' : statusLine(run.steps[run.steps.length - 1]?.text)}…</div>
+      {/* Declar at work (D081): one line in plain words, softly shimmering, a live region; no spinner */}
+      <div className="d-status-line" role="status" aria-live="polite"><span className="shine">{run.live ? 'Writing the answer' : statusLine(run.steps[run.steps.length - 1]?.text)}</span></div>
       {run.live && <div className="d-ans"><Reply text={run.live} system={system ?? workspace.system} /></div>}
     </div>)
   } else if (last && (last.error || last.stopped) && !(thread && last.thread === thread.id && messages.length && messages[messages.length - 1].role === 'assistant')) {

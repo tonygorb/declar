@@ -163,12 +163,20 @@
       },
       "description": ""
     },
+    "dur.mid": {
+      "type": "duration",
+      "value": {
+        "value": 160,
+        "unit": "ms"
+      },
+      "description": ""
+    },
     "ease": {
       "type": "cubicBezier",
       "value": [
-        0,
-        0,
         0.2,
+        0,
+        0,
         1
       ],
       "description": ""

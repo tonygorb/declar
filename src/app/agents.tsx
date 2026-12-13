@@ -88,7 +88,7 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
             : 'Declar runs this in ' + folder + '. ' + agent.name + ' writes ' + step.file}</small>
           <div className="snip sc">{step.kind === 'run' ? step.command : step.text.trimEnd()}</div></div>)}
         <div className="xacts"><button className="d-btn quiet" onClick={() => setOpen(undefined)}>Cancel</button>
-          <button className="d-btn primary" disabled={!!working} onClick={() => void act('on:' + agent.id, () => api.agentConnect(repoId, agent.id, forApp ? app : undefined))}>{working === 'on:' + agent.id ? 'Connecting…' : agent.steps.length > 1 ? 'Install and connect' : 'Connect'}</button></div></div>}
+          <button className="d-btn primary" disabled={!!working} onClick={() => void act('on:' + agent.id, () => api.agentConnect(repoId, agent.id, forApp ? app : undefined))}>{working === 'on:' + agent.id && <span className="spn" />}{agent.steps.length > 1 ? 'Install and connect' : 'Connect'}</button></div></div>}
     </div>
   }
   // What agents can do is a row like the agents' (#185): the same caret button on the right, down closed, up on a gray fill open
@@ -109,7 +109,7 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
     <div className="alist" data-cdlg="1">{status ? status.agents.map(row) : <div className="d-banner"><span className="d-dots"><i /><i /><i /><i /></span><span>Looking…</span></div>}</div>
     {status && !status.command.installed && !open && <div className="d-banner"><Icon name="terminal-window" size={14} />
       <span>{status.command.exists ? 'The declar command points somewhere else.' : 'The declar command isn’t installed yet.'} Declar adds a small script that runs it with your Node, so agents opened from the Dock find it too.</span><span className="sp" />
-      <button className="d-btn on-window" disabled={!!working} onClick={() => void act('install', () => api.agentsInstall(repoId))}>{status.command.exists ? 'Update command' : 'Install command'}</button></div>}
+      <button className="d-btn on-window" disabled={!!working} onClick={() => void act('install', () => api.agentsInstall(repoId))}>{working === 'install' && <span className="spn" />}{status.command.exists ? 'Update command' : 'Install command'}</button></div>}
     {can}
     {error && <p className="d-err">{error}</p>}
   </div>
@@ -122,7 +122,7 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
     <div className="alist" data-cdlg="1">{status ? status.agents.map(row) : <div className="d-banner"><span className="d-dots"><i /><i /><i /><i /></span><span>Looking at this repo…</span></div>}</div>
     {status && !status.command.installed && !open && <div className="d-banner"><Icon name="terminal-window" size={14} />
       <span>{status.command.exists ? 'The declar command points somewhere else.' : 'The declar command isn’t installed yet.'} Declar adds a small script that runs it with your Node, so agents opened from the Dock find it too.</span><span className="sp" />
-      <button className="d-btn on-window" disabled={!!working} onClick={() => void act('install', () => api.agentsInstall(repoId))}>{status.command.exists ? 'Update command' : 'Install command'}</button></div>}
+      <button className="d-btn on-window" disabled={!!working} onClick={() => void act('install', () => api.agentsInstall(repoId))}>{working === 'install' && <span className="spn" />}{status.command.exists ? 'Update command' : 'Install command'}</button></div>}
     {status?.command.installed && !status.command.onPath && <div className="d-banner"><Icon name="warning" size={14} /><span>{status.command.dir.replace(/^\/(Users|home)\/[^/]+/, '~')} isn’t on this shell’s PATH. Agents started from a terminal need it there.</span></div>}
     {status && status.agents.some(agent => agent.state !== 'off') && (status.agentsMd.state === 'offer' || status.agentsMd.state === 'drafted') && <div className="d-banner"><Icon name="file-text" size={14} />
       <span>Agents read AGENTS.md first. {status.agentsMd.state === 'drafted' ? 'A line that points them to Declar is waiting in Changes.' : 'Declar can draft one line that points them to Declar. You review it, and it ships with your next Publish.'}</span><span className="sp" />

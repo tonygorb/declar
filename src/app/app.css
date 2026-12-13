@@ -91,10 +91,11 @@ html, body { margin: 0; background: var(--page); }
 .d-side .brand { padding: 0 2px; margin-bottom: 18px; color: inherit; } .d-side .brand .mark, .d-rail .mark { view-transition-name: d-logo; }
 .d-side .nv { height: 32px; padding: 0 8px; } .d-side .nv + .nv { margin-top: 4px; }
 .d-side, .d-rail { view-transition-name: d-nav; }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; animation-timing-function: cubic-bezier(.2, 0, 0, 1); }
-::view-transition-group(d-nav), ::view-transition-group(d-logo) { animation-duration: 240ms; animation-timing-function: cubic-bezier(.2, 0, 0, 1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--dur-mid); animation-timing-function: var(--ease); }
+::view-transition-group(d-nav), ::view-transition-group(d-logo) { animation-duration: var(--dur); animation-timing-function: var(--ease); }
 ::view-transition-old(d-nav), ::view-transition-new(d-nav) { height: 100%; overflow: hidden; object-fit: none; object-position: left top; }
-@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
+/* Reduced motion (D081): the page cross-fade stays, at the same time; the rail morph doesn't move */
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(d-nav), ::view-transition-group(d-logo) { animation: none !important; } }
 /* First run (D012, 12 Dec): Declar's words stream in, each fading up out of a soft blur; the picks fade up after them */
 @keyframes d-word { from { opacity: 0; filter: blur(6px); transform: translateY(3px); } to { opacity: 1; filter: none; transform: none; } }
 @keyframes d-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -197,3 +198,40 @@ button.d-tk { border: 0; cursor: pointer; }
 .d-you .yc { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 /* Two projects with one title: each row adds its folder in ink-3 (design answer, 13 Dec) */
 .d-side .pj .pjt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .d-side .pj .pjf { color: var(--ink-3); }
+
+/* ---------- Loading and motion (D081, frame f-motion). One curve (--ease) and the durations from Declar's own system:
+   --dur-fast 120 ms hover, press, exits; --dur-mid 160 ms menus, page cross-fade; --dur 240 ms dialogs, the rail morph, anything
+   new in the conversation; --shimmer 1.6 s the skeleton sheen and the status line. Only opacity and transform move. The
+   keyframes live here, in global CSS, never in a scoped style block. */
+@keyframes d-fade { from { opacity: 0; } }
+@keyframes d-menu-in { from { opacity: 0; transform: translateY(var(--menu-dy, -4px)) scale(.98); } }
+@keyframes d-dialog-in { from { opacity: 0; transform: scale(.98); } }
+/* Openers: a menu fades 4 px toward you from 98% at the trigger's corner (Popover sets the corner); the scrim and the dialog
+   fade together, the dialog from 98% */
+.d-menu { animation: d-menu-in var(--dur-mid) var(--ease) both; transform-origin: var(--menu-origin, top left); }
+.scrim { animation: d-fade var(--dur) var(--ease) both; }
+.scrim > .d-dialog { animation: d-dialog-in var(--dur) var(--ease) both; }
+/* Skeletons: the exact shape, on --inset, with one soft band in the mode's hover tint crossing each bar at an even pace in the
+   first half of the cycle and resting out of sight for the rest, so the loop never jumps (notes #224, #225). The sheen
+   is this one keyframes rule and the one animation line below. */
+@keyframes d-sheen { 0% { transform: translateX(-100%); } 50%, 100% { transform: translateX(100%); } }
+.skel i, .sk { position: relative; overflow: hidden; background: var(--inset); }
+.skel i::after, .sk::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, var(--hover), transparent); animation: d-sheen var(--shimmer) linear infinite; }
+/* Clone from GitHub, reading your repos: rows in the shape of repo rows (a 36 px tile and two lines) */
+.skel.repos { gap: 0; } .skel.repos > div { display: grid; grid-template-columns: 36px 1fr; gap: 10px; align-items: center; height: 48px; }
+.skel.repos .t { width: 36px; height: 36px; border-radius: 10px; } .skel.repos .l { display: grid; gap: 6px; } .skel.repos .l .sk { height: 10px; border-radius: 6px; } .skel.repos .l .sk + .sk { height: 8px; width: 55%; }
+/* A busy control: a 14 px spinner in place of its icon, its label kept, off until it's done */
+@keyframes d-spin { to { transform: rotate(360deg); } }
+.spn { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; animation: d-spin .8s linear infinite; flex: none; box-sizing: border-box; }
+/* Declar at work: one line in plain words, softly shimmering (D012), a live region */
+@keyframes d-shine { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.d-status-line .shine { background: linear-gradient(90deg, var(--ink-3) 0, var(--ink-3) 40%, var(--ink) 50%, var(--ink-3) 60%, var(--ink-3) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: d-shine var(--shimmer) linear infinite; }
+/* Reduced motion: fades stay at the same times; nothing moves or scales; skeletons, spinners and the status line hold still */
+@media (prefers-reduced-motion: reduce) {
+  .d-menu, .scrim > .d-dialog { animation-name: d-fade; }
+  .skel i::after, .sk::after { display: none; }
+  .spn { animation: none; }
+  .d-status-line .shine { animation: none; background: none; color: var(--ink-3); }
+}
+/* A dialog with a list that fills in (Clone from GitHub) opens at its full size and never grows as it fills (D081) */
+.scrim > .d-dialog:has(> .dbody.dlist) { height: min(640px, calc(100dvh - 48px)); } .d-dialog > .dbody.dlist { flex: 1 1 auto; }

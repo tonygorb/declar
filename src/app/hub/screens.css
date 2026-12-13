@@ -106,7 +106,7 @@ h2.s small { font: var(--type-label); color: var(--ink-3); letter-spacing: 0; }
 .statesgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; padding: 32px; }
 .sbox { border-radius: var(--r-object); box-shadow: 0 0 0 1px var(--line); overflow: hidden; height: 300px; position: relative; background: var(--page); }
 .scap { font: var(--type-label); color: var(--ink-3); margin-top: 8px; } .scap b { font: var(--type-label-strong); color: var(--ink); }
-.skel { display: grid; gap: 10px; } .skel i { height: 36px; border-radius: var(--r-inner); background: var(--window); } .skel i:nth-child(2n) { opacity: .6; }
+.skel { display: grid; gap: 10px; } .skel i { height: 36px; border-radius: var(--r-inner); }
 .lrows { display: grid; } .lrows div { display: grid; grid-template-columns: minmax(0,1fr) 120px; gap: 16px; height: 44px; align-items: center; border-bottom: 1px solid var(--line); font: var(--type-body); }
 .lrows b { font: var(--type-body-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lrows span { color: var(--ink-3); text-align: right; }
 .facts { display: grid; grid-template-columns: 120px 1fr; gap: 10px 16px; margin: 0; font: var(--type-body); } .facts dt { color: var(--ink-3); } .facts dd { margin: 0; }

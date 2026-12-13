@@ -5,6 +5,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import type { Repo } from '../../shared/workspace.ts'
 import { api, knownRepos, readRepos, type FoundRepo } from '../api.ts'
 import { Brand, Icon, RepoTile } from './icons.tsx'
+import { useSkeleton } from './skeleton.ts'
 import { Dialog, Popover, cx } from './shell.tsx'
 
 const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
@@ -101,6 +102,7 @@ export function CloneDialog({ close, onDone }: { close: () => void; onDone: (pat
   const repos = found?.state === 'ready' ? owners.flatMap(owner => found.lists[owner] ?? []) : []
   // Owners whose list hasn't come in yet keep their place as Loading rows (sc-states-2: rows fill in, no words of their own)
   const waiting = found?.state === 'ready' ? owners.filter(owner => !found.lists[owner]) : []
+  const held = useSkeleton(!found || waiting.length > 0)
   const pick = (next: string) => { setSlug(next); setError(''); void api.clonePlace(next).then(p => setPlace(p.path), e => setError((e as Error).message)) }
   // The first repo that isn't on this Mac yet starts picked
   useEffect(() => { if (!slug) { const first = repos.find(item => !item.local); if (first) pick(first.slug) } }, [repos.length])
@@ -143,7 +145,7 @@ export function CloneDialog({ close, onDone }: { close: () => void; onDone: (pat
   return <Dialog title="Clone from GitHub" lede="Declar copies one of your repos to this Mac." icon="github-logo" close={close}>
     <label className="d-find" style={{ flex: 'none' }}><Icon name="magnifying-glass" size={14} /><input value={query} placeholder="Search your repos" aria-label="Search your repos" onChange={event => setQuery(event.target.value)} /></label>
     {/* The list is the dialog's growing part: it scrolls between the search and Clone to (the dialog height rule, 13 Dec) */}
-    <div className="dbody dlist" aria-busy={loading || undefined}><div className="np" role="radiogroup">{shown.map((item, i) => <Fragment key={item.slug}>
+    <div className="dbody dlist" aria-busy={loading || undefined} aria-label={loading ? "Reading your repos" : undefined}><div className="np" role="radiogroup">{shown.map((item, i) => <Fragment key={item.slug}>
       {/* Grouped by owner, yours first, the owner's name above its rows (build question 2, 13 Dec; GitHub Desktop's list) */}
       {owner(item.slug) !== owner(shown[i - 1]?.slug ?? '') && <div className="dlab">{owner(item.slug)}</div>}
       <button role="radio" aria-checked={slug === item.slug} className={cx('np-o', slug === item.slug && 'on')}
@@ -151,13 +153,14 @@ export function CloneDialog({ close, onDone }: { close: () => void; onDone: (pat
       <span className="oi"><Brand name="github" size={18} /></span><div><b>{item.slug}</b><small>{item.local ? 'Already on this Mac · ' + home(item.local) : ('canPush' in item && item.canPush === false ? 'You can’t publish here' : item.private ? 'Private' : 'Public')}</small></div>
       {item.local && <span className="rec">Open instead</span>}<span className="rd" /></button></Fragment>)}
       {!shown.length && !loading && <p className="dupnote">{link && linked?.q !== query.trim() ? 'Looking it up…' : repos.length || link ? 'No repo matches' : 'Your GitHub account has no repos yet.'}</p>}</div>
-      {loading && <div className="skel" aria-label="Reading your repos"><i /><i /><i /></div>}</div>
+      {/* Reading your repos (D081): repo-shaped rows after 200 ms, kept at least 400 ms; the dialog is full size from the start */}
+      {held && <div className="skel repos" aria-hidden="true">{[0, 1, 2].map(i => <div key={i}><i className="sk t" /><span className="l"><i className="sk" /><i className="sk" /></span></div>)}</div>}</div>
     <div className="dlab">Clone to</div>
     <div className="repo"><span className="oi"><RepoTile /></span>
       <div><b>{selected && place ? name(place) : 'Pick a repo'}</b><small>{selected && place ? home(place) : ' '}</small></div>
       <button className="d-btn on-window" disabled={!selected} onClick={() => void change()}>Change</button></div>
     {error && <p className="d-err">{error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
-      <button className="d-btn primary" disabled={!selected || !place || busy} onClick={clone}>{busy ? 'Cloning…' : 'Clone'}</button></div>
+      <button className="d-btn primary" disabled={!selected || !place || busy} aria-busy={busy || undefined} onClick={clone}>{busy && <span className="spn" />}Clone</button></div>
   </Dialog>
 }

@@ -31,6 +31,7 @@ import { CouldntOpen, EngineBanner, GitHubBanner, Loading, Notices, disconnect, 
 import { AppShell, AreaBar, AreaMenu, Conversation, DraftHead, EnginePicker, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts } from './shell.tsx'
 import './hub/components.css'
 import './overlay-scroll.ts'
+import { useSkeleton } from './skeleton.ts'
 import './hub/screens.css'
 import './hub/frames.css'
 import './app.css'
@@ -79,6 +80,8 @@ function App() {
   const [removing, setRemoving] = useState<{ id: string; name: string }>()
   const [newWay, setNewWay] = useState<Way>()
   const [loadError, setLoadError] = useState('')
+  // D081: an opening project keeps its shape at once; its rows show after 200 ms and stay at least 400 ms
+  const pageHeld = useSkeleton(route.page === 'project' && !workspace && !loadError)
   const [attached, setAttached] = useState<{ key: string; name: string }[]>([])
   const [focus, setFocus] = useState(0)
   const [convOpen, setConvOpen] = useState(false)
@@ -368,7 +371,7 @@ function App() {
     const lib = workspace?.library ? library?.find(item => item.id === workspace.library) : undefined
     const color = lib?.strip[0] || project?.colors[0] || 'var(--ink-4)'
     const rail = <Rail on={workspace?.library ? 'library' : 'projects'} account={account} onSearch={() => setOverlay('search')} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onConversation={() => setConvOpen(o => !o)} news={news} />
-    if (!workspace) screen = <ProjectShell rail={rail} left={null}>{loadError ? <><div className="d-pbar" /><CouldntOpen message={loadError} onRetry={() => location.reload()} /></> : <Loading id={route.id} area={route.area} view={route.view} />}</ProjectShell>
+    if (!workspace || (pageHeld && !loadError)) screen = <ProjectShell rail={rail} left={null}>{loadError ? <><div className="d-pbar" /><CouldntOpen message={loadError} onRetry={() => location.reload()} /></> : <Loading id={route.id} area={route.area} view={route.view} bars={pageHeld} />}</ProjectShell>
     else {
       const sample = isExample(workspace.repo.id)
       // Blank: a system with nothing in it yet and nothing waiting (Start blank, D056)

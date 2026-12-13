@@ -8,6 +8,7 @@ import { initialOf, providerNames, providers, type Connections, type Profile, ty
 import type { Limits, Run } from '../../server/usage.ts'
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, Tile } from './icons.tsx'
+import { useSkeleton } from './skeleton.ts'
 import { ago } from './pages.tsx'
 import { cx, useEdgeCut } from './shell.tsx'
 import './settings.css'
@@ -173,6 +174,7 @@ function Usage({ connections, onOpenChange }: { connections?: Connections; onOpe
   const [open, setOpen] = useState<Run>()
   const [tabsRef, tabsCut] = useEdgeCut<HTMLDivElement>(providers.length)
   useEffect(() => { void api.runs().then(setRuns, () => setRuns([])) }, [])
+  const held = useSkeleton(!runs)
   // An agent you have set up is one that is installed on this computer
   const agents = providers.filter(id => connections?.[id] && connections[id].state !== 'unavailable')
   if (open) {
@@ -197,8 +199,9 @@ function Usage({ connections, onOpenChange }: { connections?: Connections; onOpe
   return <>{tabs}
     <div className="uh"><small>{!runs ? ' ' : (recent.length === 1 ? '1 run' : recent.length + ' runs') + ' in the last ' + WEEKS + ' weeks' + (recent.length ? ' · ' + took(recent.reduce((n, run) => n + run.seconds, 0)) + ' in all' : '')}</small></div>
     <Heat runs={recent} />
-    {!runs && <div className="skel" aria-busy="true" aria-label="Reading the runs"><i /><i /><i /></div>}
-    {runs && (runs.length ? <div className="utab"><div className="ut hd"><span>Run</span><span>Agent</span><span className="nm">Took</span><span className="nm">When</span><span /></div>
+    {!runs && <div aria-busy="true" aria-label="Reading the runs">{held && <div className="skel"><i /><i /><i /></div>}</div>}
+    {runs && held && <div className="skel"><i /><i /><i /></div>}
+    {runs && !held && (runs.length ? <div className="utab"><div className="ut hd"><span>Run</span><span>Agent</span><span className="nm">Took</span><span className="nm">When</span><span /></div>
       {runs.map(run => <button key={run.id} className="ut" onClick={() => setOpen(run)}><span><b>{run.title}</b><small>{run.project.title} · {run.kind}</small></span>
         <span className="ag2"><AgentMark name={providerNames[run.provider]} size={14} />{providerNames[run.provider]}</span>
         <span className="nm">{took(run.seconds)}</span><span className="nm">{when(run.at)}</span><span className="cv"><Icon name="caret-right" size={14} /></span></button>)}</div>
@@ -212,17 +215,20 @@ function AgentLimits({ provider }: { provider: Provider }) {
   const load = () => { setLoading(true); void api.limits(provider).then(setLimits, e => setLimits({ provider, meters: [], error: (e as Error).message })).finally(() => setLoading(false)) }
   useEffect(load, [provider])
   const name = providerNames[provider]
+  const held = useSkeleton(loading && !limits?.meters.length)
   const source = plan[provider] ? plan[provider] + ' · from ' + name + '’s own limits' : name
   const updated = limits?.updated ? ' · updated ' + ago(limits.updated) : ''
   const reset = (meter: Limits['meters'][number]) => meter.reset ?? (meter.resetsAt ? 'Resets ' + resetText(meter.resetsAt) : '')
   return <>
     <div className="uh"><small>{loading ? source : source + updated}</small><span className="sp" />
-      {plan[provider] && <button className="d-btn quiet" disabled={loading} onClick={load}><Icon name="arrows-clockwise" size={14} />Refresh</button>}</div>
-    {limits && limits.meters.length > 0 && <Rows>{limits.meters.map(meter => <div key={meter.label} className="r mt"><span className="tx"><b>{meter.label}</b><small>{reset(meter)}</small></span><span className="sp" />
+      {/* A busy control (D081): the spinner takes the icon's place, the label stays, the button is off until it's done */}
+      {plan[provider] && <button className="d-btn quiet" disabled={loading} aria-busy={loading || undefined} onClick={load}>{loading ? <span className="spn" /> : <Icon name="arrows-clockwise" size={14} />}Refresh</button>}</div>
+    {!held && limits && limits.meters.length > 0 && <Rows>{limits.meters.map(meter => <div key={meter.label} className="r mt"><span className="tx"><b>{meter.label}</b><small>{reset(meter)}</small></span><span className="sp" />
       <span className="bar"><i style={{ width: Math.min(100, meter.pct) + '%' }} /></span><span className="pc">{Math.round(meter.pct)}% used</span></div>)}</Rows>}
     {/* Loading (sc-states-2): the tab keeps its shape and the rows fill in, no words of its own */}
-    {loading && !limits?.meters.length && <div className="skel" aria-busy="true" aria-label={'Reading ' + name + '’s limits'}><i /><i /></div>}
-    {!loading && limits && !limits.meters.length && <p className="note">{limits.error ?? name + ' doesn’t report plan limits to Declar.'}</p>}
+    {loading && !limits?.meters.length && <div aria-busy="true" aria-label={'Reading ' + name + '’s limits'}>{held && <div className="skel"><i /><i /></div>}</div>}
+    {!loading && held && <div className="skel"><i /><i /></div>}
+    {!loading && !held && limits && !limits.meters.length && <p className="note">{limits.error ?? name + ' doesn’t report plan limits to Declar.'}</p>}
   </>
 }
 function resetText(iso: string) {

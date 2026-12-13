@@ -16,12 +16,12 @@ export const Banner = ({ icon, text, action, onAction, busy }: { icon: ReactNode
   <div className="d-banner">{typeof icon === 'string' ? <Icon name={icon} size={14} /> : icon}<span>{text}</span><span className="sp" />{action && <button className="d-btn on-window" disabled={busy} onClick={onAction}>{action}</button>}</div>
 
 // ---------- Loading: the page keeps its shape; rows fill in (sc-states-2)
-export function Loading({ id, area, view }: { id: string; area: Area; view?: string }) {
+export function Loading({ id, area, view, bars }: { id: string; area: Area; view?: string; bars: boolean }) {
   const title = area === 'overview' ? '' : areas[area].title + (view === 'tokens' ? ' tokens' : '')
   return <>
     <AreaBar id={id} area={area} view={view} open={false} onArea={() => undefined} right={null} />
     <div className="d-ph"><div className="row"><h1>{title || ' '}</h1></div><p>Reading .declar/system.json</p></div>
-    <div className="body"><div className="skel" aria-busy="true" aria-label="Reading the system"><i /><i /><i /><i /></div></div>
+    <div className="body" aria-busy="true" aria-label="Reading the system">{bars && <div className="skel"><i /><i /><i /><i /></div>}</div>
   </>
 }
 

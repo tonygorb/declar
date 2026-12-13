@@ -49,9 +49,9 @@ export function href(route: Route): string {
 }
 export const go = (route: Route) => { location.hash = href(route) }
 
-// Moving between places cross-fades (D012: fades 240 ms ease-out), and the sidebar and rail morph into each other
-// (view-transition-name d-nav, d-logo in app.css), with the View Transitions API where the browser has it and motion is welcome.
-const calm = matchMedia('(prefers-reduced-motion: reduce)')
+// Moving between places cross-fades (D081: 160 ms) and the sidebar and rail morph into each other (240 ms; view-transition-name
+// d-nav, d-logo in app.css), with the View Transitions API where the browser has it. Under reduced motion the fade stays and
+// the morph holds still (app.css).
 export function useRoute() {
   const [route, setRoute] = useState(() => parse(location.hash))
   const now = useRef(route)
@@ -64,7 +64,7 @@ export function useRoute() {
       const { entry: _a, ...from } = now.current as Route & { entry?: string }
       const { entry: _b, ...to } = next as Route & { entry?: string }
       const same = JSON.stringify(from) === JSON.stringify(to) || (from.page === 'first' && to.page === 'first')
-      if (same || !document.startViewTransition || calm.matches || document.visibilityState !== 'visible') { setRoute(next); return }
+      if (same || !document.startViewTransition || document.visibilityState !== 'visible') { setRoute(next); return }
       // A transition the browser skips (the tab went hidden mid-change) still lands the new page; only its animation is lost
       const shift = document.startViewTransition(() => flushSync(() => setRoute(next)))
       shift.ready.catch(() => undefined); shift.finished.catch(() => undefined); shift.updateCallbackDone.catch(() => undefined)
