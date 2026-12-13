@@ -396,11 +396,15 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
 export const disabledOnly = 'Disabled and decorative only. Not for text people read.'
 export function fixFor(system: System, finding: Finding, choice?: 'disabled' | 'readable'): Draft | undefined {
   if (finding.kind === 'contrast' && finding.token && choice === 'disabled' && finding.asks && system.tokens[finding.token]) return {
-    title: 'Mark ' + finding.token + ' disabled and decorative only',
+    // Short noun phrases, as other change titles (design questions, "Check asks first, build calls" 2)
+    title: finding.token + ' for disabled text only',
     rationale: 'Text that is only disabled or decorative doesn’t need to meet contrast. With this description, Contrast and Check leave ' + finding.token + ' out; its value stays as it is.',
     changes: [{ kind: 'token' as const, id: finding.token, value: { ...system.tokens[finding.token], description: disabledOnly } }]
   }
-  if (finding.kind === 'contrast' && finding.token && finding.pairs?.length) return contrastFix(system, finding.token, finding.pairs)
+  if (finding.kind === 'contrast' && finding.token && finding.pairs?.length) {
+    const fix = contrastFix(system, finding.token, finding.pairs)
+    return fix && finding.asks ? { ...fix, title: 'Readable ' + finding.token } : fix
+  }
   if (finding.kind === 'hard-coded' && finding.places?.length) {
     const byFile = new Map<string, Place[]>()
     for (const place of finding.places) byFile.set(place.file, [...(byFile.get(place.file) ?? []), place])

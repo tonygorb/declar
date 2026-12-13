@@ -122,11 +122,11 @@ export function CheckPage({ workspace, state, onReview }: { workspace: Workspace
   const shown = run.findings.filter(f => area === 'All' || f.area === area)
   const notChecked = failed.filter(f => area === 'All' || f.areas.includes(area as Area))
   const clean = run.clean
-  const act = async (finding: Finding) => {
+  const act = async (finding: Finding, choice?: 'disabled' | 'readable') => {
     const pending = state.pendingFix(finding)
     if (pending) return onReview(pending)
     setBusy(finding.id); setError('')
-    try { const proposal = await state.fix(finding.id); onReview(proposal.id) } catch (e) { setError((e as Error).message) } finally { setBusy('') }
+    try { const proposal = await state.fix(finding.id, choice); onReview(proposal.id) } catch (e) { setError((e as Error).message) } finally { setBusy('') }
   }
   const line = (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') + ' · checked ' + (ago(run.at) === 'just now' ? 'just now' : ago(run.at)) + ' on version ' + run.version
   return <>
@@ -142,7 +142,10 @@ export function CheckPage({ workspace, state, onReview }: { workspace: Workspace
         const pending = state.pendingFix(f)
         const label = pending ? 'Review fix' : f.action
         return <div className="pfw fr" key={f.id}><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b title={f.title}>{f.title}</b><small title={f.sub}>{f.sub}</small>
-          {label && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f)}>{label}</button>}
+          {/* A finding that asks carries both answers, as the conversation does: Disabled only first (build questions, "Check asks first, build calls" 3) */}
+          {f.asks && !pending ? <><button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f, 'disabled')}>Disabled only</button>
+            {f.action && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f, 'readable')}>Make it readable</button>}</>
+            : label && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f)}>{label}</button>}
           <button className="cv cvb" aria-label={open === f.id ? 'Hide where' : 'Show where'} aria-expanded={open === f.id} onClick={() => setOpen(open === f.id ? '' : f.id)}><Icon name={open === f.id ? 'caret-up' : 'caret-down'} size={12} /></button></div>
           {open === f.id && <div className="pfx"><Evidence finding={f} /></div>}</div>
       })}</div>}

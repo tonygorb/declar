@@ -102,13 +102,13 @@ test('Check runs the real steps on Starter: type.code’s finding, and its fix d
   const disabled = demoRequest(ws + '/check-fix', { id: ink, choice: 'disabled' }) as Proposal
   assert.deepEqual(disabled.changes.map(c => [c.id, (c.value as { description: string }).description]), [['ink.4', 'Disabled and decorative only. Not for text people read.']])
   let messages = (demoRequest(ws + '/threads') as Thread[])[0].messages
-  assert.deepEqual(messages.slice(-2).map(m => m.text), ['Disabled only', 'Drafted it: mark ink.4 disabled and decorative only.'])
+  assert.deepEqual(messages.slice(-2).map(m => m.text), ['Disabled only', 'Drafted it: ink.4 for disabled text only.'])
   demoRequest(ws + '/decision', { id: disabled.id, decision: 'reject' })
   // Make it readable: the nearest passing step of its own scale, and Declar says ink.4 then matches ink.3 before Apply
   const contrastFix = demoRequest(ws + '/check-fix', { id: ink, choice: 'readable' }) as Proposal
   assert.equal(contrastFix.changes.length, 1)
   messages = (demoRequest(ws + '/threads') as Thread[])[0].messages
-  assert.deepEqual(messages.slice(-2).map(m => m.text), ['Make it readable', 'Drafted it: point ink.4 at gray.500 in Light, gray.400 in Dark. ink.4 will then match ink.3.'])
+  assert.deepEqual(messages.slice(-2).map(m => m.text), ['Make it readable', 'Drafted it: readable ink.4. ink.4 will then match ink.3.'])
   demoRequest(ws + '/decision', { id: contrastFix.id, decision: 'apply' })
   const fix = demoRequest(ws + '/check-fix', { id: run.findings.find(f => f.token === 'type.code')!.id }) as Proposal
   demoRequest(ws + '/decision', { id: fix.id, decision: 'apply' })

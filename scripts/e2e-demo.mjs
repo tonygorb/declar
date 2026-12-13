@@ -115,7 +115,7 @@ try {
       step = 'make it readable'
       await page.getByRole('button', { name: 'Make it readable' }).first().click(); await page.waitForTimeout(300)
       await tab('Page')
-      await page.getByRole('heading', { name: /Point ink\.4 at gray\.500 in Light, gray\.400 in Dark/ }).first().waitFor({ timeout: 5000 })
+      await page.getByRole('heading', { name: 'Readable ink.4' }).first().waitFor({ timeout: 5000 })
       await tab('Conversation')
       await page.getByText('ink.4 will then match ink.3.', { exact: false }).first().waitFor({ timeout: 5000 })
       await tab('Page')
@@ -127,7 +127,7 @@ try {
       await page.getByRole('button', { name: 'Disabled only' }).last().waitFor({ timeout: 8000 })
       await page.getByRole('button', { name: 'Disabled only' }).last().click(); await page.waitForTimeout(300)
       await tab('Page')
-      await page.getByRole('heading', { name: 'Mark ink.4 disabled and decorative only' }).first().waitFor({ timeout: 5000 })
+      await page.getByRole('heading', { name: 'ink.4 for disabled text only' }).first().waitFor({ timeout: 5000 })
       await page.getByRole('button', { name: 'Apply change' }).first().click(); await page.waitForTimeout(400)
       step = 'duplicate fix'
       await page.evaluate(() => { location.hash = location.hash.replace(/\/changes\/.*$/, '/overview/check') }); await page.waitForTimeout(400)
