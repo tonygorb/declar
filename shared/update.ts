@@ -3,7 +3,8 @@
 // count, never formatting: a color written in sRGB in one release and in HSL in the next is the same color when it is the
 // same 8-bit value; an alias and the value it points at are compared by the value; "0px" and "0" are the same length.
 import { toRgb, type DtcgColor } from './color.ts'
-import { modesOf, resolveToken, type System } from './system.ts'
+import { cssName, modesOf, resolveToken, type System } from './system.ts'
+import { valueText } from './tokens.ts'
 
 type Json = Record<string, unknown>
 const isObject = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -63,4 +64,22 @@ export function updatePlan(current: System, incoming: System): UpdatePlan {
   }
   for (const id of [...Object.keys(current.tokens), ...Object.keys(current.unread ?? {})]) if (!has(incoming, id)) plan.kept.push(id)
   return plan
+}
+
+/** A value as the Replaces rows show it (sc-library-replaces): CSS text with every alias followed to its value, in a mode */
+export function shownValue(system: System, id: string, mode?: string, depth = 0): string {
+  if (!Object.hasOwn(system.tokens, id)) { const kept = system.unread?.[id]?.value; return typeof kept === 'string' ? kept : JSON.stringify(kept ?? '') }
+  try {
+    const token = resolveToken(system.tokens, id, mode)
+    return valueText(token.type, token.value, key => depth < 20 && Object.hasOwn(system.tokens, key) ? shownValue(system, key, mode, depth + 1) : 'var(' + cssName(key) + ')', true)
+  } catch { return valueText(system.tokens[id].type, system.tokens[id].value, key => 'var(' + cssName(key) + ')', true) }
+}
+/** What a Replaces row needs: the themes it changes in, and the value before and after in the first of them */
+export type ReplaceRow = { id: string; type: string; modes: string[]; before: string; after: string }
+export function replaceRows(current: System, incoming: System, plan: UpdatePlan): ReplaceRow[] {
+  const first = modesOf(incoming)[0]
+  return plan.replaces.map(item => {
+    const mode = item.modes[0] && item.modes[0] !== first ? item.modes[0] : undefined
+    return { id: item.id, type: (incoming.tokens[item.id] ?? current.tokens[item.id])?.type ?? 'other', modes: item.modes, before: shownValue(current, item.id, mode), after: shownValue(incoming, item.id, mode) }
+  })
 }

@@ -87,6 +87,9 @@ export type Token = z.infer<typeof tokenSchema>
 export type Change = z.infer<typeof changeSchema>
 export type EntryKind = keyof typeof section
 export type Draft = z.infer<typeof proposalInput>
+/** A Library release onto a repo that already has the system: what it replaces (the rows), which of them the person kept, and
+ *  the counts of what it adds, leaves unchanged and keeps (sc-library-replaces) */
+export type LibraryUpdate = { from: string; to: string; replaces: { id: string; type: string; modes: string[]; before: string; after: string }[]; skip: string[]; added: number; unchanged: number; kept: number }
 export type Proposal = Draft & {
   id: string; author: string; base: string; created: string
   status: 'pending' | 'applied' | 'rejected'
@@ -94,7 +97,7 @@ export type Proposal = Draft & {
   appliedRevision?: string
   // Where a change came from, when it is not a plain edit: a Library system duplicated into this repo (themes is unset until the question is answered),
   // or a system Declar drafted from the person's references. `thread` is the conversation it was made in.
-  origin?: { kind: 'library'; id: string; thread: string; themes?: 'all' | 'default' } | { kind: 'references'; thread: string }
+  origin?: { kind: 'library'; id: string; thread: string; themes?: 'all' | 'default'; /** Onto a repo that has an older release (sc-library-replaces) */ update?: LibraryUpdate } | { kind: 'references'; thread: string }
     // Import from Figma or a tokens file: the questions it asks (all modes or the first two; hidden variables or not) and their answers
     | { kind: 'figma'; thread: string; asks: ('modes' | 'hidden')[]; answers: { modes?: 'all' | 'default'; hidden?: 'keep' | 'leave' }
       // The same Figma file again (D089): each name it spells another way, on Keep the system's (the default) or Use the file's

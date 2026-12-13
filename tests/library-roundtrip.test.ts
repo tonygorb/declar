@@ -138,4 +138,8 @@ test('D072 PRD acceptance 4: Primer 11.10.1 onto a repo with 11.0.0, counted fro
   assert.equal(of('color.prettylights.syntax.invalid.illegal.bg').modes.length, 14)
   // Formatting is never a change: sRGB in 11.0.0 and HSL in 11.10.1, px and rem, a value and an alias to it
   for (const id of ['base.color.blue.0', 'base.color.black', 'text.body.size.large', 'base.size.16', 'base.duration.100']) assert.ok(plan.unchanged.includes(id), id)
+  // The row values, aliases followed: the theme it changes in, before and after
+  const { replaceRows } = await import('../shared/update.ts')
+  const rows = replaceRows(older, newer, plan)
+  assert.deepEqual(rows.find(row => row.id === 'fgColor.danger'), { id: 'fgColor.danger', type: 'color', modes: ['Light high contrast'], before: '#86061d', after: '#960d1e' })
 })
