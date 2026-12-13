@@ -2,6 +2,7 @@
 // and tools/more.py run_log(), change_rejected(), revert_drafted(): the change card under Declar's reply, the Changes list, and one
 // change page for every state (Now/After stage, why, "What changes" rows; Before/Now and Revert once applied, D042).
 // Every number is measured from the system (shared/changes.ts); every value is the system's own.
+import { Prose } from './reply.tsx'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { changesLine, describe, rangeText, stageOf, statusOf, touches, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
@@ -93,8 +94,10 @@ export function ChangeRows({ workspace, proposal, applied }: { workspace: Worksp
     const change = proposal.changes[row.index]
     const detail = rowDetail(workspace, proposal, change, row, applied, around?.[row.index])
     const on = open === row.index
-    return <div className="pfw" key={row.index}><div className="pf"><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.name}</b><small title={row.what}>{row.what}</small>
-      {detail && <button className="cv cvb" aria-expanded={on} aria-label={on ? 'Hide' : 'Show'} onClick={() => setOpen(on ? undefined : row.index)}><Icon name={on ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
+    const toggle = () => setOpen(on ? undefined : row.index)
+    // The whole row opens it, not only the chevron (live re-test, 13 Dec); the chevron stays the keyboard's way in
+    return <div className="pfw" key={row.index}><div className={cx('pf', !!detail && 'tap')} onClick={detail ? toggle : undefined}><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.name}</b><small title={row.what}>{row.what}</small>
+      {detail && <button className="cv cvb" aria-expanded={on} aria-label={on ? 'Hide' : 'Show'} onClick={event => { event.stopPropagation(); toggle() }}><Icon name={on ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
       {on && detail && <div className="pfx">{detail}</div>}</div>
   })}</div>
 }
@@ -140,7 +143,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
     <div className="body">
       {stale && <StaleBanner onRedraft={onRedraft} />}
       {stage && (stage.now || stage.after) && <CompareStage stage={stage} applied={applied} />}
-      <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}{proposal.rationale}</div></div>
+      <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>
       <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{touches(proposal)}</small></h2>
         <ChangeRows workspace={workspace} proposal={proposal} applied={applied} /></div>
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}

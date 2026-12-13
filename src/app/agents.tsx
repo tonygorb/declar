@@ -1,4 +1,5 @@
 // Outside agents (design flow "Outside agents"): the Connect dialog, Settings' list of connected agents, and a change an agent drafted.
+import { Prose } from './reply.tsx'
 import { useCallback, useEffect, useState } from 'react'
 import { cssValue, resolveToken, type Proposal, type Token } from '../../shared/system.ts'
 import { stageOf } from '../../shared/changes.ts'
@@ -184,7 +185,7 @@ export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }:
     <div className="body">
       {stale && <StaleBanner onRedraft={onRedraft} />}
       {stage && (stage.now || stage.after) && <CompareStage stage={stage} applied={proposal.status === 'applied'} />}
-      <div className="blk"><div className="why"><small>Why, from {agent}</small>{proposal.rationale}</div></div>
+      <div className="blk"><div className="why"><small>Why, from {agent}</small><Prose text={proposal.rationale} system={workspace.system} /></div></div>
       <div className="blk"><h2 className="s">What changes<small>{tokens === proposal.changes.length ? plural(tokens, 'token') : plural(proposal.changes.length, 'change')}</small></h2>
         <ChangeRows workspace={workspace} proposal={proposal} applied={proposal.status === 'applied'} /></div>
       <div className="via"><AgentMark name={agent as AgentName} size={14} />{agent}{agent === 'Cursor' ? ', working in Cursor,' : agent === 'Claude Code' || agent === 'Codex' || agent === 'Grok Build' ? ', working in your terminal,' : ''} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>

@@ -368,7 +368,7 @@ function App() {
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)} />}</>
       else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)} /><FloatBar checks={checker.label} /></>
       else if (entry?.origin?.kind === 'agent') page = <>{bar}<AgentDraft workspace={workspace} proposal={entry} onDecide={decide(entry.id)} checks={checker.label} onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} /></>
-      else if (entry && isCodeChange(entry)) page = <>{bar}<CodeChange workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} checks={checker.label} /></>
+      else if (entry && isCodeChange(entry)) page = <>{bar}<CodeChange key={entry.id} workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label} /></>
       else if (area === 'overview' && lib) page = <>{bar}<PageHead title={workspace.system.name} line={libraryLine(lib)}
         acts={<a className="d-btn quiet" href={lib.source} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Source</a>} />
         <div className="body"><Overview workspace={workspace} onReview={review} shown={(['color', 'typography', 'spacing', 'radius', 'elevation', 'motion'] as Area[]).filter(a => n[a])} /></div>{compact && <div className="fb"><span className="fr">{publish}</span></div>}</>

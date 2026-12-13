@@ -90,3 +90,32 @@ export function showsNext(messages: { role: string }[], index: number, running: 
 /** D068 (card 13 Dec 00:57): an agent picked from the menu that Send opened sends the message, if that agent is ready.
  *  A pick made any other way, or a menu closed without a pick, sends nothing. */
 export const sendsOnPick = (askedBySend: boolean, state?: { state: string }) => askedBySend && state?.state === 'ready'
+
+/** One CSS edit as the change table reads it (design spacing-change: Line, Rule, Sets, Now, After): the rules it touches, the
+ *  properties whose value it changes, and each value before and after. Lines that aren't plain declarations give no cells. */
+export function cssEditCells(edit: { before: string; after: string }) {
+  const decls = (text: string, selector = '') => {
+    const out = new Map<string, { selector: string; value: string }>()
+    for (const line of text.split('\n')) {
+      const brace = line.indexOf('{')
+      const sel = brace >= 0 ? line.slice(0, brace).trim() : selector
+      if (brace >= 0) selector = sel
+      const body = (brace >= 0 ? line.slice(brace + 1) : line).replace(/\}\s*$/, '')
+      for (const part of body.split(';')) {
+        const m = /^\s*(--[\w-]+|[a-z-]+)\s*:\s*(.+?)\s*$/i.exec(part)
+        if (m) out.set(sel + '\u0000' + m[1], { selector: sel, value: m[2] })
+      }
+    }
+    return out
+  }
+  const was = decls(edit.before), now = decls(edit.after)
+  const keys = [...new Set([...was.keys(), ...now.keys()])].filter(key => was.get(key)?.value !== now.get(key)?.value)
+  if (!keys.length) return undefined
+  const prop = (key: string) => key.split('\u0000')[1]
+  return {
+    rule: [...new Set(keys.map(key => (was.get(key) ?? now.get(key))!.selector).filter(Boolean))].join(', '),
+    sets: keys.map(prop).join(', '),
+    now: keys.map(key => was.get(key)?.value ?? 'Not set').join(', '),
+    after: keys.map(key => now.get(key)?.value ?? 'Removed').join(', ')
+  }
+}

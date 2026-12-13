@@ -1,6 +1,7 @@
 // Check (build step 7), from the design check() and tools/loop.py spacing_change(): the findings page
 // (filters by area, one row per finding with its one action, the evidence under its row, clean areas in one line), a
 // finding's fix as a change that edits the code, and the check status the Overview and the floating bar show.
+import { Prose } from './reply.tsx'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { CheckEvent, CheckRun } from '../../server/check.ts'
 import { checkAreas, checkSteps, type Area, type Finding, type Place } from '../../shared/check.ts'
@@ -9,7 +10,7 @@ import type { Thread, Workspace } from '../../shared/workspace.ts'
 import { api, request, stream } from '../api.ts'
 import './adopt.css'
 import { Icon, RepoTile } from './icons.tsx'
-import { plural, version } from './model.ts'
+import { cssEditCells, plural, version } from './model.ts'
 import { ago } from './pages.tsx'
 import { WorkStage, type StagePill } from './references.tsx'
 import { areas as areaTitles, href } from './route.ts'
@@ -167,15 +168,21 @@ export function FindingRows({ state, onReview }: { state: CheckState; onReview: 
 }
 
 // ---------- A change that edits the code (a Check fix), as the design's spacing-change: why, every line as a table, the full diff and what was left alone
-export function CodeChange({ workspace, proposal, finding, onDecide, checks }: { workspace: Workspace; proposal: Proposal; finding?: Finding; onDecide: (decision: 'apply' | 'reject') => Promise<void>; checks?: string }) {
+export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, checks }: { workspace: Workspace; proposal: Proposal; finding?: Finding; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo?: () => Promise<void>; checks?: string }) {
   const [open, setOpen] = useState('')
   const [error, setError] = useState('')
   const repo = workspace.repo.id
   const edits = proposal.changes.flatMap(c => c.kind === 'code' && c.value ? c.value.edits.map(e => ({ file: c.id, ...e })) : [])
   const files = [...new Set(edits.map(e => e.file))]
   const pending = proposal.status === 'pending'
-  const decide = (d: 'apply' | 'reject') => onDecide(d).catch(e => setError((e as Error).message))
-  const acts = pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button><button className="d-btn primary" onClick={() => void decide('apply')}>Apply change</button></>
+  // One decision at a time: a second click while the first is on its way would ask the server twice and show its
+  // "already reviewed" error over the Rejected state (live re-test, 13 Dec)
+  const [busy, setBusy] = useState(false)
+  const run = (action: () => Promise<void>) => { setBusy(true); setError(''); action().catch(e => setError((e as Error).message)).finally(() => setBusy(false)) }
+  const decide = (d: 'apply' | 'reject') => run(() => onDecide(d))
+  // As on every change page (D042): a rejected change can be undone
+  const acts = pending ? <><button className="d-btn quiet" disabled={busy} onClick={() => decide('reject')}>Reject</button><button className="d-btn primary" disabled={busy} onClick={() => decide('apply')}>Apply change</button></>
+    : proposal.status === 'rejected' && onUndo ? <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button> : undefined
   const status = <><span className={cx('d-status', !pending && proposal.status)}>{pending ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</span>
     <span className="dim">&nbsp;· {plural(edits.length, 'line')} of code{proposal.status === 'applied' ? ' · version ' + (1 + workspace.proposals.filter(p => p.status === 'applied' && p.created <= proposal.created).length) : ''} · by {proposal.author}</span></>
   const places = new Map((finding?.places ?? []).map(p => [p.file + ':' + p.line, p]))
@@ -188,16 +195,22 @@ export function CodeChange({ workspace, proposal, finding, onDecide, checks }: {
     return <span className={swap ? undefined : 'o'}>{parts.map((part, i) => i % 2 ? <u key={i}>{swap ? token : part}</u> : part)}</span>
   }
   return <>
-    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} acts={acts || undefined} />
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} acts={acts} />
     <div className="body">
-      <div className="blk"><div className="why">{proposal.rationale}</div></div>
+      <div className="blk"><div className="why"><Prose text={proposal.rationale} system={workspace.system} /></div></div>
       <div className="blk"><h2 className="s">What changes<small>{plural(edits.length, 'line')}{finding ? steady ? ' · nothing moves on screen' : ' · other modes follow the token' : ''}</small></h2>
         <div className="sptbl"><div className="h"><span>Line</span><span>Rule</span><span>Sets</span><span>Now</span><span>After</span></div>
-          {edits.map(e => { const p = places.get(e.file + ':' + e.line); return <div key={e.file + e.line}><span className="n">{e.line}</span><span className="r" title={files.length > 1 ? e.file : undefined}>{p?.selector ?? e.file}</span><span>{p?.property ?? ''}</span>{cell(p, e.before, false)}{cell(p, e.after, true)}</div> })}
+          {edits.map(e => {
+            const p = places.get(e.file + ':' + e.line)
+            // An agent's edit has no Check finding: the cells come from the CSS lines themselves (live re-test, 13 Dec)
+            const c = p ? undefined : cssEditCells(e)
+            return <div key={e.file + e.line}><span className="n">{e.line}</span><span className="r" title={files.length > 1 || (c && !c.rule) ? e.file : undefined}>{p?.selector ?? (c?.rule || e.file)}</span><span>{p?.property ?? c?.sets ?? ''}</span>
+              {c ? <><span className="o" title={c.now}>{c.now}</span><span title={c.after}>{c.after}</span></> : <>{cell(p, e.before, false)}{cell(p, e.after, true)}</>}</div>
+          })}
         </div></div>
       <div className="pfl">
-        {files.map(file => { const n = edits.filter(e => e.file === file).length; return <div className="pfw" key={file}><div className="pf"><span className="pi"><Icon name={/\.(css|scss)$/.test(file) ? 'file-css' : 'file-code'} size={14} /></span><b>{file}</b><small>the full diff · +{n} −{n}</small>
-          <button className="cv cvb" aria-expanded={open === file} aria-label="Show the diff" onClick={() => setOpen(open === file ? '' : file)}><Icon name={open === file ? 'caret-up' : 'caret-down'} size={12} /></button></div>
+        {files.map(file => { const n = edits.filter(e => e.file === file).length; return <div className="pfw" key={file}><div className="pf tap" onClick={() => setOpen(open === file ? '' : file)}><span className="pi"><Icon name={/\.(css|scss)$/.test(file) ? 'file-css' : 'file-code'} size={14} /></span><b>{file}</b><small>the full diff · +{n} −{n}</small>
+          <button className="cv cvb" aria-expanded={open === file} aria-label="Show the diff" onClick={event => { event.stopPropagation(); setOpen(open === file ? '' : file) }}><Icon name={open === file ? 'caret-up' : 'caret-down'} size={12} /></button></div>
           {open === file && <div className="pfx"><div className="dblk">{edits.filter(e => e.file === file).flatMap(e => [
             ...diffRows(e)])}</div></div>}</div> })}
         {finding?.left && <div className="pfw"><div className="pf"><span className="pi"><Icon name="eye-slash" size={14} /></span><b>Left as they are</b><small>{plural(finding.left.count, 'other ' + finding.literal + ' value')}: {finding.left.why}</small></div></div>}

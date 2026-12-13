@@ -32,11 +32,13 @@ test('a follow-up folds into the pending draft, and Undo revision restores it', 
   assert.ok(all[0].revised?.at)
   assert.equal(all[0].id, draft.id, 'the same change')
   assert.equal(all[0].title, 'Draft from 3 references')
+  assert.equal(all[0].rationale, 'Wider steps.', 'the description follows the latest take')
 
   store.undoRevision(repo, draft.id)
   all = store.workspace(repo).proposals
   assert.deepEqual(all[0].changes.map(change => change.id), ['space.1', 'space.2'])
   assert.equal(all[0].revised, undefined)
+  assert.equal(all[0].rationale, 'From the references.')
   assert.deepEqual(store.threads(repo)[0].messages[0].next?.map(step => step.label), ['Apply'], 'Undo revision goes once used')
   assert.throws(() => store.undoRevision(repo, draft.id), /no revision/)
 })

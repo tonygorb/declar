@@ -151,6 +151,11 @@ html, body { margin: 0; background: var(--page); }
    first turn's auto margin does the pinning instead. */
 .left .d-thread { overflow-y: auto; overscroll-behavior: contain; justify-content: flex-start; }
 .left .d-thread > :first-child { margin-top: auto; }
+/* Nothing in a reply sets the conversation's width (live re-test, 13 Dec): a long next step or a long code pill wraps inside
+   the panel instead of pushing the turn past its edge. */
+.d-thread > * { min-width: 0; }
+.d-next .d-btn { max-width: 100%; height: auto; min-height: 32px; padding-block: 6px; white-space: normal; text-align: left; }
+.d-tk, .d-hex { max-width: 100%; height: auto; min-height: 20px; } .d-tk > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .d-thread:focus:not(:focus-visible) { outline: none; }
 
 /* ---------- D066 and D067, ported from the design (system/components.css, rev 902) */

@@ -14,3 +14,9 @@ a.li { color: inherit; text-decoration: none; }
 .cmp { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .cmp .cc { min-width: 0; }
 .cmp .cl, .cmp .cf { flex-wrap: wrap; overflow-wrap: anywhere; }
+
+/* A row that opens (its diff, its values): the whole row is the target, with a quiet hover (live re-test, 13 Dec) */
+.pf.tap { cursor: pointer; } .pf.tap:hover { background: var(--hover); }
+/* A long diff line wraps instead of being cut off (live re-test, 13 Dec) */
+.pfx .dl code { white-space: pre-wrap; overflow-wrap: anywhere; text-overflow: clip; }
+.pfx .dl { align-items: start; } .pfx .dl > span { line-height: 28px; } .pfx .dl code { padding: 4px 0; line-height: 20px; }

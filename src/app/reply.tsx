@@ -35,3 +35,16 @@ export function Reply({ text, system, onToken }: { text: string; system?: System
     }
   }}>{text.replace(/\n*Options:[^\n]*$/, '')}</Markdown>
 }
+
+/** A change's description, as the agent wrote it: `code` becomes the D067 pill (a color token with its swatch), never raw
+ *  backticks or monospace (live re-test, 13 Dec). The rest stays plain text. */
+export function Prose({ text, system }: { text: string; system?: System }) {
+  return <>{text.split(/(`[^`\n]+`)/).map((part, i) => {
+    if (!/^`.+`$/.test(part)) return part
+    const name = part.slice(1, -1)
+    if (new RegExp('^' + hexRe.source + '$', 'i').test(name)) return <span key={i} className="d-hex"><span className="d-sw" style={{ background: name }} />{name}</span>
+    const token = system?.tokens[name]
+    const swatch = token && token.type === 'color' && system ? css(system, name) : ''
+    return <span key={i} className="d-tk">{swatch && <span className="d-sw" style={{ background: swatch }} />}{pieces(name)}</span>
+  })}</>
+}
