@@ -90,12 +90,56 @@ const claudeEntry = { type: 'stdio', command: 'declar', args: ['mcp', '--repo', 
 // Two-space JSON with short lists of values on one line, as the design draws the file
 const pretty = (value: unknown) => JSON.stringify(value, null, 2).replace(/\[\s+((?:"(?:[^"\\]|\\.)*"|[-\w.]+)(?:,\s+(?:"(?:[^"\\]|\\.)*"|[-\w.]+))*)\s+\]/g, (_all, list: string) => '[' + list.replace(/,\s+/g, ', ') + ']') + '\n'
 const jsonWith = (existing: Parsed | undefined, entry: unknown) => pretty({ ...existing, mcpServers: { ...existing?.mcpServers, [serverName]: entry } })
+/** The text of a JSON file with one member of its top-level `mcpServers` object cut out, and nothing else touched (byte for
+ *  byte): the member, and the comma and space that separated it. Undefined when the file has no such member. */
+export function withoutMember(text: string, name: string) {
+  // Scans one JSON value from i; returns where it ends. Strings are skipped whole, so braces inside them don't count.
+  const skipString = (i: number) => { for (i++; i < text.length; i++) { if (text[i] === '\\') i++; else if (text[i] === '"') return i + 1 } return i }
+  const skipValue = (i: number): number => {
+    if (text[i] === '"') return skipString(i)
+    if (text[i] !== '{' && text[i] !== '[') { while (i < text.length && !/[,}\]\s]/.test(text[i])) i++; return i }
+    let depth = 0
+    for (; i < text.length; i++) {
+      if (text[i] === '"') { i = skipString(i) - 1; continue }
+      if (text[i] === '{' || text[i] === '[') depth++
+      else if ((text[i] === '}' || text[i] === ']') && --depth === 0) return i + 1
+    }
+    return i
+  }
+  const ws = (i: number) => { while (/\s/.test(text[i] ?? '')) i++; return i }
+  // Members of the object that opens at `open`: [key, start of key, end of value]
+  const members = (open: number) => {
+    const out: [string, number, number][] = []
+    let i = ws(open + 1)
+    while (text[i] === '"') {
+      const keyEnd = skipString(i), key = JSON.parse(text.slice(i, keyEnd)) as string
+      const valueStart = ws(ws(keyEnd) + 1), valueEnd = skipValue(valueStart)
+      out.push([key, i, valueEnd])
+      i = ws(valueEnd); if (text[i] === ',') i = ws(i + 1)
+    }
+    return out
+  }
+  const root = ws(0)
+  if (text[root] !== '{') return undefined
+  const servers = members(root).find(([key]) => key === 'mcpServers')
+  if (!servers) return undefined
+  const open = ws(ws(skipString(servers[1])) + 1)
+  if (text[open] !== '{') return undefined
+  const list = members(open), at = list.findIndex(([key]) => key === name)
+  if (at < 0) return undefined
+  const [, start, end] = list[at]
+  // Cut from the end of the member before to this one's end (a comma that led into it goes too), or, for the first, up to the next
+  if (at > 0) return text.slice(0, list[at - 1][2]) + text.slice(end)
+  if (list.length > 1) return text.slice(0, start) + text.slice(list[1][1])
+  return text.slice(0, open + 1) + text.slice(ws(end))
+}
 /** The table of [mcp_servers.declar] in a config.toml, if there is one: its text and the repo it points at. */
 function codexTable(text: string) {
   const start = text.search(/^\[mcp_servers\.declar\]\s*$/m)
   if (start < 0) return undefined
   const rest = text.slice(start)
-  const end = rest.slice(1).search(/^\[/m)
+  // The table runs to the next header that isn't one of its own subtables ([mcp_servers.declar.env])
+  const end = rest.slice(1).search(/^\[(?!mcp_servers\.declar\.)/m)
   const table = end < 0 ? rest : rest.slice(0, end + 1)
   // args may span lines (grok writes one value a line)
   const repo = table.match(/^args\s*=\s*\[[^\]]*"--repo"\s*,\s*"((?:[^"\\]|\\.)*)"/m)?.[1]
@@ -314,8 +358,8 @@ export function disconnectAgent(repo: Repo, id: AgentId, toolNames: string[], ap
   const spec = specOf(repo, id, app)
   if (id === 'grok') {
     if (existsSync(spec.file) && codexTable(readFileSync(spec.file, 'utf8'))) {
-      if (have('grok')) run('grok', ['mcp', 'remove', serverName, '--scope', 'project'], app ?? repo.path)
-      else { const text = readFileSync(spec.file, 'utf8'), table = codexTable(text)!; write(spec.file, text.slice(0, table.start) + text.slice(table.start + table.length)) }
+      // Declar cuts out only its own table, so every other line of the file stays as it was, byte for byte
+      const text = readFileSync(spec.file, 'utf8'), table = codexTable(text)!; write(spec.file, text.slice(0, table.start) + text.slice(table.start + table.length))
       // The file only held Declar: remove it (and its folder) rather than leave an empty config in the repo
       if (!readFileSync(spec.file, 'utf8').trim()) { rmSync(spec.file); try { rmdirSync(dirname(spec.file)) } catch { /* the folder holds more */ } }
     }
@@ -329,9 +373,10 @@ export function disconnectAgent(repo: Repo, id: AgentId, toolNames: string[], ap
     if (existing?.mcpServers?.[serverName]) {
       const { [serverName]: _gone, ...rest } = existing.mcpServers
       const { mcpServers: _servers, ...others } = existing
-      // The file only held Declar: remove it rather than leave an empty config in the repo
+      // The file only held Declar: remove it rather than leave an empty config in the repo. Otherwise only Declar's entry
+      // is cut out of the text, and every other entry stays byte for byte.
       if (!Object.keys(rest).length && !Object.keys(others).length) rmSync(spec.file)
-      else write(spec.file, pretty({ ...others, mcpServers: rest }))
+      else write(spec.file, withoutMember(readFileSync(spec.file, 'utf8'), serverName) ?? pretty({ ...others, mcpServers: rest }))
     }
   }
   if (app) { unlink(repo, app, id); if (!links(repo).some(l => l.path === app)) unpin(repo, app) }

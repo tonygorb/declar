@@ -203,3 +203,50 @@ test('a settings file Declar can’t write fails before anything is written, in 
     assert.equal(readFileSync(file, 'utf8'), '{}\n', 'nothing half-written')
   } finally { chmodSync(file, 0o644); rmSync(file) }
 })
+
+test('Disconnect cuts out only Declar’s entry: every other entry stays byte for byte; a file that held only Declar goes', () => {
+  const mcp = join(path, '.mcp.json')
+  // Hand-formatted on purpose: odd spacing, a one-line entry, a key after mcpServers, a string with braces and a quote
+  const others = `{
+  "mcpServers": {
+    "figma":   { "command": "figma-mcp", "args": ["--port","3845"] },
+    "declar": {
+      "command": "declar",
+      "args": ["mcp", "--repo", "."]
+    },
+    "notes": {"command": "notes", "env": {"X": "a } \\" {"}}
+  },
+  "other": true
+}
+`
+  writeFileSync(mcp, others)
+  agents.disconnectAgent(repo, 'claude-code', tools)
+  assert.equal(readFileSync(mcp, 'utf8'), others.replace(`
+    "declar": {
+      "command": "declar",
+      "args": ["mcp", "--repo", "."]
+    },`, ''))
+  // Declar first, and Declar last
+  writeFileSync(mcp, '{"mcpServers":{"declar":{"command":"declar"},"a":{"command":"a"}}}')
+  agents.disconnectAgent(repo, 'claude-code', tools)
+  assert.equal(readFileSync(mcp, 'utf8'), '{"mcpServers":{"a":{"command":"a"}}}')
+  writeFileSync(mcp, '{"mcpServers":{"a":{"command":"a"}, "declar":{"command":"declar"}}}')
+  agents.disconnectAgent(repo, 'claude-code', tools)
+  assert.equal(readFileSync(mcp, 'utf8'), '{"mcpServers":{"a":{"command":"a"}}}')
+  // Only Declar: the file goes
+  writeFileSync(mcp, '{\n  "mcpServers": {\n    "declar": { "command": "declar" }\n  }\n}\n')
+  agents.disconnectAgent(repo, 'claude-code', tools)
+  assert.equal(existsSync(mcp), false)
+
+  const grok = join(path, '.grok', 'config.toml')
+  mkdirSync(join(path, '.grok'), { recursive: true })
+  const before = '# my settings\n[mcp_servers.figma]\ncommand = "figma"\n\n'
+  const ours = '[mcp_servers.declar]\ncommand = "declar"\nargs = [\n    "mcp",\n    "--repo",\n    ".",\n]\nenabled = true\n\n[mcp_servers.declar.env]\nA = "1"\n'
+  const after = '[mcp_servers.notes]\ncommand = "notes"\n'
+  writeFileSync(grok, before + ours + after)
+  agents.disconnectAgent(repo, 'grok', tools)
+  assert.equal(readFileSync(grok, 'utf8'), before + after)
+  writeFileSync(grok, ours)
+  agents.disconnectAgent(repo, 'grok', tools)
+  assert.equal(existsSync(grok), false)
+})
