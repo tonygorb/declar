@@ -48,13 +48,16 @@ export function keepDefaultThemes(system: System): System {
   const modes = modesOf(system)
   if (modes.length <= 2) return system
   const keep = new Set(modes.slice(1, 2))
-  const tokens = Object.fromEntries(Object.entries(system.tokens).map(([id, token]) => {
-    if (!token.modes) return [id, token]
-    const kept = Object.fromEntries(Object.entries(token.modes).filter(([mode]) => keep.has(mode)))
-    const { modes: _, ...rest } = token
-    return [id, Object.keys(kept).length ? { ...rest, modes: kept } : rest]
-  }))
-  return validateSystem({ ...system, modes: modes.slice(0, 2), tokens })
+  const trim = <T extends { modes?: Record<string, unknown> }>(item: T): T => {
+    if (!item.modes) return item
+    const kept = Object.fromEntries(Object.entries(item.modes).filter(([mode]) => keep.has(mode)))
+    const { modes: _, ...rest } = item
+    return (Object.keys(kept).length ? { ...rest, modes: kept } : rest) as T
+  }
+  const tokens = Object.fromEntries(Object.entries(system.tokens).map(([id, token]) => [id, trim(token)]))
+  // Values kept as written lose the other themes the same way (D072)
+  const unread = system.unread && Object.fromEntries(Object.entries(system.unread).map(([id, item]) => [id, trim(item)]))
+  return validateSystem({ ...system, modes: modes.slice(0, 2), tokens, ...(unread ? { unread } : {}) })
 }
 
 /** The one change: the system's modes, then every token, with the library's own words in the rationale. */
@@ -65,7 +68,11 @@ export function libraryChange(id: string, themes: 'all' | 'default'): Draft {
   const modes = modesOf(system)
   const changes: Change[] = [
     ...(modes.length ? [{ kind: 'modes' as const, id: 'modes' as const, value: modes }] : []),
-    ...Object.entries(system.tokens).map(([key, value]) => ({ kind: 'token' as const, id: key, value }))
+    ...Object.entries(system.tokens).map(([key, value]) => ({ kind: 'token' as const, id: key, value })),
+    // D072: what Declar can't read yet, the groups' own words and the source's order come in too
+    ...Object.entries(system.unread ?? {}).map(([key, value]) => ({ kind: 'unread' as const, id: key, value })),
+    ...Object.entries(system.groups ?? {}).map(([key, value]) => ({ kind: 'group' as const, id: key, value })),
+    ...(system.order?.length ? [{ kind: 'order' as const, id: 'order' as const, value: system.order }] : [])
   ]
   const { counts } = entry
   return {

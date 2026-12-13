@@ -14,18 +14,18 @@
    "license": "Simple Icons 16.0.0 (CC0-1.0); the mark belongs to its owner"
   },
   "strip": [
-   "#1f883d",
-   "#0969da",
-   "#1f2328",
-   "#59636e"
+   "hsl(137.1 62.9 32.7)",
+   "hsl(212.4 92.1 44.5)",
+   "hsl(213.3 12.7 13.9)",
+   "hsl(211.4 10.6 39)"
   ],
-  "font": "Mona Sans VF, -apple-system, BlinkMacSystemFont, Segoe UI, Noto Sans Backtick Fix, Noto Sans, Helvetica, Arial, sans-serif, Apple Color Emoji, Segoe UI Emoji",
+  "font": "ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono, monospace",
   "counts": {
-   "tokens": 880,
-   "color": 855,
+   "tokens": 1488,
+   "color": 1205,
    "typography": 14,
-   "spacing": 6,
-   "radius": 5
+   "spacing": 50,
+   "radius": 41
   },
   "modes": [
    "Light",
@@ -43,9 +43,9 @@
    "Dark tritanopia high contrast",
    "Dark dimmed high contrast"
   ],
-  "aliases": 187,
-  "bytes": 64801,
-  "description": "GitHub’s design system, from @primer/primitives 11.10.1 (MIT). Colors in 14 themes, text styles, spacing and radius. Shadows, borders, motion and deprecated names are not included."
+  "aliases": 979,
+  "bytes": 87821,
+  "description": "GitHub’s design system, from @primer/primitives 11.10.1 (MIT), in full: every token in 14 themes with Primer’s own names, aliases and notes. Touch-pointer sizes (4) wait for a second setting beside the themes."
  },
  {
   "id": "tailwind",
@@ -69,15 +69,15 @@
   ],
   "font": "-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica Neue, Noto Sans, Arial, sans-serif, Apple Color Emoji, Segoe UI Emoji, Segoe UI Symbol, Noto Color Emoji",
   "counts": {
-   "tokens": 369,
-   "color": 275,
-   "typography": 12,
+   "tokens": 419,
+   "color": 288,
+   "typography": 3,
    "spacing": 1,
-   "radius": 8
+   "radius": 9
   },
   "modes": [],
   "aliases": 0,
-  "bytes": 4881,
-  "description": "Tailwind CSS’s default theme, from tailwindcss 4.3.5 (MIT): colors, fonts, text sizes, spacing, radius and shadows. Animations, tracking and aspect ratios are not included."
+  "bytes": 6776,
+  "description": "Tailwind CSS’s default theme, from tailwindcss 4.3.5 (MIT), in full: every variable theme.css writes, in its order."
  }
 ]

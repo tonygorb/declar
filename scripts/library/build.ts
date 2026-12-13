@@ -39,7 +39,7 @@ for (const entry of converters) {
     mark: { path, hex: '#' + brand.hex, slug: converted.mark, license: 'Simple Icons ' + iconsVersion + ' (CC0-1.0); the mark belongs to its owner' },
     strip: converted.strip.map(hex).filter(Boolean),
     font: fontToken ? [fontToken[1].value].flat().join(', ') : undefined,
-    counts: { tokens: tokens.length, color: area('color'), typography: area('typography'), spacing: area('spacing'), radius: area('radius') },
+    counts: { tokens: tokens.length + Object.keys(system.unread ?? {}).length, color: area('color'), typography: area('typography'), spacing: area('spacing'), radius: area('radius') },
     modes: system.modes ?? [], aliases: tokens.filter(([, token]) => isAlias(token.value)).length, bytes: data.length,
     description: system.description
   })

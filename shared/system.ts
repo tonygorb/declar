@@ -338,6 +338,9 @@ function normalize(type: unknown, value: unknown): unknown {
  * Builds tokens from a first-mode tree and one tree per other mode.
  * A key that only appears in another mode must already exist in `existing`.
  */
+// A value the token schema read whole: nothing in it was dropped (a shadow's extra `alpha`, say). Key order doesn't count.
+const canon = (value: unknown): unknown => Array.isArray(value) ? value.map(canon) : isObject(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canon(value[key])])) : value
+const whole = (read: unknown, given: unknown) => JSON.stringify(canon(read)) === JSON.stringify(canon(given))
 function build(base: Map<string, Raw>, perMode: Record<string, Map<string, Raw>>, existing: System['tokens'], modes: string[], issues: string[], unread: Map<string, Unread> = new Map()) {
   // A value Declar can't read comes in as written, with its other modes (D072: nothing is dropped)
   const keep = (key: string, entry: Raw, reason: string) => {
@@ -356,8 +359,9 @@ function build(base: Map<string, Raw>, perMode: Record<string, Map<string, Raw>>
   const tokens = new Map<string, Token>()
   for (const [key, entry] of base) {
     const type = typeOf(key)
-    const parsed = tokenSchema.safeParse({ type, value: normalize(type, entry.value), ...(typeof entry.description === 'string' ? { description: entry.description } : {}), ...flags(entry) })
-    if (parsed.success) tokens.set(key, parsed.data)
+    const value = normalize(type, entry.value)
+    const parsed = tokenSchema.safeParse({ type, value, ...(typeof entry.description === 'string' ? { description: entry.description } : {}), ...flags(entry) })
+    if (parsed.success && whole(parsed.data.value, value)) tokens.set(key, parsed.data)
     else keep(key, entry, typeof type === 'string' && (tokenTypes as readonly string[]).includes(type) ? keptReasons.value : keptReasons.unread)
   }
   for (const [mode, map] of Object.entries(perMode)) {
@@ -365,8 +369,9 @@ function build(base: Map<string, Raw>, perMode: Record<string, Map<string, Raw>>
       if (unread.has(key)) continue
       const current = tokens.get(key) ?? (Object.hasOwn(existing, key) ? structuredClone(existing[key]) : undefined)
       if (!current) { if (!base.has(key)) issues.push(key + ' has a ' + mode + ' value but no ' + (modes[0] ?? 'base') + ' value.'); continue }
-      const parsed = tokenSchema.safeParse({ ...current, value: normalize(current.type, entry.value) })
-      if (!parsed.success) {
+      const value = normalize(current.type, entry.value)
+      const parsed = tokenSchema.safeParse({ ...current, value })
+      if (!parsed.success || !whole(parsed.data.value, value)) {
         // One mode Declar can't read keeps the whole token as written
         const first = base.get(key)
         if (first) { tokens.delete(key); keep(key, first, keptReasons.value) } else issues.push(key + ' has an unsupported ' + mode + ' value.')

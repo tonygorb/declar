@@ -27,7 +27,8 @@ test('every Library system is a valid DTCG system, with real counts and a sane s
   for (const entry of index) {
     const { system } = library.librarySystem(entry.id)
     assert.equal(validateSystem(system).name, entry.name)
-    assert.equal(Object.keys(system.tokens).length, entry.counts.tokens)
+    // Kept-as-written values count as tokens: they are rows in Tokens too (D072)
+    assert.equal(Object.keys(system.tokens).length + Object.keys(system.unread ?? {}).length, entry.counts.tokens)
     assert.equal(modesOf(system).length, entry.modes.length)
     assert.ok(entry.license && entry.package && entry.source.startsWith('https://'), 'each system names its package, license and source')
     assert.match(entry.mark.hex, /^#[0-9A-F]{6}$/)
