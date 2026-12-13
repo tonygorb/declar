@@ -57,8 +57,8 @@ const colorOf = (hex: string) => {
 const withAlpha = (hex: string, alpha?: unknown) => typeof alpha !== 'number' || alpha === 1 ? hex : hex.slice(0, 7) + hex2(alpha)
 
 /** The package read: a DTCG Resolver document of every token, and what the package publishes for each theme's colors. */
-export function source() {
-  const { root, license } = fetchPackage('@primer/primitives', version)
+export function source(at = version) {
+  const { root, license } = fetchPackage('@primer/primitives', at)
   const docsDir = join(root, 'dist/docs')
   const themes = Object.keys(modeNames).filter(id => readdirSync(join(docsDir, 'functional/themes')).includes(id + '.json'))
   if (themes.length !== 14) throw new Error('Expected 14 Primer themes, found ' + themes.length)
@@ -197,12 +197,13 @@ export function source() {
   return { doc, published, license, count: entries.size, values, literal, alphaKept }
 }
 
-export function convert() {
-  const { doc, license } = source()
+/** The Library system from a Primer release: the pinned one, or another one with a fixture (11.0.0, for the update test) */
+export function convert(at = version) {
+  const { doc, license } = source(at)
   const result = importTokens(doc)
   if (result.issues.length) throw new Error('Primer: ' + result.issues.join(' '))
   const system = applyChanges({ ...emptySystem('Primer'), version: 2 }, importChanges(result, emptySystem()))
-  system.description = 'GitHub’s design system, from @primer/primitives ' + version + ' (MIT), in full: every token in 14 themes and both pointers, with Primer’s own names, aliases and notes.'
+  system.description = 'GitHub’s design system, from @primer/primitives ' + at + ' (MIT), in full: every token in 14 themes and both pointers, with Primer’s own names, aliases and notes.'
   // Primer's own names (its docs' keys, its CSS names without the dashes): the path joined by hyphens
   for (const [id, item] of [...Object.entries(system.tokens), ...Object.entries(system.unread ?? {})]) item.name = id.split('.').join('-')
   // Color groups: Primer's own Figma group, verbatim (semantic, component, component (internal), syntax). A color with no
@@ -215,7 +216,7 @@ export function convert() {
     ;(groups[name] ??= []).push(id)
   }
   return {
-    license, source: 'https://www.npmjs.com/package/@primer/primitives/v/' + version, package: '@primer/primitives ' + version,
+    license, source: 'https://www.npmjs.com/package/@primer/primitives/v/' + at, package: '@primer/primitives ' + at,
     system: system as System, groups,
     strip: ['bgColor.success.emphasis', 'fgColor.accent', 'fgColor.default', 'fgColor.muted'],
     mark: 'github', kind: 'Product system', org: 'GitHub'

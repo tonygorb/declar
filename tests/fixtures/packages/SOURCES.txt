@@ -1,0 +1,10 @@
+Published npm packages the Library converters read, trimmed to the files they use (scripts/library/fetch.ts fixtureFiles),
+so `npm test` never needs the network. Each keeps its own license file.
+
+_primer_primitives-11.10.1.tgz  @primer/primitives 11.10.1 (MIT), from registry.npmjs.org via npm run fixtures:library.
+_primer_primitives-11.0.0.tgz   @primer/primitives 11.0.0 (MIT), from registry.npmjs.org, 13 Dec 2026, for the Primer update
+                                test (D072 PRD acceptance 4: 11.10.1 onto a repo with 11.0.0). Fetched with npm pack
+                                --ignore-scripts; the tarball matched the registry's dist.integrity
+                                sha512-GREFF8jTAyfs8lMhLQLAtuqmd9LJqodfI1ejmUSL3IEWtoATRSQAy8eqksjV/LcJnJoKNft42hyAeAbawskpaw==
+                                before it was trimmed. None of its scripts were run.
+tailwindcss-4.3.5.tgz           tailwindcss 4.3.5 (MIT), from registry.npmjs.org via npm run fixtures:library.

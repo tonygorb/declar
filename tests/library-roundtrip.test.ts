@@ -121,3 +121,21 @@ test('Tailwind in full: every variable of theme.css round-trips with 0 differenc
   const theme = [...variables(readFileSync(join(fetchPackage('tailwindcss', tailwind.version).root, 'theme.css'), 'utf8')).keys()].map(name => name.slice(2))
   assert.deepEqual([...Object.values(converted.tokens), ...Object.values(converted.unread ?? {})].map(item => item.name).sort(), theme.sort())
 })
+
+test('D072 PRD acceptance 4: Primer 11.10.1 onto a repo with 11.0.0, counted from the store (only real value changes)', { timeout: 120000 }, async () => {
+  const { updatePlan } = await import('../shared/update.ts')
+  const older = primer.convert('11.0.0').system, newer = primer.convert().system
+  const plan = updatePlan(older, newer)
+  // The frame's 41 / 136 / 782 / 1 came from Primer's docs JSON; the store wins (PRD section 3). Every one of 11.10.1's
+  // 1,488 unique entries (1,447 tokens + 41 kept as written) is replaced, new or unchanged, and 11.0.0's own are kept
+  assert.deepEqual([plan.replaces.length, plan.added.length, plan.unchanged.length, plan.kept.length], [50, 201, 1237, 7])
+  assert.equal(plan.replaces.length + plan.added.length + plan.unchanged.length, 1488)
+  assert.deepEqual(plan.kept, ['text.display.lineBoxHeight', 'shadow.floating.legacy', 'control.large.lineBoxHeight', 'control.medium.lineBoxHeight', 'control.small.lineBoxHeight', 'control.xlarge.lineBoxHeight', 'control.xsmall.lineBoxHeight'])
+  const of = (id: string) => plan.replaces.find(item => item.id === id)!
+  // The frame's rows: one theme, and "and N more themes"
+  assert.deepEqual([of('fgColor.danger').modes, of('fgColor.danger').before, of('fgColor.danger').after], [['Light high contrast'], '"#86061dff"', '"#960d1eff"'])
+  assert.equal(of('controlKnob.borderColor.rest').modes.length, 7)
+  assert.equal(of('color.prettylights.syntax.invalid.illegal.bg').modes.length, 14)
+  // Formatting is never a change: sRGB in 11.0.0 and HSL in 11.10.1, px and rem, a value and an alias to it
+  for (const id of ['base.color.blue.0', 'base.color.black', 'text.body.size.large', 'base.size.16', 'base.duration.100']) assert.ok(plan.unchanged.includes(id), id)
+})
