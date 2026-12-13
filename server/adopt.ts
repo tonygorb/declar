@@ -14,7 +14,7 @@ import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-
 import { afterRest, figmaRestToResolver, isFigmaRest } from '../shared/figma-rest.ts'
 import { codeNames } from '../shared/generated.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
-import { browser, captureDir, devScript, heldPort, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
+import { browser, captureDir, devScript, devScripts, heldPort, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
 
 // ---------- The repo's files
@@ -109,20 +109,22 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
     } else if (named.size) own = own.map(([key, token]) => [key, { ...token, value: renamed(token.value), ...(token.modes ? { modes: renamed(token.modes) as Token['modes'] } : {}) } as Token])
     for (const [key] of own) from[key] = part.file
     files.push({ file: part.file, tokens: own.length, colors: own.filter(([, token]) => token.type === 'color').length })
+    // A stylesheet's :root holds every mode's base: a variable its dark block leaves out has no Dark value of its own
+    if (part.kind === 'css') delete result.given
     if (!merged) { merged = { ...result, issues: [...part.issues, ...result.issues] }; continue }
     merged = { ...merged, tokens: { ...merged.tokens, ...Object.fromEntries(own) }, unread: { ...result.unread, ...merged.unread }, groups: { ...result.groups, ...merged.groups }, settings: { ...result.settings, ...merged.settings }, order: [...new Set([...(merged.order ?? []), ...(result.order ?? [])])], modes: [...(merged.modes ?? []), ...(result.modes ?? []).filter(mode => !(merged!.modes ?? []).includes(mode))], issues: [...merged.issues, ...part.issues.map(issue => part.file + ': ' + issue), ...result.issues.map(issue => part.file + ': ' + issue)] }
   }
   return { result: merged!, from, files: files.filter(file => file.tokens) }
 }
 
-export type Scan = { file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string; summary?: string }
+export type Scan = { file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string; summary?: string; /** The other files read, after the source */ files?: string[] }
 export function scan(repo: Repo): Scan {
   const best = read(repo)
   const dev = devScript(repo)?.command
   if (!best) return { colors: 0, tokens: 0, modes: [], issues: [], dev }
   const { result } = importRead(best, {})
   const colors = Object.values(result.tokens).filter(token => token.type === 'color').length
-  return { file: best.file, kind: best.kind, colors, tokens: Object.keys(result.tokens).length, modes: result.modes ?? best.modes, issues: [...best.issues, ...result.issues], dev, summary: scanSummary(repo, best, result.modes ?? best.modes, Object.keys(result.tokens).length) }
+  return { file: best.file, kind: best.kind, colors, tokens: Object.keys(result.tokens).length, modes: result.modes ?? best.modes, issues: [...best.issues, ...result.issues], dev, summary: scanSummary(repo, best, result.modes ?? best.modes, Object.keys(result.tokens).length), ...(best.parts.length > 1 ? { files: best.parts.slice(1).map(part => part.file) } : {}) }
 }
 
 /** Where a CSS file writes a mode, as the person would say it: [data-theme=dark], .dark or the media query. */
@@ -134,7 +136,8 @@ function themeSelector(css: string, mode: string) {
 /** The one sentence the Import from code dialog shows: the tokens the import finds, and the file's other themes. It counts
  *  tokens, as the first run does, because the next step lists tokens; distinct values are not shown (build questions 13 Dec 12:25). */
 function scanSummary(repo: Repo, best: Read, modes: string[], tokens: number) {
-  const more = best.parts.length > 1 ? ' Declar reads ' + best.parts.slice(1).map(part => part.file).join(', ') + ' too.' : ''
+  // The other files read are the dialog's folded row (build questions, 13 Dec 16:57), not a list in this sentence
+  const more = ''
   if (best.kind !== 'css') return best.file + ' holds ' + plural(tokens, 'token') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '') + '.' + more
   const text = readFileSync(join(repo.path, best.file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
   const themes = modes.slice(1).map(mode => { const where = themeSelector(text, mode); return where ? 'a ' + mode + ' theme under ' + where : undefined }).filter(Boolean)
@@ -175,7 +178,9 @@ export type Question = { id: string; kind: 'merge' | 'mode' | 'fontsize' | 'type
 export type ImportRun = {
   thread: string; started: string; finished?: string
   status: 'asking' | 'starting' | 'capturing' | 'wont-start' | 'done' | 'stopped'
-  steps: Step[]; ask?: 'run' | 'url'; command?: string; folder: string; url?: string; error?: string; trusted?: boolean
+  steps: Step[]; ask?: 'run' | 'url'; command?: string; /** The script picked (no "dev" script: one of `scripts`) */ script?: string
+  /** No "dev" script: the scripts that start a dev server, the app's first (build questions, usability rerun 7c80981) */ scripts?: { script: string; command: string; storybook?: boolean }[]
+  folder: string; url?: string; error?: string; trusted?: boolean
   captures: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; questions: Question[]; changes: Change[]; summary: string
   source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[]; /** Every file read, when there was more than one, and the file each token came from */ files?: string[]; from?: Record<string, string> }
 }
@@ -249,15 +254,17 @@ export function startImport(repo: Repo) {
   const proposal = draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${files.map(file => file.file).join(', ')}: ${plural(tokens.length, 'token')}${modes.length ? ' in ' + modes.join(' and ') : ''}.`, changes }, 'Declar')
   const thread: Thread = { id: randomUUID(), title: 'Import from code', provider: getSettings().profile.provider, created: new Date().toISOString(),
     messages: [{ role: 'user', text: 'Import the styles already in this repo.' }] }
-  const dev = devScript(repo)
+  const all = devScripts(repo)
+  const dev = all.find(item => item.script === previous?.script) ?? all[0]
+  const listed = all.length && !['dev', 'start', 'serve'].includes(all[0].script) ? all.map(({ script, line, storybook }) => ({ script, command: line, ...(storybook ? { storybook } : {}) })) : undefined
   const run: ImportRun = {
     thread: thread.id, started: thread.created, status: 'asking', steps, folder: home(repo.path), captures: [], proposal: proposal.id, questions, changes,
-    summary: summary(best, result, plan, questions), command: dev?.command, ask: dev ? 'run' : 'url', trusted: previous?.trusted,
+    summary: summary(best, result, plan, questions), command: dev?.command, script: dev?.script, ...(listed ? { scripts: listed } : {}), ask: dev ? 'run' : 'url', trusted: previous?.trusted,
     source: { file: best.file, kind: best.kind, tokens: tokens.length, colors, modes, ...(files.length > 1 ? { files: files.map(file => file.file), from } : {}) }
   }
   saveThread(repo, thread)
   save(repo, run)
-  if (dev && run.trusted) return answerImport(repo, { choice: 'run' })
+  if (dev && run.trusted) return answerImport(repo, { choice: 'run', script: dev.script })
   return run
 }
 
@@ -296,7 +303,7 @@ function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
 }
 
 /** The person's answer to Declar's ask: run the dev script, use an address, or skip screens. */
-export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'; url?: string; remember?: boolean }) {
+export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'; url?: string; remember?: boolean; script?: string }) {
   const run = importRun(repo)
   if (!run || (run.status !== 'asking' && run.status !== 'wont-start')) throw new Error('Declar isn’t waiting for an answer.')
   if (input.remember) run.trusted = true
@@ -306,8 +313,11 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
     try { url = new URL(input.url || '') } catch { throw new Error('Type the app’s address, like http://localhost:3000.') }
     if (!/^https?:$/.test(url.protocol)) throw new Error('Type an http or https address.')
   }
-  const dev = devScript(repo)
+  // The script picked from the list (no "dev" script), else the one Declar asked about
+  if (input.script !== undefined && !devScripts(repo).some(item => item.script === input.script)) throw new Error('That script doesn’t start a dev server.')
+  const dev = devScript(repo, input.script ?? run.script)
   if (input.choice === 'run' && !dev) throw new Error('This repo has no dev script in package.json.')
+  if (input.choice === 'run' && dev) { run.script = dev.script; run.command = dev.command }
   const abort = new AbortController()
   active.set(repo.id, { abort })
   delete run.ask; delete run.error
@@ -456,7 +466,7 @@ export function retryCapture(repo: Repo, id: string) {
   active.set(repo.id, { abort })
   update(repo, id, { status: 'waiting', error: undefined })
   save(repo, { ...importRun(repo)!, status: 'capturing' })
-  const dev = devScript(repo)
+  const dev = devScript(repo, run.script)
   const started = run.steps.some(step => step.text.startsWith('Started '))
   if (started && dev) void startApp(repo, dev, abort.signal).then(app => {
     active.get(repo.id)!.app = app
@@ -478,7 +488,7 @@ export function captureAgain(repo: Repo) {
   run.status = 'asking'
   run.ask = started || !run.url ? 'run' : 'url'
   save(repo, run)
-  if (started && devScript(repo)) return answerImport(repo, { choice: 'run' })
+  if (started && devScript(repo, run.script)) return answerImport(repo, { choice: 'run' })
   if (run.url) return answerImport(repo, { choice: 'url', url: run.url })
   return run
 }

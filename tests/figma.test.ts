@@ -54,7 +54,7 @@ test('Figma’s variables export: modes per file, collections, and aliases into 
   assert.equal(read.unread!['font.style.italic'].reason, 'Declar can’t show this type yet')
   assert.deepEqual(read.issues, [])
   validateSystem({ ...emptySystem(), modes: read.modes, tokens: read.tokens })
-  assert.equal(summary(read), '343 variables in 2 modes: 219 colors, 90 sizes, 21 numbers, 9 font weights and 2 font families. 2 values Declar can’t read yet come in as written. A variables export has no components.')
+  assert.equal(summary(read), '343 variables in 2 modes: 219 colors, 90 sizes, 21 numbers, 9 font weights and 2 font families. 2 values Declar can’t read yet come in as written. It has one setting: origin (Light, Dark). A variables export has no components.')
 })
 
 test('a collection Figma zipped (Export modes) is read from the zip, its name from the zip', () => {
@@ -230,4 +230,19 @@ test('D072 §2: from code, the CSS generated from the tokens file is its code na
   assert.equal(made.unread!['color.background.brand.default'].reason, 'The value it points to isn’t in the file')
   // A variable that stays its own points at the source token, not at a generated one
   assert.equal(made.tokens['sds.typography-body-font-family'].value, '{sds.typography-family-sans}')
+})
+
+test('No "dev" script: the scripts that start a dev server are listed, the app first and Storybook last (figma/sds)', async () => {
+  const { devScripts, devScript } = await import('../server/capture.ts')
+  const r = repo('sds-scripts')
+  // figma/sds at 05525f7, package.json's scripts as written
+  writeFileSync(join(r.path, 'package.json'), JSON.stringify({ scripts: { 'app:dev': 'vite', 'app:build': 'tsc && vite build', 'app:lint': 'eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0',
+    'app:preview': 'vite preview', storybook: 'storybook dev -p 6006 --no-open', 'storybook:build': 'storybook build --output-dir dist/storybook', build: 'npm run app:build; npm run storybook:build',
+    'script:tokens': 'cd scripts/tokens; node --env-file=../../.env app.mjs --skip-rest-api; cd -;' } }))
+  assert.deepEqual(devScripts(r).map(({ script, line, storybook }) => [script, line, !!storybook]), [['app:dev', 'vite', false], ['storybook', 'storybook dev -p 6006 --no-open', true]])
+  assert.equal(devScript(r)!.command, 'npm run app:dev')
+  assert.equal(devScript(r, 'storybook')!.command, 'npm run storybook')
+  // A "dev" script is the one, as before
+  writeFileSync(join(r.path, 'package.json'), JSON.stringify({ scripts: { dev: 'next dev', storybook: 'storybook dev' } }))
+  assert.deepEqual(devScripts(r).map(item => item.script), ['dev'])
 })

@@ -5,10 +5,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { readFigma, readTokensFile, writeFigmaVariables, type TokenFile } from '../shared/figma.ts'
-import { writeFigmaRest } from '../shared/figma-rest.ts'
+import { readFigma, readTokensFile, summary, writeFigmaVariables, type TokenFile } from '../shared/figma.ts'
+import { figmaRestToResolver, writeFigmaRest } from '../shared/figma-rest.ts'
 import { describe } from '../shared/changes.ts'
-import { applyChanges, cssValue, emptySystem, validateSystem, writeCss, type Change, type System } from '../shared/system.ts'
+import { applyChanges, cssValue, emptySystem, importPlan, importTokens, validateSystem, writeCss, type Change, type System } from '../shared/system.ts'
 
 const dir = join(import.meta.dirname, 'fixtures', 'figma')
 const text = (path: string) => readFileSync(join(dir, path), 'utf8')
@@ -107,6 +107,7 @@ test('usds: the second collection with modes is a setting; text variables and sc
   assert.deepEqual(read.tokens['spacing.3xs'].extensions?.['com.figma.scopes'], ['ALL_SCOPES'])
   assert.equal(read.tokens['spacing.3xs'].name, 'spacing/3xs')
   assert.deepEqual(read.issues, [])
+  assert.match(summary(read), /It has two settings: alias \(Light Mode, Dark Mode\) and responsive \(Desktop, Mobile\)\./)
 })
 
 test('figma/sds tokens.json (the REST/plugin exporter): 337 variables, 3 color modes, written back as the exporter writes it', () => {
@@ -116,6 +117,9 @@ test('figma/sds tokens.json (the REST/plugin exporter): 337 variables, 3 color m
   assert.deepEqual(read.modes, ['sds_light', 'sds_dark', 'brand_b_light'])
   assert.equal(Object.keys(read.tokens).length + Object.keys(read.unread ?? {}).length, 337)
   assert.deepEqual(Object.keys(read.settings ?? {}), ['responsive'])
+  // A token from a collection with one mode is never missing a mode's value (usability rerun 9e13670)
+  assert.deepEqual(importPlan(importTokens(figmaRestToResolver(JSON.parse(source), 'tokens.json').document), emptySystem()).missing, [])
+  assert.match(summary(read), /It has two settings: responsive \(desktop, mobile, tablet\) and color \(sds_light, sds_dark, brand_b_light\)\./)
   // An alias names its target the way Figma does; the target shows its Figma name
   assert.equal(read.tokens['color_primitives.white.1000'].name, 'White/1000')
   const back = JSON.parse(writeFigmaRest(system(read)))

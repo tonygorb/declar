@@ -264,3 +264,15 @@ button.d-tk { border: 0; cursor: pointer; }
 @media (max-width: 760px) { .mvh, .mvr { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 28px; } .mvh { margin-top: var(--space-4); } .mvh .sa { grid-column: 1 / -1; justify-content: flex-start; }
   .mvr .mvs { display: contents; } .mvr .mvseg { grid-column: 1 / -1; grid-row: 2; display: flex; margin-top: var(--space-2); } .mvr .mvseg button { flex: 1; } .mvr .mvmore { grid-column: 3; grid-row: 1; }
   .mvy { grid-column: 1 / -1; grid-row: 3; padding: var(--space-1) 0 0; } .mvsec h3 { flex-wrap: wrap; row-gap: 0; } .mvc { flex-wrap: wrap; row-gap: 0; } .mvc small { flex-basis: 100%; padding-left: 30px; } }
+
+/* Import from code: the folded row of the other files read (build questions, 13 Dec 16:57), the design's pfile row as a button */
+.pfiles button.f { border: 0; background: none; color: inherit; cursor: pointer; text-align: left; width: 100%; }
+.pfiles button.f:hover { background: var(--hover); }
+.pfiles button.f:focus-visible { outline: 0; box-shadow: var(--focus); }
+.pfiles .f > span { min-width: 0; overflow-wrap: anywhere; }
+.pfiles .f.sub { overflow-wrap: anywhere; }
+@media (max-width: 599px) { .pfiles .f.more { flex-wrap: wrap; row-gap: 0; padding-top: 8px; padding-bottom: 8px; } .pfiles .f.more small { margin-left: 26px; flex-basis: 100%; } }
+/* A dev-script row (script · command) grows with its command; its "Storybook, components only" goes under it when it can't fit */
+.qcard .opts[role=radiogroup] .opt { height: auto; min-height: 36px; padding-top: 8px; padding-bottom: 8px; }
+.qcard .opt .dvs { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; overflow-wrap: anywhere; }
+.qcard .opt .dvs small { white-space: nowrap; }

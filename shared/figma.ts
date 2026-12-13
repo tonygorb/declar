@@ -460,7 +460,7 @@ export function readTokensFile(file: TokenFile): Read {
   for (const id of Object.keys(tokens)) byGroup.set(groupOf(id), [...(byGroup.get(groupOf(id)) ?? []), id])
   return {
     kind: 'tokens', format, title: file.name, modes: result.modes, tokens, unread: result.unread, order: result.order, meta: result.groups, settings: result.settings, groups: [...byGroup], hidden: [], deprecated,
-    variables: Object.keys(tokens).length, skipped: [], collections: [], issues: [...new Set(issues)]
+    variables: Object.keys(tokens).length, skipped: [], collections: rest?.collections ?? [], issues: [...new Set(issues)]
   }
 }
 
@@ -489,6 +489,7 @@ export function summary(read: Read) {
     if (skipped) out.push(`${list(read.skipped.map(s => plural(s.count, s.what.replace(/s$/, ''), s.what)))} stay in Figma; Declar doesn’t hold those yet.`)
     const unread = Object.keys(read.unread ?? {}).length
     if (unread) out.push(`${plural(unread, 'value')} Declar can’t read yet ${unread === 1 ? 'comes' : 'come'} in as written.`)
+    out.push(...settingsSentence(read))
     out.push('A variables export has no components.')
     return out.join(' ')
   }
@@ -500,7 +501,17 @@ export function summary(read: Read) {
   const unread = Object.keys(read.unread ?? {}).length
   if (unread) out.push(`${plural(unread, 'value')} Declar can’t read yet ${unread === 1 ? 'comes' : 'come'} in as written.`)
   if (!n) return 'No tokens Declar can read.'
+  out.push(...settingsSentence(read))
   return out.join(' ')
+}
+
+/** Every setting the file has, in its own words (D070, D087; build questions, usability rerun 7c80981): "It has two settings:
+ *  color (sds_light, sds_dark, brand_b_light) and responsive (desktop, mobile, tablet)." Names and modes as the file writes them. */
+function settingsSentence(read: Read) {
+  const settings = read.collections.filter(c => c.named && c.modes.length > 1)
+  if (!settings.length) return []
+  const count = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][settings.length - 1] ?? String(settings.length)
+  return [`It has ${count} setting${settings.length === 1 ? '' : 's'}: ${list(settings.map(c => c.name + ' (' + c.modes.join(', ') + ')'))}.`]
 }
 
 /** Reads what was dropped: Figma export files together, or one tokens file. */

@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 import type { Repo } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
+import { plural } from './model.ts'
 import { Icon } from './icons.tsx'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import { Dialog } from './shell.tsx'
@@ -16,6 +17,7 @@ export function CodeImportDialog({ initial, close, onImport }: { initial?: Repo;
   const { repo, error, setError } = choice
   const [scan, setScan] = useState<Awaited<ReturnType<typeof api.scan>>>()
   const [busy, setBusy] = useState(false)
+  const [more, setMore] = useState(false)
   // The folder is read, not opened: a system already in it shows on the row (sc-new-project-existing), and Projects stays as it
   // was until Import (build question 4, 13 Dec)
   useEffect(() => {
@@ -30,6 +32,14 @@ export function CodeImportDialog({ initial, close, onImport }: { initial?: Repo;
   if (choice.cloning) return <CloneDialog close={() => choice.setCloning(false)} onDone={choice.cloned} />
   return <Dialog title="Import from code" lede="Read on this Mac. Nothing is uploaded." icon="file-code" close={close}>
     <SourceRow choice={choice} />
+    {scan?.file && scan.summary && <div className="pfiles">
+      {/* The source file, then one folded row for every other file read (build questions, 13 Dec 16:57); closed until opened */}
+      <div className="f"><Icon name={scan.file.endsWith('.css') ? 'file-css' : 'file-text'} /><span>{scan.file}</span></div>
+      {!!scan.files?.length && <>
+        <button className="f more" aria-expanded={more} onClick={() => setMore(!more)}><Icon name="caret-right"  style={more ? { transform: 'rotate(90deg)' } : undefined} />
+          <span>And {plural(scan.files.length, 'more file')}</span><small>styles Declar read for where tokens are used</small></button>
+        {more && scan.files.map(file => <div key={file} className="f sub">{file}</div>)}</>}
+    </div>}
     {scan && (scan.summary ? <p className="isum">{scan.summary}</p>
       : <Banner icon="warning" text="Declar found no colors, sizes or fonts to bring in from this repo." action="Choose another way" onAction={close} />)}
     <div className="pnote"><Icon name="arrow-right" size={14} /><span>{repo?.held ? 'This repo has a system. Declar drafts the import as a change to version ' + repo.held + '; nothing is overwritten.'

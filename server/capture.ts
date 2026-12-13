@@ -10,14 +10,28 @@ import { pathToFileURL } from 'node:url'
 import type { Repo } from '../shared/workspace.ts'
 
 // ---------- The dev script
-export type DevScript = { command: string; manager: string; script: string }
-export function devScript(repo: Repo): DevScript | undefined {
+export type DevScript = { command: string; manager: string; script: string; /** What package.json runs for it */ line: string; /** Storybook: components only, not the app */ storybook?: boolean }
+// A script whose command starts a dev server (build questions, usability rerun 7c80981: vite, next dev, astro dev, nuxt dev,
+// remix dev, webpack serve, react-scripts start, storybook dev)
+const devServer = /(?:^|[\s;&|(])(?:vite(?![\w-]|\s+(?:build|preview|optimize))|next\s+dev|astro\s+dev|nuxt\s+dev|nuxi\s+dev|remix\s+dev|webpack\s+serve|webpack-dev-server|react-scripts\s+start|storybook\s+dev|start-storybook)/
+
+/** The scripts that start the app: the "dev" (or start, serve) script alone when there is one; otherwise every script whose
+ *  command starts a dev server, the app's before Storybook's */
+export function devScripts(repo: Repo): DevScript[] {
   let pkg: { scripts?: Record<string, string> }
-  try { pkg = JSON.parse(readFileSync(join(repo.path, 'package.json'), 'utf8')) } catch { return undefined }
-  const script = ['dev', 'start', 'serve'].find(name => typeof pkg.scripts?.[name] === 'string')
-  if (!script) return undefined
+  try { pkg = JSON.parse(readFileSync(join(repo.path, 'package.json'), 'utf8')) } catch { return [] }
+  const scripts = Object.entries(pkg.scripts ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
   const manager = existsSync(join(repo.path, 'pnpm-lock.yaml')) ? 'pnpm' : existsSync(join(repo.path, 'yarn.lock')) ? 'yarn' : existsSync(join(repo.path, 'bun.lockb')) || existsSync(join(repo.path, 'bun.lock')) ? 'bun' : 'npm'
-  return { manager, script, command: manager + ' run ' + script }
+  const of = ([script, line]: [string, string]): DevScript => ({ manager, script, line, command: manager + ' run ' + script, ...(/storybook/.test(line) ? { storybook: true } : {}) })
+  const plain = ['dev', 'start', 'serve'].map(name => scripts.find(([key]) => key === name)).find(Boolean)
+  if (plain) return [of(plain)]
+  const found = scripts.filter(([, line]) => devServer.test(line)).map(of)
+  return [...found.filter(item => !item.storybook), ...found.filter(item => item.storybook)]
+}
+/** The script that starts the app: the one picked, else the first */
+export function devScript(repo: Repo, script?: string): DevScript | undefined {
+  const all = devScripts(repo)
+  return all.find(item => item.script === script) ?? all[0]
 }
 
 export type Running = { url: string; child: ChildProcess; stop: () => void }

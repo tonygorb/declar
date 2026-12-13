@@ -22,7 +22,7 @@ const scope = (id: string) => '/api/workspace/' + id
 export const importApi = {
   get: (id: string) => request<{ run: ImportRun | null; detail?: ImportDetail }>(scope(id) + '/import'),
   start: (id: string) => request<ImportRun>(scope(id) + '/import-start', {}),
-  answer: (id: string, input: { choice: 'run' | 'url' | 'skip'; url?: string; remember?: boolean }) => request<ImportRun>(scope(id) + '/import-answer', input),
+  answer: (id: string, input: { choice: 'run' | 'url' | 'skip'; url?: string; remember?: boolean; script?: string }) => request<ImportRun>(scope(id) + '/import-answer', input),
   stop: (id: string) => request<ImportRun>(scope(id) + '/import-stop', {}),
   retry: (id: string, capture: string) => request<ImportRun>(scope(id) + '/import-retry', { id: capture }),
   again: (id: string) => request<ImportRun>(scope(id) + '/import-again', {}),
@@ -92,6 +92,7 @@ export function ImportThread({ state, workspace, shown, onReview, onReject }: { 
   useTick(busy(run))
   const [url, setUrl] = useState<string>()
   const [remember, setRemember] = useState(false)
+  const [pick, setPick] = useState<string>()
   const [skipped, setSkipped] = useState(false)
   const [open, setOpen] = useState(false)
   if (!run) return null
@@ -106,6 +107,9 @@ export function ImportThread({ state, workspace, shown, onReview, onReject }: { 
   const urlField = <form className="opt-url" onSubmit={e => { e.preventDefault(); void state.answer({ choice: 'url', url: url || '' }) }}>
     <input autoFocus value={url ?? ''} placeholder="http://localhost:3000" aria-label="The app’s address" onChange={e => setUrl(e.target.value)} />
     <button className="d-btn primary" disabled={!url}>Capture</button></form>
+  // No "dev" script: the script picked, the first app server unless the person picks another
+  const chosen = pick ?? run.script ?? run.scripts?.[0]?.script
+  const chosenCommand = (run.command?.split(' ')[0] ?? 'npm') + ' run ' + chosen
   const question = run.questions.find(q => !q.answer)
   const asking = question && <div className="qcard">
     <span className="cnt">Question {run.questions.indexOf(question) + 1} of {run.questions.length}</span>
@@ -127,7 +131,24 @@ export function ImportThread({ state, workspace, shown, onReview, onReject }: { 
         {open && <Steps steps={run.steps} />}
         {question && !answered.length && asking}
       </> : <Steps steps={run.steps} />}
-      {run.status === 'asking' && run.ask === 'run' && <div className="qcard">
+      {run.status === 'asking' && run.ask === 'run' && run.scripts && <div className="qcard">
+        {/* No "dev" script: the scripts that start a dev server, the app's first and picked; the pick then asks before it runs */}
+        <span className="cnt">Before I start the app</span>
+        <span className="q">This repo has no dev script in package.json. These scripts start a server:</span>
+        <div className="opts" role="radiogroup" aria-label="The script that starts the app">
+          {run.scripts.map(item => <button key={item.script} role="radio" aria-checked={chosen === item.script} className={cx('opt', chosen === item.script && url === undefined && 'on')} onClick={() => { setPick(item.script); setUrl(undefined) }}>
+            <span className="dvs"><span>{item.script} · {item.command}</span>{item.storybook && <small>Storybook, components only</small>}</span></button>)}
+          {url === undefined ? <button className="opt" onClick={() => setUrl('')}>Or paste a running URL</button> : urlField}
+        </div>
+        {url === undefined && <>
+          <span className="q">To capture your screens I’ll run {chosenCommand} in {run.folder}. It stays on this computer and stops when the capture ends.</span>
+          <div className="opts">
+            <button className="opt on" onClick={() => void state.answer({ choice: 'run', remember, script: chosen })}>Run {chosenCommand}{chosen === run.scripts[0]?.script && <small>Recommended</small>}</button>
+            <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Skip screens</button>
+          </div></>}
+        <label className={cx('chk', remember && 'on')}><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /><i />Don’t ask again for this project</label>
+      </div>}
+      {run.status === 'asking' && run.ask === 'run' && !run.scripts && <div className="qcard">
         <span className="cnt">Before I start the app</span>
         <span className="q">To capture your screens I’ll run {run.command} in {run.folder}. It stays on this computer and stops when the capture ends.</span>
         <div className="opts">

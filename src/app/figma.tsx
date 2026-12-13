@@ -180,13 +180,16 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, que
   const firstColors = groups.find(([, list]) => list.length >= 3 && list.every(id => tokens[id]?.type === 'color'))?.[0]
   const status = proposal.status === 'pending' ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'
   const waiting = proposal.status === 'pending' && open.length > 0
-  const noun = detail?.kind === 'tokens' ? 'token' : 'variable'
+  // Everything the file has, its total first, so nothing reads as missing (build questions, usability rerun 7c80981): "337 from
+  // the file · 325 tokens · 12 kept as written"; the kept part only when there is one
+  const keptCount = Object.keys(kept).length
+  const counted = (ids.length + keptCount).toLocaleString('en-US') + ' from the file · ' + plural(ids.length, 'token') + (keptCount ? ' · ' + keptCount.toLocaleString('en-US') + ' kept as written' : '')
   const decide = proposal.status === 'pending' && <><button className="d-btn danger" onClick={onReject}>Reject</button>
     <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? (open.length === 1 ? 'Answer the question first' : 'Answer the ' + open.length + ' questions first') : undefined} onClick={() => { if (!waiting) onApply() }}>Apply change</button></>
   return <>
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
       <div className="row"><h1>{proposal.title}</h1><div className="acts">{decide}</div></div>
-      <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {plural(ids.length, noun)}{modes.length > 1 ? ' · ' + modes.length + ' modes' : ''}</p></div>
+      <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {counted}{modes.length > 1 ? ' · ' + modes.length + ' modes' : ''}</p></div>
     <div className="body">{question}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {changed ? plural(ids.length - changed, 'new token') + ', ' + changed + ' changed' : 'all new'}</small></div>
       <GroupList groups={groups} tokens={tokens} kept={kept} strip={group => group === firstColors}
         tag={group => hiddenAsk >= 0 && groups.find(([name]) => name === group)?.[1].some(id => hidden.has(id)) ? <span className="qq">Question {hiddenAsk + 1}</span> : null} /></div></div>

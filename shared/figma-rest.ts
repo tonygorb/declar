@@ -113,7 +113,8 @@ export function figmaRestToResolver(input: Json, name: string) {
     $schema: 'https://www.designtokens.org/schemas/2025.10/resolver.json', version: '2025.10', name,
     sets: { tokens: { sources: [tree] } }, ...(moded.length ? { modifiers } : {}), resolutionOrder: order
   }
-  return { document, names, missing, issues, count: collections.reduce((sum, c) => sum + c.variables.length, 0) }
+  const named = collections.map(c => ({ name: c.id, named: true, modes: c.modes, variables: c.variables.length }))
+  return { document, names, missing, collections: named, issues, count: collections.reduce((sum, c) => sum + c.variables.length, 0) }
 }
 
 type Imported = { tokens: System['tokens']; unread?: System['unread'] }

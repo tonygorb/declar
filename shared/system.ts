@@ -456,6 +456,7 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
   const perMode: Record<string, Map<string, Raw>> = {}
   const groups = new Map<string, Group>(), unread = new Map<string, Unread>()
   let modes = current
+  const given: Record<string, string[]> = {}
   // Sources are inline token trees; a $ref to another file cannot be read from one dropped file.
   const read = (sources: unknown, into: Map<string, Raw>, label: string) => {
     for (const source of Array.isArray(sources) ? sources : []) {
@@ -503,13 +504,13 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
     for (const name of modes) {
       if (!modeName.safeParse(name).success) { issues.push(name + ' is not a usable mode name.'); continue }
       const sources = (body.contexts as Record<string, unknown>)[name]
-      if (name === first) read(sources, base, name)
-      else read(sources, perMode[name] = new Map(), name)
+      if (name === first) { const found = new Map<string, Raw>(); read(sources, found, name); given[name] = [...found.keys()]; for (const [key, raw] of found) base.set(key, raw) }
+      else { read(sources, perMode[name] = new Map(), name); given[name] = [...perMode[name].keys()] }
     }
   }
   const tokens = build(base, perMode, existing, modes, issues, unread)
   const order = [...new Set([...base.keys(), ...Object.values(perMode).flatMap(map => [...map.keys()])])]
-  return { ...check(tokens, existing, modes, base.size + Object.values(perMode).reduce((sum, map) => sum + map.size, 0), issues, unread, groups), order, ...(Object.keys(settings).length ? { settings } : {}) }
+  return { ...check(tokens, existing, modes, base.size + Object.values(perMode).reduce((sum, map) => sum + map.size, 0), issues, unread, groups), order, ...(Object.keys(settings).length ? { settings } : {}), ...(Object.keys(given).length ? { given } : {}) }
 }
 // Where a setting's context applies in CSS (Primer: `(pointer: coarse)`), kept on the modifier as Declar writes it back
 const mediaKey = 'org.declar.media'
@@ -527,7 +528,9 @@ const node = (raw: Raw) => ({ ...(raw.type !== undefined ? { $type: raw.type } :
 const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : isObject(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value
 const same = (a: unknown, b: unknown) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b))
 export type ImportPlan = { changes: Change[]; replaced: string[]; added: string[]; matching: number; clashes: { key: string; from: Token['type']; to: Token; }[]; missing: { key: string; mode: string }[] }
-type Imported = { tokens: System['tokens']; modes?: string[]; unread?: System['unread']; groups?: System['groups']; order?: string[]; settings?: System['settings'] }
+type Imported = { tokens: System['tokens']; modes?: string[]; unread?: System['unread']; groups?: System['groups']; order?: string[]; settings?: System['settings']
+  /** A resolver's modes, each with the tokens its context gives: a token from a set outside the modes has one value by design, never a missing one */
+  given?: Record<string, string[]> }
 /** The order an import leaves (D072): the source's own into a system with no tokens yet; into one that keeps an order, the new
  *  ones after it. A system that has tokens in name order keeps name order. */
 export function orderAfter(result: Imported, system: System) {
@@ -546,6 +549,8 @@ export function importPlan(result: Imported, system: System): ImportPlan {
   const modeChange: Change[] = modes.join('\n') !== current.join('\n') && modes.length ? [{ kind: 'modes', id: 'modes', value: modes }] : []
   const plan: ImportPlan = { changes: [], replaced: [], added: [], matching: 0, clashes: [], missing: [] }
   const replacing: Change[] = [], adding: Change[] = []
+  const sets = new Map<string, Set<string>>()
+  const givenIn = (mode: string) => sets.get(mode) ?? sets.set(mode, new Set(result.given?.[mode] ?? [])).get(mode)!
   for (const [id, token] of Object.entries(result.tokens)) {
     const before = Object.hasOwn(system.tokens, id) ? system.tokens[id] : undefined
     if (before && before.type !== token.type) { plan.clashes.push({ key: id, from: before.type, to: token }); continue }
@@ -553,7 +558,13 @@ export function importPlan(result: Imported, system: System): ImportPlan {
     const kept = before?.modes ? Object.fromEntries(Object.entries(before.modes).filter(([mode]) => !(token.modes && mode in token.modes))) : {}
     const value = (Object.keys(kept).length ? { ...token, modes: { ...kept, ...token.modes } } : token) as Token
     if (before && same(before, value)) { plan.matching++; continue }
-    for (const mode of modes.slice(1)) if (!(value.modes && mode in value.modes)) plan.missing.push({ key: id, mode })
+    // Missing only where the token's own collection has the mode and gives it no value there (usability rerun 9e13670)
+    const moded = result.given && Object.keys(result.given).some(mode => givenIn(mode).has(id))
+    for (const mode of modes.slice(1)) {
+      if (value.modes && mode in value.modes) continue
+      if (result.given && incoming.includes(mode) && (!moded || givenIn(mode).has(id))) continue
+      plan.missing.push({ key: id, mode })
+    }
     ;(before ? replacing : adding).push({ kind: 'token', id, value })
     ;(before ? plan.replaced : plan.added).push(id)
   }
