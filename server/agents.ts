@@ -1,7 +1,7 @@
 // Outside agents (Claude Code, Codex, Grok Build) that work in a project through Declar's MCP server (design flow "Outside agents").
 // Connect writes the agent's own config; the config calls the `declar` command, which Declar installs once as a small script.
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -220,6 +220,10 @@ export function servedFrom(folder: string): { repo: Repo; pin?: number } | { rea
     if (pin) {
       try {
         const system = getRepo(expand(pin.system))
+        // A link.json is a file in the repo, so anyone's clone can carry one: it counts only when that system connected this
+        // folder itself (its apps.json, in Declar's own data, outside every repo)
+        const mine = (path: string) => { try { return realpathSync(path) === realpathSync(at) } catch { return false } }
+        if (!links(system).some(link => mine(link.path))) return { reason: tilde(at) + ' names the system in ' + pin.system + ', which hasn’t connected this folder. Connect it from that system in Declar.' }
         if (readSystem(system).initialized) return { repo: system, pin: pin.version }
       } catch { /* said below */ }
       return { reason: tilde(at) + ' reads the system in ' + pin.system + ', and Declar can’t find it there.' }
