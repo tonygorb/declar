@@ -95,7 +95,7 @@ function App() {
   const [trash, setTrash] = useState<Project[]>()
   const [deleting, setDeleting] = useState<Project | 'all'>()
   // The project menu from a sidebar row (sc-project-context): which project, where, and the row focus returns to
-  const [context, setContext] = useState<{ id: string; name: string; at: { x: number; y: number }; row: HTMLElement }>()
+  const [context, setContext] = useState<{ id: string; name: string; at?: { x: number; y: number }; row: HTMLElement; card?: boolean }>()
   // A menu item that needs the project open (Rename, Project settings, Export): it opens once that project has loaded
   const [after, setAfter] = useState<{ id: string; overlay: Overlay }>()
   const [newWay, setNewWay] = useState<Way>()
@@ -398,8 +398,8 @@ function App() {
 
   const sideFor = (on: 'home' | 'projects' | 'library' | 'search' | '', current?: string) =>
     <Sidebar on={on} projects={projects} current={current} account={account} accountOpen={overlay === 'account'}
-      context={overlay === 'project-context' ? context?.id : undefined}
-      onContext={(project, at, row) => { setContext({ id: project.id, name: project.title, at, row }); setOverlay('project-context') }}
+      context={overlay === 'project-context' && !context?.card ? context?.id : undefined}
+      onContext={(project, at, row) => { setContext({ id: project.id, name: project.title, at: at!, row }); setOverlay('project-context') }}
       onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onAddName={() => openSettings('Profile')} onSearch={() => { setSheet(false); setOverlay('search') }} />
   let screen: ReactNode
   if (route.page === 'welcome') screen = <Welcome onStart={() => go({ page: 'first', step: 1 })} />
@@ -579,7 +579,9 @@ function App() {
     else if (route.page === 'settings') body = <SettingsPage tab={settingsSlugs[route.tab]} connections={connections} profile={profile} saveProfile={saveProfile} setTheme={setTheme} refresh={loadConnections} version={boot?.version ?? ''}
       onOpenChange={(project, proposal) => go({ page: 'project', id: project, area: 'changes', view: 'all', entry: proposal })}
       outside={outside} />
-    else if (route.page === 'projects') body = <Projects projects={projects} trash={trash?.length} onNew={() => openNew()} onRemove={p => void remove(p.id, p.title)} />
+    else if (route.page === 'projects') body = <Projects projects={projects} trash={trash?.length} onNew={() => openNew()}
+      context={overlay === 'project-context' && context?.card ? context.id : undefined}
+      onContext={(project, at, row) => { if (overlay === 'project-context' && context?.id === project.id && !at) { setOverlay(''); return } setContext({ id: project.id, name: project.title, at, row, card: true }); setOverlay('project-context') }} />
     else if (route.page === 'trash') body = <Trash items={trash} compact={compact} onRestore={p => void restore(p.id)} onDelete={p => setDeleting(p)} onDeleteAll={() => setDeleting('all')} />
     else if (route.page === 'guides') body = <GuidesPage guide={route.guide} />
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />

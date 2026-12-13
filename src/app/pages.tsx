@@ -74,24 +74,22 @@ export const NewProjectButton = ({ onClick }: { onClick: () => void }) =>
   <><span className="sp" /><button className="d-btn primary" onClick={onClick}><Icon name="plus" size={14} />New project</button></>
 
 // ---------- Projects (D027): New project first, then every project as the same card as the Library
-export function Projects({ projects, trash = 0, onNew, onRemove }: { projects: Project[]; /** In Trash: the header link shows while there are any (D099) */ trash?: number; onNew: () => void; onRemove: (project: Project) => void }) {
-  const [menu, setMenu] = useState('')
-  const close = useCallback(() => setMenu(''), [])
+// A card's ... and a right-click on it open the project menu itself (sc-projects-context, approved 13 Dec 21:55): Open first,
+// Remove from Declar last; at the pointer for a right-click. The card keeps its hover look while its menu is open.
+export function Projects({ projects, trash = 0, onNew, context, onContext }: { projects: Project[]; /** In Trash: the header link shows while there are any (D099) */ trash?: number; onNew: () => void
+  /** The project whose menu is open, and how to open it: at the pointer, or under the ... when at is left out */ context?: string; onContext: (project: Project, at: { x: number; y: number } | undefined, from: HTMLElement) => void }) {
   const head = <div className="prow"><h1>Projects</h1>{trash > 0 && <a className="rmb" href={href({ page: 'trash' })}>Trash · {trash.toLocaleString('en-US')}</a>}</div>
   if (!projects.length) return <div className="ppage">{head}<Empty icon="folder-simple" text="Open a repo to start, or look around Declar Starter." action="New project" onAction={onNew} /></div>
   return <div className="ppage">{head}<div className="pgrid">
     <button className="gcard new" onClick={onNew}><div className="gt"><Icon name="plus" size={20} /></div><b>New project</b><small>Blank, or from code, Figma, the Library or references</small></button>
-    {projects.map(project => <div className="gcard" key={project.id} style={{ position: 'relative' }}>
+    {projects.map(project => <div className={cx('gcard', context === project.id && 'is-hover')} key={project.id} style={{ position: 'relative' }}
+      onContextMenu={event => { event.preventDefault(); onContext(project, { x: event.clientX, y: event.clientY }, event.currentTarget.querySelector<HTMLElement>('.gt') ?? event.currentTarget) }}>
       <a className="gt" href={href({ page: 'project', id: project.id, area: 'overview' })} aria-label={'Open ' + project.title}>
         <span className="gm"><span style={{ font: `500 40px/1 ${project.font || 'Geist'}, system-ui`, letterSpacing: '-.03em', color: 'currentColor' }}>Aa</span></span>
         {!!project.colors.length && <span className="gs">{project.colors.map((color, i) => <i key={i} style={{ background: color }} />)}</span>}
       </a>
-      <button className="d-ib more" aria-label={'More for ' + project.title} aria-expanded={menu === project.id} onClick={() => setMenu(menu === project.id ? '' : project.id)}><Icon name="dots-three" /></button>
-      {menu === project.id && <Popover className="d-menu" style={{ position: 'absolute', right: 8, top: 44, width: 220, zIndex: 5 }} close={close}>
-        <button className="it" onClick={() => { close(); void api.reveal(project.id) }}><Icon name="folder-simple" /><span>Show in Finder</span></button>
-        <div className="sep" />
-        <button className="it danger" onClick={() => { close(); onRemove(project) }}><Icon name="trash" /><span>Remove from Declar</span></button>
-      </Popover>}
+      <button className="d-ib more" aria-label={'More for ' + project.title} aria-haspopup="menu" aria-expanded={context === project.id}
+        onClick={event => onContext(project, undefined, event.currentTarget)}><Icon name="dots-three" /></button>
       <b>{project.title}</b><small>{project.pending > 0 && <><span className="d-status">{project.pending} pending</span>{' · '}</>}{home(project.path)}{project.opened ? ' · ' + ago(project.opened) : ''}</small>
     </div>)}
   </div></div>

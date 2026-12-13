@@ -339,3 +339,6 @@ button.d-tk { border: 0; cursor: pointer; }
 .phone .rmb2 .pgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .phone .rmb2 .gcard .gt { height: 112px; } .phone .rmb2 .gcard .gm span { font-size: 30px !important; }
 .phone .rmb2 .gcard .gs { left: 10px; bottom: 10px; } .phone .rmb2 .gcard .gs i { width: 10px; height: 10px; }
+
+/* sc-projects-context: a card whose menu is open keeps its hover look (gray tile, ... shown) */
+.gcard.is-hover .gt { background: var(--inset); } .gcard.is-hover .more { opacity: 1; }
