@@ -61,14 +61,18 @@ try {
   await importRepo(page, 'apply-first')
   await apply(page)
   await expectReply(page, 'Applied with the question open')
-  await page.getByRole('button', { name: 'Skip screens' }).click(); await page.waitForTimeout(1500)
-  await expectReply(page, 'Applied, then Skip screens')
-  if (!/I’d bring them in as/.test(await conversation(page))) failures.push('Applied, then Skip screens: the import’s summary is missing')
+  // Apply closed the question (design answer 13 Dec 23:17): nothing open above the Applied reply, and Capture screens is offered
+  if (await page.getByRole('button', { name: 'Skip screens' }).count()) failures.push('Applied with the question open: "Before I capture your screens" is still open')
+  if (!(await page.getByRole('button', { name: 'Capture screens' }).count())) failures.push('Applied with the question open: no Capture screens next step')
+  if (!/I’d bring them in as/.test(await conversation(page))) failures.push('Applied with the question open: the import’s summary is missing')
+  const said = await conversation(page)
+  if (said.indexOf('I’d bring them in as') > said.indexOf('Applied, as version 1.')) failures.push('Applied with the question open: the summary comes after the Applied reply')
   // Skip screens first, then apply
   await importRepo(page, 'skip-first')
   await page.getByRole('button', { name: 'Skip screens' }).click(); await page.waitForTimeout(1500)
   await apply(page)
   await expectReply(page, 'Skip screens, then applied')
+  if (await page.getByRole('button', { name: 'Capture screens' }).count()) failures.push('Skip screens, then applied: Capture screens is offered though nothing was left open')
   await page.close()
 } finally {
   await browser.close()
@@ -76,4 +80,4 @@ try {
   rmSync(temp, { recursive: true, force: true })
 }
 if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
-console.log('The import’s conversation shows Apply’s reply and its Check line: applied before and after Skip screens, each after a reload')
+console.log('The import’s conversation shows Apply’s reply and its Check line: Apply closes an open screens question and offers Capture screens; Skip screens, then apply; each after a reload')

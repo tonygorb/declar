@@ -5,7 +5,7 @@ import { codeTokensDraft, typeScaleDraft, type CodeArea } from '../shared/code-t
 import { chosenLabel, codeValues, fixFor, matchNote, type Area, type CheckResult, type CheckStep, type CodeValues } from '../shared/check.ts'
 import { appliedLine, checkedLine, checkReply, runCheckSteps as runSteps, draftedLine, retried, type CheckEvent, type CheckRun } from '../shared/check-run.ts'
 import { versionOf, type Repo, type Thread } from '../shared/workspace.ts'
-import { afterImportApplied, importRun, sources } from './adopt.ts'
+import { afterImportApplied, answerImport, importRun, sources } from './adopt.ts'
 import { draftProposal, getSettings, readData, readSystem, saveThread, threads, workspace, writeData } from './store.ts'
 
 export type { CheckEvent, CheckRun } from '../shared/check-run.ts'
@@ -115,12 +115,18 @@ export function checkAfterImport(repo: Repo, id: string) {
   const origin = proposal.origin as { kind?: string; thread?: string } | undefined
   const imported = importRun(repo)
   const threadId = imported?.proposal === id ? imported.thread : origin && ['figma', 'library', 'references'].includes(origin.kind ?? '') ? origin.thread : undefined
+  // Apply closes an open "Before I capture your screens" (design answer, build questions 13 Dec 23:17): no open question sits
+  // above an Applied reply; the reply offers Capture screens, which asks first like any capture
+  const fromCode = imported?.proposal === id
+  const closed = fromCode && imported.status === 'asking'
+  if (closed) answerImport(repo, { choice: 'skip' })
   const thread = threadId && threads(repo).find(item => item.id === threadId)
   if (!thread) return
   let line: string, findings = 0
   try { const run = runCheck(repo); findings = run.findings.length; line = checkedLine(run.findings, run.modes) } catch { return }
   const version = versionOf(workspace(repo).proposals)
-  const next = [...(findings ? [{ icon: 'list-checks', label: 'See findings', action: 'findings' }] : []), { icon: 'git-pull-request', label: 'Publish version ' + version, action: 'publish' }]
+  const next = [...(findings ? [{ icon: 'list-checks', label: 'See findings', action: 'findings' }] : []), { icon: 'git-pull-request', label: 'Publish version ' + version, action: 'publish' },
+    ...(closed ? [{ icon: 'app-window', label: 'Capture screens', action: 'capture' }] : [])]
   const messages = [...thread.messages]
   const last = messages.map(message => message.role).lastIndexOf('assistant')
   if (last < 0) return
