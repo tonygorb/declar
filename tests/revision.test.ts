@@ -101,3 +101,9 @@ test('a reply never speaks of Declar’s checks, even after a try passed', () =>
   assert.equal(withoutRefusals('My first try was rejected because it touched radius.panel.\n\n- Page: #faf6f2'), '- Page: #faf6f2')
   assert.equal(withoutRefusals('The draft keeps Declar’s default radius. Linear’s blue is gone.'), 'The draft keeps Declar’s default radius. Linear’s blue is gone.')
 })
+
+test('a reply never explains what the agent was shown before (pending-0d6c3e9)', () => {
+  assert.equal(withoutRefusals('I made the same “less Linear” revision again, because the draft I was shown was still the original. The page is warmer now.'), 'The page is warmer now.')
+  assert.equal(withoutRefusals('I made the same revision again. Corners are 6px.'), 'Corners are 6px.')
+  assert.equal(withoutRefusals('The same off-white is on both pages.'), 'The same off-white is on both pages.')
+})
