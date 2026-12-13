@@ -3,7 +3,7 @@
 // Components and Guidelines are in areas-items.tsx. Everything reads the repo's own system file.
 import { ModesShown, SideScroll, useShownModes } from './modes.tsx'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { keptModesOf, modesOf, resolveToken, tokenValue, valueIn, type System, type Token } from '../../shared/system.ts'
+import { keptModesOf, modesOf, referenceLine, resolveToken, tokenValue, valueIn, type System, type Token } from '../../shared/system.ts'
 import { isAlias } from '../../shared/tokens.ts'
 import { contrastPairs, needed, ratioText, type Pair } from '../../shared/contrast.ts'
 import { removeTokenDraft } from '../../shared/edits.ts'
@@ -269,7 +269,9 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
     }
     return <Value system={showing ? view : system} tokenKey={key} token={(showing ? next : now) ?? token} mode={m} first={first} />
   }
-  const rows = (group: Group<Entry>) => group.rows.map(entry => ({ key: entry[0], removed: false, cells: [<span className={cx('k', keptModesOf(system, entry[0]) && 'kept')} key="k" title={entry[0]}><TokenName text={entry[1].name ?? entry[0]} />{keptModesOf(system, entry[0]) && <small>Kept as written · {keptModesOf(system, entry[0])!.reason}</small>}</span>, ...shown.map(mode => <span key={mode || 'v'}>{cell(entry, mode)}</span>)] }))
+  const rows = (group: Group<Entry>) => group.rows.map(entry => ({ key: entry[0], removed: false, cells: [<span className={cx('k', (keptModesOf(system, entry[0]) || (p.readOnly && referenceLine(entry[1]))) && 'kept')} key="k" title={entry[0]}><TokenName text={entry[1].name ?? entry[0]} />{keptModesOf(system, entry[0]) ? <small>Kept as written · {keptModesOf(system, entry[0])!.reason}</small>
+      // A draft's row says where its value came from (D079, sc-references-draft-color)
+      : p.readOnly && referenceLine(entry[1]) ? <small>{referenceLine(entry[1])}</small> : null}</span>, ...shown.map(mode => <span key={mode || 'v'}>{cell(entry, mode)}</span>)] }))
   const set = (key: string) => p.ui.setEditing('token:' + key)
   const menu = (key: string, close: () => void) => <>
     <button className="it" onClick={() => { close(); set(key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
@@ -337,7 +339,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
     return <SpacingBar px={value} />
   }
   const rows = (group: Group<Entry>, varies?: Varies) => group.rows.map(([key, token]) => ({ key, cells: varies ? [<span className="k" key="k" title={key}><TokenName text={token.name ?? key} /></span>, ...settingCells(system, key, token, varies, compact)] : [
-    <span className="k" key="k" title={key}><TokenName text={token.name ?? key} /></span>,
+    <span className={cx('k', p.readOnly && referenceLine(token) && 'kept')} key="k" title={key}><TokenName text={token.name ?? key} />{p.readOnly && referenceLine(token) && <small>{referenceLine(token)}</small>}</span>,
     area === 'elevation' || area === 'motion'
       ? <span key="v" className="vt" title={tokenValue(token)}><Value system={system} tokenKey={key} token={token} /></span>
       : <span key="v" className="cellpend"><Value system={system} tokenKey={key} token={token} /> {(() => { const v = px(key); return isAlias(token.value) && v !== undefined ? <span className="m">{v}px</span> : null })()}{pending.tokens.has(key) && <span className="d-status">Pending</span>}</span>,

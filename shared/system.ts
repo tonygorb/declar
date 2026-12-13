@@ -780,3 +780,43 @@ export function writeDesign(system: System) {
 
 export const exportSystem = { json: (system: System) => writeDtcg(system), resolver: writeResolver, css: writeCss, md: writeDesign } as const
 export type ExportFormat = keyof typeof exportSystem
+
+/** A references draft as Declar stores it (usability rerun b1-02fd62c):
+ *  - a value the same in every mode is stored once, with no mode copies, as every other import stores it (gray.0, not
+ *    "#ffffff | Dark #ffffff");
+ *  - each value keeps where it came from in $extensions["org.declar.reference"], read from the description the agent gives it
+ *    ("<host> · <source> · <day>", or "Declar default"): { from, source, read } for a reference the draft was given, or
+ *    { from: null } for Declar's default. A description naming a reference the draft wasn't given stores nothing. */
+export const referenceKey = 'org.declar.reference'
+export type ReferenceSource = { from: string; source?: string; read?: string } | { from: null }
+export function tidyDraft(changes: Change[], references: string[]): Change[] {
+  return changes.map(change => {
+    if (change.kind !== 'token' || !change.value) return change
+    let token = change.value as Token
+    if (token.modes && Object.values(token.modes).every(value => JSON.stringify(value) === JSON.stringify(token.value))) {
+      const { modes: _modes, ...rest } = token
+      token = rest as Token
+    }
+    const source = referenceOf(token.description, references)
+    if (source) token = { ...token, extensions: { ...token.extensions, [referenceKey]: source } } as Token
+    return { ...change, value: token }
+  })
+}
+function referenceOf(description: unknown, references: string[]): ReferenceSource | undefined {
+  if (typeof description !== 'string') return undefined
+  const text = description.trim()
+  if (/^declar(’s|'s)? default\.?$/i.test(text)) return { from: null }
+  const [from, source, read] = text.split(' · ').map(part => part.trim())
+  if (!from) return undefined
+  const host = (value: string) => value.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '')
+  const known = references.find(reference => host(reference) === host(from) || host(reference).split('/')[0] === host(from))
+  if (!known) return undefined
+  return { from: known, ...(source ? { source } : {}), ...(read && /^\d{4}-\d{2}-\d{2}$/.test(read) ? { read } : {}) }
+}
+/** What a draft row says under its name (D079, sc-references-draft-color): "From designsystems.surf", or
+ *  "No reference had one · Declar’s default" */
+export function referenceLine(token: Pick<Token, 'extensions'>) {
+  const source = (token.extensions as Record<string, unknown> | undefined)?.[referenceKey] as ReferenceSource | undefined
+  if (!source || typeof source !== 'object') return undefined
+  return source.from === null ? 'No reference had one · Declar’s default' : typeof source.from === 'string' ? 'From ' + source.from : undefined
+}

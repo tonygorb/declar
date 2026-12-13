@@ -29,6 +29,9 @@ export function Reply({ text, system, onToken }: { text: string; system?: System
       return token && onToken ? <button type="button" className="d-tk" title={'Add ' + name + ' to the message'} onClick={() => onToken('token:' + name)}>{inner}</button>
         : <span className="d-tk">{inner}</span>
     },
+    // Every link opens outside Declar, in a new tab, and gives the page no hold on Declar's window; only web addresses link
+    a: ({ node: _node, children, href }) => typeof href === 'string' && /^https?:\/\//i.test(href)
+      ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <>{children}</>,
     span: ({ node: _node, children, ...props }) => {
       const hex = (props as Record<string, unknown>)['data-hex']
       return typeof hex === 'string' ? <span className="d-hex"><span className="d-sw" style={{ background: hex }} />{children}</span> : <span {...props}>{children}</span>

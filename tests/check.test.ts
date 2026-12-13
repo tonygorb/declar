@@ -66,7 +66,8 @@ test('contrast per mode, from name pairs and the page background', () => {
   const muted = check(system, files).findings.find(f => f.kind === 'contrast' && f.token === 'muted.foreground')!
   assert.deepEqual(muted.pairs, [{ fg: 'muted.foreground', bg: 'muted', mode: 'Light', ratio: 4.33, needs: 4.5 }])
   assert.equal(muted.title, 'muted.foreground on muted too low in Light')
-  assert.equal(check(system, files).findings.filter(f => f.kind === 'contrast').length, 1)
+  // By role (build questions "Contrast pairs"), shadcn's sidebar.ring is measured on its own sidebar: 2.48 in Light, under 3
+  assert.deepEqual(check(system, files).findings.filter(f => f.kind === 'contrast').map(f => f.token), ['sidebar.ring', 'muted.foreground'])
   // Darker in Dark too: both modes fail, and the title stops naming one
   system.tokens['muted.foreground'].modes = { Dark: { colorSpace: 'oklch', components: [0.4, 0, 0] } }
   const both = check(system, files).findings.find(f => f.kind === 'contrast' && f.token === 'muted.foreground')!

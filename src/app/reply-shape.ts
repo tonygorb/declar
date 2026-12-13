@@ -26,6 +26,26 @@ function splitHex(nodes: Node[]): Node[] {
   })
 }
 
+// A web address written out in a reply becomes a link, as GitHub Markdown's autolink literals do: one that starts with http://,
+// https:// or www. (usability rerun b1-02fd62c: "www.are.na/about" showed as bare text). Trailing punctuation stays text.
+export const linkRe = /\b(?:https?:\/\/|www\.)[^\s<>"'`]+[^\s<>"'`.,;:!?)\]]/gi
+export const hrefOf = (written: string) => /^https?:\/\//i.test(written) ? written : 'https://' + written
+function splitLinks(nodes: Node[]): Node[] {
+  return nodes.flatMap(node => {
+    if (node.type !== 'text') return [node]
+    const out: Node[] = []
+    let at = 0
+    for (const match of node.value!.matchAll(linkRe)) {
+      if (match.index! > at) out.push(text(node.value!.slice(at, match.index)))
+      out.push(el('a', { href: hrefOf(match[0]) }, [text(match[0])]))
+      at = match.index! + match[0].length
+    }
+    if (!out.length) return [node]
+    if (at < node.value!.length) out.push(text(node.value!.slice(at)))
+    return out
+  })
+}
+
 // The block for a list item that is only names: **Label** (a short description): `a.b.c`, `a.b.d`, `a.e` (three or more)
 function group(item: Node): Node | undefined {
   let parts = (item.children ?? []).filter(node => !blank(node))
@@ -67,8 +87,9 @@ function shape(node: Node, parent?: Node) {
     }
     node.children = items
   }
+  if (isEl(node, 'a')) return
   for (const child of node.children ?? []) shape(child, node)
-  if (node.children && !isEl(node, 'code')) node.children = splitHex(node.children)
+  if (node.children && !isEl(node, 'code')) node.children = splitHex(splitLinks(node.children))
 }
 
 function blocks(node: Node) {

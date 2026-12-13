@@ -7,6 +7,7 @@ import { contrast, distance, toRgb, type DtcgColor, type Rgb } from './color.ts'
 import { readColor } from './css-tokens.ts'
 import { cssName, modesOf, resolveToken, valueIn, type Draft, type System, type Token } from './system.ts'
 import { isAlias } from './tokens.ts'
+import { contrastPairs } from './contrast.ts'
 
 export type Source = { path: string; text: string }
 export type Area = 'Contrast' | 'Color' | 'Typography' | 'Spacing' | 'Radius and borders' | 'Elevation' | 'Motion' | 'Other'
@@ -146,64 +147,8 @@ function defined(sources: Source[]) {
   return names
 }
 
-// ---------- Contrast: who is read on what. From the names design systems give pairs (card-foreground on card, on.primary
-// on primary), from rules that set both a text color and a background, and every text color the code uses on the page's
-// own background (html, body, :root). A focus ring is read against that background too.
-const surfaceName = /^(background|page|canvas|surface\.canvas|bg)$/i
-const focusName = /(^|[.-])focus([.-]ring)?$|^focus-ring$/i
-const skipName = /disabled|placeholder/i
-const varIn = (value: string) => [...value.matchAll(/var\(\s*(--[\w-]+)/g)].map(m => m[1])
+// ---------- Contrast: the pairs are shared/contrast.ts contrastPairs, by role, the same as the Contrast view
 
-function pairs(system: System, sources: Source[]): { fg: string; bg: string; needs: 'text' | 'ring' }[] {
-  const colors = Object.keys(system.tokens).filter(key => system.tokens[key].type === 'color')
-  const byVar = new Map(colors.map(key => [cssName(key), key]))
-  const known = new Set(colors)
-  const out: { fg: string; bg: string; needs: 'text' | 'ring' }[] = []
-  const seen = new Set<string>()
-  const add = (fg: string, bg: string, needs: 'text' | 'ring') => { if (fg !== bg && !skipName.test(fg) && !seen.has(fg + '|' + bg)) { seen.add(fg + '|' + bg); out.push({ fg, bg, needs }) } }
-  for (const key of colors) {
-    const named = /^(.*?)[.-](foreground|fg)$/.exec(key)
-    if (named && known.has(named[1])) add(key, named[1], 'text')
-    if (key === 'foreground' && known.has('background')) add(key, 'background', 'text')
-    const on = /^on[.-](.+)$/.exec(key)
-    if (on) for (const bg of [on[1], on[1] + '.fill', on[1] + '-fill']) if (known.has(bg)) add(key, bg, 'text')
-  }
-  // Text colors are read on the page's own background: the one this stylesheet gives html, body or :root, or else the
-  // one the code uses most. A color named in a pair above, or a surface itself, isn't paired again.
-  const paired = new Set(out.map(pair => pair.fg))
-  const perFile: { text: Set<string>; focus: Set<string>; base: Set<string> }[] = []
-  const baseUse = new Map<string, number>()
-  for (const source of sources) {
-    if (!/\.(css|scss)$/.test(source.path)) continue
-    const file = { text: new Set<string>(), focus: new Set<string>(), base: new Set<string>() }
-    perFile.push(file)
-    const rules = new Map<string, { fg?: string; bg?: string }>()
-    for (const decl of declarations(source.text)) {
-      if (decl.property.startsWith('--')) continue
-      const tokens = varIn(decl.value).map(name => byVar.get(name)).filter((key): key is string => !!key)
-      if (!tokens.length) continue
-      const rule = rules.get(decl.selector) ?? {}
-      rules.set(decl.selector, rule)
-      if (decl.property === 'color') rule.fg = tokens[0]
-      if (decl.property === 'background' || decl.property === 'background-color') {
-        rule.bg = tokens[tokens.length - 1]
-        if (decl.selector.split(',').some(part => /^\s*(html|body|:root)\s*$/.test(part))) { file.base.add(rule.bg); baseUse.set(rule.bg, (baseUse.get(rule.bg) ?? 0) + 1) }
-      }
-      if (/focus/.test(decl.selector) && /^(outline|outline-color|box-shadow)$/.test(decl.property)) for (const key of tokens) file.focus.add(key)
-    }
-    for (const rule of rules.values()) {
-      if (rule.fg && rule.bg) add(rule.fg, rule.bg, 'text')
-      else if (rule.fg && !paired.has(rule.fg) && !surfaceName.test(rule.fg)) file.text.add(rule.fg)
-    }
-  }
-  const main = [...baseUse].sort((a, b) => b[1] - a[1])[0]?.[0] ?? colors.find(key => surfaceName.test(key))
-  for (const key of colors) if (focusName.test(key) && perFile[0]) perFile[0].focus.add(key)
-  for (const file of perFile) for (const bg of file.base.size ? file.base : main ? [main] : []) {
-    for (const fg of file.text) add(fg, bg, 'text')
-    for (const fg of file.focus) add(fg, bg, 'ring')
-  }
-  return out
-}
 
 /** One part of a Check, as the work stage shows it (sc-check-working): contrast once per mode, then each area Check reads from the code. */
 export type CheckStep = { label: string; areas: Area[]; mode?: string }
@@ -220,9 +165,9 @@ export function joinSteps(system: System, sources: Source[], parts: CheckResult[
   const modes = modesOf(system)
   const contrast = new Map<string, Pair[]>()
   for (const part of parts) for (const finding of part.findings) if (finding.kind === 'contrast') contrast.set(finding.token!, [...(contrast.get(finding.token!) ?? []), ...finding.pairs!])
-  // Pairs in the order one run finds them: each pair the code shows, mode by mode
+  // Pairs in the order one run finds them: Contrast's own pairs, mode by mode
   const pairAt = new Map<string, number>()
-  pairs(system, sources).forEach((pair, i) => { if (!pairAt.has(pair.fg + '|' + pair.bg)) pairAt.set(pair.fg + '|' + pair.bg, i) })
+  contrastPairs(system).forEach((pair, i) => { if (!pairAt.has(pair.fg + '|' + pair.bg)) pairAt.set(pair.fg + '|' + pair.bg, i) })
   const modeAt = (mode: string) => (modes.length ? modes : ['']).indexOf(mode)
   const at = (pair: Pair) => (pairAt.get(pair.fg + '|' + pair.bg) ?? 0) * 100 + modeAt(pair.mode)
   for (const list of contrast.values()) list.sort((a, b) => at(a) - at(b))
@@ -377,14 +322,15 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   // ---------- 2. Contrast per mode (WCAG 2.2: text 4.5, or 7 at AAA; a focus ring against its surface 3)
   const needsText = level === 'AAA' ? 7 : 4.5
   const failing = new Map<string, Pair[]>()
-  for (const { fg, bg, needs } of wants('Contrast') ? pairs(system, sources) : []) {
+  // The pairs are the Contrast view's own (shared/contrast.ts contrastPairs: by role, build questions "Contrast pairs"), so Check,
+  // the Contrast page and a references draft never disagree about what fails
+  for (const pair of wants('Contrast') ? contrastPairs(system) : []) {
     for (const mode of (modes.length ? modes : ['']).filter(mode => options.only?.mode === undefined || mode === options.only.mode)) {
-      const m = mode && mode !== modes[0] ? mode : undefined
-      const f = rgbOf(resolved(system, fg, m)), b = rgbOf(resolved(system, bg, m))
-      if (!f || !b || b.a < 1) continue
-      const ratio = Math.floor(contrast(f, b) * 100) / 100
-      const need = needs === 'ring' ? 3 : needsText
-      if (ratio < need) failing.set(fg, [...(failing.get(fg) ?? []), { fg, bg, mode, ratio, needs: need }])
+      const measured = pair.modes[mode]
+      if (!measured) continue
+      const ratio = Math.floor(measured.ratio * 100) / 100
+      const need = pair.kind === 'ring' ? 3 : needsText
+      if (ratio < need) failing.set(pair.fg, [...(failing.get(pair.fg) ?? []), { fg: pair.fg, bg: pair.bg, mode, ratio, needs: need }])
     }
   }
   findings.push(...contrastFindings(failing, modes))

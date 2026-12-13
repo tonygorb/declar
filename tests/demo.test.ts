@@ -89,10 +89,11 @@ test('Check runs the real steps on Starter: type.code’s finding, and its fix d
   await demoStream<CheckEvent>(ws + '/check', { thread: true }, e => events.push(e))
   const run = (events.at(-1) as { run: CheckRun }).run
   assert.ok(events.some(e => e.type === 'step'))
-  assert.deepEqual(run.findings.map(f => f.token), ['type.code'])
+  // ink.4 on Starter's surfaces is 1.8 to 2.2 in Dark: every ink.* is text on every surface (build questions "Contrast pairs")
+  assert.deepEqual(run.findings.map(f => f.token), ['ink.4', 'type.code'])
   const thread = (demoRequest(ws + '/threads') as Thread[])[0]
   assert.deepEqual(thread.messages.map(m => m.role), ['user', 'assistant'])
-  const fix = demoRequest(ws + '/check-fix', { id: run.findings[0].id }) as Proposal
+  const fix = demoRequest(ws + '/check-fix', { id: run.findings.find(f => f.token === 'type.code')!.id }) as Proposal
   demoRequest(ws + '/decision', { id: fix.id, decision: 'apply' })
   const after = (demoRequest(ws + '/threads') as Thread[])[0].messages
   assert.match(after.at(-1)!.text, /^Applied, as version 2\.$/)

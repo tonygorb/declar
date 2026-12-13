@@ -160,3 +160,14 @@ test('The receipt (sc-library-proposal): totals and the deprecated and own-type 
   assert.deepEqual([n.color, n.typography, n.spacing, n.radius, n.elevation, n.motion, n.other], [1205, 29, 50, 41, 13, 30, 120])
   assert.equal(receiptLine(tailwind.convert().system, 'Tailwind CSS'), '')
 })
+
+// A font stack written as one string exports as a CSS list, quoted only where CSS needs it: Primer 11.10.1's own published
+// line, dist/css/functional/typography/typography.css, line 2
+test('a font stack written as one string exports as Primer publishes it', async () => {
+  process.env.DECLAR_LIBRARY_OFFLINE = '1'
+  const { writeCss, validateSystem, emptySystem } = await import('../shared/system.ts')
+  const primer = (await import('../scripts/library/primer.ts')).convert().system
+  assert.ok(writeCss(primer).includes('  --fontStack-monospace: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono, monospace;'))
+  const font = (value: string) => validateSystem({ ...emptySystem('Fonts'), tokens: { 'font.body': { type: 'fontFamily', value, description: '' } } })
+  assert.match(writeCss(font('"Mona Sans VF", -apple-system, Segoe UI, 2000 Sans, sans-serif')), /--font-body: "Mona Sans VF", -apple-system, Segoe UI, "2000 Sans", sans-serif;/)
+})

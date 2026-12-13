@@ -19,7 +19,8 @@ export type LinkFacts = {
   note?: string
 }
 
-const hex6 = (hex: string) => '#' + (hex.length === 4 ? [...hex.slice(1)].map(c => c + c).join('') : hex.slice(1, 7)).toLowerCase()
+// #rgb and #rgba double each digit (Linear's --mask-ease #0003 is black, not #0003)
+const hex6 = (hex: string) => '#' + (hex.length === 4 || hex.length === 5 ? [...hex.slice(1, 4)].map(c => c + c).join('') : hex.slice(1, 7)).toLowerCase()
 const channel = (n: string) => Math.max(0, Math.min(255, Math.round(parseFloat(n)))).toString(16).padStart(2, '0')
 const top = <T extends string>(counts: Map<T, number>, n: number) => [...counts].sort((a, b) => b[1] - a[1]).slice(0, n)
 const bump = <T extends string>(counts: Map<T, number>, key: T) => counts.set(key, (counts.get(key) ?? 0) + 1)
@@ -88,14 +89,21 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
   const declared = new Map<string, string>()  // custom property -> hex
   const all = cssRules(css)
   const rules = all.filter(rule => !/^@font-face/i.test(rule.selector))
+  const colorVariables = new Map<string, string>()
   for (const { selector, body } of rules) {
     if (decoration.test(selector)) continue
     for (const m of body.matchAll(/(--[\w-]+)\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|oklch\([^)]*\))\s*(?:;|$)/gi)) {
-      if (Object.keys(variables).length < 40 && !(m[1] in variables)) variables[m[1]] = m[2]
+      if (!colorVariables.has(m[1])) colorVariables.set(m[1], m[2])
       const hex = hexOf(m[2])
       if (hex) { bump(colors, hex); if (!sources.get(hex)?.startsWith('--')) sources.set(hex, m[1]); if (!declared.has(m[1])) declared.set(m[1], hex) }
     }
   }
+  // Every color variable the site declares, the most referenced first, up to 150: linear.app declares 102, and the one it calls
+  // --color-accent is referenced twice, so a cap on the first 40 declared lost it (usability rerun b1-02fd62c)
+  const references = new Map<string, number>()
+  for (const m of css.matchAll(/var\(\s*(--[\w-]+)/g)) bump(references, m[1])
+  const order = [...colorVariables.keys()]
+  for (const name of order.slice().sort((a, b) => (references.get(b) ?? 0) - (references.get(a) ?? 0) || order.indexOf(a) - order.indexOf(b)).slice(0, 150)) variables[name] = colorVariables.get(name)!
   for (const { selector, body } of rules) {
     if (decoration.test(selector)) continue
     // The element: the first selector in the list that is chrome, as the site writes it
@@ -179,13 +187,32 @@ async function get(text: string, limit: number, signal: AbortSignal, hops = 0): 
 }
 
 /** Reads one link: the page, then up to three of its stylesheets. Failing to read a stylesheet is not a failure; the page's own styles still count. */
+// A site splits its CSS into many sheets and declares its colors in any of them: linear.app links 51 and declares --color-accent and
+// --color-brand-bg in the 39th (465 KB in all, read once on 13 Dec with OK). Reading only the first 3 found no colors at all.
+// So every linked sheet is read, up to 80, 1 MB each and 6 MB together, 6 at a time, within 20 seconds; what doesn't fit is skipped.
+export const sheetLimits = { count: 80, each: 1_000_000, total: 6_000_000, together: 6, seconds: 20 }
+export const stylesheetHrefs = (html: string) => [...html.matchAll(/<link\b[^>]*>/gi)].map(m => m[0]).filter(tag => /rel=["']?stylesheet/i.test(tag)).map(tag => /href=["']([^"']+)["']/i.exec(tag)?.[1]).filter((href): href is string => !!href)
+/** The page's stylesheets in their order, read within the limits; a sheet that fails or doesn't fit is left out */
+export async function readSheets(hrefs: string[], read: (href: string, limit: number, signal: AbortSignal) => Promise<string>, signal: AbortSignal) {
+  const within = AbortSignal.any([signal, AbortSignal.timeout(sheetLimits.seconds * 1000)])
+  const list = hrefs.slice(0, sheetLimits.count), out: (string | undefined)[] = new Array(list.length)
+  let next = 0, total = 0
+  const worker = async () => {
+    while (next < list.length && !within.aborted) {
+      const at = next++
+      try {
+        const body = await read(list[at], sheetLimits.each, within)
+        if (total + body.length > sheetLimits.total) continue
+        total += body.length; out[at] = body
+      } catch { /* This stylesheet could not be read; the others still count. */ }
+    }
+  }
+  await Promise.all(Array.from({ length: sheetLimits.together }, worker))
+  return out.filter((body): body is string => body !== undefined)
+}
 export async function readLink(link: string, signal: AbortSignal): Promise<LinkFacts> {
   const page = await get(link, 1_500_000, signal)
-  const hrefs = [...page.body.matchAll(/<link\b[^>]*>/gi)].map(m => m[0]).filter(tag => /rel=["']?stylesheet/i.test(tag)).map(tag => /href=["']([^"']+)["']/i.exec(tag)?.[1]).filter((href): href is string => !!href).slice(0, 3)
-  const sheets: string[] = []
-  for (const href of hrefs) {
-    try { sheets.push((await get(new URL(href, page.url).href, 1_000_000, signal)).body) } catch { /* This stylesheet could not be read; the others still count. */ }
-  }
+  const sheets = await readSheets(stylesheetHrefs(page.body), async (href, limit, within) => (await get(new URL(href, page.url).href, limit, within)).body, signal)
   const facts = { ...extractFacts(page.url.href, page.body, sheets), read: new Date().toISOString().slice(0, 10) }
   if (!facts.colors.length && !Object.keys(facts.variables).length) facts.note = 'No colors were written out in this page’s HTML or stylesheets (it may draw them with scripts).'
   return facts

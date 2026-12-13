@@ -51,3 +51,13 @@ test('D067: a closing choice becomes next-step buttons, recommended first, and l
   assert.deepEqual(closingChoice('Pick one.\n\nOptions: Keep 8px | Lower `radius.control`')!.next.map(step => step.label), ['Keep 8px', 'Lower radius.control'])
   assert.equal(closingChoice('One only.\nOptions: Yes'), undefined)
 })
+
+test('a web address in a reply is a link (GitHub autolink literals); code and Markdown links stay as written', async () => {
+  const tree = shape('I read www.are.na/about and https://linear.app/method. Not `www.inside.code`, and [Primer](https://primer.style) stays.')
+  const links = all(tree, 'a')
+  assert.deepEqual(links.map(a => [a.properties?.href, text(a)]), [['https://www.are.na/about', 'www.are.na/about'], ['https://linear.app/method', 'https://linear.app/method'], ['https://primer.style', 'Primer']])
+  assert.equal(all(tree, 'code').map(text).join(), 'www.inside.code')
+  // The rendered link opens in a new tab with no hold on Declar's window
+  const source = (await import('node:fs')).readFileSync(new URL('../src/app/reply.tsx', import.meta.url), 'utf8')
+  assert.ok(source.includes('target="_blank" rel="noopener noreferrer"'))
+})

@@ -79,3 +79,49 @@ test('pairs are measured in every mode, following aliases and mode values', () =
   assert.equal(primary.modes.Light!.level, 'AAA'); assert.equal(primary.modes.Dark!.level, 'AAA')
   assert.equal(faint.modes.Light!.level, 'Fails'); assert.equal(faint.modes.Dark!.level, 'Fails')
 })
+
+// The pairs Contrast checks (build questions "Contrast pairs", answered 13 Dec 19:35): one function for the Contrast view, Check
+// and the references draft
+test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name, never a same-value pair', async () => {
+  const { contrastNote } = await import('../shared/contrast.ts')
+  const { applyChanges } = await import('../shared/system.ts')
+  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
+  // The references draft of b1-rerun-02fd62c, in its own names
+  const draft = validateSystem({ ...emptySystem('Draft'), tokens: {
+    'surface.page': color('#ffffff'), 'surface.raised': color('#ffffff'), 'surface.sunken': color('#f5f5f5'),
+    'ink.primary': color('#0a0a0a'), 'ink.onAction': color('#ffffff'),
+    'action.primary': color('#3d46c2'), 'action.accent': color('#5e6dee'), 'action.text': color('#3d46c2'),
+    'feedback.warning': color('#e15100'), 'feedback.warningSoft': color('#fdeee6'), 'line.default': color('#e3e3e3')
+  } })
+  const pairs = contrastPairs(draft).map(pair => pair.fg + ' on ' + pair.bg)
+  assert.ok(!pairs.some(pair => pair.startsWith('ink.onAction on surface.')), 'an on-token never sits on the page')
+  assert.deepEqual(pairs.filter(pair => pair.startsWith('ink.onAction')), ['ink.onAction on action.primary', 'ink.onAction on action.accent'])
+  assert.ok(pairs.includes('feedback.warning on surface.page') && pairs.includes('action.text on surface.page'))
+  assert.ok(!pairs.some(pair => /warningSoft|line\.default/.test(pair)), 'fills and lines are not text')
+  assert.match(contrastNote(draft), /feedback\.warning on surface\.page is 3\.9, below 4\.5 for text/)
+  assert.doesNotMatch(contrastNote(draft), /1\.0/)
+  // Starter: its four inks on its four surfaces
+  const { starterSystem } = await import('../shared/starter.ts')
+  assert.equal(contrastPairs(starterSystem).length, 16)
+  // SDS (figma/sds tokens.json): text on its own backgrounds; on-brand only on the brand fills, which aren't surfaces
+  const { readTokensFile } = await import('../shared/figma.ts')
+  const { readFileSync } = await import('node:fs')
+  const read = readTokensFile({ name: 'tokens.json', text: readFileSync(new URL('./fixtures/figma/sds/tokens.json', import.meta.url), 'utf8') })
+  const sds = applyChanges(emptySystem('SDS'), [{ kind: 'modes', id: 'modes', value: read.modes }, ...Object.entries(read.tokens).map(([id, value]) => ({ kind: 'token', id, value }))] as never)
+  const sdsPairs = contrastPairs(sds)
+  assert.equal(sdsPairs.length, 378)
+  assert.deepEqual([...new Set(sdsPairs.filter(pair => pair.fg === 'color.text.brand.on-brand').map(pair => pair.bg))], ['color.background.brand.default', 'color.background.brand.hover', 'color.background.brand.secondary', 'color.background.brand.secondary-hover', 'color.background.brand.tertiary', 'color.background.brand.tertiary-hover'])
+  assert.ok(!sdsPairs.some(pair => pair.fg === 'color.text.default.default' && pair.bg.startsWith('color.background.brand.')))
+  // Primer: the frame's pairs, measured as drawn (fgColor/muted on bgColor/default: 6.1 Light, 5.1 Dark dimmed); onEmphasis
+  // on the emphasis fills only; a component's text on its own background in the same state
+  process.env.DECLAR_LIBRARY_OFFLINE = '1'
+  const primer = (await import('../scripts/library/primer.ts')).convert().system
+  const primerPairs = contrastPairs(primer)
+  const muted = primerPairs.find(pair => pair.fg === 'fgColor.muted' && pair.bg === 'bgColor.default')!
+  assert.deepEqual([ratioText(muted.modes.Light!.ratio), ratioText(muted.modes['Dark dimmed']!.ratio)], ['6.1', '5.1'])
+  assert.ok(primerPairs.filter(pair => pair.fg === 'fgColor.onEmphasis').every(pair => /(^|\.)bgColor(\.\w+)?\.emphasis$/.test(pair.bg)))
+  assert.ok(primerPairs.some(pair => pair.fg === 'button.danger.fgColor.rest' && pair.bg === 'button.danger.bgColor.rest'))
+  assert.ok(!primerPairs.some(pair => pair.fg === 'button.danger.fgColor.rest' && pair.bg === 'button.danger.bgColor.hover'))
+  assert.ok(!primerPairs.some(pair => /disabled|\.black$|\.white$/.test(pair.fg + pair.bg)))
+  assert.equal(primerPairs.length, 423)
+})

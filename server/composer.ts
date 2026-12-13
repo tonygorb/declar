@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { applyChanges, exportSystem, searchSystem, section, type EntryKind } from '../shared/system.ts'
+import { applyChanges, exportSystem, searchSystem, section, tidyDraft, type EntryKind } from '../shared/system.ts'
 import { contrastNote } from '../shared/contrast.ts'
 import { providers, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
@@ -502,6 +502,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       ...(brief ? ['From Declar (data): ' + brief] : []),
       'User asks: ' + input.text
     ].join('\n\n')
+    const referenceNames = (thread.references ?? []).map(label)
     const onEvent: Emit = event => {
       if (event.type === 'session') {
         if (input.useSystem) thread.session = event.id
@@ -513,11 +514,13 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         // A follow-up on the pending draft folds into it: still one change (D066)
         if (pending) {
           try { foldIntoDraft(repo, pending.id, event.id); revised = true } catch { /* Reviewed meanwhile: keep the new one. */ }
+          // A references draft stores each value once and with its source (b1-rerun-02fd62c)
+          if (revised && references) try { updateProposal(repo, pending.id, item => ({ ...item, changes: tidyDraft(item.changes, referenceNames) })) } catch { /* Reviewed meanwhile. */ }
           if (revised) { if (!answer.proposals.includes(pending.id)) answer.proposals.push(pending.id); emit({ type: 'proposal', id: pending.id }); return }
         }
         if (references) {
           for (const earlier of thread.messages.flatMap(message => message.proposals ?? [])) { try { decideProposal(repo, earlier, 'reject') } catch { /* Already reviewed. */ } }
-          try { updateProposal(repo, event.id, item => ({ ...item, origin: { kind: 'references', thread: thread.id } })) } catch { /* Not pending any more. */ }
+          try { updateProposal(repo, event.id, item => ({ ...item, changes: tidyDraft(item.changes, referenceNames), origin: { kind: 'references', thread: thread.id } })) } catch { /* Not pending any more. */ }
         }
         answer.proposals.push(event.id)
       }

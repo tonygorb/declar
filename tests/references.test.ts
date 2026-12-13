@@ -12,7 +12,7 @@ process.env.PATH = join(import.meta.dirname, 'fixtures', 'bin') + ':' + process.
 const store = await import('../server/store.ts')
 const library = await import('../server/library.ts')
 const { compose } = await import('../server/composer.ts')
-const { extractFacts, publicUrl } = await import('../server/references.ts')
+const { extractFacts, publicUrl, readSheets, sheetLimits, stylesheetHrefs } = await import('../server/references.ts')
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 function repo(name: string) {
@@ -133,4 +133,47 @@ test('a hostile page can’t make reading it slow: unclosed tags, comments and b
   const started = Date.now()
   extractFacts('https://example.com/', '<style>'.repeat(200000) + '<title>'.repeat(200000), ['/*'.repeat(500000), 'a'.repeat(3_000_000), '@font-face'.repeat(200000)])
   assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms')
+})
+
+// A page shaped like linear.app on 13 Dec (made up here, none of Linear's CSS): 51 linked sheets, 102 color variables in the 39th,
+// the accent referenced only twice. Reading the first 3 sheets, or keeping the first 40 variables, missed it (b1-rerun-02fd62c)
+test('a site with many stylesheets: every sheet is read, and a rarely used color variable is still among its variables', async () => {
+  const html = '<html><head><title>Made up</title>' + Array.from({ length: 51 }, (_, i) => `<link rel="stylesheet" href="/s/${i + 1}.css">`).join('') + '</head></html>'
+  const sheet = (n: number) => n !== 39 ? `.c${n}{display:block}` : '[data-theme=dark]{' + Array.from({ length: 100 }, (_, i) => `--color-step-${i}:#${(0x101010 + i * 0x10101).toString(16).slice(-6)};`).join('') + '--color-accent:#7170ff;--color-brand-bg:#5e6ad2;--mask:#0003}' +
+    Array.from({ length: 40 }, (_, i) => `.u${i}{color:var(--color-step-${i % 100});border-color:var(--color-brand-bg)}`).join('') + '.a{color:var(--color-accent)}.b{fill:var(--color-accent)}'
+  const hrefs = stylesheetHrefs(html)
+  assert.equal(hrefs.length, 51)
+  const asked: string[] = []
+  const sheets = await readSheets(hrefs, async href => { asked.push(href); return sheet(Number(/(\d+)\.css/.exec(href)![1])) }, new AbortController().signal)
+  assert.equal(asked.length, 51, 'every linked sheet is read')
+  const facts = extractFacts('https://example.test/', html, sheets)
+  assert.equal(facts.variables['--color-accent'], '#7170ff')
+  assert.equal(facts.variables['--color-brand-bg'], '#5e6ad2')
+  assert.equal(Object.keys(facts.variables).length, 103)
+  // #rgba is a color with each digit doubled
+  assert.ok(facts.colors.every(color => /^#[0-9a-f]{6}$/.test(color.hex)), facts.colors.map(color => color.hex).join())
+  // Limits: a page can't make Declar read without end
+  const many = await readSheets(Array.from({ length: 200 }, (_, i) => String(i)), async () => 'x'.repeat(100_000), new AbortController().signal)
+  assert.equal(many.length, sheetLimits.total / 100_000)
+  assert.ok(sheetLimits.count <= 80 && sheetLimits.each <= 1_000_000)
+})
+
+test('a references draft stores a value the same in every mode once, and each value with its source', async () => {
+  const { tidyDraft, referenceLine } = await import('../shared/system.ts')
+  const color = (hex: string) => ({ colorSpace: 'srgb', components: [0, 0, 0], hex })
+  const changes = tidyDraft([
+    { kind: 'token', id: 'color.gray.0', value: { type: 'color', value: color('#ffffff'), modes: { Dark: color('#ffffff') }, description: 'designsystems.surf · --gray-0 · 2026-12-13' } },
+    { kind: 'token', id: 'surface.page', value: { type: 'color', value: '{color.gray.0}', modes: { Dark: '{color.gray.950}' }, description: 'www.are.na/about · body · 2026-12-13' } },
+    { kind: 'token', id: 'spacing.4', value: { type: 'dimension', value: { value: 16, unit: 'px' }, description: 'Declar default' } },
+    { kind: 'token', id: 'color.red', value: { type: 'color', value: color('#ff0000'), description: 'coinbase.com · --blue · 2026-12-13' } }
+  ] as never, ['designsystems.surf', 'www.are.na/about'])
+  const [gray, page, space, red] = changes.map(change => (change as { value: Record<string, unknown> }).value)
+  assert.equal(gray.modes, undefined, 'one value, All modes')
+  assert.deepEqual(page.modes, { Dark: '{color.gray.950}' }, 'a value that differs keeps its mode')
+  assert.equal(referenceLine(gray as never), 'From designsystems.surf')
+  assert.deepEqual((gray.extensions as Record<string, unknown>)['org.declar.reference'], { from: 'designsystems.surf', source: '--gray-0', read: '2026-12-13' })
+  assert.equal(referenceLine(page as never), 'From www.are.na/about')
+  assert.equal(referenceLine(space as never), 'No reference had one · Declar’s default')
+  // A reference the draft wasn't given is never named as a source
+  assert.equal(referenceLine(red as never), undefined)
 })

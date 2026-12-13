@@ -175,7 +175,7 @@ test('a draft’s reply names the pairs that fail contrast, lowest first, and no
   const { contrastNote, contrastPairs } = await import('../shared/contrast.ts')
   const failing = contrastPairs(starterSystem).filter(pair => Object.values(pair.modes).some(m => m && !m.pass))
   const note = contrastNote(starterSystem)
-  if (failing.length) assert.match(note, /fail contrast.* is \d\.\d, below (4\.5|3)\. Apply stays on; Color › Contrast lists them\.$/)
+  if (failing.length) assert.match(note, /fail contrast.* is \d\.\d, below (4\.5 for text|3 for a focus ring)\. Apply stays on; Color › Contrast lists them\.$/)
   const passing = { ...starterSystem, tokens: Object.fromEntries(Object.entries(starterSystem.tokens).filter(([key]) => !failing.some(p => p.fg === key))) }
   assert.equal(contrastNote(passing), '')
 })

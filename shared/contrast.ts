@@ -74,20 +74,57 @@ export function contrastRatio(foreground: Rgba, background: Rgba) {
 /** Rounded down to one decimal, so 4.49 never reads as 4.5. */
 export const ratioText = (ratio: number) => (Math.floor(ratio * 10 + 1e-9) / 10).toFixed(1)
 
-// ---------- Which tokens are text, surfaces and focus rings
+// ---------- Which tokens are text, surfaces, fills and focus rings (build questions "Contrast pairs", answered 13 Dec 19:35)
+// By role, from the name, never from how code uses a token:
+// - text: ink.*, action.text, feedback.* that isn't a fill (no soft, subtle, bg or muted in its name), and names that say fg or text
+//   (Primer fgColor.*, SDS Color.Text.*, shadcn card.foreground);
+// - on-tokens (a last part that starts with "on": onAction, On-Brand, onEmphasis) are text for the fills they name only;
+// - surfaces: surface.* and names that say bg or background (Primer bgColor.*, SDS Color.Background.*), except a fill an on-token
+//   names (Primer bgColor.*.emphasis, SDS Color.Background.Brand.*): those are fills, not surfaces;
+// - a focus ring: a last part focus or ring. A name with no role is not paired (no guessing).
 const surfaceWords = new Set(['surface', 'bg', 'background', 'canvas', 'page', 'window', 'object', 'inset', 'panel', 'card', 'popover', 'sidebar'])
 const textWords = new Set(['ink', 'text', 'fg', 'foreground'])
-export type Role = 'surface' | 'text' | 'ring'
+export type Role = 'surface' | 'text' | 'ring' | 'on'
+const words = (segment: string) => [segment.toLowerCase(), ...segment.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[ _-]+/)]
+/** The fill an on-token names: "action" for ink.onAction, "brand" for On-Brand-Secondary, "emphasis" for fgColor.onEmphasis */
+export function onFill(key: string) {
+  const last = key.split('.').pop()!
+  const m = /^[Oo]n(?:-([A-Za-z0-9]+)|([A-Z][a-z0-9]*))/.exec(last)
+  return m ? (m[1] ?? m[2]).toLowerCase() : undefined
+}
 
-/** By name, as design systems name them: surface.*, ink.*, text.*, foreground; and anything named focus or ring that is a color. */
+/** By name, as design systems name them. */
 export function roleOf(key: string, token: Token): Role | undefined {
   if (token.type !== 'color') return undefined
-  const parts = key.toLowerCase().split('.')
+  const segments = key.split('.'), parts = key.toLowerCase().split('.')
   const first = parts[0], last = parts[parts.length - 1]
+  if (onFill(key)) return 'on'
   if (last === 'focus' || last === 'ring' && parts.length > 1) return 'ring'
-  if (textWords.has(first) || last === 'foreground' || last === 'text' || last === 'ink') return 'text'
-  if (surfaceWords.has(first)) return 'surface'
+  if (first === 'feedback') return /soft|subtle|bg|muted/.test(parts.slice(1).join('.')) ? undefined : 'text'
+  if (first === 'action') return last === 'text' ? 'text' : undefined
+  const all = segments.flatMap(words)
+  if (textWords.has(first) || last === 'foreground' || last === 'text' || last === 'ink' || all.some(word => word === 'fg' || word === 'text')) return 'text'
+  // A surface word alone is a surface (Starter's page, window; shadcn's card, sidebar); inside a longer name it is a scope, so
+  // shadcn's sidebar.primary is the sidebar's fill, not a surface
+  if (first === 'surface' || parts.length === 1 && surfaceWords.has(first) || all.some(word => word === 'bg' || word === 'background')) return 'surface'
   return undefined
+}
+/** The fills an on-token goes on: backgrounds (or Declar's action.* fills) with the word it names in their path */
+function fillsOf(system: System, word: string) {
+  return Object.entries(system.tokens).filter(([key, token]) => token.type === 'color' && key.split('.').flatMap(words).includes(word) && (roleOf(key, token) === 'surface' || key.split('.')[0].toLowerCase() === 'action' && !roleOf(key, token))).map(([key]) => key)
+}
+/** Where a role word sits decides what a token belongs to: button.danger.fgColor.active is the danger button's text, and goes on
+ *  the danger button's own bgColor.*; fgColor.default (nothing before) goes on the page's bgColor.*. */
+const states = new Set(['rest', 'hover', 'active', 'selected', 'focus', 'pressed', 'checked'])
+function scopeOf(key: string, role: 'text' | 'surface' | 'ring') {
+  const segments = key.split('.')
+  // A ring sits on the surfaces of what it belongs to: shadcn's sidebar.ring on sidebar, ring on the page
+  if (role === 'ring') return segments.length > 1 && !['ink', 'action', 'feedback', 'surface'].includes(segments[0].toLowerCase()) ? segments.slice(0, -1).join('.').toLowerCase() : ''
+  // Declar's own roles (ink.*, action.text, feedback.*) are the page's text
+  if (['ink', 'action', 'feedback', 'surface'].includes(segments[0].toLowerCase())) return ''
+  const roleWords = role === 'text' ? new Set([...textWords]) : role === 'surface' ? new Set([...surfaceWords, 'bg', 'background']) : new Set<string>()
+  const at = segments.findIndex(segment => words(segment).some(word => roleWords.has(word)))
+  return at > 0 ? segments.slice(0, at).join('.').toLowerCase() : ''
 }
 
 export type Level = 'AAA' | 'AA' | 'Fails'
@@ -109,26 +146,49 @@ function rgbaIn(system: System, key: string, mode?: string): Rgba | undefined {
   } catch { return undefined }
 }
 
-/** Every text token on every surface, and every focus ring on every surface, measured in each mode. */
+/** The pairs Contrast checks, the same for the Contrast view, Check and the references draft: every text token on every surface
+ *  (4.5), every on-token on the fills it names (4.5), every focus ring on every surface (3), measured in each mode. A pair whose
+ *  two colors are the same in every mode is never made, so a 1.0 can't appear. */
 export function contrastPairs(system: System): Pair[] {
-  const roles = Object.entries(system.tokens).map(([key, token]) => [key, roleOf(key, token)] as const)
-  const surfaces = roles.filter(([, role]) => role === 'surface').map(([key]) => key)
+  // A name that is a value, not a role (Primer fgColor.black, bgColor.white), says nothing about where it goes: not paired.
+  // Text of a disabled control has no contrast requirement (WCAG 2.2, 1.4.3: "part of an inactive user interface component")
+  const roles = Object.entries(system.tokens).map(([key, token]) => [key, (key.split('.').flatMap(words).some(word => word === 'disabled' || word === 'inactive') || /\.(black|white|transparent)$/i.test(key)) ? undefined : roleOf(key, token)] as const)
+  const fills = new Set(roles.filter(([, role]) => role === 'on').flatMap(([key]) => fillsOf(system, onFill(key)!)))
+  const surfaces = roles.filter(([key, role]) => role === 'surface' && !fills.has(key)).map(([key]) => key)
   const modes = modesOf(system).length ? modesOf(system) : [undefined]
   const level = system.contrast ?? 'AA'
   const pairs: Pair[] = []
-  for (const kind of ['ring', 'text'] as const) {
-    for (const [fg, role] of roles) {
-      if (role !== (kind === 'ring' ? 'ring' : 'text')) continue
-      for (const bg of surfaces) {
-        const measured: Pair['modes'] = {}
-        for (const mode of modes) {
-          const a = rgbaIn(system, fg, mode), b = rgbaIn(system, bg, mode)
-          measured[mode ?? ''] = a && b ? measure(contrastRatio(a, b), kind, level) : undefined
-        }
-        if (Object.values(measured).some(Boolean)) pairs.push({ fg, bg, kind, need: needed(kind, level), modes: measured })
-      }
+  // A translucent background lies on the page in that mode (Primer's transparent button.invisible.bgColor.rest is the dark page in
+  // Dark, never white): the first opaque page-level surface, by its name page, canvas or default first
+  const pages = surfaces.filter(key => scopeOf(key, 'surface') === '').sort((a, b) => Number(!/(^|\.)(page|canvas|default)$/i.test(a)) - Number(!/(^|\.)(page|canvas|default)$/i.test(b)))
+  const ground = (mode?: string): Rgba => pages.map(key => rgbaIn(system, key, mode)).find(rgba => rgba && rgba[3] === 1) ?? [1, 1, 1, 1]
+  const add = (fg: string, bg: string, kind: 'text' | 'ring') => {
+    const measured: Pair['modes'] = {}
+    let same = true
+    for (const mode of modes) {
+      const a = rgbaIn(system, fg, mode), raw = rgbaIn(system, bg, mode), b = raw && raw[3] < 1 ? over(raw, ground(mode)) : raw
+      if (!a || !b || a.some((v, i) => Math.abs(v - b[i]) > 1e-6)) same = false
+      measured[mode ?? ''] = a && b ? measure(contrastRatio(a, b), kind, level) : undefined
     }
+    if (!same && Object.values(measured).some(Boolean)) pairs.push({ fg, bg, kind, need: needed(kind, level), modes: measured })
   }
+  // Text goes on the surfaces of its own scope; with none of its own, on the page's (no scope)
+  const scoped = new Map<string, string[]>()
+  for (const bg of surfaces) { const scope = scopeOf(bg, 'surface'); scoped.set(scope, [...(scoped.get(scope) ?? []), bg]) }
+  // Inside a component, its text in a state goes on its background in that state (button.danger.fgColor.rest on
+  // button.danger.bgColor.rest); text that names no state goes on each
+  const state = (key: string) => key.split('.').flatMap(words).findLast(word => states.has(word))
+  const named = (scope: string) => Object.keys(system.tokens).filter(bg => bg.toLowerCase() === scope && system.tokens[bg].type === 'color')
+  for (const [fg, role] of roles) if (role === 'ring') { const scope = scopeOf(fg, 'ring'); for (const bg of scoped.get(scope) ?? (scope ? named(scope) : [])) add(fg, bg, 'ring') }
+  for (const [fg, role] of roles) if (role === 'text') {
+    const scope = scopeOf(fg, 'text')
+    // With no surfaces of its own scope, text named after a color goes on that color (shadcn card.foreground on card,
+    // muted.foreground on muted, primary.foreground on primary);
+    // other scoped text (a component's cursor) has no surface to measure against and is not paired
+    const own = scoped.get(scope) ?? (scope ? named(scope) : scoped.get('') ?? [])
+    for (const bg of own) if (!scope || !state(fg) || !state(bg) || state(fg) === state(bg)) add(fg, bg, 'text')
+  }
+  for (const [fg, role] of roles) if (role === 'on') for (const bg of fillsOf(system, onFill(fg)!)) add(fg, bg, 'text')
   return pairs
 }
 
@@ -138,7 +198,8 @@ export function contrastNote(system: System) {
   const fails = contrastPairs(system).flatMap(pair => Object.entries(pair.modes).filter(([, m]) => m && !m.pass).map(([mode, m]) => ({ pair, mode, ratio: m!.ratio })))
     .sort((a, b) => a.ratio - b.ratio)
   if (!fails.length) return ''
-  const named = fails.slice(0, 3).map(({ pair, mode, ratio }) => pair.fg + ' on ' + pair.bg + (mode ? ' in ' + mode : '') + ' is ' + ratioText(ratio) + ', below ' + pair.need)
+  // "feedback.warning on surface.page is 3.9, below 4.5 for text." (build questions, Contrast pairs: rows and reply)
+  const named = fails.slice(0, 3).map(({ pair, mode, ratio }) => pair.fg + ' on ' + pair.bg + (mode ? ' in ' + mode : '') + ' is ' + ratioText(ratio) + ', below ' + pair.need + (pair.kind === 'ring' ? ' for a focus ring' : ' for text'))
   const pairs = new Set(fails.map(f => f.pair.fg + ' ' + f.pair.bg)).size
   return (pairs === 1 ? 'One pair fails contrast: ' : pairs + ' pairs fail contrast, for example ') + named.join('; ') + '. Apply stays on; Color › Contrast lists them.'
 }
