@@ -307,8 +307,8 @@ function App() {
     {overlay === 'code-import' && <CodeImportDialog initial={codeRepo} close={close} onImport={importCode} />}
     {overlay === 'duplicate' && duplicating && projectsRead && <DuplicateDialog entry={duplicating} initial={into} first={first} close={close}
       onDuplicated={(repo, proposal) => { close(); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: proposal.id }) }} />}
-    {overlay === 'references' && <ReferencesDialog initial={into} close={close} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
-    {files.dialog && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
+    {overlay === 'references' && projectsRead && <ReferencesDialog initial={into} close={close} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
+    {files.dialog && projectsRead && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
     {overlay === 'connect-app' && workspace && <ConnectDialog forApp projects={projects} initial={workspace.repo.id} close={close} onExport={() => setOverlay('export')} onDrafted={() => undefined} />}
     {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
   </>

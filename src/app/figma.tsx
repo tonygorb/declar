@@ -111,6 +111,8 @@ export function ImportDialog({ state, onStarted }: { state: FileImport; onStarte
   const drop = async (event: DragEvent) => { event.preventDefault(); setOver(false); const found = await droppedFiles(event.dataTransfer); if (found) void take(found) }
   const name = read?.name ?? (busy ? 'Reading…' : 'Choose a file')
   const line = read ? read.format : busy ? 'On this computer' : 'A Figma variables export (.json or .zip), or a tokens file'
+  // Open with the folder row final: wait for the repos read at start (readRepos), never "Looking for repos…" swapping in
+  if (!choice.searched) return null
   return <Dialog title={title} icon="file-arrow-up" lede="Read on this Mac. Nothing is uploaded." close={state.close}>
     <div className={cx('ifile', over && 'drop')} onDragOver={event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)} onDrop={event => void drop(event)}>
       <span className="oi">{figma ? <Brand name="figma-color" size={18} /> : <Tile icon="brackets-curly" color={tileColor.tokens} />}</span>

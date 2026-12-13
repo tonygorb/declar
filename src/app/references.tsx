@@ -94,6 +94,8 @@ export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?
     setBusy(true); setError('')
     try { await onDraft(choice.repo, all.map(item => item.reference)) } catch (e) { setError((e as Error).message); setBusy(false) }
   }
+  // Open with the folder row final: wait for the repos read at start (readRepos), never "Looking for repos…" swapping in
+  if (!choice.searched) return null
   return <Dialog title="Start from references" icon="image" close={close}
     lede="Add links or screenshots you like. Declar drafts one system from them, as a change you review.">
     <div className={cx('rfs', drop && 'drop')} onDragOver={event => { event.preventDefault(); setDrop(true) }} onDragLeave={() => setDrop(false)}

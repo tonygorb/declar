@@ -108,6 +108,8 @@ export function DuplicateDialog({ entry, initial, first, close, onDuplicated }: 
       onDuplicated(opened.repo, made.proposal)
     } catch (e) { choice.setError((e as Error).message); setBusy(false) }
   }
+  // Open with the folder row final: wait for the repos read at start (readRepos), never "Looking for repos…" swapping in
+  if (!choice.searched) return null
   return <Dialog title={'Duplicate ' + entry.name} icon="copy" close={close}
     head={<>
       <button className="dx" onClick={close} aria-label="Close"><Icon name="x" size={14} /></button>
