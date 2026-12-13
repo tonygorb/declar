@@ -42,7 +42,6 @@ export function areaFrames(route: Route, ui: AreaUi) {
 
 // ---------- Naming and grouping
 const head = (key: string) => key.includes('.') ? key.slice(0, key.indexOf('.')) : ''
-const upper = (text: string) => text ? text[0].toUpperCase() + text.slice(1) : 'Other'
 type Group<T> = { id: string; name: string; rows: T[] }
 function groupRows<T>(rows: T[], by: (row: T) => string, label: (id: string) => string): Group<T>[] {
   const found = new Map<string, T[]>()
@@ -51,7 +50,8 @@ function groupRows<T>(rows: T[], by: (row: T) => string, label: (id: string) => 
   return [...out.filter(group => group.id), ...out.filter(group => !group.id)]
 }
 const byName = (key: string) => head(key)
-const nameOf = (id: string) => upper(id)
+// A group's name as its source writes it (D072, sc-library-pointer: "controlStack"); a token with no group is under Other
+const nameOf = (id: string) => id || 'Other'
 const typeGroup = (token: Token) => token.type === 'fontFamily' ? 'Families' : token.type === 'fontWeight' ? 'Weights' : token.type === 'dimension' ? 'Sizes' : 'Styles'
 export const isAreaPage = (area: Area) => ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'other', 'components', 'guidelines'].includes(area)
 export const kindLabel: Partial<Record<Area, string>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion' }
@@ -359,7 +359,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
     : <Toolbar placeholder={'Search ' + (area === 'radius' ? 'radius and borders' : area)} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={!(p.readOnly || p.workspace.library) && (area === 'spacing' || area === 'radius') ? () => p.ui.setDialog('add-token:' + area) : undefined} add="Add token" />
   const kept = keptIn(system, area).filter(([key, item]) => matches(q, key, item.name ?? key, keptText(item.value)))
   const rowMenu = (key: string, close: () => void) => system.tokens[key] ? menu(key, close) : keptMenu(p, system.unread![key], key, close)
-  const table = <Table cols={compact ? 'minmax(0,1fr) auto' : 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)'} labels={compact ? ['Value'] : ['Value', '']} empty={empty}
+  const table = <Table cols={compact ? 'minmax(0,1fr) auto' : 'minmax(260px,1fr) minmax(0,220px) minmax(0,260px)'} labels={compact ? ['Value'] : ['Value', '']} empty={empty}
     groups={withKept(groups.map(g => { const varies = variesBy(system, g.rows.map(([key]) => key)); return { name: g.name, rows: rows(g, varies), labels: settingLabels(varies, compact) } }), kept, key => nameOf(head(key)), entry => keptRow(entry, [''], undefined, !compact), system.order)} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, ...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu: rowMenu }) })} />
   return <Frame p={p}>{p.bar}
     <PageHead title={title} line={line} tools={tools} />
