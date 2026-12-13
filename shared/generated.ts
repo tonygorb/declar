@@ -20,10 +20,15 @@ export type CodeNames = {
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
-/** A resolved value as a comparable string: a number as itself whatever its type (a weight, a size in px, 1rem = 16px) */
+// ASCII case-insensitive, as CSS Fonts 4 matches family names: Inter and inter are one family
+const asciiLower = (text: string) => text.replace(/[A-Z]/g, letter => letter.toLowerCase())
+/** A resolved value as a comparable string: a number as itself whatever its type (a weight, a size in px, 1rem = 16px); a
+ *  font family by its first family name (D072 §2: "inter", sans-serif names the source's Inter, its fallbacks are code's own) */
 function key(token: Token | undefined) {
   if (!token) return undefined
   const value = token.value as unknown
+  const family = token.type === 'fontFamily' ? (Array.isArray(value) ? value[0] : value) : undefined
+  if (typeof family === 'string') return 'fontFamily ' + asciiLower(family.trim())
   if (typeof value === 'number') return 'number ' + value
   if (isObject(value) && typeof value.value === 'number' && (value.unit === 'px' || value.unit === 'rem')) return 'number ' + (value.unit === 'rem' ? value.value * 16 : value.value)
   return token.type + ' ' + JSON.stringify(value)

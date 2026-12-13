@@ -33,7 +33,7 @@ export function sources(repo: Repo) {
 // Every stylesheet with custom properties and every DTCG / Tokens Studio file is read (bug 4 in the design's
 // research/system-meets-app.md: only the biggest one used to be, and the rest were ignored without a word). The biggest
 // file leads (a tokens file before any stylesheet); a token two files define keeps the leading file's value, and each token remembers the file it came from.
-type Part = { file: string; kind: 'css' | 'dtcg' | 'tokens-studio'; document: unknown; modes: string[]; issues: string[]; count: number; rest?: { names: Record<string, string>; missing: Set<string> } }
+type Part = { file: string; kind: 'css' | 'dtcg' | 'tokens-studio'; document: unknown; modes: string[]; issues: string[]; count: number; /** A stylesheet's text */ text?: string; rest?: { names: Record<string, string>; missing: Set<string> } }
 type Read = Part & { parts: Part[] }
 function read(repo: Repo): Read | undefined {
   const parts: Part[] = []
@@ -42,7 +42,7 @@ function read(repo: Repo): Read | undefined {
     const count = (css.match(/--[\w-]+\s*:/g) || []).length
     if (!count) continue
     const { resolver, modes, issues } = cssToResolver(css, { name: repo.name })
-    parts.push({ file, kind: 'css', document: resolver, modes, issues, count })
+    parts.push({ file, kind: 'css', document: resolver, modes, issues, count, text: css })
   }
   for (const file of repoFiles(repo, ['*.tokens.json', '*.tokens', 'tokens.json', '**/tokens.json', '**/tokens/*.json', '*.dtcg.json'], 5_000_000)) {
     let json: unknown
@@ -59,6 +59,12 @@ function read(repo: Repo): Read | undefined {
   // 13 Dec 11:55: import the source, never its generated output). Then the biggest first.
   parts.sort((a, b) => Number(a.kind === 'css') - Number(b.kind === 'css') || b.count - a.count || a.file.localeCompare(b.file))
   return parts.length ? { ...parts[0], parts } : undefined
+}
+
+/** A custom property's value as the stylesheet first writes it, comments out */
+function declared(css: string, variable: string) {
+  const found = new RegExp('(?:^|[;{\\s])' + variable.replace(/[-]/g, '\\-') + '\\s*:\\s*([^;{}]+?)\\s*(?:;|})').exec(css.replace(/\/\*[\s\S]*?\*\//g, ''))
+  return found?.[1]
 }
 
 /** The CSS variable code uses for a token: its generated name when the import found one (D072 §2), else Declar's */
@@ -86,7 +92,10 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
     if (fromSource && merged) {
       const names = codeNames({ tokens: merged.tokens, modes: merged.modes ?? [], unread: merged.unread }, { tokens: Object.fromEntries(own), modes: part.modes }, best.parts.find(other => other.kind !== 'css')!.file)
       for (const [cssId, sourceId] of names.match) {
-        const code = { 'org.declar.code': { variable: cssName(cssId), file: part.file } }
+        // A font family's fallback list is code's own: kept as the stylesheet writes it, on this record only
+        const given = own.find(([key]) => key === cssId)?.[1]
+        const written = given?.type === 'fontFamily' && !(typeof given.value === 'string' && /^\{[^{}]+\}$/.test(given.value)) ? declared(part.text ?? '', cssName(cssId)) : undefined
+        const code = { 'org.declar.code': { variable: cssName(cssId), file: part.file, ...(written ? { value: written } : {}) } }
         const kept = merged.unread?.[sourceId]
         if (kept) { merged.unread![sourceId] = { ...kept, extensions: { ...kept.extensions, ...code } }; continue }
         named.set(cssId, sourceId)
@@ -111,6 +120,8 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
     files.push({ file: part.file, tokens: own.length, colors: own.filter(([, token]) => token.type === 'color').length })
     // A stylesheet's :root holds every mode's base: a variable its dark block leaves out has no Dark value of its own
     if (part.kind === 'css') delete result.given
+    // A value kept as written points at the source tokens too, not at a variable that is their code name
+    if (named.size && result.unread) result.unread = Object.fromEntries(Object.entries(result.unread).map(([key, item]) => [key, { ...item, value: renamed(item.value), ...(item.modes ? { modes: renamed(item.modes) as typeof item.modes } : {}) }]))
     if (!merged) { merged = { ...result, issues: [...part.issues, ...result.issues] }; continue }
     merged = { ...merged, tokens: { ...merged.tokens, ...Object.fromEntries(own) }, unread: { ...result.unread, ...merged.unread }, groups: { ...result.groups, ...merged.groups }, settings: { ...result.settings, ...merged.settings }, order: [...new Set([...(merged.order ?? []), ...(result.order ?? [])])], modes: [...(merged.modes ?? []), ...(result.modes ?? []).filter(mode => !(merged!.modes ?? []).includes(mode))], issues: [...merged.issues, ...part.issues.map(issue => part.file + ': ' + issue), ...result.issues.map(issue => part.file + ': ' + issue)] }
   }

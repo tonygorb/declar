@@ -218,18 +218,23 @@ test('D072 §2: from code, the CSS generated from the tokens file is its code na
   const made = codeSystem(r)!.system
   const ids = [...Object.keys(made.tokens), ...Object.keys(made.unread ?? {})]
   const extra = ids.filter(id => id.startsWith('sds.'))
-  // Only what the tokens file doesn't hold, or holds otherwise, stays its own: the 12 shadows (the file has no effects) and the
-  // 10 font families ("inter", sans-serif is not the file's Inter), each saying why
+  // Only what the tokens file doesn't hold, or holds otherwise, stays its own: the 12 shadows (the file has no effects) and
+  // a font shorthand and the italics it names, each saying why
   assert.equal(ids.length - extra.length, 337)
-  assert.deepEqual(extra.filter(id => !/effects-shadows|font-family|family-(sans|serif|mono)|italic/.test(id)), ['sds.font-body-emphasis'], 'and a font shorthand naming an italic the file has no token for')
+  assert.deepEqual(extra.filter(id => !/effects-shadows|italic/.test(id)), ['sds.font-body-emphasis'], 'and a font shorthand naming an italic the file has no token for')
   assert.equal(extra.filter(id => /effects-shadows/.test(id)).length, 12)
+  // A font family names the source's when its first family does, case aside (CSS Fonts 4): "inter", sans-serif is Inter; the
+  // fallback list is kept as written on the code record only
+  assert.deepEqual(made.tokens['typography_primitives.family-sans'].extensions?.['org.declar.code'], { variable: '--sds-typography-family-sans', file: 'src/theme.css', value: '"inter", sans-serif' })
+  assert.equal(made.tokens['typography_primitives.family-sans'].value, 'Inter')
+  assert.deepEqual(made.tokens['typography.body.font-family'].extensions?.['org.declar.code'], { variable: '--sds-typography-body-font-family', file: 'src/theme.css' })
   assert.match(found.issues.join('\n'), /--sds-effects-shadows-drop-shadow-100 stays its own token: no token in scripts\/tokens\/tokens\.json has its name\./)
-  assert.match(found.issues.join('\n'), /--sds-typography-family-sans stays its own token: its value isn’t the same as typography_primitives\.family-sans’s\./)
+  assert.doesNotMatch(found.issues.join('\n'), /family-sans stays its own/)
   // A matched variable is the token's code name
   assert.deepEqual(made.tokens['color.background.default.default'].extensions?.['org.declar.code'], { variable: '--sds-color-background-default-default', file: 'src/theme.css' })
   assert.equal(made.unread!['color.background.brand.default'].reason, 'The value it points to isn’t in the file')
   // A variable that stays its own points at the source token, not at a generated one
-  assert.equal(made.tokens['sds.typography-body-font-family'].value, '{sds.typography-family-sans}')
+  assert.equal((made.unread!['sds.font-body-emphasis'].value as { color: string }).color, '{typography.body.font-family}')
 })
 
 test('No "dev" script: the scripts that start a dev server are listed, the app first and Storybook last (figma/sds)', async () => {
