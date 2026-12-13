@@ -551,3 +551,12 @@ test('D092: an SDS import asks no merge questions on any path; near-identical va
     assert.ok(asks.every(ask => ask === 'modes' || ask === 'hidden'), name + ': ' + asks.join(', '))
   }
 })
+
+test('Capture again on phone is the icon alone, and keeps its name for assistive tech', () => {
+  const source = readFileSync(new URL('../src/app/adopt.tsx', import.meta.url), 'utf8')
+  const button = source.match(/<button className="d-btn" aria-label="Capture again"[^>]*>.*?<\/button>/)?.[0]
+  assert.ok(button, 'the Screens toolbar button carries aria-label="Capture again"')
+  // The label sits in .lt, which the phone toolbar hides (areas.css), as the other toolbar buttons
+  assert.match(button!, /<span className="lt">Capture again<\/span>/)
+  assert.match(readFileSync(new URL('../src/app/areas.css', import.meta.url), 'utf8'), /\.phone \.d-tbar \.d-btn \.lt \{ display: none; \}/)
+})
