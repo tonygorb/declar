@@ -7,8 +7,22 @@
 .gcard .dup { opacity: 0; transition: opacity .12s ease; }
 .gcard:hover .dup, .gcard:focus-within .dup { opacity: 1; }
 .gcard .gm svg { width: 40px; height: 40px; }
-.ltools .d-search input { flex: 1; min-width: 0; font: var(--type-body); }
-.ltools .d-search input::placeholder { color: var(--ink-3); }
+/* .ppage scrolls (design screens.css), so it would clip the focus ring's 4 px at the field's sides: the page keeps that room
+   outside its content width, which stays where it was */
+.ppage:has(> .ltools) { box-sizing: content-box; padding-inline: 4px; }
+.ltools .d-find input { flex: 1; min-width: 0; font: var(--type-body); color: var(--ink); }
+.ltools .d-find input::placeholder { color: var(--ink-3); }
+/* Phone (card, 13 Dec 08:44): search full width on its own row; the kind buttons on a row under it, scrolling sideways
+   with the edge fade and the overlay thumb, the bottom bar's group filter rule (D055, D040). */
+@media (max-width: 599px) {
+  .ltools { flex-wrap: wrap; }
+  .ltools .d-find { flex: 1 1 100%; }
+  .ltools .d-seg2 { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .ltools .d-seg2::-webkit-scrollbar { display: none; }
+  .ltools .d-seg2 button { flex: none; }
+  .ltools .d-seg2[data-cut] { --fade-l: 0px; --fade-r: 0px; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%); }
+  .ltools .d-seg2[data-cut*="l"] { --fade-l: 24px; } .ltools .d-seg2[data-cut*="r"] { --fade-r: 24px; }
+}
 .d-seg2 button { height: 32px; padding: 0 12px; border-radius: var(--r-pill); display: flex; align-items: center; font: var(--type-label-strong); color: var(--ink-3); white-space: nowrap; }
 .d-seg2 button.on { background: var(--window); color: var(--ink); }
 .d-seg2 button:hover:not(.on) { color: var(--ink); }

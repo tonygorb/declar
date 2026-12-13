@@ -9,7 +9,7 @@ import { api } from '../api.ts'
 import './library.css'
 import { Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { areaOf, plural } from './model.ts'
-import { Dialog, Popover, cx, useCompact } from './shell.tsx'
+import { Dialog, Popover, cx, useCompact, useEdgeCut } from './shell.tsx'
 
 export type LibraryItem = LibraryEntry & { workspace: string }
 const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
@@ -31,6 +31,7 @@ export function Mark({ entry, size = 40 }: { entry: Pick<LibraryEntry, 'mark' | 
 export function LibraryPage({ items, onDuplicate }: { items?: LibraryItem[]; onDuplicate: (entry: LibraryItem) => void }) {
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState('All')
+  const [kindsRef, cut] = useEdgeCut<HTMLSpanElement>(3)
   const [menu, setMenu] = useState('')
   const close = useCallback(() => setMenu(''), [])
   const kinds = ['All', 'Product systems', 'Component libraries']
@@ -39,8 +40,9 @@ export function LibraryPage({ items, onDuplicate }: { items?: LibraryItem[]; onD
   return <div className="ppage"><h1>Library</h1>
     <p className="lsub">Design systems that teams publish openly. Duplicate one to start a project from it, then change anything.</p>
     <div className="ltools">
-      <label className="d-search"><Icon name="magnifying-glass" size={14} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search systems" aria-label="Search systems" /></label>
-      <span className="d-seg2" role="group" aria-label="Kind of system">{kinds.map(name => <button key={name} className={name === kind ? 'on' : ''} aria-pressed={name === kind} onClick={() => setKind(name)}>{name}</button>)}</span>
+      {/* The page's search field (.d-find, as in Changes), not the Search dialog's .d-search (card, 13 Dec 08:44) */}
+      <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search systems" aria-label="Search systems" /></label>
+      <span className="d-seg2" ref={kindsRef} data-cut={cut} role="group" aria-label="Kind of system">{kinds.map(name => <button key={name} className={name === kind ? 'on' : ''} aria-pressed={name === kind} onClick={() => setKind(name)}>{name}</button>)}</span>
     </div>
     {items && !shown.length && <p className="lnone">No system matches.</p>}
     <div className="pgrid">{shown.map(item => <div className="gcard" key={item.id} style={{ position: 'relative' }}>

@@ -435,3 +435,8 @@ svg.i.i-check-circle { color: var(--positive); } svg.i.i-warning { color: var(--
 /* agent marks (agent_mark): the engine pill and menu show the same mark as Settings, first run and Connect */
 .d-engine svg.brand { width: 14px; height: 14px; margin-right: 2px; }
 .d-engine.off svg.brand { opacity: .45; }
+
+/* card (13 Dec 08:44), design: text fields show focus with the same ring as buttons, on their pill
+   or box, beyond the caret. Composer, Search changes and Search systems (.d-find, the page search field) and every field. */
+.d-field:focus-within, .d-comp:focus-within, .d-search:focus-within, .d-find:focus-within, .d-field.is-focus, .d-comp.is-focus { box-shadow: var(--focus); }
+.d-comp :is(textarea, input):focus, .d-field :is(textarea, input):focus, .d-search input:focus, .d-find input:focus { outline: none; }
