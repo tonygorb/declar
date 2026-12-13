@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { keptIn, tokensIn } from '../src/app/model.ts'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -115,4 +116,15 @@ test('Duplicate onto a project that already has tokens opens the move-in change 
     assert.equal(made.thread.id, made.proposal.origin.thread)
     assert.match(made.thread.messages[0].text, /^styled already has 1 token\./)
   } finally { app.close() }
+})
+
+test('every token of Primer and Tailwind, readable or kept as written, is on some area page', () => {
+  const areas = ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'other'] as const
+  for (const id of ['primer', 'tailwind']) {
+    const { system } = library.librarySystem(id)
+    const shown = areas.flatMap(area => [...tokensIn(system, area), ...keptIn(system, area)].map(([key]) => key))
+    assert.equal(new Set(shown).size, shown.length, id + ': each on one page')
+    assert.deepEqual(new Set(shown), new Set([...Object.keys(system.tokens), ...Object.keys(system.unread ?? {})]), id + ': none unreachable')
+  }
+  assert.ok(tokensIn(library.librarySystem('primer').system, 'other').some(([key]) => key === 'control.minTarget.auto'))
 })

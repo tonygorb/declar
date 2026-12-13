@@ -130,22 +130,31 @@ const keptMenu = (p: AreaProps, kept: Kept, key: string, close: () => void) => <
   <button className="it" onClick={() => { close(); copy(keptText(kept.value)) }}><Icon name="copy" /><span>Copy value</span></button>
   <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
 
-// ---------- Other: groups no area takes, kept as written (Primer's viewport ranges)
+// ---------- Other: tokens and groups no area takes (Primer's control sizes), and those kept as written (its viewport ranges)
 function OtherPage(p: AreaProps) {
   const { system } = p.workspace
   const [q, setQ] = useState('')
   const modes = modesOf(system)
-  const shown = p.compact && modes.length > 1 ? [modes[0]] : modes.length ? modes : ['']
-  const all = keptIn(system, 'other')
+  // Up to three modes side by side, picked as on Tokens and Contrast
+  const columns = useShownModes(modes)
+  const shown = p.compact && modes.length > 1 ? [modes[0]] : modes.length ? columns.shown : ['']
+  const tokens = tokensIn(system, 'other'), all = keptIn(system, 'other')
   const kept = all.filter(([key, item]) => matches(q, key, item.name ?? key, keptText(item.value)))
-  const groups = withKept([], kept, key => nameOf(head(key)), entry => keptRow(entry, shown, modes[0], false), system.order)
+  const rows = (group: Group<Entry>) => group.rows.map(([key, token]) => ({ key, cells: [<span className="k" key="k" title={key}>{token.name ?? key}</span>,
+    ...shown.map(mode => <span key={mode || 'v'}><Value system={system} tokenKey={key} token={token} mode={mode || undefined} first={modes[0]} /></span>)] }))
+  const readable = groupRows(tokens.filter(([key, token]) => matches(q, key, token.name ?? key, tokenValue(token))), ([key]) => head(key), nameOf)
+  const groups = withKept(readable.map(group => ({ name: group.name, rows: rows(group) })), kept, key => nameOf(head(key)), entry => keptRow(entry, shown, modes[0], false), system.order)
+  const menu = (key: string, close: () => void) => system.tokens[key] ? <>
+    <button className="it" onClick={() => { close(); p.ui.setEditing('token:' + key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
+    <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key])) }}><Icon name="copy" /><span>Copy value</span></button>
+    <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></> : keptMenu(p, system.unread![key], key, close)
   const onSelect = (key: string) => { if (p.route.entry !== key) go({ ...p.route, entry: key }); p.onEntry('token:' + key) }
   const editable = !(p.readOnly || p.workspace.library)
   return <Frame p={p}>{p.bar}
-    <PageHead title="Other" line={plural(all.length, 'token')} tools={<Toolbar placeholder="Search other" q={q} setQ={setQ} more={<More onExport={p.onExport} />} />} />
-    <div className="body"><Table cols={colsFor(shown.length, p.compact)} labels={shown.map(m => m || 'Value')} groups={groups} selected={p.route.entry} onSelect={onSelect}
+    <PageHead title="Other" line={plural(tokens.length + all.length, 'token')} tools={<Toolbar placeholder="Search other" q={q} setQ={setQ} more={<>{!p.compact && <ModesShown state={columns} label="Modes" />}<More onExport={p.onExport} /></>} />} />
+    <div className="body"><SideScroll on={columns.all && !p.compact} n={shown.length}><Table cols={colsFor(shown.length, p.compact)} labels={shown.map(m => m || 'Value')} groups={groups} selected={p.route.entry} onSelect={onSelect}
       empty={q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : 'Nothing here yet.'}
-      {...(editable ? { onEdit: (key: string) => p.ui.setEditing('token:' + key), menu: (key: string, close: () => void) => keptMenu(p, system.unread![key], key, close) } : {})} /></div></Frame>
+      {...(editable ? { onEdit: (key: string) => p.ui.setEditing('token:' + key), menu } : {})} /></SideScroll></div></Frame>
 }
 
 // ---------- The page the area shows

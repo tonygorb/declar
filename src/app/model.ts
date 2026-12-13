@@ -32,7 +32,7 @@ export function keptArea(system: System, key: string): Area {
     const tally = new Map<Area, number>()
     for (const [id, token] of Object.entries(system.tokens)) {
       if (!id.startsWith(prefix)) continue
-      const area = areaOf(id, token)
+      const area = areaOf(id, token) ?? 'other'
       if (area) tally.set(area, (tally.get(area) ?? 0) + 1)
     }
     if (tally.size) return [...tally].sort((a, b) => b[1] - a[1])[0][0]
@@ -45,7 +45,8 @@ export function keptIn(system: System, area: Area): [string, Kept][] {
 /** A kept value as its source wrote it */
 export const keptText = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value)
 export function tokensIn(system: System, area: Area): Entry[] {
-  const list = Object.entries(system.tokens).filter(([key, token]) => areaOf(key, token) === area)
+  // A token no area takes (Primer's control sizes) is under Other, so every token is on some page
+  const list = Object.entries(system.tokens).filter(([key, token]) => (areaOf(key, token) ?? 'other') === area)
   // In the source's order where the system keeps one (D072)
   return system.order ? inOrder(system, list) : list
 }
