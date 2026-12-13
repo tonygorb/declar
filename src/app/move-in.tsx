@@ -9,6 +9,7 @@ import { api } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { PageHead, Popover, cx, useCompact } from './shell.tsx'
 import { href } from './route.ts'
+import { diffRows } from './check.tsx'
 
 type Origin = Extract<NonNullable<Proposal['origin']>, { kind: 'move-in' }>
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
@@ -39,7 +40,11 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
   }
   const allUse = origin.pairs.every(pair => pair.pick === 'use')
   const edited = proposal.changes.filter(change => change.kind === 'code')
-  const line = (proposal.status === 'pending' ? 'One change' : proposal.status === 'applied' ? 'Applied' : 'Rejected') + ' · ' + plural(origin.pairs.length, 'matched pair') + ' · ' + origin.added.length + ' added · nothing deleted'
+  const renamed = origin.pairs.filter(pair => pair.pick === 'use' && pair.app !== pair.incoming)
+  const line = (proposal.status === 'pending' ? 'One change' : proposal.status === 'applied' ? 'Applied' : 'Rejected') + ' · ' + plural(origin.pairs.length, 'pair') + (renamed.length ? ' · ' + renamed.length + ' renamed' : '') + ' · ' + origin.added.length + ' added · nothing deleted'
+  const [file, setFile] = useState<string>()
+  const lineCount = edited.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? change.value.edits.length : 0), 0)
+  const linesOf = (edits: { line: number }[]) => { const n = edits.map(edit => edit.line); return (n.length === 1 ? 'line ' : 'lines ') + (n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]) }
   const side = (look: { text: string; swatch?: string }, name: string) => <span className="mvc">{look.swatch && <i className="mv-sw" style={{ background: look.swatch }} />}<b>{name}</b><small>{look.text}</small></span>
   const decideActs = pending && <><button className="d-btn quiet" disabled={busy} onClick={() => onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={busy} onClick={() => onDecide('apply')}>Apply</button></>
   return <>
@@ -62,23 +67,28 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
           const why = blocked ? 'Renaming needs an agent to edit the code' : failed || pair.reason
           return <div className="mvr" key={pair.app}>
             {side(pair.look.app, pair.app)}
-            {/* The row's reason line: why a role pair pairs, or, with Use off, why */}
-            <span className="mvc2">{side(pair.look.incoming, pair.incoming)}{renaming ? <small className="mvwhy d-status-line" role="status" aria-live="polite"><span className="shine">Renaming in the code</span></small> : why && <small className="mvwhy">{why}</small>}</span>
-            <span className="mvseg"><span className="two" role="radiogroup" aria-label={pair.app}>
+            {side(pair.look.incoming, pair.incoming)}
+            <span className="mvs"><span className="two mvseg" role="radiogroup" aria-label={pair.app}>
               <button role="radio" aria-checked={pair.pick === 'keep'} className={cx(pair.pick === 'keep' && 'on')} disabled={!pending || busy} onClick={() => void pick('keep', pair.app)}>Keep {app}’s</button>
-              <button role="radio" aria-checked={pair.pick === 'use'} className={cx(pair.pick === 'use' && 'on')} disabled={!pending || busy || blocked || renaming}
-                onClick={() => void pick('use', pair.app)}>Use {from}’s</button></span>
-</span>
-            <span className="mvmore">{pending && <span style={{ position: 'relative' }}><button className="d-ib" aria-label="More" aria-expanded={menu === pair.app} onClick={() => setMenu(menu === pair.app ? undefined : pair.app)}><Icon name="dots-three" /></button>
+              <button role="radio" aria-checked={pair.pick === 'use'} className={cx(pair.pick === 'use' && 'on')} disabled={!pending || busy || blocked || renaming} onClick={() => void pick('use', pair.app)}>Use {from}’s</button></span>
+              {pending && <span className="mvmore" style={{ position: 'relative' }}><button className="d-ib" title="More" aria-label="More" aria-expanded={menu === pair.app} onClick={() => setMenu(menu === pair.app ? undefined : pair.app)}><Icon name="dots-three" /></button>
                 {menu === pair.app && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 34, width: 180, zIndex: 5 }} close={() => setMenu(undefined)}>
                   <button className="it" onClick={() => void pick('unpair', pair.app)}><Icon name="x-circle" /><span>Not a pair</span></button></Popover>}</span>}</span>
+            {/* The row's reason line: why a role pair pairs, or why Use is off, or how the agent's rename went */}
+            {renaming ? <span className="mvy d-status-line" role="status" aria-live="polite"><span className="shine">Renaming in the code</span></span> : why && <span className="mvy">{why}</span>}
           </div>
         })}
-        {origin.roles === 'skipped' && !agentReady && <p className="mvwhy mvlast">Pairs by use need an agent</p>}</>}
+        {origin.roles === 'skipped' && !agentReady && <p className="mvy mvlast">Pairs by use need an agent</p>}</>}
       {error && <p className="d-err">{error}</p>}
-      {edited.length > 0 && <div className="mvsec"><h3>Renamed in the code</h3><p>{edited.map(change => change.id + ' · ' + plural(change.kind === 'code' && change.value ? change.value.edits.length : 0, 'line')).join(', ')}.</p></div>}
-      <div className="mvsec"><h3>Added from {from}</h3><p>{origin.added.length ? plural(origin.added.length, 'token') + ' ' + app + ' doesn’t have: ' + names(origin.added) + '.' : 'Nothing: ' + app + ' has every token ' + from + ' has.'}</p></div>
-      <div className="mvsec"><h3>Left as they are</h3><p>{origin.left.length ? app + '’s other ' + plural(origin.left.length, 'token') + '. ' : ''}Nothing is deleted.</p></div>
+      {edited.length > 0 && <div className="mvsec"><h3>Renamed in the code<small>{(renamed.length === 1 ? renamed[0].app + ' becomes ' + renamed[0].incoming : plural(renamed.length, 'token') + ' renamed') + ' · ' + plural(lineCount, 'line') + ' in ' + plural(edited.length, 'file')}</small></h3>
+        <div className="pfl">{edited.map(change => {
+          const edits = change.kind === 'code' && change.value ? change.value.edits : [], on = file === change.id
+          return <div className="pfw" key={change.id}><div className="pf tap" onClick={() => setFile(on ? undefined : change.id)}><span className="pi"><Icon name={/\.(css|scss|less)$/.test(change.id) ? 'file-css' : 'file-code'} size={14} /></span><b>{change.id}</b><small>{linesOf(edits)}</small>
+            <button className="cv cvb" aria-expanded={on} aria-label={on ? 'Hide' : 'Show'} onClick={event => { event.stopPropagation(); setFile(on ? undefined : change.id) }}><Icon name={on ? 'caret-up' : 'caret-down'} size={12} /></button></div>
+            {on && <div className="pfx"><div className="dblk">{edits.flatMap(edit => diffRows(edit))}</div></div>}</div>
+        })}</div></div>}
+      <div className="mvsec"><h3>Added from {from}</h3><p>{origin.added.length ? plural(origin.added.length, 'token') + ' ' + app + ' doesn’t have: ' + names(origin.added) + '.' : 'Nothing: ' + app + ' has every token ' + from + ' has.'}</p>
+        <p className="mvleft">{origin.left.length ? app + '’s other ' + plural(origin.left.length, 'token') + (origin.left.length === 1 ? ' is' : ' are') + ' left as they are. ' : ''}Nothing is deleted.</p></div>
     </div>
     {/* On a phone the decision sits in the floating bar, as on the Library's duplicate change */}
     {compact && decideActs && <div className="fb"><span className="fr">{decideActs}</span></div>}

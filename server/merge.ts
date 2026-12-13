@@ -87,8 +87,9 @@ export function draftMoveIn(app: Repo, incoming: System, from: string, source: M
   const proposal = draftProposal(app, draft, 'Declar', undefined, { ...origin, thread: thread.id })
   const count = Object.keys(base.system.tokens).length
   thread.messages = [{ role: 'assistant', proposals: [proposal.id], text: app.name + ' already has ' + plural(count, 'token') + '. '
-    + (origin.pairs.length ? origin.pairs.length + (origin.pairs.length === 1 ? ' matches ' : ' match ') + from + '’s; each keeps ' + app.name + '’s value until you pick. ' : '')
-    + (origin.added.length ? plural(origin.added.length, 'token') + ' of ' + from + '’s ' + (origin.added.length === 1 ? 'is' : 'are') + ' new to ' + app.name + ' and ' + (origin.added.length === 1 ? 'gets' : 'get') + ' added.' : 'Nothing of ' + from + '’s is new to ' + app.name + '.') }]
+    // As the frame's reply words it (sc-move-in-change, rev 1046)
+    + (origin.pairs.length ? origin.pairs.length + (origin.pairs.length === 1 ? ' does' : ' do') + ' the same job as ' + from + '’s; each keeps ' + app.name + '’s name until you pick. ' : '')
+    + (origin.added.length ? origin.added.length + ' of ' + from + '’s ' + (origin.added.length === 1 ? 'is' : 'are') + ' new to ' + app.name + ' and ' + (origin.added.length === 1 ? 'gets' : 'get') + ' added.' : 'Nothing of ' + from + '’s is new to ' + app.name + '.') }]
   saveThread(app, thread)
   return proposal
 }
