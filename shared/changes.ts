@@ -232,8 +232,8 @@ export function importCounts(changes: Change[]) {
   const modes = (changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined)?.length ?? 0
   return { tokens: tokens.size, kept, total: tokens.size + kept, modes }
 }
-/** "365 values · 352 tokens · 13 kept as written · 3 modes": the parts that apply, in founder words (never "unreads") */
-export function importLine(changes: Change[], lead = 'values') {
+/** "365 from the file · 352 tokens · 13 kept as written · 3 modes": the parts that apply, in founder words (never "unreads") */
+export function importLine(changes: Change[], lead = 'from the file') {
   const n = importCounts(changes)
   const count = (value: number, one: string, many = one + 's') => value.toLocaleString('en-US') + ' ' + (value === 1 ? one : many)
   return [n.total.toLocaleString('en-US') + ' ' + lead, count(n.tokens, 'token'), n.kept ? n.kept.toLocaleString('en-US') + ' kept as written' : '', n.modes > 1 ? count(n.modes, 'mode') : ''].filter(Boolean).join(' · ')

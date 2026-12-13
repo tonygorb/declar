@@ -331,7 +331,7 @@ test('Import from code into a system says which tokens it replaces, leads with t
   mkdirSync(join(repo.path, '.declar'), { recursive: true })
   writeFileSync(join(repo.path, '.declar/system.json'), JSON.stringify(system, null, 2) + '\n')
   const run = adopt.startImport(repo)
-  assert.match(run.summary, /3 of them are already tokens. 1 matches already. The change replaces 1 with new values. 1 is another type, so I’ll ask before replacing it. It adds \d+./)
+  assert.match(run.summary, /3 of them are already tokens: 1 matches, 1 gets a new value. 1 is another type, so I’ll ask before replacing it. It adds \d+./)
   // The replaced token leads the change; the matching one and the other type are not in it
   const proposal = store.workspace(repo).proposals.find(p => p.id === run.proposal)!
   assert.deepEqual(proposal.changes.filter(c => c.kind === 'token').map(c => c.id)[0], other)
@@ -485,7 +485,7 @@ test('Import from code onto a system from the .fig reads the code in the system�
     assert.equal(tokens.filter(c => !(c.id in system.tokens)).length, 0)
     // D091 rule 4 on this path too (usability modeclash-6304973): of the 326 tokens the system has, 6 change value, 129 only
     // gain a brand_b_light value, and the rest only gain metadata (a Figma id), which is no change at all
-    assert.match(run.summary, /326 of them are already tokens\. 191 match already\. The change replaces 6 with new values\. 129 get a brand_b_light value\./)
+    assert.ok(run.summary.includes(' 326 of them are already tokens: 191 match, 6 get new values, 129 get a brand_b_light value. '), run.summary)
     assert.doesNotMatch(run.summary, /unread|mode list/)
     const detail = adopt.importDetail(repo)!
     assert.deepEqual([detail.counts.changedColors, detail.counts.modeColors, detail.newModes], [6, 129, ['brand_b_light']])
@@ -586,7 +586,10 @@ test('One count for an import, in founder words: card, page and message agree on
   const proposal = store.workspace(repo).proposals.find(p => p.id === run.proposal)!
   // 326 tokens + 11 kept whole = 337 variables; brand.default's brand_b_light kept as written is part of its token
   assert.deepEqual(importCounts(proposal.changes), { tokens: 326, kept: 11, total: 337, modes: 3 })
-  assert.equal(importLine(proposal.changes), '337 values · 326 tokens · 11 kept as written · 3 modes')
+  assert.equal(importLine(proposal.changes), '337 from the file · 326 tokens · 11 kept as written · 3 modes')
+  // Design's words for the Add answer (design questions on 02fd62c), word for word
+  const adoptSource = readFileSync(new URL('../src/app/adopt.tsx', import.meta.url), 'utf8')
+  assert.ok(adoptSource.includes("'Added. ' + q.mode + ' is a new mode, with values for ' + plural(q.values!, 'token')"))
   assert.match(run.summary, / 11 values Declar can’t read yet come in as written\./)
   // Only the size no type token holds is asked about, in the singular
   const question = run.questions.find(q => q.kind === 'fontsize')!
@@ -598,4 +601,18 @@ test('One count for an import, in founder words: card, page and message agree on
   const found = check(system, files).findings.find(f => f.kind === 'hard-coded' && f.literal === '16px')!
   assert.equal(found.title, '16px written out where typography_primitives.scale-03 fits')
   assert.equal(found.places![0].after, 'html { font-size: var(--sds-typography-scale-03); }')
+})
+
+test('The SDS code import over its own .fig system reads design’s line and summary word for word (02fd62c labels)', async () => {
+  const { importLine } = await import('../shared/changes.ts')
+  const path = join(root, 'sds-words')
+  mkdirSync(join(path, 'scripts/tokens'), { recursive: true })
+  git(path, 'init', '-b', 'main')
+  copyFileSync(new URL('./fixtures/figma/sds/tokens.json', import.meta.url), join(path, 'scripts/tokens/tokens.json'))
+  writeFileSync(join(path, 'package.json'), '{"name":"sds"}')
+  const repo = store.getRepo(path)
+  const run = adopt.startImport(repo)
+  const proposal = store.workspace(repo).proposals.find(p => p.id === run.proposal)!
+  assert.equal(importLine(proposal.changes), '337 from the file · 326 tokens · 11 kept as written · 3 modes')
+  adopt.answerImport(repo, { choice: 'skip' })
 })

@@ -74,7 +74,7 @@ function declared(css: string, variable: string) {
 /** The CSS variable code uses for a token: its generated name when the import found one (D072 §2), else Declar's */
 const codeVariable = (id: string, token: Token) => {
   const code = token.extensions?.['org.declar.code'] as { variable?: unknown } | undefined
-  return typeof code?.variable === 'string' ? code.variable : cssName(id)
+  return typeof code?.variable === 'string' && /^--[A-Za-z0-9_-]+$/.test(code.variable) ? code.variable : cssName(id)
 }
 
 /** Imports every file read: the leading file's tokens first; another file adds the tokens it alone has. Each token's file is in `from`. */
@@ -308,8 +308,13 @@ function summary(best: Read, result: ReturnType<typeof importTokens>, imported: 
   const modes = result.modes ?? []
   const lead = (best.kind === 'css' ? 'Your CSS defines ' : 'Your tokens file holds ') + plural(colors.length, 'color') + (other ? ' and ' + plural(other, 'other token') : '') + (modes.length > 1 ? ', in ' + modes.join(' and ') : '') + '.'
   // Same name, other value: said outright, never "updates the rest" (bug 2): the change replaces them, and they lead it
-  const parts = [imported.matching && plural(imported.matching, 'matches', 'match') + ' already.', imported.replaced.length && 'The change replaces ' + imported.replaced.length + ' with new values.', imported.moded.length && plural(imported.moded.length, 'gets', 'get') + ' ' + newModesOf(imported) + ' value' + (newModesOf(imported).includes(' and ') ? 's' : '') + '.', imported.clashes.length && plural(imported.clashes.length, 'is', 'are') + ' another type, so I’ll ask before replacing ' + (imported.clashes.length === 1 ? 'it.' : 'them.')].filter(Boolean)
-  const plan = known ? ' ' + plural(known, 'is', 'are').replace(/^(\d+) /, '$1 of them ') + ' already tokens. ' + parts.join(' ') + (imported.added.length ? ' It adds ' + imported.added.length + '.' : '') : ' I’d bring them in as ' + plural(tokens.length, 'token') + '.'
+  // Design's words (design questions, 02fd62c labels): "326 of them are already tokens: 191 match, 6 get new values,
+  // 129 get a brand_b_light value. It adds 26."
+  const parts = [imported.matching && imported.matching + (imported.matching === 1 ? ' matches' : ' match'),
+    imported.replaced.length && (imported.replaced.length === 1 ? '1 gets a new value' : imported.replaced.length + ' get new values'),
+    imported.moded.length && imported.moded.length + (imported.moded.length === 1 ? ' gets ' : ' get ') + newModesOf(imported) + ' value' + (imported.newModes.length > 1 ? 's' : '')].filter(Boolean)
+  const clash = imported.clashes.length ? ' ' + plural(imported.clashes.length, 'is', 'are') + ' another type, so I’ll ask before replacing ' + (imported.clashes.length === 1 ? 'it.' : 'them.') : ''
+  const plan = known ? ' ' + plural(known, 'is', 'are').replace(/^(\d+) /, '$1 of them ') + ' already tokens' + (parts.length ? ': ' + parts.join(', ') : '') + '.' + clash + (imported.added.length ? ' It adds ' + imported.added.length + '.' : '') : ' I’d bring them in as ' + plural(tokens.length, 'token') + '.'
   // D072 (design questions, bug 93): nothing is dropped; what Declar can't read yet comes in as written, counted here
   // The same count the change's card and page show (shared importCounts)
   const unread = importCounts(imported.changes).kept

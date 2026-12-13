@@ -263,7 +263,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   // variables from somewhere Check doesn't see (a tokens file generated at build or run time).
   const runtime = keys.some(key => used.has(cssName(key)) && !defs.has(cssName(key)))
   // The token's own CSS variable where the import recorded one (figma/sds: --sds-typography-scale-03), else Declar's
-  const variable = (key: string) => { const code = system.tokens[key].extensions?.['org.declar.code'] as { variable?: unknown } | undefined; return typeof code?.variable === 'string' ? code.variable : cssName(key) }
+  const variable = (key: string) => { const code = system.tokens[key].extensions?.['org.declar.code'] as { variable?: unknown } | undefined; return typeof code?.variable === 'string' && /^--[A-Za-z0-9_-]+$/.test(code.variable) ? code.variable : cssName(key) }
   const available = (key: string) => runtime || defs.has(cssName(key)) || used.has(cssName(key)) || defs.has(variable(key)) || used.has(variable(key))
   // Tokens other tokens point at (a palette's steps) come first, then the ones the code reads most
   const pointedAt = new Map<string, number>()
@@ -340,7 +340,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
     const group = groups.get(id) ?? { area, token, literal, places: [], dark }
     groups.set(id, group)
     const existing = group.places.find(p => p.file === source.path && p.line === decl.line)
-    const replaceIn = (text: string) => text.replace(new RegExp('(?<![\\w.#-])' + literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'gi'), codeUse(token))
+    const replaceIn = (text: string) => text.replace(new RegExp('(?<![\\w.#-])' + literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'gi'), () => codeUse(token))
     const value = replaceIn(decl.value)
     if (existing) return
     group.places.push({ file: source.path, line: decl.line, selector: decl.selector, property: decl.property, value: decl.value, before: lineText, after: lineText.slice(0, at) + value + lineText.slice(at + decl.value.length) })
