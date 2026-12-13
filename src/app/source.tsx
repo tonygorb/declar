@@ -70,7 +70,6 @@ export function CloneDialog({ close, onDone }: { close: () => void; onDone: (pat
   const pick = (next: string) => { setSlug(next); setError(''); void api.clonePlace(next).then(p => setPlace(p.path), e => setError((e as Error).message)) }
   // The first repo that isn't on this Mac yet starts picked
   useEffect(() => { if (!slug) { const first = repos.find(item => !item.local); if (first) pick(first.slug) } }, [found])
-  const chosen = repos.find(item => item.slug === slug)
   const change = async () => {
     setError('')
     try { const picked = await api.chooseFolder(); if (picked.path && slug) setPlace((await api.clonePlace(slug, picked.path)).path) } catch (e) { setError((e as Error).message) }
@@ -82,6 +81,8 @@ export function CloneDialog({ close, onDone }: { close: () => void; onDone: (pat
   }
   const q = query.trim().toLowerCase()
   const shown = repos.filter(item => !q || item.slug.toLowerCase().includes(q))
+  // No match, no selection: Clone is off until a row shows (walkthrough B1 + B3, 13 Dec)
+  const selected = shown.find(item => item.slug === slug)
   const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path
   const owner = (slug: string) => slug.split('/')[0]
   // Without a GitHub sign-in it asks for that first, as Publish does
@@ -102,13 +103,13 @@ export function CloneDialog({ close, onDone }: { close: () => void; onDone: (pat
       onClick={() => item.local ? onDone(item.local) : pick(item.slug)}>
       <span className="oi"><Brand name="github" size={18} /></span><div><b>{item.slug}</b><small>{item.local ? 'Already on this Mac · ' + home(item.local) : item.private ? 'Private' : 'Public'}</small></div>
       {item.local && <span className="rec">Open instead</span>}<span className="rd" /></button></Fragment>)}
-      {!shown.length && <p className="dupnote">{repos.length ? 'No repo of yours matches.' : 'Your GitHub account has no repos yet.'}</p>}</div>
+      {!shown.length && <p className="dupnote">{repos.length ? 'No repo matches' : 'Your GitHub account has no repos yet.'}</p>}</div>
     <div className="dlab">Clone to</div>
     <div className="repo"><span className="oi"><RepoTile /></span>
-      <div><b>{place ? name(place) : chosen ? chosen.slug.split('/')[1] : 'Pick a repo'}</b><small>{place ? home(place) : ' '}</small></div>
-      <button className="d-btn on-window" disabled={!slug} onClick={() => void change()}>Change</button></div>
+      <div><b>{selected && place ? name(place) : 'Pick a repo'}</b><small>{selected && place ? home(place) : ' '}</small></div>
+      <button className="d-btn on-window" disabled={!selected} onClick={() => void change()}>Change</button></div>
     {error && <p className="d-err">{error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
-      <button className="d-btn primary" disabled={!slug || !place || busy} onClick={clone}>{busy ? 'Cloning…' : 'Clone'}</button></div>
+      <button className="d-btn primary" disabled={!selected || !place || busy} onClick={clone}>{busy ? 'Cloning…' : 'Clone'}</button></div>
   </Dialog>
 }
