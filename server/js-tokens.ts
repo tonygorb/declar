@@ -5,11 +5,12 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readValue } from '../shared/css-tokens.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
+const plural = (n: number, one: string) => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : one + 's')
 const guard = join(here, 'sandbox', 'guard.mjs'), reader = join(here, 'sandbox', 'read.mjs')
 export const sandboxLimit = 5000
 
@@ -21,11 +22,12 @@ export function sandboxLayers(version = process.versions.node, platform = proces
 
 type Exported = Record<string, Record<string, string | number>>
 /** Runs a file in the sandbox and returns what it exports, or why it couldn't be read. `readable` is the folder it may read. */
-export function runSandboxed(entry: string, readable: string, limit = sandboxLimit): { exports: Exported } | { error: string } {
+export function runSandboxed(file: string, readable: string, limit = sandboxLimit): { exports: Exported } | { error: string } {
+  const entry = realpathSync(file)
   const cwd = mkdtempSync(join(tmpdir(), 'declar-js-'))
   const layers = sandboxLayers()
   const node = [process.execPath, '--permission', '--allow-fs-read=' + realpathSync(readable), '--allow-fs-read=' + guard, '--allow-fs-read=' + reader,
-    '--max-old-space-size=256', '--disallow-code-generation-from-strings', '--import', guard, reader, realpathSync(entry)]
+    '--max-old-space-size=256', '--disallow-code-generation-from-strings', '--import', guard, reader, entry]
   const [command, ...args] = layers.macSandbox ? ['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)(deny network*)', ...node] : node
   try {
     const run = spawnSync(command, args, { cwd, env: {}, timeout: limit, killSignal: 'SIGKILL', encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
@@ -60,47 +62,116 @@ export function jsTokenPackages(repoPath: string) {
 }
 
 export type JsRead = { name: string; installed: false } | { name: string; installed: true; file: string; error: string }
-  | { name: string; installed: true; file: string; document: unknown; modes: string[]; count: number; partial: number; issues: string[] }
+  | { name: string; installed: true; file: string; version?: string; document: unknown; modes: string[]; count: number; partial: number; issues: string[]; /** The themes the app's own code imports, in its order */ used: string[]; /** Keys in the themes */ themeTokens: number }
 
 /** Reads one JS tokens package of the app: each theme object (exports with the same keys) is a mode named by its export;
  *  every other export's leaves are tokens named by their path. Types as CSS variables have them; the rest is kept as written. */
-export function readJsTokens(repoPath: string, name: string): JsRead {
+/** `used`: the export names the app's own code imports from the package, in its order; those themes lead (PRD section 2) */
+export function readJsTokens(repoPath: string, name: string, used: string[] = []): JsRead {
+  // A package name as npm allows it, and nothing outside the app: node_modules, the package and its entry resolve inside it
+  if (!/^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i.test(name)) return { name, installed: false }
   const root = join(repoPath, 'node_modules', name)
   if (!existsSync(join(root, 'package.json'))) return { name, installed: false }
-  const entry = packageEntry(root)
-  const file = 'node_modules/' + name + '/' + entry.slice(root.length + 1)
+  const inside = (child: string, parent: string) => child === parent || child.startsWith(parent + sep)
+  let entry: string
+  try {
+    const modules = realpathSync(join(repoPath, 'node_modules')), real = realpathSync(root)
+    entry = realpathSync(packageEntry(root))
+    if (!inside(modules, realpathSync(repoPath)) || !inside(real, modules) || !inside(entry, real)) return { name, installed: true, file: 'node_modules/' + name, error: 'it points outside this folder' }
+  } catch { return { name, installed: true, file: 'node_modules/' + name, error: 'its package.json names a file that isn’t there' } }
+  const file = 'node_modules/' + name + '/' + entry.slice(realpathSync(root).length + 1)
   const ran = runSandboxed(entry, join(repoPath, 'node_modules'))
   if ('error' in ran) return { name, installed: true, file, error: ran.error }
   // A module's exports come back in name order; the themes keep the order the entry writes them in (webLightTheme first)
   const text = readFileSync(entry, 'utf8')
-  const at = (exportName: string) => { const found = text.search(new RegExp('\\b' + exportName.replace(/[$]/g, '\\$') + '\\b')); return found < 0 ? Infinity : found }
+  const at = (exportName: string) => { const found = /^[A-Za-z_$][\w$]*$/.test(exportName) ? text.indexOf(exportName) : -1; return found < 0 ? Infinity : found }
   const ordered = Object.fromEntries(Object.entries(ran.exports).sort(([a], [b]) => at(a) - at(b)))
-  return { name, installed: true, file, ...jsDocument(ordered, name) }
+  let version: string | undefined
+  try { version = String(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version ?? '') || undefined } catch {}
+  return { name, installed: true, file, version, ...jsDocument(ordered, name, used) }
 }
 
 /** Exports whose keys mostly match form one mode set (webLightTheme, webDarkTheme, …), the biggest set */
-export function jsDocument(exported: Exported, name: string) {
-  const names = Object.keys(exported)
+/** The tokens a document tree holds: a node with $value is one */
+const countLeaves = (tree: Record<string, any>): number => Object.values(tree).reduce((n: number, item) => n + (item && typeof item === 'object' ? ('$value' in item ? 1 : countLeaves(item)) : 0), 0)
+export function jsDocument(given: Exported, name: string, used: string[] = []) {
+  // The paths come from the package: one that would reach a prototype is left out before anything else
+  const unsafe = (path: string) => path.split('.').some(part => part === '__proto__' || part === 'constructor' || part === 'prototype')
+  const exported: Exported = Object.fromEntries(Object.entries(given).filter(([item]) => !unsafe(item)).map(([item, leaves]) => [item, Object.fromEntries(Object.entries(leaves).filter(([path]) => !unsafe(path)))]))
+  // An export whose every value is var(--x) is the package's map to its CSS variables (Fluent's `tokens`), not a theme: it
+  // names each token's variable in code (D072 section 2)
+  const varOf = (value: string | number) => typeof value === 'string' ? /^var\((--[\w-]+)(?:\s*,[^()]*)?\)$/.exec(value.trim())?.[1] : undefined
+  const maps = Object.keys(exported).filter(item => { const values = Object.values(exported[item]); return values.length > 0 && Object.keys(exported[item]).every(key => !key.includes('.')) && values.every(value => varOf(value)) })
+  const variable = new Map<string, string>()
+  for (const map of maps) for (const [key, value] of Object.entries(exported[map])) variable.set(key, varOf(value)!)
+  const names = Object.keys(exported).filter(item => !maps.includes(item))
   const same = (a: string, b: string) => { const x = Object.keys(exported[a]), y = new Set(Object.keys(exported[b])); const shared = x.filter(key => y.has(key)).length; return shared / Math.max(x.length, y.size) >= 0.8 }
   let themes: string[] = []
   for (const first of names) { const set = names.filter(other => same(first, other)); if (set.length > 1 && set.length > themes.length) themes = set }
+  // Package export order, never alphabetical; the themes the app imports move first, in the app's order, and the first is the base
+  themes = [...used.filter(item => themes.includes(item)), ...themes.filter(item => !used.includes(item))]
   const issues: string[] = []
-  const node = (text: string | number) => {
+  // A value that is one of the themes' own variables, var(--fontFamilyBase), points at that token: the package's reference, not one Declar makes
+  const themeKeys = new Set(themes.flatMap(theme => Object.keys(exported[theme])))
+  const byVariable = new Map([...themeKeys].map(key => [variable.get(key) ?? '--' + key, key]))
+  const typeOfKey = (key: string) => { for (const theme of themes) { const value = exported[theme][key]; if (value !== undefined) { const found = typeof value === 'number' ? { type: 'number' } : readValue(value); return 'issue' in found ? '' : found.type } } return '' }
+  const node = (text: string | number, key?: string) => {
+    const pointed = varOf(text) && byVariable.get(varOf(text)!)
+    if (pointed && typeOfKey(pointed)) return { $type: typeOfKey(pointed), $value: '{' + pointed + '}' }
+    const code = key && variable.has(key) ? { $extensions: { 'org.declar.code': { variable: variable.get(key) } } } : {}
     const found = typeof text === 'number' ? { type: 'number', value: text } : readValue(text)
+    if (!('issue' in found) && found.type) return { $type: found.type, $value: found.value, ...code }
     // A value no CSS rule reads is kept as written (D072), with no type
-    return 'issue' in found || !found.type ? { $value: String(text) } : { $type: found.type, $value: found.value }
+    return { $value: String(text), ...code }
   }
+  // The paths come from the package: no segment may reach a prototype, and every node is a plain object of Declar's own
   const put = (tree: Record<string, any>, path: string, value: unknown) => {
-    const parts = path.split('.'); let at = tree
-    for (const part of parts.slice(0, -1)) at = at[part] = at[part] && !('$value' in at[part]) ? at[part] : {}
+    const parts = path.split('.')
+    if (parts.some(part => part === '__proto__' || part === 'constructor' || part === 'prototype')) return
+    let at = tree
+    for (const part of parts.slice(0, -1)) at = at[part] = Object.hasOwn(at, part) && at[part] && typeof at[part] === 'object' && !('$value' in at[part]) ? at[part] : {}
     at[parts[parts.length - 1]] = value
   }
   const base: Record<string, any> = {}
-  for (const exportName of names.filter(item => !themes.includes(item))) for (const [path, value] of Object.entries(exported[exportName])) put(base, path ? exportName + '.' + path : exportName, node(value))
+  // A text style written as its parts (Fluent's typographyStyles.body1: fontFamily, fontSize, fontWeight, lineHeight) is one
+  // DTCG typography token; a part that is a theme token's variable stays a reference to it. DTCG needs a unitless line height
+  // and a letter spacing: a px line height is divided by the size, a missing letter spacing is 0px, and the parts as written are
+  // kept under org.declar.source
+  const parts = new Set(['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing'])
+  let composites = 0
+  const firstValue = (key: string) => { for (const theme of themes) if (exported[theme][key] !== undefined) return exported[theme][key] }
+  const px = (value: string | number | undefined) => typeof value === 'string' ? /^(-?[\d.]+)px$/.exec(value.trim())?.[1] : undefined
+  for (const exportName of names.filter(item => !themes.includes(item))) {
+    const leaves = Object.entries(exported[exportName])
+    const styles = new Map<string, Record<string, string | number>>()
+    for (const [path, value] of leaves) { const at = path.lastIndexOf('.'); if (at > 0 && parts.has(path.slice(at + 1))) { const style = styles.get(path.slice(0, at)) ?? {}; style[path.slice(at + 1)] = value; styles.set(path.slice(0, at), style) } }
+    for (const [style, given] of [...styles]) if (!('fontFamily' in given && 'fontSize' in given)) styles.delete(style)
+    for (const [style, given] of styles) {
+      const part = (value: string | number) => { const key = varOf(value) && byVariable.get(varOf(value)!); return key ? '{' + key + '}' : node(value).$value }
+      const resolved = (value: string | number) => { const key = varOf(value) && byVariable.get(varOf(value)!); return key ? firstValue(key) : value }
+      const size = px(resolved(given.fontSize)), line = given.lineHeight === undefined ? undefined : resolved(given.lineHeight)
+      const lineHeight = line === undefined ? 1 : typeof line === 'number' ? line : px(line) && size ? Number((Number(px(line)) / Number(size)).toFixed(4)) : Number(line)
+      put(base, exportName + '.' + style, { $type: 'typography', $value: { fontFamily: part(given.fontFamily), fontSize: part(given.fontSize), fontWeight: given.fontWeight === undefined ? 400 : part(given.fontWeight),
+        letterSpacing: given.letterSpacing === undefined ? { value: 0, unit: 'px' } : part(given.letterSpacing), lineHeight }, $extensions: { 'org.declar.source': { $value: given } } })
+      composites++
+    }
+    for (const [path, value] of leaves) {
+      const at = path.lastIndexOf('.')
+      if (at > 0 && styles.has(path.slice(0, at)) && parts.has(path.slice(at + 1))) continue
+      put(base, path ? exportName + '.' + path : exportName, node(value))
+    }
+  }
+  // A variable only the map has, written with its fallback (Fluent's zIndex*: var(--zIndexPopup, 2000)), comes in with that value
+  let fallbacks = 0
+  for (const map of maps) for (const [key, value] of Object.entries(exported[map])) {
+    const given = typeof value === 'string' ? /^var\(--[\w-]+\s*,\s*([^()]+)\)$/.exec(value.trim())?.[1].trim() : undefined
+    if (given === undefined || themeKeys.has(key)) continue
+    put(base, key, { ...node(/^-?\d+(\.\d+)?$/.test(given) ? Number(given) : given), $extensions: { 'org.declar.code': { variable: variable.get(key) } } }); fallbacks++
+  }
   const keys = [...new Set(themes.flatMap(theme => Object.keys(exported[theme])))]
   const partial = keys.filter(key => themes.some(theme => !(key in exported[theme]))).length
   if (partial) issues.push(partial + (partial === 1 ? ' key is' : ' keys are') + ' in only some of ' + name + '’s themes; ' + (partial === 1 ? 'it has' : 'they have') + ' no value in the others.')
-  const tree = (theme: string) => { const out: Record<string, any> = {}; for (const [key, value] of Object.entries(exported[theme])) put(out, key, node(value)); return out }
+  const tree = (theme: string) => { const out: Record<string, any> = {}; for (const [key, value] of Object.entries(exported[theme])) put(out, key, node(value, key)); return out }
   let document: unknown
   if (themes.length > 1) {
     const [first, ...rest] = themes
@@ -111,6 +182,7 @@ export function jsDocument(exported: Exported, name: string) {
     for (const theme of themes) Object.assign(all, tree(theme))
     document = all
   }
-  const count = keys.length + names.filter(item => !themes.includes(item)).reduce((n, item) => n + Object.keys(exported[item]).length, 0)
-  return { document, modes: themes.length > 1 ? themes : [], count, partial, issues }
+  if (maps.length) issues.push(maps.join(' and ') + ' name' + (maps.length === 1 ? 's' : '') + ' the CSS variable of ' + plural(variable.size, 'token') + '; ' + (maps.length === 1 ? 'it isn’t' : 'they aren’t') + ' a theme.')
+  // One count, the tokens that come in: every theme key once, each text style once, each fallback, every other value
+  return { document, modes: themes.length > 1 ? themes : [], count: countLeaves(base) + keys.length, partial, issues, used: used.filter(item => themes.includes(item)), themeTokens: keys.length }
 }

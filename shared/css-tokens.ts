@@ -35,6 +35,8 @@ const ref = (text: string) => {
 function color(text: string): unknown {
   const alias = ref(text)
   if (alias) return alias
+  // transparent is a CSS color: black at alpha 0 (CSS Color 4)
+  if (/^transparent$/i.test(text)) return { colorSpace: 'srgb', components: [0, 0, 0], alpha: 0 }
   let match = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(text)
   if (match) {
     const hex = match[1].length === 3 ? [...match[1]].map(c => c + c).join('') : match[1]
@@ -90,8 +92,10 @@ function shadow(text: string): unknown {
 function fontFamily(text: string): unknown {
   const alias = ref(text)
   if (alias) return alias
-  const names = splitTop(text, ',').map(name => name.replace(/^["']|["']$/g, ''))
-  return names.length && names.every(name => /^[\w -]+$/.test(name)) ? (names.length === 1 ? names[0] : names) : undefined
+  // A quoted family may hold any character ('Segoe UI Web (West European)'); an unquoted one is words
+  const parts = splitTop(text, ',')
+  const names = parts.map(name => name.replace(/^["']|["']$/g, ''))
+  return names.length && parts.every(name => /^(["']).*\1$/.test(name) || /^[\w -]+$/.test(name)) ? (names.length === 1 ? names[0] : names) : undefined
 }
 
 /** Works out a variable's type and DTCG value from its CSS text. */

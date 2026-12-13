@@ -210,7 +210,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'settings') return json(res, saveSettings(repo, payload))
         if (action === 'adopt') return json(res, adopt(repo, 'Declar'))
         if (action === 'import-start') return json(res, startImport(repo))
-        if (action === 'import-answer') return json(res, answerImport(repo, z.object({ choice: z.enum(['run', 'url', 'skip']), url: z.string().max(2000).optional(), remember: z.boolean().optional(), script: z.string().max(200).optional() }).parse(payload)))
+        if (action === 'import-answer') return json(res, answerImport(repo, z.object({ choice: z.enum(['run', 'url', 'skip', 'install']), url: z.string().max(2000).optional(), remember: z.boolean().optional(), script: z.string().max(200).optional() }).parse(payload)))
         if (action === 'import-stop') return json(res, stopImport(repo))
         if (action === 'figma') return json(res, startUpload(repo, uploads.parse(payload).files, getSettings().profile.provider, getSettings().profile.name || 'You'))
         if (action === 'figma-name') {

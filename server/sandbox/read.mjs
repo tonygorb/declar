@@ -10,6 +10,7 @@ function walk(value, path, into, seen) {
   if (!plain(value) || seen.has(value)) return
   seen.add(value)
   for (const key of Object.keys(value)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue
     const described = Object.getOwnPropertyDescriptor(value, key)
     if (!described || !('value' in described)) continue
     walk(described.value, path ? path + '.' + key : key, into, seen)

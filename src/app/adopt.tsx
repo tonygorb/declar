@@ -22,7 +22,7 @@ const scope = (id: string) => '/api/workspace/' + id
 export const importApi = {
   get: (id: string) => request<{ run: ImportRun | null; detail?: ImportDetail }>(scope(id) + '/import'),
   start: (id: string) => request<ImportRun>(scope(id) + '/import-start', {}),
-  answer: (id: string, input: { choice: 'run' | 'url' | 'skip'; url?: string; remember?: boolean; script?: string }) => request<ImportRun>(scope(id) + '/import-answer', input),
+  answer: (id: string, input: { choice: 'run' | 'url' | 'skip' | 'install'; url?: string; remember?: boolean; script?: string }) => request<ImportRun>(scope(id) + '/import-answer', input),
   stop: (id: string) => request<ImportRun>(scope(id) + '/import-stop', {}),
   retry: (id: string, capture: string) => request<ImportRun>(scope(id) + '/import-retry', { id: capture }),
   again: (id: string, thread?: string) => request<ImportRun>(scope(id) + '/import-again', thread ? { thread } : {}),
@@ -151,7 +151,16 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
           </div></>}
         <label className={cx('chk', remember && 'on')}><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /><i />Don’t ask again for this project</label>
       </div>}
-      {run.status === 'asking' && run.ask === 'run' && !run.scripts && <div className="qcard">
+      {/* D097, no dev script: the same ask-first card, for the install alone */}
+      {run.status === 'asking' && run.ask === 'run' && run.pending && !run.command && <div className="qcard">
+        <span className="cnt">Before I install</span>
+        <span className="q">{run.pending} isn’t installed. To read its tokens I’ll run {run.install} in {run.folder}. It stays on this computer.</span>
+        <div className="opts">
+          <button className="opt on" onClick={() => void state.answer({ choice: 'install' })}>Install {run.pending}<small>Recommended</small></button>
+          <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Not now</button>
+        </div>
+      </div>}
+      {run.status === 'asking' && run.ask === 'run' && !run.scripts && !(run.pending && !run.command) && <div className="qcard">
         <span className="cnt">Before I start the app</span>
         {/* Packages missing: the same card names the install first (build questions, 13 Dec 17:32) */}
         <span className="q">{run.install ? <>The app’s packages aren’t installed. To capture your screens I’ll run {run.install}, then {run.command}, in {run.folder}.</> : <>To capture your screens I’ll run {run.command} in {run.folder}.</>} It stays on this computer and stops when the capture ends.</span>

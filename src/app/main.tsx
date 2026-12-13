@@ -293,10 +293,11 @@ function App() {
   // Import from code starts at its dialog; Import there opens the repo and starts the import
   const importCode = async (repo: Repo) => {
     const opened = await api.open(repo.path)
-    await importApi.start(opened.repo.id)
+    const run = await importApi.start(opened.repo.id)
     await loadProjects()
     setOverlay('')
-    go({ page: 'project', id: opened.repo.id, area: 'screens' })
+    // A JavaScript tokens package has no screens to wait for: Import lands on the change it drafted (Fluent walk 1b6818b)
+    go(run.source.kind === 'js' && run.proposal ? { page: 'project', id: opened.repo.id, area: 'changes', view: 'all', entry: run.proposal } : { page: 'project', id: opened.repo.id, area: 'screens' })
   }
   const openCode = (repo?: Repo) => { setCodeRepo(repo); setOverlay('code-import') }
   const loadTrash = useCallback(() => api.trashed().then(setTrash).catch(() => undefined), [])
@@ -455,6 +456,8 @@ function App() {
         else if (action === 'check-retry') void checker.start(false, true).then(() => conversation.reload())
         else if (action.startsWith('ask:')) void conversation.send(action.slice(4), [])
         else if (action.startsWith('url:')) open(action.slice(4), '_blank', 'noopener')
+        // D097: a JavaScript tokens package that wasn't installed when screens were skipped
+        else if (action === 'install-js') void importApi.answer(workspace.repo.id, { choice: 'install' }).then(() => conversation.reload(), e => alert((e as Error).message))
         else if (action === 'publish') setOverlay('publish')
         else if (action.startsWith('ready:')) void changesApi.ready(workspace.repo.id, Number(action.slice(6))).then(() => conversation.reload())
         else if (action === 'update-main') void changesApi.updateMain(workspace.repo.id, conversation.thread?.id).then(r => { void refresh(); void conversation.reload(r.thread) }, e => alert((e as Error).message))

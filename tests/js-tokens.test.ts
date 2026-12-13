@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { jsTokenPackages, readJsTokens, runSandboxed, sandboxLayers } from '../server/js-tokens.ts'
+import { jsDocument, jsTokenPackages, readJsTokens, runSandboxed, sandboxLayers } from '../server/js-tokens.ts'
 import { importTokens } from '../shared/system.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-js-tokens-'))
@@ -51,6 +51,8 @@ test('Inside the sandbox fetch, http, net, child processes and writes are refuse
     for (const name of ['http', 'https', 'net', 'tls', 'dgram', 'dns', 'child_process', 'worker_threads']) {
       try { await import('node:' + name); tried[name] = 'reached' } catch { tried[name] = 'refused' }
     }
+    try { process.getBuiltinModule('node:net'); tried.getBuiltinModule = 'reached' } catch { tried.getBuiltinModule = 'refused' }
+    try { process.binding('tcp_wrap'); tried.binding = 'reached' } catch { tried.binding = 'refused' }
     try { (await import('node:fs')).writeFileSync('${root}/escaped.txt', 'x'); tried.write = 'reached' } catch { tried.write = 'refused' }
     try { (await import('node:fs')).readFileSync('/etc/hosts', 'utf8'); tried.readOutside = 'reached' } catch { tried.readOutside = 'refused' }
     tried.env = Object.keys(process.env).filter(key => key !== '__CF_USER_TEXT_ENCODING').length ? 'reached' : 'refused'
@@ -76,4 +78,21 @@ test('A package that throws is one plain reason, and nothing comes from it', () 
   const read = readJsTokens(repo, '@broken/tokens')
   assert.ok(read.installed && 'error' in read && read.error === 'Unexpected token in theme.ts', JSON.stringify(read))
   assert.deepEqual(readJsTokens(join(root, 'nothing'), '@acme/tokens'), { name: '@acme/tokens', installed: false })
+})
+
+test('A map of CSS variables names each token in code; its fallbacks come in; references become aliases; no path reaches a prototype', () => {
+  const exported = JSON.parse(JSON.stringify({
+    light: { colorBrand: '#0f6cbd', fontSizeBase300: '14px' }, dark: { colorBrand: '#115ea3', fontSizeBase300: '14px' },
+    tokens: { colorBrand: 'var(--colorBrand)', fontSizeBase300: 'var(--fontSizeBase300)', zIndexPopup: 'var(--zIndexPopup, 2000)' },
+    typographyStyles: { 'body1.fontSize': 'var(--fontSizeBase300)' }
+  }))
+  exported.evil = JSON.parse('{"__proto__.polluted": "#ffffff", "constructor.prototype.polluted": "#000000"}')
+  const read = jsDocument(exported, '@acme/tokens')
+  assert.deepEqual(read.modes, ['light', 'dark'])
+  const result = importTokens(read.document, {}, { modes: read.modes })
+  assert.deepEqual(result.tokens.colorBrand.extensions?.['org.declar.code'], { variable: '--colorBrand' })
+  assert.equal(result.tokens.zIndexPopup.value, 2000)
+  assert.equal(result.tokens['typographyStyles.body1.fontSize'].value, '{fontSizeBase300}')
+  assert.equal(({} as Record<string, unknown>).polluted, undefined)
+  assert.equal(read.count, 4)
 })
