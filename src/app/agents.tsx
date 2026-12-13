@@ -80,7 +80,8 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
         <span className="tx"><b>{agent.name}</b><small>{line}</small></span><span className="sp" /><span className="art">{right}</span>
         <button className={cx('d-ib xt', mode === 'hand' && 'on')} title="Set up by hand" aria-label="Set up by hand" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}><Icon name={mode === 'hand' ? 'caret-up' : 'caret-down'} size={14} /></button></div>
       {mode === 'hand' && <div className="xbody">
-        <small>Or run this in {folder}</small>
+        {/* Codex's entry is global (D083): it runs from anywhere */}
+        <small>{agent.id === 'codex' ? 'Or run this once, from any folder' : 'Or run this in ' + folder}</small>
         <div className="snip sc">{agent.manual}<button className="d-ib cp" title={copied === agent.id ? 'Copied' : 'Copy'} aria-label="Copy" onClick={() => copy(agent.id, agent.manual)}><Icon name={copied === agent.id ? 'check' : 'copy'} size={14} /></button></div>
         {agent.state !== 'off' && <div className="xacts"><button className="d-btn quiet" disabled={!!working} onClick={() => void act('off:' + agent.id, () => api.agentDisconnect(repoId, agent.id, forApp ? app : undefined))}>Disconnect</button></div>}</div>}
       {mode === 'confirm' && <div className="xbody">
