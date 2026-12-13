@@ -99,7 +99,7 @@ const scenarios: Scenario[] = [
       const next = thread?.messages.at(-1)?.next
       const drafts = proposals(c)
       return [noError(c), ['drafts a radius change or offers 2 to 3 choices', drafts.some(p => p.changes.some(change => /radius|r\./.test(change.id + JSON.stringify(change.value)))) || (!!next && next.length >= 2)], untouched(c), grounded(c)]
-    } }
+    } },
   { id: 'component-code', about: 'The fix goes where the component really gets its value (its code uses the pill radius)', turns: ['Our buttons feel too round. Fix it.'],
     setup: repo => {
       mkdirSync(join(repo.path, 'src'), { recursive: true })
