@@ -248,7 +248,7 @@ export function importLine(changes: Change[], lead = 'from the file') {
 export type SummaryFacts = { kind: string; colors: number; other: number; modes: string[]; matching: number; replaced: number; moded: number; newModes: string[]; clashes: number; added: number; kept: number; questions: number; tokens: number }
 export function summaryText(f: SummaryFacts) {
   const known = f.replaced + f.moded + f.matching + f.clashes
-  const lead = (f.kind === 'css' ? 'Your CSS defines ' : 'Your tokens file holds ') + plural(f.colors, 'color') + (f.other ? ' and ' + plural(f.other, 'other token') : '') + (f.modes.length > 1 ? ', in ' + f.modes.join(' and ') : '') + '.'
+  const lead = (f.kind === 'css' ? 'Your CSS defines ' : f.kind === 'js' ? 'Your JavaScript tokens hold ' : 'Your tokens file holds ') + plural(f.colors, 'color') + (f.other ? ' and ' + plural(f.other, 'other token') : '') + (f.modes.length > 1 ? ', in ' + f.modes.join(' and ') : '') + '.'
   const newModes = f.newModes.length === 1 ? 'a ' + f.newModes[0] : f.newModes.length ? f.newModes.join(' and ') : 'a new mode'
   // Same name, other value: said outright, never "updates the rest" (bug 2). Design's words (design questions, 02fd62c
   // labels): "326 of them are already tokens: 191 match, 6 get new values, 129 get a brand_b_light value. It adds 26."

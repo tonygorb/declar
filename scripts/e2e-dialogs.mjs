@@ -56,10 +56,27 @@ try {
     }
     await page.close()
   }
+  // A toast holds while hovered or focused and runs out the rest after (Radix Toast, Sonner; WCAG 2.2.2): a bare pointerleave
+  // ends the hover, and a focusout that leaves the toast ends the focus
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  await page.goto(url + '/#/'); await page.waitForTimeout(800)
+  const fire = names => page.evaluate(list => { const el = document.querySelector('.d-toast'); for (const name of list) el?.dispatchEvent(new (name.startsWith('focus') ? FocusEvent : PointerEvent)(name, { bubbles: name.startsWith('focus') })) }, names)
+  const showing = () => page.locator('.d-toast').count()
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('declar-toast', { detail: { text: 'Hover test', action: { label: 'Open', run: () => {} } } })))
+  await page.waitForTimeout(1000); await fire(['pointerenter']); await page.waitForTimeout(5000)
+  if (!await showing()) failures.push('Toast: gone while the pointer was on it')
+  await fire(['pointerleave']); await page.waitForTimeout(4500)
+  if (await showing()) failures.push('Toast: still there 4.5 s after a pointerleave (4 s were left)')
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('declar-toast', { detail: { text: 'Focus test', action: { label: 'Open', run: () => {} } } })))
+  await page.waitForTimeout(300); await page.locator('.d-toast button').focus(); await page.waitForTimeout(5500)
+  if (!await showing()) failures.push('Toast: gone while focus was in it')
+  await page.locator('.d-toast button').blur(); await page.waitForTimeout(5200)
+  if (await showing()) failures.push('Toast: still there 5.2 s after focus left it')
+  await page.close()
 } finally {
   await browser.close()
   server.kill()
   rmSync(temp, { recursive: true, force: true })
 }
 if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
-console.log(`Every dialog fits: ${Object.keys(dialogs).length} dialogs at ${sizes.length} window sizes`)
+console.log(`Every dialog fits: ${Object.keys(dialogs).length} dialogs at ${sizes.length} window sizes; a toast holds while hovered or focused`)

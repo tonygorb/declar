@@ -18,6 +18,7 @@ import { howChanged } from '../shared/reimport.ts'
 import { importCounts, summaryText, type SummaryFacts } from '../shared/changes.ts'
 import { inSystemNames } from '../shared/figma-names.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
+import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
 
@@ -37,9 +38,25 @@ export function sources(repo: Repo) {
 // Every stylesheet with custom properties and every DTCG / Tokens Studio file is read (bug 4 in the design's
 // research/system-meets-app.md: only the biggest one used to be, and the rest were ignored without a word). The biggest
 // file leads (a tokens file before any stylesheet); a token two files define keeps the leading file's value, and each token remembers the file it came from.
-type Part = { file: string; kind: 'css' | 'dtcg' | 'tokens-studio'; document: unknown; modes: string[]; issues: string[]; count: number; /** A stylesheet's text */ text?: string; rest?: { names: Record<string, string>; missing: Set<string> } }
+type Part = { file: string; kind: 'css' | 'dtcg' | 'tokens-studio' | 'js'; /** A JavaScript tokens package (D097) */ js?: { name: string }; document: unknown; modes: string[]; issues: string[]; count: number; /** A stylesheet's text */ text?: string; rest?: { names: Record<string, string>; missing: Set<string> } }
 type Read = Part & { parts: Part[] }
-function read(repo: Repo): Read | undefined {
+// A JavaScript tokens package is read once per installed version: the sandbox is a process of its own (D097)
+const jsCache = new Map<string, JsRead>()
+/** The app's JavaScript tokens packages (D097), read only when it has no tokens file: those ship tokens only as code */
+export function jsReads(repo: Repo): JsRead[] {
+  return jsTokenPackages(repo.path).map(name => {
+    let stamp = ''
+    try { const file = join(repo.path, 'node_modules', name, 'package.json'); stamp = file + statSync(file).mtimeMs } catch { return readJsTokens(repo.path, name) }
+    const cached = jsCache.get(stamp)
+    if (cached) return cached
+    const read = readJsTokens(repo.path, name)
+    // A failure is read again on Try again; a read package stays read until it's installed again
+    if (read.installed && !('error' in read)) jsCache.set(stamp, read)
+    return read
+  })
+}
+/** `js` reads the JavaScript packages; Scan passes one that remembers, so a package that fails isn't run twice */
+function read(repo: Repo, js: () => JsRead[] = () => jsReads(repo)): Read | undefined {
   const parts: Part[] = []
   for (const file of repoFiles(repo, ['*.css'])) {
     const css = readFileSync(join(repo.path, file), 'utf8')
@@ -58,6 +75,9 @@ function read(repo: Repo): Read | undefined {
     if (isFigmaRest(json)) { const out = figmaRestToResolver(json as Record<string, unknown>, repo.name); parts.push({ file, kind, document: out.document, modes: [], issues: out.issues, count: out.count, rest: out }) }
     else if (kind === 'dtcg') parts.push({ file, kind, document: json, modes: [], issues: [], count })
     else { const converted = tokensStudioToDtcg(json, repo.name); parts.push({ file, kind, document: converted.document, modes: converted.modes, issues: converted.issues, count }) }
+  }
+  if (!parts.some(part => part.kind !== 'css')) for (const item of js()) {
+    if (item.installed && !('error' in item) && item.count) parts.push({ file: item.file, kind: 'js', js: { name: item.name }, document: item.document, modes: item.modes, issues: item.issues, count: item.count })
   }
   // A tokens file leads over stylesheets: CSS made from it repeats its tokens, so the source's values win (build questions,
   // 13 Dec 11:55: import the source, never its generated output). Then the biggest first.
@@ -132,14 +152,22 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
   return { result: merged!, from, files: files.filter(file => file.tokens) }
 }
 
-export type Scan = { file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string; summary?: string; /** The other files read, after the source */ files?: string[] }
+export type Scan = { /** A JavaScript tokens package and how its read went (D097): the dialog's sentence, or its red line with Try again */ js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string }
+  file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string; summary?: string; /** The other files read, after the source */ files?: string[] }
 export function scan(repo: Repo): Scan {
-  const best = read(repo)
+  let memo: JsRead[] | undefined
+  const js = () => memo ??= jsReads(repo)
+  const best = read(repo, js)
   const dev = devScript(repo)?.command
-  if (!best) return { colors: 0, tokens: 0, modes: [], issues: [], dev }
+  // sc-code-import-js, -install, -failed: the package read, not installed yet, or couldn't be read
+  const tried = best?.parts.some(part => part.kind !== 'css' && part.kind !== 'js') ? [] : js()
+  const missing = tried.find(item => !item.installed), failed = tried.find(item => item.installed && 'error' in item)
+  const state: Scan['js'] = best?.kind === 'js' ? { name: best.js!.name, state: 'read' } : failed && failed.installed && 'error' in failed ? { name: failed.name, state: 'failed', reason: failed.error }
+    : missing && !best ? { name: missing.name, state: 'missing' } : undefined
+  if (!best) return { colors: 0, tokens: 0, modes: [], issues: [], dev, ...(state ? { js: state } : {}), ...(state?.state === 'missing' ? { summary: 'Found ' + state.name + ', but it isn’t installed yet. Declar asks before installing it.' } : {}) }
   const { result } = importRead(best, {})
   const colors = Object.values(result.tokens).filter(token => token.type === 'color').length
-  return { file: best.file, kind: best.kind, colors, tokens: Object.keys(result.tokens).length, modes: result.modes ?? best.modes, issues: [...best.issues, ...result.issues], dev, summary: scanSummary(repo, best, result.modes ?? best.modes, Object.keys(result.tokens).length), ...(best.parts.length > 1 ? { files: best.parts.slice(1).map(part => part.file) } : {}) }
+  return { ...(state ? { js: state } : {}), file: best.file, kind: best.kind, colors, tokens: Object.keys(result.tokens).length, modes: result.modes ?? best.modes, issues: [...best.issues, ...result.issues], dev, summary: scanSummary(repo, best, result.modes ?? best.modes, Object.keys(result.tokens).length), ...(best.parts.length > 1 ? { files: best.parts.slice(1).map(part => part.file) } : {}) }
 }
 
 /** Where a CSS file writes a mode, as the person would say it: [data-theme=dark], .dark or the media query. */
@@ -151,6 +179,7 @@ function themeSelector(css: string, mode: string) {
 /** The one sentence the Import from code dialog shows: the tokens the import finds, and the file's other themes. It counts
  *  tokens, as the first run does, because the next step lists tokens; distinct values are not shown (build questions 13 Dec 12:25). */
 function scanSummary(repo: Repo, best: Read, modes: string[], tokens: number) {
+  if (best.kind === 'js') return 'Found ' + plural(best.count, 'token') + ' in ' + best.js!.name + '.' + (modes.length > 1 ? ' Its ' + modes.length + ' themes come in as modes.' : '')
   // The other files read are the dialog's folded row (build questions, 13 Dec 16:57), not a list in this sentence
   const more = ''
   // A tokens file counts its own variables only, not what the stylesheets add (usability rerun 86a9fb3: 351 for a file of 337)
@@ -205,6 +234,7 @@ export type ImportRun = {
   /** Capture again (design answer, 13 Dec 18:46): only the screens again. The import's own conversation stays as it was
    *  (history); progress shows on Screens; the line at the end, and any question, go to the conversation open when it began. */
   recapture?: { thread: string; started: string; history: Pick<ImportRun, 'steps' | 'status' | 'started' | 'finished' | 'captures'> & { ask?: ImportRun['ask']; error?: string; output?: string; install?: string }; before: Record<string, string>; line?: string }
+  /** A JavaScript tokens package to read once the install the card asks for has run (D097) */ pending?: string
   captures: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; questions: Question[]; changes: Change[]; summary: string; /** What the summary says, written out again when read */ facts?: SummaryFacts
   source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[]; /** Every file read, when there was more than one, and the file each token came from */ files?: string[]; from?: Record<string, string> }
 }
@@ -225,16 +255,18 @@ export function fontSizesIn(files: { path: string; text: string }[]) {
 const trimPx = (px: number) => String(Math.round(px * 100) / 100) + 'px'
 
 /** Starts an import: reads the code, drafts the change, asks before it runs the app (or, trusted, starts it). */
-export function startImport(repo: Repo) {
-  if (active.has(repo.id)) throw new Error('An import is already running.')
-  const previous = importRun(repo)
+/** What an import reads and drafts: its receipt, questions, one pending change and its summary */
+function prepare(repo: Repo) {
   const { system, initialized } = readSystem(repo)
   const { best, result, plan, changes, from, files } = importOf(repo, system)
   if (!changes.length) throw new Error('The system already has every token in ' + best.file + '.')
   const tokens = Object.entries(result.tokens)
   const colors = tokens.filter(([, token]) => token.type === 'color').length
   // The receipt lists every file read and what came from it (bug 4)
-  const steps: Step[] = files.map(file => ({ text: 'Read ' + file.file, value: best.parts.find(part => part.file === file.file)!.kind === 'css' ? plural(file.colors, 'color') : plural(file.tokens, 'token') }))
+  // A JavaScript package's row reads as the PRD has it: "JavaScript · @fluentui/tokens · 7 themes" (D072 section 2)
+  const steps: Step[] = files.map(file => { const part = best.parts.find(item => item.file === file.file)!
+    if (part.kind === 'js') return { text: 'JavaScript · ' + part.js!.name + (part.modes.length > 1 ? ' · ' + part.modes.length + ' themes' : ''), value: plural(file.tokens, 'token') }
+    return { text: 'Read ' + file.file, value: part.kind === 'css' ? plural(file.colors, 'color') : plural(file.tokens, 'token') } })
   const modes = result.modes ?? []
   if (modes.length > 1) {
     const others = modes.slice(1)
@@ -253,7 +285,7 @@ export function startImport(repo: Repo) {
   // An import never suggests merging or repointing values, near-identical or not (D072, D092): everything comes in as it is,
   // and near-duplicates are Check's findings
   // Same name, another type (bug 3): never replaced on its own; the token is left out until the person says otherwise
-  const source = best.kind === 'css' ? 'CSS' : 'tokens file'
+  const source = best.kind === 'css' ? 'CSS' : best.kind === 'js' ? 'JavaScript tokens' : 'tokens file'
   for (const clash of plan.clashes) questions.push({ id: 'type:' + clash.key, kind: 'type', keys: [clash.key, clash.key], token: clash.to,
     text: 'Your ' + source + ' has ' + clash.key + ' as a ' + typeName(clash.to.type) + ', but in the system it’s a ' + typeName(clash.from) + '. Replace it?',
     options: [{ id: 'keep', label: 'Keep the system’s ' + typeName(clash.from), recommended: true }, { id: 'replace', label: 'Replace it with the ' + typeName(clash.to.type) }] })
@@ -276,16 +308,28 @@ export function startImport(repo: Repo) {
       options: [{ id: 'scale', label: 'Make a type scale now' }, { id: 'keep', label: 'Keep the font sizes for now', recommended: true }] })
   }
   const proposal = draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${files.map(file => file.file).join(', ')}: ${plural(tokens.length, 'token')}${modes.length ? ' in ' + modes.join(' and ') : ''}.`, changes }, 'Declar')
+  return { steps, questions, changes, proposal: proposal.id, summary: summaryText(summaryFacts(best, result, plan, questions)), facts: summaryFacts(best, result, plan, questions),
+    source: { file: best.file, kind: best.kind, tokens: tokens.length, colors, modes, ...(files.length > 1 ? { files: files.map(file => file.file), from } : {}) } as ImportRun['source'] }
+}
+
+export function startImport(repo: Repo) {
+  if (active.has(repo.id)) throw new Error('An import is already running.')
+  const previous = importRun(repo)
+  // Only a JavaScript tokens package that isn't installed yet (sc-code-import-js-install): the existing card asks before
+  // installing it, and the tokens are read once it is (D097)
+  const pending = !read(repo) ? jsReads(repo).find(item => !item.installed)?.name : undefined
   const thread: Thread = { id: randomUUID(), title: 'Import from code', provider: getSettings().profile.provider, created: new Date().toISOString(),
     messages: [{ role: 'user', text: 'Import the styles already in this repo.' }] }
   const all = devScripts(repo)
   const dev = all.find(item => item.script === previous?.script) ?? all[0]
   const listed = all.length && !['dev', 'start', 'serve'].includes(all[0].script) ? all.map(({ script, line, storybook }) => ({ script, command: line, ...(storybook ? { storybook } : {}) })) : undefined
+  if (pending && !dev) throw new Error(pending + ' isn’t installed, and this repo has no dev script to install it with.')
+  const prepared: ReturnType<typeof prepare> = pending ? { steps: [], questions: [], changes: [], proposal: undefined as unknown as string, summary: '', facts: undefined as unknown as SummaryFacts,
+    source: { file: 'node_modules/' + pending, kind: 'js', tokens: 0, colors: 0, modes: [] } } : prepare(repo)
   const run: ImportRun = {
-    thread: thread.id, started: thread.created, status: 'asking', steps, folder: home(repo.path), captures: [], proposal: proposal.id, questions, changes,
-    summary: summaryText(summaryFacts(best, result, plan, questions)), facts: summaryFacts(best, result, plan, questions), command: dev?.command, script: dev?.script, ...(listed ? { scripts: listed } : {}), ask: dev ? 'run' : 'url', trusted: previous?.trusted,
-    ...(dev && notInstalled(repo) ? { install: dev.manager + ' install' } : {}),
-    source: { file: best.file, kind: best.kind, tokens: tokens.length, colors, modes, ...(files.length > 1 ? { files: files.map(file => file.file), from } : {}) }
+    thread: thread.id, started: thread.created, status: 'asking', folder: home(repo.path), captures: [], ...prepared, ...(pending ? { pending, proposal: undefined, facts: undefined } : {}),
+    command: dev?.command, script: dev?.script, ...(listed ? { scripts: listed } : {}), ask: dev ? 'run' : 'url', trusted: previous?.trusted,
+    ...(dev && notInstalled(repo) ? { install: dev.manager + ' install' } : {})
   }
   saveThread(repo, thread)
   save(repo, run)
@@ -308,6 +352,8 @@ function summaryFacts(best: Read, result: ReturnType<typeof importTokens>, impor
 
 function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
   run.status = status
+  // Screens skipped or taken from an address: the package never got installed, so nothing came from it
+  if (run.pending && !run.summary) run.summary = 'Nothing came in: ' + run.pending + ' isn’t installed.'
   run.finished = new Date().toISOString()
   active.delete(repo.id)
   const thread = threads(repo).find(item => item.id === run.thread)
@@ -316,6 +362,16 @@ function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
     saveThread(repo, thread)
   }
   return save(repo, run)
+}
+
+/** After the install: the JavaScript tokens package is read and the import drafted, or the one line says why it couldn't be */
+function readPending(repo: Repo, run: ImportRun) {
+  const name = run.pending!
+  delete run.pending
+  const js = jsReads(repo).find(item => item.name === name)
+  if (js?.installed && 'error' in js) { run.steps.push({ text: 'JavaScript · ' + name, value: js.error, bad: true }); run.summary = 'Couldn’t read ' + name + ': ' + js.error + '.'; return }
+  try { const prepared = prepare(repo); Object.assign(run, prepared, { steps: [...run.steps, ...prepared.steps] }) }
+  catch (error) { run.summary = (error as Error).message }
 }
 
 /** The person's answer to Declar's ask: run the dev script, use an address, or skip screens. */
@@ -381,6 +437,7 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
     if (!current || abort.signal.aborted) return false
     current.steps.push({ text: 'Installed the app’s packages', value: install })
     delete current.install
+    if (current.pending) readPending(repo, current)
     save(repo, current)
     return true
   }, error => { failed(install, error); return false })

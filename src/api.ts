@@ -60,7 +60,7 @@ export const api = {
   workspace: (repo: string): Promise<Workspace> => local(repo) ? Promise.resolve(example()) : request(scope(repo)),
   open: (path: string) => request<Workspace>('/api/workspace/open', { path }),
   /** A folder's repo, its system's version and what an import would find; adds no project */
-  folder: (path: string) => request<Repo & { held?: number; scan: { file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[] } }>('/api/folder', { path }),
+  folder: (path: string) => request<Repo & { held?: number; scan: { file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[]; kind?: string; js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string } } }>('/api/folder', { path }),
   // With no project yet (the first run's repo step skipped, D068), Declar Starter is the one to look around in, read-only
   projects: (): Promise<Project[]> => request<Project[]>('/api/projects').then(list => list.length ? list : [exampleProject()]),
   repos: (): Promise<(Repo & { modified: number; held?: number; stack?: string })[]> => request('/api/repos'),
@@ -76,7 +76,7 @@ export const api = {
   installTools: () => request<{ opened: boolean }>('/api/install-tools', {}),
   models: (q: string) => request<{ opencode: string[]; ollama: string[] }>('/api/models?q=' + encodeURIComponent(q)),
   signIn: (tool: Provider | 'github') => request<{ command: string; opened: boolean }>('/api/sign-in', { tool }),
-  scan: (repo: string) => request<{ file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[] }>(scope(repo) + '/scan'),
+  scan: (repo: string) => request<{ file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[]; kind?: string; js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string } }>(scope(repo) + '/scan'),
   adopt: (repo: string) => request<Workspace['proposals'][number]>(scope(repo) + '/adopt', {}),
   forget: (id: string) => request('/api/forget', { id }),
   trash: (id: string) => request('/api/trash', { id }),

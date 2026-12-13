@@ -340,3 +340,7 @@ button.d-tk { border: 0; cursor: pointer; }
 
 /* sc-projects-context: a card whose menu is open keeps its hover look (gray tile, ... shown) */
 .gcard.is-hover .gt { background: var(--inset); } .gcard.is-hover .more { opacity: 1; }
+
+/* Import from code: a JavaScript tokens package Declar couldn't read (sc-code-import-js-failed) */
+.isum.jerr { display: flex; gap: var(--space-2); color: var(--ink); }
+.isum.jerr svg { flex: none; margin-top: 3px; color: var(--danger); }

@@ -427,8 +427,19 @@ export function Toasts() {
     window.addEventListener('declar-toast', on)
     return () => { window.removeEventListener('declar-toast', on); clearTimeout(clock.current.timer) }
   }, [run])
-  return shown ? <div className="tw" role="status"><span className="d-toast" onPointerEnter={() => hold('pointer')} onPointerLeave={() => free('pointer')}
-    onFocus={() => hold('focus')} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) free('focus') }}><span>{shown.text}</span>
+  // Native enter and leave, pointer and mouse both: React's own versions come from over/out events, so a pointerleave alone
+  // (a stylus lifting, a test) never reached them. Focus holds through focusin and ends on a focusout that leaves the toast.
+  const box = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const enter = () => hold('pointer'), leave = () => free('pointer'), focusIn = () => hold('focus')
+    const focusOut = (event: FocusEvent) => { if (!el.contains(event.relatedTarget as Node | null)) free('focus') }
+    const pairs: [string, EventListener][] = [['pointerenter', enter], ['mouseenter', enter], ['pointerleave', leave], ['mouseleave', leave], ['focusin', focusIn], ['focusout', focusOut as EventListener]]
+    for (const [name, fn] of pairs) el.addEventListener(name, fn)
+    return () => { for (const [name, fn] of pairs) el.removeEventListener(name, fn) }
+  }, [shown])
+  return shown ? <div className="tw" role="status"><span className="d-toast" ref={box}><span>{shown.text}</span>
     {shown.action && <button className="d-btn" onClick={() => { shown.action!.run(); clearTimeout(clock.current.timer); setShown(null) }}>{shown.action.label}</button>}</span></div> : null
 }
 
