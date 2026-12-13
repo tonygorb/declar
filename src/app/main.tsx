@@ -74,11 +74,11 @@ function useScrollMemory(place: string) {
 }
 
 /** D100: the turns an import's conversation gained after the import's own (Apply's "Applied, as version 1." with its Check line):
- *  everything after the turn that carried the change, or after the summary when no turn did */
+ *  everything after the turn that carried the change */
 const afterImport = (messages: ChatMessage[], proposal?: string) => {
+  // Applied before the import's question was answered: no summary yet, so everything after the request
   const at = proposal ? messages.findIndex(m => m.proposals?.includes(proposal)) : -1
-  const from = at >= 0 ? at + 1 : messages.findIndex(m => m.role === 'assistant') + 1
-  return from > 0 ? messages.slice(from) : []
+  return messages.slice(at >= 0 ? at + 1 : messages.findIndex(m => m.role === 'user') + 1)
 }
 
 function App() {

@@ -39,3 +39,23 @@ test('Applying an import from code runs Check and ends the import’s reply with
   assert.ok(said.text.endsWith('\n\n' + checkedLine(checked.findings, checked.modes)), said.text)
   assert.deepEqual(said.next?.map(item => item.label), checked.findings.length ? ['See findings', 'Publish version 1'] : ['Publish version 1'])
 })
+
+test('Applied while the screens question is open: the summary still comes in, ahead of Apply’s reply, once Skip screens answers it', async () => {
+  const { answerImport } = await import('../server/adopt.ts')
+  const path = join(root, 'asking')
+  mkdirSync(path)
+  execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'asking' }))
+  writeFileSync(join(path, 'app.css'), ':root { --page: #ffffff; --ink: #111111; }\n')
+  const repo = store.getRepo(path)
+  const run = startImport(repo)
+  assert.equal(run.status, 'asking')
+  store.decideProposal(repo, run.proposal!, 'apply')
+  noteDecision(repo, run.proposal!, 'apply')
+  checkAfterImport(repo, run.proposal!)
+  answerImport(repo, { choice: 'skip' })
+  const messages = store.threads(repo).find(thread => thread.id === run.thread)!.messages
+  assert.deepEqual(messages.map(m => m.role), ['user', 'assistant', 'assistant'])
+  assert.deepEqual(messages[1].proposals, [run.proposal])
+  assert.match(messages[2].text, /^Applied, as version 1\.[\s\S]*\n\nChecked it: /)
+})

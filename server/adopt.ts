@@ -17,7 +17,7 @@ import { codeNames } from '../shared/generated.ts'
 import { howChanged } from '../shared/reimport.ts'
 import { importCounts, summaryText, type SummaryFacts } from '../shared/changes.ts'
 import { inSystemNames } from '../shared/figma-names.ts'
-import type { Repo, Thread } from '../shared/workspace.ts'
+import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
@@ -385,8 +385,12 @@ function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
   run.finished = new Date().toISOString()
   active.delete(repo.id)
   const thread = threads(repo).find(item => item.id === run.thread)
-  if (thread && !run.recapture && !thread.messages.some(message => message.role === 'assistant')) {
-    thread.messages.push({ role: 'assistant', text: run.summary, ...(run.facts ? { facts: run.facts } : {}), proposals: run.proposal ? [run.proposal] : [],
+  // The summary is written once. A change applied while a question was still open (Before I capture your screens) already
+  // said "Applied, as version 1." in this thread: the summary still comes in, ahead of that reply, where it belongs
+  const said = (message: ChatMessage) => message.role === 'assistant' && (!!message.facts || (!!run.proposal && !!message.proposals?.includes(run.proposal)) || !!message.next?.some(item => item.action === 'install-js'))
+  if (thread && !run.recapture && !thread.messages.some(said)) {
+    const at = thread.messages.findIndex(message => message.role === 'user') + 1
+    thread.messages.splice(at, 0, { role: 'assistant', text: run.summary, ...(run.facts ? { facts: run.facts } : {}), proposals: run.proposal ? [run.proposal] : [],
       ...(run.pending ? { next: [{ icon: 'download-simple', label: 'Install it', action: 'install-js' }] } : {}) })
     saveThread(repo, thread)
   }

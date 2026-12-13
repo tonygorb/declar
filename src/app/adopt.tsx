@@ -229,7 +229,7 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
         <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>
     </div>}
     {ended && proposal && proposal.id !== shown && <div className="d-turn">{<ChangeCard proposal={proposal} onReview={() => onReview(proposal.id)} onReject={() => onReject(proposal.id)} />}</div>}
-    {ended && tail}
+    {tail}
   </>
 }
 
