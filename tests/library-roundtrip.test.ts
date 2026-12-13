@@ -172,6 +172,13 @@ test('a font stack written as one string exports as Primer publishes it', async 
   assert.match(writeCss(font('"Mona Sans VF", -apple-system, Segoe UI, 2000 Sans, sans-serif')), /--font-body: "Mona Sans VF", -apple-system, Segoe UI, "2000 Sans", sans-serif;/)
 })
 
+test('a font stack string can never close its declaration: a broken quote is quoted again, control characters escaped', async () => {
+  const { writeCss, validateSystem, emptySystem } = await import('../shared/system.ts')
+  const line = (value: string) => writeCss(validateSystem({ ...emptySystem('Fonts'), tokens: { 'font.body': { type: 'fontFamily', value, description: '' } } })).split('\n').find(l => l.includes('--font-body'))
+  assert.equal(line('"a;} body{color:red}/*, serif'), '  --font-body: "a;} body{color:red}/*", serif;')
+  assert.equal(line('x, "b\\"c", y\nz'), '  --font-body: x, "b\\"c", "y\\a z";')
+})
+
 // The area rule (PRD d072 section 3, "Area rule (exact)", 13 Dec 19:55): one areaOf for every Overview, receipt and count
 test('the area rule splits Primer, Tailwind, SDS and Starter the same everywhere', async () => {
   process.env.DECLAR_LIBRARY_OFFLINE = '1'

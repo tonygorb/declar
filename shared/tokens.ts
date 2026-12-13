@@ -74,10 +74,10 @@ const unitText = (value: { value: number; unit: string }) => round(value.value) 
 const weightNumbers: Record<string, number> = { thin: 100, hairline: 100, 'extra-light': 200, 'ultra-light': 200, light: 300, normal: 400, regular: 400, book: 400, medium: 500, 'semi-bold': 600, 'demi-bold': 600, bold: 700, 'extra-bold': 800, 'ultra-bold': 800, black: 900, heavy: 900, 'extra-black': 950, 'ultra-black': 950 }
 const genericFonts = new Set(['serif', 'sans-serif', 'monospace', 'system-ui', 'cursive', 'fantasy', 'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong'])
 /** A font stack written as one string (Primer's fontStack.monospace: "ui-monospace, SFMono-Regular, SF Mono, …") is a CSS list:
- *  each family stays as written when CSS reads it unquoted (already quoted, a generic, or plain identifiers: SF Mono) and is
+ *  each family stays as written when CSS reads it unquoted (one whole quoted string, a generic, or plain identifiers: SF Mono) and is
  *  quoted only when CSS needs it, as Primer's published CSS writes it (dist/css/functional/typography/typography.css). */
 const fontList = (stack: string) => (stack.match(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,]+/g) ?? []).map(part => part.trim()).filter(Boolean)
-  .map(font => /^["']/.test(font) || genericFonts.has(font) || font.split(/\s+/).every(word => /^-?[A-Za-z_][\w-]*$/.test(word) && !genericFonts.has(word) && !/^(inherit|initial|unset|default|revert)$/i.test(word)) ? font : quoteFont(font)).join(', ')
+  .map(font => /^"(?:[^"\\\x00-\x1f\x7f]|\\[^\x00-\x1f\x7f])*"$|^'(?:[^'\\\x00-\x1f\x7f]|\\[^\x00-\x1f\x7f])*'$/.test(font) || genericFonts.has(font) || font.split(' ').every(word => /^-?[A-Za-z_][\w-]*$/.test(word) && !genericFonts.has(word) && !/^(inherit|initial|unset|default|revert)$/i.test(word)) ? font : quoteFont(font.replace(/^["']|["']$/g, ''))).join(', ')
 const quoteFont = (font: string) => genericFonts.has(font) ? font : '"' + font.replace(/["\\\x00-\x1f\x7f]/g, character => '\\' + character.charCodeAt(0).toString(16) + ' ') + '"'
 
 /**

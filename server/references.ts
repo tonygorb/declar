@@ -93,7 +93,8 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
   for (const { selector, body } of rules) {
     if (decoration.test(selector)) continue
     for (const m of body.matchAll(/(--[\w-]+)\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|oklch\([^)]*\))\s*(?:;|$)/gi)) {
-      if (!colorVariables.has(m[1])) colorVariables.set(m[1], m[2])
+      // At most 5,000 distinct names, so a huge sheet can't make the ranking below slow
+      if (!colorVariables.has(m[1]) && colorVariables.size < 5000) colorVariables.set(m[1], m[2])
       const hex = hexOf(m[2])
       if (hex) { bump(colors, hex); if (!sources.get(hex)?.startsWith('--')) sources.set(hex, m[1]); if (!declared.has(m[1])) declared.set(m[1], hex) }
     }
@@ -102,8 +103,8 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
   // --color-accent is referenced twice, so a cap on the first 40 declared lost it (usability rerun b1-02fd62c)
   const references = new Map<string, number>()
   for (const m of css.matchAll(/var\(\s*(--[\w-]+)/g)) bump(references, m[1])
-  const order = [...colorVariables.keys()]
-  for (const name of order.slice().sort((a, b) => (references.get(b) ?? 0) - (references.get(a) ?? 0) || order.indexOf(a) - order.indexOf(b)).slice(0, 150)) variables[name] = colorVariables.get(name)!
+  // Array sort is stable, so ties keep the order they were declared in
+  for (const name of [...colorVariables.keys()].sort((a, b) => (references.get(b) ?? 0) - (references.get(a) ?? 0)).slice(0, 150)) variables[name] = colorVariables.get(name)!
   for (const { selector, body } of rules) {
     if (decoration.test(selector)) continue
     // The element: the first selector in the list that is chrome, as the site writes it

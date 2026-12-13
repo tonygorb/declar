@@ -109,7 +109,9 @@ test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name
   const read = readTokensFile({ name: 'tokens.json', text: readFileSync(new URL('./fixtures/figma/sds/tokens.json', import.meta.url), 'utf8') })
   const sds = applyChanges(emptySystem('SDS'), [{ kind: 'modes', id: 'modes', value: read.modes }, ...Object.entries(read.tokens).map(([id, value]) => ({ kind: 'token', id, value }))] as never)
   const sdsPairs = contrastPairs(sds)
-  assert.equal(sdsPairs.length, 378)
+  // Overlays (Background.Utilities.Scrim, Blanket, Overlay) are not surfaces text is read on (follow-ups, 13 Dec 20:15)
+  assert.equal(sdsPairs.length, 318)
+  assert.ok(!sdsPairs.some(pair => /scrim|blanket|overlay/.test(pair.bg)))
   assert.deepEqual([...new Set(sdsPairs.filter(pair => pair.fg === 'color.text.brand.on-brand').map(pair => pair.bg))], ['color.background.brand.default', 'color.background.brand.hover', 'color.background.brand.secondary', 'color.background.brand.secondary-hover', 'color.background.brand.tertiary', 'color.background.brand.tertiary-hover'])
   assert.ok(!sdsPairs.some(pair => pair.fg === 'color.text.default.default' && pair.bg.startsWith('color.background.brand.')))
   // Primer: the frame's pairs, measured as drawn (fgColor/muted on bgColor/default: 6.1 Light, 5.1 Dark dimmed); onEmphasis
@@ -122,6 +124,14 @@ test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name
   assert.ok(primerPairs.filter(pair => pair.fg === 'fgColor.onEmphasis').every(pair => /(^|\.)bgColor(\.\w+)?\.emphasis$/.test(pair.bg)))
   assert.ok(primerPairs.some(pair => pair.fg === 'button.danger.fgColor.rest' && pair.bg === 'button.danger.bgColor.rest'))
   assert.ok(!primerPairs.some(pair => pair.fg === 'button.danger.fgColor.rest' && pair.bg === 'button.danger.bgColor.hover'))
-  assert.ok(!primerPairs.some(pair => /disabled|\.black$|\.white$/.test(pair.fg + pair.bg)))
-  assert.equal(primerPairs.length, 423)
+  assert.ok(!primerPairs.some(pair => /disabled/.test(pair.fg)), 'disabled text is exempt')
+  assert.equal(primerPairs.length, 508)
+})
+
+test('a description that says disabled or decorative exempts a token; nothing else does', () => {
+  const color = (hex: string, description = '') => ({ type: 'color' as const, value: hexColor(hex), description })
+  const system = validateSystem({ ...emptySystem('Exempt'), tokens: {
+    'surface.page': color('#ffffff'), 'ink.faint': color('#eeeeee'), 'ink.rule': color('#eeeeee', 'Decorative use only'), 'ink.disabled': color('#eeeeee')
+  } })
+  assert.deepEqual(contrastPairs(system).map(pair => pair.fg), ['ink.faint'])
 })

@@ -93,6 +93,7 @@ test('Check runs the real steps on Starter: type.code’s finding, and its fix d
   assert.deepEqual(run.findings.map(f => f.token), ['ink.4', 'type.code'])
   const thread = (demoRequest(ws + '/threads') as Thread[])[0]
   assert.deepEqual(thread.messages.map(m => m.role), ['user', 'assistant'])
+  assert.equal(thread.messages[1].text, '2 findings, listed on the right: 1 contrast failure, 1 duplicate. Nothing changes until you apply it.')
   const fix = demoRequest(ws + '/check-fix', { id: run.findings.find(f => f.token === 'type.code')!.id }) as Proposal
   demoRequest(ws + '/decision', { id: fix.id, decision: 'apply' })
   const after = (demoRequest(ws + '/threads') as Thread[])[0].messages

@@ -150,11 +150,14 @@ function rgbaIn(system: System, key: string, mode?: string): Rgba | undefined {
  *  (4.5), every on-token on the fills it names (4.5), every focus ring on every surface (3), measured in each mode. A pair whose
  *  two colors are the same in every mode is never made, so a 1.0 can't appear. */
 export function contrastPairs(system: System): Pair[] {
-  // A name that is a value, not a role (Primer fgColor.black, bgColor.white), says nothing about where it goes: not paired.
-  // Text of a disabled control has no contrast requirement (WCAG 2.2, 1.4.3: "part of an inactive user interface component")
-  const roles = Object.entries(system.tokens).map(([key, token]) => [key, (key.split('.').flatMap(words).some(word => word === 'disabled' || word === 'inactive') || /\.(black|white|transparent)$/i.test(key)) ? undefined : roleOf(key, token)] as const)
+  // Exempt only when a name part is "disabled" or the description says it is for disabled or decorative use (WCAG 2.2, 1.4.3:
+  // "part of an inactive user interface component", "pure decoration"; build questions "Contrast pairs, follow-ups", 13 Dec 20:15)
+  const exempt = (key: string, token: Token) => key.split('.').flatMap(words).includes('disabled') || /\b(disabled|decorative)\b/i.test(token.description ?? '')
+  const roles = Object.entries(system.tokens).map(([key, token]) => [key, exempt(key, token) ? undefined : roleOf(key, token)] as const)
   const fills = new Set(roles.filter(([, role]) => role === 'on').flatMap(([key]) => fillsOf(system, onFill(key)!)))
-  const surfaces = roles.filter(([key, role]) => role === 'surface' && !fills.has(key)).map(([key]) => key)
+  // An overlay (a name part overlay, scrim, blanket or backdrop) dims what is under it; text isn't read on it (follow-ups, 20:15)
+  const overlay = (key: string) => key.split('.').flatMap(words).some(word => ['overlay', 'scrim', 'blanket', 'backdrop'].includes(word))
+  const surfaces = roles.filter(([key, role]) => role === 'surface' && !fills.has(key) && !overlay(key)).map(([key]) => key)
   const modes = modesOf(system).length ? modesOf(system) : [undefined]
   const level = system.contrast ?? 'AA'
   const pairs: Pair[] = []
