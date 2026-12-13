@@ -297,6 +297,37 @@ export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reje
 }
 
 // Undo a Reject (the folded card's Undo): the change is pending again, as it was drafted.
+/** D066: a follow-up on a pending draft revises that draft instead of making a second change. The newer proposal is the whole
+ *  revised draft (propose_change checks a draft as a whole: its modes, its aliases), so its changes take the draft's place under
+ *  the draft's id and title; the newer proposal is dropped. */
+export function foldIntoDraft(repo: Repo, draftId: string, newerId: string) {
+  return withLock(area(repo, 'system.lock'), () => {
+    const all = proposals(repo)
+    const draft = all.find(item => item.id === draftId), newer = all.find(item => item.id === newerId)
+    if (!draft || draft.status !== 'pending' || !newer || newer.status !== 'pending') throw new Error('This draft has already been reviewed.')
+    draft.revised = { at: new Date().toISOString(), previous: { title: draft.title, rationale: draft.rationale, changes: draft.changes, before: draft.before } }
+    draft.changes = newer.changes; draft.before = newer.before
+    write(area(repo, 'proposals.json'), all.filter(item => item.id !== newerId))
+    return draft
+  })
+}
+/** Undo revision (D066): the draft goes back to what it was before the last follow-up. */
+export function undoRevision(repo: Repo, id: string) {
+  withLock(area(repo, 'system.lock'), () => {
+    const all = proposals(repo)
+    const item = all.find(p => p.id === id)
+    if (!item || item.status !== 'pending' || !item.revised) throw new Error('This draft has no revision to undo.')
+    Object.assign(item, item.revised.previous)
+    delete item.revised
+    write(area(repo, 'proposals.json'), all)
+  })
+  // The reply that offered Undo revision keeps Apply only
+  for (const thread of threads(repo)) {
+    const last = thread.messages[thread.messages.length - 1]
+    if (last?.proposals?.includes(id) && last.next?.some(step => step.action === 'undo-revision')) { last.next = last.next.filter(step => step.action !== 'undo-revision'); saveThread(repo, thread) }
+  }
+  return workspace(repo)
+}
 export function undoReject(repo: Repo, id: string) {
   withLock(area(repo, 'system.lock'), () => {
     const all = proposals(repo)

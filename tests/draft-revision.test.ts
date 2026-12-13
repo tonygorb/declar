@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+
+const root = mkdtempSync(join(tmpdir(), 'declar-revise-'))
+process.env.DECLAR_DATA_DIR = join(root, 'data')
+const store = await import('../server/store.ts')
+after(() => rmSync(root, { recursive: true, force: true }))
+
+const px = (value: number) => ({ type: 'dimension', value: { value, unit: 'px' } })
+const token = (id: string, value: number) => ({ kind: 'token', id, value: px(value) })
+
+// D066: a follow-up on the pending draft revises that same change; Undo revision puts it back
+test('a follow-up folds into the pending draft, and Undo revision restores it', () => {
+  const path = join(root, 'ui')
+  mkdirSync(path)
+  execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
+  const repo = store.getRepo(path)
+  store.initSystem(repo, { mode: 'starter' })
+  const draft = store.draftProposal(repo, { title: 'Draft from 3 references', rationale: 'From the references.', changes: [token('space.1', 4), token('space.2', 8)] }, 'Declar')
+  const newer = store.draftProposal(repo, { title: 'Revision', rationale: 'Wider steps.', changes: [token('space.1', 4), token('space.2', 10), token('space.3', 12)] }, 'Declar')
+  store.saveThread(repo, { id: '1b0c8e42-77f3-4e4a-9a3c-2f6c1d9e0b11', title: 'Start from a.com', provider: 'claude', created: new Date().toISOString(),
+    messages: [{ role: 'assistant', text: 'Revised.', proposals: [draft.id], next: [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }] }] })
+
+  store.foldIntoDraft(repo, draft.id, newer.id)
+  let all = store.workspace(repo).proposals
+  assert.equal(all.length, 1, 'still one change')
+  assert.deepEqual(all[0].changes.map(change => [change.id, (change.value as ReturnType<typeof px>).value.value]), [['space.1', 4], ['space.2', 10], ['space.3', 12]])
+  assert.ok(all[0].revised?.at)
+  assert.equal(all[0].id, draft.id, 'the same change')
+  assert.equal(all[0].title, 'Draft from 3 references')
+
+  store.undoRevision(repo, draft.id)
+  all = store.workspace(repo).proposals
+  assert.deepEqual(all[0].changes.map(change => change.id), ['space.1', 'space.2'])
+  assert.equal(all[0].revised, undefined)
+  assert.deepEqual(store.threads(repo)[0].messages[0].next?.map(step => step.label), ['Apply'], 'Undo revision goes once used')
+  assert.throws(() => store.undoRevision(repo, draft.id), /no revision/)
+})

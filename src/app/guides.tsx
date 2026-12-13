@@ -30,7 +30,9 @@ function Snip({ command }: { command: string }) {
   return <div className="snip">{command}<button className="d-ib" aria-label={copied ? 'Copied' : 'Copy'} title={copied ? 'Copied' : 'Copy'} onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={14} /></button></div>
 }
 
-const Picture = ({ shot }: { shot: string }) => <><img className="l" src={`guides/${shot}.webp`} alt="" loading="lazy" /><img className="k" src={`guides/${shot}.dark.webp`} alt="" loading="lazy" /></>
+// Captured at deviceScaleFactor 2 (scripts/guide-shots.mjs) and served 1x and 2x, so they stay sharp on retina and wide screens (D066)
+const set = (name: string) => `guides/${name}.webp 1x, guides/${name}@2x.webp 2x`
+const Picture = ({ shot }: { shot: string }) => <><img className="l" src={`guides/${shot}.webp`} srcSet={set(shot)} alt="" loading="lazy" /><img className="k" src={`guides/${shot}.dark.webp`} srcSet={set(shot + '.dark')} alt="" loading="lazy" /></>
 /** A picture, opened (sc-guide-picture): Esc, a click outside it or the close button shuts it */
 function Lightbox({ shot, n, title, close }: { shot: string; n: number; title: string; close: () => void }) {
   useEffect(() => {
@@ -58,7 +60,7 @@ export function GuidesPage({ guide }: { guide?: string }) {
       <a className="gup" href={href({ page: 'guides' })}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Guides</a>
       <div className="hd"><Mark icon={item.icon} color={item.color} big /><div><h1>{item.title}</h1><p className="lead">{lead}</p></div></div>
       {steps.map((step, i) => <section key={step.title} className="st3"><span className="n">{i + 1}</span><div><h2>{step.title}</h2><p>{step.text}</p>{step.command && <Snip command={step.command} />}
-        <button className="shot" aria-label={'Open the picture of step ' + (i + 1)} onClick={() => setOpen(i)}><Picture shot={step.shot} /><span className="zm"><Icon name="arrows-out-simple" size={14} /></span></button></div></section>)}
+        <div className="stage"><button className="shot" aria-label={'Open the picture of step ' + (i + 1)} onClick={() => setOpen(i)}><Picture shot={step.shot} /><span className="zm"><Icon name="arrows-out-simple" size={14} /></span></button></div></div></section>)}
       <div className="gnext"><h2>Next</h2><div className="gl">{next.map(row => <GuideRow key={row.title} item={row} />)}</div></div>
     </div>
   }

@@ -322,6 +322,8 @@ function App() {
         else if (action === 'add-token:color') { go({ page: 'project', id: workspace.repo.id, area: 'color', view: 'tokens' }); areaUi.setDialog('add-token:color') }
         else if (action.startsWith('open:')) go({ page: 'project', id: workspace.repo.id, area: action.slice(5) as Area })
         else if (action === 'apply') { const draft = draftOf(workspace); if (draft) void applyDraft(draft.id, 'Apply') }
+        // D066: the draft goes back to before the last follow-up; still one change
+        else if (action === 'undo-revision') { const draft = draftOf(workspace); if (draft) void changesApi.undoRevision(workspace.repo.id, draft.id).then(setWorkspace).then(() => conversation.reload(), e => alert((e as Error).message)) }
         // Check's Try again: re-runs only the areas that couldn't be checked, and Declar answers in the same conversation
         else if (action === 'check-retry') void checker.start(false, true).then(() => conversation.reload())
         else if (action.startsWith('ask:')) void conversation.send(action.slice(4), [])
@@ -340,7 +342,7 @@ function App() {
         <Conversation name={workspace.system.name || workspace.repo.name} color={color} menuOpen={overlay === 'project-menu'} onMenu={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}
           historyOpen={overlay === 'history'} onHistory={() => setOverlay(o => o === 'history' ? '' : 'history')} onNew={() => { conversation.fresh(); setFocus(f => f + 1) }}>
           {fileRun ? <ImportRunThread run={fileRun} /> : imports.run && conversation.thread?.id === imports.run.thread ? <ImportThread state={imports} workspace={workspace} shown={entry?.id} onReview={review} onReject={id => void reject(id)} />
-          : <Thread state={conversation} workspace={workspace} shown={entry?.id} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} />}
+          : <Thread state={conversation} workspace={workspace} shown={entry?.id} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
         </Conversation>
         <Composer state={importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={connections} placeholder={lib ? 'Ask about ' + lib.name : blank ? 'Describe the look you want' : conversation.thread && conversation.thread.messages.some(m => m.role === 'user') ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
       </>
@@ -390,8 +392,8 @@ function App() {
         <FloatBar checks={checker.label} /></>
       else if (draft && draftArea) {
         const concept = draftWorkspace(workspace, draft)
-        page = <DraftHead.Provider value={{ up: { text: 'The draft', to: href({ page: 'project', id: workspace.repo.id, area: 'overview' }) }, line: draftStatus(modesOf(concept.system)) }}>
-          <AreaPage readOnly workspace={concept} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={() => undefined} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh} /></DraftHead.Provider>
+        page = <DraftHead.Provider value={{ up: { text: 'The draft', to: href({ page: 'project', id: workspace.repo.id, area: 'overview' }) }, line: draftStatus(modesOf(concept.system), draft.revised?.at) }}>
+          <AreaPage readOnly workspace={concept} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh} /></DraftHead.Provider>
       }
       else if (isAreaPage(area)) page = <AreaPage workspace={workspace} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh} />
       else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar checks={checker.label} /></>

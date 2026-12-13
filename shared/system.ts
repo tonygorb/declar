@@ -65,6 +65,8 @@ export type Proposal = Draft & {
   decided?: string
   published?: { number: number; url: string; state: 'open' | 'merged' | 'closed'; branch?: string }
   revertOf?: string
+  // A pending draft revised in the conversation (D066): the follow-up folded into the same change; `previous` is what Undo revision restores
+  revised?: { at: string; previous: Pick<Proposal, 'title' | 'rationale' | 'changes' | 'before'> }
 }
 export { tokenTypes, type TokenType } from './tokens.ts'
 

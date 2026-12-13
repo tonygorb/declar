@@ -1,0 +1,87 @@
+// D067: the shape of a reply before it renders (reply.tsx): inline code marked as a token pill, hex values written in the
+// reply split out for their swatch, nested lists flattened to one level, and a list whose items are only names turned into blocks.
+type Node = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: Node[] }
+const el = (tagName: string, properties: Record<string, unknown>, children: Node[]): Node => ({ type: 'element', tagName, properties, children })
+const text = (value: string): Node => ({ type: 'text', value })
+const isEl = (node: Node | undefined, ...tags: string[]): boolean => !!node && node.type === 'element' && tags.includes(node.tagName!)
+const blank = (node: Node) => node.type === 'text' && !node.value!.trim()
+const textOf = (node: Node): string => node.type === 'text' ? node.value! : (node.children ?? []).map(textOf).join('')
+
+// A hex color written in the reply: 6 or 8 digits, or 3 with a letter in them (#fff, not an issue number such as #208)
+export const hexRe = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|(?=[0-9]*[a-f])[0-9a-f]{3})(?![0-9a-z])/gi
+
+function splitHex(nodes: Node[]): Node[] {
+  return nodes.flatMap(node => {
+    if (node.type !== 'text') return [node]
+    const out: Node[] = []
+    let at = 0
+    for (const match of node.value!.matchAll(hexRe)) {
+      if (match.index! > at) out.push(text(node.value!.slice(at, match.index)))
+      out.push(el('span', { className: ['d-hex'], dataHex: match[0] }, [text(match[0])]))
+      at = match.index! + match[0].length
+    }
+    if (!out.length) return [node]
+    if (at < node.value!.length) out.push(text(node.value!.slice(at)))
+    return out
+  })
+}
+
+// The block for a list item that is only names: **Label** (a short description): `a.b.c`, `a.b.d`, `a.e` (three or more)
+function group(item: Node): Node | undefined {
+  let parts = (item.children ?? []).filter(node => !blank(node))
+  if (parts.length === 1 && isEl(parts[0], 'p')) parts = parts[0].children ?? []
+  const [label, ...rest] = parts
+  if (!isEl(label, 'strong')) return undefined
+  const names = rest.filter(node => isEl(node, 'code')).map(textOf)
+  if (names.length < 3) return undefined
+  const first = rest.findIndex(node => isEl(node, 'code'))
+  const between = rest.slice(first).filter(node => !isEl(node, 'code'))
+  if (between.some(node => node.type !== 'text' || !/^[\s,;.]*(?:and|or)?[\s,;.]*$/i.test(node.value!))) return undefined
+  const lead = rest.slice(0, first)
+  if (lead.some(node => node.type !== 'text')) return undefined
+  const note = lead.map(textOf).join('').replace(/^[\s:—–(-]+|[\s:—–)-]+$/g, '').replace(/^[(]|[)]$/g, '').trim()
+  // The shared prefix is said once, at the right of the header; the pills carry only what differs (#208)
+  const split = names.map(name => name.split('.'))
+  let common = 0
+  while (split.every(segments => segments.length > common + 1 && segments[common] === split[0][common])) common++
+  const prefix = split[0].slice(0, common).join('.')
+  const pill = (name: string) => el('code', { dataInline: true, dataFull: name }, [text(prefix ? name.slice(prefix.length + 1) : name)])
+  return el('div', { className: ['d-grp'] }, [
+    el('div', { className: ['gh'] }, [el('b', {}, label!.children ?? []), ...(note ? [el('small', {}, [text(note)])] : []), ...(prefix ? [el('span', { className: ['n'] }, [text(prefix + '.')])] : [])]),
+    el('div', { className: ['d-chips'] }, names.map(pill))
+  ])
+}
+
+function shape(node: Node, parent?: Node) {
+  if (isEl(node, 'pre')) return
+  if (isEl(node, 'code') && !isEl(parent, 'pre')) { node.properties = { ...node.properties, dataInline: true }; return }
+  // Lists are one level deep: a nested list's items follow the item they were under
+  if (isEl(node, 'ul', 'ol')) {
+    const items: Node[] = []
+    for (const child of node.children ?? []) {
+      if (!isEl(child, 'li')) { items.push(child); continue }
+      const nested = (child.children ?? []).filter(inner => isEl(inner, 'ul', 'ol'))
+      child.children = (child.children ?? []).filter(inner => !isEl(inner, 'ul', 'ol'))
+      if (nested.length) while (child.children.length && blank(child.children[child.children.length - 1])) child.children.pop()
+      items.push(child, ...nested.flatMap(list => list.children ?? []))
+    }
+    node.children = items
+  }
+  for (const child of node.children ?? []) shape(child, node)
+  if (node.children && !isEl(node, 'code')) node.children = splitHex(node.children)
+}
+
+function blocks(node: Node) {
+  node.children = (node.children ?? []).flatMap(child => {
+    if (isEl(child, 'ul')) {
+      const items = (child.children ?? []).filter(item => isEl(item, 'li'))
+      const groups = items.map(group)
+      if (items.length && groups.every(Boolean)) return groups as Node[]
+    }
+    if (child.children) blocks(child)
+    return [child]
+  })
+}
+
+export const rehypeReply = () => (tree: Node) => { shape(tree); blocks(tree) }
+

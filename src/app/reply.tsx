@@ -1,0 +1,37 @@
+import Markdown from 'react-markdown'
+import type { System } from '../../shared/system.ts'
+import { css } from './model.ts'
+import { hexRe, rehypeReply } from './reply-shape.ts'
+
+// D067: what goes inside Declar's replies. Agents write Markdown; Declar renders it with a few quiet pieces (app.css "D067",
+// design frame sc-reply-plan): inline code is a token pill in Onest, never monospace (D006); a color token shows its swatch; a hex
+// value written in the reply gets a swatch inline; lists stay one level; a list item that is only names becomes a block.
+
+// A token pill: placeholders such as <hue> in ink-3 between ‹ ›, a * wildcard in ink-3
+function pieces(value: string) {
+  // One text run, as the design draws it (the pill's 6px gap is for the swatch only)
+  return <span>{value.split(/(<[^<>]+>|\*)/).filter(Boolean).map((part, i) => part === '*' ? <i key={i} className="any">*</i>
+    : /^<.+>$/.test(part) ? <i key={i}>{part.slice(1, -1)}</i> : part)}</span>
+}
+
+export function Reply({ text, system, onToken }: { text: string; system?: System; onToken?: (key: string) => void }) {
+  return <Markdown rehypePlugins={[rehypeReply]} components={{
+    code: ({ node: _node, children, ...props }) => {
+      const p = props as Record<string, unknown>
+      if (!p['data-inline']) return <code>{children}</code>
+      const shown = String(children ?? '')
+      const name = String(p['data-full'] ?? shown)
+      if (new RegExp('^' + hexRe.source + '$', 'i').test(name)) return <span className="d-hex"><span className="d-sw" style={{ background: name }} />{name}</span>
+      const token = system?.tokens[name]
+      // A swatch shows only where the value is known: a color token in this system (D067)
+      const swatch = token && token.type === 'color' && system ? css(system, name) : ''
+      const inner = <>{swatch && <span className="d-sw" style={{ background: swatch }} />}{pieces(shown)}</>
+      return token && onToken ? <button type="button" className="d-tk" title={'Add ' + name + ' to the message'} onClick={() => onToken('token:' + name)}>{inner}</button>
+        : <span className="d-tk">{inner}</span>
+    },
+    span: ({ node: _node, children, ...props }) => {
+      const hex = (props as Record<string, unknown>)['data-hex']
+      return typeof hex === 'string' ? <span className="d-hex"><span className="d-sw" style={{ background: hex }} />{children}</span> : <span {...props}>{children}</span>
+    }
+  }}>{text.replace(/\n*Options:[^\n]*$/, '')}</Markdown>
+}

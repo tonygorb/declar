@@ -73,17 +73,21 @@ test('a references run drafts one system as one pending change in a repo with no
   assert.ok(!JSON.stringify(thread).includes('data:image'), 'the picture itself is not kept')
 })
 
-test('another take replaces the earlier draft, and applying writes the system and says so in the conversation', async () => {
+// D066: a follow-up revises the same pending draft; it never makes a second change
+test('a follow-up revises the same draft, and applying writes the system and says so in the conversation', async () => {
   const target = repo('redo')
   await run(target, { text: 'Start from settings-dark.png.', references: [image] })
   const first = store.workspace(target).proposals[0]
   const thread = store.threads(target)[0]
   await run(target, { text: 'Redo the colors.', thread: thread.id })
   const proposals = store.workspace(target).proposals
-  assert.equal(proposals.length, 2)
-  assert.equal(proposals.find(item => item.id === first.id)?.status, 'rejected')
-  const latest = proposals.find(item => item.status === 'pending')!
+  assert.equal(proposals.length, 1, 'still one change')
+  const latest = proposals[0]
+  assert.equal(latest.id, first.id)
+  assert.equal(latest.status, 'pending')
+  assert.ok(latest.revised)
   assert.equal(store.threads(target)[0].messages.filter(message => message.next).length, 1, 'only the latest draft keeps its next steps')
+  assert.equal(store.threads(target)[0].messages.at(-1)?.next?.map(item => item.label).join(), 'Apply,Undo revision')
   const applied = store.decideProposal(target, latest.id, 'apply')
   library.afterApply(target, latest.id, 'Apply')
   assert.equal(applied.initialized, true)

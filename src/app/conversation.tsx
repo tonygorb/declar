@@ -3,7 +3,8 @@
 // "Done in 7s · see what I did" when it ends, change cards under the answer, one plain sentence when it fails.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
-import type { Proposal } from '../../shared/system.ts'
+import type { Proposal, System } from '../../shared/system.ts'
+import { Reply } from './reply.tsx'
 import { providerNames } from '../../shared/workspace.ts'
 import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { ChangeCard as Card } from './changes.tsx'
@@ -153,7 +154,8 @@ export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposa
   </div>
 }
 
-export function Thread({ state, workspace, onReview, onReject, onUndo, extra, shown }: {
+export function Thread({ state, workspace, onReview, onReject, onUndo, extra, shown, system, onToken }: {
+  system?: System; onToken?: (key: string) => void  // what token pills resolve against (the pending draft's, before Apply), and where a click sends them (D067)
   shown?: string  // the change whose page is open: its card says Pending instead of offering Reject and Review again
   state: ConversationState; workspace: Workspace; onReview: (id: string) => void; onReject: (id: string) => void; onUndo?: (id: string) => void
   // What a turn adds to its text (steps, a question, next steps): drawn by the flow that wrote it (library.tsx)
@@ -164,7 +166,8 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
   const messages = thread?.messages || []
   const lastAssistant = messages.map(m => m.role).lastIndexOf('assistant')
   const turns: ReactNode[] = messages.map((message, index) => {
-    if (message.role === 'user') return <div className="d-you" key={index}>{message.text}</div>
+    // A sent message keeps the tokens it carried, as chips that can't be removed (sc-references-draft-revised)
+    if (message.role === 'user') return <div className="d-you" key={index}>{!!message.attached?.length && <div className="yc">{message.attached.map(name => <span className="d-chip" key={name}>{name}</span>)}</div>}{message.text}</div>
     const showRun = last && last.thread === thread?.id && index === lastAssistant && !run
     const seconds = message.seconds ?? (showRun ? last.seconds : undefined)
     return <div className="d-turn" key={index}>
@@ -172,7 +175,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       {extra?.(message, 'before')}
       {message.error && message.text === 'Stopped.' ? <div className="d-note dim">Stopped.</div>
         : message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>Declar couldn’t finish this answer.</span></div>
-        : <div className="d-ans"><Markdown>{message.text}</Markdown></div>}
+        : <div className="d-ans"><Reply text={message.text} system={system ?? workspace.system} onToken={onToken} /></div>}
       {message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
       {extra?.(showsNext(messages, index, !!run) ? message : { ...message, next: undefined }, 'after')}
       {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
@@ -184,13 +187,13 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       <div className="d-meta"><Mark /><b>Declar</b><Elapsed since={run.started} /></div>
       {run.log.length > 0 && <ul className="d-steps">{run.log.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}
       <div className="d-status-line"><Dots />{run.live ? 'Writing the answer' : statusLine(run.steps[run.steps.length - 1]?.text)}…</div>
-      {run.live && <div className="d-ans"><Markdown>{run.live}</Markdown></div>}
+      {run.live && <div className="d-ans"><Reply text={run.live} system={system ?? workspace.system} /></div>}
     </div>)
   } else if (last && (last.error || last.stopped) && !(thread && last.thread === thread.id && messages.length && messages[messages.length - 1].role === 'assistant')) {
     turns.push(<div className="d-you" key="last-you">{last.text}</div>)
     turns.push(<div className="d-turn" key="last">
       <div className="d-meta"><Mark /><b>Declar</b></div>
-      {last.live && <div className="d-ans"><Markdown>{last.live}</Markdown></div>}
+      {last.live && <div className="d-ans"><Reply text={last.live} system={system ?? workspace.system} /></div>}
       {last.stopped ? <div className="d-note dim">Stopped.</div>
         : <div className="d-note"><Icon name="x-circle" size={14} /><span>{last.error ? 'Declar stopped: ' + last.error.replace(/\.$/, '') + '. Nothing was saved.' : 'Declar couldn’t finish this answer.'}</span>
           <button className="d-btn on-window" onClick={() => last.text && void state.send(last.text, [])}><Icon name="arrow-counter-clockwise" size={14} />Try again</button></div>}

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { applyChanges, type Proposal } from '../../shared/system.ts'
 import type { Reference, Repo, Workspace } from '../../shared/workspace.ts'
-import { Overview } from './pages.tsx'
+import { Overview, ago } from './pages.tsx'
 import { Icon } from './icons.tsx'
 import { RepoRow, useRepoChoice } from './library.tsx'
 import { authorName, plural } from './model.ts'
@@ -175,7 +175,8 @@ export const draftWorkspace = (workspace: Workspace, proposal: Proposal): Worksp
   return { ...workspace, system, proposals: [] }
 }
 /** "Draft · not applied · Light and Dark" */
-export const draftStatus = (modes: string[]) => <><span className="d-status">Draft</span>{'\u00a0· not applied' + (modes.length ? ' · ' + (modes.length > 1 ? modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : modes[0]) : '')}</>
+// D066: once a follow-up revised it, the line says when (sc-references-draft-revised)
+export const draftStatus = (modes: string[], revised?: string) => <><span className="d-status">Draft</span>{'\u00a0· ' + (revised ? 'revised ' + ago(revised) + ' · ' : '') + 'not applied' + (modes.length ? ' · ' + (modes.length > 1 ? modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : modes[0]) : '')}</>
 export const draftLine = (workspace: Workspace) => `No version yet · ${workspace.repo.branch} · ${plural(workspace.proposals.filter(item => item.status === 'pending').length, 'pending change')}`
 
 /** What the person asks for, in their words: "Start from a.com, b.com and c.png." */

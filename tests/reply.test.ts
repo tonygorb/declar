@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { unified } from 'unified'
+import remarkParse from 'remark-parse'
+import remarkRehype from 'remark-rehype'
+import { rehypeReply } from '../src/app/reply-shape.ts'
+
+type Node = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: Node[] }
+const shape = (markdown: string) => unified().use(remarkParse).use(remarkRehype).use(rehypeReply).runSync(unified().use(remarkParse).parse(markdown)) as Node
+const all = (node: Node, tag: string): Node[] => [...(node.tagName === tag ? [node] : []), ...(node.children ?? []).flatMap(child => all(child, tag))]
+const text = (node: Node): string => node.type === 'text' ? node.value! : (node.children ?? []).map(text).join('')
+const classed = (node: Node, name: string): Node[] => [...((node.properties?.className as string[] | undefined)?.includes(name) ? [node] : []), ...(node.children ?? []).flatMap(child => classed(child, name))]
+
+test('D067: a list of names becomes one block with the shared prefix once', () => {
+  const tree = shape('- **Primitives** (raw values): `primitive.color.<hue>`, `primitive.space.1–16`, `primitive.radius.1–4`')
+  const [block] = classed(tree, 'd-grp')
+  assert.ok(block, 'a .d-grp block')
+  assert.equal(all(tree, 'ul').length, 0, 'no list left')
+  assert.equal(text(classed(block, 'gh')[0]), 'Primitivesraw valuesprimitive.')
+  assert.deepEqual(all(block, 'code').map(text), ['color.<hue>', 'space.1–16', 'radius.1–4'])
+  assert.ok(all(block, 'code').every(code => code.properties?.dataInline && String(code.properties.dataFull).startsWith('primitive.')))
+})
+
+test('D067: fewer than three names, or other words between them, stay a list', () => {
+  assert.equal(classed(shape('- **Two**: `a.b`, `a.c`'), 'd-grp').length, 0)
+  assert.equal(classed(shape('- **Mixed**: `a.b`, then `a.c` and `a.d`'), 'd-grp').length, 0)
+})
+
+test('D067: lists stay one level; hex values get a swatch; issue numbers do not', () => {
+  const tree = shape('- one\n  - two\n- three\n\nBlue #0043D3 and #fff, not #208.')
+  assert.equal(all(tree, 'ul').length, 1)
+  assert.deepEqual(all(all(tree, 'ul')[0], 'li').map(text), ['one', 'two', 'three'])
+  assert.deepEqual(classed(tree, 'd-hex').map(text), ['#0043D3', '#fff'])
+})
+
+test('D067: inline code is a pill, a code block is not', () => {
+  const tree = shape('Use `ink.2`.\n\n```\nraw\n```')
+  const codes = all(tree, 'code')
+  assert.equal(codes.length, 2)
+  assert.equal(codes[0].properties?.dataInline, true)
+  assert.equal(codes[1].properties?.dataInline, undefined)
+})
+
+test('D067: a closing choice becomes next-step buttons, recommended first, and leaves the text', async () => {
+  const { closingChoice } = await import('../server/composer.ts')
+  const out = closingChoice('Rename every token so primitives sort first?\n\nOptions: Draft it this way | Drop the semantic. prefix')
+  assert.equal(out?.text, 'Rename every token so primitives sort first?')
+  assert.deepEqual(out?.next.map(step => [step.icon, step.label, step.action]), [['check', 'Draft it this way', 'ask:Draft it this way'], ['arrow-right', 'Drop the semantic. prefix', 'ask:Drop the semantic. prefix']])
+  assert.equal(closingChoice('No options here.'), undefined)
+  assert.equal(closingChoice('One only.\nOptions: Yes'), undefined)
+})

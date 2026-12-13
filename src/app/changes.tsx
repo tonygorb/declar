@@ -23,6 +23,7 @@ type Line = { a: number; b: number; text: string }
 type Context = { above?: Line; below?: Line }
 export const changesApi = {
   undo: (repo: string, id: string) => request<Workspace>(scope(repo) + '/undo', { id }),
+  undoRevision: (repo: string, id: string) => request<Workspace>(scope(repo) + '/undo-revision', { id }),
   revert: (repo: string, id: string) => request<Proposal>(scope(repo) + '/revert', { id }),
   context: (repo: string, id: string) => request<Context[][]>(scope(repo) + '/code-context', { id }),
   preview: (repo: string) => request<PublishPreview>(scope(repo) + '/publish'),

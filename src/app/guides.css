@@ -32,7 +32,9 @@ a.gr:hover { background: var(--hover); }
 .st3 p { margin: 6px 0 0; font: var(--type-reading, var(--type-body)); color: var(--ink-2); text-wrap: pretty; }
 .st3 .snip { position: relative; margin-top: 12px; border-radius: var(--r-inner); background: var(--window); padding: 12px 40px 12px 14px; font: var(--type-label); color: var(--ink-2); white-space: pre; line-height: 18px; }
 .st3 .snip .d-ib { position: absolute; top: 6px; right: 6px; color: var(--ink-3); }
-.shot { position: relative; display: block; margin-top: 16px; padding: 0; border: 0; width: 100%; aspect-ratio: 1440 / 900; border-radius: var(--r-object); overflow: hidden; box-shadow: 0 0 0 1px var(--line), var(--elev-card); background: var(--page); cursor: zoom-in; }
+/* D066: each picture sits on a gray stage so it never lies flat on the page (design sc-guide, rev 902) */
+.stage { margin-top: 16px; padding: 20px; border-radius: var(--r-window); background: var(--inset); }
+.shot { position: relative; display: block; padding: 0; border: 0; width: 100%; aspect-ratio: 1440 / 900; border-radius: var(--r-inner); overflow: hidden; box-shadow: 0 0 0 1px var(--line), var(--elev-card); background: var(--page); cursor: zoom-in; }
 .shot img, .lbx .pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .shot .k, .lbx .k, [data-theme="dark"] .shot .l, [data-theme="dark"] .lbx .l { display: none; } [data-theme="dark"] .shot .k, [data-theme="dark"] .lbx .k { display: block; }
 .shot .zm { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: var(--r-inner); background: var(--object); box-shadow: var(--elev-card); display: grid; place-items: center; color: var(--ink-2); opacity: 0; transition: opacity .15s; }

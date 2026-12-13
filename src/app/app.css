@@ -137,7 +137,7 @@ html, body { margin: 0; background: var(--page); }
 .d-comp .warn .lnk { color: var(--ink); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
 .tw { position: fixed; z-index: 20; left: 0; right: 0; bottom: 12px; display: flex; justify-content: center; pointer-events: none; }
 .tw .d-toast { pointer-events: auto; box-shadow: var(--elev-float); padding-right: 14px; } .tw .d-toast b { font: var(--type-body-strong); }
-.busy-note { font: var(--type-label); color: var(--ink-3); margin: var(--space-2) var(--space-1) 0; }
+.busy-note { font: var(--type-label); color: var(--ink-3); margin: 8px 4px 0; }
 
 /* The empty system (sc-blank-overview, design blank_overview): centered in the page, nothing moving.
    --space-1-5 6, -2-5 10, -6 24; --radius-12 12; --type-dialog 500 18px/24px. */
@@ -146,12 +146,47 @@ html, body { margin: 0; background: var(--page); }
 .bs-v i { width: 56px; height: 56px; border-radius: 12px; border: 1px dashed var(--ink-4); display: grid; place-items: center; font: 500 22px/1 var(--sans); font-style: normal; color: var(--ink-4); box-sizing: border-box; }
 .bs-v i.sw { border-radius: 50%; } .bs-v i.co { border-radius: 4px 20px 4px 4px; }
 .bs h2 { margin: 0; font: 500 18px/24px var(--sans); color: var(--ink); } .bs p { margin: 6px 0 0; font: var(--type-body); color: var(--ink-3); max-width: 360px; text-wrap: balance; }
-/* Highlighted rows that touch keep 2px between them (12 Dec 23:50, "the classic gaps"; menus already use gap: 2px).
-   Rows keep their height: the highlight is drawn inside a 1px clear edge at the top and the bottom of each row. */
-.pt .tr, .li { border-top: 1px solid transparent; border-bottom: 1px solid transparent; background-clip: padding-box; box-sizing: border-box; }
 /* The conversation scrolls in its window (12 Dec 23:57). The design's mock pins the thread to the bottom with
    justify-content: flex-end and overflow: hidden; a live thread needs a scroller, and flex-end would hide its top, so the
    first turn's auto margin does the pinning instead. */
 .left .d-thread { overflow-y: auto; overscroll-behavior: contain; justify-content: flex-start; }
 .left .d-thread > :first-child { margin-top: auto; }
 .d-thread:focus:not(:focus-visible) { outline: none; }
+
+/* ---------- D066 and D067, ported from the design (system/components.css, rev 902) */
+/* 12 Dec 23:50: selected or hovered rows never touch. Two in a row keep a 2px gap, as menu items do (.d-menu gap 2px). */
+.d-trow.is-sel { background: var(--window); border-radius: var(--r-inner); } .d-trow.is-sel + .d-trow { background-image: none; }
+:is(.d-trow, .d-row, .pt .tr, .d-finding):is(.is-sel, .sel, .is-hover, .hov) + :is(.d-trow, .d-row, .pt .tr, .d-finding):is(.is-sel, .sel, .is-hover, .hov) { margin-top: 2px; }
+/* The app's live hover (:hover, where the design draws .is-hover): the same 2px, taken from the top of the lower row's highlight
+   instead of a margin, so the rows below don't jump 2px each time the pointer crosses a row next to a selected one. */
+:is(.d-trow, .d-row, .pt .tr, .d-finding, .li):is(.is-sel, .sel, :hover) + :is(.d-trow, .d-row, .pt .tr, .d-finding, .li):hover:not(.sel, .is-sel),
+:is(.d-trow, .d-row, .pt .tr, .d-finding, .li):hover + :is(.d-trow, .d-row, .pt .tr, .d-finding, .li):is(.sel, .is-sel) { clip-path: inset(2px 0 0 round var(--r-inner)); }
+.li:is(.sel, .is-sel) + .li:is(.sel, .is-sel) { margin-top: 2px; }
+/* 12 Dec 23:50 (brand row hierarchy): the tile sits on the nav icons' center line, and the wordmark starts on the nav
+   labels' left edge, so the brand reads as the first row of the list, not a separate block. The tile is 24 (rail stays 28, it
+   stands alone); the wordmark is 12 tall, about half the tile, the same ratio as a 16px icon to its 13px label. */
+.d-side .brand { height: 32px; padding: 0 0 0 4px; gap: 6px; margin-bottom: 14px; }
+.d-side .brand .mark { width: 24px; height: 24px; border-radius: 7px; }
+.d-side .brand .mark svg.logo { width: 13px; height: 11.5px; }
+.d-side .brand svg.word { height: 12px; margin-top: 1px; }
+/* D067 (12 Dec 23:57): what goes inside Declar's replies. Agents write Markdown; Declar renders it with these few pieces,
+   never monospace (D006). Token names and code are quiet gray chips in the UI font; a color shows its swatch; hex values sit
+   inline with a swatch; lists stay one level; a name list becomes a wrap of chips; a closing question becomes next-step buttons. */
+.d-ans b, .d-ans strong { font-weight: 500; color: var(--ink); }
+.d-ans ul, .d-ans ol { margin: 0 0 12px; padding: 0; list-style: none; display: grid; gap: 8px; }
+.d-ans li { position: relative; padding-left: 16px; } .d-ans ul > li::before { content: ""; position: absolute; left: 4px; top: 8px; width: 4px; height: 4px; border-radius: 50%; background: var(--ink-4); }
+.d-ans ol { counter-reset: n; } .d-ans ol > li { counter-increment: n; } .d-ans ol > li::before { content: counter(n); position: absolute; left: 0; top: 0; font: var(--type-label-strong); line-height: 20px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.d-ans ul:last-child, .d-ans ol:last-child, .d-ans .d-grp:last-child { margin-bottom: 0; }
+/* the pill: one shape for a token, a value and a name. White on the conversation's gray, a hairline ring, 6px corners. */
+.d-tk, .d-hex { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 6px; border-radius: 6px; background: var(--object); box-shadow: var(--elev-card); font: 500 12px/20px var(--sans); color: var(--ink); white-space: nowrap; }
+.d-tk .p { color: var(--ink-3); } .d-tk i { font-style: normal; color: var(--ink-3); } .d-tk i::before { content: "‹"; } .d-tk i::after { content: "›"; } .d-tk i.any::before, .d-tk i.any::after { content: none; }
+.d-tk .d-sw, .d-hex .d-sw { width: 10px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 0.5px var(--black-a20, rgb(0 0 0 / .2)); flex: none; }
+.d-hex { font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.d-ans p .d-tk, .d-ans p .d-hex, .d-ans li .d-tk, .d-ans li .d-hex { height: 18px; line-height: 18px; padding: 0 5px; margin: 0 1px; }
+/* a list of names: one block with its label and count, the names as gray pills inside */
+.d-grp { margin: 0 0 12px; padding: 12px; border-radius: var(--r-object); background: var(--object); box-shadow: var(--elev-card); }
+.d-grp .gh { display: flex; align-items: baseline; gap: 6px; height: 20px; } .d-grp .gh b { font: var(--type-body-strong); } .d-grp .gh small { font: var(--type-label); color: var(--ink-3); } .d-grp .gh .n { margin-left: auto; font: var(--type-label); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.d-grp .d-tk { background: var(--inset); box-shadow: none; }
+.d-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+button.d-tk { border: 0; cursor: pointer; }
+.d-you .yc { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
