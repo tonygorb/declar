@@ -2,7 +2,7 @@
 // finding into one pending change, and keeps the conversation that asked for it.
 import { randomUUID } from 'node:crypto'
 import { codeTokensDraft, typeScaleDraft, type CodeArea } from '../shared/code-tokens.ts'
-import { codeValues, fixFor, type Area, type CheckResult, type CheckStep, type CodeValues } from '../shared/check.ts'
+import { chosenLabel, codeValues, fixFor, matchNote, type Area, type CheckResult, type CheckStep, type CodeValues } from '../shared/check.ts'
 import { appliedLine, checkReply, runCheckSteps as runSteps, draftedLine, retried, type CheckEvent, type CheckRun } from '../shared/check-run.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
 import { afterImportApplied, importRun, sources } from './adopt.ts'
@@ -52,19 +52,19 @@ export async function runCheckLive(repo: Repo, options: CheckOptions, tell: (eve
 }
 
 /** Drafts the change a finding's action names, and says so in the conversation that ran Check. */
-export function fixFinding(repo: Repo, id: string) {
+export function fixFinding(repo: Repo, id: string, choice?: 'disabled' | 'readable') {
   const run = runCheck(repo)
   const finding = run.findings.find(f => f.id === id)
   if (!finding) throw new Error('That finding is gone. The code or the system changed since Check ran.')
-  const draft = finding.kind === 'type-scale' ? typeScaleDraft(readSystem(repo).system, sources(repo)) : fixFor(readSystem(repo).system, finding)
+  const draft = finding.kind === 'type-scale' ? typeScaleDraft(readSystem(repo).system, sources(repo)) : fixFor(readSystem(repo).system, finding, choice)
   if (!draft) throw new Error('This finding has no change Declar can draft.')
   const proposal = draftProposal(repo, draft, 'Declar')
   run.fixes = { ...run.fixes, [proposal.id]: finding }
   writeData(repo, file, run)
   const thread = threads(repo).find(t => t.id === run.thread)
   if (thread) {
-    const text = draftedLine(finding, draft.title)
-    thread.messages.push({ role: 'user', text: finding.action ?? draft.title }, { role: 'assistant', text, proposals: [proposal.id] })
+    const text = draftedLine(finding, draft.title, matchNote(readSystem(repo).system, draft, finding))
+    thread.messages.push({ role: 'user', text: chosenLabel(finding, choice) ?? draft.title }, { role: 'assistant', text, proposals: [proposal.id] })
     saveThread(repo, thread)
   }
   return proposal

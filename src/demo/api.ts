@@ -2,7 +2,7 @@
 // shared operations the local server uses (makeProposal, applyChanges, importTokens, Check's run). Everything that needs
 // the Mac (publishing, connecting, cloning, Import from code, folders) opens "This runs on your Mac" instead.
 import { appliedLine, checkReply, draftedLine, retried, runCheckSteps, type CheckEvent } from '../../shared/check-run.ts'
-import { codeValues, fixFor } from '../../shared/check.ts'
+import { chosenLabel, codeValues, fixFor, matchNote } from '../../shared/check.ts'
 import { typeScaleDraft } from '../../shared/code-tokens.ts'
 import { describe, revertDraft } from '../../shared/changes.ts'
 import { applyChanges, importTokens, makeProposal, modesOf } from '../../shared/system.ts'
@@ -49,7 +49,7 @@ export function demoRequest(path: string, payload?: unknown): unknown {
     return item
   }
   if (action === 'decision') return decide(state, String(body.id), body.decision === 'apply' ? 'apply' : 'reject')
-  if (action === 'check-fix') return fix(state, String(body.id))
+  if (action === 'check-fix') return fix(state, String(body.id), body.choice === 'disabled' || body.choice === 'readable' ? body.choice : undefined)
   if (action === 'revert') return revert(state, String(body.id))
   if (action === 'undo') {
     const item = ws.proposals.find(p => p.id === body.id)
@@ -79,17 +79,17 @@ function decide(state: DemoState, id: string, decision: 'apply' | 'reject') {
   return ws
 }
 
-function fix(state: DemoState, id: string) {
+function fix(state: DemoState, id: string, choice?: 'disabled' | 'readable') {
   const finding = state.check?.findings.find(f => f.id === id)
   if (!state.check || !finding) throw new Error('That finding is gone. The code or the system changed since Check ran.')
   const ws = state.workspace
-  const draft = finding.kind === 'type-scale' ? typeScaleDraft(ws.system, []) : fixFor(ws.system, finding)
+  const draft = finding.kind === 'type-scale' ? typeScaleDraft(ws.system, []) : fixFor(ws.system, finding, choice)
   if (!draft) throw new Error('This finding has no change Declar can draft.')
   const proposal = makeProposal(draft, ws.system, ws.revision, 'Declar')
   ws.proposals = [proposal, ...ws.proposals]
   state.check.fixes = { ...state.check.fixes, [proposal.id]: finding }
   const thread = state.threads.find(t => t.id === state.check!.thread)
-  if (thread) thread.messages.push({ role: 'user', text: finding.action ?? draft.title }, { role: 'assistant', text: draftedLine(finding, draft.title), proposals: [proposal.id] })
+  if (thread) thread.messages.push({ role: 'user', text: chosenLabel(finding, choice) ?? draft.title }, { role: 'assistant', text: draftedLine(finding, draft.title, matchNote(ws.system, draft, finding)), proposals: [proposal.id] })
   saveState(state)
   return proposal
 }

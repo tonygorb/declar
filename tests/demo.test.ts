@@ -94,11 +94,21 @@ test('Check runs the real steps on Starter: type.code’s finding, and its fix d
   const thread = (demoRequest(ws + '/threads') as Thread[])[0]
   assert.deepEqual(thread.messages.map(m => m.role), ['user', 'assistant'])
   // sc-check's reply, each finding in plain words with the run's own numbers (ratios cut); ink.4 fails in Light too (3.2 at most)
-  assert.equal(thread.messages[1].text, '2 findings, listed on the right. ink.4 is too faint in Light and Dark: 1.8 to 3.2 on the surfaces, and text needs 4.5. The other is type.code, which is the same as type.label-strong. Each has its fix below. Nothing changes until you apply one.')
-  assert.deepEqual(thread.messages[1].next?.map(n => n.label), ['Point ink.4 at gray.500 in Light, gray.400 in Dark', 'Point type.label-strong at type.code'])
-  // The contrast fix drafts one change, and Apply makes it pass
-  const contrastFix = demoRequest(ws + '/check-fix', { id: run.findings.find(f => f.token === 'ink.4')!.id }) as Proposal
+  // The contrast finding asks first (build questions, "Demo Check, contrast fix"): faint text is allowed if it is only disabled
+  assert.equal(thread.messages[1].text, '2 findings, listed on the right. ink.4 is too faint in Light and Dark: 1.8 to 3.2 on the surfaces, and text needs 4.5. If ink.4 is only for disabled or decorative text, that’s allowed. Is it? The other is type.code, which is the same as type.label-strong. Nothing changes until you pick one and apply it.')
+  assert.deepEqual(thread.messages[1].next?.map(n => n.label), ['Disabled only', 'Make it readable', 'Point type.label-strong at type.code'])
+  const ink = run.findings.find(f => f.token === 'ink.4')!.id
+  // Disabled only: one change, ink.4's description; its value stays
+  const disabled = demoRequest(ws + '/check-fix', { id: ink, choice: 'disabled' }) as Proposal
+  assert.deepEqual(disabled.changes.map(c => [c.id, (c.value as { description: string }).description]), [['ink.4', 'Disabled and decorative only. Not for text people read.']])
+  let messages = (demoRequest(ws + '/threads') as Thread[])[0].messages
+  assert.deepEqual(messages.slice(-2).map(m => m.text), ['Disabled only', 'Drafted it: mark ink.4 disabled and decorative only.'])
+  demoRequest(ws + '/decision', { id: disabled.id, decision: 'reject' })
+  // Make it readable: the nearest passing step of its own scale, and Declar says ink.4 then matches ink.3 before Apply
+  const contrastFix = demoRequest(ws + '/check-fix', { id: ink, choice: 'readable' }) as Proposal
   assert.equal(contrastFix.changes.length, 1)
+  messages = (demoRequest(ws + '/threads') as Thread[])[0].messages
+  assert.deepEqual(messages.slice(-2).map(m => m.text), ['Make it readable', 'Drafted it: point ink.4 at gray.500 in Light, gray.400 in Dark. ink.4 will then match ink.3.'])
   demoRequest(ws + '/decision', { id: contrastFix.id, decision: 'apply' })
   const fix = demoRequest(ws + '/check-fix', { id: run.findings.find(f => f.token === 'type.code')!.id }) as Proposal
   demoRequest(ws + '/decision', { id: fix.id, decision: 'apply' })

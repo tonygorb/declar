@@ -225,7 +225,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           return res.end()
         }
         if (action === 'code-tokens') return json(res, draftCodeTokens(repo, z.object({ area: z.enum(['elevation', 'radius', 'motion']) }).parse(payload).area))
-        if (action === 'check-fix') return json(res, fixFinding(repo, z.object({ id: z.string().max(2000) }).parse(payload).id))
+        if (action === 'check-fix') { const input = z.object({ id: z.string().max(2000), choice: z.enum(['disabled', 'readable']).optional() }).parse(payload); return json(res, fixFinding(repo, input.id, input.choice)) }
         if (action === 'reveal') {
           // Show in Finder: the platform's own file manager opens the repo folder.
           const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open'

@@ -407,6 +407,8 @@ function App() {
         else if (action === 'connect-app') setOverlay('connect-app')
         // A new conversation's next steps (D086): review a pending change, fix a finding, or run Check
         else if (action.startsWith('review:')) review(action.slice(7))
+        // A finding that asks first (build questions, "Demo Check, contrast fix"): its options carry the answer
+        else if (action.startsWith('finding-choice:')) { const [choice, ...rest] = action.slice(15).split(':'); const f = checker.run?.findings.find(item => item.id === rest.join(':')); if (f) void checker.fix(f.id, choice).then(change => review(change.id), e => alert((e as Error).message)) }
         else if (action.startsWith('finding:')) { const f = checker.run?.findings.find(item => item.id === action.slice(8)); if (f) void checker.fix(f.id).then(change => review(change.id), e => alert((e as Error).message)) }
         else if (action === 'check') { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }
         // Add tokens on a blank system: Color › Tokens with Add token open (sc-add-token), since there are no rows yet

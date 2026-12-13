@@ -85,20 +85,31 @@ try {
       await tab('Conversation')
       await page.getByRole('textbox', { name: 'Message Declar' }).fill('check the system')
       await page.getByRole('textbox', { name: 'Message Declar' }).press('Enter')
-      await page.getByText('2 findings, listed on the right. ink.4 is too faint in Light and Dark', { exact: false }).first().waitFor({ timeout: 8000 })
+      await page.getByText('If ink.4 is only for disabled or decorative text, that’s allowed. Is it?', { exact: false }).first().waitFor({ timeout: 8000 })
+      // The contrast finding asks first (build questions, "Demo Check, contrast fix"); both answers draft a change
+      step = 'make it readable'
+      await page.getByRole('button', { name: 'Make it readable' }).first().click(); await page.waitForTimeout(300)
       await tab('Page')
+      await page.getByRole('heading', { name: /Point ink\.4 at gray\.500 in Light, gray\.400 in Dark/ }).first().waitFor({ timeout: 5000 })
+      await tab('Conversation')
+      await page.getByText('ink.4 will then match ink.3.', { exact: false }).first().waitFor({ timeout: 5000 })
+      await tab('Page')
+      await page.getByRole('button', { name: 'Reject', exact: true }).first().click(); await page.waitForTimeout(400)
+      step = 'disabled only'
+      await tab('Conversation')
+      await page.getByRole('textbox', { name: 'Message Declar' }).fill('check the system')
+      await page.getByRole('textbox', { name: 'Message Declar' }).press('Enter')
+      await page.getByRole('button', { name: 'Disabled only' }).last().waitFor({ timeout: 8000 })
+      await page.getByRole('button', { name: 'Disabled only' }).last().click(); await page.waitForTimeout(300)
+      await tab('Page')
+      await page.getByRole('heading', { name: 'Mark ink.4 disabled and decorative only' }).first().waitFor({ timeout: 5000 })
+      await page.getByRole('button', { name: 'Apply change' }).first().click(); await page.waitForTimeout(400)
       step = 'duplicate fix'
+      await page.evaluate(() => { location.hash = location.hash.replace(/\/changes\/.*$/, '/overview/check') }); await page.waitForTimeout(400)
       await tab('Page')
       await page.getByText('type.label-strong holds the same value as type.code').first().waitFor({ timeout: 8000 })
       await page.getByRole('button', { name: 'Point type.label-strong at type.code' }).first().click()
       await page.getByRole('heading', { name: 'Point type.label-strong at type.code' }).first().waitFor({ timeout: 5000 })
-      // Both findings have a working fix (build questions, "Demo Check reply with 2 findings"): the contrast one opens its change
-      step = 'contrast fix'
-      await page.evaluate(() => { location.hash = location.hash.replace(/\/changes\/.*$/, '/overview/check') }); await page.waitForTimeout(400)
-      await tab('Page')
-      await page.getByText('ink.4 too low on 4 surfaces').first().waitFor({ timeout: 8000 })
-      await page.getByRole('button', { name: 'Point ink.4 at gray.500 in Light, gray.400 in Dark' }).first().click()
-      await page.getByRole('heading', { name: /Point ink\.4 at gray\.500 in Light, gray\.400 in Dark/ }).first().waitFor({ timeout: 5000 })
       // The Mac: the bar's pill and Publish open the one dialog
       step = 'mac'
       await bar.getByRole('button', { name: compact ? 'Run on your Mac' : 'Run it on your Mac' }).click(); await mac()

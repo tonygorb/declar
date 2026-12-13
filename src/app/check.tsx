@@ -31,7 +31,7 @@ export const checkApi = {
     if (!run) throw new Error('Check stopped before it finished.')
     return run
   },
-  fix: (id: string, finding: string) => request<Proposal>(scope(id) + '/check-fix', { id: finding })
+  fix: (id: string, finding: string, choice?: string) => request<Proposal>(scope(id) + '/check-fix', { id: finding, ...(choice ? { choice } : {}) })
 }
 
 export function useCheck(workspace: Workspace | undefined, show: (thread: Thread) => void, refresh: () => void) {
@@ -55,9 +55,9 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
   }, [repo, showThread, workspace, run?.failed])
   // The status stays true to the code: a system that changed since the last run is checked again, quietly
   useEffect(() => { if (live && run && revision && run.revision !== revision && !running) void start(false) }, [live, run, revision, running, start])
-  const fix = useCallback(async (finding: string) => {
+  const fix = useCallback(async (finding: string, choice?: string) => {
     if (!repo) throw new Error('Open a project first.')
-    const proposal = await checkApi.fix(repo, finding)
+    const proposal = await checkApi.fix(repo, finding, choice)
     setRun(await checkApi.last(repo))
     refresh()
     await showThread(run?.thread)

@@ -21,6 +21,9 @@ export type Finding = {
   token?: string; literal?: string; places?: Place[]; pairs?: Pair[]; tokens?: string[]
   /** What the one action does, named for it (D031): "Use spacing.3", "Remove 3 tokens", "Point space.3 at spacing.3" */
   action?: string
+  /** A text contrast finding asks first (build questions, "Demo Check, contrast fix"): faint text is allowed when it is only
+   *  disabled or decorative, so the person says which, "Disabled only" or "Make it readable" */
+  asks?: boolean
   /** Values like this one that Check left alone, with why (they aren't this area's) */
   left?: { count: number; why: string }
   /** A pending change that already fixes this finding (Check names it "Review fix" instead of drafting another) */
@@ -197,7 +200,8 @@ function contrastFindings(failing: Map<string, Pair[]>, modes: string[], system:
       id: 'contrast|' + fg, kind: 'contrast', area: 'Contrast', token: fg, pairs: list,
       title: ring ? fg + ' too faint' + where : surfaces.length === 1 ? fg + ' on ' + surfaces[0] + ' too low' + where : fg + ' too low on ' + surfaces.length + ' surfaces' + where,
       sub: 'Contrast · ' + (r1(lo) === r1(hi) ? r1(lo) : r1(lo) + ' to ' + r1(hi)) + ', ' + (ring ? 'a ring' : 'text') + ' needs ' + list[0].needs,
-      ...(contrastFix(system, fg, list) ? { action: contrastFix(system, fg, list)!.title } : {})
+      ...(contrastFix(system, fg, list) ? { action: contrastFix(system, fg, list)!.title } : {}),
+      ...(ring ? {} : { asks: true })
     } satisfies Finding
   })
 }
@@ -388,7 +392,14 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
 }
 
 /** The one change a finding's action drafts. Code edits for a hard-coded value; token changes for the rest. */
-export function fixFor(system: System, finding: Finding): Draft | undefined {
+/** The description that marks a token disabled and decorative only, which the contrast rule exempts */
+export const disabledOnly = 'Disabled and decorative only. Not for text people read.'
+export function fixFor(system: System, finding: Finding, choice?: 'disabled' | 'readable'): Draft | undefined {
+  if (finding.kind === 'contrast' && finding.token && choice === 'disabled' && finding.asks && system.tokens[finding.token]) return {
+    title: 'Mark ' + finding.token + ' disabled and decorative only',
+    rationale: 'Text that is only disabled or decorative doesn’t need to meet contrast. With this description, Contrast and Check leave ' + finding.token + ' out; its value stays as it is.',
+    changes: [{ kind: 'token' as const, id: finding.token, value: { ...system.tokens[finding.token], description: disabledOnly } }]
+  }
   if (finding.kind === 'contrast' && finding.token && finding.pairs?.length) return contrastFix(system, finding.token, finding.pairs)
   if (finding.kind === 'hard-coded' && finding.places?.length) {
     const byFile = new Map<string, Place[]>()
@@ -533,3 +544,18 @@ export function codeValues(sources: Source[]): CodeValues {
   }).sort((a, b) => b.places - a.places || a.id.localeCompare(b.id))
   return { shadows, motion, borders, borderPlaces: borders.reduce((sum, border) => sum + border.places, 0) }
 }
+
+/** Before Apply, Declar says when a contrast fix makes the token the same as another one: "ink.4 will then match ink.3." */
+export function matchNote(system: System, draft: Draft, finding: Finding) {
+  if (finding.kind !== 'contrast' || !finding.token) return ''
+  const change = draft.changes.find(c => c.kind === 'token' && c.id === finding.token)
+  const token = change?.value as Token | undefined
+  if (!token || JSON.stringify(token.value) === JSON.stringify(system.tokens[finding.token]?.value) && JSON.stringify(token.modes ?? {}) === JSON.stringify(system.tokens[finding.token]?.modes ?? {})) return ''
+  const modes = modesOf(system)
+  const after = { ...system, tokens: { ...system.tokens, [finding.token]: token } } as System
+  const same = Object.keys(system.tokens).filter(key => key !== finding.token && system.tokens[key].type === 'color'
+    && (modes.length ? modes : [undefined]).every((mode, i) => { const m = i ? mode : undefined; const a = rgbOf(resolved(after, key, m)), b = rgbOf(resolved(after, finding.token!, m)); return !!a && !!b && distance(a, b) === 0 }))
+  return same.length ? finding.token + ' will then match ' + same.join(' and ') + '.' : ''
+}
+/** The person's words when they pick a finding's fix: the next step they pressed */
+export const chosenLabel = (finding: Finding, choice?: 'disabled' | 'readable') => choice === 'disabled' ? 'Disabled only' : choice === 'readable' ? 'Make it readable' : finding.action
