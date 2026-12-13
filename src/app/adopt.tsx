@@ -14,8 +14,8 @@ import { href } from './route.ts'
 import { FloatBar, Mark, PageHead, cx } from './shell.tsx'
 
 export type ImportDetail = {
-  proposal: string; status: Proposal['status']; modes: string[]; source: ImportRun['source']
-  counts: { colors: number; newColors: number; changedColors: number; keptColors: number; distinctColors: number; typeTokens: number; fontSizes: number; radii: number; radiusTokens: number; tokens: number }
+  proposal: string; status: Proposal['status']; modes: string[]; newModes: string[]; source: ImportRun['source']
+  counts: { modeColors: number; colors: number; newColors: number; changedColors: number; keptColors: number; distinctColors: number; typeTokens: number; fontSizes: number; radii: number; radiusTokens: number; tokens: number }
   areas: { area: string; rows: ImportRow[] }[]
 }
 const scope = (id: string) => '/api/workspace/' + id
@@ -204,7 +204,7 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
     {ended && answered.length > 0 && question && <div className="d-turn">{asking}</div>}
     {ready && <div className="d-turn">
       <div className="d-meta"><Mark /><b>Declar</b></div>
-      <div className="d-ans"><p>{total === 1 ? 'Answered.' : total === 2 ? 'Both answered.' : 'All ' + total + ' answered.'} Applying makes this version {version}: {plural(state.detail!.counts.colors, 'color')}{state.detail!.modes.length > 1 ? ', with ' + state.detail!.modes.join(' and ') : ''}.{run.questions.find(q => q.kind === 'fontsize' && q.answer === 'keep') ? ' The ' + plural(run.questions.find(q => q.kind === 'fontsize')!.values!, 'font size') + ' stay as they are, and Check lists them.' : ''}{run.questions.find(q => q.kind === 'fontsize' && q.answer === 'scale') ? ' Once it is applied, the ' + plural(run.questions.find(q => q.kind === 'fontsize')!.values!, 'font size') + ' become a type scale in a second change.' : ''}</p></div>
+      <div className="d-ans"><p>{total === 1 ? 'Answered.' : total === 2 ? 'Both answered.' : 'All ' + total + ' answered.'} Applying makes this version {version}: {plural(state.detail!.counts.colors, 'color')}{state.detail!.modes.length > 1 ? ', with ' + state.detail!.modes.join(' and ') : ''}.{run.questions.find(q => q.kind === 'fontsize' && q.answer === 'keep') ? (run.questions.find(q => q.kind === 'fontsize')!.values === 1 ? ' The font size stays as it is, and Check lists it.' : ' The ' + run.questions.find(q => q.kind === 'fontsize')!.values + ' font sizes stay as they are, and Check lists them.') : ''}{run.questions.find(q => q.kind === 'fontsize' && q.answer === 'scale') ? (run.questions.find(q => q.kind === 'fontsize')!.values === 1 ? ' Once it is applied, the font size becomes a type scale in a second change.' : ' Once it is applied, the ' + run.questions.find(q => q.kind === 'fontsize')!.values + ' font sizes become a type scale in a second change.') : ''}</p></div>
     </div>}
     {ended && !skipped && failed.length > 0 && <div className="d-turn">
       <div className="d-meta"><Mark /><b>Declar</b></div>
@@ -337,7 +337,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
   const kept = c.keptColors
   const bar = c.colors + kept > 0 && <div className="flow39">
     <div className="bar39">{kept > 0 && <i className="a" style={{ flex: kept }} />}{c.newColors > 0 && <i className="b" style={{ flex: c.newColors }} />}{c.changedColors > 0 && <i className="c" style={{ flex: c.changedColors }} />}</div>
-    <div className="lg39">{kept > 0 && <span><i className="a" /><b>{kept}</b> already tokens</span>}{c.newColors > 0 && <span><i className="b" /><b>{c.newColors}</b> become new tokens</span>}{c.changedColors > 0 && <span><i className="c" /><b>{c.changedColors}</b> change value</span>}
+    <div className="lg39">{kept > 0 && <span><i className="a" /><b>{kept}</b> already tokens</span>}{c.newColors > 0 && <span><i className="b" /><b>{c.newColors}</b> become new tokens</span>}{c.changedColors > 0 && <span><i className="c" /><b>{c.changedColors}</b> change value</span>}{c.modeColors > 0 && <span><b>{c.modeColors}</b> {c.modeColors === 1 ? 'gets' : 'get'} {(detail.newModes.length === 1 ? 'a ' + detail.newModes[0] : detail.newModes.join(' and ')) + ' value'}</span>}
       <span className="sp" /><span className="dim">{detail.source.kind === 'css' ? plural(c.distinctColors, 'distinct color') + ' in ' + detail.source.file : detail.source.file}</span></div></div>
   const cols = 'minmax(0,1fr) ' + (modes.length > 1 ? modes.map(() => 'minmax(0,170px)').join(' ') : 'minmax(0,170px)') + ' minmax(0,0.8fr) 64px'
   // A mode the system doesn't have yet is "if added" until the change is applied (sc-adopt-proposal-ready)
@@ -346,20 +346,20 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
     <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} acts={acts || undefined} />
     <div className="body">
       <div className="sum">
-        <div><b>{c.colors}{detail.source.kind === 'css' && c.distinctColors > 0 && <s>{c.distinctColors} distinct</s>}</b><small>{c.changedColors ? c.newColors + ' new colors, ' + c.changedColors + ' changed' : 'color tokens'}</small></div>
+        <div><b>{c.colors}{detail.source.kind === 'css' && c.distinctColors > 0 && <s>{c.distinctColors} distinct</s>}</b><small>{c.changedColors || c.modeColors ? [plural(c.newColors, 'new color'), c.changedColors ? c.changedColors + ' changed' : '', c.modeColors ? c.modeColors + ' ' + (c.modeColors === 1 ? 'gets ' : 'get ') + (detail.newModes.length === 1 ? 'a ' + detail.newModes[0] : detail.newModes.join(' and ')) + ' value' : ''].filter(Boolean).join(', ') : 'color tokens'}</small></div>
         <div><b>{Math.max(1, modes.length)}{modes.length > 1 && <s>{modes.join(' and ')}</s>}</b><small>{modes.length > 1 ? 'modes' : 'mode'}</small></div>
-        <div><b>{c.typeTokens}{c.fontSizes > 0 && <s>{c.fontSizes} sizes in the code</s>}</b><small>type tokens</small></div>
+        <div><b>{c.typeTokens}{c.fontSizes > 0 && <s>{plural(c.fontSizes, 'size')} in the code</s>}</b><small>type tokens</small></div>
         <div><b>{c.radiusTokens}{c.radii > 0 && <s>{c.radii} in the code</s>}</b><small>radius tokens</small></div>
       </div>
       {bar}
       {run.questions.length > 0 && <section className="sec"><div className="sh"><h2>Questions</h2><small>{open.length ? open.length + ' open' : run.questions.length + ' answered'}</small></div>
         <div className="lines2 qs">{run.questions.map(q => <div key={q.id}><b><Icon name={q.answer ? 'check-circle' : 'circle-dashed'} size={14} />{q.kind === 'type' ? q.keys![0] : q.kind === 'fontsize' ? 'Font sizes' : q.mode + ' as a mode'}</b>
-          <small>{q.answer ? q.kind === 'fontsize' ? q.answer === 'scale' ? 'A type scale, in a second change once this one is applied.' : 'Kept as they are for now. Check lists them, so you can make a type scale later.' : q.kind === 'mode' && q.answer === 'add' ? 'Added. ' + q.mode + ' fills the second column with the ' + q.values + ' values' + (q.where ? ' from ' + q.where : '') + '.' : q.options.find(o => o.id === q.answer)!.label + '.' : q.text + ' Answer in the conversation.'}</small></div>)}</div></section>}
+          <small>{q.answer ? q.kind === 'fontsize' ? q.answer === 'scale' ? 'A type scale, in a second change once this one is applied.' : 'Kept as they are for now. Check lists them, so you can make a type scale later.' : q.kind === 'mode' && q.answer === 'add' ? 'Added. ' + q.mode + ' is a new mode with the ' + plural(q.values!, 'value') + (q.where ? ' from ' + q.where : '') + '.' : q.options.find(o => o.id === q.answer)!.label + '.' : q.text + ' Answer in the conversation.'}</small></div>)}</div></section>}
       {detail.areas.length > 0 && <section className="sec"><div className="sh"><h2>{detail.areas.every(a => a.rows.every(r => r.status === 'new')) ? 'New tokens' : 'Tokens'}</h2><small>{plural(detail.areas.reduce((n, a) => n + a.rows.length, 0), 'token')}</small></div>
         <div className="pt imp" style={{ ['--wide' as string]: cols, ['--n' as string]: Math.max(1, modes.length) }}>
           {detail.areas.map(({ area, rows }) => <Fragment key={area}>
             <div className="gh"><span style={{ gridColumn: 'span 1' }}>{area}<small>{rows.length}</small></span>{head.map(h => <span className="hl" key={h}>{h}</span>)}<span className="hl wide">Now in the code</span><span className="hl r wide">Used</span></div>
-            {rows.map(row => <div className="tr" key={row.key}><span className="k">{row.key}{row.status === 'changed' && <small className="dim"> · changes</small>}</span>
+            {rows.map(row => <div className="tr" key={row.key}><span className="k">{row.key}{row.status === 'changed' && <small className="dim"> · changes</small>}{row.status === 'mode' && <small className="dim"> · adds {detail.newModes.join(' and ')}</small>}</span>
               {(modes.length > 1 ? modes : ['']).map((m, i) => <span key={m || i} className={cx('cell', i > 0 && 'dimhx')} title={row.values[i]}>{row.values[i] ? row.swatches[i] ? <span className="hx2"><i style={{ background: row.swatches[i] }} />{row.values[i]}</span> : row.values[i] : <span className="dim">Same</span>}</span>)}
               <span className="code2 cell wide">{row.variable}{row.file && <small className="dim"> · {row.file}</small>}</span><span className="m r wide">{row.used}</span></div>)}
           </Fragment>)}

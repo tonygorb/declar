@@ -222,3 +222,19 @@ export function changesLine(proposals: Tracked[]) {
     count(item => item.status === 'rejected') && count(item => item.status === 'rejected') + ' rejected'].filter(Boolean)
   return parts.length ? parts.join(' · ') : 'Nothing pending'
 }
+
+/** What an import's change brings, counted once for its card, its page's header and Declar's message (usability
+ *  capture-6304973): tokens, values kept as written (whole ones; a token's mode kept as written is part of its token, D091),
+ *  and the modes it ends with. */
+export function importCounts(changes: Change[]) {
+  const tokens = new Set(changes.flatMap(change => change.kind === 'token' && change.value ? [change.id] : []))
+  const kept = changes.filter(change => change.kind === 'unread' && change.value && !tokens.has(change.id)).length
+  const modes = (changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined)?.length ?? 0
+  return { tokens: tokens.size, kept, total: tokens.size + kept, modes }
+}
+/** "365 values · 352 tokens · 13 kept as written · 3 modes": the parts that apply, in founder words (never "unreads") */
+export function importLine(changes: Change[], lead = 'values') {
+  const n = importCounts(changes)
+  const count = (value: number, one: string, many = one + 's') => value.toLocaleString('en-US') + ' ' + (value === 1 ? one : many)
+  return [n.total.toLocaleString('en-US') + ' ' + lead, count(n.tokens, 'token'), n.kept ? n.kept.toLocaleString('en-US') + ' kept as written' : '', n.modes > 1 ? count(n.modes, 'mode') : ''].filter(Boolean).join(' · ')
+}

@@ -46,3 +46,20 @@ export function mergeToken(current: Token, incoming: Token): Token {
 /** Rule 4: whether a token really changed, by its type, value, aliases and modes */
 export const reallyChanged = (before: Token | null | undefined, after: Token | null | undefined) =>
   !before || !after || before.type !== after.type || !same(before.value, after.value) || !same(before.modes ?? {}, after.modes ?? {})
+
+/** Rule 4 by kind, the one diff every import path uses (D091; usability modeclash-6304973): "value" when a value the token
+ *  had changes (its own value, an alias, a mode the system has); "mode" when it only gains a value for a mode the system
+ *  doesn't have yet (brand_b_light); "same" when nothing but metadata differs (a Figma id, a used-in-code link). */
+export function howChanged(before: Token, after: Token, systemModes: string[] = []): 'same' | 'mode' | 'value' {
+  if (before.type !== after.type || !same(before.value, after.value)) return 'value'
+  let mode = false
+  const was = (before.modes ?? {}) as Json, now = (after.modes ?? {}) as Json
+  for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) {
+    if (Object.hasOwn(was, key) && Object.hasOwn(now, key)) { if (!same(was[key], now[key])) return 'value'; continue }
+    if (Object.hasOwn(was, key)) continue
+    // A mode the system has, where the token used its first value: a different value there is a change
+    if (systemModes.includes(key)) { if (!same(now[key], before.value)) return 'value'; continue }
+    mode = true
+  }
+  return mode ? 'mode' : 'same'
+}

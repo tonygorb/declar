@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
-import { check, type Finding } from '../shared/check.ts'
+import { check, typeSizesIn, type Finding } from '../shared/check.ts'
 import { typeScaleDraft } from '../shared/code-tokens.ts'
 import { hexOf, toRgb, type DtcgColor } from '../shared/color.ts'
 import { cssToResolver, readColor } from '../shared/css-tokens.ts'
@@ -14,6 +14,8 @@ import { applyChanges, cssName, importPlan, importTokens, type ImportPlan, modes
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
 import { afterRest, figmaRestToResolver, isFigmaRest } from '../shared/figma-rest.ts'
 import { codeNames } from '../shared/generated.ts'
+import { howChanged } from '../shared/reimport.ts'
+import { importCounts } from '../shared/changes.ts'
 import { inSystemNames } from '../shared/figma-names.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
@@ -264,11 +266,13 @@ export function startImport(repo: Repo) {
   }
   // The font sizes the code writes out, when the system has no type tokens for them (declar has 19): make a type scale now (a second change, drafted once
   // this one is applied) or keep them as they are.
-  const sizes = fontSizesIn(sources(repo)).sort((a, b) => a - b)
-  const typeTokens = Object.values(after.tokens).some(token => token.type === 'typography')
-  if (sizes.length && !typeTokens) {
+  // A size a type token already holds (figma/sds: 16px is typography_primitives.scale-03) is that token's, never asked about
+  // (usability capture-6304973); only the sizes no type token holds are
+  const held = typeSizesIn(after)
+  const sizes = fontSizesIn(sources(repo)).filter(px => !held.has(px)).sort((a, b) => a - b)
+  if (sizes.length) {
     const half = sizes.filter(px => px % 1)
-    questions.push({ id: 'fontsize', kind: 'fontsize', values: sizes.length, text: 'Your CSS writes out ' + plural(sizes.length, 'font size') + (sizes.length > 1 ? ', from ' + trimPx(sizes[0]) + ' to ' + trimPx(sizes[sizes.length - 1]) : ', ' + trimPx(sizes[0])) + (half.length ? ', ' + half.length + ' of them ' + (half.every(px => px % 1 === 0.5) ? 'on half pixels' : 'between whole pixels') : '') + ', and the system has no type tokens for them.',
+    questions.push({ id: 'fontsize', kind: 'fontsize', values: sizes.length, text: 'Your CSS writes out ' + plural(sizes.length, 'font size') + (sizes.length > 1 ? ', from ' + trimPx(sizes[0]) + ' to ' + trimPx(sizes[sizes.length - 1]) : ', ' + trimPx(sizes[0])) + (half.length ? ', ' + half.length + ' of them ' + (half.every(px => px % 1 === 0.5) ? 'on half pixels' : 'between whole pixels') : '') + ', and the system has no type ' + (sizes.length === 1 ? 'token for it.' : 'tokens for them.'),
       options: [{ id: 'scale', label: 'Make a type scale now' }, { id: 'keep', label: 'Keep the font sizes for now', recommended: true }] })
   }
   const proposal = draftProposal(repo, { title: 'Import the styles in this repo', rationale: `Read ${files.map(file => file.file).join(', ')}: ${plural(tokens.length, 'token')}${modes.length ? ' in ' + modes.join(' and ') : ''}.`, changes }, 'Declar')
@@ -294,18 +298,21 @@ function swatch(system: System, key: string) {
   try { const rgb = toRgb(resolveToken(system.tokens, key).value as DtcgColor); return rgb ? hexOf(rgb) : key } catch { return key }
 }
 
+// The modes an import adds, by name ("a brand_b_light", "brand_b_light and brand_c_light")
+const newModesOf = (imported: ImportPlan) => imported.newModes.length === 1 ? 'a ' + imported.newModes[0] : imported.newModes.length ? imported.newModes.join(' and ') : 'a new mode'
 function summary(best: Read, result: ReturnType<typeof importTokens>, imported: ImportPlan, questions: Question[]) {
   const tokens = Object.entries(result.tokens)
   const colors = tokens.filter(([, token]) => token.type === 'color')
-  const known = imported.replaced.length + imported.matching + imported.clashes.length
+  const known = imported.replaced.length + imported.moded.length + imported.matching + imported.clashes.length
   const other = tokens.length - colors.length
   const modes = result.modes ?? []
   const lead = (best.kind === 'css' ? 'Your CSS defines ' : 'Your tokens file holds ') + plural(colors.length, 'color') + (other ? ' and ' + plural(other, 'other token') : '') + (modes.length > 1 ? ', in ' + modes.join(' and ') : '') + '.'
   // Same name, other value: said outright, never "updates the rest" (bug 2): the change replaces them, and they lead it
-  const parts = [imported.matching && plural(imported.matching, 'matches', 'match') + ' already.', imported.replaced.length && 'The change replaces ' + imported.replaced.length + ' with new values.', imported.clashes.length && plural(imported.clashes.length, 'is', 'are') + ' another type, so I’ll ask before replacing ' + (imported.clashes.length === 1 ? 'it.' : 'them.')].filter(Boolean)
+  const parts = [imported.matching && plural(imported.matching, 'matches', 'match') + ' already.', imported.replaced.length && 'The change replaces ' + imported.replaced.length + ' with new values.', imported.moded.length && plural(imported.moded.length, 'gets', 'get') + ' ' + newModesOf(imported) + ' value' + (newModesOf(imported).includes(' and ') ? 's' : '') + '.', imported.clashes.length && plural(imported.clashes.length, 'is', 'are') + ' another type, so I’ll ask before replacing ' + (imported.clashes.length === 1 ? 'it.' : 'them.')].filter(Boolean)
   const plan = known ? ' ' + plural(known, 'is', 'are').replace(/^(\d+) /, '$1 of them ') + ' already tokens. ' + parts.join(' ') + (imported.added.length ? ' It adds ' + imported.added.length + '.' : '') : ' I’d bring them in as ' + plural(tokens.length, 'token') + '.'
   // D072 (design questions, bug 93): nothing is dropped; what Declar can't read yet comes in as written, counted here
-  const unread = Object.keys(keptWhole(result)).length
+  // The same count the change's card and page show (shared importCounts)
+  const unread = importCounts(imported.changes).kept
   const kept = unread ? ' ' + plural(unread, 'value') + ' Declar can’t read yet ' + (unread === 1 ? 'comes' : 'come') + ' in as written.' : ''
   const ask = kept + (questions.length ? ' It’s one change on the right. ' + (questions.length === 1 ? 'One thing is yours to decide.' : questions.length + ' things are yours to decide.') : ' It’s one change on the right, with nothing to decide.')
   return lead + plan + ask
@@ -630,7 +637,7 @@ export function answerQuestion(repo: Repo, id: string, answer: string) {
 }
 
 // ---------- What the proposal page shows: the new tokens by area, each with its values, its variable and how often the code reads it
-export type ImportRow = { key: string; type: string; status: 'new' | 'changed'; values: string[]; swatches: (string | undefined)[]; variable: string; used: number; area: string; /** The file it came from, when the import read more than one */ file?: string }
+export type ImportRow = { key: string; type: string; status: 'new' | 'changed' | 'mode'; values: string[]; swatches: (string | undefined)[]; variable: string; used: number; area: string; /** The file it came from, when the import read more than one */ file?: string }
 export function importDetail(repo: Repo) {
   const run = importRun(repo)
   const ws = workspace(repo)
@@ -649,12 +656,16 @@ export function importDetail(repo: Repo) {
     const token = after.tokens[change.id]
     const before = base.tokens[change.id]
     if (before && JSON.stringify(before) === JSON.stringify(token)) continue
+    // D091 rule 4, as every import path counts it: a token that only gains a Figma id or a used-in-code link isn't a row;
+    // one that only gains a value for a new mode is labeled with that mode, not as a change
+    const how = before ? howChanged(before, token, modesOf(base)) : 'value'
+    if (how === 'same') continue
     const values = (modes.length ? modes : ['']).map((mode, i) => i === 0 ? tokenValue(token) : token.modes && mode in token.modes ? tokenValue(token, mode) : '')
     const swatches = (modes.length ? modes : ['']).map((mode, i) => {
       if (token.type !== 'color' || (i > 0 && !(token.modes && mode in token.modes))) return undefined
       try { const rgb = toRgb(resolveToken(after.tokens, change.id, i ? mode : undefined).value as DtcgColor); return rgb ? 'rgba(' + [rgb.r, rgb.g, rgb.b].map(c => Math.round(c * 255)).join(',') + ',' + rgb.a + ')' : undefined } catch { return undefined }
     })
-    rows.push({ key: change.id, type: token.type, status: before ? 'changed' : 'new', values, swatches, variable: codeVariable(change.id, token), used: reads.get(codeVariable(change.id, token)) ?? 0, area: areaName(change.id, token), ...(run.source.from?.[change.id] ? { file: run.source.from[change.id] } : {}) })
+    rows.push({ key: change.id, type: token.type, status: !before ? 'new' : how === 'mode' ? 'mode' : 'changed', values, swatches, variable: codeVariable(change.id, token), used: reads.get(codeVariable(change.id, token)) ?? 0, area: areaName(change.id, token), ...(run.source.from?.[change.id] ? { file: run.source.from[change.id] } : {}) })
   }
   // The colors written in the source file itself: distinct values
   const literals = new Set<string>()
@@ -670,7 +681,8 @@ export function importDetail(repo: Repo) {
   const known = Object.values(base.tokens).filter(t => t.type === 'color').length
   return {
     proposal: proposal.id, status: proposal.status, modes, source: run.source,
-    counts: { colors: colorRows.length, newColors: colorRows.filter(r => r.status === 'new').length, changedColors: colorRows.filter(r => r.status === 'changed').length, keptColors: known - colorRows.filter(r => r.status === 'changed').length, distinctColors: literals.size, typeTokens: rows.filter(r => r.area === 'Typography').length, fontSizes: sizes.size, radii: radii.size, radiusTokens: rows.filter(r => r.area === 'Radius').length, tokens: rows.length },
+    newModes: modes.filter(mode => !modesOf(base).includes(mode)),
+    counts: { modeColors: colorRows.filter(r => r.status === 'mode').length, colors: colorRows.length, newColors: colorRows.filter(r => r.status === 'new').length, changedColors: colorRows.filter(r => r.status === 'changed').length, keptColors: known - colorRows.filter(r => r.status === 'changed').length, distinctColors: literals.size, typeTokens: rows.filter(r => r.area === 'Typography').length, fontSizes: sizes.size, radii: radii.size, radiusTokens: rows.filter(r => r.area === 'Radius').length, tokens: rows.length },
     areas: ['Color', 'Typography', 'Spacing', 'Radius', 'Other'].map(area => ({ area, rows: rows.filter(r => r.area === area) })).filter(a => a.rows.length)
   }
 }

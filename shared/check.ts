@@ -30,6 +30,9 @@ export type CheckResult = { findings: Finding[]; clean: Area[]; files: number; p
 // ---------- Areas, as the project's areas split tokens (src/app/model.ts areaOf)
 /** A size token of the type scale (font.size.1, font-size-lg) */
 export const fontSizeName = /(^|[.-])font[.-]?size([.-]|$)/i
+/** A font size token: named as one (font.size.1), or a size or scale step under a typography group, as Figma files write them
+ *  (figma/sds: typography_primitives.scale-03, typography.heading.size-small; numbers with no unit, px) */
+export const isFontSizeKey = (key: string) => fontSizeName.test(key) || (/^typography/i.test(key) && /(^|[.-])(size|scale)([.-]|$)/i.test(key.split('.').pop()!))
 export function areaOf(key: string, token: Pick<Token, 'type'>): Area {
   if (token.type === 'color') return 'Color'
   if (token.type === 'typography' || token.type === 'fontFamily' || token.type === 'fontWeight') return 'Typography'
@@ -110,7 +113,7 @@ export function fontSizeUses(sources: Source[]): FontSizeUse[] {
 export function typeSizesIn(system: System) {
   const sizes = new Set<number>()
   for (const [key, token] of Object.entries(system.tokens)) {
-    if (token.type === 'dimension' && fontSizeName.test(key)) { const px = pxOf(resolved(system, key)); if (px !== undefined) sizes.add(px) }
+    if ((token.type === 'dimension' || token.type === 'number') && isFontSizeKey(key)) { const value = resolved(system, key); const px = typeof value === 'number' ? value : pxOf(value); if (px !== undefined) sizes.add(px) }
     if (token.type === 'typography') {
       const size = (token.value as { fontSize?: unknown }).fontSize
       const value = typeof size === 'string' && isAlias(size) ? resolved(system, size.slice(1, -1)) : size
@@ -259,7 +262,9 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   // A token's variable can be written into the code when a stylesheet defines it, or the code already reads the system's
   // variables from somewhere Check doesn't see (a tokens file generated at build or run time).
   const runtime = keys.some(key => used.has(cssName(key)) && !defs.has(cssName(key)))
-  const available = (key: string) => runtime || defs.has(cssName(key)) || used.has(cssName(key))
+  // The token's own CSS variable where the import recorded one (figma/sds: --sds-typography-scale-03), else Declar's
+  const variable = (key: string) => { const code = system.tokens[key].extensions?.['org.declar.code'] as { variable?: unknown } | undefined; return typeof code?.variable === 'string' ? code.variable : cssName(key) }
+  const available = (key: string) => runtime || defs.has(cssName(key)) || used.has(cssName(key)) || defs.has(variable(key)) || used.has(variable(key))
   // Tokens other tokens point at (a palette's steps) come first, then the ones the code reads most
   const pointedAt = new Map<string, number>()
   for (const token of Object.values(system.tokens)) for (const mode of [undefined, ...modes.slice(1)]) JSON.stringify(valueIn(token, mode)).replace(/\{([\w.-]+)\}/g, (_, key) => { pointedAt.set(key, (pointedAt.get(key) ?? 0) + 1); return '' })
@@ -267,7 +272,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   const better = (a: string, b: string) => (pointedAt.get(b) ?? 0) - (pointedAt.get(a) ?? 0) || popularity(b) - popularity(a) || Number(!!system.tokens[b].description) - Number(!!system.tokens[a].description) || a.length - b.length || a.localeCompare(b)
 
   // ---------- 1. Hard-coded values that a token holds
-  const byPx = new Map<string, Map<number, string[]>>([['Spacing', new Map()], ['Radius and borders', new Map()]])
+  const byPx = new Map<string, Map<number, string[]>>([['Spacing', new Map()], ['Radius and borders', new Map()], ['Typography', new Map()]])
   const colorTokens: [string, Rgb][] = []
   for (const key of keys) {
     const token = system.tokens[key]
@@ -281,10 +286,17 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
       byPx.get(area)!.set(px, [...list, key])
     }
     if (token.type === 'color') { const rgb = rgbOf(resolved(system, key)); if (rgb) colorTokens.push([key, rgb]) }
+    // A font size a type token holds (usability capture-6304973: SDS's 16px is typography_primitives.scale-03)
+    if ((token.type === 'dimension' || token.type === 'number') && isFontSizeKey(key)) {
+      const pxIn = (mode?: string) => { const value = resolved(system, key, mode); return typeof value === 'number' ? value : pxOf(value) }
+      const px = pxIn()
+      if (px === undefined || px <= 0 || modes.slice(1).some(mode => pxIn(mode) !== px)) continue
+      byPx.get('Typography')!.set(px, [...byPx.get('Typography')!.get(px) ?? [], key])
+    }
   }
   const groups = new Map<string, { area: Area; token: string; literal: string; places: Place[]; dark: boolean }>()
   const allPx = new Map<string, Map<string, number>>() // literal -> property kind -> count, for "left alone"
-  for (const source of (['Color', 'Spacing', 'Radius and borders'] as Area[]).some(wants) ? sources : []) {
+  for (const source of (['Color', 'Spacing', 'Radius and borders', 'Typography'] as Area[]).some(wants) ? sources : []) {
     if (!/\.(css|scss)$/.test(source.path)) continue
     const lines = source.text.split(/\r?\n/)
     for (const decl of declarations(source.text)) {
@@ -293,7 +305,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
       // Edit only a declaration that sits on one line, exactly as written
       const at = lineText.indexOf(decl.value)
       const multiline = at < 0
-      const area: Area | undefined = spacingProps.test(decl.property) ? 'Spacing' : radiusProps.test(decl.property) ? 'Radius and borders' : colorProps.test(decl.property) ? 'Color' : undefined
+      const area: Area | undefined = spacingProps.test(decl.property) ? 'Spacing' : radiusProps.test(decl.property) ? 'Radius and borders' : decl.property === 'font-size' ? 'Typography' : colorProps.test(decl.property) ? 'Color' : undefined
       for (const m of decl.value.matchAll(pxLiteral)) {
         const px = m[2] === 'rem' ? parseFloat(m[1]) * 16 : parseFloat(m[1])
         const kinds = allPx.get(m[0]) ?? new Map<string, number>()
@@ -316,13 +328,19 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
       }
     }
   }
+  // The token as the code reads it: its own CSS variable where the import recorded one (--sds-typography-scale-03), else
+  // Declar's; a plain number (Figma's unitless px) is multiplied into px
+  function codeUse(key: string) {
+    if (variable(key) !== cssName(key)) return 'var(' + variable(key) + ')'
+    return system.tokens[key].type === 'number' ? 'calc(var(' + cssName(key) + ') * 1px)' : 'var(' + cssName(key) + ')'
+  }
   function record(area: Area, token: string, literal: string, source: Source, decl: Declaration, lineText: string, at: number, dark: boolean) {
     if (!wants(area)) return
     const id = area + '|' + token + '|' + literal.toLowerCase()
     const group = groups.get(id) ?? { area, token, literal, places: [], dark }
     groups.set(id, group)
     const existing = group.places.find(p => p.file === source.path && p.line === decl.line)
-    const replaceIn = (text: string) => text.replace(new RegExp('(?<![\\w.#-])' + literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'gi'), 'var(' + cssName(token) + ')')
+    const replaceIn = (text: string) => text.replace(new RegExp('(?<![\\w.#-])' + literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'gi'), codeUse(token))
     const value = replaceIn(decl.value)
     if (existing) return
     group.places.push({ file: source.path, line: decl.line, selector: decl.selector, property: decl.property, value: decl.value, before: lineText, after: lineText.slice(0, at) + value + lineText.slice(at + decl.value.length) })
@@ -330,7 +348,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   for (const group of groups.values()) {
     const n = group.places.length
     const files = [...new Set(group.places.map(p => p.file))]
-    const other = [...(allPx.get(group.literal)?.entries() ?? [])].filter(([prop]) => !(group.area === 'Spacing' ? spacingProps : radiusProps).test(prop)).reduce((sum, [, count]) => sum + count, 0)
+    const other = [...(allPx.get(group.literal)?.entries() ?? [])].filter(([prop]) => !(group.area === 'Spacing' ? spacingProps : group.area === 'Typography' ? /^font-size$/ : radiusProps).test(prop)).reduce((sum, [, count]) => sum + count, 0)
     findings.push({
       id: 'hard-coded|' + group.token + '|' + group.literal.toLowerCase(), kind: 'hard-coded', area: group.area, token: group.token, literal: group.literal,
       title: group.literal + ' written out where ' + group.token + ' fits',

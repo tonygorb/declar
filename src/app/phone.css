@@ -113,3 +113,5 @@
   .ob { grid-template-rows: 1fr auto; } .ob .top, .ob .obp { display: none; }
   .ob .th2 { padding-top: 12px; -webkit-mask-image: none; mask-image: none; }
 }
+/* The import legend wraps on a phone: a fourth part (a new mode's values, usability modeclash-6304973) never clips */
+.phone .lg39 { flex-wrap: wrap; gap: 8px 16px; } .phone .lg39 .sp { display: none; }

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { check, checkSteps, declarations, fixFor, joinSteps, unsteppedAreas, type CheckStep } from '../shared/check.ts'
 import { cssToResolver } from '../shared/css-tokens.ts'
-import { importTokens, validateSystem, emptySystem, type System } from '../shared/system.ts'
+import { applyChanges, importTokens, validateSystem, emptySystem, type System } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-check-'))
@@ -148,7 +148,7 @@ test('Import from code reads globals.css, drafts one change and asks before it r
   assert.deepEqual(run.steps.map(s => s.text), ['Read app/globals.css', 'Found a Dark theme in the CSS', 'No Dark value for 1 token; it uses Light'])
   // The app's stylesheet writes out a font size and the system has no type tokens: the one question asked
   assert.deepEqual(run.questions.map(q => [q.id, q.kind, q.values]), [['fontsize', 'fontsize', 1]])
-  assert.match(run.questions[0].text, /^Your CSS writes out 1 font size, 10px, and the system has no type tokens for them\.$/)
+  assert.match(run.questions[0].text, /^Your CSS writes out 1 font size, 10px, and the system has no type token for it\.$/)
   const ws = store.workspace(repo)
   assert.equal(ws.proposals[0].title, 'Import the styles in this repo')
   assert.equal(store.threads(repo)[0].messages[0].text, 'Import the styles already in this repo.')
@@ -483,6 +483,15 @@ test('Import from code onto a system from the .fig reads the code in the system�
     const tokens = run.changes.filter(c => c.kind === 'token')
     assert.ok(tokens.length > 300)
     assert.equal(tokens.filter(c => !(c.id in system.tokens)).length, 0)
+    // D091 rule 4 on this path too (usability modeclash-6304973): of the 326 tokens the system has, 6 change value, 129 only
+    // gain a brand_b_light value, and the rest only gain metadata (a Figma id), which is no change at all
+    assert.match(run.summary, /326 of them are already tokens\. 191 match already\. The change replaces 6 with new values\. 129 get a brand_b_light value\./)
+    assert.doesNotMatch(run.summary, /unread|mode list/)
+    const detail = adopt.importDetail(repo)!
+    assert.deepEqual([detail.counts.changedColors, detail.counts.modeColors, detail.newModes], [6, 129, ['brand_b_light']])
+    // Rows: only the 6 real changes say "changes"; metadata-only tokens are no row (this repo has no CSS, so nothing is new)
+    const rows = detail.areas.flatMap(area => area.rows)
+    assert.deepEqual([rows.filter(row => row.status === 'changed').length, rows.filter(row => row.status === 'mode').length, rows.filter(row => row.status === 'new').length], [6, 129, 0])
     adopt.answerImport(repo, { choice: 'skip' })
   })
 })
@@ -559,4 +568,34 @@ test('Capture again on phone is the icon alone, and keeps its name for assistive
   // The label sits in .lt, which the phone toolbar hides (areas.css), as the other toolbar buttons
   assert.match(button!, /<span className="lt">Capture again<\/span>/)
   assert.match(readFileSync(new URL('../src/app/areas.css', import.meta.url), 'utf8'), /\.phone \.d-tbar \.d-btn \.lt \{ display: none; \}/)
+})
+
+test('One count for an import, in founder words: card, page and message agree on figma/sds (capture-6304973)', async () => {
+  const { importCounts, importLine } = await import('../shared/changes.ts')
+  const path = join(root, 'sds-counts')
+  mkdirSync(join(path, 'scripts/tokens'), { recursive: true })
+  mkdirSync(join(path, 'src'))
+  git(path, 'init', '-b', 'main')
+  copyFileSync(new URL('./fixtures/figma/sds/tokens.json', import.meta.url), join(path, 'scripts/tokens/tokens.json'))
+  // SDS's own stylesheet writes 16px, which its type scale holds (typography_primitives.scale-03)
+  writeFileSync(join(path, 'src/theme.css'), ':root { --sds-typography-scale-03: 1rem; }\n')
+  writeFileSync(join(path, 'src/index.css'), 'html { font-size: 16px; }\nh1 { font-size: 13px; }\n')
+  writeFileSync(join(path, 'package.json'), '{"name":"sds"}')
+  const repo = store.getRepo(path)
+  const run = adopt.startImport(repo)
+  const proposal = store.workspace(repo).proposals.find(p => p.id === run.proposal)!
+  // 326 tokens + 11 kept whole = 337 variables; brand.default's brand_b_light kept as written is part of its token
+  assert.deepEqual(importCounts(proposal.changes), { tokens: 326, kept: 11, total: 337, modes: 3 })
+  assert.equal(importLine(proposal.changes), '337 values · 326 tokens · 11 kept as written · 3 modes')
+  assert.match(run.summary, / 11 values Declar can’t read yet come in as written\./)
+  // Only the size no type token holds is asked about, in the singular
+  const question = run.questions.find(q => q.kind === 'fontsize')!
+  assert.equal(question.text, 'Your CSS writes out 1 font size, 13px, and the system has no type token for it.')
+  adopt.answerImport(repo, { choice: 'skip' })
+  // Check reports the 16px against the token that holds it, with the code's own variable
+  const system = applyChanges(store.readSystem(repo).system, proposal.changes)
+  const files = ['src/theme.css', 'src/index.css'].map(file => ({ path: file, text: readFileSync(join(path, file), 'utf8') }))
+  const found = check(system, files).findings.find(f => f.kind === 'hard-coded' && f.literal === '16px')!
+  assert.equal(found.title, '16px written out where typography_primitives.scale-03 fits')
+  assert.equal(found.places![0].after, 'html { font-size: var(--sds-typography-scale-03); }')
 })

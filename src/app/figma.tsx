@@ -3,8 +3,9 @@
 // it holds, the repo it goes into, Review tokens. Declar reads the files on this computer (server/figma.ts), shows its steps on the
 // work stage, and the import is one pending change with its questions; Apply writes the system through the proposal path.
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { type Proposal, type Token } from '../../shared/system.ts'
-import { reallyChanged } from '../../shared/reimport.ts'
+import { modesOf, type Proposal, type Token } from '../../shared/system.ts'
+import { howChanged } from '../../shared/reimport.ts'
+import { importLine } from '../../shared/changes.ts'
 import type { Repo, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import { Brand, Icon, Tile, tileColor } from './icons.tsx'
@@ -247,21 +248,23 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, que
   // What the system held when the change was drafted (its before values), not what it holds now
   const existing = proposal.changes.filter((change, i) => change.kind === 'token' && change.value && proposal.before[i]).length
   // Only a real difference in value, alias, type or modes counts as changed, not a form or metadata (D072 PRD section 2)
-  const changed = proposal.changes.filter((change, i) => change.kind === 'token' && change.value && proposal.before[i] && reallyChanged(proposal.before[i] as Token, change.value as Token)).length
+  // The one D091 diff every import path uses: a real value change counts; a value for a mode new to the system is named as that
+  const before = proposal.changes.flatMap((change, i) => change.kind === 'token' && change.value && proposal.before[i] ? [howChanged(proposal.before[i] as Token, change.value as Token, modesOf(workspace.system))] : [])
+  const changed = before.filter(how => how === 'value').length, moded = before.filter(how => how === 'mode').length
+  const newModes = modes.filter(mode => !modesOf(workspace.system).includes(mode))
   const firstColors = groups.find(([, list]) => list.length >= 3 && list.every(id => tokens[id]?.type === 'color'))?.[0]
   const status = proposal.status === 'pending' ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'
   const waiting = proposal.status === 'pending' && open.length > 0
   // Everything the file has, its total first, so nothing reads as missing (build questions, usability rerun 7c80981): "337 from
   // the file · 325 tokens · 12 kept as written"; the kept part only when there is one
-  const keptCount = Object.keys(kept).length
-  const counted = (ids.length + keptCount).toLocaleString('en-US') + ' from the file · ' + plural(ids.length, 'token') + (keptCount ? ' · ' + keptCount.toLocaleString('en-US') + ' kept as written' : '')
+  const counted = importLine(proposal.changes, 'from the file').replace(/ · \d+ modes$/, '')
   const decide = proposal.status === 'pending' && <><button className="d-btn danger" onClick={onReject}>Reject</button>
     <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? (open.length === 1 ? 'Answer the question first' : 'Answer the ' + open.length + ' questions first') : undefined} onClick={() => { if (!waiting) onApply() }}>Apply change</button></>
   return <>
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
       <div className="row"><h1>{proposal.title}</h1><div className="acts">{decide}</div></div>
       <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {counted}{modes.length > 1 ? ' · ' + modes.length + ' modes' : ''}</p></div>
-    <div className="body">{question}{origin?.names?.length && detail ? <NameRows workspace={workspace} proposal={proposal} from={detail.name} onChanged={onChanged} /> : null}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {existing ? plural(ids.length - existing, 'new token') + ', ' + changed + ' changed' : 'all new'}</small></div>
+    <div className="body">{question}{origin?.names?.length && detail ? <NameRows workspace={workspace} proposal={proposal} from={detail.name} onChanged={onChanged} /> : null}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {existing ? plural(ids.length - existing, 'new token') + ', ' + changed + ' changed' + (moded ? ', ' + moded + ' ' + (moded === 1 ? 'gets ' : 'get ') + (newModes.length === 1 ? 'a ' + newModes[0] : newModes.join(' and ')) + ' value' : '') : 'all new'}</small></div>
       <GroupList groups={groups} tokens={tokens} kept={kept} strip={group => group === firstColors}
         tag={group => hiddenAsk >= 0 && groups.find(([name]) => name === group)?.[1].some(id => hidden.has(id)) ? <span className="qq">Question {hiddenAsk + 1}</span> : null} /></div></div>
     {compact && decide && <ChangeBar>{decide}</ChangeBar>}

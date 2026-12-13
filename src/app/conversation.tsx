@@ -8,6 +8,7 @@ import { Reply } from './reply.tsx'
 import { providerNames } from '../../shared/workspace.ts'
 import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { ChangeCard as Card } from './changes.tsx'
+import { importLine } from '../../shared/changes.ts'
 import { api, isExample, isPublic } from '../api.ts'
 import { sendsOnPick, showsNext, type RunEnd } from './model.ts'
 import { Icon } from './icons.tsx'
@@ -145,9 +146,8 @@ function RunLine({ seconds, steps, log }: { seconds: number; steps: Step[]; log?
 // The simple card: an import's change (adopt.tsx) names what it touches. Declar's own drafts use changes.tsx's card.
 export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposal; onReview: () => void; onReject: () => void }) {
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div></div>
-  const kinds = proposal.changes.reduce<Record<string, number>>((all, change) => ({ ...all, [change.kind]: (all[change.kind] || 0) + 1 }), {})
   const code = proposal.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits.length] as const] : [])
-  const what = code.length ? code.map(([file, n]) => n + (n === 1 ? ' line in ' : ' lines in ') + file).join(', ') : Object.entries(kinds).map(([kind, n]) => n + ' ' + (kind === 'modes' ? 'mode list' : kind + (n === 1 ? '' : 's'))).join(', ')
+  const what = code.length ? code.map(([file, n]) => n + (n === 1 ? ' line in ' : ' lines in ') + file).join(', ') : importLine(proposal.changes)
   return <div className="d-change enter">
     <div className="ch"><b>{proposal.title}</b><span className="sp" /></div>
     <div className="vline">{what}</div>

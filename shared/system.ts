@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { mergeToken, reallyChanged } from './reimport.ts'
+import { howChanged, mergeToken } from './reimport.ts'
 import { alias, color, isAlias, referencesIn, tokenTypes, typographyParts, valueSchemas, valueText, type TokenType } from './tokens.ts'
 
 const id = z.string().min(1).max(160).regex(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/)
@@ -548,7 +548,7 @@ const node = (raw: Raw) => ({ ...(raw.type !== undefined ? { $type: raw.type } :
 // Equal whatever the order of their keys
 const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : isObject(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value
 const same = (a: unknown, b: unknown) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b))
-export type ImportPlan = { changes: Change[]; replaced: string[]; added: string[]; matching: number; clashes: { key: string; from: Token['type']; to: Token; }[]; missing: { key: string; mode: string }[] }
+export type ImportPlan = { changes: Change[]; replaced: string[]; /** Tokens that only gain values for modes new to the system (newModes) */ moded: string[]; newModes: string[]; added: string[]; matching: number; clashes: { key: string; from: Token['type']; to: Token; }[]; missing: { key: string; mode: string }[] }
 type Imported = { tokens: System['tokens']; modes?: string[]; unread?: System['unread']; groups?: System['groups']; order?: string[]; settings?: System['settings']
   /** A resolver's modes, each with the tokens its context gives: a token from a set outside the modes has one value by design, never a missing one */
   given?: Record<string, string[]> }
@@ -568,7 +568,7 @@ export function importPlan(result: Imported, system: System): ImportPlan {
   const fresh = incoming.filter(mode => !current.includes(mode))
   const modes = current.length ? [...current, ...fresh] : incoming
   const modeChange: Change[] = modes.join('\n') !== current.join('\n') && modes.length ? [{ kind: 'modes', id: 'modes', value: modes }] : []
-  const plan: ImportPlan = { changes: [], replaced: [], added: [], matching: 0, clashes: [], missing: [] }
+  const plan: ImportPlan = { changes: [], replaced: [], moded: [], newModes: current.length ? fresh : [], added: [], matching: 0, clashes: [], missing: [] }
   const replacing: Change[] = [], adding: Change[] = []
   const sets = new Map<string, Set<string>>()
   const givenIn = (mode: string) => sets.get(mode) ?? sets.set(mode, new Set(result.given?.[mode] ?? [])).get(mode)!
@@ -582,7 +582,8 @@ export function importPlan(result: Imported, system: System): ImportPlan {
     const value = (Object.keys(kept).length ? { ...incomingToken, modes: { ...kept, ...incomingToken.modes } } : incomingToken) as Token
     if (before && same(before, value)) { plan.matching++; continue }
     // Only metadata differs (a key the source carries): the change updates it, but the token isn't counted as replaced
-    if (before && !reallyChanged(before, value)) { plan.matching++; replacing.push({ kind: 'token', id, value }); continue }
+    const how = before ? howChanged(before, value, modesOf(system)) : 'value'
+    if (before && how === 'same') { plan.matching++; replacing.push({ kind: 'token', id, value }); continue }
     // Missing only where the token's own collection has the mode and gives it no value there (usability rerun 9e13670)
     const moded = result.given && Object.keys(result.given).some(mode => givenIn(mode).has(id))
     for (const mode of modes.slice(1)) {
@@ -591,7 +592,7 @@ export function importPlan(result: Imported, system: System): ImportPlan {
       plan.missing.push({ key: id, mode })
     }
     ;(before ? replacing : adding).push({ kind: 'token', id, value })
-    ;(before ? plan.replaced : plan.added).push(id)
+    ;(!before ? plan.added : how === 'mode' ? plan.moded : plan.replaced).push(id)
   }
   // D072: values kept as written and the groups' own words come in too; nothing in the source is left out
   const kept: Change[] = [
