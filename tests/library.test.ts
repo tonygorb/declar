@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import * as model from '../src/app/model.ts'
 import { keptIn, sameText, settingLine, tokensIn, variesBy } from '../src/app/model.ts'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
@@ -222,4 +223,24 @@ test('Duplicate records the Library release it came from', () => {
   const { proposal } = library.duplicateLibrary(target, 'tailwind', 'claude', 'Tester')
   store.decideProposal(target, proposal.id, 'apply')
   assert.equal(store.workspace(target).system.library?.id, 'tailwind')
+})
+
+test('A Library system says the same counts on its page as in the Duplicate dialog, from the store, and follows a rebuild', () => {
+  const storeCounts = model.counts
+  for (const entry of library.libraryIndex()) {
+    const { system } = library.librarySystem(entry.id)
+    const n = storeCounts({ system, proposals: [] } as never)
+    // The Duplicate dialog reads entry.counts; they are the store's own, by area
+    assert.deepEqual([entry.counts.color, entry.counts.typography, entry.counts.spacing, entry.counts.radius], [n.color, n.typography, n.spacing, n.radius], entry.id)
+    const repo = library.libraryRepo(library.libraryWorkspaceId(entry.id))!
+    const about = store.threads(repo).find(item => item.kind === 'library')!
+    assert.equal(about.messages[0].text, library.aboutText(entry), entry.id)
+    // A greeting written by an older build of the same release is brought up to date, the rest of the conversation kept
+    store.saveThread(repo, { ...about, messages: [{ ...about.messages[0], text: 'This is Primer, read-only: 855 colors in 14 themes.' }, { role: 'user', text: 'hi' }] })
+    library.libraryRepo(library.libraryWorkspaceId(entry.id))
+    const again = store.threads(repo).find(item => item.kind === 'library')!
+    assert.equal(again.messages[0].text, library.aboutText(entry))
+    assert.equal(again.messages[1].text, 'hi')
+    assert.match(library.aboutText(entry), new RegExp(entry.counts.color.toLocaleString('en-US') + ' colors'))
+  }
 })

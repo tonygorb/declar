@@ -63,9 +63,12 @@ export function keepDefaultThemes(system: System): System {
 }
 
 /** The one change: the system's modes, then every token, with the library's own words in the rationale. */
-export function libraryChange(id: string, themes: 'all' | 'default'): Draft {
-  const entry = libraryEntry(id)
-  const source = librarySystem(id).system
+/** Another release of a Library system than the one the Library ships: only the dev seed (scripts/library/seed-release.ts)
+ *  passes one, so a test repo gets a genuine Duplicate of an older release */
+export type Release = { entry: LibraryEntry; system: System }
+export function libraryChange(id: string, themes: 'all' | 'default', release?: Release): Draft {
+  const entry = release?.entry ?? libraryEntry(id)
+  const source = release?.system ?? librarySystem(id).system
   const system = themes === 'default' ? keepDefaultThemes(source) : source
   const modes = modesOf(system)
   const changes: Change[] = [
@@ -115,11 +118,11 @@ export function themesQuestion(entry: LibraryEntry, proposal: string): NonNullab
 }
 
 /** Duplicate a Library system into a repo: one pending change and the conversation that explains it. */
-export function duplicateLibrary(repo: Repo, id: string, provider: Provider, author: string) {
-  const entry = libraryEntry(id)
+export function duplicateLibrary(repo: Repo, id: string, provider: Provider, author: string, release?: Release) {
+  const entry = release?.entry ?? libraryEntry(id)
   const thread: Thread = { id: randomUUID(), title: 'Duplicate ' + entry.name, provider, created: new Date().toISOString(), kind: 'library', messages: [] }
   const asked = entry.modes.length > 2
-  const proposal = draftProposal(repo, libraryChange(id, 'all'), author, undefined, { kind: 'library', id, thread: thread.id, ...(asked ? {} : { themes: 'all' as const }) })
+  const proposal = draftProposal(repo, libraryChange(id, 'all', release), author, undefined, { kind: 'library', id, thread: thread.id, ...(asked ? {} : { themes: 'all' as const }) })
   const { counts } = entry
   thread.messages = [
     { role: 'user', text: `Duplicate ${entry.name} into ${repo.name}.` },
@@ -192,12 +195,12 @@ export function keepLibraryToken(repo: Repo, proposalId: string, token: string, 
 }
 
 /** The answer to the themes question: set on the pending change, and written into the conversation. */
-export function answerLibrary(repo: Repo, proposalId: string, themes: 'all' | 'default') {
+export function answerLibrary(repo: Repo, proposalId: string, themes: 'all' | 'default', release?: Release) {
   const proposal = proposalsOf(repo).find(item => item.id === proposalId)
   if (!proposal || proposal.origin?.kind !== 'library') throw new Error('This change has no question to answer.')
   const { origin } = proposal
-  const entry = libraryEntry(origin.id)
-  const draft = libraryChange(origin.id, themes)
+  const entry = release?.entry ?? libraryEntry(origin.id)
+  const draft = libraryChange(origin.id, themes, release)
   const next = updateProposal(repo, proposalId, item => ({ ...item, ...(themes !== origin.themes ? { changes: draft.changes, before: draft.changes.map(() => null) } : {}), origin: { ...origin, themes } }))
   const thread = threads(repo).find(item => item.id === origin.thread)
   if (thread) {
@@ -242,28 +245,39 @@ export const libraryWorkspaceId = (id: string) => createHash('sha256').update('l
 export const isLibraryRepo = (repo: Repo) => repo.path.startsWith(root + '/')
 export const libraryOf = (repo: Repo) => isLibraryRepo(repo) ? repo.path.slice(root.length + 1) : undefined
 
+/** The greeting of a Library system's conversation, from the Library's own counts (the same the Duplicate dialog shows) */
+export function aboutText(entry: LibraryEntry) {
+  const { counts } = entry
+  const themes = entry.modes.length > 1 ? ` in ${entry.modes.length} themes` : ''
+  return `This is ${entry.org.endsWith('s') ? entry.org + '’' : entry.org + '’s'} ${entry.name}, read-only: ${plural(counts.color, 'color')}${themes}, ${plural(counts.typography, 'type token')}, ${counts.spacing} spacing and ${counts.radius} radius values. Ask me anything about it, or duplicate it into your repo to make it yours.`
+}
+const hashes = new Map<string, string>()
+/** The Library file's own hash, so a rebuild of the same release is seen */
+function libraryHash(id: string) {
+  if (!hashes.has(id)) hashes.set(id, createHash('sha1').update(readFileSync(join(dir, id + '.json.gz'))).digest('hex').slice(0, 12))
+  return hashes.get(id)!
+}
 /** The workspace for a Library system's id, written to disk on first use; undefined when the id is not a Library system's. */
 export function libraryRepo(workspaceId: string, provider: Provider = 'claude'): Repo | undefined {
   const entry = libraryIndex().find(item => libraryWorkspaceId(item.id) === workspaceId)
   if (!entry) return undefined
   const repo: Repo = { id: workspaceId, name: entry.name, path: join(root, entry.id), branch: 'main' }
   const file = join(repo.path, '.declar', 'system.json'), mark = join(repo.path, '.declar', 'package.txt')
-  if (!existsSync(file) || !existsSync(mark) || readFileSync(mark, 'utf8') !== entry.package) {
+  // The copy on disk follows the Library's own file, not only its package name: a rebuild of the same release (a new area
+  // rule, more of the source read) changes the counts and the tokens, and the read-only copy and its greeting follow
+  const stamp = entry.package + ' ' + libraryHash(entry.id)
+  const stale = !existsSync(file) || !existsSync(mark) || readFileSync(mark, 'utf8') !== stamp
+  if (stale) {
     mkdirSync(join(repo.path, '.declar'), { recursive: true })
     writeFileSync(file, JSON.stringify(librarySystem(entry.id).system, null, 2) + '\n')
-    writeFileSync(mark, entry.package)
+    writeFileSync(mark, stamp)
   }
-  if (!threads(repo).length) {
-    const { counts } = entry
-    const themes = entry.modes.length > 1 ? ` in ${entry.modes.length} themes` : ''
-    saveThread(repo, {
-      id: randomUUID(), title: 'About ' + entry.name, provider, created: new Date().toISOString(), kind: 'library',
-      messages: [{
-        role: 'assistant',
-        text: `This is ${entry.org.endsWith('s') ? entry.org + '’' : entry.org + '’s'} ${entry.name}, read-only: ${plural(counts.color, 'color')}${themes}, ${plural(counts.typography, 'type token')}, ${counts.spacing} spacing and ${counts.radius} radius values. Ask me anything about it, or duplicate it into your repo to make it yours.`,
-        next: [{ icon: 'copy', label: 'Duplicate', action: 'duplicate' }, { icon: 'palette', label: 'Open Color', action: 'open:color' }]
-      }]
-    })
-  }
+  const about = threads(repo).find(item => item.kind === 'library')
+  const text = aboutText(entry)
+  if (!about) saveThread(repo, {
+    id: randomUUID(), title: 'About ' + entry.name, provider, created: new Date().toISOString(), kind: 'library',
+    messages: [{ role: 'assistant', text, next: [{ icon: 'copy', label: 'Duplicate', action: 'duplicate' }, { icon: 'palette', label: 'Open Color', action: 'open:color' }] }]
+  })
+  else if (about.messages[0]?.role === 'assistant' && about.messages[0].text !== text) saveThread(repo, { ...about, messages: [{ ...about.messages[0], text }, ...about.messages.slice(1)] })
   return repo
 }

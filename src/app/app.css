@@ -318,7 +318,9 @@ button.d-tk { border: 0; cursor: pointer; }
 .lupd .also { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 16px 0; border-top: 1px solid var(--line); font: var(--type-body); color: var(--ink-2); } .lupd .also b { color: var(--ink); font-weight: 500; }
 /* Phone: the tiles, then the name and values under them, Keep current at the right */
 .phone .lupd .d-tabs button { display: inline-flex; }
-@media (max-width: 599px) { .lupd .ur { grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; padding: 12px 0; } .lupd .ur .vl { grid-column: 1 / 2; grid-row: 2; align-self: center; } .lupd .ur > :last-child { grid-column: 2; grid-row: 2; justify-self: end; } .lupd .ur .vl { grid-column: 1 / 2; } }
+/* sc-phone-library-replaces (approved 13 Dec 21:49): tiles and name on line 1; the value, then Keep current or Kept · Undo at the right */
+@media (max-width: 599px) { .lupd .ur { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "pv nm nm" "vl vl kp"; column-gap: 12px; row-gap: 8px; padding: 12px 0; min-height: 0; }
+  .lupd .ur .pv { grid-area: pv; } .lupd .ur .nm { grid-area: nm; min-width: 0; } .lupd .ur .vl { grid-area: vl; min-width: 0; } .lupd .ur > .d-btn, .lupd .ur > .kp, .lupd .ur > span:last-child { grid-area: kp; justify-self: end; } }
 
 /* A destructive menu item, text and icon in the danger color (Remove from Declar) */
 .d-menu .it.danger, .d-menu .it.danger .i, .d-menu .it.danger svg { color: var(--danger); }
