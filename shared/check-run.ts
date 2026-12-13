@@ -1,0 +1,88 @@
+// Check's run (D042), shared by the server and the browser demo: the steps, the run they make, and what Declar says about it.
+import { check, checkSteps, joinSteps, unsteppedAreas, type Area, type CheckResult, type CheckStep, type Finding, type Source } from './check.ts'
+import { applyChanges, type Proposal, type System } from './system.ts'
+
+export type CheckRun = CheckResult & { at: string; seconds: number; revision: string; version: number; thread?: string; fixes: Record<string, Finding>
+  /** Steps that couldn't run: never counted as findings, never clean, each with its reason and a Try again that re-runs only it */
+  failed?: { label: string; areas: Area[]; reason: string }[] }
+/** What the work stage hears while Check runs (sc-check-working): a step starts, ends, or fails; then the run. */
+export type CheckEvent = { type: 'step'; label: string; state: 'n' | 'd' | 'e' } | { type: 'done'; run: CheckRun } | { type: 'error'; text: string }
+const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+
+/** Check, step by step, on a system and its app's code: each step yields as it starts and as it ends, a failed step is
+ *  reported and skipped, then the run. The server (server/check.ts) and the browser demo run the same steps. */
+export function* runCheckSteps(input: { system: System; code: Source[]; revision: string; version: number; proposals: Proposal[]; previous: CheckRun | null }, options: { retry?: boolean; checkStep?: (step: CheckStep) => CheckResult } = {}): Generator<CheckEvent, CheckRun> {
+  const started = Date.now()
+  const { system, code, revision, previous } = input
+  // Try again re-runs only the steps that failed, on the same system; anything else is a whole run
+  const retrying = options.retry && previous?.failed?.length && previous.revision === revision ? previous.failed.map(f => f.label) : undefined
+  const runStep = options.checkStep ?? ((step: CheckStep) => check(system, code, { only: { areas: step.areas, mode: step.mode } }))
+  const parts: CheckResult[] = []
+  const failed: NonNullable<CheckRun['failed']> = []
+  if (retrying && previous) {
+    // The last run's findings stand, except the retried steps' own (for contrast in one mode, only that mode's pairs)
+    const redo = checkSteps(system).filter(step => retrying.includes(step.label))
+    const kept = previous.findings.flatMap(finding => {
+      const step = redo.find(item => item.areas.includes(finding.area))
+      if (!step) return [finding]
+      if (finding.kind !== 'contrast' || step.mode === undefined) return []
+      const pairs = finding.pairs!.filter(pair => !redo.some(item => item.mode === pair.mode))
+      return pairs.length ? [{ ...finding, pairs }] : []
+    })
+    parts.push({ findings: kept, clean: [], files: previous.files, paths: previous.paths, tokens: previous.tokens, modes: previous.modes })
+  }
+  for (const step of checkSteps(system).filter(step => !retrying || retrying.includes(step.label))) {
+    yield { type: 'step', label: step.label, state: 'n' }
+    try { parts.push(runStep(step)); yield { type: 'step', label: step.label, state: 'd' } }
+    catch (error) { failed.push({ label: step.label, areas: step.areas, reason: (error as Error).message || 'it stopped with no reason given' }); yield { type: 'step', label: step.label, state: 'e' } }
+  }
+  // Unused and duplicate tokens in the areas no step names
+  if (!retrying) try { parts.push(check(system, code, { only: { areas: unsteppedAreas } })) } catch { /* nothing to show for them */ }
+  const result = joinSteps(system, code, parts, failed.flatMap(f => f.areas))
+  // A contrast failure a pending change already fixes: the row says Review fix, and Declar says so
+  for (const finding of result.findings) {
+    if (finding.kind !== 'contrast') continue
+    const fix = input.proposals.find(p => p.status === 'pending' && p.changes.some(c => c.kind === 'token') && (() => { try { return !check(applyChanges(system, p.changes), code).findings.some(g => g.id === finding.id) } catch { return false } })())
+    if (fix) finding.fixedBy = fix.id
+  }
+  return { ...result, ...(failed.length ? { failed } : {}), at: new Date().toISOString(), seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), revision, version: input.version, fixes: previous?.fixes ?? {}, thread: previous?.thread }
+}
+/** Whether a run re-ran only the steps that failed (Try again) */
+export const retried = (previous: CheckRun | null, revision: string, retry?: boolean) => !!(retry && previous?.failed?.length && previous.revision === revision)
+/** Declar's reply to a run, with Try again when a step couldn't run */
+export const checkReply = (run: CheckRun) => ({ role: 'assistant' as const, text: answer(run), ...(run.failed?.length ? { next: [{ icon: 'arrows-clockwise', label: 'Try again', action: 'check-retry' }] } : {}) })
+
+// Declar's reply: how many, the kinds, and what the first action does. Nothing changes until a change is applied.
+function answer(run: CheckRun) {
+  // One sentence per step that couldn't run, after the findings (D042: its Try again is the next step under the reply)
+  const couldnt = (run.failed ?? []).map(f => ' I couldn’t check ' + f.label + ': ' + f.reason.replace(/[.\s]+$/, '') + '.').join('')
+  return (found(run) + couldnt).trim()
+}
+function found(run: CheckRun) {
+  if (!run.findings.length) return 'No findings. ' + plural(run.tokens, 'token') + ' checked against ' + plural(run.files, 'file') + (run.modes.length > 1 ? ', in ' + run.modes.join(' and ') : '') + '.'
+  const kinds = [
+    [run.findings.filter(f => f.kind === 'contrast').length, 'contrast'],
+    [run.findings.filter(f => f.kind === 'hard-coded').length, 'value written out where a token fits', 'values written out where a token fits'],
+    [run.findings.filter(f => f.kind === 'type-scale').length, 'type scale to make', 'type scales to make'],
+    [run.findings.filter(f => f.kind === 'duplicate').length, 'duplicate'],
+    [run.findings.filter(f => f.kind === 'unused').length, 'group of unused tokens', 'groups of unused tokens']
+  ].filter(([n]) => n) as [number, string, string?][]
+  const first = run.findings.find(f => f.kind === 'hard-coded' && f.places)
+  const fixed = run.findings.filter(f => f.fixedBy)
+  return plural(run.findings.length, 'finding') + ', listed on the right: ' + kinds.map(([n, one, many]) => n + ' ' + (one === 'contrast' ? (n === 1 ? 'contrast failure' : 'contrast failures') : n === 1 ? one : many ?? one + 's')).join(', ') + '.'
+    + (fixed.length ? ' ' + fixed.map(f => f.token + (f.pairs?.[0]?.mode ? ' in ' + [...new Set(f.pairs.map(p => p.mode))].join(' and ') : '')).join(' and ') + ' already ' + (fixed.length === 1 ? 'has a pending fix.' : 'have pending fixes.') : '')
+    + (first ? ' “' + first.action + '” drafts one change for ' + (first.places!.length === 1 ? 'the one place.' : 'all ' + first.places!.length + ' places.') : '') + ' Nothing changes until you apply it.'
+}
+
+/** What Declar says once a finding's change is drafted */
+export function draftedLine(finding: Finding, title: string) {
+  const lines = finding.kind === 'hard-coded' ? finding.places?.length : 0
+  return lines
+    ? 'Drafted it: ' + (lines === 1 ? 'the place that writes ' : 'the ' + lines + ' places that write ') + finding.literal + ' would read ' + finding.token + '.' + (finding.sub.includes('Dark') ? '' : ' Nothing would look different; the values already match.') + (finding.left?.count ? ' I left ' + finding.left.count + ' other ' + finding.literal + ' values alone and say why on the right.' : '')
+    : 'Drafted it: ' + title.charAt(0).toLowerCase() + title.slice(1) + '.'
+}
+/** What Declar says once a finding's change is applied */
+export function appliedLine(finding: Finding, version: number) {
+  if (finding.kind === 'hard-coded' && finding.places) return 'Applied. ' + (finding.places.length === 1 ? 'The place now reads ' : 'The ' + finding.places.length + ' places now read ') + finding.token + ', as version ' + version + '.' + (finding.sub.includes('follow the token') ? '' : ' Nothing looks different.') + ' Publishing opens it as a pull request.'
+  return 'Applied, as version ' + version + '.'
+}
