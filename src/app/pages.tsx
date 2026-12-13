@@ -9,7 +9,7 @@ import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { authorName, counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
 import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
-import { Dialog, Popover, cx, toast } from './shell.tsx'
+import { Dialog, Popover, cx, toast, useExit } from './shell.tsx'
 import { droppedFiles, hasFiles } from './figma.tsx'
 import { Empty } from './states.tsx'
 
@@ -163,7 +163,9 @@ export function Search({ close, projects, workspace, threads, onEntry }: {
   useEffect(() => setIndex(0), [query])
   useEffect(() => { const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (query) setQuery(''); else close() } }; document.addEventListener('keydown', key); return () => document.removeEventListener('keydown', key) }, [query, close])
   const pick = (row?: typeof flat[number]) => { if (!row) return; close(); row.to() }
-  return <div className="scrim top" onPointerDown={e => { if (e.target === e.currentTarget) close() }}>
+  const scrim = useRef<HTMLDivElement>(null)
+  useExit(scrim)
+  return <div ref={scrim} className="scrim top" onPointerDown={e => { if (e.target === e.currentTarget) close() }}>
     <div className="d-search" role="dialog" aria-label="Search">
       <div className="in"><Icon name="magnifying-glass" /><input autoFocus value={query} placeholder="Search" aria-label="Search" onChange={e => setQuery(e.target.value)}
         onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setIndex(Math.min(flat.length - 1, index + 1)) } if (e.key === 'ArrowUp') { e.preventDefault(); setIndex(Math.max(0, index - 1)) } if (e.key === 'Enter') pick(flat[index]) }} /></div>

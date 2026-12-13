@@ -211,6 +211,10 @@ button.d-tk { border: 0; cursor: pointer; }
 .d-menu { animation: d-menu-in var(--dur-mid) var(--ease) both; transform-origin: var(--menu-origin, top left); }
 .scrim { animation: d-fade var(--dur) var(--ease) both; }
 .scrim > .d-dialog { animation: d-dialog-in var(--dur) var(--ease) both; }
+/* Exits fade only, in --dur-fast; the closed stand-in is inert and hidden from assistive tech (useExit in shell.tsx) */
+@keyframes d-fade-out { to { opacity: 0; } }
+[data-state="closed"] { animation: d-fade-out var(--dur-fast) var(--ease) both; pointer-events: none; }
+[data-state="closed"] > .d-dialog, [data-state="closed"] > .d-search { animation: none; }
 /* Skeletons: the exact shape, on --inset, with one soft band in the mode's hover tint crossing each bar at an even pace in the
    first half of the cycle and resting out of sight for the rest, so the loop never jumps (notes #224, #225). The sheen
    is this one keyframes rule and the one animation line below. */

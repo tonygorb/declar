@@ -217,6 +217,31 @@ export function Select<T extends string>({ value, options, onChange, label, extr
 }
 
 // ---------- Popovers and dialogs
+// ---------- Exits (D081, the design's "D081 build" answer): a closing menu, popover or dialog changes state at once. In the same
+// moment it is marked closed, inert and hidden from assistive tech, and focus goes back to what opened it; then its picture fades
+// for --dur-fast and is removed. Callers keep unmounting as they always did: the closing node leaves a stand-in that fades.
+// Under reduced motion the exit is instant.
+const calmExit = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : undefined
+export function useExit(node: React.RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : undefined
+    return () => {
+      const el = node.current
+      if (!el?.parentNode) return
+      const focused = document.activeElement
+      if (opener?.isConnected && !el.contains(opener) && (!focused || focused === document.body || el.contains(focused))) opener.focus({ preventScroll: true })
+      if (calmExit?.matches) return
+      const ghost = el.cloneNode(true) as HTMLElement
+      for (const withId of [ghost, ...ghost.querySelectorAll('[id]')]) withId.removeAttribute('id')
+      ghost.dataset.state = 'closed'; ghost.inert = true; ghost.setAttribute('aria-hidden', 'true')
+      el.parentNode.insertBefore(ghost, el.nextSibling)
+      const done = () => ghost.remove()
+      ghost.addEventListener('animationend', event => { if (event.target === ghost) done() })
+      setTimeout(done, 200)
+    }
+  }, [node])
+}
+
 export function Popover({ className, style, close, children }: { className: string; style?: React.CSSProperties; close: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -234,6 +259,7 @@ export function Popover({ className, style, close, children }: { className: stri
     menu.style.setProperty('--menu-origin', (below ? 'top ' : 'bottom ') + (right ? 'right' : 'left'))
     menu.style.setProperty('--menu-dy', below ? '-4px' : '4px')
   }, [])
+  useExit(box)
   return <div ref={box} className={className} style={style} role="menu">{children}</div>
 }
 
@@ -256,7 +282,8 @@ function splitActs(children: ReactNode) {
 export function Dialog({ title, lede, icon, width = 520, danger, close, children, head }: {
   title: string; lede?: ReactNode; icon?: string; width?: number; danger?: boolean; close: () => void; children: ReactNode; head?: ReactNode
 }) {
-  const box = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLDivElement>(null), scrim = useRef<HTMLDivElement>(null)
+  useExit(scrim)
   useEffect(() => {
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
     document.addEventListener('keydown', key)
@@ -265,7 +292,7 @@ export function Dialog({ title, lede, icon, width = 520, danger, close, children
     if (field) field.focus(); else box.current?.focus()
     return () => document.removeEventListener('keydown', key)
   }, [close])
-  return <div className="scrim" onPointerDown={event => { if (event.target === event.currentTarget) close() }}>
+  return <div ref={scrim} className="scrim" onPointerDown={event => { if (event.target === event.currentTarget) close() }}>
     <div ref={box} tabIndex={-1} className={cx('d-dialog', icon && 'has-head')} data-danger={danger ? '1' : undefined} style={{ width }} role="dialog" aria-modal="true" aria-label={title}>
       {head ?? <>
         {icon && <button className="dx" onClick={close} aria-label="Close"><Icon name="x" size={14} /></button>}

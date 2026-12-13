@@ -10,7 +10,7 @@ import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, Tile } from './icons.tsx'
 import { useSkeleton } from './skeleton.ts'
 import { ago } from './pages.tsx'
-import { cx, useEdgeCut } from './shell.tsx'
+import { cx, useEdgeCut, useExit } from './shell.tsx'
 import './settings.css'
 
 export const settingsTabs = [['user-circle', 'Profile'], ['robot', 'Agents'], ['gauge', 'Usage'], ['plugs-connected', 'Outside agents'],
@@ -245,9 +245,11 @@ export function ShortcutsDialog({ close }: { close: () => void }) {
     addEventListener('keydown', key); box.current?.focus()
     return () => removeEventListener('keydown', key)
   }, [close])
+  const scrim = useRef<HTMLDivElement>(null)
+  useExit(scrim)
   const k = (text: string, ...keys: string[]) => <div className="kr" key={text}><span>{text}</span><span className="k">{keys.map((key, i) => <i key={i}>{key}</i>)}</span></div>
   const g = (title: string, rows: ReactNode[]) => <section><h4>{title}</h4><div className="kb">{rows}</div></section>
-  return <div className="scrim" onPointerDown={event => { if (event.target === event.currentTarget) close() }}>
+  return <div ref={scrim} className="scrim" onPointerDown={event => { if (event.target === event.currentTarget) close() }}>
     <div ref={box} className="d-dialog kdlg" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabIndex={-1}>
       <div className="kh"><h3>Keyboard shortcuts</h3><span className="sp" /><button className="d-ib" aria-label="Close" onClick={close}><Icon name="x" /></button></div>
       <div className="kc">
