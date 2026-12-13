@@ -52,7 +52,7 @@ test('every D drawn in the source is the D013 path, and no older mark is left', 
   }
 })
 
-test('every Declar tile is dark in Dark mode (D013 final: gray-800 tile, light D, faint top rim; never a white tile)', () => {
+test('every Declar tile is the graphite tile in Light and Dark (D013; 13 Dec 23:14: gray-800 tile, light D, faint top rim; never ink or white)', () => {
   const tsx: string[] = []
   const walk = (dir: string) => { for (const name of readdirSync(dir)) { const path = join(dir, name); if (statSync(path).isDirectory()) walk(path); else if (/\.tsx$/.test(name)) tsx.push(path) } }
   walk(join(root, 'src/app'))
@@ -61,10 +61,10 @@ test('every Declar tile is dark in Dark mode (D013 final: gray-800 tile, light D
   for (const path of tsx) for (const m of readFileSync(path, 'utf8').matchAll(/className="([\w-]+)"[^>]*>\s*<(?:Logo\b|Icon name="logo")/g)) tiles.add(m[1])
   assert.ok(tiles.size >= 4, [...tiles].join(', '))
   const css = readFileSync(join(root, 'src/app/hub/components.css'), 'utf8')
-  const rule = /\[data-theme="dark"\] :is\(([^)]*)\) \{ background: #282828; color: #f5f5f5; box-shadow: inset 0 \.5px 0 rgb\(255 255 255 \/ \.14\); \}/.exec(css)
-  assert.ok(rule, 'the dark tile rule')
+  const rule = /\n:is\(([^)]*)\) \{ background: #282828; color: #f5f5f5; box-shadow: inset 0 \.5px 0 rgb\(255 255 255 \/ \.14\); \}/.exec(css)
+  assert.ok(rule, 'the tile rule, with no theme selector')
   const listed = rule![1].split(',').map(item => item.trim().split(' ').pop()!.replace(/^\./, ''))
-  for (const tile of tiles) assert.ok(listed.includes(tile), tile + ' has no dark tile in Dark')
+  for (const tile of tiles) assert.ok(listed.includes(tile), tile + ' has no graphite tile')
 })
 
 test('two projects with one title each add their folder, and only then', () => {
