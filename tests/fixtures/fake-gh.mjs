@@ -17,7 +17,12 @@ const fail = message => { process.stderr.write(message + '\n'); process.exit(1) 
 if (existsSync(join(dir, 'signed-out'))) fail('You are not logged into any GitHub hosts. To log in, run: gh auth login')
 const [a, b] = args
 // state.delayMs: answer as slowly as a real gh on a big account (Clone's timing check, 13 Dec)
-if (state.delayMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, state.delayMs)
+if (state.delayMs) {
+  // Each slow call's start and end, so a test can see which calls ran at the same time without timing the whole read
+  const start = Date.now()
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, state.delayMs)
+  appendFileSync(join(dir, 'spans.jsonl'), JSON.stringify({ call: args.slice(0, 3).join(' '), start, end: Date.now() }) + '\n')
+}
 if (a === 'api' && b === 'user') console.log('tester')
 // The organizations in state.orgs (none by default)
 else if (a === 'api' && b === 'user/orgs') console.log((state.orgs ?? []).join('\n'))

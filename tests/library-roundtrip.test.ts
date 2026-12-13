@@ -1,7 +1,9 @@
 // D072: each Library system is checked against its published package. Source in (the converter's DTCG document, read
 // from the package), Declar's export out, 0 differences in every mode and count in = kept; and every color Primer publishes
-// for each of its themes comes out of Declar's system with the same value. Needs the packages (npm pack, cached).
+// for each of its themes comes out of Declar's system with the same value. The default suite reads the pinned package files
+// in tests/fixtures/packages and never the network; npm run test:registry checks the same against the registry.
 import assert from 'node:assert/strict'
+if (!process.env.DECLAR_LIBRARY_REGISTRY) process.env.DECLAR_LIBRARY_OFFLINE = '1'
 import { test } from 'node:test'
 import { applyChanges, emptySystem, importChanges, importTokens, resolveToken, writeDtcg, writeResolver } from '../shared/system.ts'
 import * as primer from '../scripts/library/primer.ts'

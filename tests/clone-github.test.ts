@@ -102,14 +102,12 @@ test('the list reads each owner once, all at once, and runs no git per repo on t
     execFileSync('git', ['init', '-q'], { cwd: path })
     execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/acme/many-' + i + '.git'], { cwd: path })
   }
-  writeFileSync(join(root, 'gh', 'state.json'), JSON.stringify({ next: 1, prs: [], orgs: ['zeta', 'acme'], delayMs: 250, repos: [
+  writeFileSync(join(root, 'gh', 'state.json'), JSON.stringify({ next: 1, prs: [], orgs: ['zeta', 'acme'], delayMs: 600, repos: [
     { nameWithOwner: 'tester/app', isPrivate: true }, ...Array.from({ length: 12 }, (_, i) => ({ nameWithOwner: 'acme/many-' + i, isPrivate: false })), { nameWithOwner: 'zeta/web', isPrivate: true }] }))
   const path = process.env.PATH
   process.env.PATH = bin + ':' + path
-  writeFileSync(join(root, 'gh', 'calls.jsonl'), '')
-  const started = Date.now()
+  writeFileSync(join(root, 'gh', 'calls.jsonl'), ''); writeFileSync(join(root, 'gh', 'spans.jsonl'), '')
   const found = await githubRepos()
-  const took = Date.now() - started
   process.env.PATH = path
   rmSync(join(root, 'gh', 'state.json'))
   assert.ok(found.state === 'ready')
@@ -117,6 +115,11 @@ test('the list reads each owner once, all at once, and runs no git per repo on t
   assert.equal(existsSync(log), false, 'no git process runs while the list is read')
   const calls = readFileSync(join(root, 'gh', 'calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line).slice(0, 3).join(' '))
   assert.deepEqual(calls.sort(), ['api user --jq', 'api user/orgs --jq', 'repo list --limit', 'repo list acme', 'repo list zeta'])
-  // Five gh calls of 250 ms each: two rounds when they run together, five one after another
-  assert.ok(took < 5 * 250, `read in ${took} ms`)
+  // All at once: the owners' lists run at the same time (each starts before the other ends), as do the two account reads.
+  // Measured by the calls' own start and end, not by the whole read's time, so a busy machine can't fail it.
+  const spans = readFileSync(join(root, 'gh', 'spans.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line) as { call: string; start: number; end: number })
+  const span = (call: string) => spans.find(item => item.call === call)!
+  const together = (a: string, b: string) => span(a).start < span(b).end && span(b).start < span(a).end
+  assert.ok(together('repo list acme', 'repo list zeta'), 'the owners are read together')
+  assert.ok(together('api user --jq', 'api user/orgs --jq'), 'the account and its orgs are read together')
 })
