@@ -1,6 +1,6 @@
 // Finding repos on this computer, for New project and First run ("Repos on this Mac", "Choose another folder").
 import { execFile } from 'node:child_process'
-import { existsSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { getRepo, proposalsOf, readSystem } from './store.ts'
@@ -17,16 +17,26 @@ export function folderInfo(path: string): Repo & { held?: number } {
   const repo = getRepo(path)
   return { ...repo, ...held(repo) }
 }
+// The app's stack, as the first run's rows name it (sc-first-run-repo: "~/Projects/declar · React and Vite"), from the
+// package.json dependencies; nothing when there is no package.json or none of these
+const frameworks: [string, string][] = [['next', 'Next.js'], ['nuxt', 'Nuxt'], ['@remix-run/react', 'Remix'], ['astro', 'Astro'], ['@sveltejs/kit', 'SvelteKit'], ['@angular/core', 'Angular'], ['vue', 'Vue'], ['svelte', 'Svelte'], ['solid-js', 'Solid'], ['react', 'React']]
+export function stackOf(path: string) {
+  let deps: Record<string, string>
+  try { const pkg = JSON.parse(readFileSync(join(path, 'package.json'), 'utf8')); deps = { ...pkg.dependencies, ...pkg.devDependencies } } catch { return undefined }
+  const framework = frameworks.find(([name]) => name in deps)?.[1]
+  const tool = 'vite' in deps && !['Nuxt', 'Remix', 'Astro', 'SvelteKit'].includes(framework ?? '') ? 'Vite' : undefined
+  return [framework, tool].filter(Boolean).join(' and ') || undefined
+}
 /** The repos New project offers; held is the version of a system the repo already has (D065, sc-new-project-existing) */
-export function localRepos(): (Repo & { modified: number; held?: number })[] {
-  const found = new Map<string, Repo & { modified: number; held?: number }>()
+export function localRepos(): (Repo & { modified: number; held?: number; stack?: string })[] {
+  const found = new Map<string, Repo & { modified: number; held?: number; stack?: string }>()
   for (const root of roots.map(name => join(homedir(), name))) {
     let names: string[]
     try { names = readdirSync(root) } catch { continue }
     for (const name of names) {
       const path = join(root, name)
       if (name.startsWith('.') || !existsSync(join(path, '.git'))) continue
-      try { const repo = getRepo(path); found.set(repo.id, { ...repo, modified: statSync(join(path, '.git')).mtimeMs, ...held(repo) }) } catch { /* not a readable repo */ }
+      try { const repo = getRepo(path); found.set(repo.id, { ...repo, modified: statSync(join(path, '.git')).mtimeMs, ...held(repo), stack: stackOf(repo.path) }) } catch { /* not a readable repo */ }
     }
   }
   return [...found.values()].sort((a, b) => b.modified - a.modified).slice(0, 20)

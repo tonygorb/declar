@@ -67,3 +67,16 @@ test('a model picked in the first run is kept only with OpenCode', () => {
   assert.equal(store.setProfile({ ...base, provider: 'claude', model: 'ollama/qwen3-coder' }).model, undefined)
   assert.throws(() => store.setProfile({ ...base, provider: 'opencode', model: '--danger' }))
 })
+
+test('first run rows name the app’s stack from its package.json, and nothing when there is none', async () => {
+  const { writeFileSync } = await import('node:fs')
+  const { stackOf } = await import('../server/folders.ts')
+  const app = join(root, 'stack-app'); mkdirSync(app)
+  assert.equal(stackOf(app), undefined)
+  writeFileSync(join(app, 'package.json'), JSON.stringify({ dependencies: { react: '19' }, devDependencies: { vite: '7' } }))
+  assert.equal(stackOf(app), 'React and Vite')
+  writeFileSync(join(app, 'package.json'), JSON.stringify({ dependencies: { next: '16', react: '19' } }))
+  assert.equal(stackOf(app), 'Next.js')
+  writeFileSync(join(app, 'package.json'), '{ not json')
+  assert.equal(stackOf(app), undefined)
+})

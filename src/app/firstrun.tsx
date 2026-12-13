@@ -69,7 +69,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   const step = Math.max(-1, Math.min(3, at - 2))
   const setStep = (next: number) => go(next + 2)
   const [agent, setAgent] = useState<Provider | 'none' | undefined>(() => at > 2 ? (noAgent ? 'none' : provider) : undefined)
-  const [repos, setRepos] = useState<(Repo & { modified: number })[]>()
+  const [repos, setRepos] = useState<(Repo & { modified: number; stack?: string })[]>()
   const [repo, setRepo] = useState<Workspace>()
   const [scan, setScan] = useState<Awaited<ReturnType<typeof api.scan>>>()
   const [start, setStart] = useState<Start>()
@@ -145,7 +145,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
     try {
       const opened = await api.open(path)
       setRepo(opened); setScan(await api.scan(opened.repo.id)); setStart(undefined); setResult(undefined); setStep(2)
-    } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+    // The first run never says "Git" (rev 1002): a folder that isn't a repo asks for the app's project folder, as its row does
+    } catch (e) { const message = (e as Error).message; setError(/Git repository/.test(message) ? 'Choose your app’s project folder.' : message) } finally { setBusy(false) }
   }
   const choose = async () => { const picked = await api.chooseFolder().catch(() => ({ path: undefined })); if (picked.path) await openRepo(picked.path) }
   const begin = async (way: Start) => {
@@ -183,7 +184,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   const q0 = 'Hi, I’m Declar. I’ll look after your app’s design system with you. What should I call you?'
   const q1 = `Thanks, ${you.trim()}. Next, your agent. ${found} I run the one you pick on your own plan. Which one?`
   const agentName = agent && agent !== 'none' ? engines.find(e => e.id === agent)!.name : ''
-  const q2 = (agentName ? `${agentName} it is, on your own sign-in. Next, your app` : 'Next, your app') + ': I keep its system inside its Git repo. Which repo?'
+  // rev 1002 (sc-first-run-repo): the app and its folder, never "Git" in the first run (D056)
+  const q2 = (agentName ? `${agentName} it is, on your own sign-in. Next, your app` : 'Next, your app') + ': I keep its system in the app’s own folder, next to its code. Which app?'
   const name = repo?.repo.name || ''
   const q3 = !repo ? '' : repo.initialized
     ? `${name} already has a system file with ${plural(Object.keys(repo.system.tokens).length, 'token')}. Last one: how do you want to start?`
@@ -238,9 +240,9 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
     thread.push(<Say key="q2" text={q2}>{step === 1 && !versions && <div className="pick"><p className="obnote">{noToolsLine}</p>
       <span>{/Mac/.test(navigator.platform) ? <button className="d-btn primary" onClick={() => void api.installTools()}>Install tools</button>
         : <a className="d-btn primary" href="https://git-scm.com/downloads" target="_blank" rel="noreferrer">Install tools</a>}</span></div>}
-      {step === 1 && versions && <Pick label={`Repos on ${here}`}>
-      {(repos || []).slice(0, 3).map(r => <Pk key={r.id} mark={<RepoTile />} title={r.name} line={home(r.path) + ' · ' + r.branch} right={r.id === best ? REC : undefined} disabled={busy} onClick={() => void openRepo(r.path)} />)}
-      <Pk mark={<Tile icon="folder-plus" color={tileColor.repo} />} title="Choose another folder" line="Any folder with a Git repo" disabled={busy} onClick={() => void choose()} />
+      {step === 1 && versions && <Pick label={`Apps on ${here}`}>
+      {(repos || []).slice(0, 3).map(r => <Pk key={r.id} mark={<RepoTile />} title={r.name} line={home(r.path) + (r.stack ? ' · ' + r.stack : '')} right={r.id === best ? REC : undefined} disabled={busy} onClick={() => void openRepo(r.path)} />)}
+      <Pk mark={<Tile icon="folder-plus" color={tileColor.repo} />} title="Choose another folder" line="Your app’s project folder" disabled={busy} onClick={() => void choose()} />
     </Pick>}{step === 1 && <button className="d-btn skip" disabled={busy} onClick={() => void skipRepo()}>Skip for now, look around first</button>}</Say>)
   }
   if (step >= 2 && repo) {
@@ -269,7 +271,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
     ;(first ?? composer.current)?.focus({ preventScroll: true })
   }, [step, typed, repos, connections === undefined])
   const pct = [4, 8, 34, 62, 100][step + 1]
-  const placeholder = ['Your name', 'Or name another agent or model', 'Or paste a repo path', 'Or describe the system you want', 'Ask about the result'][step + 1]
+  const placeholder = ['Your name', 'Or name another agent or model', 'Or paste a folder path', 'Or describe the system you want', 'Ask about the result'][step + 1]
   return <div className="ob" style={{ position: 'relative' }}>
     <i className="obp" style={{ width: pct + '%' }} />
     <div className="top"><span className="mark"><Logo size={14} /></span><span className="sp" style={{ flex: 1 }} /></div>

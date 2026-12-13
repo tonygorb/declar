@@ -58,7 +58,7 @@ export const api = {
   folder: (path: string) => request<Repo & { held?: number; scan: { file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string } }>('/api/folder', { path }),
   // With no project yet (the first run's repo step skipped, D068), Declar Starter is the one to look around in, read-only
   projects: (): Promise<Project[]> => isPublic ? Promise.resolve([exampleProject()]) : request<Project[]>('/api/projects').then(list => list.length ? list : [exampleProject()]),
-  repos: (): Promise<(Repo & { modified: number; held?: number })[]> => isPublic ? Promise.resolve([]) : request('/api/repos'),
+  repos: (): Promise<(Repo & { modified: number; held?: number; stack?: string })[]> => isPublic ? Promise.resolve([]) : request('/api/repos'),
   chooseFolder: (prompt?: 'repo' | 'system' | 'app') => request<{ path?: string }>('/api/choose-folder', { prompt }),
   // Clone from GitHub (frame clone-github)
   githubRepo: (q: string) => request<{ repo: { slug: string; private: boolean; local?: string; canPush?: boolean } | null }>('/api/github/repo?q=' + encodeURIComponent(q)),
