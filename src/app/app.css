@@ -149,3 +149,9 @@ html, body { margin: 0; background: var(--page); }
 /* Highlighted rows that touch keep 2px between them (12 Dec 23:50, "the classic gaps"; menus already use gap: 2px).
    Rows keep their height: the highlight is drawn inside a 1px clear edge at the top and the bottom of each row. */
 .pt .tr, .li { border-top: 1px solid transparent; border-bottom: 1px solid transparent; background-clip: padding-box; box-sizing: border-box; }
+/* The conversation scrolls in its window (12 Dec 23:57). The design's mock pins the thread to the bottom with
+   justify-content: flex-end and overflow: hidden; a live thread needs a scroller, and flex-end would hide its top, so the
+   first turn's auto margin does the pinning instead. */
+.left .d-thread { overflow-y: auto; overscroll-behavior: contain; justify-content: flex-start; }
+.left .d-thread > :first-child { margin-top: auto; }
+.d-thread:focus:not(:focus-visible) { outline: none; }

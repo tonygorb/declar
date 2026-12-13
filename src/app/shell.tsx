@@ -1,7 +1,7 @@
 // The app frame, drawn with the design's own markup and classes (tools/screens.py: sidebar, rail, appshell, conv, composer, shell;
 // tools/components.py: abar, area_menu, fbar, phead, toolbar). Class names stay the design's so hub/screens.css and
 // hub/components.css apply unchanged.
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { initialOf, type Project, type ProviderState } from '../../shared/workspace.ts'
 import { AgentMark, Icon, Logo, Wordmark, type AgentName } from './icons.tsx'
 import { go, href, type Area, areas, viewsOf } from './route.ts'
@@ -135,8 +135,20 @@ export function PageHead({ title, line, acts, up, tools }: { title: string; line
 export function Conversation({ name, color, menuOpen, onMenu, historyOpen, onHistory, onNew, children }: {
   name: string; color: string; menuOpen: boolean; onMenu: () => void; historyOpen: boolean; onHistory: () => void; onNew: () => void; children: ReactNode
 }) {
-  const end = useRef<HTMLDivElement>(null)
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) })
+  // The thread scrolls in its window (12 Dec 23:57: it couldn't). It follows the newest text while you're at the
+  // bottom, and keeps your place once you scroll up to read; scrolling back down picks the newest text up again.
+  const box = useRef<HTMLDivElement>(null)
+  const stuck = useRef(true)
+  const onScroll = () => { const el = box.current; if (el) stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24 }
+  // Sending, or opening another conversation, goes to the newest message
+  const asks = useRef(-1)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const n = el.querySelectorAll('.d-you').length
+    if (n !== asks.current) { asks.current = n; stuck.current = true }
+    if (stuck.current) el.scrollTop = el.scrollHeight
+  })
   return <div className="d-win">
     <div className="d-wh">
       <button className={cx('pjn', menuOpen && 'is-open')} onClick={onMenu} aria-expanded={menuOpen}>
@@ -145,7 +157,7 @@ export function Conversation({ name, color, menuOpen, onMenu, historyOpen, onHis
       <button className={cx('d-ib', historyOpen && 'is-on')} title="Conversations" aria-label="Conversations" onClick={onHistory}><Icon name="clock-counter-clockwise" /></button>
       <button className="d-ib" title="New conversation (⌘N)" aria-label="New conversation" onClick={onNew}><Icon name="plus" /></button>
     </div>
-    <div className="d-thread">{children}<div ref={end} /></div>
+    <div className="d-thread" ref={box} onScroll={onScroll} tabIndex={0} role="log" aria-label="Conversation">{children}</div>
   </div>
 }
 
