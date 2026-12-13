@@ -106,3 +106,13 @@ function blocks(node: Node) {
 
 export const rehypeReply = () => (tree: Node) => { shape(tree); blocks(tree) }
 
+
+/** Only a web address is ever a link's target (never javascript:, data: or a file) */
+export const webHref = (href: string) => /^https?:\/\//i.test(href)
+/** Plain text cut at each reference's shown name, the name carrying its address (the opening "Start from linear.app and are.na.") */
+export function linkParts(text: string, links: { label: string; href: string }[]): { text: string; href?: string }[] {
+  const usable = links.filter(link => link.label && webHref(link.href)).sort((a, b) => b.label.length - a.label.length)
+  if (!usable.length) return [{ text }]
+  const pattern = new RegExp('(' + usable.map(link => link.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')')
+  return text.split(pattern).filter(Boolean).map(part => { const link = usable.find(item => item.label === part); return link ? { text: part, href: link.href } : { text: part } })
+}

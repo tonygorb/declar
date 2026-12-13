@@ -12,7 +12,7 @@ process.env.PATH = join(import.meta.dirname, 'fixtures', 'bin') + ':' + process.
 const store = await import('../server/store.ts')
 const library = await import('../server/library.ts')
 const { compose } = await import('../server/composer.ts')
-const { extractFacts, publicUrl, readSheets, sheetLimits, stylesheetHrefs } = await import('../server/references.ts')
+const { extractFacts, openFont, publicUrl, readSheets, sheetLimits, stylesheetHrefs } = await import('../server/references.ts')
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 function repo(name: string) {
@@ -176,4 +176,53 @@ test('a references draft stores a value the same in every mode once, and each va
   assert.equal(referenceLine(space as never), 'No reference had one · Declar’s default')
   // A reference the draft wasn't given is never named as a source
   assert.equal(referenceLine(red as never), undefined)
+})
+
+// b1-recheck-96dfbe0: "I made a mistake in surface.sunken. Fixing it and resending.From are.na: …" A failed call's retry note
+// is the agent's working, not its answer
+test('a retry note after a failed call never reaches the reply', async () => {
+  const target = repo('retry')
+  process.env.FAKE_CLAUDE_RETRY = '1'
+  try { await run(target, { text: 'Start from settings-dark.png.', references: [image] }) } finally { delete process.env.FAKE_CLAUDE_RETRY }
+  const reply = store.threads(target)[0].messages.at(-1)!.text
+  assert.doesNotMatch(reply, /mistake|resending/)
+  assert.match(reply, /^A draft, shown on the right as one change\./)
+  assert.equal(store.workspace(target).proposals.length, 1)
+})
+
+// b1-recheck-96dfbe0: "Inter Variable" was called a private font. Open families come from google/fonts (shared/open-fonts.json)
+test('a self-hosted open font is the open family, not the site’s own; a private one stays the site’s own', () => {
+  assert.equal(openFont('Inter Variable'), 'Inter')
+  assert.equal(openFont('Inter Tight'), 'Inter Tight')
+  assert.equal(openFont('Playfair Display'), 'Playfair Display')
+  assert.equal(openFont('areal'), undefined)
+  const facts = extractFacts('https://linear.example/', '<style>@font-face{font-family:"Inter Variable";src:url(/fonts/inter.woff2)} @font-face{font-family:"areal";src:url(/a.woff2)} body{font-family:"Inter Variable",sans-serif} h1{font-family:areal}</style>', [])
+  assert.deepEqual(facts.fonts.map(font => [font.name, !!font.own]), [['Inter', false], ['areal', true]])
+})
+
+// b1-recheck-96dfbe0 item 4 and b1-redo-return item 3: each mode's value names where it came from, worked out again on every
+// revision from what Declar read (in that mode's theme first), never left over from an earlier take
+test('a draft value’s source is found per mode, with the theme, and follows a revision', async () => {
+  const { tidyDraft, referenceLine, referenceKey, hexColor } = await import('../shared/system.ts')
+  const facts: import('../shared/system.ts').ReferenceColors[] = [
+    { url: 'https://www.are.na/', read: '2026-12-13', colors: [{ hex: '#f5f1f0', source: '--colors-gray0' }, { hex: '#98dc89', source: '--colors-green' }], variables: {} },
+    { url: 'https://linear.app/', read: '2026-12-13', colors: [], variables: { '--color-bg-primary': '#08090a', '--color-bg-light': '#08090a' }, themes: { '--color-bg-primary': 'dark' } }
+  ]
+  const token = (light: string, dark: string, description: string) => ({ kind: 'token' as const, id: 'surface.canvas', value: { type: 'color' as const, value: hexColor(light), modes: { Dark: hexColor(dark) }, description } })
+  const [canvas] = tidyDraft([token('#f5f1f0', '#08090a', 'are.na · --colors-gray0 · 2026-12-13')], ['are.na', 'linear.app'], facts)
+  const source = (canvas.value as { extensions: Record<string, any> }).extensions[referenceKey]
+  assert.deepEqual(source, { from: 'are.na', source: '--colors-gray0', read: '2026-12-13', modes: { Dark: { from: 'linear.app', source: '--color-bg-primary', read: '2026-12-13', theme: 'dark' } } })
+  assert.equal(referenceLine(canvas.value as never), 'From are.na · Dark from linear.app')
+  // A revision whose Dark value is Are.na's green: the source moves with it, the stale description doesn't decide
+  const [revised] = tidyDraft([token('#f5f1f0', '#98dc89', 'linear.app · --color-bg-primary · 2026-12-13')], ['are.na', 'linear.app'], facts)
+  assert.equal(referenceLine(revised.value as never), 'From are.na')
+  // A value no reference has is Declar's default
+  const [own] = tidyDraft([token('#123456', '#08090a', '')], ['are.na', 'linear.app'], facts)
+  assert.equal(referenceLine(own.value as never), 'No reference had one · Declar’s default · Dark from linear.app')
+})
+
+test('a variable declared for a theme keeps the theme', () => {
+  const facts = extractFacts('https://example.com/', '<style>:root{--bg:#ffffff} [data-theme=dark]{--bg-dark:#08090a} body{background:var(--bg);color:var(--bg-dark)}</style>', [])
+  assert.deepEqual(facts.themes, { '--bg-dark': 'dark' })
+  assert.equal(facts.colors.find(item => item.hex === '#08090a')?.theme, 'dark')
 })

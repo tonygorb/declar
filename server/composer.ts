@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { applyChanges, exportSystem, searchSystem, section, tidyDraft, type EntryKind } from '../shared/system.ts'
+import { applyChanges, exportSystem, searchSystem, section, tidyDraft, type EntryKind, type ReferenceColors } from '../shared/system.ts'
 import { contrastNote } from '../shared/contrast.ts'
 import { providers, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
@@ -134,6 +134,7 @@ function claude(turn: Turn): Promise<void> {
     const calls = new Map<string, { name: string; input: any }>()
     let completed = false
     let streamed = false
+    let retrying = false, held = ''
     const finish = (error?: string) => {
       if (completed) return
       completed = true
@@ -147,24 +148,31 @@ function claude(turn: Turn): Promise<void> {
       if (message.type === 'system' && message.session_id) emit({ type: 'session', id: message.session_id })
       if (message.type === 'stream_event' && message.event?.delta?.type === 'text_delta') {
         streamed = true
-        emit({ type: 'delta', text: message.event.delta.text })
+        // After a tool call fails, what the agent says before its next call is a retry note ("I made a mistake in
+        // surface.sunken. Fixing it and resending."): held back, and dropped when it calls again (b1-recheck-96dfbe0)
+        if (retrying) held += message.event.delta.text
+        else emit({ type: 'delta', text: message.event.delta.text })
       }
       if (message.type === 'assistant') {
         for (const block of message.message?.content ?? []) {
           if (block.type !== 'tool_use') continue
+          held = ''; retrying = false
           calls.set(block.id, block)
           emit({ type: 'activity', text: activity(block.name) })
         }
       }
       if (message.type === 'user') {
         for (const block of message.message?.content ?? []) {
-          if (block.type !== 'tool_result' || block.is_error) continue
+          if (block.type !== 'tool_result') continue
+          if (block.is_error) { retrying = true; continue }
           const call = calls.get(block.tool_use_id)
           if (!call) continue
           {
             const raw = typeof block.content === 'string' ? block.content : block.content?.find((part: any) => part.type === 'text')?.text
             let result: unknown
             try { result = JSON.parse(raw) } catch { /* not JSON: no step */ }
+            // Declar's own tools answer a value they can't take with its issues: a failed call too
+            if (result && typeof result === 'object' && 'issues' in result) retrying = true
             const step = stepOf(call.name, call.input, result)
             if (step) emit({ type: 'step', step })
           }
@@ -180,6 +188,8 @@ function claude(turn: Turn): Promise<void> {
       }
       if (message.type === 'result') {
         if (message.is_error) return finish(message.result || message.errors?.join(' ') || 'Claude Code could not finish the turn.')
+        // A note after a failed call with no call after it is the agent's answer after all
+        if (held) emit({ type: 'delta', text: held })
         if (!streamed && message.result) emit({ type: 'delta', text: message.result })
         if (message.session_id) emit({ type: 'session', id: message.session_id })
         finish()
@@ -515,12 +525,12 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         if (pending) {
           try { foldIntoDraft(repo, pending.id, event.id); revised = true } catch { /* Reviewed meanwhile: keep the new one. */ }
           // A references draft stores each value once and with its source (b1-rerun-02fd62c)
-          if (revised && references) try { updateProposal(repo, pending.id, item => ({ ...item, changes: tidyDraft(item.changes, referenceNames) })) } catch { /* Reviewed meanwhile. */ }
+          if (revised && references) try { updateProposal(repo, pending.id, item => ({ ...item, changes: tidyDraft(item.changes, referenceNames, (facts ?? []) as ReferenceColors[]) })) } catch { /* Reviewed meanwhile. */ }
           if (revised) { if (!answer.proposals.includes(pending.id)) answer.proposals.push(pending.id); emit({ type: 'proposal', id: pending.id }); return }
         }
         if (references) {
           for (const earlier of thread.messages.flatMap(message => message.proposals ?? [])) { try { decideProposal(repo, earlier, 'reject') } catch { /* Already reviewed. */ } }
-          try { updateProposal(repo, event.id, item => ({ ...item, changes: tidyDraft(item.changes, referenceNames), origin: { kind: 'references', thread: thread.id } })) } catch { /* Not pending any more. */ }
+          try { updateProposal(repo, event.id, item => ({ ...item, changes: tidyDraft(item.changes, referenceNames, (facts ?? []) as ReferenceColors[]), origin: { kind: 'references', thread: thread.id } })) } catch { /* Not pending any more. */ }
         }
         answer.proposals.push(event.id)
       }

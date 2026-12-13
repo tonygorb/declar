@@ -61,3 +61,14 @@ test('a web address in a reply is a link (GitHub autolink literals); code and Ma
   const source = (await import('node:fs')).readFileSync(new URL('../src/app/reply.tsx', import.meta.url), 'utf8')
   assert.ok(source.includes('target="_blank" rel="noopener noreferrer"'))
 })
+
+// b1-recheck-96dfbe0 item 3: the references dialog and the opening "Start from …" link each reference, the same safe way
+test('reference names in the opening message are links; only web addresses ever are', async () => {
+  const { linkParts, webHref } = await import('../src/app/reply-shape.ts')
+  const links = [{ label: 'linear.app', href: 'https://linear.app/' }, { label: 'are.na', href: 'https://www.are.na/' }, { label: 'x.com', href: 'javascript:alert(1)' }]
+  assert.deepEqual(linkParts('Start from linear.app, are.na and x.com.', links), [
+    { text: 'Start from ' }, { text: 'linear.app', href: 'https://linear.app/' }, { text: ', ' }, { text: 'are.na', href: 'https://www.are.na/' }, { text: ' and x.com.' }
+  ])
+  assert.equal(webHref('javascript:alert(1)'), false)
+  assert.equal(webHref('https://linear.app/'), true)
+})

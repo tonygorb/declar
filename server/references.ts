@@ -3,12 +3,15 @@
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import type { Reference } from '../shared/workspace.ts'
+import openFonts from '../shared/open-fonts.json' with { type: 'json' }
 
 export type LinkFacts = {
   url: string; title?: string; themeColor?: string
   /** source: the custom property the color is declared in, or the element of the site's own chrome that uses it */
-  colors: { hex: string; uses: number; source?: string }[]
+  colors: { hex: string; uses: number; source?: string; theme?: string }[]
   variables: Record<string, string>
+  /** The theme each variable is declared for, where its rule names one */
+  themes?: Record<string, string>
   /** own: the site serves the font itself (@font-face from its own host or a paid service): never adopted */
   fonts: { name: string; uses: number; own?: true }[]
   /** The day Declar read the page */
@@ -90,11 +93,16 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
   const all = cssRules(css)
   const rules = all.filter(rule => !/^@font-face/i.test(rule.selector))
   const colorVariables = new Map<string, string>()
+  // The theme a variable is declared for, from its rule's selector ([data-theme=dark], .dark, .theme-light)
+  const themes: Record<string, string> = {}
+  const themeOf = (selector: string) => /\bdark\b/i.test(selector) ? 'dark' : /\blight\b/i.test(selector) ? 'light' : undefined
   for (const { selector, body } of rules) {
     if (decoration.test(selector)) continue
     for (const m of body.matchAll(/(--[\w-]+)\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|oklch\([^)]*\))\s*(?:;|$)/gi)) {
       // At most 5,000 distinct names, so a huge sheet can't make the ranking below slow
       if (!colorVariables.has(m[1]) && colorVariables.size < 5000) colorVariables.set(m[1], m[2])
+      const theme = themeOf(selector)
+      if (theme && !themes[m[1]] && Object.keys(themes).length < 5000) themes[m[1]] = theme
       const hex = hexOf(m[2])
       if (hex) { bump(colors, hex); if (!sources.get(hex)?.startsWith('--')) sources.set(hex, m[1]); if (!declared.has(m[1])) declared.set(m[1], hex) }
     }
@@ -119,16 +127,17 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
       for (const m of value.matchAll(/var\(\s*(--[\w-]+)/g)) { const hex = declared.get(m[1]); if (hex) bump(colors, hex) }
     }
   }
-  // The fonts the site serves itself (@font-face not from Google Fonts or another open host) are its own
+  // The fonts the site serves itself (@font-face not from Google Fonts or another open host) are its own, unless the family is
+  // one Google Fonts publishes under an open license (shared/open-fonts.json): Linear self-hosts "Inter Variable", which is Inter
   const own = new Set<string>()
   for (const face of all.filter(rule => /^@font-face$/i.test(rule.selector))) {
     const family = /font-family\s*:\s*["']?([^;"']+)/i.exec(face.body)?.[1].trim()
     const src = /src\s*:([^;]*)/i.exec(face.body)?.[1] ?? ''
-    if (family && !/fonts\.gstatic\.com|fonts\.googleapis\.com|fonts\.bunny\.net|fontsource/i.test(src)) own.add(family.toLowerCase())
+    if (family && !openFont(family) && !/fonts\.gstatic\.com|fonts\.googleapis\.com|fonts\.bunny\.net|fontsource/i.test(src)) own.add(family.toLowerCase())
   }
   for (const m of css.matchAll(/font-family\s*:\s*([^;}]+)/gi)) {
     const first = m[1].split(',')[0].trim().replace(/^["']|["']$/g, '')
-    if (first && !/^(inherit|initial|var\(|-apple-system|system-ui|ui-|sans-serif|serif|monospace)/i.test(first)) bump(fonts, first)
+    if (first && !/^(inherit|initial|var\(|-apple-system|system-ui|ui-|sans-serif|serif|monospace)/i.test(first)) bump(fonts, openFont(first) ?? first)
   }
   for (const m of html.matchAll(/fonts\.googleapis\.com\/css2?\?family=([^&"'>]+)/gi)) {
     for (const family of decodeURIComponent(m[1]).split('|')) bump(fonts, family.split(':')[0].replace(/\+/g, ' '))
@@ -140,8 +149,23 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
   const themeColor = /<meta[^>]+name=["']theme-color["'][^>]*content=["']([^"']+)["']/i.exec(html)?.[1]
   return {
     url, ...(title ? { title } : {}), ...(themeColor ? { themeColor } : {}),
-    colors: top(colors, 16).map(([hex, uses]) => ({ hex, uses, ...(sources.has(hex) ? { source: sources.get(hex) } : {}) })), variables,
+    colors: top(colors, 16).map(([hex, uses]) => ({ hex, uses, ...(sources.has(hex) ? { source: sources.get(hex) } : {}), ...(themes[sources.get(hex) ?? ''] ? { theme: themes[sources.get(hex)!] } : {}) })), variables,
+    ...(Object.keys(variables).some(name => themes[name]) ? { themes: Object.fromEntries(Object.keys(variables).filter(name => themes[name]).map(name => [name, themes[name]])) } : {}),
     fonts: top(fonts, 5).map(([name, uses]) => ({ name, uses, ...(own.has(name.toLowerCase()) ? { own: true as const } : {}) })), radii: top(radii, 5).map(([value, uses]) => ({ value, uses })), shadows: top(shadows, 5).map(([value, uses]) => ({ value, uses }))
+  }
+}
+
+const openByName = new Map(Object.keys(openFonts.fonts).map(name => [name.toLowerCase(), name]))
+/** The Google Fonts family a site's font name is (case-insensitive), with a Variable, VF or Display suffix taken off only when
+ *  the name itself isn't a family and the base is: "Inter Variable" is Inter, "Inter Tight" stays Inter Tight. */
+export function openFont(name: string): string | undefined {
+  let current = name.trim().replace(/^["']|["']$/g, '')
+  for (;;) {
+    const found = openByName.get(current.toLowerCase())
+    if (found) return found
+    const base = current.replace(/[\s_-]+(variable|vf|display)$/i, '')
+    if (base === current) return undefined
+    current = base
   }
 }
 

@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import type { Proposal, System } from '../../shared/system.ts'
-import { Reply } from './reply.tsx'
+import { Linked, Reply } from './reply.tsx'
+import { referenceLinks } from './references.tsx'
 import { providerNames } from '../../shared/workspace.ts'
 import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { ChangeCard as Card } from './changes.tsx'
@@ -172,7 +173,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
   const lastAssistant = messages.map(m => m.role).lastIndexOf('assistant')
   const turns: ReactNode[] = messages.map((message, index) => {
     // A sent message keeps the tokens it carried, as chips that can't be removed (sc-references-draft-revised)
-    if (message.role === 'user') return <div className="d-you" key={index}>{!!message.attached?.length && <div className="yc">{message.attached.map(name => <span className="d-chip" key={name}>{name}</span>)}</div>}{message.text}</div>
+    if (message.role === 'user') return <div className="d-you" key={index}>{!!message.attached?.length && <div className="yc">{message.attached.map(name => <span className="d-chip" key={name}>{name}</span>)}</div>}<Linked text={message.text} links={referenceLinks(thread?.references)} /></div>
     const showRun = last && last.thread === thread?.id && index === lastAssistant && !run
     const seconds = message.seconds ?? (showRun ? last.seconds : undefined)
     return <div className="d-turn" key={index}>
@@ -187,7 +188,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     </div>
   })
   if (run) {
-    if (!messages.length || messages[messages.length - 1].role !== 'user' || messages[messages.length - 1].text !== run.text) turns.push(<div className="d-you" key="run-you">{run.text}</div>)
+    if (!messages.length || messages[messages.length - 1].role !== 'user' || messages[messages.length - 1].text !== run.text) turns.push(<div className="d-you" key="run-you"><Linked text={run.text} links={referenceLinks(run.references ?? thread?.references)} /></div>)
     turns.push(<div className="d-turn" key="run">
       <div className="d-meta"><Mark /><b>Declar</b><Elapsed since={run.started} /></div>
       {run.log.length > 0 && <ul className="d-steps">{run.log.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}
@@ -196,7 +197,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       {run.live && <div className="d-ans"><Reply text={run.live} system={system ?? workspace.system} /></div>}
     </div>)
   } else if (last && (last.error || last.stopped) && !(thread && last.thread === thread.id && messages.length && messages[messages.length - 1].role === 'assistant')) {
-    turns.push(<div className="d-you" key="last-you">{last.text}</div>)
+    turns.push(<div className="d-you" key="last-you"><Linked text={last.text ?? ''} links={referenceLinks(thread?.references)} /></div>)
     turns.push(<div className="d-turn" key="last">
       <div className="d-meta"><Mark /><b>Declar</b></div>
       {last.live && <div className="d-ans"><Reply text={last.live} system={system ?? workspace.system} /></div>}

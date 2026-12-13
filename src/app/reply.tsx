@@ -1,7 +1,8 @@
 import Markdown from 'react-markdown'
+import type { ReactNode } from 'react'
 import type { System } from '../../shared/system.ts'
 import { css } from './model.ts'
-import { hexRe, rehypeReply } from './reply-shape.ts'
+import { hexRe, linkParts, rehypeReply, webHref } from './reply-shape.ts'
 
 // D067: what goes inside Declar's replies. Agents write Markdown; Declar renders it with a few quiet pieces (app.css "D067",
 // design frame sc-reply-plan): inline code is a token pill in Onest, never monospace (D006); a color token shows its swatch; a hex
@@ -12,6 +13,15 @@ function pieces(value: string) {
   // One text run, as the design draws it (the pill's 6px gap is for the swatch only)
   return <span>{value.split(/(<[^<>]+>|\*)/).filter(Boolean).map((part, i) => part === '*' ? <i key={i} className="any">*</i>
     : /^<.+>$/.test(part) ? <i key={i}>{part.slice(1, -1)}</i> : part)}</span>
+}
+
+/** A web address as a link, opened in a new tab and given no access back to Declar; anything that isn't http(s) stays text */
+export function WebLink({ href, children }: { href: string; children: ReactNode }) {
+  return webHref(href) ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <>{children}</>
+}
+/** Plain text with each reference's shown name as a link to it (the opening "Start from linear.app and are.na.") */
+export function Linked({ text, links }: { text: string; links: { label: string; href: string }[] }) {
+  return <>{linkParts(text, links).map((part, i) => part.href ? <WebLink key={i} href={part.href}>{part.text}</WebLink> : part.text)}</>
 }
 
 export function Reply({ text, system, onToken }: { text: string; system?: System; onToken?: (key: string) => void }) {
@@ -30,8 +40,7 @@ export function Reply({ text, system, onToken }: { text: string; system?: System
         : <span className="d-tk">{inner}</span>
     },
     // Every link opens outside Declar, in a new tab, and gives the page no hold on Declar's window; only web addresses link
-    a: ({ node: _node, children, href }) => typeof href === 'string' && /^https?:\/\//i.test(href)
-      ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <>{children}</>,
+    a: ({ node: _node, children, href }) => <WebLink href={typeof href === 'string' ? href : ''}>{children}</WebLink>,
     span: ({ node: _node, children, ...props }) => {
       const hex = (props as Record<string, unknown>)['data-hex']
       return typeof hex === 'string' ? <span className="d-hex"><span className="d-sw" style={{ background: hex }} />{children}</span> : <span {...props}>{children}</span>

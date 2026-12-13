@@ -145,10 +145,21 @@ const changes = [
 await new Promise(done => setTimeout(done, Number(process.env.FAKE_CLAUDE_DELAY_MS || 0)))
 const client = new Client({ name: 'fake-claude', version: '0' })
 await client.connect(new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...process.env } }))
+// FAKE_CLAUDE_RETRY: a first call with one bad value, the note an agent writes before it resends, then the real call; the
+// final answer streams as Claude Code streams text (b1-recheck-96dfbe0: the note must not reach the reply)
+const say = text => out({ type: 'stream_event', event: { delta: { type: 'text_delta', text } } })
+if (process.env.FAKE_CLAUDE_RETRY) {
+  out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't0', name: 'mcp__declar__propose_change', input: {} }] } })
+  const bad = await client.callTool({ name: 'propose_change', arguments: { title: 'Draft', rationale: 'Drafted.', changes: [...changes, { kind: 'token', id: 'surface.sunken', value: { type: 'color', value: 'not a color', description: '' } }] } })
+  out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't0', is_error: !!bad.isError, content: bad.content[0].text }] } })
+  say('I made a mistake in surface.sunken. Fixing it and resending.')
+}
 out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__declar__propose_change', input: {} }] } })
 const result = await client.callTool({ name: 'propose_change', arguments: { title: 'Draft from ' + facts.length + ' references', rationale: 'Drafted from what each reference contains.', changes } })
 const text = result.content[0].text
 out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: !!result.isError, content: text }] } })
 const names = facts.map(f => f.kind === 'image' ? f.name : (f.url || '').replace(/^https?:\/\//, ''))
-out({ type: 'result', is_error: !!result.isError, result: result.isError ? text : 'A draft, shown on the right as one change. From ' + names.join(', ') + ': the colors and fonts each one uses. Light and Dark are both drafted.', session_id: session })
+const answer = result.isError ? text : 'A draft, shown on the right as one change. From ' + names.join(', ') + ': the colors and fonts each one uses. Light and Dark are both drafted.'
+if (process.env.FAKE_CLAUDE_RETRY) say(answer)
+out({ type: 'result', is_error: !!result.isError, result: answer, session_id: session })
 await client.close()

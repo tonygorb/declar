@@ -788,8 +788,40 @@ export type ExportFormat = keyof typeof exportSystem
  *    ("<host> · <source> · <day>", or "Declar default"): { from, source, read } for a reference the draft was given, or
  *    { from: null } for Declar's default. A description naming a reference the draft wasn't given stores nothing. */
 export const referenceKey = 'org.declar.reference'
-export type ReferenceSource = { from: string; source?: string; read?: string } | { from: null }
-export function tidyDraft(changes: Change[], references: string[]): Change[] {
+export type ReferenceSource = ({ from: string; source?: string; read?: string; theme?: string } | { from: null }) & { modes?: Record<string, ReferenceSource> }
+/** What Declar read from one reference: each color with the variable or element it came from, and the theme its rule is in */
+export type ReferenceColors = { url?: string; name?: string; read?: string; colors?: { hex: string; source?: string; theme?: string }[]; palette?: { hex: string }[]; variables?: Record<string, string>; themes?: Record<string, string> }
+/** A references draft, tidied each time the agent drafts or revises it (b1-rerun-02fd62c, b1-recheck-96dfbe0, b1-redo-return):
+ *  a value the same in every mode is stored once, and each value's source is worked out again, per mode, from what Declar read:
+ *  the reference whose color it is (in that mode's theme first), or Declar's default when no reference has it. The agent's
+ *  description "<host> · <source> · <day>" is used only for a value Declar can't place (one with no color in it). */
+const hex6 = (hex: string) => '#' + (hex.length === 4 ? [...hex.slice(1)].map(c => c + c).join('') : hex.slice(1)).toLowerCase()
+export function tidyDraft(changes: Change[], references: string[], facts: ReferenceColors[] = []): Change[] {
+  const drafted = new Map(changes.flatMap(change => change.kind === 'token' && change.value ? [[change.id, change.value as Token] as const] : []))
+  const hexIn = (value: unknown, mode: string | undefined, seen = new Set<string>()): string | undefined => {
+    if (typeof value === 'string' && isAlias(value)) {
+      const key = value.slice(1, -1), target = drafted.get(key)
+      if (!target || seen.has(key)) return undefined
+      seen.add(key)
+      return hexIn(mode && target.modes?.[mode] !== undefined ? target.modes[mode] : target.value, mode, seen)
+    }
+    const parsed = color.safeParse(value)
+    if (!parsed.success) return undefined
+    const components = parsed.data.components
+    if (parsed.data.colorSpace !== 'srgb' || components.some(c => typeof c !== 'number')) return undefined
+    return '#' + (components as number[]).map(c => Math.round(c * 255).toString(16).padStart(2, '0')).join('')
+  }
+  const sourceOf = (hex: string, mode: string | undefined, fallback?: ReferenceSource): ReferenceSource => {
+    const theme = (mode ?? '').toLowerCase()
+    // The variables a site declares count too (Linear's --color-bg-primary is its Dark canvas), each in the theme it is declared for
+    const declared = (fact: ReferenceColors) => Object.entries(fact.variables ?? {}).flatMap(([name, value]) => /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value.trim()) ? [{ hex: hex6(value.trim()), source: name, theme: fact.themes?.[name] }] : [])
+    const found = facts.flatMap(fact => [...(fact.colors ?? []), ...(fact.palette ?? []) as { hex: string; source?: string; theme?: string }[], ...declared(fact)].filter(item => item.hex.toLowerCase() === hex).map(item => ({ fact, item })))
+    const best = found.find(({ item }) => theme && item.theme === theme) ?? found.find(({ item }) => !item.theme || item.theme === theme) ?? found[0]
+    if (!best) return fallback ?? { from: null }
+    const name = best.fact.url ? best.fact.url.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '') : best.fact.name ?? ''
+    const known = references.find(reference => reference.toLowerCase() === name.toLowerCase() || reference.toLowerCase().split('/')[0] === name.toLowerCase().split('/')[0]) ?? name
+    return { from: known, ...(best.item.source ? { source: best.item.source } : {}), ...(best.fact.read ? { read: best.fact.read } : {}), ...(best.item.theme ? { theme: best.item.theme } : {}) }
+  }
   return changes.map(change => {
     if (change.kind !== 'token' || !change.value) return change
     let token = change.value as Token
@@ -797,8 +829,18 @@ export function tidyDraft(changes: Change[], references: string[]): Change[] {
       const { modes: _modes, ...rest } = token
       token = rest as Token
     }
-    const source = referenceOf(token.description, references)
-    if (source) token = { ...token, extensions: { ...token.extensions, [referenceKey]: source } } as Token
+    const first = hexIn(token.value, undefined)
+    const described = referenceOf(token.description, references)
+    // A measured picture's colors are rarely matched exactly: the agent's own description stands for a value Declar can't find
+    let source: ReferenceSource | undefined = first && facts.length ? sourceOf(first, undefined, described) : described
+    if (source && token.modes && facts.length) {
+      const modes: Record<string, ReferenceSource> = {}
+      for (const [mode, value] of Object.entries(token.modes)) { const hex = hexIn(value, mode); if (hex) modes[mode] = sourceOf(hex, mode) }
+      if (Object.keys(modes).length) source = { ...source, modes }
+    }
+    const { [referenceKey]: _old, ...extensions } = (token.extensions ?? {}) as Record<string, unknown>
+    token = { ...token, extensions: source ? { ...extensions, [referenceKey]: source } : extensions } as Token
+    if (!Object.keys(token.extensions ?? {}).length) { const { extensions: _e, ...rest } = token; token = rest as Token }
     return { ...change, value: token }
   })
 }
@@ -814,9 +856,13 @@ function referenceOf(description: unknown, references: string[]): ReferenceSourc
   return { from: known, ...(source ? { source } : {}), ...(read && /^\d{4}-\d{2}-\d{2}$/.test(read) ? { read } : {}) }
 }
 /** What a draft row says under its name (D079, sc-references-draft-color): "From designsystems.surf", or
- *  "No reference had one · Declar’s default" */
+ *  "No reference had one · Declar’s default"; a mode whose value came from elsewhere adds it ("· Dark from linear.app") */
 export function referenceLine(token: Pick<Token, 'extensions'>) {
   const source = (token.extensions as Record<string, unknown> | undefined)?.[referenceKey] as ReferenceSource | undefined
   if (!source || typeof source !== 'object') return undefined
-  return source.from === null ? 'No reference had one · Declar’s default' : typeof source.from === 'string' ? 'From ' + source.from : undefined
+  const from = (item: ReferenceSource) => item.from === null ? 'Declar’s default' : typeof item.from === 'string' ? item.from : undefined
+  const head = source.from === null ? 'No reference had one · Declar’s default' : typeof source.from === 'string' ? 'From ' + source.from : undefined
+  if (!head) return undefined
+  const others = Object.entries(source.modes ?? {}).filter(([, item]) => from(item) && from(item) !== from(source)).map(([mode, item]) => mode + ' from ' + from(item))
+  return [head, ...others].join(' · ')
 }

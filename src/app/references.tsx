@@ -9,6 +9,7 @@ import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import { authorName, plural } from './model.ts'
 import { href, type Area } from './route.ts'
 import { Dialog, cx } from './shell.tsx'
+import { WebLink } from './reply.tsx'
 
 const maxReferences = 8
 
@@ -46,6 +47,8 @@ export async function imageReference(file: File): Promise<Extract<Reference, { k
 }
 
 const shown = (reference: Reference) => reference.kind === 'link' ? reference.url.replace(/^https?:\/\//, '').replace(/\/$/, '') : reference.name
+/** Each link reference's shown name and address, so the opening message links them (b1-recheck-96dfbe0) */
+export const referenceLinks = (references: Reference[] = []) => references.flatMap(reference => reference.kind === 'link' ? [{ label: shown(reference), href: reference.url }] : [])
 
 /** A pasted line as a link: a web address with a dot in its host. */
 export function linkReference(text: string): Reference | undefined {
@@ -103,7 +106,7 @@ export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?
       onDrop={event => { event.preventDefault(); setDrop(false); void addImages([...event.dataTransfer.files]) }}>
       {items.map(({ reference, thumb }, index) => <div className="rf" key={index}>
         <span className="rt">{thumb ? <img src={thumb} alt="" /> : <Icon name="link-simple" size={18} />}</span>
-        <div><b>{shown(reference)}</b><small>{reference.kind === 'link' ? 'Link' : `Image · ${reference.width} × ${reference.height}`}</small></div>
+        <div><b>{reference.kind === 'link' ? <WebLink href={reference.url}>{shown(reference)}</WebLink> : shown(reference)}</b><small>{reference.kind === 'link' ? 'Link' : `Image · ${reference.width} × ${reference.height}`}</small></div>
         <button className="rx" aria-label={'Remove ' + shown(reference)} onClick={() => setItems(items.filter((_, i) => i !== index))}><Icon name="x" size={14} /></button></div>)}
       <label className="radd"><Icon name="plus" size={14} />
         <input value={text} disabled={room < 1} onChange={event => { setText(event.target.value); setError('') }} placeholder="Paste a website link or drop an image" aria-label="Paste a website link or drop an image" autoFocus
