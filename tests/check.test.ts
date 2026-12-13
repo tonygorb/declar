@@ -428,3 +428,126 @@ echo "> sds@0.1.0 app:dev"; echo "sh: vite: command not found" >&2; exit 127
     adopt.answerImport(repo, { choice: 'skip' })
   } finally { process.env.PATH = path }
 })
+
+// ---------- Usability capture-9879839: install, capture files, merge questions, Figma names, Capture again
+test('Packages that go missing after the ask are never installed without the install card', () => {
+  const repo = shadcnRepo('install-late')
+  mkdirSync(join(repo.path, 'node_modules'))
+  const asked = adopt.startImport(repo)
+  // Installed when the card was made: it offers only the run
+  assert.equal(asked.install, undefined)
+  rmSync(join(repo.path, 'node_modules'), { recursive: true })
+  // Run, with the packages gone now: Declar asks again with the install named, and installs nothing
+  const run = adopt.answerImport(repo, { choice: 'run' })
+  assert.equal(run.status, 'asking')
+  assert.equal(run.ask, 'run')
+  assert.equal(run.install, 'npm install')
+  assert.ok(!run.steps.some(step => step.text === 'Installed the app’s packages'))
+  adopt.answerImport(repo, { choice: 'skip' })
+})
+
+test('Capture files are named with a safe slug of the mode, which the capture route accepts', () => {
+  for (const [mode, slug] of [['sds_light', 'sds-light'], ['SDS Light', 'sds-light'], ['Dark', 'dark'], ['../x', 'x']]) {
+    assert.equal(adopt.modeSlug(mode), slug)
+    assert.match('p0-' + adopt.modeSlug(mode) + '.png', /^[a-z0-9-]+\.png$/)
+  }
+})
+
+test('An import never asks to merge near-identical colors: both stay (D072)', () => {
+  const repo = shadcnRepo('near')
+  writeFileSync(join(repo.path, 'app/globals.css'), ':root { --slate-100: #f3f3f3; --brand-100: #f5f5f5; --ink: #111111; }\n')
+  const run = adopt.startImport(repo)
+  assert.ok(!run.questions.some(q => q.id.startsWith('merge:')))
+  const ids = run.changes.filter(c => c.kind === 'token').map(c => c.id)
+  assert.ok(ids.includes('slate.100') && ids.includes('brand.100'))
+  adopt.answerImport(repo, { choice: 'skip' })
+})
+
+test('Import from code onto a system from the .fig reads the code in the system’s names (D089): modes and Figma ids', () => {
+  const fixtures = new URL('./fixtures/figma/', import.meta.url)
+  const path = join(root, 'sds-code')
+  mkdirSync(join(path, 'scripts/tokens'), { recursive: true })
+  git(path, 'init', '-b', 'main')
+  copyFileSync(new URL('sds/tokens.json', fixtures), join(path, 'scripts/tokens/tokens.json'))
+  writeFileSync(join(path, 'package.json'), '{"name":"sds"}')
+  const repo = store.getRepo(path)
+  const sds = readFileSync(new URL('sds-fig/simple-design-system-community.fig', fixtures)).toString('base64')
+  return import('../server/figma.ts').then(({ startUpload, answerUpload }) => {
+    const fig = startUpload(repo, [{ name: 'sds.fig', path: 'sds.fig', data: sds }], 'claude', 'T').proposal
+    for (const ask of fig.origin?.kind === 'figma' ? fig.origin.asks : []) answerUpload(repo, fig.id, ask, ask === 'modes' ? 'all' : 'keep')
+    const system = store.decideProposal(repo, fig.id, 'apply').system
+    // It used to stop on "Two modes share the name sds_light"
+    const run = adopt.startImport(repo)
+    const modes = run.changes.find(c => c.kind === 'modes')?.value as string[] | undefined
+    assert.deepEqual(modes?.slice(0, 2), ['SDS Light', 'SDS Dark'])
+    const tokens = run.changes.filter(c => c.kind === 'token')
+    assert.ok(tokens.length > 300)
+    assert.equal(tokens.filter(c => !(c.id in system.tokens)).length, 0)
+    adopt.answerImport(repo, { choice: 'skip' })
+  })
+})
+
+test('Capture again only recaptures: the import’s conversation stays as it was, and one line goes to the open conversation', async () => {
+  const { createServer } = await import('node:http')
+  let about = 'About'
+  const server = createServer((req, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end(req.url === '/about' ? `<h1>${about}</h1>` : '<h1>Home</h1><a href="/about">About</a>')
+  })
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/'
+  try {
+    const repo = shadcnRepo('again')
+    const wait = async () => { for (let i = 0; i < 400 && !['done', 'stopped', 'wont-start', 'asking'].includes(adopt.importRun(repo)!.status); i++) await new Promise(done => setTimeout(done, 50)); return adopt.importRun(repo)! }
+    adopt.startImport(repo)
+    adopt.answerImport(repo, { choice: 'url', url })
+    const first = await wait()
+    assert.equal(first.status, 'done')
+    assert.deepEqual(first.captures.map(c => [c.id, c.status]), [['p0-light', 'done'], ['p1-light', 'done'], ['p0-dark', 'done']])
+    const importThread = store.threads(repo).find(t => t.id === first.thread)!
+    const other = { id: crypto.randomUUID(), title: 'Colors', provider: 'claude' as const, created: new Date().toISOString(), messages: [{ role: 'user' as const, text: 'Hi.' }] }
+    store.saveThread(repo, other)
+    // The About page changes; Capture again from the open conversation
+    about = 'About us'
+    adopt.captureAgain(repo, other.id)
+    const again = await wait()
+    assert.equal(again.status, 'done')
+    assert.equal(again.recapture!.thread, other.id)
+    assert.equal(again.recapture!.line, 'Captured 3 screens again · 1 looks different')
+    assert.deepEqual(store.threads(repo).find(t => t.id === other.id)!.messages.at(-1), { role: 'assistant', text: 'Captured 3 screens again · 1 looks different', proposals: [] })
+    // The import's conversation: no new message, and its run as it was
+    assert.equal(store.threads(repo).find(t => t.id === first.thread)!.messages.length, importThread.messages.length)
+    assert.deepEqual([again.recapture!.history.steps, again.recapture!.history.finished], [first.steps, first.finished])
+    // Nothing changed: none
+    adopt.captureAgain(repo, other.id)
+    assert.equal((await wait()).recapture!.line, 'Captured 3 screens again · none changed')
+  } finally { server.close() }
+})
+
+test('D092: an SDS import asks no merge questions on any path; near-identical values come in as they are', async () => {
+  const { startUpload } = await import('../server/figma.ts')
+  const fixtures = new URL('./fixtures/figma/', import.meta.url)
+  const merge = /near-identical|merge|Point .+ at /i
+  // Import from code: SDS's tokens file (slate.100 #F3F3F3 and brand.100 #F5F5F5 among them), on its own
+  const path = join(root, 'sds-d092')
+  mkdirSync(join(path, 'scripts/tokens'), { recursive: true })
+  git(path, 'init', '-b', 'main')
+  copyFileSync(new URL('sds/tokens.json', fixtures), join(path, 'scripts/tokens/tokens.json'))
+  writeFileSync(join(path, 'package.json'), '{"name":"sds"}')
+  const code = store.getRepo(path)
+  const run = adopt.startImport(code)
+  assert.ok(!run.questions.some(q => merge.test(q.text) || q.options.some(o => merge.test(o.label))), JSON.stringify(run.questions.map(q => q.text)))
+  const ids = run.changes.filter(c => c.kind === 'token').map(c => c.id)
+  assert.ok(ids.includes('color_primitives.slate.100') && ids.includes('color_primitives.brand.100'))
+  adopt.answerImport(code, { choice: 'skip' })
+  // Figma: the tokens file and the .fig ask only about modes and hidden variables
+  for (const [name, file] of [['tokens.json', 'sds/tokens.json'], ['sds.fig', 'sds-fig/simple-design-system-community.fig']]) {
+    const dir = join(root, 'sds-d092-' + name.replace('.', '-'))
+    mkdirSync(dir)
+    git(dir, 'init', '-b', 'main')
+    const repo = store.getRepo(dir)
+    const proposal = startUpload(repo, [{ name, path: name, data: readFileSync(new URL(file, fixtures)).toString('base64') }], 'claude', 'T').proposal
+    const asks = proposal.origin?.kind === 'figma' ? proposal.origin.asks : []
+    assert.ok(asks.every(ask => ask === 'modes' || ask === 'hidden'), name + ': ' + asks.join(', '))
+  }
+})

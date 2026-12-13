@@ -213,7 +213,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         }
         if (action === 'figma-answer') { const input = z.object({ id: z.uuid(), ask: z.enum(['modes', 'hidden']), value: z.string().max(20) }).parse(payload); return json(res, answerUpload(repo, input.id, input.ask, input.value)) }
         if (action === 'import-retry') return json(res, retryCapture(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
-        if (action === 'import-again') return json(res, captureAgain(repo))
+        if (action === 'import-again') return json(res, captureAgain(repo, z.object({ thread: z.uuid().optional() }).parse(payload ?? {}).thread))
         if (action === 'import-question') { const input = z.object({ id: z.string().max(200), answer: z.string().max(40) }).parse(payload); return json(res, answerQuestion(repo, input.id, input.answer)) }
         if (action === 'check') {
           // One line per step as it starts and ends (sc-check-working), then the run

@@ -180,7 +180,7 @@ function App() {
   // D069: the page opens the change a run drafted, once, at the end (decided further down, where the page's state is)
   const runEnded = useRef<(end: RunEnd) => void>(undefined)
   const conversation = useConversation(workspace, profile.provider, refresh, useCallback((end: RunEnd) => runEnded.current?.(end), []))
-  const imports = useImport(workspace, conversation.show, refresh)
+  const imports = useImport(workspace, conversation.show, refresh, conversation.thread?.id)
   const checker = useCheck(workspace, conversation.show, refresh)
   // New project › Check an existing system on a repo that has one (D065): the Check runs once that project has opened
   const [checkFor, setCheckFor] = useState('')
@@ -394,7 +394,7 @@ function App() {
       const sample = isExample(workspace.repo.id) && !isPublic
       // Blank: a system with nothing in it yet and nothing waiting (Start blank, D056)
       const blank = !lib && !sample && isBlank(workspace)
-      const importing = (imports.run?.status === 'starting' || imports.run?.status === 'capturing') && conversation.thread?.id === imports.run.thread
+      const importing = (imports.run?.status === 'starting' || imports.run?.status === 'capturing') && !imports.run.recapture && conversation.thread?.id === imports.run.thread
       const decide = (id: string) => async (decision: 'apply' | 'reject') => { setWorkspace(await api.decision(workspace.repo.id, id, decision)); void loadProjects(); await checker.start(false); const t = (await api.threads(workspace.repo.id)).find(item => item.id === conversation.thread?.id); if (t) conversation.show(t) }
       const entry = route.area === 'changes' && route.entry ? workspace.proposals.find(p => p.id === route.entry) : undefined
       // The demo's composer: "Check the system", typed, runs Check as its button does (design answer 3)
@@ -440,6 +440,8 @@ function App() {
         <Conversation name={workspace.system.name || workspace.repo.name} color={color} menuOpen={overlay === 'project-menu'} onMenu={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}
           historyOpen={overlay === 'history'} onHistory={() => setOverlay(o => o === 'history' ? '' : 'history')} onNew={() => { conversation.fresh(); setFocus(f => f + 1) }}>
           {fileRun ? <ImportRunThread run={fileRun} /> : imports.run && conversation.thread?.id === imports.run.thread ? <ImportThread state={imports} workspace={workspace} shown={entry?.id} onReview={review} onReject={id => void reject(id)} />
+          : imports.run?.recapture && conversation.thread?.id === imports.run.recapture.thread ? <><Thread state={conversation} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />
+            <ImportThread state={imports} workspace={workspace} onReview={review} onReject={id => void reject(id)} again /></>
           : <Thread state={conversation} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
         </Conversation>
         <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
@@ -457,7 +459,10 @@ function App() {
       if (fileRun) page = <>{bar}<div className="body"><ImportWorking run={fileRun} /></div></>
       else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onReview={review} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label}
-        onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)} />}</>
+        onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)}
+          onAgain={() => { setOverlay(o => o === 'code-import' ? '' : o); // The import's own conversation stays as it was: with it open, Capture again opens its own
+            const open = conversation.thread?.id
+            return imports.again(open && open !== imports.run?.thread ? open : undefined) }} />}</>
       else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)} /><FloatBar checks={checker.label} /></>
       else if (entry?.origin?.kind === 'agent') page = <>{bar}<AgentDraft workspace={workspace} proposal={entry} onDecide={decide(entry.id)} checks={checker.label} onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} /></>
       else if (entry && isCodeChange(entry)) page = <>{bar}<CodeChange key={entry.id} workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label} /></>

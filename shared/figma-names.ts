@@ -116,3 +116,28 @@ export function useNames(system: System, rows: NameRow[]) {
   for (const id of use('setting').keys()) if (renamed.settings?.[id]) delete renamed.settings[id]
   return { system: renamed, ids }
 }
+
+/** Import from code onto a system that came from Figma (D089, usability capture-9879839): the code's modes take the system's
+ *  spelling when they are the same name ("sds_light" is "SDS Light"), and a variable the system has under its Figma id keeps
+ *  the system's id. Nothing is renamed in the system; the code is read in the system's names. */
+export function inSystemNames<R extends { tokens: System['tokens']; modes?: string[]; unread?: System['unread']; groups?: System['groups']; order?: string[] }>(read: R, system: System): { read: R; ids: Map<string, string> } {
+  const own = modesOf(system)
+  const modes = new Map((read.modes ?? []).flatMap(mode => { const match = own.find(item => same(item, mode)); return match && match !== mode ? [[mode, match] as [string, string]] : [] }))
+  const byId = new Map<string, string>()
+  for (const [id, item] of [...Object.entries(system.tokens), ...Object.entries(system.unread ?? {})]) { const fid = figmaIdOf(item); if (fid && !byId.has(fid)) byId.set(fid, id) }
+  const taken = new Set([...Object.keys(read.tokens), ...Object.keys(read.unread ?? {})])
+  const ids = new Map<string, string>()
+  for (const [id, item] of [...Object.entries(read.tokens), ...Object.entries(read.unread ?? {})]) {
+    const match = byId.get(figmaIdOf(item) ?? '')
+    if (match && match !== id && !taken.has(match)) ids.set(id, match)
+  }
+  if (!modes.size && !ids.size) return { read, ids }
+  const item = <T extends { value?: unknown; modes?: Record<string, unknown> }>(entry: T): T => ({ ...entry, ...(entry.value !== undefined ? { value: retarget(entry.value, ids) } : {}), ...(entry.modes ? { modes: retarget(rekey(entry.modes, modes), ids) } : {}) })
+  return { ids, read: {
+    ...read,
+    ...(read.modes ? { modes: read.modes.map(mode => modes.get(mode) ?? mode) } : {}),
+    tokens: Object.fromEntries(Object.entries(read.tokens).map(([id, token]) => [ids.get(id) ?? id, item(token)])) as System['tokens'],
+    ...(read.unread ? { unread: Object.fromEntries(Object.entries(read.unread).map(([id, entry]) => [ids.get(id) ?? id, item(entry)])) as System['unread'] } : {}),
+    ...(read.order ? { order: read.order.map(id => ids.get(id) ?? id) } : {})
+  } }
+}

@@ -25,7 +25,7 @@ export const importApi = {
   answer: (id: string, input: { choice: 'run' | 'url' | 'skip'; url?: string; remember?: boolean; script?: string }) => request<ImportRun>(scope(id) + '/import-answer', input),
   stop: (id: string) => request<ImportRun>(scope(id) + '/import-stop', {}),
   retry: (id: string, capture: string) => request<ImportRun>(scope(id) + '/import-retry', { id: capture }),
-  again: (id: string) => request<ImportRun>(scope(id) + '/import-again', {}),
+  again: (id: string, thread?: string) => request<ImportRun>(scope(id) + '/import-again', thread ? { thread } : {}),
   question: (id: string, question: string, answer: string) => request<ImportRun>(scope(id) + '/import-question', { id: question, answer }),
   scan: (id: string) => request<{ file?: string; tokens: number; colors: number; dev?: string }>(scope(id) + '/scan')
 }
@@ -33,7 +33,7 @@ const busy = (run?: ImportRun | null) => run?.status === 'starting' || run?.stat
 export const captureSrc = (repo: string, item: Capture, run: ImportRun) => scope(repo) + '/capture?file=' + item.file + '&v=' + encodeURIComponent(run.finished || run.started)
 
 // ---------- State: the last import run of this project, polled while Declar works
-export function useImport(workspace: Workspace | undefined, show: (thread: Thread) => void, refresh: () => void) {
+export function useImport(workspace: Workspace | undefined, show: (thread: Thread) => void, refresh: () => void, current?: string) {
   const repo = workspace?.repo.id
   const [run, setRun] = useState<ImportRun | null>()
   const [detail, setDetail] = useState<ImportDetail>()
@@ -59,8 +59,16 @@ export function useImport(workspace: Workspace | undefined, show: (thread: Threa
     if (thread) show(thread)
   }, [repo, show])
   // A run that's waiting or working shows its thread in the conversation
-  const waitingOn = run && (busy(run) || run.status === 'asking' || run.status === 'wont-start') ? run.thread : ''
+  // Capture again never reopens the import's conversation: its questions go to the one open when it began (design answer, 13 Dec 18:46)
+  const waitingOn = run && (busy(run) || run.status === 'asking' || run.status === 'wont-start') ? run.recapture?.thread ?? run.thread : ''
   useEffect(() => { if (waitingOn) void open(waitingOn) }, [waitingOn, open])
+  // Capture again's closing line: the conversation it was added to, when it's still the one open, shows it
+  const line = run?.recapture?.line && run.recapture.thread + run.finished
+  const recaptureThread = run?.recapture?.thread
+  useEffect(() => {
+    if (!line || !repo || current !== recaptureThread) return
+    void api.threads(repo).then(list => { const thread = list.find(t => t.id === recaptureThread); if (thread) show(thread) })
+  }, [line]) // eslint-disable-line react-hooks/exhaustive-deps
   const act = (promise: Promise<unknown>) => promise.then(() => { setError(''); return load() }, e => setError((e as Error).message))
   return {
     run, detail, error, load,
@@ -68,7 +76,7 @@ export function useImport(workspace: Workspace | undefined, show: (thread: Threa
     answer: (input: Parameters<typeof importApi.answer>[1]) => repo && act(importApi.answer(repo, input)),
     stop: () => repo && act(importApi.stop(repo)),
     retry: (capture: string) => repo && act(importApi.retry(repo, capture)),
-    again: () => repo && act(importApi.again(repo)),
+    again: (thread?: string) => repo && act(importApi.again(repo, thread)),
     question: (id: string, answer: string) => repo && act(importApi.question(repo, id, answer).then(refresh)),
     open
   }
@@ -87,8 +95,9 @@ const Steps = ({ steps }: { steps: ImportRun['steps'] }) => <ul className="d-ste
   <li key={i} className={step.bad ? 'bad' : undefined}><Icon name={step.bad ? 'x' : 'check'} size={12} /><span>{step.text}</span><span className="v">{step.value}</span></li>)}</ul>
 
 // ---------- The import thread, in the conversation
-export function ImportThread({ state, workspace, shown, onReview, onReject }: { state: ImportState; workspace: Workspace; shown?: string; onReview: (id: string) => void; onReject: (id: string) => void }) {
-  const { run } = state
+export function ImportThread({ state, workspace, shown, onReview, onReject, again }: { state: ImportState; workspace: Workspace; shown?: string; onReview: (id: string) => void; onReject: (id: string) => void; again?: boolean }) {
+  // The import's own conversation shows the run as it was before any Capture again; Capture again's shows only its cards
+  const run = state.run?.recapture && !again ? { ...state.run, ...state.run.recapture.history } : state.run
   useTick(busy(run))
   const [url, setUrl] = useState<string>()
   const [remember, setRemember] = useState(false)
@@ -124,16 +133,7 @@ export function ImportThread({ state, workspace, shown, onReview, onReject }: { 
   const total = run.questions.length
   const version = 1 + workspace.proposals.filter(p => p.status === 'applied').length
   const ready = ended && !question && answered.length > 0 && proposal?.status === 'pending' && state.detail
-  return <>
-    <div className="d-you">Import the styles already in this repo.</div>
-    <div className="d-turn">
-      <div className="d-meta"><Mark /><b>Declar</b>{!busy(run) && <span className="dim">{elapsed(run.started, run.finished)}</span>}</div>
-      {ended ? <>
-        <div className="d-ans"><p>{run.summary}</p></div>
-        <button className="d-run" onClick={() => setOpen(!open)} aria-expanded={open}><b>{run.status === 'stopped' ? 'Stopped after ' : 'Done in '}{elapsed(run.started, run.finished)}</b><span>· {open ? 'hide steps' : 'see what I did'}</span><Icon name="caret-down" size={12} /></button>
-        {open && <Steps steps={run.steps} />}
-        {question && !answered.length && asking}
-      </> : <Steps steps={run.steps} />}
+  const cards = <>
       {run.status === 'asking' && run.ask === 'run' && run.scripts && <div className="qcard">
         {/* No "dev" script: the scripts that start a dev server, the app's first and picked; the pick then asks before it runs */}
         <span className="cnt">Before I start the app</span>
@@ -182,8 +182,23 @@ export function ImportThread({ state, workspace, shown, onReview, onReject }: { 
             <button className="opt" onClick={() => void state.answer({ choice: 'skip' })}>Skip screens for now</button>
           </div></div>
       </>}
-      {busy(run) && <div className="d-status-line" role="status" aria-live="polite"><span className="shine">{run.status === 'starting' ? (run.install ? 'Running ' + run.install : 'Starting ' + run.command) : capturing ? 'Capturing ' + capturing.name : 'Finding your pages'}</span></div>}
       {waiting && state.error && <div className="d-note"><Icon name="x-circle" size={14} /><span>{state.error}</span></div>}
+  </>
+  // Capture again's questions (the install, a dev script that won't start) in the conversation open when it began; its
+  // progress shows on Screens
+  if (again) return waiting ? <div className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>{cards}</div> : null
+  return <>
+    <div className="d-you">Import the styles already in this repo.</div>
+    <div className="d-turn">
+      <div className="d-meta"><Mark /><b>Declar</b>{!busy(run) && <span className="dim">{elapsed(run.started, run.finished)}</span>}</div>
+      {ended ? <>
+        <div className="d-ans"><p>{run.summary}</p></div>
+        <button className="d-run" onClick={() => setOpen(!open)} aria-expanded={open}><b>{run.status === 'stopped' ? 'Stopped after ' : 'Done in '}{elapsed(run.started, run.finished)}</b><span>· {open ? 'hide steps' : 'see what I did'}</span><Icon name="caret-down" size={12} /></button>
+        {open && <Steps steps={run.steps} />}
+        {question && !answered.length && asking}
+      </> : <Steps steps={run.steps} />}
+      {cards}
+      {busy(run) && <div className="d-status-line" role="status" aria-live="polite"><span className="shine">{run.status === 'starting' ? (run.install ? 'Running ' + run.install : 'Starting ' + run.command) : capturing ? 'Capturing ' + capturing.name : 'Finding your pages'}</span></div>}
     </div>
     {ended && answered.map(q => <div className="d-you" key={q.id}>{q.options.find(o => o.id === q.answer)!.label}.</div>)}
     {ended && answered.length > 0 && question && <div className="d-turn">{asking}</div>}
@@ -195,13 +210,13 @@ export function ImportThread({ state, workspace, shown, onReview, onReject }: { 
       <div className="d-meta"><Mark /><b>Declar</b></div>
       <div className="d-ans"><p>{failed.length === 1 ? failed[0].name + (failed[0].error === 'Still loading after 30s' ? ' was still loading after 30 seconds' : ' couldn’t be captured: ' + failed[0].error) + ', so I left it out.' : plural(failed.length, 'page') + ' couldn’t be captured, so I left them out.'} Try {failed.length === 1 ? 'it' : 'them'} again, or carry on with the other {run.captures.length - failed.length}.</p></div>
       <div className="d-sources">{failed.length === 1 ? <button className="d-btn" onClick={() => void state.retry(failed[0].id)}><Icon name="arrow-counter-clockwise" size={14} />Try {failed[0].name} again</button>
-        : <button className="d-btn" onClick={() => void state.again()}><Icon name="arrow-counter-clockwise" size={14} />Try them again</button>}
+        : <button className="d-btn" onClick={() => void state.again(run.thread)}><Icon name="arrow-counter-clockwise" size={14} />Try them again</button>}
         <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>
     </div>}
     {ended && !skipped && nothing && <div className="d-turn">
       <div className="d-meta"><Mark /><b>Declar</b></div>
       <div className="d-ans"><p>{/ timed out$/.test(nothing.value) ? 'The app at ' + nothing.value.replace(/ timed out$/, '') + ' was still loading after 30 seconds' : /^nothing answers/.test(nothing.value) ? 'N' + nothing.value.slice(1) : 'I couldn’t capture the pages: ' + nothing.value}, so there are no screens yet. Try again, or skip it; the change doesn’t need them.</p></div>
-      <div className="d-sources"><button className="d-btn" onClick={() => void state.again()}><Icon name="arrow-counter-clockwise" size={14} />Try again</button>
+      <div className="d-sources"><button className="d-btn" onClick={() => void state.again(run.thread)}><Icon name="arrow-counter-clockwise" size={14} />Try again</button>
         <button className="d-btn quiet" onClick={() => setSkipped(true)}>Skip it</button></div>
     </div>}
     {ended && proposal && proposal.id !== shown && <div className="d-turn">{<ChangeCard proposal={proposal} onReview={() => onReview(proposal.id)} onReject={() => onReject(proposal.id)} />}</div>}
@@ -233,7 +248,7 @@ function Tile({ repo, run, item, to }: { repo: string; run: ImportRun; item: Cap
   </div></div><div className="meta"><b>{item.name}</b>{item.status === 'failed' && <span className="f has">Not captured</span>}</div></div>
 }
 
-export function ScreensPage({ workspace, state, checks, onImport }: { workspace: Workspace; state: ImportState; checks?: string; onImport: () => void }) {
+export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { workspace: Workspace; state: ImportState; checks?: string; onImport: () => void; onAgain: () => unknown }) {
   const { run } = state
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('All')
@@ -246,13 +261,13 @@ export function ScreensPage({ workspace, state, checks, onImport }: { workspace:
   const total = run ? new Set(run.captures.flatMap(c => c.marks?.findings.map(f => f.id) ?? [])).size : 0
   const tools = run && !waiting && run.captures.length > 0 && <div className="d-tbar">
     <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={query} placeholder="Search screens" aria-label="Search screens" onChange={e => setQuery(e.target.value)} /></label>
-    <button className="d-btn" disabled={busy(run)} onClick={() => void state.again()}><Icon name="arrow-counter-clockwise" size={14} />Capture again</button></div>
+    <button className="d-btn" aria-label="Capture again" disabled={busy(run)} onClick={() => void onAgain()}><Icon name="arrow-counter-clockwise" size={14} /><span className="lt">Capture again</span></button></div>
   return <>
     <PageHead title="Screens" line={captureLine(run)} tools={tools || undefined} />
     <div className="body">
       {!run ? <div className="d-empty"><Icon name="app-window" /><span>Declar captures your app’s pages when it imports from code.</span><span className="sp" /><button className="d-btn on-window" onClick={onImport}>Import from code</button></div>
         : waiting && !run.captures.length ? <div className="sgrid">{[0, 1, 2, 3].map(i => <div className="sitem" key={i}><div className="tile wait"><div className="ph" /></div><div className="meta"><b>&nbsp;</b></div></div>)}</div>
-        : !run.captures.length ? <div className="d-empty"><Icon name="app-window" /><span>{run.steps.some(s => s.text === 'Skipped screens') ? 'Screens were skipped for this import.' : 'No pages were captured.'}</span><span className="sp" /><button className="d-btn on-window" onClick={() => void state.again()}>Capture again</button></div>
+        : !run.captures.length ? <div className="d-empty"><Icon name="app-window" /><span>{run.steps.some(s => s.text === 'Skipped screens') ? 'Screens were skipped for this import.' : 'No pages were captured.'}</span><span className="sp" /><button className="d-btn on-window" onClick={() => void onAgain()}>Capture again</button></div>
         : <div className="sgrid">{items.map(item => <Tile key={item.id} repo={repo} run={run} item={item} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}</div>}
       {state.error && !waiting && <p className="d-err" style={{ marginTop: 16 }}>{state.error}</p>}
     </div>
@@ -338,7 +353,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
       </div>
       {bar}
       {run.questions.length > 0 && <section className="sec"><div className="sh"><h2>Questions</h2><small>{open.length ? open.length + ' open' : run.questions.length + ' answered'}</small></div>
-        <div className="lines2 qs">{run.questions.map(q => <div key={q.id}><b><Icon name={q.answer ? 'check-circle' : 'circle-dashed'} size={14} />{q.kind === 'merge' ? q.keys!.join(' and ') : q.kind === 'type' ? q.keys![0] : q.kind === 'fontsize' ? 'Font sizes' : q.mode + ' as a mode'}</b>
+        <div className="lines2 qs">{run.questions.map(q => <div key={q.id}><b><Icon name={q.answer ? 'check-circle' : 'circle-dashed'} size={14} />{q.kind === 'type' ? q.keys![0] : q.kind === 'fontsize' ? 'Font sizes' : q.mode + ' as a mode'}</b>
           <small>{q.answer ? q.kind === 'fontsize' ? q.answer === 'scale' ? 'A type scale, in a second change once this one is applied.' : 'Kept as they are for now. Check lists them, so you can make a type scale later.' : q.kind === 'mode' && q.answer === 'add' ? 'Added. ' + q.mode + ' fills the second column with the ' + q.values + ' values' + (q.where ? ' from ' + q.where : '') + '.' : q.options.find(o => o.id === q.answer)!.label + '.' : q.text + ' Answer in the conversation.'}</small></div>)}</div></section>}
       {detail.areas.length > 0 && <section className="sec"><div className="sh"><h2>{detail.areas.every(a => a.rows.every(r => r.status === 'new')) ? 'New tokens' : 'Tokens'}</h2><small>{plural(detail.areas.reduce((n, a) => n + a.rows.length, 0), 'token')}</small></div>
         <div className="pt imp" style={{ ['--wide' as string]: cols, ['--n' as string]: Math.max(1, modes.length) }}>

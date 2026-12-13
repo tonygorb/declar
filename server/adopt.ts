@@ -1,11 +1,12 @@
 // Import from code (D028 to D031, D043). Declar reads the repo's styles (the stylesheet with the most custom properties,
 // or a DTCG / Tokens Studio file if one holds more), drafts one pending change, asks before it runs anything, starts the
-// app with its dev script, captures its pages and marks what each uses. It asks only where it can't decide: near-identical
-// colors, and a mode the system doesn't have yet. Everything Declar keeps about a run sits in its data folder.
-import { randomUUID } from 'node:crypto'
+// app with its dev script, captures its pages and marks what each uses. It asks only where it can't decide: a mode the system
+// doesn't have yet. It never suggests merging values, near-identical or not: those are Check's findings (D092). Everything Declar keeps about a run sits in its data folder.
+import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { check, nearColors, type Finding } from '../shared/check.ts'
+import { inflateSync } from 'node:zlib'
+import { check, type Finding } from '../shared/check.ts'
 import { typeScaleDraft } from '../shared/code-tokens.ts'
 import { hexOf, toRgb, type DtcgColor } from '../shared/color.ts'
 import { cssToResolver, readColor } from '../shared/css-tokens.ts'
@@ -13,6 +14,7 @@ import { applyChanges, cssName, importPlan, importTokens, type ImportPlan, modes
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
 import { afterRest, figmaRestToResolver, isFigmaRest } from '../shared/figma-rest.ts'
 import { codeNames } from '../shared/generated.ts'
+import { inSystemNames } from '../shared/figma-names.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
@@ -160,7 +162,10 @@ function importOf(repo: Repo, system: System) {
   const best = read(repo)
   if (!best) throw new Error('Declar found no colors, sizes or fonts to import here.')
   const current = modesOf(system)
-  const { result, from, files } = importRead(best, system.tokens, current.length ? current : undefined)
+  const imported = importRead(best, system.tokens, current.length ? current : undefined)
+  // Onto a system from Figma, the code is read in the system's names: its modes and its variables by Figma id (D089)
+  const { read: result, ids } = inSystemNames(imported.result, system), files = imported.files
+  const from = Object.fromEntries(Object.entries(imported.from).map(([id, file]) => [ids.get(id) ?? id, file]))
   const plan = importPlan(result, system)
   return { best, result, plan, changes: plan.changes, from, files }
 }
@@ -186,7 +191,7 @@ export function adopt(repo: Repo, author: string) {
 // ---------- The import run
 export type Step = { text: string; value: string; bad?: boolean }
 export type Capture = { id: string; name: string; path: string; mode: string; status: 'waiting' | 'capturing' | 'done' | 'failed'; error?: string; file?: string; marks?: Marks }
-export type Question = { id: string; kind: 'merge' | 'mode' | 'fontsize' | 'type'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string; values?: number; where?: string; /** kind type: the token the import brings, held until the answer */ token?: Token }
+export type Question = { id: string; kind: 'mode' | 'fontsize' | 'type'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string; values?: number; where?: string; /** kind type: the token the import brings, held until the answer */ token?: Token }
 export type ImportRun = {
   thread: string; started: string; finished?: string
   status: 'asking' | 'starting' | 'capturing' | 'wont-start' | 'done' | 'stopped'
@@ -195,12 +200,16 @@ export type ImportRun = {
   folder: string; url?: string; error?: string; trusted?: boolean
   /** The app's packages aren't installed: the install command Declar runs before the dev script, asked in the same card */ install?: string
   /** The failed dev script's output, folded under "see what I did" */ output?: string
+  /** Capture again (design answer, 13 Dec 18:46): only the screens again. The import's own conversation stays as it was
+   *  (history); progress shows on Screens; the line at the end, and any question, go to the conversation open when it began. */
+  recapture?: { thread: string; started: string; history: Pick<ImportRun, 'steps' | 'status' | 'started' | 'finished' | 'captures'> & { ask?: ImportRun['ask']; error?: string; output?: string; install?: string }; before: Record<string, string>; line?: string }
   captures: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; questions: Question[]; changes: Change[]; summary: string
   source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[]; /** Every file read, when there was more than one, and the file each token came from */ files?: string[]; from?: Record<string, string> }
 }
 const runFile = 'import.json'
 const active = new Map<string, { abort: AbortController; app?: Running }>()
-export const importRun = (repo: Repo) => readData<ImportRun | null>(repo, runFile, null)
+// A run saved before D092 may hold a merge question: it's gone, and both values stay as they came in
+export const importRun = (repo: Repo) => { const run = readData<ImportRun | null>(repo, runFile, null); if (run) run.questions = run.questions.filter(q => (q.kind as string) !== 'merge'); return run }
 const save = (repo: Repo, run: ImportRun) => { writeData(repo, runFile, run); return run }
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 const home = (path: string) => process.env.HOME && path.startsWith(process.env.HOME + '/') ? '~' + path.slice(process.env.HOME.length) : path
@@ -236,14 +245,11 @@ export function startImport(repo: Repo) {
     const n = plan.missing.filter(item => item.mode === mode).length
     steps.push({ text: 'No ' + mode + ' value for ' + plural(n, 'token') + '; ' + (n === 1 ? 'it uses ' : 'they use ') + first, value: plan.missing.filter(item => item.mode === mode).slice(0, 3).map(item => item.key).join(', ') + (n > 3 ? '…' : '') })
   }
-  // Real doubts only (D028): colors a person can't tell apart, and a mode an existing system doesn't have
+  // Real doubts only (D028): a mode an existing system doesn't have
   const questions: Question[] = []
   const after = applyChanges(system, changes)
-  for (const pair of nearColors({ tokens: Object.fromEntries(tokens), modes: modes.length ? modes : undefined } as System).slice(0, 6)) {
-    const [keep, other] = [pair.a, pair.b].sort((a, b) => a.length - b.length || a.localeCompare(b))
-    questions.push({ id: 'merge:' + other, kind: 'merge', keys: [keep, other], text: other + ' and ' + keep + ' are near-identical: ' + swatch(after, other) + ' and ' + swatch(after, keep) + '. Point ' + other + ' at ' + keep + '?',
-      options: [{ id: 'merge', label: 'Point ' + other + ' at ' + keep, recommended: true }, { id: 'keep', label: 'Keep both' }] })
-  }
+  // An import never suggests merging or repointing values, near-identical or not (D072, D092): everything comes in as it is,
+  // and near-duplicates are Check's findings
   // Same name, another type (bug 3): never replaced on its own; the token is left out until the person says otherwise
   const source = best.kind === 'css' ? 'CSS' : 'tokens file'
   for (const clash of plan.clashes) questions.push({ id: 'type:' + clash.key, kind: 'type', keys: [clash.key, clash.key], token: clash.to,
@@ -310,7 +316,7 @@ function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
   run.finished = new Date().toISOString()
   active.delete(repo.id)
   const thread = threads(repo).find(item => item.id === run.thread)
-  if (thread && !thread.messages.some(message => message.role === 'assistant')) {
+  if (thread && !run.recapture && !thread.messages.some(message => message.role === 'assistant')) {
     thread.messages.push({ role: 'assistant', text: run.summary, proposals: run.proposal ? [run.proposal] : [] })
     saveThread(repo, thread)
   }
@@ -333,8 +339,15 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
   const dev = devScript(repo, input.script ?? run.script)
   if (input.choice === 'run' && !dev) throw new Error('This repo has no dev script in package.json.')
   if (input.choice === 'run' && dev) { run.script = dev.script; run.command = dev.command }
-  // Packages missing: install them first, with the manager the card named (build questions, 13 Dec 17:32)
-  const install = input.choice === 'run' && dev && notInstalled(repo) ? dev.manager + ' install' : undefined
+  // Packages missing: install them first, with the manager the card named (build questions, 13 Dec 17:32). Only after the
+  // card that names the install was answered: when it wasn't (the packages went missing after the ask, or Capture again went
+  // straight to running), Declar asks first and installs nothing (usability capture-9879839)
+  const missing = input.choice === 'run' && dev && notInstalled(repo) ? dev.manager + ' install' : undefined
+  if (missing && run.install !== missing) {
+    run.install = missing; run.status = 'asking'; run.ask = 'run'; delete run.error; delete run.output
+    return save(repo, run)
+  }
+  const install = missing
   const abort = new AbortController()
   active.set(repo.id, { abort })
   delete run.ask; delete run.error; delete run.output
@@ -428,8 +441,9 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
       const found = await routes(page, run.url!, 7)
       await page.close()
       run = importRun(repo)!
-      run.captures = found.map((route, index) => ({ id: 'p' + index + '-' + first.toLowerCase(), name: route.title || nameOf(route.path), path: route.path, mode: first, status: 'waiting' as const }))
-      if (dark && found[0]) run.captures.push({ id: 'p0-' + dark.toLowerCase(), name: (found[0].title || nameOf(found[0].path)) + ', ' + dark, path: found[0].path, mode: dark, status: 'waiting' })
+      // Capture ids name their files: a safe slug of the mode ("sds_light", "SDS Light" → sds-light), as the file route allows
+      run.captures = found.map((route, index) => ({ id: 'p' + index + '-' + modeSlug(first), name: route.title || nameOf(route.path), path: route.path, mode: first, status: 'waiting' as const }))
+      if (dark && found[0]) run.captures.push({ id: 'p0-' + modeSlug(dark), name: (found[0].title || nameOf(found[0].path)) + ', ' + dark, path: found[0].path, mode: dark, status: 'waiting' })
       save(repo, run)
     }
     for (const item of importRun(repo)!.captures) {
@@ -449,6 +463,13 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
     const done = run.captures.filter(c => c.status === 'done').length
     const failed = run.captures.filter(c => c.status === 'failed')
     if (!only) run.steps.push({ text: 'Captured ' + done + ' of ' + plural(run.captures.length, 'page'), value: failed.length ? failed.map(c => c.name).join(', ') + ' failed' : '', bad: !!failed.length })
+    // Capture again ends on one line in the conversation open when it began: how many screens, and how many look different
+    if (!only && run.recapture && !signal.aborted) {
+      const looks = run.captures.filter(c => { if (c.status !== 'done' || !c.file) return false; const was = run.recapture!.before[c.path + '\n' + c.mode]; return was !== undefined && was !== pixelsOf(join(dir, c.file)) }).length
+      run.recapture.line = 'Captured ' + plural(done, 'screen') + ' again · ' + (looks ? looks + (looks === 1 ? ' looks' : ' look') + ' different' : 'none changed')
+      const thread = threads(repo).find(item => item.id === run.recapture!.thread)
+      if (thread) { thread.messages.push({ role: 'assistant', text: run.recapture.line, proposals: [] }); saveThread(repo, thread) }
+    }
   } catch (error) {
     run = importRun(repo)!
     const raw = (error as Error).message
@@ -464,6 +485,8 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
   finish(repo, run, signal.aborted ? 'stopped' : 'done')
 }
 
+/** A mode as a file name part: lowercase letters, digits and single dashes only */
+export const modeSlug = (mode: string) => mode.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'mode'
 const nameOf = (path: string) => {
   const last = path.replace(/^#?\//, '').split(/[/#?]/).filter(Boolean).pop()
   return last ? last.replace(/[-_]+/g, ' ').replace(/^\w/, c => c.toUpperCase()) : 'Home'
@@ -509,19 +532,62 @@ export function retryCapture(repo: Repo, id: string) {
 }
 
 /** Capture again: every page, with the same answer as before. */
-export function captureAgain(repo: Repo) {
+export function captureAgain(repo: Repo, open?: string) {
   if (active.has(repo.id)) throw new Error('Declar is already capturing.')
   const run = importRun(repo)
   if (!run) throw new Error('Import from code first.')
   const started = run.steps.some(step => step.text.startsWith('Started '))
+  // Try again from the import's own conversation (a capture failed there) stays in it, as that conversation's next step
+  if (open === run.thread) {
+    delete run.recapture
+    run.captures = []
+    run.steps = run.steps.filter(step => !/^(Started|Captured|Couldn’t capture|Skipped|Stopped)/.test(step.text) && !step.bad)
+    run.status = 'asking'
+    run.ask = started || !run.url ? 'run' : 'url'
+    save(repo, run)
+    if (started && devScript(repo, run.script)) return answerImport(repo, { choice: 'run' })
+    if (run.url) return answerImport(repo, { choice: 'url', url: run.url })
+    return run
+  }
+  // The conversation open now gets the line at the end; with none open, Capture again opens its own
+  let thread = open ? threads(repo).find(item => item.id === open) : undefined
+  if (!thread) {
+    thread = { id: randomUUID(), title: 'Capture again', provider: getSettings().profile.provider, created: new Date().toISOString(), messages: [] }
+    saveThread(repo, thread)
+  }
+  const dir = captureDir(dataPath, repo)
+  const before: Record<string, string> = {}
+  for (const item of run.captures) if (item.status === 'done' && item.file) { const pixels = pixelsOf(join(dir, item.file)); if (pixels) before[item.path + '\n' + item.mode] = pixels }
+  const { steps, status, finished, captures, ask, error, output, install } = run
+  const history = run.recapture?.history ?? { steps, status, started: run.started, finished, captures, ask, error, output, install }
+  run.recapture = { thread: thread.id, started: new Date().toISOString(), history, before }
+  run.started = run.recapture.started
+  delete run.finished
   run.captures = []
-  run.steps = run.steps.filter(step => !/^(Started|Captured|Couldn’t capture|Skipped|Stopped)/.test(step.text) && !step.bad)
+  run.steps = run.steps.filter(step => !/^(Started|Captured|Couldn’t capture|Skipped|Stopped|Found the app|Installed)/.test(step.text) && !step.bad)
   run.status = 'asking'
   run.ask = started || !run.url ? 'run' : 'url'
   save(repo, run)
   if (started && devScript(repo, run.script)) return answerImport(repo, { choice: 'run' })
   if (run.url) return answerImport(repo, { choice: 'url', url: run.url })
   return run
+}
+
+/** A PNG's pixels, as a hash: its header and its inflated image data (two captures of the same pixels match) */
+export function pixelsOf(file: string) {
+  let data: Buffer
+  try { data = readFileSync(file) } catch { return undefined }
+  const hash = createHash('sha256')
+  const idat: Buffer[] = []
+  for (let at = 8; at + 8 <= data.length;) {
+    const length = data.readUInt32BE(at), type = data.toString('latin1', at + 4, at + 8)
+    const body = data.subarray(at + 8, at + 8 + length)
+    if (type === 'IHDR') hash.update(body)
+    if (type === 'IDAT') idat.push(body)
+    at += 12 + length
+  }
+  try { hash.update(inflateSync(Buffer.concat(idat))) } catch { return undefined }
+  return hash.digest('hex')
 }
 
 /** "Make a type scale now": once the import is applied, a second pending change turns the font sizes into tokens and swaps the code. */
@@ -549,10 +615,6 @@ export function answerQuestion(repo: Repo, id: string, answer: string) {
   question.answer = answer
   let changes = structuredClone(run.changes)
   for (const q of run.questions) {
-    if (q.kind === 'merge' && q.answer === 'merge' && q.keys) {
-      const change = changes.find(c => c.kind === 'token' && c.id === q.keys![1])
-      if (change && change.kind === 'token' && change.value) { const { modes: _, ...rest } = change.value; change.value = { ...rest, value: '{' + q.keys[0] + '}' } as Token }
-    }
     if (q.kind === 'type' && q.answer === 'replace' && q.token && q.keys) changes.push({ kind: 'token', id: q.keys[0], value: q.token })
     if (q.kind === 'mode' && q.answer === 'leave' && q.mode) {
       const current = modesOf(readSystem(repo).system)
