@@ -349,7 +349,8 @@
 .d-side .brand .mark svg.logo { width: 15px; height: 13px; }
 .d-side .brand svg.word { height: 13px; width: auto; display: block; }   /* D013 final: the wordmark as drawn, never typed text */
 /* 12 Dec 23:42: in Dark the Declar tile stays dark with a white D, never a white tile (design components.css; gray-800 #282828, gray-50 #f5f5f5) */
-[data-theme="dark"] .d-rail .mark, [data-theme="dark"] .d-side .brand .mark, [data-theme="dark"] .d-mk { background: #282828; color: #f5f5f5; box-shadow: inset 0 .5px 0 rgb(255 255 255 / .14); }
+/* D013 final: never a white tile in Dark, on every brand tile (rail, sidebar, avatar, first run's top bar and welcome mark) */
+[data-theme="dark"] :is(.d-rail .mark, .d-side .brand .mark, .d-mk, .ob .top .mark, .obmark) { background: #282828; color: #f5f5f5; box-shadow: inset 0 .5px 0 rgb(255 255 255 / .14); }
 .d-side .nv { height: 36px; padding: 0 10px; border-radius: var(--r-inner); display: flex; align-items: center; gap: 10px; color: var(--ink-2); font: var(--type-body); }
 .d-side .nv .i { color: var(--ink-3); } .d-side .nv.on { background: var(--window); color: var(--ink); } .d-side .nv.on .i { color: var(--ink); }
 .d-side .lbl { margin: 24px 10px 6px; font: var(--type-label); color: var(--ink-3); }
