@@ -80,7 +80,19 @@ export function CloneDialog({ close, onDone }: { close: () => void; onDone: (pat
     void api.clone(slug, place).then(repo => onDone(repo.path), e => { setError((e as Error).message); setBusy(false) })
   }
   const q = query.trim().toLowerCase()
-  const shown = repos.filter(item => !q || item.slug.toLowerCase().includes(q))
+  // A pasted github.com link (or owner/name) shows that repo as the one row, yours or not (build questions, 13 Dec 11:55)
+  const link = /github\.com\/[\w.-]+\/[\w.-]+|^[\w.-]+\/[\w.-]+$/i.test(query.trim())
+  const [linked, setLinked] = useState<{ q: string; repo?: typeof repos[number] & { canPush?: boolean } }>()
+  useEffect(() => {
+    if (!link) return
+    const asked = query.trim()
+    const timer = setTimeout(() => void api.githubRepo(asked).then(found => setLinked({ q: asked, repo: found.repo ?? undefined }), () => setLinked({ q: asked })), 300)
+    return () => clearTimeout(timer)
+  }, [query])
+  const pasted = link && linked?.q === query.trim() ? linked.repo : undefined
+  const shown = link ? (pasted ? [pasted] : []) : repos.filter(item => !q || item.slug.toLowerCase().includes(q))
+  // The pasted repo is picked once it shows
+  useEffect(() => { if (pasted && !pasted.local && slug !== pasted.slug) pick(pasted.slug) }, [pasted?.slug])
   // No match, no selection: Clone is off until a row shows (walkthrough B1 + B3, 13 Dec)
   const selected = shown.find(item => item.slug === slug)
   const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path
@@ -101,9 +113,9 @@ export function CloneDialog({ close, onDone }: { close: () => void; onDone: (pat
       {owner(item.slug) !== owner(shown[i - 1]?.slug ?? '') && <div className="dlab">{owner(item.slug)}</div>}
       <button role="radio" aria-checked={slug === item.slug} className={cx('np-o', slug === item.slug && 'on')}
       onClick={() => item.local ? onDone(item.local) : pick(item.slug)}>
-      <span className="oi"><Brand name="github" size={18} /></span><div><b>{item.slug}</b><small>{item.local ? 'Already on this Mac · ' + home(item.local) : item.private ? 'Private' : 'Public'}</small></div>
+      <span className="oi"><Brand name="github" size={18} /></span><div><b>{item.slug}</b><small>{item.local ? 'Already on this Mac · ' + home(item.local) : ('canPush' in item && item.canPush === false ? 'You can’t publish here' : item.private ? 'Private' : 'Public')}</small></div>
       {item.local && <span className="rec">Open instead</span>}<span className="rd" /></button></Fragment>)}
-      {!shown.length && <p className="dupnote">{repos.length ? 'No repo matches' : 'Your GitHub account has no repos yet.'}</p>}</div>
+      {!shown.length && <p className="dupnote">{link && linked?.q !== query.trim() ? 'Looking it up…' : repos.length || link ? 'No repo matches' : 'Your GitHub account has no repos yet.'}</p>}</div>
     <div className="dlab">Clone to</div>
     <div className="repo"><span className="oi"><RepoTile /></span>
       <div><b>{selected && place ? name(place) : 'Pick a repo'}</b><small>{selected && place ? home(place) : ' '}</small></div>

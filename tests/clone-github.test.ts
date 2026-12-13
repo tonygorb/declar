@@ -14,7 +14,7 @@ process.env.HOME = join(root, 'home')
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 mkdirSync(join(root, 'home', 'Projects'), { recursive: true })
 after(() => rmSync(root, { recursive: true, force: true }))
-const { cloneRepo, clonePlace, githubRepos } = await import('../server/github.ts')
+const { cloneRepo, clonePlace, githubRepo, githubRepos } = await import('../server/github.ts')
 
 test('your repos, and the one already on this Mac says where it is', async () => {
   const here = join(root, 'home', 'Projects', 'app')
@@ -65,4 +65,15 @@ test('reading a folder for a way’s dialog adds no project; Cancel leaves Proje
   assert.equal(found.name, 'peek')
   assert.equal(found.held, undefined)
   assert.equal(projects().length, before)
+})
+
+test('a pasted github.com link finds that repo, and one you can’t push to says so', async () => {
+  writeFileSync(join(root, 'gh', 'state.json'), JSON.stringify({ next: 1, prs: [], public: [{ nameWithOwner: 'vercel/next.js', isPrivate: false }] }))
+  assert.deepEqual(await githubRepo('https://github.com/vercel/next.js'), { slug: 'vercel/next.js', private: false, canPush: false })
+  // tester/site was cloned above: it says where it is on this Mac
+  assert.deepEqual(await githubRepo('github.com/tester/site/tree/main'), { slug: 'tester/site', private: false, canPush: true, local: join(root, 'home', 'Projects', 'site') })
+  assert.equal((await githubRepo('tester/app'))?.canPush, true)
+  assert.equal(await githubRepo('https://github.com/nobody/nothing'), undefined)
+  assert.equal(await githubRepo('just words'), undefined)
+  rmSync(join(root, 'gh', 'state.json'))
 })

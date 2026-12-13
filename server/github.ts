@@ -11,7 +11,7 @@ const slugRe = /^[\w.-]+\/[\w.-]+$/
 const slugOfUrl = (url: string) => url.match(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1]
 const empty = (path: string) => !existsSync(path) || readdirSync(path).filter(name => name !== '.DS_Store').length === 0
 
-export type GithubRepo = { slug: string; private: boolean; local?: string }
+export type GithubRepo = { slug: string; private: boolean; local?: string; /** false for a repo you can read but not push to (a pasted link) */ canPush?: boolean }
 export type GithubRepos = { state: 'ready'; login: string; repos: GithubRepo[] } | { state: 'signed-out' | 'no-gh' | 'off' }
 
 type Listed = { nameWithOwner: string; isPrivate: boolean }
@@ -34,6 +34,24 @@ export async function githubRepos(): Promise<GithubRepos> {
     if (slug && !here.has(slug.toLowerCase())) here.set(slug.toLowerCase(), repo.path)
   }
   return { state: 'ready', login, repos: listed.filter(item => slugRe.test(item.nameWithOwner)).map(item => ({ slug: item.nameWithOwner, private: item.isPrivate, ...(here.has(item.nameWithOwner.toLowerCase()) ? { local: here.get(item.nameWithOwner.toLowerCase()) } : {}) })) }
+}
+
+/** A repo named by a pasted github.com link or owner/name: any repo you can read, yours or not (build questions, 13 Dec 11:55).
+ *  One you can't push to says so; publishing it later makes a repo of your own (D073), as GitHub Desktop does. */
+export async function githubRepo(text: string): Promise<GithubRepo | undefined> {
+  const slug = slugOfUrl(text.trim()) ?? text.trim().match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?(?:[/?#].*)?$/)?.[1] ?? (slugRe.test(text.trim()) ? text.trim() : undefined)
+  if (!slug || getSettings().githubOff) return undefined
+  let found: { nameWithOwner: string; isPrivate: boolean; viewerPermission?: string }
+  try { found = JSON.parse(await command('gh', ['repo', 'view', slug, '--json', 'nameWithOwner,isPrivate,viewerPermission'], homedir(), 30000)) } catch { return undefined }
+  if (!slugRe.test(found.nameWithOwner)) return undefined
+  const local = localRepos().length ? await localFor(found.nameWithOwner) : undefined
+  return { slug: found.nameWithOwner, private: found.isPrivate, canPush: ['ADMIN', 'MAINTAIN', 'WRITE'].includes(found.viewerPermission ?? ''), ...(local ? { local } : {}) }
+}
+async function localFor(slug: string) {
+  for (const repo of localRepos()) {
+    const url = await command('git', ['config', '--get', 'remote.origin.url'], repo.path).catch(() => '')
+    if (slugOfUrl(url)?.toLowerCase() === slug.toLowerCase()) return repo.path
+  }
 }
 
 /** Where a clone goes when the person doesn't choose: ~/Projects/<name>, or the first free <name>-N. */

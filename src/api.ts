@@ -60,6 +60,7 @@ export const api = {
   repos: (): Promise<(Repo & { modified: number; held?: number })[]> => isPublic ? Promise.resolve([]) : request('/api/repos'),
   chooseFolder: (prompt?: 'repo' | 'system' | 'app') => request<{ path?: string }>('/api/choose-folder', { prompt }),
   // Clone from GitHub (frame clone-github)
+  githubRepo: (q: string) => request<{ repo: { slug: string; private: boolean; local?: string; canPush?: boolean } | null }>('/api/github/repo?q=' + encodeURIComponent(q)),
   githubRepos: () => request<{ state: 'ready'; login: string; repos: { slug: string; private: boolean; local?: string }[] } | { state: 'signed-out' | 'no-gh' | 'off' }>('/api/github/repos'),
   clonePlace: (slug: string, parent?: string) => request<{ path: string }>('/api/github/place?' + new URLSearchParams({ slug, ...(parent ? { parent } : {}) })),
   clone: (slug: string, path: string) => request<Repo>('/api/github/clone', { slug, path }),
