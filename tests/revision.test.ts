@@ -91,5 +91,7 @@ test('values from either named reference may change; a refused revision gets Dec
   assert.deepEqual(revisionIssues(before, [modes, color('surface.page', '#faf6f2', '#1a1918'), radius('radius.control', 4), radius('radius.panel', 10), radius('radius.chip', 4)], ask), [])
   const refused = [modes, color('surface.page', '#faf6f2', '#1a1918'), radius('radius.control', 4), radius('radius.panel', 10), radius('radius.chip', 8)]
   assert.equal(revisionIssues(before, refused, ask).length, 1)
-  assert.equal(refusedLine(before, refused, ask), 'The draft is unchanged: the revision I made also changed radius.chip, which you asked to keep.')
+  const many = [modes, color('surface.page', '#ffffff', '#1a1918'), radius('radius.control', 4), radius('radius.panel', 10), radius('radius.chip', 8)]
+  assert.equal(refusedLine(before, many, { scope: ['Color'], merge: false }), 'The draft is unchanged. I couldn’t do that without also changing radius.control, radius.panel and 1 more, which you asked to keep.')
+  assert.equal(refusedLine(before, refused, ask), 'The draft is unchanged. I couldn’t do that without also changing radius.chip, which you asked to keep.')
 })

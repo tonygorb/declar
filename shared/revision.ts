@@ -117,12 +117,12 @@ export function revisionIssues(before: Change[], after: Change[], ask: RevisionA
     ...(merged.length ? ['This revision makes colors that were different the same: ' + merged.slice(0, 4).map(item => item.keys.join(', ') + ' are all ' + item.value + (item.mode ? ' in ' + item.mode : '') + ' now; before they were ' + item.before + ' different values').join('; ') + '. Keep them distinct; the person didn’t ask to merge them.'] : [])
   ]
 }
-/** When every try was refused, Declar's own line to the person: what it couldn't change and why, plainly */
+/** When every try was refused, Declar's own line to the person (build questions, "Guard refusal line"): "The draft is unchanged.
+ *  I couldn't do that without also changing ink.muted, which you asked to keep." Up to 2 tokens, then "and N more". */
 export function refusedLine(before: Change[], after: Change[], ask: RevisionAsk) {
   const { outside, merged } = inspect(before, after, ask)
-  const why = [
-    ...(outside.length ? ['also changed ' + listed(outside) + ', which you asked to keep'] : []),
-    ...(merged.length ? ['made ' + merged[0].keys.join(' and ') + ' the same color' + (merged[0].mode ? ' in ' + merged[0].mode : '') + ', and you didn’t ask to merge them'] : [])
-  ]
-  return why.length ? 'The draft is unchanged: the revision I made ' + why.join(', and ') + '.' : ''
+  const two = (keys: string[]) => keys.length <= 2 ? keys.join(' and ') : keys.slice(0, 2).join(', ') + ' and ' + (keys.length - 2) + ' more'
+  if (outside.length) return 'The draft is unchanged. I couldn’t do that without also changing ' + two(outside) + ', which you asked to keep.'
+  if (merged.length) return 'The draft is unchanged. I couldn’t do that without making ' + two(merged[0].keys) + ' the same color.'
+  return ''
 }

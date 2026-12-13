@@ -282,6 +282,6 @@ test('the exact redo: less Linear, the warm Are.na feel, keep everything else', 
   try { await run(target, { text: request, thread: thread.id }) } finally { delete process.env.FAKE_CLAUDE_COLLAPSE }
   assert.deepEqual(store.workspace(target).proposals[0].changes, before)
   const last = store.threads(target)[0].messages.at(-1)!
-  assert.match(last.text, /^The draft is unchanged: the revision I made also changed ink\.muted, which you asked to keep/)
+  assert.equal(last.text, 'The draft is unchanged. I couldn’t do that without also changing ink.muted, which you asked to keep.')
   assert.deepEqual(last.next?.map(step => step.label), ['Apply', 'Redo colors', 'Redo type'])
 })
