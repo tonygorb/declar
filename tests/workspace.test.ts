@@ -60,7 +60,7 @@ test('external MCP can search, read and draft without applying changes', async (
   await client.connect(transport)
   try {
     const catalog = await client.listTools()
-    assert.deepEqual(catalog.tools.map(tool => tool.name), ['search_system', 'read_entry', 'export_system', 'propose_change', 'measure_contrast', 'read_source', 'propose_token_import', 'read_styles', 'propose_pairs', 'read_rename_uses', 'propose_rename_edits'])
+    assert.deepEqual(catalog.tools.map(tool => tool.name), ['search_system', 'read_entry', 'export_system', 'propose_change', 'measure_contrast', 'read_source', 'propose_token_import', 'read_styles'])
     const lookup = await client.callTool({ name: 'search_system', arguments: { query: 'button' } })
     assert.match(JSON.stringify(lookup), /button/)
     const proposal = await client.callTool({ name: 'propose_change', arguments: draft })
@@ -68,6 +68,13 @@ test('external MCP can search, read and draft without applying changes', async (
     assert.equal(store.workspace(a).proposals[0].title, draft.title)
     assert.equal(store.workspace(a).system.guidelines['button-guidance'], undefined)
   } finally { await client.close() }
+  // The move-in tools are Declar's own agent's only (it passes --author); an outside agent never sees them
+  const own = new Client({ name: 'declar-test', version: '0.1.0' })
+  await own.connect(new StdioClientTransport({ command: process.execPath, args: [resolve('server/cli.ts'), 'mcp', '--repo', a.path, '--author', 'Declar'], env: { DECLAR_DATA_DIR: process.env.DECLAR_DATA_DIR! } }))
+  try {
+    const names = (await own.listTools()).tools.map(tool => tool.name)
+    assert.ok(['propose_pairs', 'read_rename_uses', 'propose_rename_edits'].every(name => names.includes(name)))
+  } finally { await own.close() }
 })
 
 test('GitHub retry uses the pushed branch without touching unrelated staged edits', async () => {

@@ -29,6 +29,11 @@ export const toolSpecs = [
   { name: 'read_rename_uses', description: 'On the move-in change: for one pair (its app token id), every line in the app’s code that names the old token in a way Declar can’t rename itself (a script path such as tokens.surface.canvas, a class such as bg-surface-canvas), with line numbers. Declar renames the CSS variable itself.', input: z.object({ pair: z.string().max(160) }) },
   { name: 'propose_rename_edits', description: 'On the move-in change: the edits that rename one pair’s remaining uses to the new name. Each edit is { path, line, before, after }: before is the exact line as read_rename_uses returned it, after the whole line as it should read, with every rename on that line (the CSS variable too). Refused unless every use is renamed; then the pair is set to use the moving system’s token. Nothing is written until a person applies the change.', input: z.object({ pair: z.string().max(160), edits: z.array(z.object({ path: z.string().max(500), line: z.number().int().min(1), before: z.string().max(4000), after: z.string().max(4000) })).min(1).max(2000) }) }] as const
 
+// The move-in tools work on a change Declar itself drafted, so only Declar's own agent gets them; an outside agent's `declar mcp`
+// leaves them out (least privilege: outside agents search, read and propose)
+export const ownOnly = new Set(['propose_pairs', 'read_rename_uses', 'propose_rename_edits'])
+export const outsideTools = toolSpecs.filter(tool => !ownOnly.has(tool.name))
+
 /** A compact view of an entry so agents can choose without reading each one. */
 export function summarize(system: System, entry: ReturnType<typeof searchSystem>[number]) {
   const { id, kind, name, value } = entry
@@ -52,6 +57,7 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     context.onProposal?.(proposal.id)
     return { id: proposal.id, title: proposal.title, status: proposal.status }
   }
+  if (ownOnly.has(name) && context.origin?.kind === 'agent') throw new Error('That tool is only for Declar’s own agent.')
   switch (name) {
     case 'search_system': {
       const input = toolSpecs[0].input.parse(data)
@@ -290,14 +296,14 @@ function said(tool: string, data: unknown) {
 /** The server for a folder with no system to read (D083): the same tools, each answering with the reason, never a loading state */
 export async function startMcpWithout(reason: string) {
   const mcp = new McpServer({ name: 'Declar', version: '0.1.0' })
-  for (const tool of toolSpecs) mcp.registerTool(tool.name, { description: tool.description, inputSchema: tool.input }, () => ({ isError: true, content: [{ type: 'text' as const, text: reason }] }))
+  for (const tool of outsideTools) mcp.registerTool(tool.name, { description: tool.description, inputSchema: tool.input }, () => ({ isError: true, content: [{ type: 'text' as const, text: reason }] }))
   await mcp.connect(new StdioServerTransport())
 }
 
 export async function startMcp(repo: Repo, context: ToolContext = {}) {
   const mcp = new McpServer({ name: 'Declar', version: '0.1.0' })
   const calls: string[] = []
-  for (const tool of toolSpecs) {
+  for (const tool of context.author ? toolSpecs : outsideTools) {
     mcp.registerTool(tool.name, { description: tool.description, inputSchema: tool.input }, (data: unknown) => {
       try {
         // Declar's own conversation passes --author; an outside agent doesn't, so Declar names it from what it announces

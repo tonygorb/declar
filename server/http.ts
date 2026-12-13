@@ -20,7 +20,7 @@ import { codeContext, dataDir, dataPath, decideProposal, draftProposal, readSyst
 import { markReady, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMain } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
-import { toolSpecs } from './tools.ts'
+import { outsideTools } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { allRuns, limitsOf } from './usage.ts'
 import { afterApply, answerLibrary, duplicateLibrary, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
@@ -88,7 +88,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current: opened() ?? { id: '', name: basename(startDir || ''), path: startDir || '', branch: '' }, ...(openError ? { openError } : {}), appRepo: resolve(project), ...getSettings(), dataPath, version: '0.1.0' })
       if (req.method === 'GET' && url.pathname === '/api/connections') return json(res, await connections())
       if (req.method === 'GET' && url.pathname === '/api/projects') return json(res, projects())
-      if (req.method === 'GET' && url.pathname === '/api/agents') return json(res, agentsOverview(toolSpecs.map(tool => tool.name)))
+      if (req.method === 'GET' && url.pathname === '/api/agents') return json(res, agentsOverview(outsideTools.map(tool => tool.name)))
       // Settings › Usage (sc-settings-usage, D063): Declar's agent runs in every project, and an agent's limits as it reports them
       if (req.method === 'GET' && url.pathname === '/api/runs') return json(res, allRuns())
       const limits = url.pathname.match(/^\/api\/usage\/([a-z]+)$/)
@@ -151,7 +151,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           // takes in what an agent or a background step did without a reload
           return json(res, { revision, stamp: dataStamp(repo), ...(problem ? { problem } : {}), agents: agentsActivity(repo) })
         }
-        if (action === 'agents') return json(res, agentsStatus(repo, toolSpecs.map(tool => tool.name), url.searchParams.get('app') || undefined))
+        if (action === 'agents') return json(res, agentsStatus(repo, outsideTools.map(tool => tool.name), url.searchParams.get('app') || undefined))
         if (action === 'scan') return json(res, scan(repo))
         if (action === 'home') return json(res, await homeOf(repo))
         if (action === 'import') return json(res, { run: importRun(repo), detail: importDetail(repo) })
@@ -190,14 +190,14 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           return json(res, workspace(repo))
         }
         if (action === 'app-update') { await updateApp(repo, z.object({ app: z.string().min(1).max(4096) }).parse(payload).app); return json(res, homeState(repo)) }
-        if (action === 'agents-install') { installCommand(); return json(res, agentsStatus(repo, toolSpecs.map(tool => tool.name))) }
+        if (action === 'agents-install') { installCommand(); return json(res, agentsStatus(repo, outsideTools.map(tool => tool.name))) }
         if (action === 'agents-connect' || action === 'agents-disconnect') {
           const input = z.object({ agent: z.enum(agentIds as [string, ...string[]]), app: z.string().min(1).max(4096).optional() }).parse(payload)
-          return json(res, (action === 'agents-connect' ? connectAgent : disconnectAgent)(repo, input.agent as (typeof agentIds)[number], toolSpecs.map(tool => tool.name), input.app))
+          return json(res, (action === 'agents-connect' ? connectAgent : disconnectAgent)(repo, input.agent as (typeof agentIds)[number], outsideTools.map(tool => tool.name), input.app))
         }
         if (action === 'agents-app-move') {
           const input = z.object({ from: z.string().min(1).max(4096), to: z.string().min(1).max(4096).optional() }).parse(payload)
-          return json(res, moveApp(repo, input.from, input.to, toolSpecs.map(tool => tool.name)))
+          return json(res, moveApp(repo, input.from, input.to, outsideTools.map(tool => tool.name)))
         }
         if (action === 'init') return json(res, initSystem(repo, payload))
         if (action === 'settings') return json(res, saveSettings(repo, payload))
