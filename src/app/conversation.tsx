@@ -9,7 +9,7 @@ import { providerNames } from '../../shared/workspace.ts'
 import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { ChangeCard as Card } from './changes.tsx'
 import { api, isExample } from '../api.ts'
-import { sendsOnPick, showsNext } from './model.ts'
+import { sendsOnPick, showsNext, type RunEnd } from './model.ts'
 import { Icon } from './icons.tsx'
 import { EnginePicker, Mark, Popover, cx } from './shell.tsx'
 import { openSettings } from './settings.tsx'
@@ -18,9 +18,12 @@ import { droppedFiles, hasFiles } from './figma.tsx'
 export const engines = providerNames
 
 type Step = { text: string; at: number }
-type Run = { text: string; live: string; steps: Step[]; log: TurnStep[]; started: number; error?: string; stopped?: boolean; references?: Reference[] }
+type Run = { text: string; live: string; steps: Step[]; log: TurnStep[]; started: number; error?: string; stopped?: boolean; references?: Reference[]; drafted: string[] }
 
-export function useConversation(workspace: Workspace | undefined, provider: Provider, refresh: () => void) {
+// onEnd: how each run ended, so the page can open the change it drafted (D069)
+export function useConversation(workspace: Workspace | undefined, provider: Provider, refresh: () => void, onEnd?: (end: RunEnd) => void) {
+  const ended = useRef(onEnd)
+  ended.current = onEnd
   const [list, setList] = useState<Thread[]>([])
   const [thread, setThread] = useState<Thread>()
   const [run, setRun] = useState<Run>()
@@ -60,7 +63,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
     active.current = controller
     runRepo.current = repo
     const started = Date.now()
-    let current: Run = { text, live: '', steps: [], log: [], started, ...(references ? { references } : {}) }
+    let current: Run = { text, live: '', steps: [], log: [], drafted: [], started, ...(references ? { references } : {}) }
     let threadId = references ? '' : thread?.id || ''
     if (references) setThread(undefined)
     setRun(current); setLast(undefined)
@@ -70,7 +73,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
       if (event.type === 'activity') current = { ...current, steps: [...current.steps, { text: event.text, at: Date.now() }] }
       if (event.type === 'step') current = { ...current, log: [...current.log, event.step] }
       if (event.type === 'error') current = { ...current, error: event.text }
-      if (event.type === 'proposal') refresh()
+      if (event.type === 'proposal') { if (!current.drafted.includes(event.id)) current = { ...current, drafted: [...current.drafted, event.id] }; refresh() }
       setRun(current)
     }
     try { await api.compose(repo, { thread: references ? undefined : thread?.id, provider: provider ?? engine, text, useSystem: true, context, ...(references ? { references } : {}) }, update, controller.signal) }
@@ -80,6 +83,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
       setLast({ seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), steps: current.steps, thread: threadId, error: current.error, stopped: current.stopped, text: current.text, live: current.live })
       setRun(undefined)
       refresh()
+      ended.current?.({ repo, thread: threadId, drafted: current.drafted, stopped: current.stopped, error: current.error })
     }
   }, [repo, thread, engine, refresh])
 

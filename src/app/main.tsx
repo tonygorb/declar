@@ -19,7 +19,7 @@ import { FirstRun, Welcome } from './firstrun.tsx'
 import { Icon } from './icons.tsx'
 import { GuidesPage } from './guides.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, QuestionCard, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
-import { counts, factsLine, isBlank } from './model.ts'
+import { counts, factsLine, followTo, isBlank, type RunEnd } from './model.ts'
 import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, draftStatus, draftWorkspace, startText } from './references.tsx'
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, type Way } from './pages.tsx'
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
@@ -101,7 +101,6 @@ function App() {
       if (!onboarded && route.page !== 'welcome' && route.page !== 'first') go({ page: 'welcome' })
     }).catch(e => setLoadError((e as Error).message))
     void loadProjects(); loadConnections()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   // Once onboarded, the welcome and the first run are behind you: Back from Home lands on Home, not on the first question
   useEffect(() => {
@@ -122,7 +121,6 @@ function App() {
     // Opening a project remembers it, so it moves to the top of Projects
     const open = known && !isPublic ? api.open(known.path) : api.workspace(projectId)
     void open.then(next => { setWorkspace(next); setLoadError(''); void loadProjects() }).catch(e => setLoadError((e as Error).message))
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId])
 
   // Theme: the person's pick, or the system's. Declar's own chrome is themed from its own system file; when the open
@@ -140,7 +138,9 @@ function App() {
   const setTheme = (theme: Profile['theme']) => { const next = { ...profile, theme }; setProfile(next); void api.profile(next) }
   const setProvider = (provider: Provider) => { const next = { ...profile, provider, noAgent: undefined }; setProfile(next); void api.profile(next) }
 
-  const conversation = useConversation(workspace, profile.provider, refresh)
+  // D069: the page opens the change a run drafted, once, at the end (decided further down, where the page's state is)
+  const runEnded = useRef<(end: RunEnd) => void>(undefined)
+  const conversation = useConversation(workspace, profile.provider, refresh, useCallback((end: RunEnd) => runEnded.current?.(end), []))
   const imports = useImport(workspace, conversation.show, refresh)
   const checker = useCheck(workspace, conversation.show, refresh)
   // New project › Check an existing system on a repo that has one (D065): the Check runs once that project has opened
@@ -157,7 +157,6 @@ function App() {
     const next = watch.stamp ? projectId + ':' + watch.stamp : ''
     if (next && stamp.current && stamp.current !== next && stamp.current.startsWith(projectId + ':') && !conversation.busy) { void refresh(); void conversation.reload() }
     if (next) stamp.current = next
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watch.stamp, projectId])
   const [found, setFound] = useState<{ file?: string; tokens: number }>()
   useEffect(() => { setFound(undefined); if (workspace && !workspace.initialized && !isExample(workspace.repo.id)) void importApi.scan(workspace.repo.id).then(setFound, () => undefined) }, [workspace?.repo.id, workspace?.initialized])
@@ -198,6 +197,33 @@ function App() {
   const news = folded && !convOpen && saidSeen[projectId] !== undefined && said > saidSeen[projectId]
   const [phoneTab, setPhoneTab] = useState<'conv' | 'page'>('page')
   const [sheet, setSheet] = useState(false)
+  // D069, The page and Declar's work. While a run works, any move of the page counts: another place (area, view, entry),
+  // the editor panel, a dialog, typing outside the conversation. One that drafted a change opens it when it ends, unless
+  // the page was moved; the run's card then reads Pending, since the change is on the page. Back returns to where you were.
+  const watching = useRef<{ before: string[]; touched: boolean } | null>(null)
+  const [follow, setFollow] = useState('')
+  useEffect(() => {
+    if (conversation.busy) watching.current = { before: (workspace?.proposals ?? []).filter(p => p.status === 'pending').map(p => p.id), touched: false }
+  }, [conversation.busy])
+  const place = location.hash + '|' + overlay + '|' + areaUi.editing + '|' + areaUi.dialog
+  useEffect(() => { if (watching.current) watching.current.touched = true; setFollow('') }, [place])
+  useEffect(() => {
+    const typed = (event: Event) => { if (watching.current && !(event.target as Element | null)?.closest?.('.d-comp, .d-thread')) watching.current.touched = true }
+    document.addEventListener('input', typed, true)
+    return () => document.removeEventListener('input', typed, true)
+  }, [])
+  runEnded.current = end => {
+    const seen = watching.current
+    watching.current = null
+    const id = seen && followTo(end, { repo: workspace?.repo.id, thread: conversation.thread?.id, before: seen.before, touched: seen.touched, compact,
+      dialog: !!overlay || !!areaUi.dialog || !!document.querySelector('[role="dialog"]'), on: route.page === 'project' ? route.entry : undefined })
+    if (id) setFollow(id)
+  }
+  // Opens once the change has reached the page's copy of the workspace
+  useEffect(() => {
+    if (!follow || !workspace || workspace.repo.id !== projectId) return
+    if (workspace.proposals.some(p => p.id === follow && p.status === 'pending')) { setFollow(''); go({ page: 'project', id: projectId, area: 'changes', view: 'all', entry: follow }) }
+  }, [follow, workspace, projectId])
   const engine = <EnginePicker value={profile.provider} connections={connections} options={(Object.keys(engines) as Provider[]).map(id => ({ id, name: engines[id] }))} onPick={setProvider} />
 
   const create = async (repo: Repo, way: Way | 'starter') => {
