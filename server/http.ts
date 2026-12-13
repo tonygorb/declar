@@ -207,7 +207,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'import-stop') return json(res, stopImport(repo))
         if (action === 'figma') return json(res, startUpload(repo, uploads.parse(payload).files, getSettings().profile.provider, getSettings().profile.name || 'You'))
         if (action === 'figma-name') {
-          const input = z.object({ id: z.uuid(), row: z.string().min(1).max(400).optional(), kind: z.enum(['mode', 'setting', 'context', 'token']).optional(), pick: z.enum(['keep', 'use']) }).parse(payload)
+          const input = z.object({ id: z.uuid(), row: z.string().min(1).max(400).optional(), group: z.string().min(1).max(400).optional(), kind: z.enum(['mode', 'setting', 'context', 'token']).optional(), pick: z.enum(['keep', 'use']) }).parse(payload)
           pickUploadName(repo, input.id, input)
           return json(res, workspace(repo))
         }

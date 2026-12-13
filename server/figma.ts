@@ -245,7 +245,7 @@ export function answerUpload(repo: Repo, proposalId: string, ask: Ask, value: st
 
 /** A name row's choice (D089), or every row's (Set all to): the change is drawn again from the files. Use on a variable the
  *  code names some other way is refused, as D077's: that rename needs an agent's edits, and never ships without every edit. */
-export function pickUploadName(repo: Repo, proposalId: string, choice: { row?: string; kind?: NameRow['kind']; pick: 'keep' | 'use' }) {
+export function pickUploadName(repo: Repo, proposalId: string, choice: { row?: string; kind?: NameRow['kind']; group?: string; pick: 'keep' | 'use' }) {
   const proposal = proposalsOf(repo).find(item => item.id === proposalId)
   if (!proposal || proposal.status !== 'pending' || proposal.origin?.kind !== 'figma' || !proposal.origin.names?.length) throw new Error('This change has already been reviewed.')
   const origin = proposal.origin
@@ -253,7 +253,10 @@ export function pickUploadName(repo: Repo, proposalId: string, choice: { row?: s
   if (choice.row !== undefined && !rows.some(row => row.current === choice.row && (!choice.kind || row.kind === choice.kind))) throw new Error('That name is gone.')
   const can = (row: NameRow) => choice.pick === 'keep' || !row.elsewhere?.length
   if (choice.row !== undefined && !rows.filter(row => row.current === choice.row && (!choice.kind || row.kind === choice.kind)).every(can)) throw new Error('Renaming needs an agent to edit the code')
-  const names = rows.map(row => (choice.row === undefined || (row.current === choice.row && (!choice.kind || row.kind === choice.kind))) && can(row) ? { ...row, pick: choice.pick } : row)
+  // One row, one collection's variables (its group row), or every row (Set all to); a Use the code can't take stays on Keep
+  const chosen = (row: NameRow) => choice.row !== undefined ? row.current === choice.row && (!choice.kind || row.kind === choice.kind) : choice.group !== undefined ? row.kind === 'token' && row.collection === choice.group : true
+  if (choice.group !== undefined && !rows.some(chosen)) throw new Error('That group is gone.')
+  const names = rows.map(row => chosen(row) && can(row) ? { ...row, pick: choice.pick } : row)
   const read = readData<Stored | null>(repo, file(proposalId), null)
   if (!read) throw new Error('This import’s files are no longer here.')
   const { system } = readSystem(repo)

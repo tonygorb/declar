@@ -10,6 +10,8 @@ export type NameRow = { kind: 'mode' | 'setting' | 'context' | 'token'; current:
   setting?: string
   /** Files that name the variable some other way than its CSS variable: Use needs an agent there (D077), so it is off */
   elsewhere?: string[]
+  /** A variable's collection, as the file writes it: its rows fold under it (design answer, 13 Dec 18:00) */
+  collection?: string
   /** A variable's value on each side, as the move-in change shows a pair's (lookOf) */
   look?: { current: { text: string; swatch?: string }; incoming: { text: string; swatch?: string } } }
 
@@ -23,6 +25,11 @@ export function figmaIdOf(item: { extensions?: unknown } | undefined): string | 
   if (typeof ext['com.figma.variableId'] === 'string') return ext['com.figma.variableId']
   for (const [key, value] of Object.entries(ext)) if (key.startsWith('com.figma') && isObject(value) && typeof value.figmaId === 'string' && value.figmaId.startsWith('VariableID:')) return value.figmaId
   return undefined
+}
+/** The collection a variable came from, as the file names it: a Figma export's own record, else its id's first part */
+function collectionOf(item: { extensions?: unknown }, id: string) {
+  const home = isObject(item.extensions) ? item.extensions['org.declar.figma'] : undefined
+  return isObject(home) && typeof home.collection === 'string' ? home.collection : id.split('.')[0]
 }
 const same = (a: string, b: string) => a === b || modeSlug(a) === modeSlug(b)
 
@@ -52,7 +59,7 @@ export function nameRows(read: Read, system: System, picked: NameRow[] = []): Na
   for (const [id, item] of [...Object.entries(read.tokens), ...Object.entries(read.unread ?? {})]) {
     const match = byId.get(figmaIdOf(item) ?? '')
     // The system's name is free to keep unless the file itself uses it for another variable
-    if (match && match !== id && !taken.has(match)) rows.push({ kind: 'token', current: match, incoming: id, pick: pick('token', match) })
+    if (match && match !== id && !taken.has(match)) rows.push({ kind: 'token', current: match, incoming: id, pick: pick('token', match), collection: collectionOf(item, id) })
   }
   return rows
 }

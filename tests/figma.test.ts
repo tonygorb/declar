@@ -286,6 +286,12 @@ test('D089: the same Figma file again (REST export, then the .fig) matches by Fi
     assert.ok(change && JSON.stringify(change.value).includes('{Color-Primitives.Brand.100}'), id)
   }
   // Back to Keep, every row (Set all to): the change is what it was
+  // A collection's row (design answer, 13 Dec 18:00): its variables fold under the collection as the file names it
+  assert.deepEqual([...new Set(rows.filter(row => row.kind === 'token').map(row => row.collection))].sort(), ['Color', 'Color Primitives', 'Responsive', 'Size', 'Typography', 'Typography Primitives'])
+  const group = pickUploadName(r, proposal.id, { group: 'Color Primitives', pick: 'use' })
+  const groupRows = (group.origin?.kind === 'figma' ? group.origin.names ?? [] : [])
+  assert.ok(groupRows.filter(row => row.collection === 'Color Primitives').every(row => row.pick === 'use'))
+  assert.ok(groupRows.filter(row => row.kind === 'token' && row.collection !== 'Color Primitives').every(row => row.pick === 'keep'))
   const back = pickUploadName(r, proposal.id, { pick: 'keep' })
   assert.deepEqual(back.changes, proposal.changes)
   for (const ask of origin!.asks) answerUpload(r, proposal.id, ask, ask === 'modes' ? 'all' : 'keep')

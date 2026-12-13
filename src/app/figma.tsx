@@ -26,8 +26,7 @@ export const fileImportApi = {
   read: (files: Upload[]) => request<Summary>('/api/tokens-read', { files }),
   start: (repo: string, files: Upload[]) => request<Started>(scope(repo) + '/figma', { files }),
   detail: (repo: string, proposal: string) => request<Detail>(scope(repo) + '/figma?proposal=' + proposal),
-  answer: (repo: string, id: string, ask: 'modes' | 'hidden', value: string) => request<Proposal>(scope(repo) + '/figma-answer', { id, ask, value }),
-  name: (repo: string, id: string, pick: 'keep' | 'use', row?: { current: string; kind: string }) => request<Workspace>(scope(repo) + '/figma-name', { id, pick, ...(row ? { row: row.current, kind: row.kind } : {}) })
+  answer: (repo: string, id: string, ask: 'modes' | 'hidden', value: string) => request<Proposal>(scope(repo) + '/figma-answer', { id, ask, value })
 }
 
 // ---------- Files as they were dropped or picked; a dropped folder keeps its name, which names the collection
@@ -161,40 +160,67 @@ function useSeconds() {
 }
 
 // ---------- 3 · The proposal (figma-proposal): one plain list, each group with its count, open it to see its tokens
-/** The same Figma file again (D089): each name the file spells another way, one row each, as the move-in change draws its
- *  pairs (D077, sc-move-in-change): the system's name and the file's, Keep or Use, and Set all to. Every row starts on Keep. */
+/** The same Figma file again (D089): each name the file spells another way, as the move-in change draws its pairs (D077,
+ *  sc-move-in-change): the system's name and the file's, Keep or Use, and Set all to; every row starts on Keep. Modes and
+ *  settings are rows of their own; variables fold into one row per collection, with its own Keep or Use and a caret that opens
+ *  its rows, open already when it has 3 or fewer (design answer, 13 Dec 18:00). Names over 16 characters move into the
+ *  column heads and the choices read "Keep current" and "Use incoming"; no control is cut. */
+type NameRow = NonNullable<Extract<NonNullable<Proposal['origin']>, { kind: 'figma' }>['names']>[number]
 function NameRows({ workspace, proposal, from, onChanged }: { workspace: Workspace; proposal: Proposal; from: string; onChanged?: (next: Workspace) => void }) {
   const origin = proposal.origin?.kind === 'figma' ? proposal.origin : undefined
   const rows = origin?.names ?? []
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [setAll, setSetAll] = useState(false)
+  const [opened, setOpened] = useState<Record<string, boolean>>({})
   const app = workspace.repo.name, pending = proposal.status === 'pending'
-  const pick = async (choice: 'keep' | 'use', row?: (typeof rows)[number]) => {
+  const short = app.length <= 16 && from.length <= 16
+  const keepLabel = short ? 'Keep ' + app + '’s' : 'Keep current', useLabel = short ? 'Use ' + from + '’s' : 'Use incoming'
+  const pick = async (choice: 'keep' | 'use', target?: { row: NameRow } | { group: string }) => {
     setBusy(true); setError(''); setSetAll(false)
-    try { const next = await fileImportApi.name(workspace.repo.id, proposal.id, choice, row); onChanged?.(next) } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+    try {
+      const body = !target ? {} : 'row' in target ? { row: target.row.current, kind: target.row.kind } : { group: target.group }
+      onChanged?.(await request<Workspace>(scope(workspace.repo.id) + '/figma-name', { id: proposal.id, pick: choice, ...body }))
+    } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
   const allUse = rows.every(row => row.pick === 'use')
-  const shown = (row: (typeof rows)[number]) => row.kind === 'context' ? row.current.replace('/', ' · ') : row.current
+  const shown = (row: NameRow) => row.kind === 'context' ? row.current.replace('/', ' · ') : row.current
   const side = (look: { text: string; swatch?: string } | undefined, name: string) => <span className="mvc">{look?.swatch && <i className="mv-sw" style={{ background: look.swatch }} />}<b>{name}</b>{look?.text && <small>{look.text}</small>}</span>
+  const segment = (label: string, on: 'keep' | 'use' | undefined, choose: (choice: 'keep' | 'use') => void, blocked = false) =>
+    <span className="mvs"><span className="two mvseg" role="radiogroup" aria-label={label}>
+      <button role="radio" aria-checked={on === 'keep'} className={cx(on === 'keep' && 'on')} disabled={!pending || busy} onClick={() => choose('keep')}>{keepLabel}</button>
+      <button role="radio" aria-checked={on === 'use'} className={cx(on === 'use' && 'on')} disabled={!pending || busy || blocked} onClick={() => choose('use')}>{useLabel}</button></span></span>
+  const row = (item: NameRow) => {
+    const blocked = !!item.elsewhere?.length
+    return <div className="mvr nmr" key={item.kind + ':' + item.current}>
+      {side(item.look?.current, shown(item))}
+      {side(item.look?.incoming, item.incoming)}
+      {segment(shown(item), item.pick, choice => void pick(choice, { row: item }), blocked)}
+      {blocked && <span className="mvy">Renaming needs an agent to edit the code</span>}
+    </div>
+  }
+  const single = rows.filter(item => item.kind !== 'token')
+  const groups = [...rows.filter(item => item.kind === 'token').reduce((map, item) => map.set(item.collection ?? '', [...(map.get(item.collection ?? '') ?? []), item]), new Map<string, NameRow[]>())]
   const edited = proposal.changes.filter(change => change.kind === 'code')
   const lines = edited.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? change.value.edits.length : 0), 0)
   return <div className="sec" aria-busy={busy || undefined}>
     <div className="mvh"><span>{app} has</span><span>{from} has</span>
       <span className="sa">Set all to<span style={{ position: 'relative' }}>
-        <button className="d-btn on-window" disabled={!pending || busy} aria-expanded={setAll} onClick={() => setSetAll(!setAll)}>{allUse ? 'Use ' + from + '’s' : 'Keep ' + app + '’s'}<Icon name="caret-down" size={12} /></button>
+        <button className="d-btn on-window" disabled={!pending || busy} aria-expanded={setAll} onClick={() => setSetAll(!setAll)}>{allUse ? useLabel : keepLabel}<Icon name="caret-down" size={12} /></button>
         {setAll && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 4px)', width: 220, zIndex: 5 }} close={() => setSetAll(false)}>
-          <button className="it" onClick={() => void pick('keep')}><span>Keep {app}’s</span></button>
-          <button className="it" onClick={() => void pick('use')}><span>Use {from}’s</span></button></Popover>}</span></span></div>
-    {rows.map(row => {
-      const blocked = !!row.elsewhere?.length
-      return <div className="mvr nmr" key={row.kind + ':' + row.current}>
-        {side(row.look?.current, shown(row))}
-        {side(row.look?.incoming, row.incoming)}
-        <span className="mvs"><span className="two mvseg" role="radiogroup" aria-label={shown(row)}>
-          <button role="radio" aria-checked={row.pick === 'keep'} className={cx(row.pick === 'keep' && 'on')} disabled={!pending || busy} onClick={() => void pick('keep', row)}>Keep {app}’s</button>
-          <button role="radio" aria-checked={row.pick === 'use'} className={cx(row.pick === 'use' && 'on')} disabled={!pending || busy || blocked} onClick={() => void pick('use', row)}>Use {from}’s</button></span></span>
-        {blocked && <span className="mvy">Renaming needs an agent to edit the code</span>}
+          <button className="it" onClick={() => void pick('keep')}><span>{keepLabel}</span></button>
+          <button className="it" onClick={() => void pick('use')}><span>{useLabel}</span></button></Popover>}</span></span></div>
+    {single.map(row)}
+    {groups.map(([collection, items]) => {
+      const open = opened[collection] ?? items.length <= 3
+      const on = items.every(item => item.pick === 'use') ? 'use' : items.every(item => item.pick === 'keep') ? 'keep' : undefined
+      return <div key={'group:' + collection} className="nmg">
+        <div className="mvr nmr">
+          <span className="mvc nmc"><button className="d-ib" aria-expanded={open} aria-label={(open ? 'Hide ' : 'Show ') + collection} onClick={() => setOpened({ ...opened, [collection]: !open })}><Icon name={open ? 'caret-down' : 'caret-right'} size={12} /></button>
+            <b>{collection}</b><small>{plural(items.length, 'name')} spelled differently</small></span>
+          {segment(collection, on, choice => void pick(choice, { group: collection }), items.every(item => item.elsewhere?.length))}
+        </div>
+        {open && <div className="nmin">{items.map(row)}</div>}
       </div>
     })}
     {error && <p className="d-err">{error}</p>}
