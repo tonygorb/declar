@@ -23,7 +23,7 @@ import { Icon } from './icons.tsx'
 import { GuidesPage } from './guides.tsx'
 import { CloneDialog } from './source.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, QuestionCard, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
-import { counts, factsLine, followTo, isBlank, version, type RunEnd } from './model.ts'
+import { counts, factsLine, followTo, isBlank, opener, version, type RunEnd } from './model.ts'
 import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, draftStatus, draftWorkspace, startText } from './references.tsx'
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, StartBlank, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, type Way } from './pages.tsx'
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
@@ -387,6 +387,10 @@ function App() {
         else if (action === 'describe') setFocus(f => f + 1)
         else if (action === 'references') { setInto(workspace.repo); setOverlay('references') }
         else if (action === 'connect-app') setOverlay('connect-app')
+        // A new conversation's next steps (D086): review a pending change, fix a finding, or run Check
+        else if (action.startsWith('review:')) review(action.slice(7))
+        else if (action.startsWith('finding:')) { const f = checker.run?.findings.find(item => item.id === action.slice(8)); if (f) void checker.fix(f.id).then(change => review(change.id), e => alert((e as Error).message)) }
+        else if (action === 'check') { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }
         // Add tokens on a blank system: Color › Tokens with Add token open (sc-add-token), since there are no rows yet
         else if (action === 'add-token:color') { go({ page: 'project', id: workspace.repo.id, area: 'color', view: 'tokens' }); areaUi.setDialog('add-token:color') }
         else if (action.startsWith('open:')) go({ page: 'project', id: workspace.repo.id, area: action.slice(5) as Area })
@@ -405,13 +409,20 @@ function App() {
       const answerQuestion = (id: string, value: string) => void (fromFile(id) ? fileImportApi.answer(workspace.repo.id, id, value === 'keep' || value === 'leave' ? 'hidden' : 'modes', value) : api.answerLibrary(workspace.repo.id, id, value as 'all' | 'default')).then(() => { void refresh(); void conversation.reload() })
       // With the conversation folded away, the change's open question shows on its page, above Apply (D055)
       const inline = (id: string) => { const open = folded ? conversation.list.flatMap(t => t.messages).find(m => m.question?.proposal === id && !m.question.answer)?.question : undefined; return open && <QuestionCard workspace={workspace} question={open} onAnswer={answerQuestion} /> }
+      // A new conversation is never blank (D086): Declar's line and up to three next steps, for a system that has something in it
+      const first = workspace.initialized && !blank && !lib && !sample ? opener({
+        name: workspace.system.name || workspace.repo.name, version: version(workspace),
+        pending: workspace.proposals.filter(item => item.status === 'pending').map(item => ({ id: item.id, title: item.title })),
+        findings: (checker.run?.findings ?? []).filter(f => f.action && !checker.pendingFix(f)).map(f => ({ id: f.id, label: f.action + (f.literal ? ' for ' + f.literal : '') })),
+        noApp: !!homeInfo?.standalone && !homeInfo.apps.length
+      }) : undefined
       const extras = turnExtras({ workspace, publish: !sample, onAnswer: answerQuestion, onNext: nextStep })
       const fileRun = files.run?.repo === workspace.repo.id ? files.run : undefined
       const left = <>
         <Conversation name={workspace.system.name || workspace.repo.name} color={color} menuOpen={overlay === 'project-menu'} onMenu={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}
           historyOpen={overlay === 'history'} onHistory={() => setOverlay(o => o === 'history' ? '' : 'history')} onNew={() => { conversation.fresh(); setFocus(f => f + 1) }}>
           {fileRun ? <ImportRunThread run={fileRun} /> : imports.run && conversation.thread?.id === imports.run.thread ? <ImportThread state={imports} workspace={workspace} shown={entry?.id} onReview={review} onReject={id => void reject(id)} />
-          : <Thread state={conversation} workspace={workspace} shown={entry?.id} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
+          : <Thread state={conversation} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
         </Conversation>
         <Composer noAgent={profile.noAgent} onAgent={setProvider} state={importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={connections} placeholder={lib ? 'Ask about ' + lib.name : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
       </>

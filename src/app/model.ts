@@ -1,7 +1,7 @@
 // What the pages read from a system: which tokens belong to which area, counts, versions, and the values the specimens draw.
 import { cssValue, inOrder, modesOf, resolveToken, valueIn, type System, type Token } from '../../shared/system.ts'
 import { valueText } from '../../shared/tokens.ts'
-import { versionOf, type Workspace } from '../../shared/workspace.ts'
+import { versionOf, type ChatMessage, type Workspace } from '../../shared/workspace.ts'
 import type { Area } from './route.ts'
 
 type Entry = [string, Token]
@@ -160,4 +160,18 @@ export function followTo(end: RunEnd, now: { repo?: string; thread?: string; bef
   if (!end.repo || end.repo !== now.repo || !end.thread || end.thread !== now.thread) return undefined
   const first = end.drafted.find(id => !now.before.includes(id))
   return first && first !== now.on ? first : undefined
+}
+
+/** A new conversation's first turn (D086, sc-new-conversation): one Declar line of the project's real state and up to three
+ *  next steps, the first filled. Pending changes ("Review <title>"), then findings (their fix label), then "Check the system";
+ *  a system no app uses yet ends with "Connect to an app". Local: no agent call, and it goes once you send. */
+export function opener(input: { name: string; version: number; pending: { id: string; title: string }[]; findings: { id: string; label: string }[]; noApp: boolean }): ChatMessage {
+  const steps = [
+    ...input.pending.map(item => ({ icon: 'circle-dashed', label: 'Review ' + item.title, action: 'review:' + item.id })),
+    ...input.findings.map(item => ({ icon: 'warning', label: item.label, action: 'finding:' + item.id })),
+    { icon: 'list-checks', label: 'Check the system', action: 'check' }
+  ].slice(0, input.noApp ? 2 : 3)
+  if (input.noApp) steps.push({ icon: 'app-window', label: 'Connect to an app', action: 'connect-app' })
+  const state = input.version ? input.name + ' is on version ' + input.version + '.' : input.name + ' has no version yet.'
+  return { role: 'assistant', text: state + ' Ask anything, describe a change, or start here.', next: steps }
 }

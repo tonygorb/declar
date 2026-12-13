@@ -158,7 +158,8 @@ export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposa
   </div>
 }
 
-export function Thread({ state, workspace, onReview, onReject, onUndo, extra, shown, system, onToken }: {
+export function Thread({ state, workspace, onReview, onReject, onUndo, extra, shown, system, onToken, opener }: {
+  opener?: ChatMessage  // a new conversation's first turn (D086): drawn while nothing is sent, never saved
   system?: System; onToken?: (key: string) => void  // what token pills resolve against (the pending draft's, before Apply), and where a click sends them (D067)
   shown?: string  // the change whose page is open: its card says Pending instead of offering Reject and Review again
   state: ConversationState; workspace: Workspace; onReview: (id: string) => void; onReject: (id: string) => void; onUndo?: (id: string) => void
@@ -167,7 +168,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
 }) {
   const { thread, run, last } = state
   const find = (id: string) => workspace.proposals.find(item => item.id === id)
-  const messages = thread?.messages || []
+  const messages = thread?.messages?.length ? thread.messages : !run && !last && opener ? [opener] : []
   const lastAssistant = messages.map(m => m.role).lastIndexOf('assistant')
   const turns: ReactNode[] = messages.map((message, index) => {
     // A sent message keeps the tokens it carried, as chips that can't be removed (sc-references-draft-revised)

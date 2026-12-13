@@ -210,9 +210,14 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
       : <span className="ove"><Icon name="stack" size={22} /><em>No tokens yet</em></span>,
     motion: n.motion ? <span className="ove"><Icon name="wave-sine" size={22} /><em>{durations.join(' · ') || plural(n.motion, 'token')}</em></span>
       : <span className="ove"><Icon name="wave-sine" size={22} /><em>No tokens yet</em></span>,
-    components: n.components ? <span className="ovc"><span className="b1" style={{ background: primary }}>Save changes</span><span className="b2" style={{ background: quiet, color: ink }}>Cancel</span></span> : null,
-    guidelines: firstGuide ? <span className="ovg"><b>{firstGuide.name}</b><span>{firstGuide.body.split(/(?<=\.)\s/)[0]}</span></span> : null
+    components: n.components ? <span className="ovc"><span className="b1" style={{ background: primary }}>Save changes</span><span className="b2" style={{ background: quiet, color: ink }}>Cancel</span></span>
+      // 0 components or 0 guidelines: the empty tile Elevation and Motion use, never a blank box (D086)
+      : <span className="ove"><Icon name={emptyIcon.components} size={22} /><em>No components yet</em></span>,
+    guidelines: firstGuide ? <span className="ovg"><b>{firstGuide.name}</b><span>{firstGuide.body.split(/(?<=\.)\s/)[0]}</span></span>
+      : <span className="ove"><Icon name={emptyIcon.guidelines} size={22} /><em>No guidelines yet</em></span>
   }
+  // Every other area with nothing to draw gets the same tile (D086: never a blank box), over its blank-system icon
+  for (const key of ['color', 'typography', 'spacing', 'radius'] as const) spec[key] ??= <span className="ove"><Icon name={emptyIcon[key]} size={22} /><em>No tokens yet</em></span>
   const label: Record<string, string> = { color: 'token', typography: 'token', spacing: 'token', radius: 'token', elevation: 'token', motion: 'token', other: 'token', components: 'component', guidelines: 'guideline' }
   // An area with no tokens yet says what the code writes out for it ("0 tokens · 9 shadows in the code", D053)
   const inCode: Partial<Record<Area, string>> = {
