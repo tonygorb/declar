@@ -3,13 +3,16 @@
 // tools/screens.py (lcard, library); values come from the shipped systems (library/, built by scripts/library/build.ts).
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { LibraryData, LibraryEntry } from '../../server/library.ts'
-import { cssValue, resolveToken, type Proposal, type Token } from '../../shared/system.ts'
+import { applyChanges, cssValue, resolveToken, type Proposal, type System, type Token } from '../../shared/system.ts'
+import { aliasCount, receiptLine } from '../../shared/changes.ts'
 import type { ChatMessage, Repo, Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import './library.css'
 import { Icon, RepoTile, Tile, tileColor } from './icons.tsx'
-import { areaOf, keptText, plural, type Kept } from './model.ts'
+import { areaOf, counts, keptText, plural, type Kept } from './model.ts'
+import type { Area } from './route.ts'
+import { Overview } from './pages.tsx'
 import { ChangeBar, Dialog, Popover, cx, useCompact, useEdgeCut } from './shell.tsx'
 
 export type LibraryItem = LibraryEntry & { workspace: string }
@@ -160,13 +163,36 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
   return <>
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
       <div className="row"><h1>{'Duplicate ' + name}</h1><div className="acts">{decide}</div></div>
-      <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {plural(ids.length, 'token')}{modes.length > 1 ? ' · ' + modes.length + ' themes' : ''}</p></div>
-    <div className="body">{question}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, all new</small></div>
-      <GroupList groups={groups} tokens={tokens as Record<string, Token>} kept={keptOf(proposal)} strip={group => group === 'semantic' || group === 'colors'} /></div></div>
+      <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {count(ids.length + Object.keys(keptOf(proposal)).length, 'token')}{modes.length > 1 ? ' · ' + modes.length + ' themes' : ''}</p></div>
+    <div className="body">{question}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{data ? 'all of ' + name + ' ' + data.entry.package.split(' ').pop() + ', under its own names' : plural(groups.length, 'group') + ', all new'}</small></div>
+      {data ? <Receipt workspace={workspace} proposal={proposal} entry={data.entry} />
+        : <GroupList groups={groups} tokens={tokens as Record<string, Token>} kept={keptOf(proposal)} strip={group => group === 'semantic' || group === 'colors'} />}</div></div>
     {compact && decide && <ChangeBar>{decide}</ChangeBar>}
   </>
 }
 
+const count = (n: number, one: string) => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : one + 's')
+// ---------- The receipt (sc-library-proposal, D072 PRD section 4): the Overview's area cards drawn from the system as the change
+// leaves it, then one row of totals (values, themes, aliases, round-trip differences), then deprecated and own-type values in a line
+const receiptAreas: Area[] = ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion']
+function Receipt({ workspace, proposal, entry }: { workspace: Workspace; proposal: Proposal; entry: LibraryEntry }) {
+  const system = useMemo<System>(() => { try { return applyChanges(workspace.system, proposal.changes) } catch { return workspace.system } }, [workspace.system, proposal])
+  const concept = useMemo<Workspace>(() => ({ ...workspace, system, proposals: [] }), [workspace, system])
+  const n = counts(concept)
+  const values = Object.keys(system.tokens).length + Object.keys(system.unread ?? {}).length
+  const themes = system.modes?.length ?? 0
+  const totals: [number, string][] = [
+    [values, 'of ' + entry.roundTrip.values.toLocaleString('en-US') + ' values'],
+    ...(entry.modes.length > 1 ? [[themes, 'of ' + entry.modes.length + ' themes'] as [number, string]] : []),
+    [aliasCount(system), 'aliases kept as aliases'],
+    [entry.roundTrip.differences, 'differences on the round trip']
+  ]
+  return <>
+    <Overview workspace={concept} onReview={() => undefined} heading={null} to={() => ''} shown={[...receiptAreas, ...(n.other ? ['other' as const] : [])]} />
+    <div className="ovq">{totals.map(([value, label]) => <div key={label}><b>{value.toLocaleString('en-US')}</b><small>{label}</small></div>)}</div>
+    {receiptLine(system, entry.name) && <p className="ovx">{receiptLine(system, entry.name)}</p>}
+  </>
+}
 /** What a change brings in, one row per group that opens to its tokens (library.proposal, figma-proposal). */
 // Every value kept as written is a row of the change too (D072 build calls): verbatim, no swatch
 // A token's modes kept as written (D091 edge) ride with its token, not as a kept row of their own

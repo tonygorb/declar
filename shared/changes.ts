@@ -5,7 +5,7 @@ import { contrastPairs, ratioText, roleOf, type Pair } from './contrast.ts'
 import { applyChanges, modesOf, resolveToken, tokenValue, valueIn, type Change, type Proposal, type System, type Token } from './system.ts'
 import { isAlias, valueText } from './tokens.ts'
 
-const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 
 /** A token's value in a mode as people read it: an alias by its name, anything else as its CSS-like text. */
 export function shown(token: Token, mode?: string): string {
@@ -258,4 +258,38 @@ export function summaryText(f: SummaryFacts) {
   const kept = f.kept ? ' ' + plural(f.kept, 'value') + ' Declar can’t read yet ' + (f.kept === 1 ? 'comes' : 'come') + ' in as written.' : ''
   const ask = kept + (f.questions ? ' It’s one change on the right. ' + (f.questions === 1 ? 'One thing is yours to decide.' : f.questions + ' things are yours to decide.') : ' It’s one change on the right, with nothing to decide.')
   return lead + plan + ask
+}
+
+/** Values kept as aliases, as the store holds them: each token or kept value whose value, a mode's value, or its source form
+ *  is an alias, and each alias in a setting's contexts. Primer 11.10.1: 1,016 tokens that are aliases in the first theme, 7
+ *  more that are in another (fgColor.danger, bgColor.success.emphasis, ...) and 8 pointer values = 1,031. Primer's docs list
+ *  1,020: they resolve base.color.inset, neutral.0, neutral.13 and control.minTarget.auto, and show the light theme only. */
+export function aliasCount(system: System) {
+  const alias = (value: unknown) => typeof value === 'string' && /^\{[^{}]+\}$/.test(value)
+  let n = 0
+  for (const item of [...Object.values(system.tokens), ...Object.values(system.unread ?? {})]) {
+    const source = (item.extensions as Record<string, { $value?: unknown }> | undefined)?.['org.declar.source']
+    if (alias(item.value) || Object.values((item as { modes?: Record<string, unknown> }).modes ?? {}).some(alias) || alias(source?.$value)) n++
+  }
+  for (const setting of Object.values(system.settings ?? {})) for (const context of Object.values(setting.contexts ?? {})) for (const value of Object.values(context.values ?? {})) if (alias((value as { $value?: unknown }).$value)) n++
+  return n
+}
+
+/** "60 deprecated colors and 2 deprecated dimensions come in marked as deprecated. Also kept as written: 6 viewport ranges and
+ *  3 box shadows in Primer's own types, listed in Tokens." Each own type is named by the source path its values share. */
+export function receiptLine(system: System, name: string) {
+  const and = (list: string[]) => list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1] : list[0] ?? ''
+  const words = (camel: string) => camel.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+  const plain = (n: number, noun: string) => n.toLocaleString('en-US') + ' ' + (n === 1 ? noun : noun.endsWith('s') ? noun : noun + 's')
+  const deprecated: Record<string, number> = {}
+  for (const token of [...Object.values(system.tokens), ...Object.values(system.unread ?? {})]) if (token.deprecated !== undefined && token.deprecated !== false) deprecated[String(token.type)] = (deprecated[String(token.type)] ?? 0) + 1
+  const own: Record<string, string[]> = {}
+  for (const [id, item] of Object.entries(system.unread ?? {})) if (!Object.hasOwn(system.tokens, id) && String(item.type).startsWith('custom-')) (own[String(item.type)] ??= []).push(id)
+  const ownParts = Object.entries(own).map(([type, ids]) => {
+    const heads = new Set(ids.map(id => id.split('.')[0]))
+    return plain(ids.length, words(heads.size === 1 ? [...heads][0] : type.slice('custom-'.length)))
+  })
+  const parts = Object.entries(deprecated).sort((a, b) => b[1] - a[1]).map(([type, n]) => plain(n, 'deprecated ' + words(type)))
+  return [parts.length ? and(parts) + ' come' + (parts.length === 1 && Object.values(deprecated)[0] === 1 ? 's' : '') + ' in marked as deprecated.' : '',
+    ownParts.length ? 'Also kept as written: ' + and(ownParts) + ' in ' + name + '’s own types, listed in Tokens.' : ''].filter(Boolean).join(' ')
 }

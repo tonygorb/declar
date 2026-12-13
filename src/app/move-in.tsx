@@ -12,7 +12,7 @@ import { href } from './route.ts'
 import { diffRows } from './check.tsx'
 
 type Origin = Extract<NonNullable<Proposal['origin']>, { kind: 'move-in' }>
-const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 // A Library system can add hundreds: the first dozen by name, then the count
 const names = (ids: string[]) => ids.length <= 12 ? ids.join(', ') : ids.slice(0, 12).join(', ') + ' and ' + (ids.length - 12) + ' more'
 

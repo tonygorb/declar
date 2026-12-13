@@ -7,7 +7,7 @@ export type CheckRun = CheckResult & { at: string; seconds: number; revision: st
   failed?: { label: string; areas: Area[]; reason: string }[] }
 /** What the work stage hears while Check runs (sc-check-working): a step starts, ends, or fails; then the run. */
 export type CheckEvent = { type: 'step'; label: string; state: 'n' | 'd' | 'e' } | { type: 'done'; run: CheckRun } | { type: 'error'; text: string }
-const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 
 /** Check, step by step, on a system and its app's code: each step yields as it starts and as it ends, a failed step is
  *  reported and skipped, then the run. The server (server/check.ts) and the browser demo run the same steps. */

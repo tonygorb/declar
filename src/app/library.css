@@ -55,3 +55,7 @@
 .d-dialog .repo small { overflow-wrap: anywhere; }
 /* Clone from GitHub: an owner's name above its repos (build question 2); the dialog's own -12px pull doesn't apply in a list */
 .np > .dlab { margin: var(--space-1-5) 0 0; } .np > .dlab:first-child { margin-top: 0; }
+
+/* The receipt's totals row and its line (library-primer-receipt.html) */
+.ovq { display: flex; gap: var(--space-6); margin-top: var(--space-8); padding-top: var(--space-5); border-top: 1px solid var(--line); } .ovq div { display: grid; gap: var(--space-0-5); } .ovq b { font: var(--type-title); font-variant-numeric: tabular-nums; } .ovq small { font: var(--type-label); color: var(--ink-3); }
+.ovx { margin-top: var(--space-4); font: var(--type-label); color: var(--ink-3); }

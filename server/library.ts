@@ -16,7 +16,8 @@ export type LibraryEntry = {
   mark: { path: string; hex: string; slug: string; license: string }
   strip: string[]; font?: string
   counts: { tokens: number; color: number; typography: number; spacing: number; radius: number }
-  modes: string[]; aliases: number; bytes: number; description: string
+  modes: string[]; /** Values kept as aliases (shared/changes.ts aliasCount) */ aliases: number; bytes: number; description: string
+  /** The source's values, and how many differ in Declar's export of what it read (the receipt, D072 PRD section 4) */ roundTrip: { values: number; differences: number }
 }
 export type LibraryData = { system: System; groups: Record<string, string[]> }
 
@@ -83,7 +84,7 @@ export function libraryChange(id: string, themes: 'all' | 'default'): Draft {
   }
 }
 
-const plural = (n: number, one: string) => n + ' ' + one + (n === 1 ? '' : 's')
+const plural = (n: number, one: string) => n.toLocaleString('en-US') + ' ' + one + (n === 1 ? '' : 's')
 
 /** The question a system with several themes asks before it can be applied. */
 export function themesQuestion(entry: LibraryEntry, proposal: string): NonNullable<ChatMessage['question']> | undefined {
@@ -148,7 +149,9 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
   if (!proposal || !origin || origin.kind === 'figma' || origin.kind === 'agent') return
   const thread = threads(repo).find(item => item.id === origin.thread)
   if (!thread) return
-  const tokens = proposal.changes.filter(change => change.kind === 'token' && change.value).length
+  // Every value the change brings, kept as written included, as its receipt counts them (Primer: 1,488)
+  const ids = new Set(proposal.changes.filter(change => change.kind === 'token' && change.value).map(change => change.id))
+  const tokens = ids.size + proposal.changes.filter(change => change.kind === 'unread' && change.value && !ids.has(change.id)).length
   const modes = proposal.changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined
   const where = 'written to .declar/system.json'
   let text: string

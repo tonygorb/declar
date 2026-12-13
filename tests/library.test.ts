@@ -73,7 +73,7 @@ test('Duplicate makes one pending change with one question, and cannot be applie
   const messages = store.threads(target)[0].messages
   assert.equal(messages.at(-3)?.question?.answer, 'default')
   assert.equal(messages.at(-2)?.text, 'Light and Dark only')
-  assert.match(messages.at(-1)!.text, /Applied, with Light and Dark\. target has its first version: \d+ tokens from Primer/)
+  assert.match(messages.at(-1)!.text, /Applied, with Light and Dark\. target has its first version: 1,488 tokens from Primer/)
 })
 
 test('a system with one theme asks nothing and applies at once', () => {

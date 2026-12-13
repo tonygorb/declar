@@ -18,7 +18,7 @@ const active = new Set<string>()
 const git = (cwd: string, ...args: string[]) => command('git', args, cwd, 45000)
 const gh = (repo: Repo, args: string[], timeout = 30000) => command('gh', args, repo.path, timeout)
 const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
-const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 
 export type DiffLine = { a?: number; b?: number; mark: ' ' | '+' | '-'; text: string }
 export type PublishFile = { path: string; what: string; added: number; removed: number; diff: DiffLine[] }

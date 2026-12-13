@@ -213,7 +213,7 @@ const active = new Map<string, { abort: AbortController; app?: Running }>()
 // A run saved before D092 may hold a merge question: it's gone, and both values stay as they came in
 export const importRun = (repo: Repo) => { const run = readData<ImportRun | null>(repo, runFile, null); if (run) { run.questions = run.questions.filter(q => (q.kind as string) !== 'merge'); if (run.facts) run.summary = summaryText(run.facts) } return run }
 const save = (repo: Repo, run: ImportRun) => { writeData(repo, runFile, run); return run }
-const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 const home = (path: string) => process.env.HOME && path.startsWith(process.env.HOME + '/') ? '~' + path.slice(process.env.HOME.length) : path
 
 /** The font sizes the repo's stylesheets write out, as px, each once. */

@@ -188,13 +188,13 @@ export function RemoveProject({ name, close, onRemove }: { name: string; close: 
 // `shown` picks the area cards, `heading` titles them and `to` links them: a Library system and a references draft reuse this page with their own.
 // empty: a blank system (sc-blank-overview), where every card says Nothing yet over its area's icon and counts 0
 const emptyIcon: Record<string, string> = { color: 'palette', typography: 'text-aa', spacing: 'arrows-out-line-horizontal', radius: 'corners-out', elevation: 'stack', motion: 'wave-sine', components: 'squares-four', guidelines: 'book-open' }
-export function Overview({ workspace, onReview, findings, flagged, shown, heading = 'Areas', to, empty }: { workspace: Workspace; onReview: (id: string) => void; findings?: ReactNode; flagged?: Partial<Record<Area, number>>; shown?: Area[]; heading?: string; to?: (area: Area) => string; empty?: boolean }) {
+export function Overview({ workspace, onReview, findings, flagged, shown, heading = 'Areas', to, empty }: { workspace: Workspace; onReview: (id: string) => void; findings?: ReactNode; flagged?: Partial<Record<Area, number>>; shown?: Area[]; heading?: string | null; to?: (area: Area) => string; empty?: boolean }) {
   const { system, repo } = workspace
   const pending = workspace.proposals.filter(item => item.status === 'pending')
   const n = counts(workspace)
   const colors = tokensIn(system, 'color').slice(0, 8).map(([key]) => css(system, key))
-  const space = tokensIn(system, 'spacing').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined && v > 0).sort((a, b) => a - b).slice(0, 6)
-  const radii = tokensIn(system, 'radius').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined).sort((a, b) => a - b).filter((v, i, all) => all.indexOf(v) === i).slice(0, 3)
+  const space = tokensIn(system, 'spacing').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined && v > 0).sort((a, b) => a - b).filter((v, i, all) => all.indexOf(v) === i).slice(0, 6)
+  const radii = tokensIn(system, 'radius').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined && v >= 0).sort((a, b) => a - b).filter((v, i, all) => all.indexOf(v) === i).slice(0, 3)
   const code = useCode(workspace)
   const shadows = tokensIn(system, 'elevation').map(([key]) => css(system, key)).filter(Boolean).slice(0, 3)
   const durations = tokensIn(system, 'motion').filter(([, token]) => token.type === 'duration').map(([key]) => css(system, key)).filter(Boolean).slice(0, 3)
@@ -207,7 +207,8 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
     spacing: space.length ? <span className="ovb">{space.map((v, i) => <span key={i}><i style={{ width: Math.min(v * 2, 72) }} /><em>{v}</em></span>)}</span> : null,
     radius: radii.length ? <span className="ovr">{radii.map((v, i) => <span key={i}><i style={{ borderRadius: v }} /><em>{v}</em></span>)}</span> : null,
     elevation: shadows.length ? <span style={{ display: 'flex', gap: 16 }}>{shadows.map((v, i) => <i key={i} style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--page)', boxShadow: v }} />)}</span>
-      : <span className="ove"><Icon name="stack" size={22} /><em>No tokens yet</em></span>,
+      // Shadows Declar keeps as written (Primer's, D072) are counted here but can't be drawn yet: say so, never "No tokens yet"
+      : <span className="ove"><Icon name="stack" size={22} /><em>{n.elevation ? 'Kept as written' : 'No tokens yet'}</em></span>,
     motion: n.motion ? <span className="ove"><Icon name="wave-sine" size={22} /><em>{durations.join(' · ') || plural(n.motion, 'token')}</em></span>
       : <span className="ove"><Icon name="wave-sine" size={22} /><em>No tokens yet</em></span>,
     components: n.components ? <span className="ovc"><span className="b1" style={{ background: primary }}>Save changes</span><span className="b2" style={{ background: quiet, color: ink }}>Cancel</span></span>
@@ -216,6 +217,9 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
     guidelines: firstGuide ? <span className="ovg"><b>{firstGuide.name}</b><span>{firstGuide.body.split(/(?<=\.)\s/)[0]}</span></span>
       : <span className="ove"><Icon name={emptyIcon.guidelines} size={22} /><em>No guidelines yet</em></span>
   }
+  // Other has no specimen of its own: its first names, over the icon, never a blank box (D086)
+  const others = n.other ? tokensIn(system, 'other').slice(0, 3).map(([key]) => key) : []
+  if (others.length) spec.other = <span className="ove"><Icon name="dots-three" size={22} /><em>{others.join(' · ')}</em></span>
   // Every other area with nothing to draw gets the same tile (D086: never a blank box), over its blank-system icon
   for (const key of ['color', 'typography', 'spacing', 'radius'] as const) spec[key] ??= <span className="ove"><Icon name={emptyIcon[key]} size={22} /><em>No tokens yet</em></span>
   const label: Record<string, string> = { color: 'token', typography: 'token', spacing: 'token', radius: 'token', elevation: 'token', motion: 'token', other: 'token', components: 'component', guidelines: 'guideline' }
@@ -230,7 +234,7 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
     {(!!pending.length || !!findings) && <><h2 className="ovs">Needs you</h2><div className="pfl ovn">{pending.map(item =>
       <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{item.title}</b><small>Pending change · by {authorName(item.author)}, {ago(item.created)}</small>
         <button className="d-btn on-window" onClick={() => onReview(item.id)}>Review</button></div></div>)}{findings}</div></>}
-    <h2 className="ovs">{heading}</h2>
+    {heading !== null && <h2 className="ovs">{heading}</h2>}
     <div className="ovg2">{cards.map(area => <a className="ovk" key={area} href={to ? to(area) || undefined : href({ page: 'project', id: repo.id, area })}>
       <div className="t">{empty ? <span className="ove"><Icon name={emptyIcon[area]} size={22} /><em>Nothing yet</em></span> : spec[area]}</div><b>{areas[area].title}{!!flagged?.[area] && <span className="w"><Icon name="warning" size={14} />{plural(flagged[area]!, 'finding')}</span>}</b><small>{empty ? '0' : plural(n[area] || 0, label[area])}{!n[area] && !to && inCode[area] ? ' · ' + inCode[area] : ''}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</small></a>)}</div>
   </>

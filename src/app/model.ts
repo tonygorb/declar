@@ -26,6 +26,11 @@ export function areaOf(key: string, token: Token): Area | undefined {
 // The nearest enclosing group with tokens decides, by the area most of them are in.
 export type Kept = NonNullable<System['unread']>[string]
 export function keptArea(system: System, key: string): Area {
+  // Its own type first where that names an area: a kept shadow is Elevation even in a group of colors (Primer's avatar.shadow,
+  // button.*.shadow.selected), so a color count is only colors (D072 PRD: 1,205)
+  const own = system.unread?.[key]
+  const typed = own ? areaOf(key, { type: own.type, value: own.value } as Token) : undefined
+  if (typed) return typed
   const parts = key.split('.')
   for (let n = parts.length - 1; n > 0; n--) {
     const prefix = parts.slice(0, n).join('.') + '.'
@@ -103,7 +108,7 @@ export function counts(workspace: Workspace): Partial<Record<Area, number>> {
 // A change applied to a repo with no system file yet (Import from code, a Library duplicate, a references draft) writes version 1 itself.
 export const version = (workspace: Workspace) => versionOf(workspace.proposals)
 
-export const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+export const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 export function modesLine(system: System) {
   const modes = modesOf(system)
   // Many themes read as the first and a count (library-applied: "Light and 13 more themes")
@@ -130,6 +135,15 @@ export function px(system: System, key: string): number | undefined {
 }
 // The system's own font, for its type specimen (the first fontFamily, or a typography token's family)
 export function fontOf(system: System) {
+  // A sans family first, kept values too (Primer keeps its Mona Sans stack as written; its only token is the monospace stack), as
+  // the Library index picks it. A family written as one comma list (Primer's "ui-monospace, SFMono-Regular, ...") is a CSS stack
+  const families = [...Object.entries(system.tokens), ...Object.entries(keptWhole(system))].filter(([, item]) => item.type === 'fontFamily')
+  const sans = families.find(([key]) => /sans/i.test(key)) ?? families[0]
+  if (sans) {
+    const [key, item] = sans
+    if (typeof item.value === 'string' && !item.value.startsWith('{')) return item.value
+    if (Object.hasOwn(system.tokens, key)) return css(system, key)
+  }
   for (const [key, token] of Object.entries(system.tokens)) {
     if (token.type === 'fontFamily') return css(system, key)
     if (token.type === 'typography') { const family = (token.value as { fontFamily?: unknown }).fontFamily; if (typeof family === 'string' && !family.startsWith('{')) return family; if (Array.isArray(family)) return family.join(', ') }

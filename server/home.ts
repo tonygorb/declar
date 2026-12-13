@@ -18,7 +18,7 @@ import { versionOf, type Repo } from '../shared/workspace.ts'
 const git = (cwd: string, ...args: string[]) => command('git', args, cwd, 45000)
 const gh = (cwd: string, args: string[]) => command('gh', args, cwd, 45000)
 const tilde = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
-const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 
 // A plain move-in is a pull request Declar opens; a move into an app that has tokens is a pending change in the app's project
 // (`proposal`, D077), and its pull request is the one Publish opens

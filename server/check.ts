@@ -11,7 +11,7 @@ import { draftProposal, getSettings, readData, readSystem, saveThread, threads, 
 export type { CheckEvent, CheckRun } from '../shared/check-run.ts'
 export type CheckOptions = { thread?: boolean; retry?: boolean; checkStep?: (step: CheckStep) => CheckResult }
 const file = 'check.json'
-const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 // A run saved before D053 names the area "Radius"; it is "Radius and borders" now
 const renamed = (area: string) => (area === 'Radius' ? 'Radius and borders' : area) as Area
 export function lastCheck(repo: Repo) {

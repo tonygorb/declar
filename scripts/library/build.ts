@@ -5,9 +5,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
-import { cssValue, resolveToken, validateSystem, type Token } from '../../shared/system.ts'
-import { isAlias } from '../../shared/tokens.ts'
-import { areaOf } from '../../src/app/model.ts'
+import { applyChanges, cssValue, emptySystem, importChanges, importTokens, resolveToken, validateSystem, writeDtcg, writeResolver, type Token } from '../../shared/system.ts'
+import { aliasCount } from '../../shared/changes.ts'
+import { roundTripDifferences } from './compare.ts'
+import { keptIn, tokensIn } from '../../src/app/model.ts'
+import type { Area } from '../../src/app/route.ts'
 import { fetchPackage } from './fetch.ts'
 import * as primer from './primer.ts'
 import * as tailwind from './tailwind.ts'
@@ -25,13 +27,18 @@ for (const entry of converters) {
   const converted = entry.convert()
   const system = validateSystem(converted.system)
   const tokens = Object.entries(system.tokens)
-  const area = (name: string) => tokens.filter(([id, token]) => areaOf(id, token) === name).length
+  // As the area pages and the receipt count them: tokens and values kept as written (D072)
+  const all = (name: Area) => tokensIn(system, name).length + keptIn(system, name).length
   const svg = readFileSync(join(icons.root, 'icons', converted.mark + '.svg'), 'utf8')
   const path = /<path d="([^"]+)"/.exec(svg)![1]
   const brand = brands.find(item => (item.slug ?? item.title.toLowerCase().replace(/[^a-z0-9]/g, '')) === converted.mark)!
   const hex = (id: string) => { try { return cssValue(resolveToken(system.tokens, id) as Token) } catch { return '' } }
   const fontToken = tokens.find(([id, token]) => token.type === 'fontFamily' && /sans/i.test(id)) ?? tokens.find(([, token]) => token.type === 'fontFamily')
   const grouped = converted.groups ?? {}
+  // The receipt's round trip (D072 PRD section 4): the source's values, and how many differ in Declar's export of what it read
+  const { doc, count } = entry.source()
+  const read = applyChanges(emptySystem(system.name), importChanges(importTokens(doc), emptySystem()))
+  const roundTrip = { values: count, differences: roundTripDifferences(doc as Record<string, unknown>, { resolver: writeResolver(read), dtcg: writeDtcg(read) }) }
   const data = gzipSync(JSON.stringify({ system, groups: grouped }), { level: 9 })
   writeFileSync(join(out, entry.id + '.json.gz'), data)
   index.push({
@@ -39,8 +46,8 @@ for (const entry of converters) {
     mark: { path, hex: '#' + brand.hex, slug: converted.mark, license: 'Simple Icons ' + iconsVersion + ' (CC0-1.0); the mark belongs to its owner' },
     strip: converted.strip.map(hex).filter(Boolean),
     font: fontToken ? [fontToken[1].value].flat().join(', ') : undefined,
-    counts: { tokens: tokens.length + Object.keys(system.unread ?? {}).length, color: area('color'), typography: area('typography'), spacing: area('spacing'), radius: area('radius') },
-    modes: system.modes ?? [], aliases: tokens.filter(([, token]) => isAlias(token.value)).length, bytes: data.length,
+    counts: { tokens: tokens.length + Object.keys(system.unread ?? {}).length, color: all('color'), typography: all('typography'), spacing: all('spacing'), radius: all('radius') },
+    modes: system.modes ?? [], aliases: aliasCount(system), roundTrip, bytes: data.length,
     description: system.description
   })
   console.log(entry.id, tokens.length + ' tokens', (data.length / 1024).toFixed(0) + ' KB gzipped')

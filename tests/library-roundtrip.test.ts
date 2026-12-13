@@ -143,3 +143,20 @@ test('D072 PRD acceptance 4: Primer 11.10.1 onto a repo with 11.0.0, counted fro
   const rows = replaceRows(older, newer, plan)
   assert.deepEqual(rows.find(row => row.id === 'fgColor.danger'), { id: 'fgColor.danger', type: 'color', modes: ['Light high contrast'], before: '#86061d', after: '#960d1e' })
 })
+
+test('The receipt (sc-library-proposal): totals and the deprecated and own-type line, counted from the store', { timeout: 120000 }, async () => {
+  const { aliasCount, receiptLine } = await import('../shared/changes.ts')
+  const { counts } = await import('../src/app/model.ts')
+  const index = JSON.parse(readFileSync(join(import.meta.dirname, '../library/index.json'), 'utf8')) as { id: string; roundTrip: { values: number; differences: number } }[]
+  const system = primer.convert().system
+  assert.deepEqual(index.find(entry => entry.id === 'primer')!.roundTrip, { values: 1488, differences: 0 })
+  assert.deepEqual(index.find(entry => entry.id === 'tailwind')!.roundTrip, { values: 419, differences: 0 })
+  // 1,016 tokens alias in some theme and 8 pointer values: the docs' 1,020, plus the 4 they write resolved and 7 aliased in a theme they don't show
+  assert.equal(aliasCount(system), 1031)
+  assert.equal(receiptLine(system, 'Primer'), '60 deprecated colors and 2 deprecated dimensions come in marked as deprecated. Also kept as written: 3 box shadows and 6 viewport ranges in Primer’s own types, listed in Tokens.')
+  const n = counts({ system, proposals: [] } as never)
+  // The cards count by Declar's areas: colors 1,205 (PRD), 13 shadows and 30 motion values as the frame; Primer's sizes, layers,
+  // breakpoints and text values Declar's areas don't take yet are Other (build question: the frame groups them by Primer's files)
+  assert.deepEqual([n.color, n.typography, n.spacing, n.radius, n.elevation, n.motion, n.other], [1205, 29, 50, 41, 13, 30, 120])
+  assert.equal(receiptLine(tailwind.convert().system, 'Tailwind CSS'), '')
+})

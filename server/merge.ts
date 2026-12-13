@@ -25,7 +25,7 @@ export function appTokens(app: Repo): { system: System; imported?: { file: strin
   return code ? { system: code.system, imported: { file: code.file, changes: code.changes as Change[] } } : undefined
 }
 
-const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 
 /** The change's contents for the current choices: the import (if any), the move's system changes, and each rename's edits. */
 function draftOf(app: Repo, incoming: System, origin: MoveOrigin, appName: string) {
