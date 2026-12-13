@@ -177,7 +177,7 @@ export function joinSteps(system: System, sources: Source[], parts: CheckResult[
   const modeAt = (mode: string) => (modes.length ? modes : ['']).indexOf(mode)
   const at = (pair: Pair) => (pairAt.get(pair.fg + '|' + pair.bg) ?? 0) * 100 + modeAt(pair.mode)
   for (const list of contrast.values()) list.sort((a, b) => at(a) - at(b))
-  const findings = [...parts.flatMap(part => part.findings.filter(finding => finding.kind !== 'contrast')), ...contrastFindings(contrast, modes)]
+  const findings = [...parts.flatMap(part => part.findings.filter(finding => finding.kind !== 'contrast')), ...contrastFindings(contrast, modes, system)]
   findings.sort((a, b) => order(a) - order(b))
   const withFindings = new Set(findings.map(f => f.area))
   const first = parts[0]
@@ -185,7 +185,7 @@ export function joinSteps(system: System, sources: Source[], parts: CheckResult[
 }
 const order = (f: Finding) => checkAreas.indexOf(f.area) * 10 + ['contrast', 'hard-coded', 'type-scale', 'duplicate', 'unused'].indexOf(f.kind)
 const r1 = (n: number) => (Math.floor(n * 10 + 1e-9) / 10).toFixed(1)  // one decimal, as everywhere the app shows a ratio
-function contrastFindings(failing: Map<string, Pair[]>, modes: string[]): Finding[] {
+function contrastFindings(failing: Map<string, Pair[]>, modes: string[], system: System): Finding[] {
   return [...failing].map(([fg, list]) => {
     const inModes = [...new Set(list.map(p => p.mode).filter(Boolean))]
     const ratios = list.map(p => p.ratio)
@@ -196,7 +196,8 @@ function contrastFindings(failing: Map<string, Pair[]>, modes: string[]): Findin
     return {
       id: 'contrast|' + fg, kind: 'contrast', area: 'Contrast', token: fg, pairs: list,
       title: ring ? fg + ' too faint' + where : surfaces.length === 1 ? fg + ' on ' + surfaces[0] + ' too low' + where : fg + ' too low on ' + surfaces.length + ' surfaces' + where,
-      sub: 'Contrast · ' + (r1(lo) === r1(hi) ? r1(lo) : r1(lo) + ' to ' + r1(hi)) + ', ' + (ring ? 'a ring' : 'text') + ' needs ' + list[0].needs
+      sub: 'Contrast · ' + (r1(lo) === r1(hi) ? r1(lo) : r1(lo) + ' to ' + r1(hi)) + ', ' + (ring ? 'a ring' : 'text') + ' needs ' + list[0].needs,
+      ...(contrastFix(system, fg, list) ? { action: contrastFix(system, fg, list)!.title } : {})
     } satisfies Finding
   })
 }
@@ -339,7 +340,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
       if (ratio < need) failing.set(pair.fg, [...(failing.get(pair.fg) ?? []), { fg: pair.fg, bg: pair.bg, mode, ratio, needs: need }])
     }
   }
-  findings.push(...contrastFindings(failing, modes))
+  findings.push(...contrastFindings(failing, modes, system))
 
   // ---------- 3. Unused tokens: no var() reads them, and no other token points at them
   const referenced = new Set<string>()
@@ -388,6 +389,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
 
 /** The one change a finding's action drafts. Code edits for a hard-coded value; token changes for the rest. */
 export function fixFor(system: System, finding: Finding): Draft | undefined {
+  if (finding.kind === 'contrast' && finding.token && finding.pairs?.length) return contrastFix(system, finding.token, finding.pairs)
   if (finding.kind === 'hard-coded' && finding.places?.length) {
     const byFile = new Map<string, Place[]>()
     for (const place of finding.places) byFile.set(place.file, [...(byFile.get(place.file) ?? []), place])
@@ -413,6 +415,44 @@ export function fixFor(system: System, finding: Finding): Draft | undefined {
     })
   }
   return undefined
+}
+
+/** A contrast finding's fix: in each mode it fails, the token points at the step of its own scale nearest to what it holds now
+ *  that passes on every surface it is read on in that mode (ink.4 at gray.600 in Dark becomes the nearest gray that reads).
+ *  Only a token that points at a scale step has one; a value written out has none to offer. */
+export function contrastFix(system: System, fg: string, failing: Pair[]): Draft | undefined {
+  const modes = modesOf(system)
+  const pairs = contrastPairs(system).filter(pair => pair.fg === fg)
+  const token = system.tokens[fg]
+  if (!token || !pairs.length) return undefined
+  const picks: [string, string][] = []
+  for (const mode of [...new Set(failing.map(pair => pair.mode))]) {
+    const own = mode && mode !== modes[0] ? mode : undefined
+    const current = valueIn(token, own)
+    if (typeof current !== 'string' || !isAlias(current)) return undefined
+    const target = current.slice(1, -1), scale = target.slice(0, target.lastIndexOf('.') + 1)
+    if (!scale) return undefined
+    const now = rgbOf(resolved(system, fg, own))
+    const surfaces = [...new Set(pairs.map(pair => pair.bg))].map(bg => rgbOf(resolved(system, bg, own)))
+    if (!now || surfaces.some(rgb => !rgb)) return undefined
+    const need = pairs[0].kind === 'ring' ? 3 : pairs[0].need
+    const step = Object.keys(system.tokens).filter(key => key.startsWith(scale) && key !== target && system.tokens[key].type === 'color' && !key.slice(scale.length).includes('.'))
+      .map(key => ({ key, rgb: rgbOf(resolved(system, key, own)) }))
+      .filter((item): item is { key: string; rgb: Rgb } => !!item.rgb && surfaces.every(bg => Math.floor(contrast(item.rgb!, bg!) * 100) / 100 >= need))
+      .sort((a, b) => distance(a.rgb, now) - distance(b.rgb, now))[0]
+    if (!step) return undefined
+    picks.push([mode, step.key])
+  }
+  if (!picks.length) return undefined
+  const where = (mode: string) => mode ? ' in ' + mode : ''
+  const value = { ...token, modes: { ...token.modes } } as Token
+  for (const [mode, key] of picks) { if (mode && mode !== modes[0]) value.modes![mode] = '{' + key + '}'; else value.value = '{' + key + '}' }
+  if (!Object.keys(value.modes ?? {}).length) delete value.modes
+  return {
+    title: 'Point ' + fg + ' at ' + picks.map(([mode, key]) => key + where(mode)).join(', '),
+    rationale: fg + ' reads below ' + pairs[0].need + (picks.some(([mode]) => mode) ? ' in ' + picks.map(([mode]) => mode).join(' and ') : '') + '. ' + picks.map(([mode, key]) => key + where(mode)).join(' and ') + (picks.length === 1 ? ' is the nearest step' : ' are the nearest steps') + ' of its scale that ' + (picks.length === 1 ? 'reads' : 'read') + ' on every surface.',
+    changes: [{ kind: 'token' as const, id: fg, value }]
+  }
 }
 
 /** Near-identical colors (Import from code asks before merging them): pairs closer than a person can tell apart. */

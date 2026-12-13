@@ -93,9 +93,15 @@ test('Check runs the real steps on Starter: type.code’s finding, and its fix d
   assert.deepEqual(run.findings.map(f => f.token), ['ink.4', 'type.code'])
   const thread = (demoRequest(ws + '/threads') as Thread[])[0]
   assert.deepEqual(thread.messages.map(m => m.role), ['user', 'assistant'])
-  assert.equal(thread.messages[1].text, '2 findings, listed on the right: 1 contrast failure, 1 duplicate. Nothing changes until you apply it.')
+  // sc-check's reply, each finding in plain words with the run's own numbers (ratios cut); ink.4 fails in Light too (3.2 at most)
+  assert.equal(thread.messages[1].text, '2 findings, listed on the right. ink.4 is too faint in Light and Dark: 1.8 to 3.2 on the surfaces, and text needs 4.5. The other is type.code, which is the same as type.label-strong. Each has its fix below. Nothing changes until you apply one.')
+  assert.deepEqual(thread.messages[1].next?.map(n => n.label), ['Point ink.4 at gray.500 in Light, gray.400 in Dark', 'Point type.label-strong at type.code'])
+  // The contrast fix drafts one change, and Apply makes it pass
+  const contrastFix = demoRequest(ws + '/check-fix', { id: run.findings.find(f => f.token === 'ink.4')!.id }) as Proposal
+  assert.equal(contrastFix.changes.length, 1)
+  demoRequest(ws + '/decision', { id: contrastFix.id, decision: 'apply' })
   const fix = demoRequest(ws + '/check-fix', { id: run.findings.find(f => f.token === 'type.code')!.id }) as Proposal
   demoRequest(ws + '/decision', { id: fix.id, decision: 'apply' })
   const after = (demoRequest(ws + '/threads') as Thread[])[0].messages
-  assert.match(after.at(-1)!.text, /^Applied, as version 2\.$/)
+  assert.match(after.at(-1)!.text, /^Applied, as version 3\.$/)
 })

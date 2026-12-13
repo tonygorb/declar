@@ -50,7 +50,27 @@ export function* runCheckSteps(input: { system: System; code: Source[]; revision
 /** Whether a run re-ran only the steps that failed (Try again) */
 export const retried = (previous: CheckRun | null, revision: string, retry?: boolean) => !!(retry && previous?.failed?.length && previous.revision === revision)
 /** Declar's reply to a run, with Try again when a step couldn't run */
-export const checkReply = (run: CheckRun) => ({ role: 'assistant' as const, text: answer(run), ...(run.failed?.length ? { next: [{ icon: 'arrows-clockwise', label: 'Try again', action: 'check-retry' }] } : {}) })
+export const checkReply = (run: CheckRun) => ({ role: 'assistant' as const, text: answer(run), ...(run.failed?.length ? { next: [{ icon: 'arrows-clockwise', label: 'Try again', action: 'check-retry' }] } : fixNexts(run).length ? { next: fixNexts(run) } : {}) })
+/** With one or two findings, the next steps are their own fixes, contrast first (build questions, "Demo Check reply with 2
+ *  findings", 13 Dec 20:20) */
+const fixable = (run: CheckRun) => run.findings.length <= 2 && run.findings.every(f => f.action && !f.fixedBy) ? [...run.findings].sort((a, b) => Number(b.kind === 'contrast') - Number(a.kind === 'contrast')) : []
+const fixNexts = (run: CheckRun) => fixable(run).map((f, i) => ({ icon: i ? 'arrow-right' : 'check', label: f.action!, action: 'finding:' + f.id }))
+/** One finding in plain words with its real numbers: "ink.4 is too faint in Dark: 1.8 to 2.2 on the surfaces, and text needs
+ *  4.5", "type.code, which is the same as type.label-strong" (sc-check's approved reply; ratios cut, not rounded) */
+function said(f: Finding, other: boolean) {
+  if (f.kind === 'contrast' && f.pairs?.length) {
+    const cut = (n: number) => (Math.floor(n * 10 + 1e-9) / 10).toFixed(1)
+    const ratios = f.pairs.map(p => p.ratio), lo = cut(Math.min(...ratios)), hi = cut(Math.max(...ratios))
+    const modes = [...new Set(f.pairs.map(p => p.mode).filter(Boolean))]
+    const surfaces = [...new Set(f.pairs.map(p => p.bg))]
+    const ring = f.pairs[0].needs === 3
+    return (other ? 'The other is ' + f.token + ', too faint' : f.token + ' is too faint') + (modes.length ? ' in ' + modes.join(' and ') : '') + ': ' + (lo === hi ? lo : lo + ' to ' + hi)
+      + ' on ' + (surfaces.length === 1 ? surfaces[0] : 'the surfaces') + ', and ' + (ring ? 'a focus ring needs 3' : 'text needs ' + f.pairs[0].needs) + '.'
+  }
+  if (f.kind === 'duplicate' && f.token && f.tokens?.length)
+    return (other ? 'The other is ' + f.token + ', which is' : f.token + ' is') + ' the same as ' + f.tokens.join(' and ') + '.'
+  return (other ? 'The other: ' : '') + f.title + '.'
+}
 
 // Declar's reply: how many, the kinds, and what the first action does. Nothing changes until a change is applied.
 function answer(run: CheckRun) {
@@ -69,6 +89,9 @@ function found(run: CheckRun) {
   ].filter(([n]) => n) as [number, string, string?][]
   const first = run.findings.find(f => f.kind === 'hard-coded' && f.places)
   const fixed = run.findings.filter(f => f.fixedBy)
+  const ordered = fixable(run)
+  if (ordered.length) return plural(run.findings.length, 'finding') + ', listed on the right. ' + ordered.map((f, i) => said(f, i > 0)).join(' ')
+    + (ordered.length === 1 ? ' Its fix is below. Nothing changes until you apply it.' : ' Each has its fix below. Nothing changes until you apply one.')
   return plural(run.findings.length, 'finding') + ', listed on the right: ' + kinds.map(([n, one, many]) => n + ' ' + (one === 'contrast' ? (n === 1 ? 'contrast failure' : 'contrast failures') : n === 1 ? one : many ?? one + 's')).join(', ') + '.'
     + (fixed.length ? ' ' + fixed.map(f => f.token + (f.pairs?.[0]?.mode ? ' in ' + [...new Set(f.pairs.map(p => p.mode))].join(' and ') : '')).join(' and ') + ' already ' + (fixed.length === 1 ? 'has a pending fix.' : 'have pending fixes.') : '')
     + (first ? ' “' + first.action + '” drafts one change for ' + (first.places!.length === 1 ? 'the one place.' : 'all ' + first.places!.length + ' places.') : '') + ' Nothing changes until you apply it.'
