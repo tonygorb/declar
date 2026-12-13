@@ -653,6 +653,10 @@ export function writeResolver(system: System) {
 
 /** A CSS value; references become var(). */
 export function cssValue(token: Token, mode?: string) {
+  // A CSS value kept as the source wrote it (org.declar.source, D072 §2), while it still reads as the token's value
+  const src = token.extensions?.['org.declar.source'] as { $value?: unknown; read?: unknown; modes?: Record<string, { $value?: unknown; read?: unknown }> } | undefined
+  const entry = src && typeof src === 'object' ? (mode ? src.modes?.[mode] : src) : undefined
+  if (entry && typeof entry.$value === 'string' && 'read' in entry && JSON.stringify(entry.read) === JSON.stringify(valueIn(token, mode))) return entry.$value
   return valueText(token.type, valueIn(token, mode), key => 'var(' + cssName(key) + ')', true)
 }
 

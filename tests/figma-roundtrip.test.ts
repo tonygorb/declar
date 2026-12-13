@@ -1,5 +1,5 @@
 // D072 round trip per Figma importer (design §2): import the fixture, write it back in the
-// source's own format, and compare value by value in every mode after normalizing (#rrggbbff = #rrggbb, 0.125rem = 2px):
+// source's own format, and compare value by value in every mode exactly (D072 §2, exact means exact):
 // 0 differences, and every variable in is a token or a value kept as written.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -7,8 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { readFigma, readTokensFile, writeFigmaVariables, type TokenFile } from '../shared/figma.ts'
 import { writeFigmaRest } from '../shared/figma-rest.ts'
-import { readValue } from '../shared/css-tokens.ts'
-import { applyChanges, emptySystem, validateSystem, type Change, type System } from '../shared/system.ts'
+import { applyChanges, cssValue, emptySystem, validateSystem, writeCss, type Change, type System } from '../shared/system.ts'
 
 const dir = join(import.meta.dirname, 'fixtures', 'figma')
 const text = (path: string) => readFileSync(join(dir, path), 'utf8')
@@ -25,21 +24,15 @@ function variables(doc: Json) {
   walk(doc, [])
   return out
 }
-const round = (n: number, places = 3) => Number(n.toFixed(places))
-/** Colors as 8-bit sRGB, alpha included: the precision a hex color has (#rrggbbaa) */
-const eight = (value: unknown): unknown => Array.isArray(value) ? value.map(eight)
-  : isObject(value) ? Object.fromEntries(Object.entries(value).map(([key, part]) => [key, key === 'alpha' && typeof part === 'number' ? Math.round(part * 255) : key === 'components' && Array.isArray(part) ? part.map(c => Math.round(Number(c) * 255)) : eight(part)]))
-  : value
-/** One value as a comparable string: an alias by the collection and name it names; a color as 8-bit sRGB; a CSS string as read */
+/** One value as a comparable string, exactly: an alias by the collection and name it names; a color by its own components and
+ *  alpha (its hex is written from them); anything else as written */
 function normal(node: Json, collection: string) {
   const ext = isObject(node.$extensions) ? node.$extensions : {}
   const alias = ext['com.figma.aliasData']
   if (isObject(alias)) return 'alias ' + alias.targetVariableSetName + ' ' + alias.targetVariableName
   const value = node.$value
   if (typeof value === 'string' && /^\{[^{}]+\}$/.test(value)) return 'alias ' + collection + ' ' + value.slice(1, -1).split('.').join('/')
-  if (isObject(value) && Array.isArray(value.components)) return 'color ' + (value.components as number[]).map(c => Math.round(c * 255)).join(',') + ' ' + round(typeof value.alpha === 'number' ? value.alpha : 1)
-  if (typeof value === 'number') return 'number ' + round(value, 4)
-  if (typeof value === 'string') { const read = readValue(value); return 'type' in read ? JSON.stringify(eight(read)) : 'text ' + value }
+  if (isObject(value) && Array.isArray(value.components)) return 'color ' + value.colorSpace + ' ' + JSON.stringify(value.components) + ' ' + (value.alpha ?? 1)
   return JSON.stringify(value)
 }
 /** The variables of each collection and mode, side by side; returns the differences */
@@ -136,4 +129,14 @@ test('figma/sds tokens.json (the REST/plugin exporter): 337 variables, 3 color m
   }
   assert.equal(values, 337)
   assert.equal(differences, 0)
+})
+
+test('exact means exact: a value Declar writes otherwise is kept as written and exported back as written (wttj 0.04 alpha)', () => {
+  const made = system(readFigma(exports[3][1]))
+  const shadow = made.tokens['elevation.elevation-10']
+  assert.deepEqual((shadow.extensions?.['org.declar.source'] as Json).$value, '0px 1px 2px 0px rgba(0, 0, 0, 0.04)')
+  assert.match(writeCss(made), /--elevation-elevation-10: 0px 1px 2px 0px rgba\(0, 0, 0, 0\.04\);/)
+  // Once the value changes, Declar writes its own form
+  const edited = { ...shadow, value: { ...(shadow.value as Json), blur: { value: 3, unit: 'px' } } } as typeof shadow
+  assert.doesNotMatch(cssValue(edited), /0\.04\)/)
 })

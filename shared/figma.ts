@@ -115,6 +115,16 @@ function literal(type: TokenType, raw: unknown): unknown {
 
 /** A collection's name as a setting's name (D075), when Declar can use it */
 const settingName = (name: string) => /^[A-Za-z0-9][\w -]{0,79}$/.test(name) ? name : undefined
+/** True when Declar writes a read value back exactly as the source wrote it */
+function written(type: TokenType, raw: unknown, value: unknown): boolean {
+  if (type === 'color' && isObject(raw) && isObject(value)) {
+    const a = raw.components as unknown[], b = value.components as unknown[]
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((part, i) => part === b[i]) && (raw.alpha ?? 1) === (value.alpha ?? 1)
+  }
+  if (typeof raw === 'number') return isObject(value) ? value.value === raw : value === raw
+  if (typeof raw === 'string') return typeof value === 'string' ? value === raw : valueText(type, value, key => '{' + key + '}', true) === raw
+  return JSON.stringify(raw) === JSON.stringify(value)
+}
 const slug = (part: string) => part.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || '_'
 
 export function readFigma(files: TokenFile[]): Read {
@@ -224,7 +234,7 @@ export function readFigma(files: TokenFile[]): Read {
         const node = v.values.get(mode), data = node && isObject(node.$extensions) ? node.$extensions['com.figma.aliasData'] : undefined
         return isObject(data) && !target(c, node!) ? [[mode, data]] : []
       }))
-      const extensions = { ...ext, 'org.declar.figma': { collection: c.name, modes: c.modes, type: first.$type ?? v.type, ...(Object.keys(away).length ? { aliasData: away } : {}) } }
+      const extensions: Json = { ...ext, 'org.declar.figma': { collection: c.name, modes: c.modes, type: first.$type ?? v.type, ...(Object.keys(away).length ? { aliasData: away } : {}) } }
       const rawIn = (mode: string) => (v.values.get(mode) ?? first).$value
       const type = typeOf.get(v)
       const valueIn = (mode: string): unknown => {
@@ -240,11 +250,18 @@ export function readFigma(files: TokenFile[]): Read {
       }
       const order = own.length ? own : c.modes.slice(0, 1)
       const values = order.map(valueIn)
+      // Exact means exact (D072 §2): where Declar's own form is less exact than the source's or writes it otherwise (a float
+      // Figma stores, rgba() in a CSS string), the value as written is kept beside what it read as, and written back from there
+      const exact = type ? order.flatMap((mode, i) => {
+        const raw = rawIn(mode), value = values[i]
+        return value !== undefined && !(typeof value === 'string' && isAlias(value)) && !written(type, raw, value) ? [[mode, { $value: raw, read: value }] as const] : []
+      }) : []
+      if (exact.length) extensions['org.declar.source'] = { ...(exact[0][0] === order[0] ? exact[0][1] : {}), ...(exact.some(([mode]) => mode !== order[0]) ? { modes: Object.fromEntries(exact.filter(([mode]) => mode !== order[0])) } : {}) }
       const others = order.length > 1 && !setting ? Object.fromEntries(order.slice(1).map((mode, i) => [mode, values[i + 1]]).filter(([, value]) => JSON.stringify(value) !== JSON.stringify(values[0]))) : {}
       const parsed = type && !values.some(value => value === undefined) ? tokenSchema.safeParse({ type, value: values[0], ...(Object.keys(others).length ? { modes: others } : {}), description: v.description, name: v.path.join('/'), extensions }) : undefined
       if (parsed?.success) {
         tokens[id] = parsed.data
-        if (setting) c.modes.forEach((mode, i) => { contexts[mode][id] = { $type: type, $value: valueIn(mode) ?? values[0] }; void i })
+        if (setting) c.modes.forEach((mode, i) => { contexts[mode][id] = { $type: type, $value: values[i] ?? values[0] } })
       } else {
         // Kept as written: the source's own type and each mode's value
         const raw = order.map(rawIn)
@@ -333,7 +350,11 @@ export function writeFigmaVariables(system: System): TokenFile[] {
           value = literalOf(item.type, home.type, resolved)
         }
       } else if (!('reason' in item)) {
-        value = literalOf(item.type, home.type, value)
+        // The value as the source wrote it, while it still reads as the token's value (D072 §2: exact means exact)
+        const src = item.extensions?.['org.declar.source']
+        const first = modes.length > 1 && !system.settings?.[home.collection] && modes.every(m => home.modes.includes(m)) ? modes[0] : home.modes[0]
+        const entry = isObject(src) ? (mode === first ? src : isObject(src.modes) ? src.modes[mode] : undefined) : undefined
+        value = isObject(entry) && 'read' in entry && JSON.stringify(entry.read) === JSON.stringify(value) ? entry.$value : literalOf(item.type, home.type, value)
         if (home.aliasData?.[mode]) ext['com.figma.aliasData'] = home.aliasData[mode]
       }
       const path = (item.name ?? id).split('/')
