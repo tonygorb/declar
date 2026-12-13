@@ -39,11 +39,25 @@ export const ways = [
 ] as const
 export type Way = typeof ways[number]['id']
 
-export function Home({ engine, onWay, onPrompt, onFiles }: { engine: ReactNode; onWay: (way: Way) => void; onPrompt: (text: string) => void; onFiles?: (files: { file: File; path: string }[]) => void }) {
+/** D095: one pill above Home's title when changes wait. One project: "1 pending · declar · Focus ring in dark", opening that change,
+ *  or "3 pending · declar", opening its Changes; several projects: "Pending in 2 projects", opening Projects. Nothing pending: none. */
+export function PendingPill({ projects }: { projects: Project[] }) {
+  const waiting = projects.filter(project => project.pending > 0)
+  if (!waiting.length) return null
+  const [one] = waiting
+  const to = waiting.length > 1 ? href({ page: 'projects' })
+    : one.pending === 1 && one.latest ? href({ page: 'project', id: one.id, area: 'changes', view: 'all', entry: one.latest.id }) : href({ page: 'project', id: one.id, area: 'changes' })
+  return <a className="hpend" href={to}>
+    {waiting.length > 1 ? <span>Pending in {waiting.length} projects</span>
+      : <><span className="d-status">{one.pending} pending</span><span>{one.title + (one.pending === 1 && one.latest ? ' · ' + one.latest.title : '')}</span></>}
+    <Icon name="arrow-right" size={12} /></a>
+}
+
+export function Home({ engine, projects = [], onWay, onPrompt, onFiles }: { engine: ReactNode; projects?: Project[]; onWay: (way: Way) => void; onPrompt: (text: string) => void; onFiles?: (files: { file: File; path: string }[]) => void }) {
   const [text, setText] = useState('')
   const [over, setOver] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
-  return <div className="home"><h1>Start a design system</h1>
+  return <div className="home"><PendingPill projects={projects} /><h1>Start a design system</h1>
     <div className={cx('d-win d-comp hc', over && 'drop')} onDragOver={event => { if (onFiles && hasFiles(event)) { event.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)}
       onDrop={event => { if (!onFiles || !hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && onFiles(found)) }}>
       <div className="ta"><textarea rows={1} value={text} onChange={e => setText(e.target.value)} placeholder="Describe your app’s look, or drop a .fig or tokens file" aria-label="Describe your app’s look"
@@ -77,7 +91,7 @@ export function Projects({ projects, onNew, onRemove }: { projects: Project[]; o
         <div className="sep" />
         <button className="it" onClick={() => { close(); onRemove(project) }}><Icon name="trash" /><span>Remove from Declar</span></button>
       </Popover>}
-      <b>{project.title}</b><small>{home(project.path)}{project.opened ? ' · ' + ago(project.opened) : ''}</small>
+      <b>{project.title}</b><small>{project.pending > 0 && <><span className="d-status">{project.pending} pending</span>{' · '}</>}{home(project.path)}{project.opened ? ' · ' + ago(project.opened) : ''}</small>
     </div>)}
   </div></div>
 }

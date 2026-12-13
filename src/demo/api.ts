@@ -16,8 +16,10 @@ const onMac = (): never => { dispatchEvent(new CustomEvent(macEvent)); throw new
 const version = (state: DemoState) => 1 + state.workspace.proposals.filter(p => p.status === 'applied').length
 const unavailable = { state: 'unavailable' as const }
 // The tile color sc-demo-overview draws for Declar Starter
-const project = (state: DemoState): Project => ({ ...demoRepo, title: state.workspace.system.name, initialized: true, colors: ['#9AA097'],
-  pending: state.workspace.proposals.filter(p => p.status === 'pending').length })
+const project = (state: DemoState): Project => {
+  const waiting = state.workspace.proposals.filter(p => p.status === 'pending')
+  return { ...demoRepo, title: state.workspace.system.name, initialized: true, colors: ['#9AA097'], pending: waiting.length, ...(waiting[0] ? { latest: { id: waiting[0].id, title: waiting[0].title } } : {}) }
+}
 
 const scoped = /^\/api\/workspace\/([^/]+)(?:\/([a-z-]+))?$/
 /** One request, as server/http.ts answers it */

@@ -427,8 +427,8 @@ export function projects(): Project[] {
       const shown = (pick.length === 4 ? pick : colors.slice(0, 4)).map(([key]) => { try { return cssColor(resolveToken(system.tokens, key)) } catch { return '' } }).filter(Boolean)
       const family = Object.entries(system.tokens).find(([, token]) => token.type === 'fontFamily')
       const font = family ? [family[1].value].flat()[0] as string : undefined
-      const pending = proposals(current).filter(item => item.status === 'pending').length
-      return { ...current, opened: repo.opened, title: initialized ? system.name : current.name, initialized, colors: shown, font, pending, remote: remoteOf(current) }
+      const waiting = proposals(current).filter(item => item.status === 'pending')
+      return { ...current, opened: repo.opened, title: initialized ? system.name : current.name, initialized, colors: shown, font, pending: waiting.length, ...(waiting[0] ? { latest: { id: waiting[0].id, title: waiting[0].title } } : {}), remote: remoteOf(current) }
     } catch { return { ...repo, title: repo.name, initialized: false, colors: [], pending: 0 } }
   })
 }

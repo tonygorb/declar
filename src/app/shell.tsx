@@ -30,7 +30,9 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
     {nv('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
     {!!projects.length && <span className="lbl">Projects</span>}
     {projects.map(project => <a key={project.id} className={cx('pj', project.id === current && 'on')} href={href({ page: 'project', id: project.id, area: 'overview' })}>
-      <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} /><span className="pjt">{project.title}{folders.has(project.id) && <span className="pjf">{' · ' + folders.get(project.id)}</span>}</span></a>)}
+      <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} /><span className="pjt">{project.title}{folders.has(project.id) && <span className="pjf">{' · ' + folders.get(project.id)}</span>}</span>
+      {/* D095: the count of changes waiting, in the rail badge's pill */}
+      {project.pending > 0 && <span className="badge" title={project.pending + ' pending'}>{project.pending}</span>}</a>)}
     <span className="sp" style={{ flex: 1 }} />
     {nv('library', 'books', 'Library', href({ page: 'library' }))}
     {/* The name; with none, the GitHub login; with neither, Add your name, which opens Profile (build-questions, 12 Dec 23:15) */}

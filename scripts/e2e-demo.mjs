@@ -110,6 +110,14 @@ try {
       await page.getByText('type.label-strong holds the same value as type.code').first().waitFor({ timeout: 8000 })
       await page.getByRole('button', { name: 'Point type.label-strong at type.code' }).first().click()
       await page.getByRole('heading', { name: 'Point type.label-strong at type.code' }).first().waitFor({ timeout: 5000 })
+      // D095: a change waiting shows outside the project, on Home's pill and the sidebar row's count
+      step = 'pending sign'
+      await page.evaluate(() => { location.hash = '#/' }); await page.waitForTimeout(500)
+      // Two changes wait in Starter (the blue buttons and this one): "2 pending · Declar Starter", opening its Changes
+      await page.locator('.hpend', { hasText: '2 pending' }).filter({ hasText: 'Declar Starter' }).waitFor({ timeout: 5000 })
+      if (!compact) expect(await page.locator('.d-side .pj .badge').first().textContent() === '2', at + 'the sidebar row counts 2 pending')
+      await page.locator('.hpend').click(); await page.waitForTimeout(400)
+      expect(await page.evaluate(() => /\/changes/.test(location.hash)), at + 'the pill opens Changes')
       // The Mac: the bar's pill and Publish open the one dialog
       step = 'mac'
       await bar.getByRole('button', { name: compact ? 'Run on your Mac' : 'Run it on your Mac' }).click(); await mac()
