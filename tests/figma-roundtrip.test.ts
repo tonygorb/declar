@@ -102,10 +102,10 @@ test('usds: the second collection with modes is a setting; text variables and sc
   assert.equal(responsive.default, 'Desktop')
   assert.deepEqual(Object.keys(responsive.contexts), ['Desktop', 'Mobile'])
   assert.equal(Object.keys(responsive.contexts.Mobile.values).length, 42)
-  assert.equal(read.unread!['typography.font-weight.bold'].value, 'bold')
-  assert.equal(read.unread!['typography.font-weight.bold'].type, 'string')
-  assert.deepEqual(read.tokens['spacing.3xs'].extensions?.['com.figma.scopes'], ['ALL_SCOPES'])
-  assert.equal(read.tokens['spacing.3xs'].name, 'spacing/3xs')
+  assert.equal(read.unread!['base.typography.font-weight.bold'].value, 'bold')
+  assert.equal(read.unread!['base.typography.font-weight.bold'].type, 'string')
+  assert.deepEqual(read.tokens['responsive.spacing.3xs'].extensions?.['com.figma.scopes'], ['ALL_SCOPES'])
+  assert.equal(read.tokens['responsive.spacing.3xs'].name, 'spacing/3xs')
   assert.deepEqual(read.issues, [])
   assert.match(summary(read), /It has two settings: alias \(Light Mode, Dark Mode\) and responsive \(Desktop, Mobile\)\./)
 })
@@ -138,9 +138,9 @@ test('figma/sds tokens.json (the REST/plugin exporter): 337 variables, 3 color m
 
 test('exact means exact: a value Declar writes otherwise is kept as written and exported back as written (wttj 0.04 alpha)', () => {
   const made = system(readFigma(exports[3][1]))
-  const shadow = made.tokens['elevation.elevation-10']
+  const shadow = made.tokens['primitives.elevation.elevation-10']
   assert.deepEqual((shadow.extensions?.['org.declar.source'] as Json).$value, '0px 1px 2px 0px rgba(0, 0, 0, 0.04)')
-  assert.match(writeCss(made), /--elevation-elevation-10: 0px 1px 2px 0px rgba\(0, 0, 0, 0\.04\);/)
+  assert.match(writeCss(made), /--primitives-elevation-elevation-10: 0px 1px 2px 0px rgba\(0, 0, 0, 0\.04\);/)
   // Once the value changes, Declar writes its own form
   const edited = { ...shadow, value: { ...(shadow.value as Json), blur: { value: 3, unit: 'px' } } } as typeof shadow
   assert.doesNotMatch(cssValue(edited), /0\.04\)/)
@@ -148,7 +148,7 @@ test('exact means exact: a value Declar writes otherwise is kept as written and 
 
 test('a kept source string goes into CSS only as one plain value', () => {
   const made = system(readFigma(exports[3][1]))
-  const shadow = made.tokens['elevation.elevation-10']
+  const shadow = made.tokens['primitives.elevation.elevation-10']
   const src = shadow.extensions!['org.declar.source'] as Json
   for (const bad of ['0 0 0 red; } body { color: red', 'url(https://x.test/a.png)', '0 0 0 red /* x */', '0 0 0 rgba(0,0,0', '0 0 @import']) {
     const token = { ...shadow, extensions: { ...shadow.extensions, 'org.declar.source': { ...src, $value: bad } } } as typeof shadow

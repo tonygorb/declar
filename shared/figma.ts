@@ -175,14 +175,18 @@ export function readFigma(files: TokenFile[]): Read {
   const primary = moded.reduce<Collection | undefined>((best, c) => !best || c.vars.size > best.vars.size || (c.vars.size === best.vars.size && c.modes.length > best.modes.length) ? c : best, undefined)
   const modes = primary && primary.modes.length > 1 ? [...primary.modes].sort((a, b) => Number(/^light$/i.test(b)) - Number(/^light$/i.test(a))) : []
   for (const name of modes) if (!modeName.safeParse(name).success) { issues.push(name + ' is not a mode name Declar can use.'); return empty(files, issues) }
-  // 4 · Ids: the variable's name, its groups as dots. A name two collections share takes its collection's name in front.
+  // 4 · Ids, one scheme for Figma whatever the file (imports PRD section 2, 13 Dec 17:32): the collection's name, then the
+  //     variable's own name with its "/" groups as path segments ("Color Primitives" > Brand/100 is Color-Primitives.Brand.100;
+  //     an id holds no spaces). The collection is always in front, so same-path variables in two collections never collide.
+  //     A collection the files don't name has nothing to put in front: its own name, and its collection's on a clash.
+  const own = (c: Collection, v: FigmaVar) => (c.named ? slug(c.name) + '.' : '') + v.path.map(slug).join('.')
   const owners = new Map<string, number>()
-  for (const c of collections) for (const v of c.vars.values()) { const id = v.path.map(slug).join('.'); owners.set(id, (owners.get(id) ?? 0) + 1) }
+  for (const c of collections) for (const v of c.vars.values()) { const id = own(c, v); owners.set(id, (owners.get(id) ?? 0) + 1) }
   const taken = new Set<string>()
   for (const c of collections) for (const [key, v] of c.vars) {
-    let id = v.path.map(slug).join('.')
-    if (owners.get(id)! > 1) id = slug(c.name) + '.' + id
-    for (let n = 2; taken.has(id) || [...taken].some(other => cssName(other) === cssName(id)); n++) id = v.path.map(slug).join('.') + '-' + n
+    let id = own(c, v)
+    if (owners.get(id)! > 1 && !c.named) id = slug(c.name) + '.' + id
+    for (let n = 2, base = id; taken.has(id) || [...taken].some(other => cssName(other) === cssName(id)); n++) id = base + '-' + n
     taken.add(id); c.ids.set(key, id)
   }
   // 5 · Types; a number and a size joined by an alias become sizes together
@@ -293,7 +297,8 @@ export function readFigma(files: TokenFile[]): Read {
     unread[id] = { ...token, reason: refs.some(ref => ref in unread) ? keptReasons.kept : keptReasons.missing }
   }
   const byGroup = new Map<string, string[]>()
-  for (const id of Object.keys(kept)) { const g = groupOf.get(id)!; byGroup.set(g, [...(byGroup.get(g) ?? []), id]) }
+  // Kept-as-written values sit in their own collection's group too (usability rerun 86a9fb3: they were 11 groups of one)
+  for (const id of [...Object.keys(kept), ...Object.keys(unread)]) { const g = groupOf.get(id); if (g) byGroup.set(g, [...(byGroup.get(g) ?? []), id]) }
   return {
     kind: 'figma', format: 'Figma variables export', title: titleOf(files), modes, tokens: kept, groups: [...byGroup],
     ...(Object.keys(unread).length ? { unread } : {}), ...(Object.keys(settings).length ? { settings } : {}),

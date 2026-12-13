@@ -173,7 +173,8 @@ export const keptOf = (proposal: Proposal) => Object.fromEntries(proposal.change
 /** Kept values join the group named like theirs, or one of their own after the others */
 export function withKeptGroups(groups: [string, string[]][], kept: Record<string, Kept>, groupOf: (id: string) => string) {
   const out = groups.map(([name, list]) => [name, [...list]] as [string, string[]])
-  for (const id of Object.keys(kept)) { const name = groupOf(id); const into = out.find(([n]) => n === name); if (into) into[1].push(id); else out.push([name, [id]]) }
+  const placed = new Set(out.flatMap(([, list]) => list))
+  for (const id of Object.keys(kept)) { if (placed.has(id)) continue; const name = groupOf(id); const into = out.find(([n]) => n === name); if (into) into[1].push(id); else out.push([name, [id]]) }
   return out
 }
 export function GroupList({ groups, tokens, kept = {}, strip, tag }: { groups: [string, string[]][]; tokens: Record<string, Token>; kept?: Record<string, Kept>; strip?: (group: string) => boolean; tag?: (group: string) => ReactNode }) {

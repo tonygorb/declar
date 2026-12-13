@@ -170,12 +170,13 @@ export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, a
   const renames = nameRows(stored, system).map(row => row.kind === 'token' ? { ...row, elsewhere: renameEdits(code, row.current, row.incoming).elsewhere, look: { current: lookOf(system, row.current), incoming: lookOf(incoming, row.incoming) } } : row)
   const proposal = draftProposal(repo, draftOf(stored, system, {}, renames, code), author, undefined, { kind: 'figma', thread: thread.id, asks, answers: {}, ...(renames.length ? { names: renames } : {}) })
   writeData(repo, file(proposal.id), stored)
-  const primary = read.collections.reduce<Read['collections'][number] | undefined>((best, c) => !best || c.modes.length > best.modes.length ? c : best, undefined)
-  const others = read.collections.filter(c => c !== primary)
+  const settingsRead = Object.entries(read.settings ?? {}).map(([name, setting]) => name + ' (' + list(Object.keys(setting.contexts)) + ')')
   const aliases = aliasCount(read.tokens)
   const steps = read.kind === 'figma'
-    ? [{ label: 'Read the variables', detail: primary!.variables.toLocaleString('en-US') + (read.modes.length > 1 ? ' in ' + read.modes.length + ' modes' : '') },
-      ...(others.length ? [{ label: 'Read ' + names(others), detail: others.reduce((sum, c) => sum + c.variables, 0).toLocaleString('en-US') }] : []),
+    // The file's real counts, as the dialog says them (usability rerun 86a9fb3: "4 in 2 modes" for SDS's 347): every variable
+    // in the system's modes, then each further collection with modes, which comes in as a setting
+    ? [{ label: 'Read the variables', detail: read.variables.toLocaleString('en-US') + (read.modes.length > 1 ? ' in ' + read.modes.length + ' modes' : '') },
+      ...(settingsRead.length ? [{ label: settingsRead.length === 1 ? 'Read the setting' : 'Read the settings', detail: list(settingsRead) }] : []),
       ...(aliases ? [{ label: 'Followed aliases', detail: aliases.toLocaleString('en-US') + ' kept as aliases' }] : [])]
     : [{ label: 'Read the tokens', detail: n.toLocaleString('en-US') + (read.modes.length > 1 ? ' in ' + read.modes.length + ' modes' : '') },
       ...(aliases ? [{ label: 'Followed aliases', detail: aliases.toLocaleString('en-US') + ' kept as aliases' }] : [])]
@@ -196,13 +197,9 @@ export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, a
 
 /** The working stage's steps, as small pills: what was read, in order. */
 function pills(read: Read) {
-  const primary = read.collections.reduce<Read['collections'][number] | undefined>((best, c) => !best || c.modes.length > best.modes.length ? c : best, undefined)
-  const others = read.collections.filter(c => c !== primary)
-  const rest = others.reduce((sum, c) => sum + c.variables, 0)
   const follow = aliasCount(read.tokens) ? [{ icon: 'link-simple', label: 'Aliases', line: 'Following aliases' }] : []
   return read.kind === 'figma'
-    ? [{ icon: 'stack', label: plural(primary!.variables, 'variable'), line: 'Reading the variables' },
-      ...(others.length ? [{ icon: 'text-aa', label: rest.toLocaleString('en-US') + ' in ' + names(others), line: 'Reading ' + names(others) }] : []),
+    ? [{ icon: 'stack', label: plural(read.variables, 'variable'), line: 'Reading the variables' },
       ...follow, { icon: 'git-diff', label: 'Proposal', line: 'Writing the proposal' }]
     : [{ icon: 'stack', label: plural(Object.keys(read.tokens).length, 'token'), line: 'Reading the tokens' },
       ...follow, { icon: 'git-diff', label: 'Proposal', line: 'Writing the proposal' }]

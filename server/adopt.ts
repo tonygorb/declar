@@ -149,7 +149,8 @@ function themeSelector(css: string, mode: string) {
 function scanSummary(repo: Repo, best: Read, modes: string[], tokens: number) {
   // The other files read are the dialog's folded row (build questions, 13 Dec 16:57), not a list in this sentence
   const more = ''
-  if (best.kind !== 'css') return best.file + ' holds ' + plural(tokens, 'token') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '') + '.' + more
+  // A tokens file counts its own variables only, not what the stylesheets add (usability rerun 86a9fb3: 351 for a file of 337)
+  if (best.kind !== 'css') return best.file + ' holds ' + plural(best.count, 'token') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '') + '.' + more
   const text = readFileSync(join(repo.path, best.file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
   const themes = modes.slice(1).map(mode => { const where = themeSelector(text, mode); return where ? 'a ' + mode + ' theme under ' + where : undefined }).filter(Boolean)
   return best.file + ' holds ' + plural(tokens, 'token') + (themes.length ? ', with ' + themes.join(' and ') : '') + '.' + more

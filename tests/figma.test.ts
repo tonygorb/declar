@@ -38,20 +38,20 @@ test('Figma’s variables export: modes per file, collections, and aliases into 
   assert.equal(read.format, 'Figma variables export')
   assert.deepEqual(read.modes, ['Light', 'Dark'])
   assert.deepEqual(read.collections.map(c => [c.name, c.modes.join('+'), c.variables]), [['origin', 'Light+Dark', 72], ['primitives', 'Value', 179], ['baseline', 'Value', 92]])
-  assert.deepEqual(read.groups.map(([name, ids]) => [name, ids.length]), [['origin', 72], ['primitives', 177], ['baseline', 92]])
+  assert.deepEqual(read.groups.map(([name, ids]) => [name, ids.length]), [['origin', 72], ['primitives', 179], ['baseline', 92]])
   // border/primary in origin is a literal plus com.figma.aliasData pointing at primitives' color/alpha/temp-black/10, in both modes
-  const border = read.tokens['border.primary']
-  assert.equal(border.value, '{color.alpha.temp-black.10}')
-  assert.equal(read.tokens['color.alpha.temp-black.10'].type, 'color')
+  const border = read.tokens['origin.border.primary']
+  assert.equal(border.value, '{primitives.color.alpha.temp-black.10}')
+  assert.equal(read.tokens['primitives.color.alpha.temp-black.10'].type, 'color')
   assert.equal(aliasCount(read.tokens), 72, 'every origin variable stays an alias')
   // Scopes decide sizes: GAP is a size, OPACITY stays a number; FONT_FAMILY strings are font families
-  assert.equal(Object.entries(read.tokens).find(([id]) => id.startsWith('spacing.'))![1].type, 'dimension')
-  assert.equal(Object.entries(read.tokens).find(([id]) => id.startsWith('opacity.'))![1].type, 'number')
-  assert.equal(read.tokens['font.family.sans'].value, 'Suisse Intl')
+  assert.equal(Object.entries(read.tokens).find(([id]) => id.startsWith('baseline.spacing.'))![1].type, 'dimension')
+  assert.equal(Object.entries(read.tokens).find(([id]) => id.startsWith('baseline.opacity.'))![1].type, 'number')
+  assert.equal(read.tokens['primitives.font.family.sans'].value, 'Suisse Intl')
   // font/style/italic and not-italic are text values Declar has no type for: kept as written (D072), never left out
   assert.deepEqual(read.skipped, [])
-  assert.deepEqual(Object.keys(read.unread ?? {}), ['font.style.italic', 'font.style.not-italic'])
-  assert.equal(read.unread!['font.style.italic'].reason, 'Declar can’t show this type yet')
+  assert.deepEqual(Object.keys(read.unread ?? {}), ['primitives.font.style.italic', 'primitives.font.style.not-italic'])
+  assert.equal(read.unread!['primitives.font.style.italic'].reason, 'Declar can’t show this type yet')
   assert.deepEqual(read.issues, [])
   validateSystem({ ...emptySystem(), modes: read.modes, tokens: read.tokens })
   assert.equal(summary(read), '343 variables in 2 modes: 219 colors, 90 sizes, 21 numbers, 9 font weights and 2 font families. 2 values Declar can’t read yet come in as written. It has one setting: origin (Light, Dark). A variables export has no components.')
@@ -154,7 +154,7 @@ test('importing into a system that has modes keeps its modes first and its other
   const done = store.decideProposal(r, proposal.id, 'apply')
   assert.deepEqual(done.system.modes?.slice(0, (before.modes ?? []).length), before.modes ?? [])
   for (const id of Object.keys(before.tokens)) assert.ok(done.system.tokens[id], id + ' is still there')
-  assert.equal(done.system.tokens['border.primary'].value, '{color.alpha.temp-black.10}')
+  assert.equal(done.system.tokens['origin.border.primary'].value, '{primitives.color.alpha.temp-black.10}')
 })
 
 test('leaving hidden variables out turns aliases to them into their values', () => {
@@ -168,7 +168,7 @@ test('leaving hidden variables out turns aliases to them into their values', () 
   assert.ok(!ids.some(id => read.hidden.includes(id)))
   const system = store.decideProposal(r, proposal.id, 'apply').system
   for (const token of Object.values(system.tokens)) assert.ok(!read.hidden.some(id => JSON.stringify(token).includes('{' + id + '}')), 'no alias points at a variable that stayed out')
-  assert.equal(system.tokens['bg.components.input.input'].value, '{bg.primary}', 'an alias to a variable that came in stays an alias')
+  assert.equal(system.tokens['dosu-decant.bg.components.input.input'].value, '{dosu-decant.bg.primary}', 'an alias to a variable that came in stays an alias')
 })
 
 test('D072: a tokens file with values Declar can’t read yet brings them in as written, counted in Declar’s message', () => {
@@ -202,6 +202,9 @@ test('B3: figma/sds from code: scripts/tokens/tokens.json (the REST/plugin expor
   assert.equal(Object.keys(made.tokens).length + Object.keys(made.unread ?? {}).length, 337)
   assert.deepEqual(Object.keys(made.settings ?? {}), ['responsive'])
   assert.equal(made.tokens['color_primitives.white.1000'].name, 'White/1000')
+  // The dialog counts the file's own variables, not what the stylesheets add (usability rerun 86a9fb3)
+  writeFileSync(join(r.path, 'extra.css'), ':root { --sds-x: 1px; --sds-y: 2px; }\n')
+  assert.match(scan(r).summary ?? '', /^scripts\/tokens\/tokens\.json holds 337 tokens/)
 })
 
 test('D072 §2: from code, the CSS generated from the tokens file is its code names, not a second set of tokens', async () => {
@@ -264,23 +267,23 @@ test('D089: the same Figma file again (REST export, then the .fig) matches by Fi
   const origin = proposal.origin?.kind === 'figma' ? proposal.origin : undefined
   const rows = origin?.names ?? []
   assert.deepEqual(rows.filter(row => row.kind === 'mode').map(row => [row.current, row.incoming, row.pick]), [['sds_light', 'SDS Light', 'keep'], ['sds_dark', 'SDS Dark', 'keep']])
-  assert.ok(rows.some(row => row.kind === 'token' && row.current === 'color_primitives.brand.100' && row.incoming === 'Brand.100'))
+  assert.ok(rows.some(row => row.kind === 'token' && row.current === 'color_primitives.brand.100' && row.incoming === 'Color-Primitives.Brand.100'))
   assert.ok(rows.every(row => row.pick === 'keep'))
   // On Keep nothing is renamed: no token's name goes, no mode list changes, the values come in under the system's names
   assert.ok(!proposal.changes.some(change => change.kind === 'token' && change.value === null))
   assert.ok(!proposal.changes.some(change => change.kind === 'modes'))
-  assert.ok(!proposal.changes.some(change => change.kind === 'token' && change.id === 'Brand.100'))
+  assert.ok(!proposal.changes.some(change => change.kind === 'token' && change.id === 'Color-Primitives.Brand.100'))
   assert.ok(!proposal.changes.some(change => change.kind === 'code'))
   // Use on one row renames it, carries its alias and its CSS variable, and nothing else
   const used = pickUploadName(r, proposal.id, { row: 'color_primitives.brand.100', kind: 'token', pick: 'use' })
   assert.ok(used.changes.some(change => change.kind === 'token' && change.id === 'color_primitives.brand.100' && change.value === null))
-  assert.ok(used.changes.some(change => change.kind === 'token' && change.id === 'Brand.100' && change.value))
+  assert.ok(used.changes.some(change => change.kind === 'token' && change.id === 'Color-Primitives.Brand.100' && change.value))
   const code = used.changes.find(change => change.kind === 'code')
-  assert.deepEqual(code && (code.value as { edits: unknown[] }).edits, [{ line: 1, before: '.card { color: var(--color_primitives-brand-100); }', after: '.card { color: var(--Brand-100); }' }])
+  assert.deepEqual(code && (code.value as { edits: unknown[] }).edits, [{ line: 1, before: '.card { color: var(--color_primitives-brand-100); }', after: '.card { color: var(--Color-Primitives-Brand-100); }' }])
   const pointing = Object.entries(before.tokens).filter(([, token]) => JSON.stringify(token).includes('{color_primitives.brand.100}')).map(([id]) => id)
   for (const id of pointing) {
     const change = used.changes.find(item => item.kind === 'token' && item.id === id)
-    assert.ok(change && JSON.stringify(change.value).includes('{Brand.100}'), id)
+    assert.ok(change && JSON.stringify(change.value).includes('{Color-Primitives.Brand.100}'), id)
   }
   // Back to Keep, every row (Set all to): the change is what it was
   const back = pickUploadName(r, proposal.id, { pick: 'keep' })
@@ -289,4 +292,24 @@ test('D089: the same Figma file again (REST export, then the .fig) matches by Fi
   const system = store.decideProposal(r, proposal.id, 'apply').system
   assert.deepEqual(system.modes, before.modes)
   assert.ok(system.tokens['color_primitives.brand.100'])
+})
+
+test('One Figma id scheme: the collection, then the variable’s own groups; two collections with the same path never collide', () => {
+  const file = (collection: string, hex: string) => ({ name: 'Value.tokens.json', collection, text: JSON.stringify({ Brand: { 100: { $type: 'color', $value: { colorSpace: 'srgb', components: [0, 0, 0], hex }, $extensions: { 'com.figma.variableId': 'VariableID:' + collection + ':1' } } } }) })
+  const read = readFigma([file('Color Primitives', '#111111'), file('Brand B', '#222222')])
+  assert.deepEqual(Object.keys(read.tokens).sort(), ['Brand-B.Brand.100', 'Color-Primitives.Brand.100'])
+  assert.equal(read.tokens['Color-Primitives.Brand.100'].name, 'Brand/100')
+  assert.equal(read.tokens['Brand-B.Brand.100'].extensions?.['com.figma.variableId'], 'VariableID:Brand B:1')
+})
+
+test('The SDS .fig: its real counts in the conversation, its kept values in their own collections, every token with its Figma id', async () => {
+  const { figmaIdOf } = await import('../shared/figma-names.ts')
+  const r = repo('sds-fig-counts')
+  const { proposal, steps } = startUpload(r, [upload('sds-fig/simple-design-system-community.fig')], 'claude', 'Tom Green')
+  assert.deepEqual(steps.slice(0, 2).map(step => [step.label, step.detail]), [['Read the variables', '347 in 2 modes'], ['Read the setting', 'Responsive (Desktop, Mobile and Tablet)']])
+  const detail = importDetail(r, proposal.id)
+  // Every group is a collection: no kept value stands alone as a group of one
+  assert.deepEqual(detail.groups.map(([name]) => name), ['Color Primitives', 'Color', 'Typography Primitives', 'Responsive', 'Size', 'Typography'])
+  assert.equal(detail.groups.reduce((sum, [, list]) => sum + list.length, 0), 347)
+  for (const change of proposal.changes) if ((change.kind === 'token' || change.kind === 'unread') && change.value) assert.ok(figmaIdOf(change.value as never), change.id)
 })

@@ -212,7 +212,7 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, que
   const modes = (proposal.changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined) ?? workspace.system.modes ?? []
   const kept = useMemo(() => keptOf(proposal), [proposal])
   // Kept values sit in the group of their name's first part, as the read groups the others
-  const groups = useMemo(() => withKeptGroups((detail?.groups ?? []).map(([name, list]) => [name, list.filter(id => tokens[id])] as [string, string[]]).filter(([, list]) => list.length), kept,
+  const groups = useMemo(() => withKeptGroups((detail?.groups ?? []).map(([name, list]) => [name, list.filter(id => tokens[id] || kept[id])] as [string, string[]]).filter(([, list]) => list.length), kept,
     id => id.includes('.') ? id.split('.')[0] : id.replace(/-\d+$/, '')), [detail, tokens, kept])
   const open = origin ? origin.asks.filter(ask => !origin.answers[ask]) : []
   const hiddenAsk = origin && !origin.answers.hidden ? origin.asks.indexOf('hidden') : -1
