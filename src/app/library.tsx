@@ -10,7 +10,7 @@ import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import './library.css'
 import { Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { areaOf, keptText, plural, type Kept } from './model.ts'
-import { Dialog, Popover, cx, useCompact, useEdgeCut } from './shell.tsx'
+import { ChangeBar, Dialog, Popover, cx, useCompact, useEdgeCut } from './shell.tsx'
 
 export type LibraryItem = LibraryEntry & { workspace: string }
 const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
@@ -163,7 +163,7 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
       <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {plural(ids.length, 'token')}{modes.length > 1 ? ' · ' + modes.length + ' themes' : ''}</p></div>
     <div className="body">{question}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, all new</small></div>
       <GroupList groups={groups} tokens={tokens as Record<string, Token>} kept={keptOf(proposal)} strip={group => group === 'semantic colors' || group === 'colors'} /></div></div>
-    {compact && decide && <div className="fb"><span className="fr">{decide}</span></div>}
+    {compact && decide && <ChangeBar>{decide}</ChangeBar>}
   </>
 }
 

@@ -13,7 +13,7 @@ import { Icon } from './icons.tsx'
 import { areaOf, authorName, plural, version } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
-import { FloatBar, PageHead, cx } from './shell.tsx'
+import { ChangeBar, FloatBar, PageHead, cx, useCompact } from './shell.tsx'
 import { Empty, StaleBanner } from './states.tsx'
 import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, isCorner, msOf } from './specimens.tsx'
 import './changes.css'
@@ -128,6 +128,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const compact = useCompact()
   const repo = workspace.repo.id
   const applied = proposal.status === 'applied'
   const st = statusOf(workspace.proposals, proposal)
@@ -137,6 +138,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn primary', stale && 'is-disabled')} aria-disabled={stale} disabled={busy} onClick={() => { if (!stale) run(() => onDecide('apply')) }}>Apply change</button></>
     : applied ? (proposal.published?.state === 'merged' ? undefined : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>)
     : <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
+  const bar = compact && proposal.status !== 'rejected' && !!acts
   const by = proposal.author === workspace.system.name ? 'you' : authorName(proposal.author)
   const when = applied && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)
   const line = stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), when, applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
@@ -144,6 +146,8 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const reverts = proposal.revertOf ? workspace.proposals.find(p => p.id === proposal.revertOf) : undefined
   return <>
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} acts={acts} />
+    {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
+    {bar && <ChangeBar>{acts}</ChangeBar>}
     <div className="body">
       {stale && <StaleBanner onRedraft={onRedraft} />}
       {stage && (stage.now || stage.after) && <CompareStage stage={stage} applied={applied} />}
@@ -152,7 +156,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
         <ChangeRows workspace={workspace} proposal={proposal} applied={applied} /></div>
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
-    <FloatBar checks={checks} />
+    {!bar && <FloatBar checks={checks} />}
   </>
 }
 

@@ -55,13 +55,20 @@ try {
       await tab('Conversation')
       await page.getByRole('button', { name: 'Review' }).first().click().catch(() => undefined)
       await tab('Page')
-      // A phone hides a page's actions (phone.css .d-ph .acts) and the design draws no Apply there yet: Apply and Revert run above 600
-      if (!compact) {
+      // Apply and Revert at every size: on a phone they sit in the bar pinned to the bottom (sc-phone-change)
+      {
+        if (compact) {
+          const box = await page.getByRole('group', { name: 'Change actions' }).boundingBox()
+          const [reject, apply] = await Promise.all(['Reject', 'Apply change'].map(name => page.getByRole('group', { name: 'Change actions' }).getByRole('button', { name }).boundingBox()))
+          expect(!!box && Math.abs(box.y + box.height - height) < 1, at + 'the bar sits at the bottom')
+          expect(!!reject && !!apply && reject.height === 44 && apply.width > reject.width * 1.8, at + 'Reject a third, Apply change two thirds, 44px')
+        } else expect(!(await page.getByRole('group', { name: 'Change actions' }).count()), at + 'no bar from 600 up')
         step = 'apply'
         await page.getByRole('button', { name: /^Apply/ }).first().click()
         await page.getByRole('button', { name: 'Revert' }).first().waitFor({ timeout: 5000 })
         const radius = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--r-object').trim() || [...document.querySelectorAll('style')].map(s => s.textContent).join('').match(/--r-object:\s*([^;]+)/)?.[1])
         expect(radius === '20px', at + 'applied: the app\'s own --r-object is 20px, got ' + radius)
+        if (compact) expect(await page.getByRole('group', { name: 'Change actions' }).getByRole('button').count() === 1, at + 'applied: one Revert in the bar')
         step = 'revert'
         await page.getByRole('button', { name: 'Revert' }).first().click()
         await tab('Conversation')

@@ -7,7 +7,7 @@ import type { Proposal } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Icon } from './icons.tsx'
-import { PageHead, Popover, cx, useCompact } from './shell.tsx'
+import { ChangeBar, PageHead, Popover, cx, useCompact } from './shell.tsx'
 import { href } from './route.ts'
 import { diffRows } from './check.tsx'
 
@@ -91,6 +91,6 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
         <p className="mvleft">{origin.left.length ? app + '’s other ' + plural(origin.left.length, 'token') + (origin.left.length === 1 ? ' is' : ' are') + ' left as they are. ' : ''}Nothing is deleted.</p></div>
     </div>
     {/* On a phone the decision sits in the floating bar, as on the Library's duplicate change */}
-    {compact && decideActs && <div className="fb"><span className="fr">{decideActs}</span></div>}
+    {compact && decideActs && <ChangeBar>{decideActs}</ChangeBar>}
   </>
 }

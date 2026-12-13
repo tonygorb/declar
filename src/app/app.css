@@ -254,7 +254,7 @@ button.d-tk { border: 0; cursor: pointer; }
 /* D089 name rows: the file's own name can be long ("Simple Design System (Community)"); its button wraps rather than spill */
 /* D089 name rows (design answer, 13 Dec 18:00): no name is cut; a long one wraps. The collection's row opens its own */
 .nmr .mvc { flex-wrap: wrap; } .nmr .mvc b, .nmr .mvc small { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
-.nmc { grid-column: 1 / 3; } .nmc .d-ib { margin-left: calc(-1 * var(--space-2)); }
+.nmc { grid-column: 1 / 3; } .nmn { font: var(--type-body); color: var(--ink-2); } .nmc .d-ib { margin-left: calc(-1 * var(--space-2)); }
 .nmin .mvr { padding-left: var(--space-6); }
 .mvy { grid-column: 1 / 3; padding-left: 30px; font: var(--type-label); color: var(--ink-3); }
 .mvsec { margin-top: var(--space-7); }

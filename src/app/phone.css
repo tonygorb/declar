@@ -15,7 +15,17 @@
 .phone .d-pbar { padding: 0 12px; gap: 6px; } .phone .d-ptabs { position: static; transform: none; margin-left: 0; }
 .phone .fb { bottom: calc(12px + env(safe-area-inset-bottom)); padding: 0 12px; } .phone .fb .seg { position: static; transform: none; } .phone .fb .fr { margin-left: auto; }
 .phone .d-ph { padding: 16px 20px 0; } .phone .d-ph h1 { font: var(--type-title); }
-.phone .d-ph .acts, .phone .d-ph .tools { display: none; }
+.phone .d-ph .acts, .phone .d-ph .tools { display: none; } /* a change page's actions are in its bar, below */
+/* sc-phone-change (approved 13 Dec): a change page's actions in a bar pinned to the bottom, thumb reach. Reject a third, Apply
+   change two thirds, 44px, the page's background with a hairline on top, safe-area padding below; the body pads so nothing
+   hides under it. One action (Revert) takes the width. */
+.phone .d-cbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-template-columns: 1fr 2fr; gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) calc(var(--space-6) + env(safe-area-inset-bottom)); background: var(--page); box-shadow: inset 0 1px 0 var(--line); }
+.phone .d-cbar:has(> :only-child) { grid-template-columns: 1fr; }
+.phone .d-cbar .d-btn { height: 44px; justify-content: center; padding: 0 var(--space-3); }
+.phone .d-cbar .d-btn:is(.quiet, .danger) { background: var(--window); color: var(--ink); }
+.phone:has(.d-cbar) .body { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+.d-cbar { display: none; } .phone .d-cbar { display: grid; }
 .phone .body { flex: 1; min-height: 0; overflow: auto; padding: 4px 20px calc(72px + env(safe-area-inset-bottom)); }
 .phone .d-trow { grid-template-columns: 1fr auto; }
 

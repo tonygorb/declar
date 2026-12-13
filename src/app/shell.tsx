@@ -373,3 +373,9 @@ export function Toasts() {
   }, [])
   return shown ? <div className="tw" role="status"><span className="d-toast"><span>{shown}</span></span></div> : null
 }
+
+/** A change page's actions on a phone (sc-phone-change, approved 13 Dec): a bar pinned to the bottom, Reject at a third and
+ *  Apply change at two thirds, or one full-width Revert once applied; a rejected change shows none. */
+export function ChangeBar({ children }: { children: ReactNode }) {
+  return <div className="d-cbar" role="group" aria-label="Change actions">{children}</div>
+}

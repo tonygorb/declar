@@ -11,7 +11,7 @@ import { GroupList, keptOf, withKeptGroups } from './library.tsx'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import { plural } from './model.ts'
 import { WorkStage, type StagePill } from './references.tsx'
-import { Dialog, Mark, Popover, cx, useCompact } from './shell.tsx'
+import { ChangeBar, Dialog, Mark, Popover, cx, useCompact } from './shell.tsx'
 import { Banner } from './states.tsx'
 import './figma.css'
 
@@ -217,7 +217,7 @@ function NameRows({ workspace, proposal, from, onChanged }: { workspace: Workspa
       return <div key={'group:' + collection} className="nmg">
         <div className="mvr nmr">
           <span className="mvc nmc"><button className="d-ib" aria-expanded={open} aria-label={(open ? 'Hide ' : 'Show ') + collection} onClick={() => setOpened({ ...opened, [collection]: !open })}><Icon name={open ? 'caret-down' : 'caret-right'} size={12} /></button>
-            <b>{collection}</b><small>{plural(items.length, 'name')} spelled differently</small></span>
+            <b>{collection}<span className="nmn"> · {plural(items.length, 'name')} spelled differently</span></b></span>
           {segment(collection, on, choice => void pick(choice, { group: collection }), items.every(item => item.elsewhere?.length))}
         </div>
         {open && <div className="nmin">{items.map(row)}</div>}
@@ -261,6 +261,6 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, que
     <div className="body">{question}{origin?.names?.length && detail ? <NameRows workspace={workspace} proposal={proposal} from={detail.name} onChanged={onChanged} /> : null}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {changed ? plural(ids.length - changed, 'new token') + ', ' + changed + ' changed' : 'all new'}</small></div>
       <GroupList groups={groups} tokens={tokens} kept={kept} strip={group => group === firstColors}
         tag={group => hiddenAsk >= 0 && groups.find(([name]) => name === group)?.[1].some(id => hidden.has(id)) ? <span className="qq">Question {hiddenAsk + 1}</span> : null} /></div></div>
-    {compact && decide && <div className="fb"><span className="fr">{decide}</span></div>}
+    {compact && decide && <ChangeBar>{decide}</ChangeBar>}
   </>
 }
