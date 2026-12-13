@@ -63,7 +63,8 @@ function withLock<T>(path: string, action: () => T): T {
 }
 
 const settingsPath = join(dataPath, 'settings.json')
-type Settings = { profile: Profile; recent: Repo[]; onboarded?: boolean; githubOff?: boolean }
+type Trashed = Repo & { opened?: string; removedAt: string }
+type Settings = { profile: Profile; recent: Repo[]; onboarded?: boolean; githubOff?: boolean; /** D099: removed projects, kept 30 days */ trash?: Trashed[] }
 // Before D063 an unnamed profile was saved as "Local user" (LU); that placeholder reads as no name yet
 const settings = () => {
   const value = read<Settings>(settingsPath, { profile: defaultProfile, recent: [] })
@@ -73,7 +74,8 @@ const settings = () => {
 export function rememberRepo(repo: Repo) {
   withLock(join(dataPath, 'settings.lock'), () => {
     const value = settings()
-    write(settingsPath, { ...value, recent: [{ ...repo, opened: new Date().toISOString() }, ...value.recent.filter(item => item.id !== repo.id)].slice(0, 12) })
+    // Opening a folder that is in Trash takes it out again, with its history (D099)
+    write(settingsPath, { ...value, recent: [{ ...repo, opened: new Date().toISOString() }, ...value.recent.filter(item => item.id !== repo.id)].slice(0, 12), trash: (value.trash ?? []).filter(item => item.id !== repo.id) })
   })
 }
 
@@ -85,13 +87,47 @@ export function forgetRepo(id: string) {
   if (!/^[a-f0-9]{24}$/.test(id)) throw new Error('Not a project id.')
   withLock(join(dataPath, 'settings.lock'), () => {
     const value = settings()
-    write(settingsPath, { ...value, recent: value.recent.filter(item => item.id !== id) })
+    write(settingsPath, { ...value, recent: value.recent.filter(item => item.id !== id), trash: (value.trash ?? []).filter(item => item.id !== id) })
   })
   const own = join(dataPath, 'workspaces', id)
   const talks = read<Thread[]>(join(own, 'threads.json'), [])
   for (const thread of talks) for (const provider of providers) rmSync(join(dataPath, 'runtime', provider + '-' + thread.id), { recursive: true, force: true })
   rmSync(own, { recursive: true, force: true })
   return settings().recent
+}
+// ---------- Trash (D099): Remove from Declar moves a project here at once (Undo in its toast); Declar keeps its history 30 days,
+// then forgets it. Delete now forgets it at once. Only Declar's own data is ever deleted: never the folder or the repo.
+export const trashDays = 30
+const day = 24 * 60 * 60 * 1000
+export const daysLeft = (removedAt: string, now = Date.now()) => Math.max(1, Math.ceil((Date.parse(removedAt) + trashDays * day - now) / day))
+export function trashRepo(id: string) {
+  if (!/^[a-f0-9]{24}$/.test(id)) throw new Error('Not a project id.')
+  withLock(join(dataPath, 'settings.lock'), () => {
+    const value = settings()
+    const repo = value.recent.find(item => item.id === id)
+    if (!repo) throw new Error('This project isn’t in Projects.')
+    write(settingsPath, { ...value, recent: value.recent.filter(item => item.id !== id), trash: [{ ...repo, removedAt: new Date().toISOString() }, ...(value.trash ?? []).filter(item => item.id !== id)] })
+  })
+}
+export function restoreRepo(id: string) {
+  withLock(join(dataPath, 'settings.lock'), () => {
+    const value = settings()
+    const item = (value.trash ?? []).find(entry => entry.id === id)
+    if (!item) throw new Error('This project isn’t in Trash.')
+    const { removedAt: _removed, ...repo } = item
+    write(settingsPath, { ...value, recent: [repo, ...value.recent.filter(entry => entry.id !== id)], trash: (value.trash ?? []).filter(entry => entry.id !== id) })
+  })
+}
+/** Forgets what has been in Trash 30 days or more (on start, and whenever Trash is read) */
+export function purgeTrash(now = Date.now()) {
+  for (const item of settings().trash ?? []) if (now - Date.parse(item.removedAt) >= trashDays * day) forgetRepo(item.id)
+}
+export function emptyTrash() { for (const item of settings().trash ?? []) forgetRepo(item.id) }
+/** Trash, soonest to go first, each as its Projects card */
+export function trashed(now = Date.now()): Project[] {
+  purgeTrash(now)
+  const list = [...(settings().trash ?? [])].sort((a, b) => a.removedAt.localeCompare(b.removedAt))
+  return list.map(item => ({ ...card(item), removedAt: item.removedAt, daysLeft: daysLeft(item.removedAt, now) }))
 }
 /** Drops a project from Projects and keeps Declar's data for it (a system that moved into its app, D074). */
 export function dropRepo(id: string) {
@@ -418,19 +454,20 @@ function updateProposalAny(repo: Repo, id: string, revise: (item: Proposal) => P
 // Every project Declar knows, with what its card shows: the system's name, four of its colors and its font.
 const cardRoles = ['action.primary', 'ink.primary', 'ink.muted', 'surface.quiet']
 export function projects(): Project[] {
-  return settings().recent.map(repo => {
-    try {
-      const current = getRepo(repo.path)
-      const { system, initialized } = readSystem(current)
-      const colors = Object.entries(system.tokens).filter(([, token]) => token.type === 'color')
-      const pick = cardRoles.map(role => colors.find(([key]) => key === role)).filter(Boolean) as typeof colors
-      const shown = (pick.length === 4 ? pick : colors.slice(0, 4)).map(([key]) => { try { return cssColor(resolveToken(system.tokens, key)) } catch { return '' } }).filter(Boolean)
-      const family = Object.entries(system.tokens).find(([, token]) => token.type === 'fontFamily')
-      const font = family ? [family[1].value].flat()[0] as string : undefined
-      const waiting = proposals(current).filter(item => item.status === 'pending')
-      return { ...current, opened: repo.opened, title: initialized ? system.name : current.name, initialized, colors: shown, font, pending: waiting.length, ...(waiting[0] ? { latest: { id: waiting[0].id, title: waiting[0].title } } : {}), remote: remoteOf(current) }
-    } catch { return { ...repo, title: repo.name, initialized: false, colors: [], pending: 0 } }
-  })
+  return settings().recent.map(card)
+}
+function card(repo: Repo & { opened?: string }): Project {
+  try {
+    const current = getRepo(repo.path)
+    const { system, initialized } = readSystem(current)
+    const colors = Object.entries(system.tokens).filter(([, token]) => token.type === 'color')
+    const pick = cardRoles.map(role => colors.find(([key]) => key === role)).filter(Boolean) as typeof colors
+    const shown = (pick.length === 4 ? pick : colors.slice(0, 4)).map(([key]) => { try { return cssColor(resolveToken(system.tokens, key)) } catch { return '' } }).filter(Boolean)
+    const family = Object.entries(system.tokens).find(([, token]) => token.type === 'fontFamily')
+    const font = family ? [family[1].value].flat()[0] as string : undefined
+    const waiting = proposals(current).filter(item => item.status === 'pending')
+    return { ...current, opened: repo.opened, title: initialized ? system.name : current.name, initialized, colors: shown, font, pending: waiting.length, ...(waiting[0] ? { latest: { id: waiting[0].id, title: waiting[0].title } } : {}), remote: remoteOf(current) }
+  } catch { return { ...repo, title: repo.name, initialized: false, colors: [], pending: 0 } }
 }
 
 // Project settings: the system's name, description and contrast level, written to the repo's system file.

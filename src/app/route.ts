@@ -21,7 +21,7 @@ export type SettingsSlug = keyof typeof settingsSlugs
 export const slugOf = (tab: string) => (Object.keys(settingsSlugs) as SettingsSlug[]).find(slug => settingsSlugs[slug] === tab) ?? 'profile'
 
 export type Route =
-  | { page: 'home' | 'projects' | 'library' | 'welcome' }
+  | { page: 'home' | 'projects' | 'trash' | 'library' | 'welcome' }
   | { page: 'settings'; tab: SettingsSlug; sub?: string }
   | { page: 'first'; step: number }
   | { page: 'guides'; guide?: string }
@@ -39,6 +39,7 @@ export function parse(hash: string): Route {
   if (parts[0] === 'guides') return { page: 'guides', guide: parts[1] }
   if (parts[0] === 'first') return { page: 'first', step: Number(parts[1]) || 1 }
   if (parts[0] === 'settings') return { page: 'settings', tab: parts[1] && parts[1] in settingsSlugs ? parts[1] as SettingsSlug : 'profile', ...(parts[2] ? { sub: parts[2] } : {}) }
+  if (parts[0] === 'projects' && parts[1] === 'trash') return { page: 'trash' }
   if (parts[0] === 'projects' || parts[0] === 'library' || parts[0] === 'welcome') return { page: parts[0] }
   return { page: 'home' }
 }
@@ -48,6 +49,7 @@ export function href(route: Route): string {
   if (route.page === 'first') return '#/first/' + route.step
   if (route.page === 'guides') return '#/guides' + (route.guide ? '/' + encodeURIComponent(route.guide) : '')
   if (route.page === 'settings') return '#/settings/' + route.tab + (route.sub ? '/' + route.sub : '')
+  if (route.page === 'trash') return '#/projects/trash'
   return route.page === 'home' ? '#/' : '#/' + route.page
 }
 export const go = (route: Route) => { location.hash = href(route) }

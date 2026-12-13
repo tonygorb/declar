@@ -382,8 +382,8 @@ export function useCompact() {
   return compact
 }
 
-export function PhoneShell({ tab, onTab, account, onAccount, sheet, onSheet, side, children, over }: {
-  tab?: 'conv' | 'page'; onTab?: (tab: 'conv' | 'page') => void; account: Account; onAccount: () => void
+export function PhoneShell({ tab, onTab, title, account, onAccount, sheet, onSheet, side, children, over }: {
+  tab?: 'conv' | 'page'; onTab?: (tab: 'conv' | 'page') => void; /** A page's title in the top bar (sc-phone-projects-removed) */ title?: string; account: Account; onAccount: () => void
   sheet: boolean; onSheet: (open: boolean) => void; side: ReactNode; children: ReactNode; over?: ReactNode
 }) {
   useEffect(() => {
@@ -401,6 +401,7 @@ export function PhoneShell({ tab, onTab, account, onAccount, sheet, onSheet, sid
         <button role="tab" aria-selected={tab === 'conv'} className={tab === 'conv' ? 'on' : ''} onClick={() => onTab?.('conv')}>Conversation</button>
         <button role="tab" aria-selected={tab === 'page'} className={tab === 'page' ? 'on' : ''} onClick={() => onTab?.('page')}>Page</button>
       </span>}
+      {!tab && title && <b style={{ font: 'var(--type-body-strong)' }}>{title}</b>}
       <span className="sp" />
       <button className="d-av" onClick={onAccount} aria-label="Account"><Photo account={account} /></button>
     </div>
@@ -411,16 +412,19 @@ export function PhoneShell({ tab, onTab, account, onAccount, sheet, onSheet, sid
 }
 
 // A toast (design: sc-export-done): a pill at the bottom of the page that says what just happened, then goes by itself.
-export const toast = (text: ReactNode) => window.dispatchEvent(new CustomEvent('declar-toast', { detail: text }))
+// It can carry one action, as Undo after Remove from Declar (sc-project-removed)
+type ToastAction = { label: string; run: () => void }
+export const toast = (text: ReactNode, action?: ToastAction) => window.dispatchEvent(new CustomEvent('declar-toast', { detail: { text, action } }))
 export function Toasts() {
-  const [shown, setShown] = useState<ReactNode>(null)
+  const [shown, setShown] = useState<{ text: ReactNode; action?: ToastAction } | null>(null)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
-    const on = (event: Event) => { setShown((event as CustomEvent<ReactNode>).detail); clearTimeout(timer); timer = setTimeout(() => setShown(null), 5000) }
+    const on = (event: Event) => { setShown((event as CustomEvent<{ text: ReactNode; action?: ToastAction }>).detail); clearTimeout(timer); timer = setTimeout(() => setShown(null), 5000) }
     window.addEventListener('declar-toast', on)
     return () => { window.removeEventListener('declar-toast', on); clearTimeout(timer) }
   }, [])
-  return shown ? <div className="tw" role="status"><span className="d-toast"><span>{shown}</span></span></div> : null
+  return shown ? <div className="tw" role="status"><span className="d-toast"><span>{shown.text}</span>
+    {shown.action && <button className="d-btn" onClick={() => { shown.action!.run(); setShown(null) }}>{shown.action.label}</button>}</span></div> : null
 }
 
 /** A change page's actions on a phone (sc-phone-change, approved 13 Dec): a bar pinned to the bottom, Reject at a third and

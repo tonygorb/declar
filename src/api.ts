@@ -79,6 +79,11 @@ export const api = {
   scan: (repo: string) => request<{ file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[] }>(scope(repo) + '/scan'),
   adopt: (repo: string) => request<Workspace['proposals'][number]>(scope(repo) + '/adopt', {}),
   forget: (id: string) => request('/api/forget', { id }),
+  trash: (id: string) => request('/api/trash', { id }),
+  restore: (id: string) => request('/api/restore', { id }),
+  emptyTrash: () => request('/api/trash/empty', {}),
+  // The browser demo has no Trash: it has one project and nothing to remove (D085)
+  trashed: (): Promise<Project[]> => isPublic ? Promise.resolve([]) : request<Project[]>('/api/trash'),
   onboarded: () => request('/api/onboarded', {}),
   saveSettings: (repo: string, input: { name: string; description: string; contrast: 'AA' | 'AAA' }) => request<Workspace>(scope(repo) + '/settings', input),
   reveal: (repo: string) => request(scope(repo) + '/reveal', {}),

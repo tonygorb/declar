@@ -74,11 +74,12 @@ export const NewProjectButton = ({ onClick }: { onClick: () => void }) =>
   <><span className="sp" /><button className="d-btn primary" onClick={onClick}><Icon name="plus" size={14} />New project</button></>
 
 // ---------- Projects (D027): New project first, then every project as the same card as the Library
-export function Projects({ projects, onNew, onRemove }: { projects: Project[]; onNew: () => void; onRemove: (project: Project) => void }) {
+export function Projects({ projects, trash = 0, onNew, onRemove }: { projects: Project[]; /** In Trash: the header link shows while there are any (D099) */ trash?: number; onNew: () => void; onRemove: (project: Project) => void }) {
   const [menu, setMenu] = useState('')
   const close = useCallback(() => setMenu(''), [])
-  if (!projects.length) return <div className="ppage"><h1>Projects</h1><Empty icon="folder-simple" text="Open a repo to start, or look around Declar Starter." action="New project" onAction={onNew} /></div>
-  return <div className="ppage"><h1>Projects</h1><div className="pgrid">
+  const head = <div className="prow"><h1>Projects</h1>{trash > 0 && <a className="rmb" href={href({ page: 'trash' })}>Trash · {trash.toLocaleString('en-US')}</a>}</div>
+  if (!projects.length) return <div className="ppage">{head}<Empty icon="folder-simple" text="Open a repo to start, or look around Declar Starter." action="New project" onAction={onNew} /></div>
+  return <div className="ppage">{head}<div className="pgrid">
     <button className="gcard new" onClick={onNew}><div className="gt"><Icon name="plus" size={20} /></div><b>New project</b><small>Blank, or from code, Figma, the Library or references</small></button>
     {projects.map(project => <div className="gcard" key={project.id} style={{ position: 'relative' }}>
       <a className="gt" href={href({ page: 'project', id: project.id, area: 'overview' })} aria-label={'Open ' + project.title}>
@@ -191,12 +192,72 @@ export function Search({ close, projects, workspace, threads, onEntry }: {
 }
 
 // ---------- Keyboard shortcuts (more.shortcuts): two columns, keycaps, no filter
-// ---------- Remove from Declar asks first and says what goes (D065, sc-remove-project)
-export function RemoveProject({ name, close, onRemove }: { name: string; close: () => void; onRemove: () => void }) {
-  return <Dialog title={`Remove ${name} from Declar?`} lede="Declar deletes this project’s conversations, pending changes and Check results. The repo isn’t touched; add the folder again to start fresh." icon="trash" width={440} danger close={close}>
-    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn destroy" onClick={onRemove}>Remove</button></div>
+// ---------- Trash (D099, sc-projects-removed, -many, -empty, sc-phone-projects-removed): the Projects page for removed projects,
+// soonest to go first. A card's hover shows Restore and its ... menu (Restore, Delete now…); past one screen of cards, a search
+// and Delete all…. The grid grows a page at a time as it scrolls, so a thousand cards stay quick. On a phone a tap on a card
+// opens a sheet with Restore and Delete now.
+const trashPage = 60
+export function Trash({ items, compact, onRestore, onDelete, onDeleteAll }: { items?: Project[]; compact: boolean; onRestore: (project: Project) => void; onDelete: (project: Project) => void; onDeleteAll: () => void }) {
+  const [menu, setMenu] = useState('')
+  const [query, setQuery] = useState('')
+  const [count, setCount] = useState(trashPage)
+  const [sheet, setSheet] = useState<Project>()
+  const end = useRef<HTMLDivElement>(null)
+  const close = useCallback(() => setMenu(''), [])
+  const q = query.trim().toLowerCase()
+  const shown = (items ?? []).filter(item => !q || (item.title + ' ' + item.path).toLowerCase().includes(q))
+  useEffect(() => {
+    const node = end.current
+    if (!node) return
+    const watch = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) setCount(n => n + trashPage) }, { rootMargin: '400px' })
+    watch.observe(node)
+    return () => watch.disconnect()
+  }, [shown.length > count])
+  const many = (items?.length ?? 0) > (compact ? 6 : 9)
+  const lede = 'Declar forgets these after 30 days. Their folders stay on your Mac.'
+  const left = (item: Project) => plural(item.daysLeft ?? 30, 'day') + ' left'
+  const search = <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={query} onChange={event => { setQuery(event.target.value); setCount(trashPage) }}
+    placeholder={'Search ' + plural(items?.length ?? 0, 'project') + ' in Trash'} aria-label="Search Trash" /></label>
+  const grid = <>{q && !shown.length && <p className="lnone">No project matches.</p>}
+    <div className="pgrid">{shown.slice(0, count).map(item => <div className="gcard" key={item.id} style={{ position: 'relative' }}>
+      <div className="gt">
+        {compact && <button className="gl" aria-label={item.title} onClick={() => setSheet(item)} />}
+        <span className="gm"><span style={{ font: `500 40px/1 ${item.font || 'Geist'}, system-ui`, letterSpacing: '-.03em', color: 'currentColor' }}>Aa</span></span>
+        {!!item.colors.length && <span className="gs">{item.colors.map((color, i) => <i key={i} style={{ background: color }} />)}</span>}
+        {!compact && <><button className="d-ib more" aria-label={'More for ' + item.title} aria-expanded={menu === item.id} onClick={() => setMenu(menu === item.id ? '' : item.id)}><Icon name="dots-three" /></button>
+          <button className="d-btn primary rst" onClick={() => onRestore(item)}>Restore</button></>}
+        {menu === item.id && <Popover className="d-menu" style={{ position: 'absolute', right: 10, top: 46, width: 184, zIndex: 5 }} close={close}>
+          <button className="it" onClick={() => { close(); onRestore(item) }}><Icon name="arrow-counter-clockwise" /><span>Restore</span></button>
+          <div className="sep" />
+          <button className="it danger" onClick={() => { close(); onDelete(item) }}><Icon name="trash" /><span>Delete now…</span></button>
+        </Popover>}
+      </div>
+      <b>{item.title}</b><small>{compact ? left(item) : left(item) + ' · ' + home(item.path)}</small>
+    </div>)}</div>
+    {shown.length > count && <div ref={end} style={{ height: 1 }} />}</>
+  const empty = items && !items.length && <Empty icon="trash" text="Trash is empty." />
+  const sheetFor = sheet && <Dialog title={sheet.title} lede={left(sheet) + ' · ' + home(sheet.path)} close={() => setSheet(undefined)}>
+    <div className="acts"><button className="d-btn destroy" onClick={() => { const item = sheet; setSheet(undefined); onDelete(item) }}>Delete now</button>
+      <button className="d-btn primary" onClick={() => { const item = sheet; setSheet(undefined); onRestore(item) }}>Restore</button></div>
+  </Dialog>
+  if (compact) return <div className="rmb2"><p>{lede}</p>{many && search}{empty}{!!items?.length && grid}{sheetFor}</div>
+  return <div className="ppage"><a className="up" href={href({ page: 'projects' })}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Projects</a>
+    <h1>Trash</h1><p className="lede">{lede}</p>
+    {many && <div className="ltools">{search}<span className="sp" /><button className="d-btn quiet danger" onClick={onDeleteAll}>Delete all…</button></div>}
+    {empty}{!!items?.length && grid}
+  </div>
+}
+
+// ---------- Delete now (sc-remove-project, D099): the one step that asks first. It deletes only Declar's own data.
+export function DeleteProject({ project, count, close, onDelete }: { project?: Project; count?: number; close: () => void; onDelete: () => void }) {
+  const title = project ? `Delete ${project.title} permanently?` : `Delete ${plural(count ?? 0, 'project')} permanently?`
+  const lede = project ? `Its conversations, pending changes and Check results are deleted. You can’t undo this. Your folder ${home(project.path)} isn’t touched.`
+    : 'Their conversations, pending changes and Check results are deleted. You can’t undo this. Their folders aren’t touched.'
+  return <Dialog title={title} lede={lede} icon="trash" width={440} danger close={close}>
+    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn destroy" onClick={onDelete}>{project ? 'Delete' : 'Delete all'}</button></div>
   </Dialog>
 }
+
 
 // ---------- Inside a project: Overview (system._overview_body): what needs you, then every area as a card
 // `shown` picks the area cards, `heading` titles them and `to` links them: a Library system and a references draft reuse this page with their own.

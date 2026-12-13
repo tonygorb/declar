@@ -25,11 +25,11 @@ import { CloneDialog } from './source.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, QuestionCard, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
 import { counts, factsLine, followTo, isBlank, opener, version, type RunEnd } from './model.ts'
 import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, draftStatus, draftWorkspace, startText } from './references.tsx'
-import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, StartBlank, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, type Way } from './pages.tsx'
+import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, StartBlank, Overview, ProjectMenu, ProjectSettings, Projects, DeleteProject, Search, Trash, type Way } from './pages.tsx'
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
 import { areas, go, href, parse, settingsSlugs, useRoute, type Area } from './route.ts'
 import { CouldntOpen, EngineBanner, GitHubBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
-import { AppShell, AreaBar, cx, AreaMenu, Conversation, DraftHead, EnginePicker, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts } from './shell.tsx'
+import { AppShell, AreaBar, cx, AreaMenu, Conversation, DraftHead, EnginePicker, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts, toast } from './shell.tsx'
 import './hub/components.css'
 import './overlay-scroll.ts'
 import { useSkeleton } from './skeleton.ts'
@@ -46,7 +46,7 @@ import './phone.css'
 // What needs Declar on the Mac (D085, flow Browser demo): in the browser demo these open the one dialog instead
 const macOnly: Overlay[] = ['new', 'blank', 'clone', 'references', 'duplicate', 'code-import', 'publish', 'connect', 'connect-app']
 const startOver = () => { forget(); location.hash = href({ page: 'project', id: 'example', area: 'overview' }); location.reload() }
-type Overlay = '' | 'project-context' | 'mac' | 'clone' | 'search' | 'account' | 'new' | 'blank' | 'remove' | 'project-menu' | 'project-menu-page' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import' | 'shortcuts'
+type Overlay = '' | 'project-context' | 'mac' | 'clone' | 'search' | 'account' | 'new' | 'blank' | 'project-menu' | 'project-menu-page' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import' | 'shortcuts'
 
 // A new page starts at the top; Back and Forward return to where that page was (12 Dec 23:50). place is the route
 // without its selected entry, so picking a row in a table doesn't move the page. Each history entry keeps a key in its state.
@@ -91,7 +91,9 @@ function App() {
     return isPublic && macOnly.includes(value) ? 'mac' : value
   }), [])
   useEffect(() => { if (!isPublic) return; const mac = () => setShown('mac'); addEventListener(macEvent, mac); return () => removeEventListener(macEvent, mac) }, [])
-  const [removing, setRemoving] = useState<{ id: string; name: string }>()
+  // Trash (D099): what is in it, and what Delete now or Delete all is asking about
+  const [trash, setTrash] = useState<Project[]>()
+  const [deleting, setDeleting] = useState<Project | 'all'>()
   // The project menu from a sidebar row (sc-project-context): which project, where, and the row focus returns to
   const [context, setContext] = useState<{ id: string; name: string; at: { x: number; y: number }; row: HTMLElement }>()
   // A menu item that needs the project open (Rename, Project settings, Export): it opens once that project has loaded
@@ -297,11 +299,22 @@ function App() {
     go({ page: 'project', id: opened.repo.id, area: 'screens' })
   }
   const openCode = (repo?: Repo) => { setCodeRepo(repo); setOverlay('code-import') }
-  const remove = async (id: string) => {
-    await api.forget(id)
-    await loadProjects()
-    setOverlay(''); setRemoving(undefined)
+  const loadTrash = useCallback(() => api.trashed().then(setTrash).catch(() => undefined), [])
+  useEffect(() => { void loadTrash() }, [loadTrash])
+  // Remove from Declar moves the project to Trash at once; the toast's Undo takes it back (sc-project-removed)
+  const remove = async (id: string, name: string) => {
+    setOverlay('')
+    try { await api.trash(id) } catch (e) { toast((e as Error).message); return }
+    await Promise.all([loadProjects(), loadTrash()])
     if (projectId === id) go({ page: 'projects' })
+    toast(<>Moved <b>{name}</b> to Trash. Its folder stays on your Mac.</>, { label: 'Undo', run: () => void restore(id) })
+  }
+  const restore = async (id: string) => { await api.restore(id); await Promise.all([loadProjects(), loadTrash()]) }
+  const deleteNow = async () => {
+    const target = deleting
+    setDeleting(undefined)
+    if (target === 'all') await api.emptyTrash(); else if (target) await api.forget(target.id)
+    await loadTrash()
   }
   const onEntry = useCallback((key: string) => {
     if (key.startsWith('thread:')) { conversation.open(key.slice(7)); return }
@@ -360,7 +373,7 @@ function App() {
       onSeparate={app => { setOverlay(''); setConnecting(workspace.repo.id); setConnectingApp(app); go({ page: 'settings', tab: 'outside-agents', sub: 'connect' }) }}
       onMoved={project => { setOverlay(''); void loadProjects(); go({ page: 'project', id: project, area: 'overview' }) }}
       onChange={(project, proposal) => { setOverlay(''); void loadProjects(); go({ page: 'project', id: project, area: 'changes', view: 'all', entry: proposal }) }} />}
-    {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
+    {deleting && <DeleteProject project={deleting === 'all' ? undefined : deleting} count={deleting === 'all' ? trash?.length : undefined} close={() => setDeleting(undefined)} onDelete={() => void deleteNow()} />}
     {overlay === 'project-context' && context && <ProjectMenu at={context.at}
       close={() => { setOverlay(o => o === 'project-context' ? '' : o); if (document.activeElement === document.body || !document.activeElement) context.row.focus() }}
       onOpen={() => go({ page: 'project', id: context.id, area: 'overview' })}
@@ -368,7 +381,7 @@ function App() {
       onSettings={() => { setAfter({ id: context.id, overlay: 'settings' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
       onReveal={() => void api.reveal(context.id)}
       onExport={() => { setAfter({ id: context.id, overlay: 'export' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
-      onRemove={() => { setRemoving({ id: context.id, name: context.name }); setOverlay('remove') }} />}
+      onRemove={() => void remove(context.id, context.name)} />}
   </>
   // Each way in opens its own first step (D043), which chooses its folder (#209, #210, 13 Dec): code and Check at the Import
   // from code dialog, GitHub at Clone from GitHub, Figma at its import dialog, the Library at its page, references at their dialog.
@@ -528,7 +541,7 @@ function App() {
         {/* One menu, two triggers, each with its own open state (13 Dec 21:21): only the one that opened it shows pressed */}
         {(overlay === 'project-menu' || overlay === 'project-menu-page') && <ProjectMenu onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
           onConnect={homeInfo?.standalone && !lib ? () => setOverlay('connect-app') : undefined}
-          onRemove={() => { setRemoving({ id: workspace.repo.id, name: workspace.system.name || workspace.repo.name }); setOverlay('remove') }} />}
+          onRemove={() => void remove(workspace.repo.id, workspace.system.name || workspace.repo.name)} />}
         {(overlay === 'settings' || overlay === 'rename') && <ProjectSettings onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} workspace={workspace} close={close} saved={next => { setWorkspace(next); void loadProjects() }} focusName={overlay === 'rename'}
           onAddMode={() => { close(); areaUi.setDialog('add-mode') }} />}
         {overlay === 'export' && <Export workspace={workspace} close={close} />}
@@ -543,11 +556,11 @@ function App() {
         : <div className={convOpen ? 'conv-open' : ''} style={{ display: 'contents' }}><ProjectShell rail={rail} left={left} over={projectOver}>{page}</ProjectShell></div>
     }
   } else {
-    const on = route.page === 'home' ? 'home' : route.page === 'projects' ? 'projects' : route.page === 'library' ? 'library' : ''
+    const on = route.page === 'home' ? 'home' : route.page === 'projects' || route.page === 'trash' ? 'projects' : route.page === 'library' ? 'library' : ''
     // On Settings its tabs take the sidebar's place (D064, Linear style): one menu on the left
     const side = route.page === 'settings' ? <SettingsSide tab={route.tab} onBack={backToApp} /> : sideFor(overlay === 'search' ? 'search' : on)
     // Guides and Settings have no New project button (sc-guides, sc-guide, sc-settings)
-    const top = route.page === 'guides' || route.page === 'settings' ? undefined : <NewProjectButton onClick={() => openNew()} />
+    const top = route.page === 'guides' || route.page === 'settings' || (route.page === 'trash' && compact) ? undefined : <NewProjectButton onClick={() => openNew()} />
     let body: ReactNode
     // Outside agents is the agents list itself (D082): the repo row, each agent with Connect, What agents can do. Only an app
     // kept separate (Connect an app › Keep it separate, D074) still opens under its own way back.
@@ -566,12 +579,13 @@ function App() {
     else if (route.page === 'settings') body = <SettingsPage tab={settingsSlugs[route.tab]} connections={connections} profile={profile} saveProfile={saveProfile} setTheme={setTheme} refresh={loadConnections} version={boot?.version ?? ''}
       onOpenChange={(project, proposal) => go({ page: 'project', id: project, area: 'changes', view: 'all', entry: proposal })}
       outside={outside} />
-    else if (route.page === 'projects') body = <Projects projects={projects} onNew={() => openNew()} onRemove={p => { setRemoving({ id: p.id, name: p.title }); setOverlay('remove') }} />
+    else if (route.page === 'projects') body = <Projects projects={projects} trash={trash?.length} onNew={() => openNew()} onRemove={p => void remove(p.id, p.title)} />
+    else if (route.page === 'trash') body = <Trash items={trash} compact={compact} onRestore={p => void restore(p.id)} onDelete={p => setDeleting(p)} onDeleteAll={() => setDeleting('all')} />
     else if (route.page === 'guides') body = <GuidesPage guide={route.guide} />
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
     else body = boot?.openError && route.page === 'home' ? <CouldntOpen message={boot.openError} onRetry={() => void api.boot().then(setBoot)} /> : <Home engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={() => openNew('references')} onFiles={found => files.open(found)} />
     screen = compact
-      ? <PhoneShell account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
+      ? <PhoneShell title={route.page === 'trash' ? 'Trash' : undefined} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
           <main className="apage">{top && <div className="d-top">{top}</div>}{body}</main></PhoneShell>
       : <AppShell side={side} top={top} over={global}>{body}</AppShell>
   }

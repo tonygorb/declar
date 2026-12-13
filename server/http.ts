@@ -16,7 +16,7 @@ import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import { providers, signInCommands, type Repo } from '../shared/workspace.ts'
 import { compose, connections, stopRun, stopRuns } from './composer.ts'
-import { codeContext, dataDir, dataPath, decideProposal, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMain } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
@@ -54,6 +54,8 @@ const mime: Record<string, string> = { '.html': 'text/html', '.js': 'application
 // says why on Home, and looks again each time Boot is asked, so running `git init` there and pressing Try again works.
 export async function serve(current: Repo | undefined, port: number, dev: boolean, startDir?: string) {
   // The folder Declar starts in becomes a project once the first run is behind you; before that, the first run asks (and can skip, D068)
+  // Trash keeps a removed project 30 days, then Declar forgets it (D099)
+  purgeTrash()
   if (current && getSettings().onboarded) rememberRepo(current)
   let openError = ''
   const opened = () => {
@@ -113,6 +115,11 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       }
       if (req.method === 'POST' && url.pathname === '/api/tokens-read') return json(res, readUpload(uploads.parse(payload).files))
       if (req.method === 'POST' && url.pathname === '/api/onboarded') { setOnboarded(); return json(res, { onboarded: true }) }
+      // Trash (D099): Remove moves a project here; Restore takes it back; Delete now and Delete all forget Declar's data for it
+      if (req.method === 'GET' && url.pathname === '/api/trash') return json(res, trashed())
+      if (req.method === 'POST' && url.pathname === '/api/trash') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); stopRuns(id); trashRepo(id); return json(res, { ok: true }) }
+      if (req.method === 'POST' && url.pathname === '/api/restore') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); restoreRepo(id); return json(res, { ok: true }) }
+      if (req.method === 'POST' && url.pathname === '/api/trash/empty') { emptyTrash(); return json(res, { ok: true }) }
       if (req.method === 'POST' && url.pathname === '/api/forget') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); stopRuns(id); return json(res, forgetRepo(id)) }
       if (req.method === 'POST' && url.pathname === '/api/profile') return json(res, setProfile(payload))
       if (req.method === 'POST' && url.pathname === '/api/github') { setGithubOff(z.object({ off: z.boolean() }).parse(payload).off); return json(res, await connections()) }
