@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path'
 import { describe } from '../shared/changes.ts'
 import type { Proposal } from '../shared/system.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
-import { isStandalone } from './home.ts'
+import { madeStandalone } from './home.ts'
 import { command } from './process.ts'
 import { getSettings, markPublished, publicationState, readSystem, savePublication, saveThread, setPublishedState, systemFile, threads, workspace } from './store.ts'
 
@@ -144,7 +144,7 @@ export async function previewPublish(repo: Repo): Promise<PublishPreview> {
   const slug = await slugOf(repo)
   if (!slug) {
     const noRemote = { ...empty, blocked: { reason: 'no-remote' as const, text: 'This repo has no GitHub remote. Add one as origin, then publish.' } }
-    if (!isStandalone(repo)) return noRemote
+    if (!madeStandalone(repo)) return noRemote
     // D073: a system's own folder (Start blank, references) isn't on GitHub yet: Publish creates the repo with your sign-in
     const blocked = await signedIn(repo)
     if (blocked) return { ...empty, blocked }

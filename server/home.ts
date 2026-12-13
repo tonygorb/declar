@@ -27,6 +27,8 @@ const marker = 'standalone.json'
 /** Start blank and references make the system's own folder: Declar marks it so the project menu offers Connect to an app. */
 export const markStandalone = (repo: Repo) => writeData(repo, marker, { since: new Date().toISOString() })
 /** A system in a folder of its own: made by Declar, or a folder that holds only the system (and Git). */
+/** Start blank or references made this folder for the system alone (its data carries the mark). */
+export const madeStandalone = (repo: Repo) => !!readData<unknown>(repo, marker, null)
 export function isStandalone(repo: Repo) {
   if (readData<unknown>(repo, marker, null)) return true
   try { return readdirSync(repo.path).every(name => ['.git', '.declar', '.DS_Store', 'README.md'].includes(name)) && existsSync(join(repo.path, systemFile)) } catch { return false }
