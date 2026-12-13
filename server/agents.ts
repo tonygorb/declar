@@ -171,7 +171,7 @@ function specOf(repo: Repo, id: AgentId, app?: string) {
   // (servedFrom below), so the same entry reads each project, and an app that pins a version reads that version
   const command = 'codex mcp add declar \\\n  -- declar mcp'
   return { file: codexFile, shown: '~/.codex/config.toml', installed: have('codex'), configured: !!table && table.repo === undefined,
-    other: table && table.repo !== undefined ? 'Set up for ' + tilde(table.repo) + ' only. Connect makes it read the folder Codex works in.' : undefined,
+    other: table && table.repo !== undefined ? 'Set up for ' + tilde(table.repo) + ' only. Set it up again so it reads the folder Codex works in.' : undefined,
     how: 'Adds Declar to ~/.codex/config.toml', manual: command, step: { kind: 'run', command: 'codex mcp add declar -- declar mcp', file: '~/.codex/config.toml' } as Step }
 }
 
@@ -230,7 +230,7 @@ export function servedFrom(folder: string): { repo: Repo; pin?: number } | { rea
     }
     if (at === root.path || dirname(at) === at) break
   }
-  return readSystem(root).initialized ? { repo: root } : { reason: 'There’s no Declar system in ' + tilde(root.path) + '. Open it in Declar to start one.' }
+  return readSystem(root).initialized ? { repo: root } : { reason: 'There’s no Declar system in ' + tilde(root.path) + ' yet. Open the folder in Declar to start one.' }
 }
 export const pinText = (repo: Repo, version: number) => pretty({ system: tilde(repo.path), version })
 function pin(repo: Repo, app: string) {

@@ -161,7 +161,7 @@ test('declar mcp with no --repo says plainly when the folder has no system, nami
   execFileSync('git', ['init', '-b', 'main'], { cwd: bare, stdio: 'ignore' })
   const result = await callIn(bare)
   assert.equal(result.isError, true)
-  assert.match(result.content[0].text, /^There’s no Declar system in .*bare\. Open it in Declar to start one\.$/)
+  assert.match(result.content[0].text, /^There’s no Declar system in .*bare yet\. Open the folder in Declar to start one\.$/)
   const loose = join(root, 'loose'); mkdirSync(loose)
   assert.match((await callIn(loose)).content[0].text, /^Declar has nothing to read in .*loose: it isn’t in a Git repo\.$/)
 })
@@ -182,4 +182,14 @@ test('a folder whose .declar/link.json pins a system reads that system at the pi
   writeFileSync(join(app, '.declar', 'link.json'), JSON.stringify({ system: join(root, 'gone'), version: 1 }))
   const missing = agents.servedFrom(realpathSync(app))
   assert.ok('reason' in missing && /can’t find it there/.test(missing.reason))
+})
+
+test('an old Codex entry pinned to one repo asks to be set up again by hand (D083)', () => {
+  const file = join(process.env.CODEX_HOME!, 'config.toml')
+  writeFileSync(file, '[mcp_servers.declar]\ncommand = "declar"\nargs = ["mcp", "--repo", "' + join(process.env.HOME!, 'old') + '"]\n')
+  const codex = state('codex')
+  assert.equal(codex.configured, false)
+  assert.equal(codex.other, 'Set up for ~/old only. Set it up again so it reads the folder Codex works in.')
+  assert.equal(codex.manual, 'codex mcp add declar \\\n  -- declar mcp')
+  writeFileSync(file, '')
 })

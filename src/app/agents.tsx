@@ -68,6 +68,8 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
             <button className="it" onClick={() => void act('off:' + agent.id, () => api.agentDisconnect(repoId, agent.id, forApp ? app : undefined))}><Icon name="x-circle" /><span>Disconnect</span></button></Popover>}</span></>
       : agent.state === 'waiting' ? <span className="cst2"><span className="d-dots"><i /><i /><i /><i /></span>Waiting for its first call</span>
       : !agent.installed ? (forApp ? <a className="d-btn on-window" href={installUrl[agent.id]} target="_blank" rel="noreferrer">How to install</a> : <span className="cst2"><Icon name="warning" size={14} />Not installed</span>)
+      // An old Codex entry pinned to one repo (D083): its action is the hand setup, the snippet, not Connect
+      : agent.other ? <button className="d-btn on-window" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}>Set up by hand</button>
       : <button className="d-btn primary" disabled={!!working || !!agent.error || (forApp && (!app || (!!status?.app?.ownSystem && anyway !== app)))} onClick={() => setOpen(mode === 'confirm' ? undefined : { id: agent.id, mode: 'confirm' })}>{working === 'on:' + agent.id ? 'Connecting…' : 'Connect'}</button>
     const line = agent.error || (agent.state === 'off' && !agent.installed ? (forApp ? agent.name + ' isn’t installed on this computer. Install it, then connect.' : agent.name + ' isn’t installed on this computer')
       : agent.state === 'off' && agent.other ? agent.other
