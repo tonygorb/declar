@@ -67,7 +67,11 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   onDone: () => Promise<void>; onOpen: (repo: Repo, start: Start) => void; at: number; go: (step: number, replace?: boolean) => void
 }) {
   const step = Math.max(-1, Math.min(3, at - 2))
-  const setStep = (next: number) => go(next + 2)
+  // A reload sends the page back to the question it lost (go(n, true) replaces the entry it was on); answering it again
+  // restores that entry in place, so Back doesn't meet the same question twice (stress re-run, 13 Dec)
+  const bounced = useRef(0)
+  const setStep = (next: number) => { const to = next + 2; if (bounced.current === to) { bounced.current = 0; go(to, true) } else go(to) }
+  const back = (to: number) => { bounced.current = at; go(to, true) }
   const [agent, setAgent] = useState<Provider | 'none' | undefined>(() => at > 2 ? (noAgent ? 'none' : provider) : undefined)
   const [repos, setRepos] = useState<(Repo & { modified: number; stack?: string })[]>()
   const [repo, setRepo] = useState<Workspace>()
@@ -123,10 +127,10 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   // An answer the page no longer holds (a reload, a jump ahead) sends it back to the question that asks for it
   // (main renders the first run only once Boot answered, so the name here is the saved one, not the empty default)
   useEffect(() => {
-    if (step >= 0 && !you.trim()) return go(1, true)
+    if (step >= 0 && !you.trim()) return back(1)
     if (step >= 1 && !agent) setAgent(noAgent ? 'none' : provider)
-    if (step >= 2 && !repo && !busy) return go(3, true)
-    if (step >= 3 && start !== 'code') return go(4, true)
+    if (step >= 2 && !repo && !busy) return back(3)
+    if (step >= 3 && start !== 'code') return back(4)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step])
 

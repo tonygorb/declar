@@ -135,12 +135,13 @@ function App() {
   useEffect(() => { if (!homeInfo?.moving) return; const timer = setInterval(loadHome, 15000); return () => clearInterval(timer) }, [homeInfo?.moving, loadHome])
   useEffect(() => {
     setWorkspace(current => current?.repo.id === projectId ? current : seen.get(projectId))
-    if (!projectId) return
+    // Nothing is read before Boot decides the route: before onboarding a deep link goes to Welcome (stress re-run: a stray 400)
+    if (!projectId || (!isPublic && !boot?.onboarded)) return
     const known = projects.find(p => p.id === projectId)
     // Opening a project remembers it, so it moves to the top of Projects
     const open = known && !isPublic ? api.open(known.path) : api.workspace(projectId)
     void open.then(next => { setWorkspace(next); setLoadError(''); void loadProjects() }).catch(e => setLoadError((e as Error).message))
-  }, [projectId])
+  }, [projectId, boot?.onboarded])
 
   // Theme: the person's pick, or the system's. Declar's own chrome is themed from its own system file; when the open
   // project is Declar's own repo, its current values show live.
