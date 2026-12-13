@@ -18,6 +18,7 @@
     "test": "node --test tests/*.test.ts",
     "build:cli": "node scripts/build-cli.mjs",
     "guides:shots": "node scripts/guide-shots.mjs",
+    "eval": "node scripts/eval-agent.ts",
     "prepack": "npm run build:local && npm run build:cli"
   },
   "dependencies": {
