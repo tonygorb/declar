@@ -60,7 +60,7 @@ test('external MCP can search, read and draft without applying changes', async (
   await client.connect(transport)
   try {
     const catalog = await client.listTools()
-    assert.deepEqual(catalog.tools.map(tool => tool.name), ['search_system', 'read_entry', 'export_system', 'propose_change', 'measure_contrast', 'read_source', 'propose_token_import'])
+    assert.deepEqual(catalog.tools.map(tool => tool.name), ['search_system', 'read_entry', 'export_system', 'propose_change', 'measure_contrast', 'read_source', 'propose_token_import', 'read_styles'])
     const lookup = await client.callTool({ name: 'search_system', arguments: { query: 'button' } })
     assert.match(JSON.stringify(lookup), /button/)
     const proposal = await client.callTool({ name: 'propose_change', arguments: draft })

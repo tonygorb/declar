@@ -9,6 +9,7 @@ import type { Repo, TurnStep } from '../shared/workspace.ts'
 import type { Proposal } from '../shared/system.ts'
 import { agentNames, agentOf, recordCall } from './agents.ts'
 import { draftProposal, readSystem } from './store.ts'
+import { repoFiles } from './adopt.ts'
 import { isLibraryRepo } from './library.ts'
 
 const kind = z.enum(['token', 'component', 'guideline'])
@@ -17,10 +18,11 @@ export const toolSpecs = [
   { name: 'search_system', description: 'Search the repo’s approved tokens, components and guidelines by name or role, such as “text field”, “primary action” or “border width”. Results are ranked and include the import name, source, CSS variable and value. An empty query lists every entry of the kind. When nothing matches, the result lists every component and dimension token: check them before reporting a gap.', input: z.object({ query: z.string().max(500), kind: kind.optional() }) },
   { name: 'read_entry', description: 'Read an approved entry by its kind and identifier.', input: z.object({ id: z.string().max(160), kind }) },
   { name: 'export_system', description: 'Return the approved system as text: json is one DTCG file in the first mode, resolver is a DTCG 2025.10 resolver document with every mode, css is CSS variables per mode, md is DESIGN.md.', input: z.object({ format }) },
-  { name: 'propose_change', description: 'Store a design-system draft for a human to review in Declar. Does not apply or publish. A token is { type, value, description, modes? } with DTCG 2025.10 types and value shapes; value is the first mode\u2019s value and modes maps each other mode to its value. To add, rename or remove a mode, include { kind: "modes", id: "modes", value: [every mode, first is the default] }.', input: proposalInput },
+  { name: 'propose_change', description: 'Store a design-system draft for a human to review in Declar. Does not apply or publish. A token is { type, value, description, modes? } with DTCG 2025.10 types and value shapes; value is the first mode\u2019s value and modes maps each other mode to its value. To add, rename or remove a mode, include { kind: "modes", id: "modes", value: [every mode, first is the default] }. To change how a component looks, put the stylesheet edit in the same draft: { kind: "code", id: "<the file read_styles returned>", value: { edits: [{ line, before, after }] } }, where before is the exact text of that line (or lines, joined with \\n) as read_styles returned it; only a CSS, SCSS or Less file in the repo. Nothing is written until a person applies the draft.', input: proposalInput },
   { name: 'measure_contrast', description: 'Measure a color token against every surface token, in each mode, with WCAG 2.2 ratios: text needs 4.5; a focus ring, border, divider or icon needs 3 (non-text). Give candidate (an alias such as "{ink.primary}" or a hex color) to measure what the token would read with that value, in one mode or all. Read-only.', input: z.object({ id: z.string().max(160), candidate: z.string().max(200).optional(), mode: z.string().max(40).optional() }) },
   { name: 'read_source', description: 'Read the code of an approved component from its source file in the repo, to see which tokens and props it really uses before recommending or changing it. Read-only; only the file a component entry names.', input: z.object({ id: z.string().max(160) }) },
-  { name: 'propose_token_import', description: 'Validate a DTCG JSON file, or a DTCG resolver document whose sources are inline, and draft the import for review. A resolver\u2019s modifier becomes the system\u2019s modes.', input: z.object({ tokens: z.record(z.string(), z.unknown()), rationale: z.string().max(4000) }) }
+  { name: 'propose_token_import', description: 'Validate a DTCG JSON file, or a DTCG resolver document whose sources are inline, and draft the import for review. A resolver\u2019s modifier becomes the system\u2019s modes.', input: z.object({ tokens: z.record(z.string(), z.unknown()), rationale: z.string().max(4000) }) },
+  { name: 'read_styles', description: 'Read the stylesheet rules that style an approved component: the class names its code sets, and every rule in the repo\u2019s CSS, SCSS or Less files whose selector uses one of them, with line numbers. Read-only. To change how the component looks, include these lines as a code change in propose_change.', input: z.object({ id: z.string().max(160) }) },
 ] as const
 
 /** A compact view of an entry so agents can choose without reading each one. */
@@ -40,6 +42,7 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
   const { system, revision } = readSystem(repo)
   const propose = (input: unknown) => {
     if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only. Tell the person to duplicate it into their repo to change it.')
+    checkCode(repo, input)
     const proposal = draftProposal(repo, input, context.author || 'External agent', context.base, context.origin)
     context.onProposal?.(proposal.id)
     return { id: proposal.id, title: proposal.title, status: proposal.status }
@@ -72,6 +75,12 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       if (!component) throw new Error('That component does not exist in the approved system. Search for it first.')
       return { id: input.id, ...readSource(repo, component.source, component.name), revision }
     }
+    case 'read_styles': {
+      const input = toolSpecs[7].input.parse(data)
+      const component = system.components?.[input.id]
+      if (!component) throw new Error('That component does not exist in the approved system. Search for it first.')
+      return { id: input.id, ...readStyles(repo, component.source, exportName(component)), revision }
+    }
     case 'propose_token_import': {
       const input = toolSpecs[6].input.parse(data)
       const preview = importTokens(input.tokens, system.tokens, { modes: modesOf(system) })
@@ -101,6 +110,86 @@ export function readSource(repo: Repo, source: string, name: string) {
   const at = Math.max(0, text.search(new RegExp('(function|const|class)\\s+' + name.replace(/[^\w]/g, '') + '\\b')))
   const start = Math.max(0, at - 2000)
   return { file, text: text.slice(start, start + sourceLimit), truncated: true, from: text.slice(0, start).split('\n').length }
+}
+
+// ---------- The rules that style a component, in the repo's own stylesheets (D069 fix, 13 Dec 09:38): so an agent asked to
+// change a component can draft the stylesheet edit with the token change, instead of asking the person to paste a CSS line.
+const styleFiles = /\.(css|scss|less)$/i
+const styleLimit = 24_000
+/** The class names a component's own code sets, from the string literals in its className (or class) attributes. */
+export function classNamesIn(code: string) {
+  const out = new Set<string>()
+  for (const match of code.matchAll(/\bclass(?:Name)?\s*=\s*(?:"([^"]*)"|'([^']*)'|\{)/g)) {
+    let text = match[1] ?? match[2]
+    if (text === undefined) {
+      // className={…}: the string literals inside the braces
+      let depth = 1, at = match.index! + match[0].length
+      while (at < code.length && depth) { if (code[at] === '{') depth++; else if (code[at] === '}') depth--; at++ }
+      text = [...code.slice(match.index! + match[0].length, at - 1).matchAll(/'([^'\n]*)'|"([^"\n]*)"|`([^`]*)`/g)].map(m => (m[1] ?? m[2] ?? m[3]).replace(/\$\{[^}]*\}/g, ' ')).join(' ')
+    }
+    for (const name of text.split(/\s+/)) if (/^-?[A-Za-z_][\w-]*$/.test(name)) out.add(name)
+  }
+  return [...out]
+}
+/** The part of a source file that defines one component: from its declaration to the next top-level declaration. */
+function definitionOf(text: string, name: string) {
+  const declaration = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function|const|let|class)\s+([A-Za-z_$][\w$]*)/gm
+  const all = [...text.matchAll(declaration)]
+  const at = all.findIndex(m => m[1] === name.replace(/[^\w$]/g, ''))
+  if (at < 0) return text
+  return text.slice(all[at].index, all[at + 1]?.index ?? text.length)
+}
+export function readStyles(repo: Repo, source: string, name: string) {
+  const code = readSource(repo, source, name)
+  const classes = classNamesIn(definitionOf(code.text, name))
+  if (!classes.length) return { file: code.file, classes, sheets: [], note: 'This component sets no class names in its code, so no stylesheet rule names it. It may be styled inline or by its element.' }
+  const pattern = new RegExp('\\.(?:' + classes.map(c => c.replace(/[-]/g, '\\-')).join('|') + ')(?![\\w-])')
+  const root = realpathSync(repo.path)
+  const sheets: { file: string; rules: { line: number; text: string }[][] }[] = []
+  let size = 0, cut = false
+  for (const file of repoFiles(repo, ['*.css', '*.scss', '*.less'], 1_000_000)) {
+    if (!styleFiles.test(file) || file.split('/').some(part => part.startsWith('.'))) continue
+    const lines = readFileSync(resolve(root, file), 'utf8').split(/\r?\n/)
+    const rules: { line: number; text: string }[][] = []
+    for (let i = 0; i < lines.length; i++) {
+      const brace = lines[i].indexOf('{')
+      if (brace < 0 || !pattern.test(lines[i].slice(0, brace))) continue
+      // The rule from its selector line to the line that closes it
+      const rule: { line: number; text: string }[] = []
+      let depth = 0
+      for (let k = i; k < lines.length && rule.length < 40; k++) {
+        rule.push({ line: k + 1, text: lines[k] })
+        depth += (lines[k].match(/\{/g) || []).length - (lines[k].match(/\}/g) || []).length
+        if (depth <= 0) break
+      }
+      size += rule.reduce((sum, l) => sum + l.text.length + 8, 0)
+      if (size > styleLimit) { cut = true; break }
+      rules.push(rule)
+      i += rule.length - 1
+    }
+    if (rules.length) sheets.push({ file, rules })
+    if (cut) break
+  }
+  return { file: code.file, classes, sheets, ...(cut ? { truncated: true } : {}), ...(!sheets.length ? { note: 'No stylesheet in the repo has a rule for these class names.' } : {}) }
+}
+/** An agent's code edits: only to a stylesheet in the repo, and every line must read today as the edit says it does. */
+function checkCode(repo: Repo, input: unknown) {
+  const changes = (input as { changes?: { kind?: string; id?: string; value?: { edits?: { line: number; before: string }[] } | null }[] })?.changes
+  if (!Array.isArray(changes)) return
+  const root = realpathSync(repo.path)
+  for (const change of changes) {
+    if (change?.kind !== 'code') continue
+    const file = String(change.id ?? '')
+    if (!styleFiles.test(file) || file.split('/').some(part => part.startsWith('.'))) throw new Error('A code change can only edit a CSS, SCSS or Less file in the repo; ' + file + ' is not one. Use read_styles to find the stylesheet.')
+    let real: string
+    try { real = realpathSync(resolve(root, file)) } catch { throw new Error(file + ' isn’t in this repo.') }
+    if (!real.startsWith(root + sep)) throw new Error(file + ' isn’t in this repo.')
+    const lines = readFileSync(real, 'utf8').split(/\r?\n/)
+    for (const edit of change.value?.edits ?? []) {
+      const was = String(edit.before ?? '').split('\n').length
+      if (lines.slice(edit.line - 1, edit.line - 1 + was).join('\n') !== edit.before) throw new Error(file + ' line ' + edit.line + ' doesn’t read as your edit says. Read it again with read_styles and copy the line exactly.')
+    }
+  }
 }
 
 // ---------- Contrast, measured by Declar (the same numbers Contrast and the change page show)
@@ -165,6 +254,7 @@ export function stepOf(name: string, input: any, result: any): TurnStep | undefi
     }
     case 'export_system': return { label: 'Exported the system', detail: input?.format }
     case 'read_source': return { label: 'Read the code of ' + String(input?.id ?? '').slice(0, 40), detail: result.file + (result.truncated ? ', in part' : '') }
+    case 'read_styles': return { label: 'Read the styles of ' + String(input?.id ?? '').slice(0, 40), detail: result.sheets?.length ? result.sheets.map((sheet: { file: string }) => sheet.file).join(', ') : 'no rule found' }
     case 'propose_change': case 'propose_token_import': return { label: 'Drafted 1 change', detail: 'pending' }
   }
   return undefined
@@ -174,7 +264,7 @@ export function stepOf(name: string, input: any, result: any): TurnStep | undefi
 /** What an outside agent did, in words, for the change it drafts next ("Cursor searched the system, read radius.panel, then proposed this"). */
 function said(tool: string, data: unknown) {
   const input = (data ?? {}) as { id?: string; format?: string }
-  return tool === 'search_system' ? 'searched the system' : tool === 'read_entry' && input.id ? 'read ' + input.id : tool === 'read_source' && input.id ? 'read the code of ' + input.id : tool === 'export_system' ? 'exported the system' + (input.format ? ' as ' + input.format : '') : ''
+  return tool === 'search_system' ? 'searched the system' : tool === 'read_entry' && input.id ? 'read ' + input.id : tool === 'read_source' && input.id ? 'read the code of ' + input.id : tool === 'read_styles' && input.id ? 'read the styles of ' + input.id : tool === 'export_system' ? 'exported the system' + (input.format ? ' as ' + input.format : '') : ''
 }
 
 export async function startMcp(repo: Repo, context: ToolContext = {}) {
