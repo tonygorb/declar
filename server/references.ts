@@ -6,9 +6,13 @@ import type { Reference } from '../shared/workspace.ts'
 
 export type LinkFacts = {
   url: string; title?: string; themeColor?: string
-  colors: { hex: string; uses: number }[]
+  /** source: the custom property the color is declared in, or the element of the site's own chrome that uses it */
+  colors: { hex: string; uses: number; source?: string }[]
   variables: Record<string, string>
-  fonts: { name: string; uses: number }[]
+  /** own: the site serves the font itself (@font-face from its own host or a paid service): never adopted */
+  fonts: { name: string; uses: number; own?: true }[]
+  /** The day Declar read the page */
+  read?: string
   radii: { value: string; uses: number }[]
   /** box-shadow values the page writes out: the references' elevation */
   shadows?: { value: string; uses: number }[]
@@ -20,18 +24,56 @@ const channel = (n: string) => Math.max(0, Math.min(255, Math.round(parseFloat(n
 const top = <T extends string>(counts: Map<T, number>, n: number) => [...counts].sort((a, b) => b[1] - a[1]).slice(0, n)
 const bump = <T extends string>(counts: Map<T, number>, key: T) => counts.set(key, (counts.get(key) ?? 0) + 1)
 
+// Only the site's own chrome and variables are its look (build questions, 13 Dec 11:55; walkthrough B1 took Coinbase's blue from a
+// customer card on linear.app and a red from an illustration). A color counts when a custom property declares it, or when a rule
+// for the page's chrome (body, header, nav, links, buttons, inputs, headings) writes it. Inline styles, SVG and anything a logo,
+// customer story or illustration rule draws are never sources.
+const chrome = /(^|[\s>+~,(])(:root|html|body|header|nav|main|footer|aside|a|button|input|textarea|select|label|h[1-6]|p|dialog)(?![\w-])|\.(btn|button|nav|navbar|header|footer|menu|link|input|field|tab)s?(?![\w-])/i
+const decoration = /(^|[^\w-])(svg|path|circle|rect|img|picture|video|canvas)(?![\w-])|logo|customer|testimonial|illustration|partner|case-?stud|stor(y|ies)|showcase|marquee/i
+const colorRe = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})\b|rgba?\(\s*\d{1,3}[\s,]+\d{1,3}[\s,]+\d{1,3}\s*(?:[,/]\s*[\d.]+%?)?\s*\)/gi
+function hexOf(text: string) {
+  if (text.startsWith('#')) return hex6(text)
+  const m = /rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\s*(?:[,/]\s*([\d.]+%?))?\s*\)/i.exec(text)
+  if (!m || (m[4] !== undefined && parseFloat(m[4]) < 1)) return undefined
+  return '#' + channel(m[1]) + channel(m[2]) + channel(m[3])
+}
+
 /** The colors, custom properties, fonts and radii a page's HTML and stylesheets write out. Pure, so it is tested without a network. */
 export function extractFacts(url: string, html: string, sheets: string[]): LinkFacts {
-  const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map(m => m[1]).concat(sheets, [...html.matchAll(/style="([^"]*)"/gi)].map(m => m[1])).join('\n').replace(/\/\*[\s\S]*?\*\//g, '')
+  const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map(m => m[1]).concat(sheets).join('\n').replace(/\/\*[\s\S]*?\*\//g, '')
   const colors = new Map<string, number>(), fonts = new Map<string, number>(), radii = new Map<string, number>(), shadows = new Map<string, number>()
-  for (const m of css.matchAll(/#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})\b/gi)) bump(colors, hex6(m[0]))
-  for (const m of css.matchAll(/rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\s*(?:[,/]\s*([\d.]+%?))?\s*\)/gi)) {
-    if (m[4] !== undefined && parseFloat(m[4]) < 1) continue
-    bump(colors, '#' + channel(m[1]) + channel(m[2]) + channel(m[3]))
-  }
+  const sources = new Map<string, string>()
   const variables: Record<string, string> = {}
-  for (const m of css.matchAll(/(--[\w-]+)\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|oklch\([^)]*\))\s*[;}]/gi)) {
-    if (Object.keys(variables).length < 40 && !(m[1] in variables)) variables[m[1]] = m[2]
+  const declared = new Map<string, string>()  // custom property -> hex
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({ selector: m[1].trim(), body: m[2] })).filter(rule => !/^@font-face/i.test(rule.selector))
+  for (const { selector, body } of rules) {
+    if (decoration.test(selector)) continue
+    for (const m of body.matchAll(/(--[\w-]+)\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|oklch\([^)]*\))\s*(?:;|$)/gi)) {
+      if (Object.keys(variables).length < 40 && !(m[1] in variables)) variables[m[1]] = m[2]
+      const hex = hexOf(m[2])
+      if (hex) { bump(colors, hex); if (!sources.get(hex)?.startsWith('--')) sources.set(hex, m[1]); if (!declared.has(m[1])) declared.set(m[1], hex) }
+    }
+  }
+  for (const { selector, body } of rules) {
+    if (decoration.test(selector)) continue
+    // The element: the first selector in the list that is chrome, as the site writes it
+    const element = selector.split(',').map(one => one.trim()).find(one => chrome.test(one))?.slice(0, 60)
+    if (!element) continue
+    for (const decl of body.split(';')) {
+      const [prop, ...rest] = decl.split(':')
+      if (!prop || prop.trim().startsWith('--')) continue
+      const value = rest.join(':')
+      for (const m of value.matchAll(colorRe)) { const hex = hexOf(m[0]); if (hex) { bump(colors, hex); if (!sources.has(hex)) sources.set(hex, element) } }
+      // A chrome rule that reads a variable counts as a use of its color
+      for (const m of value.matchAll(/var\(\s*(--[\w-]+)/g)) { const hex = declared.get(m[1]); if (hex) bump(colors, hex) }
+    }
+  }
+  // The fonts the site serves itself (@font-face not from Google Fonts or another open host) are its own
+  const own = new Set<string>()
+  for (const m of css.matchAll(/@font-face\s*\{([^}]*)\}/gi)) {
+    const family = /font-family\s*:\s*["']?([^;"']+)/i.exec(m[1])?.[1].trim()
+    const src = /src\s*:([^;]*)/i.exec(m[1])?.[1] ?? ''
+    if (family && !/fonts\.gstatic\.com|fonts\.googleapis\.com|fonts\.bunny\.net|fontsource/i.test(src)) own.add(family.toLowerCase())
   }
   for (const m of css.matchAll(/font-family\s*:\s*([^;}]+)/gi)) {
     const first = m[1].split(',')[0].trim().replace(/^["']|["']$/g, '')
@@ -46,8 +88,8 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
   const themeColor = /<meta[^>]+name=["']theme-color["'][^>]*content=["']([^"']+)["']/i.exec(html)?.[1]
   return {
     url, ...(title ? { title } : {}), ...(themeColor ? { themeColor } : {}),
-    colors: top(colors, 16).map(([hex, uses]) => ({ hex, uses })), variables,
-    fonts: top(fonts, 5).map(([name, uses]) => ({ name, uses })), radii: top(radii, 5).map(([value, uses]) => ({ value, uses })), shadows: top(shadows, 5).map(([value, uses]) => ({ value, uses }))
+    colors: top(colors, 16).map(([hex, uses]) => ({ hex, uses, ...(sources.has(hex) ? { source: sources.get(hex) } : {}) })), variables,
+    fonts: top(fonts, 5).map(([name, uses]) => ({ name, uses, ...(own.has(name.toLowerCase()) ? { own: true as const } : {}) })), radii: top(radii, 5).map(([value, uses]) => ({ value, uses })), shadows: top(shadows, 5).map(([value, uses]) => ({ value, uses }))
   }
 }
 
@@ -101,7 +143,7 @@ export async function readLink(link: string, signal: AbortSignal): Promise<LinkF
   for (const href of hrefs) {
     try { sheets.push((await get(new URL(href, page.url).href, 1_000_000, signal)).body) } catch { /* This stylesheet could not be read; the others still count. */ }
   }
-  const facts = extractFacts(page.url.href, page.body, sheets)
+  const facts = { ...extractFacts(page.url.href, page.body, sheets), read: new Date().toISOString().slice(0, 10) }
   if (!facts.colors.length && !Object.keys(facts.variables).length) facts.note = 'No colors were written out in this page’s HTML or stylesheets (it may draw them with scripts).'
   return facts
 }

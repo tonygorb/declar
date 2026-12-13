@@ -31,10 +31,25 @@ test('what a page writes out is read as colors, fonts, radii and custom properti
   assert.equal(facts.themeColor, '#101010')
   assert.deepEqual(facts.variables, { '--bg': '#0b0b0b', '--accent': '#4f46e5' })
   assert.equal(facts.colors.find(c => c.hex === '#0b0b0b')?.uses, 2)
-  assert.equal(facts.colors.find(c => c.hex === '#4f46e5')?.uses, 2, 'rgb() counts as the same color')
+  assert.equal(facts.colors.find(c => c.hex === '#4f46e5')?.uses, 1, 'an inline style is not a source')
+  assert.equal(facts.colors.find(c => c.hex === '#0b0b0b')?.source, '--bg')
   assert.ok(!facts.colors.some(c => c.hex === '#000000'), 'a translucent color is not a palette color')
   assert.deepEqual(facts.fonts, [{ name: 'Inter', uses: 2 }])
   assert.deepEqual(facts.radii[0], { value: '12px', uses: 2 })
+})
+
+test('only the site\'s own chrome and variables are sources: no customer cards, logos or illustrations; its own font is marked', () => {
+  const sheet = `@font-face{font-family:"areal";src:url(/fonts/areal.woff2)} @font-face{font-family:Inter;src:url(https://fonts.gstatic.com/s/inter.woff2)}
+    :root{--color-accent:#7170ff} .customer-card{background:#0052ff} .story .tile{color:#1c85e8} svg path{fill:#ed2024} .logo{color:#123123}
+    button{background:var(--color-accent);color:rgb(255,255,255)} .nav a{color:#9c9da1} .hero-blob{background:#abcdef} body{font-family:areal,Inter}`
+  const facts = extractFacts('https://example.com/', '', [sheet])
+  const hexes = facts.colors.map(c => c.hex)
+  for (const other of ['#0052ff', '#1c85e8', '#ed2024', '#123123', '#abcdef']) assert.ok(!hexes.includes(other), other + ' is not the site\'s own')
+  assert.deepEqual(facts.colors.find(c => c.hex === '#7170ff'), { hex: '#7170ff', uses: 2, source: '--color-accent' })
+  assert.equal(facts.colors.find(c => c.hex === '#ffffff')?.source, 'button')
+  assert.equal(facts.colors.find(c => c.hex === '#9c9da1')?.source, '.nav a')
+  assert.equal(facts.fonts.find(f => f.name === 'areal')?.own, true)
+  assert.equal(facts.fonts.find(f => f.name === 'Inter')?.own, undefined)
 })
 
 test('a page\'s shadows are read as the references\' elevation', () => {
@@ -100,4 +115,16 @@ test('a follow-up revises the same draft, and applying writes the system and say
 test('without references, an uninitialized repo still needs a system before an agent runs', async () => {
   const target = repo('none')
   await assert.rejects(() => run(target, { text: 'Hello' }), /Create a design system/)
+})
+
+test('a draft that uses a site’s own font is named in the reply; an open font is not', async () => {
+  const { ownFontsIn, referenceInstructions } = await import('../server/composer.ts')
+  const facts = [{ url: 'https://www.are.na/about', fonts: [{ name: 'areal', uses: 3, own: true }, { name: 'Inter', uses: 1 }] }]
+  const token = (type: string, value: unknown) => ({ kind: 'token', id: 'font.ui', value: { type, value, description: '' } })
+  assert.deepEqual(ownFontsIn([token('fontFamily', ['areal', 'sans-serif'])], facts), [{ font: 'areal', host: 'are.na' }])
+  assert.deepEqual(ownFontsIn([token('typography', { fontFamily: 'Areal', fontSize: { value: 16, unit: 'px' } })], facts), [{ font: 'Areal', host: 'are.na' }])
+  assert.deepEqual(ownFontsIn([token('fontFamily', 'Inter')], facts), [])
+  // The agent is told to record each value's source and to leave a site's own font out
+  assert.match(referenceInstructions, /"<host> · <source> · <day>"/)
+  assert.match(referenceInstructions, /A font marked own is the site’s own font/)
 })
