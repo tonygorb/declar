@@ -382,11 +382,39 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
   return check(tokens, existing, modes, base.size + Object.values(perMode).reduce((sum, map) => sum + map.size, 0), issues)
 }
 
-/** The changes that apply an import: the new modes list when it differs, then every token. */
-export function importChanges(result: { tokens: System['tokens']; modes: string[] }, system: System): Change[] {
-  const modes = modesOf(system)
-  const modeChange: Change[] = result.modes.join('\n') !== modes.join('\n') ? [{ kind: 'modes', id: 'modes', value: result.modes.length ? result.modes : null }] : []
-  return [...modeChange, ...Object.entries(result.tokens).map(([id, value]) => ({ kind: 'token' as const, id, value }))]
+/** What an import does to a system (design, bugs 1 to 3). One rule: it adds and updates, never deletes.
+ *  - Modes only add: the system's modes stay, in their order, and the source's new ones follow. A token keeps its values in modes
+ *    the source doesn't write; a token with no value in a mode is listed in `missing` (it uses the first mode's value there).
+ *  - Same name, different value: the token is replaced. These lead the change and are listed in `replaced`.
+ *  - Same name, different type: never replaced. It is left out and listed in `clashes`, for the person to decide.
+ *  - Same name, same value: nothing to change. */
+export type ImportPlan = { changes: Change[]; replaced: string[]; added: string[]; matching: number; clashes: { key: string; from: Token['type']; to: Token; }[]; missing: { key: string; mode: string }[] }
+export function importPlan(result: { tokens: System['tokens']; modes?: string[] }, system: System): ImportPlan {
+  const current = modesOf(system)
+  const incoming = result.modes ?? []
+  const fresh = incoming.filter(mode => !current.includes(mode))
+  const modes = current.length ? [...current, ...fresh] : incoming
+  const modeChange: Change[] = modes.join('\n') !== current.join('\n') && modes.length ? [{ kind: 'modes', id: 'modes', value: modes }] : []
+  const plan: ImportPlan = { changes: [], replaced: [], added: [], matching: 0, clashes: [], missing: [] }
+  const replacing: Change[] = [], adding: Change[] = []
+  for (const [id, token] of Object.entries(result.tokens)) {
+    const before = Object.hasOwn(system.tokens, id) ? system.tokens[id] : undefined
+    if (before && before.type !== token.type) { plan.clashes.push({ key: id, from: before.type, to: token }); continue }
+    // Values in modes the source doesn't write stay as they were
+    const kept = before?.modes ? Object.fromEntries(Object.entries(before.modes).filter(([mode]) => !(token.modes && mode in token.modes))) : {}
+    const value = (Object.keys(kept).length ? { ...token, modes: { ...kept, ...token.modes } } : token) as Token
+    if (before && JSON.stringify(before) === JSON.stringify(value)) { plan.matching++; continue }
+    for (const mode of modes.slice(1)) if (!(value.modes && mode in value.modes)) plan.missing.push({ key: id, mode })
+    ;(before ? replacing : adding).push({ kind: 'token', id, value })
+    ;(before ? plan.replaced : plan.added).push(id)
+  }
+  plan.changes = [...modeChange, ...replacing, ...adding]
+  return plan
+}
+
+/** The changes that apply an import (importPlan): new modes, then the tokens it replaces, then the ones it adds. */
+export function importChanges(result: { tokens: System['tokens']; modes?: string[] }, system: System): Change[] {
+  return importPlan(result, system).changes
 }
 
 function tree(entries: [string, Token['type'], unknown, string][]) {

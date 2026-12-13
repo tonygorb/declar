@@ -9,7 +9,7 @@ import { check, nearColors, type Finding } from '../shared/check.ts'
 import { typeScaleDraft } from '../shared/code-tokens.ts'
 import { hexOf, toRgb, type DtcgColor } from '../shared/color.ts'
 import { cssToResolver, readColor } from '../shared/css-tokens.ts'
-import { applyChanges, cssName, importChanges, importTokens, modesOf, resolveToken, tokenValue, type Change, type System, type Token } from '../shared/system.ts'
+import { applyChanges, cssName, importPlan, importTokens, modesOf, resolveToken, tokenValue, type Change, type System, type Token } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
 import { browser, captureDir, devScript, heldPort, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
@@ -86,7 +86,8 @@ function importOf(repo: Repo, system: System) {
   if (!best) throw new Error('Declar found no colors, sizes or fonts to import here.')
   const current = modesOf(system)
   const result = importTokens(best.document, system.tokens, { modes: best.modes.length ? best.modes : current.length ? current : undefined })
-  return { best, result, changes: importChanges(result, system) }
+  const plan = importPlan(result, system)
+  return { best, result, plan, changes: plan.changes }
 }
 
 // One pending change with every token the styles hold. Nothing is written to the repo until it's applied.
@@ -128,8 +129,8 @@ export function startImport(repo: Repo) {
   if (active.has(repo.id)) throw new Error('An import is already running.')
   const previous = importRun(repo)
   const { system, initialized } = readSystem(repo)
-  const { best, result, changes } = importOf(repo, system)
-  if (!changes.length) throw new Error('The system already has every token in ' + best.file + '.')
+  const { best, result, plan, changes } = importOf(repo, system)
+  if (!changes.length && !plan.clashes.length) throw new Error('The system already has every token in ' + best.file + '.')
   const tokens = Object.entries(result.tokens)
   const colors = tokens.filter(([, token]) => token.type === 'color').length
   const steps: Step[] = [{ text: 'Read ' + best.file, value: best.kind === 'css' ? plural(colors, 'color') : plural(tokens.length, 'token') }]
@@ -138,6 +139,12 @@ export function startImport(repo: Repo) {
     const others = modes.slice(1)
     const values = tokens.filter(([, token]) => token.modes && others.some(mode => token.modes && mode in token.modes)).length
     steps.push({ text: 'Found ' + (others.length === 1 ? 'a ' + others[0] + ' theme' : others.join(' and ') + ' themes') + (best.kind === 'css' ? ' in the CSS' : ' in the file'), value: plural(values, 'value') })
+  }
+  // An import only adds modes (bug 1): a token with no value in one of the system's modes uses the first mode's value there
+  const first = modesOf(applyChanges(system, changes))[0]
+  for (const mode of [...new Set(plan.missing.map(item => item.mode))]) {
+    const n = plan.missing.filter(item => item.mode === mode).length
+    steps.push({ text: 'No ' + mode + ' value for ' + plural(n, 'token') + '; ' + (n === 1 ? 'it uses ' : 'they use ') + first, value: plan.missing.filter(item => item.mode === mode).slice(0, 3).map(item => item.key).join(', ') + (n > 3 ? '…' : '') })
   }
   // Real doubts only (D028): colors a person can't tell apart, and a mode an existing system doesn't have
   const questions: Question[] = []

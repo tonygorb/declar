@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyChanges, emptySystem, importChanges, importTokens, resolveToken, tokenValue, validateSystem, writeCss, writeDtcg, writeResolver, type System } from '../shared/system.ts'
+import { applyChanges, emptySystem, importChanges, importPlan, importTokens, modesOf, type Token, resolveToken, tokenValue, validateSystem, writeCss, writeDtcg, writeResolver, type System } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 
 const rgb = (r: number, g: number, b: number, alpha?: number) => ({ colorSpace: 'srgb' as const, components: [r, g, b] as [number, number, number], ...(alpha === undefined ? {} : { alpha }) })
@@ -129,7 +129,39 @@ test('an import with new modes proposes the modes first', () => {
   const result = importTokens(JSON.parse(writeResolver(themed)), {}, {})
   const changes = importChanges(result, plain)
   assert.deepEqual(changes[0], { kind: 'modes', id: 'modes', value: ['Light', 'Dark'] })
-  assert.equal(changes.length, 1 + Object.keys(themed.tokens).length)
+  // A token that already matches is not part of the change (importPlan)
+  assert.equal(changes.length + importPlan(result, plain).matching, 1 + Object.keys(themed.tokens).length)
+})
+
+test('an import only adds modes: a one-mode source keeps Dark, and each token keeps its Dark value', () => {
+  const light = JSON.parse(writeDtcg(themed))
+  const result = importTokens(light, themed.tokens, { modes: modesOf(themed) })
+  const plan = importPlan({ ...result, modes: ['Light'] }, themed)
+  assert.ok(!plan.changes.some(change => change.kind === 'modes'))
+  const after = applyChanges(themed, plan.changes)
+  assert.deepEqual(after.modes, themed.modes)
+  for (const [key, token] of Object.entries(themed.tokens)) assert.deepEqual(after.tokens[key].modes, token.modes)
+  // A source with a mode of its own adds it after the system's
+  const dim = importPlan({ tokens: { 'x.new': { type: 'color', value: '#111111', description: '', modes: { Dim: '#222222' } } as Token }, modes: ['Light', 'Dim'] }, themed)
+  assert.deepEqual(dim.changes[0], { kind: 'modes', id: 'modes', value: ['Light', 'Dark', 'Dim'] })
+  // A new token with no Dark value is listed
+  assert.deepEqual(dim.missing, [{ key: 'x.new', mode: 'Dark' }])
+})
+
+test('an import replaces a different value, leaves the same value alone and never replaces a different type', () => {
+  const [colorKey, colorToken] = Object.entries(themed.tokens).find(([, token]) => token.type === 'color' && !token.modes)!
+  const plan = importPlan({ tokens: {
+    [colorKey]: { ...colorToken, value: '#123456' } as Token,
+    'brand.new': { type: 'color', value: '#abcdef', description: '' } as Token,
+    ...Object.fromEntries(Object.entries(themed.tokens).filter(([key]) => key !== colorKey).slice(0, 1)),
+    'clash': { type: 'dimension', value: { value: 4, unit: 'px' }, description: '' } as Token
+  } }, { ...themed, tokens: { ...themed.tokens, clash: { type: 'color', value: '#000000', description: '' } as Token } })
+  assert.deepEqual(plan.replaced, [colorKey])
+  assert.deepEqual(plan.added, ['brand.new'])
+  assert.equal(plan.matching, 1)
+  assert.deepEqual(plan.clashes.map(c => [c.key, c.from, c.to.type]), [['clash', 'color', 'dimension']])
+  // Replaced tokens lead the change
+  assert.deepEqual(plan.changes.map(change => change.id), [colorKey, 'brand.new'])
 })
 
 test("Declar's own system holds the design's tokens in Light and Dark", () => {

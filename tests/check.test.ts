@@ -144,7 +144,8 @@ test('Import from code reads globals.css, drafts one change and asks before it r
   assert.equal(run.status, 'asking')
   assert.equal(run.ask, 'run')
   assert.equal(run.command, 'npm run dev')
-  assert.deepEqual(run.steps.map(s => s.text), ['Read app/globals.css', 'Found a Dark theme in the CSS'])
+  // One token has no Dark value: it is listed, and uses its Light value there (an import only adds modes)
+  assert.deepEqual(run.steps.map(s => s.text), ['Read app/globals.css', 'Found a Dark theme in the CSS', 'No Dark value for 1 token; it uses Light'])
   // The app's stylesheet writes out a font size and the system has no type tokens: the one question asked
   assert.deepEqual(run.questions.map(q => [q.id, q.kind, q.values]), [['fontsize', 'fontsize', 1]])
   assert.match(run.questions[0].text, /^Your CSS writes out 1 font size, 10px, and the system has no type tokens for them\.$/)
