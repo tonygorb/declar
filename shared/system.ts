@@ -651,12 +651,21 @@ export function writeResolver(system: System) {
   }, null, 2) + '\n'
 }
 
+/** A kept source string is written into CSS only as one plain value: nothing that could end the declaration or start a rule,
+ *  no url(), comments or escapes, and balanced parentheses (a file is untrusted input) */
+function safeValue(text: string) {
+  if (text.length > 400 || /[;{}<>@\\\n\r"'`!]|url\(|\/\*/i.test(text)) return false
+  let depth = 0
+  for (const char of text) { depth += char === '(' ? 1 : char === ')' ? -1 : 0; if (depth < 0) return false }
+  return depth === 0
+}
+
 /** A CSS value; references become var(). */
 export function cssValue(token: Token, mode?: string) {
   // A CSS value kept as the source wrote it (org.declar.source, D072 §2), while it still reads as the token's value
   const src = token.extensions?.['org.declar.source'] as { $value?: unknown; read?: unknown; modes?: Record<string, { $value?: unknown; read?: unknown }> } | undefined
   const entry = src && typeof src === 'object' ? (mode ? src.modes?.[mode] : src) : undefined
-  if (entry && typeof entry.$value === 'string' && 'read' in entry && JSON.stringify(entry.read) === JSON.stringify(valueIn(token, mode))) return entry.$value
+  if (entry && typeof entry.$value === 'string' && safeValue(entry.$value) && 'read' in entry && JSON.stringify(entry.read) === JSON.stringify(valueIn(token, mode))) return entry.$value
   return valueText(token.type, valueIn(token, mode), key => 'var(' + cssName(key) + ')', true)
 }
 

@@ -140,3 +140,13 @@ test('exact means exact: a value Declar writes otherwise is kept as written and 
   const edited = { ...shadow, value: { ...(shadow.value as Json), blur: { value: 3, unit: 'px' } } } as typeof shadow
   assert.doesNotMatch(cssValue(edited), /0\.04\)/)
 })
+
+test('a kept source string goes into CSS only as one plain value', () => {
+  const made = system(readFigma(exports[3][1]))
+  const shadow = made.tokens['elevation.elevation-10']
+  const src = shadow.extensions!['org.declar.source'] as Json
+  for (const bad of ['0 0 0 red; } body { color: red', 'url(https://x.test/a.png)', '0 0 0 red /* x */', '0 0 0 rgba(0,0,0', '0 0 @import']) {
+    const token = { ...shadow, extensions: { ...shadow.extensions, 'org.declar.source': { ...src, $value: bad } } } as typeof shadow
+    assert.notEqual(cssValue(token), bad)
+  }
+})
