@@ -38,14 +38,56 @@ function hexOf(text: string) {
   return '#' + channel(m[1]) + channel(m[2]) + channel(m[3])
 }
 
+/** The text of each <style> block, found with indexOf: an unclosed tag never makes the scan quadratic. */
+function styleBlocks(html: string) {
+  const lower = html.toLowerCase(), blocks: string[] = []
+  for (let at = lower.indexOf('<style'); at !== -1; at = lower.indexOf('<style', at)) {
+    const open = lower.indexOf('>', at), close = open === -1 ? -1 : lower.indexOf('</style>', open)
+    if (close === -1) break
+    blocks.push(html.slice(open + 1, close))
+    at = close + 8
+  }
+  return blocks
+}
+/** CSS without its comments, in one pass; an unclosed comment runs to the end, as in a browser */
+function withoutComments(css: string) {
+  let out = '', at = 0
+  for (let open = css.indexOf('/*'); open !== -1; open = css.indexOf('/*', at)) {
+    out += css.slice(at, open)
+    const close = css.indexOf('*/', open + 2)
+    if (close === -1) return out
+    at = close + 2
+  }
+  return out + css.slice(at)
+}
+
+/** The innermost rules of a stylesheet (inside @media too), in one pass: a remote page's CSS is never matched with a
+ *  backtracking pattern that could take quadratic time. */
+export function cssRules(css: string) {
+  const rules: { selector: string; body: string }[] = []
+  const open: { start: number; at: number; nested: boolean }[] = []
+  let boundary = 0
+  for (let i = 0; i < css.length; i++) {
+    const c = css.charCodeAt(i)
+    if (c === 123) { if (open.length) open[open.length - 1].nested = true; open.push({ start: boundary, at: i, nested: false }); boundary = i + 1 }
+    else if (c === 125) {
+      const block = open.pop()
+      if (block && !block.nested) rules.push({ selector: css.slice(block.start, block.at).trim(), body: css.slice(block.at + 1, i) })
+      boundary = i + 1
+    }
+  }
+  return rules
+}
+
 /** The colors, custom properties, fonts and radii a page's HTML and stylesheets write out. Pure, so it is tested without a network. */
 export function extractFacts(url: string, html: string, sheets: string[]): LinkFacts {
-  const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map(m => m[1]).concat(sheets).join('\n').replace(/\/\*[\s\S]*?\*\//g, '')
+  const css = withoutComments([...styleBlocks(html), ...sheets].join('\n'))
   const colors = new Map<string, number>(), fonts = new Map<string, number>(), radii = new Map<string, number>(), shadows = new Map<string, number>()
   const sources = new Map<string, string>()
   const variables: Record<string, string> = {}
   const declared = new Map<string, string>()  // custom property -> hex
-  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({ selector: m[1].trim(), body: m[2] })).filter(rule => !/^@font-face/i.test(rule.selector))
+  const all = cssRules(css)
+  const rules = all.filter(rule => !/^@font-face/i.test(rule.selector))
   for (const { selector, body } of rules) {
     if (decoration.test(selector)) continue
     for (const m of body.matchAll(/(--[\w-]+)\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|oklch\([^)]*\))\s*(?:;|$)/gi)) {
@@ -70,9 +112,9 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
   }
   // The fonts the site serves itself (@font-face not from Google Fonts or another open host) are its own
   const own = new Set<string>()
-  for (const m of css.matchAll(/@font-face\s*\{([^}]*)\}/gi)) {
-    const family = /font-family\s*:\s*["']?([^;"']+)/i.exec(m[1])?.[1].trim()
-    const src = /src\s*:([^;]*)/i.exec(m[1])?.[1] ?? ''
+  for (const face of all.filter(rule => /^@font-face$/i.test(rule.selector))) {
+    const family = /font-family\s*:\s*["']?([^;"']+)/i.exec(face.body)?.[1].trim()
+    const src = /src\s*:([^;]*)/i.exec(face.body)?.[1] ?? ''
     if (family && !/fonts\.gstatic\.com|fonts\.googleapis\.com|fonts\.bunny\.net|fontsource/i.test(src)) own.add(family.toLowerCase())
   }
   for (const m of css.matchAll(/font-family\s*:\s*([^;}]+)/gi)) {
@@ -84,7 +126,8 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
   }
   for (const m of css.matchAll(/(?<![\w-])box-shadow\s*:\s*([^;}]+)/gi)) { const value = m[1].replace(/\s*!important\s*$/i, '').replace(/\s+/g, ' ').trim(); if (value && !/^(none|inherit|initial|unset|revert)$/i.test(value) && !/^var\(/i.test(value)) bump(shadows, value) }
   for (const m of css.matchAll(/border-radius\s*:\s*(\d+(?:\.\d+)?(?:px|rem))/gi)) bump(radii, m[1])
-  const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1].replace(/\s+/g, ' ').trim().slice(0, 120)
+  const lower = html.toLowerCase(), titleAt = lower.indexOf('<title'), titleOpen = titleAt === -1 ? -1 : lower.indexOf('>', titleAt), titleClose = titleOpen === -1 ? -1 : lower.indexOf('</title>', titleOpen)
+  const title = titleClose === -1 ? undefined : html.slice(titleOpen + 1, titleClose).replace(/\s+/g, ' ').trim().slice(0, 120) || undefined
   const themeColor = /<meta[^>]+name=["']theme-color["'][^>]*content=["']([^"']+)["']/i.exec(html)?.[1]
   return {
     url, ...(title ? { title } : {}), ...(themeColor ? { themeColor } : {}),
