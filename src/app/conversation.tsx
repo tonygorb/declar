@@ -99,7 +99,7 @@ function statusLine(activity?: string) {
   if (!activity) return 'Working'
   const tool = activity.replace(/^Using\s+/i, '').replace(/^mcp__declar__/, '')
   if (/search_system/.test(tool)) return 'Searching the system'
-  if (/read_entry/.test(tool)) return 'Reading the system'
+  if (/read_entry|read_source|Reading component code/.test(tool)) return 'Reading the system'
   if (/export_system/.test(tool)) return 'Preparing an export'
   if (/propose_token_import/.test(tool)) return 'Previewing the import'
   if (/propose_change/.test(tool)) return 'Drafting a change'
