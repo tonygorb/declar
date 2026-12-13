@@ -197,7 +197,7 @@ export function answerUpload(repo: Repo, proposalId: string, ask: Ask, value: st
   const { system } = readSystem(repo)
   const draft = draftOf(read, system, answers)
   const had = (from: Record<string, unknown> | undefined, id: string) => from && Object.hasOwn(from, id) ? from[id] : null
-  const before = draft.changes.map(change => change.kind === 'token' ? had(system.tokens, change.id) : change.kind === 'unread' ? had(system.unread, change.id) : change.kind === 'group' ? had(system.groups, change.id) : change.kind === 'modes' ? system.modes ?? null : change.kind === 'order' ? system.order ?? null : null) as Proposal['before']
+  const before = draft.changes.map(change => change.kind === 'token' ? had(system.tokens, change.id) : change.kind === 'unread' ? had(system.unread, change.id) : change.kind === 'setting' ? had(system.settings, change.id) : change.kind === 'group' ? had(system.groups, change.id) : change.kind === 'modes' ? system.modes ?? null : change.kind === 'order' ? system.order ?? null : null) as Proposal['before']
   const next = updateProposal(repo, proposalId, item => ({ ...item, changes: draft.changes, rationale: draft.rationale, before, origin: { ...origin, answers } }))
   const thread = threads(repo).find(item => item.id === origin.thread)
   if (thread) {

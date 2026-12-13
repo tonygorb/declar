@@ -67,10 +67,21 @@ export function source() {
   // Every other documented file: one value in every theme
   const files = readdirSync(docsDir, { recursive: true }).map(String).filter(file => file.endsWith('.json') && !file.startsWith('functional/themes')).sort()
   const plain = files.flatMap(file => read(join(docsDir, file)))
-  // size-fine and size-coarse give the same names for fine and coarse pointers: a second dimension Declar's one mode set
-  // can't hold yet (D075's second modifier). The fine pointer's values are kept; the coarse ones are listed as left out.
-  const coarse = files.filter(file => file.endsWith('size-coarse.json')).flatMap(file => read(join(docsDir, file))).map(doc => doc.path.join('.'))
-  const single = plain.filter((doc, index) => !(coarse.includes(doc.path.join('.')) && plain.findIndex(other => other.path.join('.') === doc.path.join('.')) !== index))
+  // size-fine and size-coarse give the same names for fine and coarse pointers, each file wrapped in its own `@media` in
+  // dist/css: a second Resolver modifier, "pointer", beside the themes (D075; build questions, D072 lossless sources).
+  // Its default context is fine, which is also each token's own value.
+  const pointer = Object.fromEntries((['fine', 'coarse'] as const).map(context => {
+    const file = files.find(name => name.endsWith('size-' + context + '.json'))!
+    const media = /^@media\s+(.+?)\s*\{/m.exec(readFileSync(join(root, 'dist/css', file.replace(/\.json$/, '.css')), 'utf8'))?.[1]
+    if (!media) throw new Error('No @media in size-' + context + '.css')
+    return [context, { media, docs: read(join(docsDir, file)) }]
+  }))
+  const coarse = pointer.coarse.docs.map(doc => doc.path.join('.'))
+  // Each token's own value is the default (fine) pointer's: size.json's where it has one, else size-fine's; size-coarse gives
+  // only its context's values
+  const own = files.filter(file => !/size-(fine|coarse)\.json$/.test(file)).flatMap(file => read(join(docsDir, file)))
+  const ownIds = new Set(own.map(doc => doc.path.join('.')))
+  const single = [...own, ...pointer.fine.docs.filter(doc => !ownIds.has(doc.path.join('.')))]
 
   // Base colors, per theme from its stack of files
   const colorDir = join(root, 'src/tokens/base/color')
@@ -152,29 +163,48 @@ export function source() {
   }
   const tree: Node = {}
   const contexts: Record<string, Node[]> = Object.fromEntries(themes.map(theme => [modeNames[theme], theme === 'light' ? [] : [{}]]))
+  const aliased = (value: unknown): value is string => typeof value === 'string' && /^\{.+\}$/.test(value)
+  let alphaKept = 0
   for (const [id, { node, values }] of entries) {
-    put(tree, id, { ...words(node), $value: values.light })
+    // Primer's alias with an alpha beside it can't be a DTCG 2025.10 alias: the value is the color Primer publishes, and what
+    // Primer wrote is kept beside it, so the alias isn't lost (its per-theme overrides stay in org.primer.overrides)
+    const source = aliased(node.$value) && typeof node.alpha === 'number' && node.alpha !== 1 && !aliased(values.light) ? { $value: node.$value, alpha: node.alpha } : undefined
+    if (source) alphaKept++
+    const own = words(node)
+    put(tree, id, { ...own, ...(source ? { $extensions: { ...(own.$extensions as Node | undefined), 'org.declar.source': source } } : {}), $value: values.light })
     for (const theme of themes.slice(1)) {
       if (JSON.stringify(values[theme]) === JSON.stringify(values.light)) continue
       put(contexts[modeNames[theme]][0], id, { ...('$type' in node ? { $type: node.$type } : {}), $value: values[theme] })
     }
   }
+  // Each pointer context's values with their own words, as its file writes them
+  const pointerContexts = Object.fromEntries(Object.entries(pointer).map(([context, { docs }]) => {
+    const values: Node = {}
+    for (const item of docs) put(values, item.path.join('.'), { ...words(item.original), $value: item.original.$value })
+    return [context, [values]]
+  }))
   const doc = {
     $schema: 'https://www.designtokens.org/schemas/2025.10/resolver.json', version: '2025.10', name: 'Primer',
     sets: { tokens: { sources: [tree] } },
-    modifiers: { theme: { contexts, default: modeNames.light } },
-    resolutionOrder: [{ $ref: '#/sets/tokens' }, { $ref: '#/modifiers/theme' }]
+    modifiers: {
+      theme: { contexts, default: modeNames.light },
+      pointer: { contexts: pointerContexts, default: 'fine', $extensions: { 'org.declar.media': Object.fromEntries(Object.entries(pointer).map(([context, { media }]) => [context, media])) } }
+    },
+    resolutionOrder: [{ $ref: '#/sets/tokens' }, { $ref: '#/modifiers/theme' }, { $ref: '#/modifiers/pointer' }]
   }
-  return { doc, published, license, count: entries.size, literal, leftOut: coarse.map(id => id + ' (coarse pointer)') }
+  // Values as Primer writes them: every documented entry (each pointer file's included) and every base color
+  const values = baseOrder.length + themeDocs.light.length + plain.length
+  return { doc, published, license, count: entries.size, values, literal, alphaKept }
 }
 
 export function convert() {
-  const { doc, license, leftOut } = source()
+  const { doc, license } = source()
   const result = importTokens(doc)
   if (result.issues.length) throw new Error('Primer: ' + result.issues.join(' '))
   const system = applyChanges({ ...emptySystem('Primer'), version: 2 }, importChanges(result, emptySystem()))
-  system.description = 'GitHub’s design system, from @primer/primitives ' + version + ' (MIT), in full: every token in 14 themes with Primer’s own names, aliases and notes.' +
-    (leftOut.length ? ' Touch-pointer sizes (' + leftOut.length + ') wait for a second setting beside the themes.' : '')
+  system.description = 'GitHub’s design system, from @primer/primitives ' + version + ' (MIT), in full: every token in 14 themes and both pointers, with Primer’s own names, aliases and notes.'
+  // Primer's own names (its docs' keys, its CSS names without the dashes): the path joined by hyphens
+  for (const [id, item] of [...Object.entries(system.tokens), ...Object.entries(system.unread ?? {})]) item.name = id.split('.').join('-')
   // Color groups, as Primer's own Figma extension names them
   const groups: Record<string, string[]> = {}
   for (const [id, token] of Object.entries(system.tokens)) {

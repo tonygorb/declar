@@ -5,7 +5,11 @@
 import assert from 'node:assert/strict'
 if (!process.env.DECLAR_LIBRARY_REGISTRY) process.env.DECLAR_LIBRARY_OFFLINE = '1'
 import { test } from 'node:test'
-import { applyChanges, emptySystem, importChanges, importTokens, resolveToken, writeDtcg, writeResolver } from '../shared/system.ts'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { applyChanges, cssName, emptySystem, importChanges, importTokens, resolveToken, writeCss, writeDtcg, writeResolver } from '../shared/system.ts'
+import { fetchPackage } from '../scripts/library/fetch.ts'
+import { variables } from '../scripts/library/css.ts'
 import * as primer from '../scripts/library/primer.ts'
 import * as tailwind from '../scripts/library/tailwind.ts'
 import { flatten, modes } from './dtcg-compare.ts'
@@ -46,6 +50,59 @@ test('Primer in full: its package round-trips with 0 differences in all 14 theme
   }
   assert.ok(Object.values(system.tokens).some(token => isObject(token.extensions) && 'org.primer.llm' in token.extensions), '$extensions kept verbatim')
   assert.ok(Object.values(system.tokens).some(token => token.deprecated !== undefined), '$deprecated kept')
+  // The pointer sizes: a second modifier beside the themes, each context as size-fine and size-coarse write it, back exactly
+  const pointer = (resolver: Record<string, unknown>) => {
+    const modifier = (resolver.modifiers as Record<string, { contexts: Record<string, Record<string, unknown>[]>; default: string; $extensions?: unknown }>).pointer
+    return { default: modifier.default, media: modifier.$extensions, contexts: Object.fromEntries(Object.entries(modifier.contexts).map(([name, sources]) => [name, sources.map(source => flatten(source))])) }
+  }
+  assert.deepEqual(canon(pointer(JSON.parse(writeResolver(system)))), canon(pointer(doc)))
+  assert.deepEqual(Object.keys(system.settings?.pointer.contexts.coarse.values ?? {}), ['control.minTarget.auto', 'controlStack.large.gap.auto', 'controlStack.medium.gap.auto', 'controlStack.small.gap.auto'])
+  assert.equal(system.settings?.pointer.default, 'fine')
+})
+
+// Primer's docs, file by file, as the package publishes them
+function primerDocs() {
+  const docs = join(fetchPackage('@primer/primitives', primer.version).root, 'dist/docs')
+  return readdirSync(docs, { recursive: true }).map(String).filter(file => file.endsWith('.json') && (!file.startsWith('functional/themes/') || file.endsWith('/light.json')))
+    .map(file => ({ file, entries: Object.entries(JSON.parse(readFileSync(join(docs, file), 'utf8')) as Record<string, { path: string[]; value: unknown; original: { $value: unknown } }>) }))
+}
+
+test('Primer: all 1,020 aliases its docs write stay aliases, every name is Primer’s, and the CSS writes both pointer blocks', { timeout: 120000 }, () => {
+  const { system } = primer.convert()
+  const docs = primerDocs()
+  const aliased = (value: unknown): value is string => typeof value === 'string' && /^\{.+\}$/.test(value)
+  let aliases = 0, withAlpha = 0
+  for (const { file, entries } of docs) for (const [key, entry] of entries) {
+    const id = entry.path.join('.')
+    // Every name is Primer's own: its docs key, and its CSS name with the dashes
+    const token = system.tokens[id] ?? system.unread?.[id]
+    assert.ok(token, id + ' is kept')
+    assert.equal(token.name, key)
+    assert.equal(cssName(id), '--' + key)
+    if (!aliased(entry.original.$value)) continue
+    aliases++
+    const pointer = /size-(fine|coarse)\.json$/.exec(file)?.[1]
+    if (pointer) { assert.equal(system.settings!.pointer.contexts[pointer].values[id].$value, entry.original.$value, file + ' ' + id); continue }
+    if (system.tokens[id]?.value === entry.original.$value || system.unread?.[id]?.value === entry.original.$value) continue
+    // An alias with an alpha beside it: the color Primer publishes, with what Primer wrote kept beside it
+    const source = (system.tokens[id]?.extensions as Record<string, { $value?: unknown }> | undefined)?.['org.declar.source']
+    assert.equal(source?.$value, entry.original.$value, id + ' keeps its alias')
+    withAlpha++
+  }
+  assert.equal(aliases, 1020)
+  assert.equal(withAlpha, 37)
+  // Both @media blocks, in Primer's order, each value Primer's (its rem, as the base size it points at)
+  const css = writeCss(system)
+  for (const pointer of ['fine', 'coarse']) {
+    const block = new RegExp('@media \\(pointer: ' + pointer + '\\) \\{\\n  :root \\{\\n([^}]*)\\}').exec(css)?.[1] ?? ''
+    const ours = [...block.matchAll(/(--[\w-]+): var\((--[\w-]+)\)/g)].map(([, name, target]) => [name, target])
+    const theirs = docs.find(({ file }) => file.endsWith('size-' + pointer + '.json'))!.entries.map(([key, entry]) => ['--' + key, entry.value])
+    assert.deepEqual(ours.map(([name]) => name), theirs.map(([name]) => name), pointer + ': the same variables, in order')
+    for (const [index, [, target]] of ours.entries()) {
+      const size = resolveToken(system.tokens, target.slice(2).replace(/-/g, '.')).value as { value: number; unit: string }
+      assert.equal((size.unit === 'rem' ? size.value * 16 : size.value) + 'px', parseFloat(String(theirs[index][1])) * 16 + 'px')
+    }
+  }
 })
 
 test('Tailwind in full: every variable of theme.css round-trips with 0 differences, the neutral ramp included', { timeout: 120000 }, () => {
@@ -59,4 +116,8 @@ test('Tailwind in full: every variable of theme.css round-trips with 0 differenc
   assert.deepEqual(Object.keys(before).filter(key => JSON.stringify(canon(after[key])) !== JSON.stringify(canon(before[key]))), [], '0 differences')
   // oklch(98.5% 0 none) is a color (hue none), not a dropped value
   assert.equal(Object.keys(system.tokens).filter(id => id.startsWith('color.neutral-')).length, 11)
+  // Every name as theme.css writes it
+  const converted = tailwind.convert().system
+  const theme = [...variables(readFileSync(join(fetchPackage('tailwindcss', tailwind.version).root, 'theme.css'), 'utf8')).keys()].map(name => name.slice(2))
+  assert.deepEqual([...Object.values(converted.tokens), ...Object.values(converted.unread ?? {})].map(item => item.name).sort(), theme.sort())
 })

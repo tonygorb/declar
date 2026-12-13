@@ -81,7 +81,8 @@ const Alias = ({ name, color }: { name: string; color?: string }) =>
 function Value({ system, tokenKey, token, mode, first, plain }: { system: System; tokenKey: string; token: Token; mode?: string; first?: string; plain?: boolean }) {
   if (!plain && mode && mode !== first && !(token.modes && Object.hasOwn(token.modes, mode))) return <span className="m">Same as {first}</span>
   const raw = valueIn(token, mode)
-  const alias = isAlias(raw) ? raw.slice(1, -1) : undefined
+  // An alias shows its target by the name the target shows (D072)
+  const alias = isAlias(raw) ? system.tokens[raw.slice(1, -1)]?.name ?? raw.slice(1, -1) : undefined
   if (token.type === 'color') {
     const color = css(system, tokenKey, mode)
     return alias ? <Alias name={alias} color={color} /> : <span className="hx"><i style={{ background: color }} />{hex(tokenValue(token, mode))}</span>
@@ -106,7 +107,7 @@ function keptRow([key, kept]: [string, Kept], shown: string[], first: string | u
     if (mode && mode !== first) return kept.modes && Object.hasOwn(kept.modes, mode) ? <span className="kv">{keptText(kept.modes[mode])}</span> : <span className="m">Same as {first}</span>
     return <span className="kv" title={keptText(kept.value)}>{keptText(kept.value)}</span>
   }
-  return { key, cells: [<span className="k kept" key="k" title={key}>{key}<small>Kept as written · {kept.reason}{type ? ' · ' + type : ''}</small></span>,
+  return { key, cells: [<span className="k kept" key="k" title={key}>{kept.name ?? key}<small>Kept as written · {kept.reason}{type ? ' · ' + type : ''}</small></span>,
     ...shown.map(mode => <span key={mode || 'v'}>{at(mode)}</span>), ...(preview ? [<span key="p" />] : [])] }
 }
 // Kept rows join the group of the same name, or open their own after the others
@@ -136,7 +137,7 @@ function OtherPage(p: AreaProps) {
   const modes = modesOf(system)
   const shown = p.compact && modes.length > 1 ? [modes[0]] : modes.length ? modes : ['']
   const all = keptIn(system, 'other')
-  const kept = all.filter(([key, item]) => matches(q, key, keptText(item.value)))
+  const kept = all.filter(([key, item]) => matches(q, key, item.name ?? key, keptText(item.value)))
   const groups = withKept([], kept, key => nameOf(head(key)), entry => keptRow(entry, shown, modes[0], false), system.order)
   const onSelect = (key: string) => { if (p.route.entry !== key) go({ ...p.route, entry: key }); p.onEntry('token:' + key) }
   const editable = !(p.readOnly || p.workspace.library)
@@ -181,7 +182,7 @@ function ColorOverview(p: AreaProps) {
     return <div className={cx('csw', copied === key && 'is-copied')} key={key}>
       <button className="t1" style={{ background: color }} aria-label={'Copy ' + key + ' ' + text} onClick={() => grab(key, isAlias(raw) ? color : text)}>
         <span className="cp"><span className="go"><Icon name="copy" size={12} />{text}</span><span className="ok"><Icon name="check" size={12} />Copied</span></span></button>
-      <div className="cm"><div><b title={key}>{key}</b>{isAlias(raw) ? <small>→ {raw.slice(1, -1)}</small> : <small className="v" onClick={() => grab(key, text)}>{text}</small>}
+      <div className="cm"><div><b title={key}>{token.name ?? key}</b>{isAlias(raw) ? <small>→ {system.tokens[raw.slice(1, -1)]?.name ?? raw.slice(1, -1)}</small> : <small className="v" onClick={() => grab(key, text)}>{text}</small>}
         {!!changed && changed.length > 0 && <span className="pd"><Icon name="circle-dashed" size={12} />Pending in {changed.join(', ')}</span>}</div>
         {modes.length > 1 && <span className="ms">{modes.map(m => <i key={m} className={m === mode ? 'on' : ''} title={m} style={{ background: css(system, key, m) }} />)}</span>}</div>
     </div>
@@ -210,7 +211,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
   const base = tokensIn(system, area)
   // A pending change can add or remove a token: shown only while "Show pending" is on
   const added = showing ? tokensIn(pending.view, area).filter(([key]) => !system.tokens[key]) : []
-  const entries: Entry[] = [...base, ...added].filter(([key, token]) => matches(q, key, tokenValue(token)))
+  const entries: Entry[] = [...base, ...added].filter(([key, token]) => matches(q, key, token.name ?? key, tokenValue(token)))
   const grouper = area === 'color' ? { by: ([key]: Entry) => head(key), label: nameOf } : { by: ([, token]: Entry) => typeGroup(token), label: (id: string) => id }
   const groups = groupRows(entries, grouper.by, grouper.label)
   const allGroups = groupRows([...base, ...added], grouper.by, grouper.label)
@@ -232,7 +233,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
     }
     return <Value system={showing ? view : system} tokenKey={key} token={(showing ? next : now) ?? token} mode={m} first={first} />
   }
-  const rows = (group: Group<Entry>) => group.rows.map(entry => ({ key: entry[0], removed: false, cells: [<span className="k" key="k" title={entry[0]}>{entry[0]}</span>, ...shown.map(mode => <span key={mode || 'v'}>{cell(entry, mode)}</span>)] }))
+  const rows = (group: Group<Entry>) => group.rows.map(entry => ({ key: entry[0], removed: false, cells: [<span className="k" key="k" title={entry[0]}>{entry[1].name ?? entry[0]}</span>, ...shown.map(mode => <span key={mode || 'v'}>{cell(entry, mode)}</span>)] }))
   const set = (key: string) => p.ui.setEditing('token:' + key)
   const menu = (key: string, close: () => void) => <>
     <button className="it" onClick={() => { close(); set(key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
@@ -250,7 +251,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
   const title = area === 'color' ? 'Color tokens' : 'Typography tokens'
   const keptAll = keptIn(system, area)
   const keptGroup = (key: string) => area === 'color' ? nameOf(head(key)) : 'Styles'
-  const kept = keptAll.filter(([key, item]) => matches(q, key, keptText(item.value)) && (compact || filter === 'All' || keptGroup(key) === filter))
+  const kept = keptAll.filter(([key, item]) => matches(q, key, item.name ?? key, keptText(item.value)) && (compact || filter === 'All' || keptGroup(key) === filter))
   const tableGroups = withKept(page.map(g => ({ name: g.name, rows: rows(g) })), kept, keptGroup, entry => keptRow(entry, shown, first, false), system.order)
   const keptNames = [...new Set(keptAll.map(([key]) => keptGroup(key)))].filter(name => !allGroups.some(g => g.name === name))
   const rowMenu = (key: string, close: () => void) => system.tokens[key] ? menu(key, close) : keptMenu(p, system.unread![key], key, close)
@@ -278,7 +279,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const [making, setMaking] = useState(false), [problem, setProblem] = useState('')
   const entries = tokensIn(system, area)
   const px = (key: string) => { const token = concrete(system, key); const v = token?.value as { value: number; unit: string } | number | undefined; return v === undefined || typeof v === 'object' && !('unit' in v) ? undefined : typeof v === 'number' ? v : toPx(v) }
-  const shown = entries.filter(([key, token]) => matches(q, key, tokenValue(token)))
+  const shown = entries.filter(([key, token]) => matches(q, key, token.name ?? key, tokenValue(token)))
   const corners = shown.filter(([key]) => isCorner(key))
   const groups = groupRows(shown, ([key]) => head(key), nameOf)
   const onSelect = (key: string) => { if (route.entry !== key) go({ ...route, entry: key }); p.onEntry('token:' + key) }
@@ -300,7 +301,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
     return <SpacingBar px={value} />
   }
   const rows = (group: Group<Entry>) => group.rows.map(([key, token]) => ({ key, cells: [
-    <span className="k" key="k" title={key}>{key}</span>,
+    <span className="k" key="k" title={key}>{token.name ?? key}</span>,
     area === 'elevation' || area === 'motion'
       ? <span key="v" className="vt" title={tokenValue(token)}><Value system={system} tokenKey={key} token={token} /></span>
       : <span key="v" className="cellpend"><Value system={system} tokenKey={key} token={token} /> {(() => { const v = px(key); return isAlias(token.value) && v !== undefined ? <span className="m">{v}px</span> : null })()}{pending.tokens.has(key) && <span className="d-status">Pending</span>}</span>,
@@ -311,7 +312,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
     <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
   const rad = area === 'radius' && corners.length > 0 && <div className="rads">{corners.map(([key]) => { const size = px(key); return size === undefined ? null :
     <div key={key} style={{ display: 'grid', gap: 10, justifyItems: 'start' }}><span className="rad" style={{ borderRadius: size }} />
-      <span><b style={{ font: 'var(--type-body-strong)', display: 'block' }}>{key}</b><small style={{ font: 'var(--type-label)', color: 'var(--ink-3)' }}>{size}px</small></span></div> })}</div>
+      <span><b style={{ font: 'var(--type-body-strong)', display: 'block' }}>{system.tokens[key].name ?? key}</b><small style={{ font: 'var(--type-label)', color: 'var(--ink-3)' }}>{size}px</small></span></div> })}</div>
   // "Make tokens from them" / "Draft motion tokens": the code's values as one pending change, opened on the change page (D055)
   const make = async () => {
     setMaking(true); setProblem('')
@@ -334,7 +335,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   // Elevation and Motion are drawn by Declar's conversation for now: the dialog adds dimension tokens only
   const tools = none && (area === 'elevation' || area === 'motion') ? undefined
     : <Toolbar placeholder={'Search ' + (area === 'radius' ? 'radius and borders' : area)} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={!(p.readOnly || p.workspace.library) && (area === 'spacing' || area === 'radius') ? () => p.ui.setDialog('add-token:' + area) : undefined} add="Add token" />
-  const kept = keptIn(system, area).filter(([key, item]) => matches(q, key, keptText(item.value)))
+  const kept = keptIn(system, area).filter(([key, item]) => matches(q, key, item.name ?? key, keptText(item.value)))
   const rowMenu = (key: string, close: () => void) => system.tokens[key] ? menu(key, close) : keptMenu(p, system.unread![key], key, close)
   const table = <Table cols={compact ? 'minmax(0,1fr) auto' : 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)'} labels={compact ? ['Value'] : ['Value', '']} empty={empty}
     groups={withKept(groups.map(g => ({ name: g.name, rows: rows(g) })), kept, key => nameOf(head(key)), entry => keptRow(entry, [''], undefined, !compact), system.order)} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, ...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu: rowMenu }) })} />
@@ -366,11 +367,11 @@ function TypographyOverview(p: AreaProps) {
         const family = css(system, key)
         const names = [concrete(system, key)?.value].flat().filter(Boolean).map(String)
         return <div className="tyc" key={key}><span className="big" style={{ fontFamily: family }}>Aa</span><span className="abc" style={{ fontFamily: family }}>{sample}</span>
-          <div className="ft"><b>{key}</b><small>{[names[0], token.description].filter(Boolean).join(' · ')}</small></div></div>
+          <div className="ft"><b>{token.name ?? key}</b><small>{[names[0], token.description].filter(Boolean).join(' · ')}</small></div></div>
       })}</div>}
       {!!styles.length && <div className="tys">{styles.map(([key]) => {
         const spec = typeSpec(system, key)
-        return spec && <div className="row" key={key}><span className="s" style={{ fontFamily: spec.family, fontWeight: cssWeight(spec.weight), fontSize: Math.min(spec.size ?? 13, 32), lineHeight: 1.3 }}>{key}</span>
+        return spec && <div className="row" key={key}><span className="s" style={{ fontFamily: spec.family, fontWeight: cssWeight(spec.weight), fontSize: Math.min(spec.size ?? 13, 32), lineHeight: 1.3 }}>{system.tokens[key].name ?? key}</span>
           <small>{weightText(spec.weight)} · {spec.size}px / {spec.lineHeight}</small></div>
       })}</div>}
       {!entries.length && <Empty icon="text-aa" text="No typography tokens yet." action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:typography')} />}

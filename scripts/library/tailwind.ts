@@ -3,7 +3,7 @@
 // animations, aspect ratios, the default-* settings) comes in as written and is listed in Tokens.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { applyChanges, emptySystem, importChanges, importTokens, type System } from '../../shared/system.ts'
+import { applyChanges, cssName, emptySystem, importChanges, importTokens, type System } from '../../shared/system.ts'
 import { readValue, variables } from './css.ts'
 import { fetchPackage } from './fetch.ts'
 
@@ -37,6 +37,8 @@ export function convert() {
   if (result.issues.length) throw new Error('Tailwind: ' + result.issues.join(' '))
   const system = applyChanges(emptySystem('Tailwind CSS'), importChanges(result, emptySystem()))
   system.version = 1
+  // Each variable's own name, as theme.css writes it without the dashes (color-red-500, shadow)
+  for (const [id, item] of [...Object.entries(system.tokens), ...Object.entries(system.unread ?? {})]) item.name = cssName(id).slice(2)
   system.description = 'Tailwind CSS’s default theme, from tailwindcss ' + version + ' (MIT), in full: every variable theme.css writes, in its order.'
   return {
     license, source: 'https://www.npmjs.com/package/tailwindcss/v/' + version, package: 'tailwindcss ' + version,

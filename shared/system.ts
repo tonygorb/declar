@@ -12,19 +12,32 @@ export const modeName = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9][A-Z
 // D072: what a source says beside a value is kept as it says it. `deprecated` is DTCG's $deprecated (true, or why: 5.2.4);
 // `extensions` is $extensions, kept verbatim because tools "MUST preserve any extension data they do not themselves understand" (5.2.3).
 const extensions = z.record(z.string().max(200), z.unknown())
+// D072: the source's own name for a token as written (Primer `bgColor-success-emphasis`, Tailwind `color-red-500`), what the UI
+// shows where set; the id stays the token's identity, its source path
 const kept = { deprecated: z.union([z.boolean(), z.string().max(4000)]).optional(), extensions: extensions.optional() }
+const sourceName = { name: z.string().min(1).max(400).optional() }
 // A group's own $description, $deprecated and $extensions, by its dot path
 export const groupSchema = z.object({ description: text.optional(), ...kept })
 // Why a value is kept as written: one plain sentence each, as the design words them (build questions, D072 part 1)
 export const keptReasons = { unread: 'Declar can’t show this type yet', value: 'Declar can’t read this value yet', kept: 'It points to a value kept as written', missing: 'The value it points to isn’t in the file', loop: 'These aliases point at each other' } as const
 // A value Declar can't read yet (an unsupported type or value, or an alias to one): kept exactly as written, with every mode's
 // value, so it exports back unchanged, and listed with why
-export const unreadSchema = z.object({ type: z.unknown().optional(), value: z.unknown(), modes: z.record(modeName, z.unknown()).optional(), description: z.unknown().optional(), ...kept, reason: z.string().max(400) })
+export const unreadSchema = z.object({ type: z.unknown().optional(), value: z.unknown(), modes: z.record(modeName, z.unknown()).optional(), description: z.unknown().optional(), ...kept, ...sourceName, reason: z.string().max(400) })
+
+// A Resolver modifier beyond the modes (D075: Primer's pointer, a Brand): its default context and what each context gives,
+// as the source wrote it (each token's DTCG node), plus where the source applies it (Primer's `@media (pointer: coarse)`).
+// The default context's values are the tokens' own. Until a frame draws a second setting, only the default context shows.
+const settingName = z.string().min(1).max(80).regex(/^[A-Za-z0-9][\w -]*$/)
+export const settingSchema = z.object({
+  default: settingName,
+  contexts: z.record(settingName, z.object({ values: z.record(id, z.record(z.string(), z.unknown())), media: z.string().max(400).optional() })),
+  description: text.optional(), ...kept
+}).refine(setting => Object.hasOwn(setting.contexts, setting.default), 'A setting’s default must be one of its contexts.')
 
 // One variant per DTCG 2025.10 type. `value` is the first mode's value; `modes` holds the other modes' values.
 const variant = <T extends TokenType>(type: T) => {
   const value = z.union([alias, valueSchemas[type] as (typeof valueSchemas)[T]])
-  return z.object({ type: z.literal(type), value, modes: z.record(modeName, value).optional(), description: text.default(''), ...kept })
+  return z.object({ type: z.literal(type), value, modes: z.record(modeName, value).optional(), description: text.default(''), ...kept, ...sourceName })
 }
 export const tokenSchema = z.discriminatedUnion('type', [
   variant('color'), variant('dimension'), variant('fontFamily'), variant('fontWeight'), variant('duration'), variant('cubicBezier'), variant('number'),
@@ -45,6 +58,7 @@ export const systemSchema = z.object({
   // D072: the source's own order of its tokens (kept values included), for the Overview and the round trip. Tokens added
   // later follow it, in name order.
   order: z.array(id).max(50000).optional(),
+  settings: z.record(settingName, settingSchema).optional(),
   components: z.record(id, componentSchema),
   guidelines: z.record(id, guidelineSchema)
 })
@@ -58,6 +72,7 @@ export const changeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('group'), id, value: groupSchema.nullable() }),
   z.object({ kind: z.literal('unread'), id, value: unreadSchema.nullable() }),
   z.object({ kind: z.literal('order'), id: z.literal('order'), value: z.array(id).max(50000).nullable() }),
+  z.object({ kind: z.literal('setting'), id: settingName, value: settingSchema.nullable() }),
   // Edits to one file of the app's code (Check's fixes, Import from code): each line as it reads now and after. Applying
   // checks every line still reads as it did, so nothing is overwritten. The system file itself doesn't change.
   z.object({ kind: z.literal('code'), id: codePath, value: z.object({ edits: z.array(codeEdit).min(1).max(2000) }).nullable() })
@@ -172,8 +187,8 @@ export function applyChanges(system: System, changes: Change[]): System {
       else delete next.order
       continue
     }
-    if (change.kind === 'group' || change.kind === 'unread') {
-      const into = (change.kind === 'group' ? next.groups ??= {} : next.unread ??= {}) as Record<string, unknown>
+    if (change.kind === 'group' || change.kind === 'unread' || change.kind === 'setting') {
+      const into = (change.kind === 'group' ? next.groups ??= {} : change.kind === 'setting' ? next.settings ??= {} : next.unread ??= {}) as Record<string, unknown>
       if (change.value === null) delete into[change.id]
       else Object.defineProperty(into, change.id, { value: change.value, enumerable: true, writable: true, configurable: true })
       continue
@@ -202,7 +217,7 @@ export function makeProposal(draftInput: unknown, system: System, base: string, 
       if (change.kind === 'modes') return system.modes ?? null
       if (change.kind === 'order') return system.order ?? null
       if (change.kind === 'code') return null
-      if (change.kind === 'group' || change.kind === 'unread') { const from = (change.kind === 'group' ? system.groups : system.unread) ?? {}; return Object.hasOwn(from, change.id) ? from[change.id] : null }
+      if (change.kind === 'group' || change.kind === 'unread' || change.kind === 'setting') { const from = (change.kind === 'group' ? system.groups : change.kind === 'setting' ? system.settings : system.unread) ?? {}; return Object.hasOwn(from, change.id) ? from[change.id] : null }
       const entries = system[section[change.kind]]
       return Object.hasOwn(entries, change.id) ? entries[change.id] : null
     })
@@ -248,7 +263,7 @@ export function exportName(component: { example?: string; name: string }) {
 export function searchSystem(system: System, query: string, kind?: EntryKind) {
   const entries = (Object.keys(section) as EntryKind[]).filter(key => !kind || key === kind).flatMap(key =>
     Object.entries(system[section[key]]).map(([id, value]) => ({
-      id, kind: key, name: 'name' in value ? value.name : id, value
+      id, kind: key, name: 'name' in value && value.name ? value.name : id, value
     })))
   const words = [...new Set(searchWords(query))]
   if (!words.length) return entries
@@ -450,6 +465,24 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
       } else for (const [key, raw] of collect(source, issues, label, groups)) into.set(key, raw)
     }
   }
+  const settings: Record<string, z.infer<typeof settingSchema>> = {}
+  const readSetting = (label: string, body: Record<string, unknown>) => {
+    const names = isObject(body.contexts) ? Object.keys(body.contexts) : []
+    if (!names.length) { issues.push(label + ' has no contexts.'); return }
+    if (!settingName.safeParse(label).success || names.some(name => !settingName.safeParse(name).success)) { issues.push(label + ' is not a usable setting name.'); return }
+    const first = typeof body.default === 'string' && names.includes(body.default) ? body.default : names[0]
+    const media = isObject(body.$extensions) && isObject(body.$extensions[mediaKey]) ? body.$extensions[mediaKey] as Record<string, unknown> : {}
+    const contexts: z.infer<typeof settingSchema>['contexts'] = {}
+    for (const name of [first, ...names.filter(other => other !== first)]) {
+      const found = new Map<string, Raw>()
+      read((body.contexts as Record<string, unknown>)[name], found, label + ' ' + name)
+      // The default context applies unless another is chosen: a token only it gives is a token of the system
+      if (name === first) for (const [key, raw] of found) if (!base.has(key)) base.set(key, raw)
+      contexts[name] = { values: Object.fromEntries([...found].map(([key, raw]) => [key, node(raw)])), ...(typeof media[name] === 'string' ? { media: media[name] as string } : {}) }
+    }
+    const extensions = isObject(body.$extensions) ? Object.fromEntries(Object.entries(body.$extensions).filter(([key]) => key !== mediaKey)) : {}
+    settings[label] = { default: first, contexts, ...(typeof body.description === 'string' ? { description: body.description } : {}), ...(Object.keys(extensions).length ? { extensions } : {}) }
+  }
   let modifierSeen = false
   for (const item of doc.resolutionOrder as unknown[]) {
     if (!isObject(item)) continue
@@ -459,7 +492,8 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
     const label = String(ref?.[2] ?? item.name ?? kind)
     if (!isObject(body)) { issues.push('The resolver lists ' + label + ' but does not define it.'); continue }
     if (kind === 'sets') { read(body.sources, base, label); continue }
-    if (modifierSeen) { issues.push('Declar reads one modifier as modes; ' + label + ' was left out.'); continue }
+    // The first modifier is the modes; any other is a setting (D075), its contexts kept as written
+    if (modifierSeen) { readSetting(label, body); continue }
     modifierSeen = true
     const contexts = isObject(body.contexts) ? Object.keys(body.contexts) : []
     if (!contexts.length) { issues.push(label + ' has no contexts.'); continue }
@@ -474,8 +508,13 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
   }
   const tokens = build(base, perMode, existing, modes, issues, unread)
   const order = [...new Set([...base.keys(), ...Object.values(perMode).flatMap(map => [...map.keys()])])]
-  return { ...check(tokens, existing, modes, base.size + Object.values(perMode).reduce((sum, map) => sum + map.size, 0), issues, unread, groups), order }
+  return { ...check(tokens, existing, modes, base.size + Object.values(perMode).reduce((sum, map) => sum + map.size, 0), issues, unread, groups), order, ...(Object.keys(settings).length ? { settings } : {}) }
 }
+// Where a setting's context applies in CSS (Primer: `(pointer: coarse)`), kept on the modifier as Declar writes it back
+const mediaKey = 'org.declar.media'
+// A token's DTCG node as the source wrote it
+const node = (raw: Raw) => ({ ...(raw.type !== undefined ? { $type: raw.type } : {}), $value: raw.value, ...(raw.description !== undefined ? { $description: raw.description } : {}),
+  ...(raw.deprecated !== undefined ? { $deprecated: raw.deprecated } : {}), ...(raw.extensions !== undefined ? { $extensions: raw.extensions } : {}) })
 
 /** What an import does to a system (design, bugs 1 to 3). One rule: it adds and updates, never deletes.
  *  - Modes only add: the system's modes stay, in their order, and the source's new ones follow. A token keeps its values in modes
@@ -487,7 +526,7 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
 const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : isObject(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value
 const same = (a: unknown, b: unknown) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b))
 export type ImportPlan = { changes: Change[]; replaced: string[]; added: string[]; matching: number; clashes: { key: string; from: Token['type']; to: Token; }[]; missing: { key: string; mode: string }[] }
-type Imported = { tokens: System['tokens']; modes?: string[]; unread?: System['unread']; groups?: System['groups']; order?: string[] }
+type Imported = { tokens: System['tokens']; modes?: string[]; unread?: System['unread']; groups?: System['groups']; order?: string[]; settings?: System['settings'] }
 /** The order an import leaves (D072): the source's own into a system with no tokens yet; into one that keeps an order, the new
  *  ones after it. A system that has tokens in name order keeps name order. */
 export function orderAfter(result: Imported, system: System) {
@@ -520,7 +559,8 @@ export function importPlan(result: Imported, system: System): ImportPlan {
   // D072: values kept as written and the groups' own words come in too; nothing in the source is left out
   const kept: Change[] = [
     ...Object.entries(result.unread ?? {}).filter(([id, value]) => !same(system.unread?.[id], value)).map(([id, value]) => ({ kind: 'unread' as const, id, value })),
-    ...Object.entries(result.groups ?? {}).filter(([id, value]) => !same(system.groups?.[id], value)).map(([id, value]) => ({ kind: 'group' as const, id, value }))]
+    ...Object.entries(result.groups ?? {}).filter(([id, value]) => !same(system.groups?.[id], value)).map(([id, value]) => ({ kind: 'group' as const, id, value })),
+    ...Object.entries(result.settings ?? {}).filter(([id, value]) => !same(system.settings?.[id], value)).map(([id, value]) => ({ kind: 'setting' as const, id, value }))]
   const order = orderAfter(result, system)
   const ordered: Change[] = order && order.join('\n') !== (system.order ?? []).join('\n') ? [{ kind: 'order', id: 'order', value: order }] : []
   plan.changes = [...modeChange, ...replacing, ...adding, ...kept, ...ordered]
@@ -570,10 +610,24 @@ export function writeDtcg(system: System, mode?: string) {
   return JSON.stringify(tree(entries(system, mode), system.groups), null, 2) + '\n'
 }
 
+// Token nodes by dot path, nested into a DTCG tree (a group's own token is its $root)
+function nest(values: Record<string, Record<string, unknown>>) {
+  const root: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(values)) {
+    let at = root
+    for (const part of key.split('.')) at = (at[part] ??= {}) as Record<string, unknown>
+    at.$root = value
+  }
+  const simplify = (group: Record<string, unknown>): Record<string, unknown> => Object.keys(group).length === 1 && isObject(group.$root) ? group.$root
+    : Object.fromEntries(Object.entries(group).map(([key, value]) => [key, key === '$root' ? value : simplify(value as Record<string, unknown>)]))
+  return simplify(root)
+}
+
 /** One DTCG resolver document: the first mode as a set, the other modes as contexts of one "mode" modifier. */
 export function writeResolver(system: System) {
   const modes = modesOf(system)
-  if (modes.length < 2) return writeDtcg(system)
+  const settings = Object.entries(system.settings ?? {})
+  if (modes.length < 2 && !settings.length) return writeDtcg(system)
   // Each other mode's context overrides only the values it changes: type and value, no words or flags
   const contexts = Object.fromEntries(modes.map((mode, index) => [mode, index === 0 ? [] : [tree(entries(system, mode, values => !!values && Object.hasOwn(values, mode)).map(([key, type, value]): Entry => [key, type, value, '']))]]))
   return JSON.stringify({
@@ -581,8 +635,17 @@ export function writeResolver(system: System) {
     version: '2025.10',
     name: system.name,
     sets: { tokens: { sources: [tree(entries(system), system.groups)] } },
-    modifiers: { mode: { contexts, default: modes[0] } },
-    resolutionOrder: [{ $ref: '#/sets/tokens' }, { $ref: '#/modifiers/mode' }]
+    modifiers: {
+      ...(modes.length > 1 ? { mode: { contexts, default: modes[0] } } : {}),
+      // Each setting as its source wrote it (D075), with where each context applies in CSS
+      ...Object.fromEntries(settings.map(([name, setting]) => {
+        const media = Object.fromEntries(Object.entries(setting.contexts).flatMap(([context, item]) => item.media !== undefined ? [[context, item.media]] : []))
+        const extensions = { ...setting.extensions, ...(Object.keys(media).length ? { [mediaKey]: media } : {}) }
+        return [name, { ...(setting.description !== undefined ? { description: setting.description } : {}), contexts: Object.fromEntries(Object.entries(setting.contexts).map(([context, item]) => [context, Object.keys(item.values).length ? [nest(item.values)] : []])),
+          default: setting.default, ...(Object.keys(extensions).length ? { $extensions: extensions } : {}) }]
+      }))
+    },
+    resolutionOrder: [{ $ref: '#/sets/tokens' }, ...(modes.length > 1 ? [{ $ref: '#/modifiers/mode' }] : []), ...settings.map(([name]) => ({ $ref: '#/modifiers/' + name }))]
   }, null, 2) + '\n'
 }
 
@@ -612,7 +675,7 @@ const block = (selector: string, lines: string[], indent = '') => indent + selec
  */
 export function writeCss(system: System, only?: string) {
   // One mode alone (Export): every token on :root with that mode's value
-  if (only) return block(':root', declarations(system, modesOf(system)[0] === only ? undefined : only, true))
+  if (only) return block(':root', declarations(system, modesOf(system)[0] === only ? undefined : only, true)) + settingBlocks(system)
   let css = block(':root', declarations(system))
   for (const mode of modesOf(system).slice(1)) {
     const lines = declarations(system, mode)
@@ -620,7 +683,14 @@ export function writeCss(system: System, only?: string) {
     css += '\n' + block('[data-theme="' + modeSlug(mode) + '"]', lines)
     if (modeSlug(mode) === 'dark') css += '\n@media (prefers-color-scheme: dark) {\n' + block(':root:not([data-theme]), [data-theme="system"]', lines, '  ') + '}\n'
   }
-  return css
+  return css + settingBlocks(system)
+}
+// Each setting's context where its source applies it (D075; Primer: `@media (pointer: coarse)`), with the values it gives
+function settingBlocks(system: System) {
+  return Object.values(system.settings ?? {}).flatMap(setting => Object.values(setting.contexts)).filter(context => context.media && Object.keys(context.values).length).map(context => {
+    const lines = inOrder(system, Object.entries(context.values)).map(([key, item]) => cssName(key) + ': ' + valueText((item.$type ?? system.tokens[key]?.type) as Token['type'], item.$value, target => 'var(' + cssName(target) + ')', true))
+    return '\n@media ' + context.media + ' {\n' + block(':root', lines, '  ') + '}\n'
+  }).join('')
 }
 
 export function writeDesign(system: System) {

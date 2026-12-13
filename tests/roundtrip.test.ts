@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { applyChanges, emptySystem, importChanges, importTokens, writeDtcg, writeResolver, type Change } from '../shared/system.ts'
+import { applyChanges, emptySystem, importChanges, importTokens, writeCss, writeDtcg, writeResolver, type Change } from '../shared/system.ts'
 
 import { flatten, modes } from './dtcg-compare.ts'
 
@@ -46,4 +46,28 @@ test('source order: groups and tokens keep it; a later import adds its new ones 
   const after = applyChanges(named, importChanges(importTokens({ c: { $type: 'number', $value: 3 } }), named))
   assert.equal(after.order, undefined)
   assert.deepEqual(keys(writeDtcg(after)), ['a', 'b', 'c'])
+})
+
+test('a second resolver modifier is a setting: its contexts kept as written, written back, and its @media in the CSS (D075)', () => {
+  const doc = {
+    version: '2025.10', sets: { tokens: { sources: [{ size: { $type: 'dimension', small: { $value: { value: 4, unit: 'px' } }, target: { $value: '{size.small}' } } }] } },
+    modifiers: {
+      mode: { contexts: { Light: [], Dark: [] }, default: 'Light' },
+      pointer: { contexts: { fine: [{ size: { target: { $type: 'dimension', $value: '{size.small}', $description: 'Mouse' } } }], coarse: [{ size: { target: { $type: 'dimension', $value: { value: 44, unit: 'px' }, $description: 'Touch' } } }] },
+        default: 'fine', $extensions: { 'org.declar.media': { fine: '(pointer: fine)', coarse: '(pointer: coarse)' } } }
+    },
+    resolutionOrder: [{ $ref: '#/sets/tokens' }, { $ref: '#/modifiers/mode' }, { $ref: '#/modifiers/pointer' }]
+  }
+  const result = importTokens(doc)
+  assert.deepEqual(result.issues, [])
+  const system = applyChanges(emptySystem('Pointer'), importChanges(result, emptySystem()))
+  assert.deepEqual(system.modes, ['Light', 'Dark'])
+  assert.deepEqual(system.settings?.pointer.contexts.coarse, { values: { 'size.target': { $type: 'dimension', $value: { value: 44, unit: 'px' }, $description: 'Touch' } }, media: '(pointer: coarse)' })
+  assert.equal(system.tokens['size.target'].value, '{size.small}', 'the default context leaves the token as it is')
+  const again = JSON.parse(writeResolver(system))
+  assert.deepEqual(again.modifiers.pointer, doc.modifiers.pointer)
+  assert.deepEqual(again.resolutionOrder, doc.resolutionOrder)
+  assert.match(writeCss(system), /@media \(pointer: coarse\) \{\n  :root \{\n    --size-target: 44px;\n  \}\n\}/)
+  // Read again: the same system
+  assert.deepEqual(applyChanges(emptySystem('Pointer'), importChanges(importTokens(again), emptySystem())).settings, system.settings)
 })

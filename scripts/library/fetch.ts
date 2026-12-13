@@ -10,7 +10,7 @@ const cache = process.env.DECLAR_LIBRARY_CACHE || join(tmpdir(), 'declar-library
 // The files the Library converters read from each package, kept in tests/fixtures/packages so the round-trip tests never
 // need the network (npm run fixtures:library writes them from the registry)
 export const fixtureFiles: Record<string, string[]> = {
-  '@primer/primitives': ['package.json', 'LICENSE', 'dist/docs', 'src/tokens/base/color'],
+  '@primer/primitives': ['package.json', 'LICENSE', 'dist/docs', 'dist/css/functional/size/size-fine.css', 'dist/css/functional/size/size-coarse.css', 'src/tokens/base/color'],
   tailwindcss: ['package.json', 'LICENSE', 'theme.css']
 }
 export const fixtureOf = (name: string, version: string) => fileURLToPath(new URL('../../tests/fixtures/packages/' + name.replace(/[@/]/g, '_') + '-' + version + '.tgz', import.meta.url))

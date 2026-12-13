@@ -61,6 +61,8 @@ export function describe(system: Pick<System, 'modes'>, proposal: Pick<Proposal,
     }
     // The source's token order (D072) rides with an import unseen: no design frame draws a row for it (dropped below)
     if (change.kind === 'order') return { icon: 'list-bullets', name: 'Token order', what: '', kind: change.kind, index }
+    // A second setting (D075) rides unseen too, until a frame draws one (build questions, D072 lossless sources)
+    if (change.kind === 'setting') return { icon: 'sliders-horizontal', name: change.id, what: '', kind: change.kind, index }
     if (change.kind === 'modes') {
       const now = (before as string[] | null) ?? [], next = change.value ?? []
       return { icon: 'circle-half', name: 'Modes', what: (now.length ? now.join(', ') : 'One mode') + ' → ' + (next.length ? next.join(', ') : 'one mode'), kind: change.kind, index }
@@ -69,7 +71,7 @@ export function describe(system: Pick<System, 'modes'>, proposal: Pick<Proposal,
     const lines = [...new Set(edits.map(edit => edit.line))].sort((a, b) => a - b)
     const what = lines.length === 1 ? 'line ' + lines[0] : lines.length ? 'lines ' + lines[0] + ' to ' + lines[lines.length - 1] + ' · ' + plural(lines.length, 'line') : 'no lines'
     return { icon: /\.(css|scss|less)$/.test(change.id) ? 'file-css' : 'file-code', name: change.id, what, kind: change.kind, index }
-  }).filter(row => row.kind !== 'order')
+  }).filter(row => row.kind !== 'order' && row.kind !== 'setting')
 }
 const list = (items: string[]) => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0] ?? ''
 function valuesLine(system: Pick<System, 'modes'>, token: Token) {

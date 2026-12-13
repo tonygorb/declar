@@ -197,7 +197,7 @@ function App() {
            }} /> :
            view === 'overview' ? <Overview workspace={workspace} openView={navigate} pick={pick} publish={() => openDialog('publish')} doExport={() => openDialog('export')} /> :
            view === 'changes' ? <Changes proposals={workspace.proposals} pick={pick} /> :
-           selected ? <Detail system={workspace.system} keyName={selected} back={() => setSelected('')} edit={change => { if (change.kind !== 'modes' && change.kind !== 'code' && change.kind !== 'group' && change.kind !== 'unread' && change.kind !== 'order') openEditor(change.kind, change) }} attach={showComposer} pick={pick} /> :
+           selected ? <Detail system={workspace.system} keyName={selected} back={() => setSelected('')} edit={change => { if (change.kind !== 'modes' && change.kind !== 'code' && change.kind !== 'group' && change.kind !== 'unread' && change.kind !== 'order' && change.kind !== 'setting') openEditor(change.kind, change) }} attach={showComposer} pick={pick} /> :
            <Entries key={view} system={workspace.system} kind={kindForView[view]} select={pick} add={() => openEditor(kindForView[view])} doImport={() => openDialog('import')} />}
         </div>
         </div>

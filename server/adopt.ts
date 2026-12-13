@@ -69,7 +69,7 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
     for (const [key] of own) from[key] = part.file
     files.push({ file: part.file, tokens: own.length, colors: own.filter(([, token]) => token.type === 'color').length })
     if (!merged) { merged = { ...result, issues: [...part.issues, ...result.issues] }; continue }
-    merged = { ...merged, tokens: { ...merged.tokens, ...Object.fromEntries(own) }, unread: { ...result.unread, ...merged.unread }, groups: { ...result.groups, ...merged.groups }, order: [...new Set([...(merged.order ?? []), ...(result.order ?? [])])], modes: [...(merged.modes ?? []), ...(result.modes ?? []).filter(mode => !(merged!.modes ?? []).includes(mode))], issues: [...merged.issues, ...part.issues.map(issue => part.file + ': ' + issue), ...result.issues.map(issue => part.file + ': ' + issue)] }
+    merged = { ...merged, tokens: { ...merged.tokens, ...Object.fromEntries(own) }, unread: { ...result.unread, ...merged.unread }, groups: { ...result.groups, ...merged.groups }, settings: { ...result.settings, ...merged.settings }, order: [...new Set([...(merged.order ?? []), ...(result.order ?? [])])], modes: [...(merged.modes ?? []), ...(result.modes ?? []).filter(mode => !(merged!.modes ?? []).includes(mode))], issues: [...merged.issues, ...part.issues.map(issue => part.file + ': ' + issue), ...result.issues.map(issue => part.file + ': ' + issue)] }
   }
   return { result: merged!, from, files: files.filter(file => file.tokens) }
 }

@@ -189,8 +189,8 @@ export function GroupList({ groups, tokens, kept = {}, strip, tag }: { groups: [
         {!!swatches.length && <span className="st">{swatches.map(id => <i key={id} style={{ background: shade(id) }} />)}</span>}{tag?.(group)}
         <span className="sp" /><small>{list.length.toLocaleString('en-US')}</small><Icon name="caret-right" size={14} /></button>
       {shown && <div className="rows">{list.slice(0, more[group] ? list.length : rows).map(id => <div className="row" key={id}>
-        {kept[id] ? <><span /><span className="n">{id}</span><span className="v" title={'Kept as written · ' + kept[id].reason}>{keptText(kept[id].value)}</span></>
-          : <>{tokens[id].type === 'color' ? <i style={{ background: shade(id) }} /> : <span />}<span className="n">{id}</span><span className="v">{display(id)}</span></>}</div>)}
+        {kept[id] ? <><span /><span className="n">{kept[id].name ?? id}</span><span className="v" title={'Kept as written · ' + kept[id].reason}>{keptText(kept[id].value)}</span></>
+          : <>{tokens[id].type === 'color' ? <i style={{ background: shade(id) }} /> : <span />}<span className="n">{tokens[id].name ?? id}</span><span className="v">{display(id)}</span></>}</div>)}
         {list.length > rows && !more[group] && <button className="d-btn quiet more" onClick={() => setMore({ ...more, [group]: true })}>Show all {list.length.toLocaleString('en-US')}</button>}</div>}
     </div>
   })}</div>

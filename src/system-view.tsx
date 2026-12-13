@@ -172,9 +172,9 @@ export function Detail({ system, keyName, back, edit, attach, pick }: { system: 
 }
 
 export function Editor({ existing, kind, close, save, busy, error }: { existing?: Change; kind: EntryKind; close: () => void; save: (draft: Draft) => void; busy: boolean; error: string }) {
-  const original = existing && existing.kind !== 'group' && existing.kind !== 'unread' ? existing.value : undefined
+  const original = existing && existing.kind !== 'group' && existing.kind !== 'unread' && existing.kind !== 'setting' ? existing.value : undefined
   const [key, setKey] = useState(existing?.id || '')
-  const [name, setName] = useState(original && 'name' in original ? original.name : '')
+  const [name, setName] = useState(original && 'name' in original ? original.name ?? '' : '')
   const [desc, setDesc] = useState(original && 'description' in original ? original.description : '')
   const [source, setSource] = useState(original && 'source' in original ? original.source : '')
   const [story, setStory] = useState(original && 'story' in original ? original.story : '')

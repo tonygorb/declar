@@ -72,6 +72,7 @@ export function libraryChange(id: string, themes: 'all' | 'default'): Draft {
     // D072: what Declar can't read yet, the groups' own words and the source's order come in too
     ...Object.entries(system.unread ?? {}).map(([key, value]) => ({ kind: 'unread' as const, id: key, value })),
     ...Object.entries(system.groups ?? {}).map(([key, value]) => ({ kind: 'group' as const, id: key, value })),
+    ...Object.entries(system.settings ?? {}).map(([key, value]) => ({ kind: 'setting' as const, id: key, value })),
     ...(system.order?.length ? [{ kind: 'order' as const, id: 'order' as const, value: system.order }] : [])
   ]
   const { counts } = entry

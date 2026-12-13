@@ -95,7 +95,9 @@ export function ModePick({ modes, mode, setMode }: { modes: string[]; mode: stri
 }
 
 export const colsFor = (n: number, compact: boolean) => compact ? 'minmax(0,1fr) auto' : n === 2 ? 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)' : 'minmax(160px,1fr) ' + Array(Math.max(n, 1)).fill('minmax(0,260px)').join(' ')
-export const matches = (q: string, ...texts: string[]) => !q.trim() || texts.some(text => text.toLowerCase().includes(q.trim().toLowerCase()))
+// A name matches in its dotted and its hyphenated form alike (D072: bgColor.success.emphasis is bgColor-success-emphasis)
+const searchable = (text: string) => text.toLowerCase().replace(/[.\-/]/g, '-')
+export const matches = (q: string, ...texts: string[]) => !q.trim() || texts.some(text => searchable(text).includes(searchable(q.trim())))
 
 
 export const Frame = ({ p, children, seg, on, onSeg }: { p: AreaProps; children: ReactNode; seg?: string[]; on?: string; onSeg?: (value: string) => void }) => {
