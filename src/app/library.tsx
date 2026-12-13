@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import type { LibraryData, LibraryEntry } from '../../server/library.ts'
 import { cssValue, resolveToken, type Proposal, type Token } from '../../shared/system.ts'
 import type { ChatMessage, Repo, Workspace } from '../../shared/workspace.ts'
-import { api } from '../api.ts'
+import { api, knownRepos, readRepos } from '../api.ts'
 import './library.css'
 import { Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { areaOf, plural } from './model.ts'
@@ -69,10 +69,12 @@ export const FolderRow = ({ onChoose }: { onChoose: () => void }) => <div classN
   <button className="d-btn on-window" onClick={onChoose}>Choose</button></div>
 
 export function useRepoChoice(initial?: Repo, first?: boolean) {
-  const [repo, setRepo] = useState<Repo | undefined>(initial)
-  const [searched, setSearched] = useState(false)
+  // The repos read before (readRepos): the row opens final instead of "Looking for repos…" swapping to a repo
+  const known = knownRepos()
+  const [repo, setRepo] = useState<Repo | undefined>(() => initial ?? (first ? undefined : known?.[0]))
+  const [searched, setSearched] = useState(!!known)
   const [error, setError] = useState('')
-  useEffect(() => { void api.repos().then(list => setRepo(current => current ?? (first ? undefined : list[0]))).catch(e => setError(e.message)).finally(() => setSearched(true)) }, [])
+  useEffect(() => { void readRepos().then(list => { if (!known) setRepo(current => current ?? (first ? undefined : list[0])) }).catch(e => setError(e.message)).finally(() => setSearched(true)) }, [])
   const choose = async () => {
     setError('')
     try {

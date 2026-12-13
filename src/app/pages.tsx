@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { searchSystem, writeCss, writeDtcg, type ExportFormat } from '../../shared/system.ts'
 import { versionOf, type Connections, type Profile, type Project, type Repo, type Thread, type Workspace } from '../../shared/workspace.ts'
-import { api } from '../api.ts'
+import { api, knownRepos, readRepos, type FoundRepo } from '../api.ts'
 import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { FolderRow } from './library.tsx'
 import { authorName, counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
@@ -99,9 +99,11 @@ export function AccountMenu({ github, close, onSettings, onShortcuts, inRail, on
 // New project (sc-new-project, sc-new-project-blank): Blank makes the system its own folder (D056), with no app needed yet;
 // every other way starts from a repo that exists.
 export function NewProject({ close, onCreate, onBlank, initialWay, first }: { close: () => void; onCreate: (repo: Repo, way: Way) => Promise<void>; onBlank: (path: string) => Promise<void>; initialWay?: Way; first?: boolean }) {
-  const [repos, setRepos] = useState<(Repo & { modified: number; held?: number })[]>()
-  const [repo, setRepo] = useState<Repo & { held?: number }>()
-  const [way, setWay] = useState<Way>(initialWay || 'code')
+  // Opens with its folder row final: the repos read before (readRepos), so nothing swaps or moves after it shows
+  const known = knownRepos()
+  const [repos, setRepos] = useState<FoundRepo[] | undefined>(known)
+  const [repo, setRepo] = useState<(Repo & { held?: number }) | undefined>(() => first ? undefined : known?.[0])
+  const [way, setWay] = useState<Way>(initialWay || (!first && known?.[0]?.held ? 'check' : 'code'))
   // A repo that already has a system (D065, sc-new-project-existing): the row says so, every way drafts on top, Check leads
   const held = repo?.held
   // Blank makes a new folder; on a repo with a system it keeps that system as it is
@@ -111,7 +113,7 @@ export function NewProject({ close, onCreate, onBlank, initialWay, first }: { cl
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // The first project (D068, sc-first-run-skip): no folder is assumed; the row asks for the app's folder
-  useEffect(() => { void api.repos().then(list => { setRepos(list); if (!first) pick(list[0]) }).catch(e => setError(e.message)) }, [])
+  useEffect(() => { void readRepos().then(list => { if (!known) { setRepos(list); if (!first) pick(list[0]) } }).catch(e => { setRepos([]); setError(e.message) }) }, [])
   useEffect(() => { if (blank && !place) void api.blankPlace().then(found => setPlace(found.path), e => setError(e.message)) }, [blank, place])
   const choose = async () => {
     setError('')
@@ -132,6 +134,8 @@ export function NewProject({ close, onCreate, onBlank, initialWay, first }: { cl
   const V = 'version ' + held
   const on = (id: Way) => held ? { blank: 'Keeps ' + V + ' as it is; add to it later', code: 'This repo’s styles, as a change to ' + V, figma: 'A .fig or variables export, as a change to ' + V,
     library: 'An open system, as a change to ' + V, references: 'Links or images, drafted as a change to ' + V, check: 'See what to fix in ' + V }[id] : ways.find(w => w.id === id)!.line
+  // Never read before (the app's first seconds): show once the row is known, rather than swap it in front of you
+  if (!repos) return null
   return <Dialog title="New project" lede={held ? 'This repo has a system. Every way in drafts a change; nothing is overwritten.' : blank ? 'Nothing changes until you approve.' : first ? 'Your first project needs its folder. Nothing changes until you approve.' : 'One project, one repo. Nothing changes until you approve.'} icon="folder-simple" close={close}>
     {blank
       ? <div className="repo"><span className="oi"><RepoTile /></span>

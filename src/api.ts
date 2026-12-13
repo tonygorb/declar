@@ -140,3 +140,15 @@ export async function stream<T>(path: string, payload: unknown, apply: (event: T
 }
 
 export type PublishPreview = { slug: string; base: string; head: string; revision: string; before: string; after: string; retry: boolean }
+
+/** The repos on this computer, read once and kept (13 Dec): New project and Duplicate open with their folder row
+ *  already final, instead of "Looking for repos…" swapping to a repo (and its lede and recommended way) half a second
+ *  later. Each open reads again in the background for the next one. */
+export type FoundRepo = Repo & { modified: number; held?: number }
+let foundRepos: FoundRepo[] | undefined
+let readingRepos: Promise<FoundRepo[]> | undefined
+export const knownRepos = () => foundRepos
+export function readRepos() {
+  readingRepos ??= api.repos().then(list => { foundRepos = list; return list }).finally(() => { readingRepos = undefined })
+  return readingRepos
+}

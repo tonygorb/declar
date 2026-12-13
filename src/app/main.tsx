@@ -5,7 +5,7 @@ import './fonts.css'
 import { modesOf, writeCss } from '../../shared/system.ts'
 import { starterSystem } from '../../shared/starter.ts'
 import { defaultProfile, type Boot, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Workspace } from '../../shared/workspace.ts'
-import { api, isExample, isPublic } from '../api.ts'
+import { api, isExample, isPublic, readRepos } from '../api.ts'
 import { AgentDraft, AgentsSection, ConnectDialog } from './agents.tsx'
 import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.tsx'
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
@@ -66,6 +66,8 @@ function App() {
   useScrollMemory(JSON.stringify({ ...route, entry: undefined }))
   const areaUi = useAreaUi(route)
   const [boot, setBoot] = useState<Boot>()
+  // Read the repos once at start, so New project and Duplicate open with their folder row final (readRepos)
+  useEffect(() => { void readRepos().catch(() => undefined) }, [])
   const [profile, setProfile] = useState<Profile>(defaultProfile)
   const [connections, setConnections] = useState<Connections>()
   const [projects, setProjects] = useState<Project[]>([])
@@ -91,7 +93,10 @@ function App() {
 
   // No project of your own yet: only the example is listed (D068); writing anything first asks for a folder
   const first = projects.every(p => isExample(p.id))
-  const loadProjects = useCallback(() => api.projects().then(setProjects).catch(() => undefined), [])
+  // Until the project list is read, `first` can't be known: an empty list reads as a first run, and a dialog opened in
+  // that moment would swap its folder row once the list arrives (13 Dec). Folder dialogs wait for it.
+  const [projectsRead, setProjectsRead] = useState(false)
+  const loadProjects = useCallback(() => api.projects().then(list => { setProjects(list); setProjectsRead(true) }).catch(() => undefined), [])
   const loadConnections = useCallback(() => { void api.connections().then(setConnections).catch(() => undefined) }, [])
   useEffect(() => {
     void api.boot().then(result => {
@@ -298,9 +303,9 @@ function App() {
     {accountMenu}
     {overlay === 'search' && <Search close={close} projects={projects} workspace={workspace} threads={conversation.list} onEntry={onEntry} />}
     {overlay === 'shortcuts' && <ShortcutsDialog close={close} />}
-    {overlay === 'new' && <NewProject close={close} initialWay={newWay} first={first} onBlank={async path => { const made = await api.createBlank(path); await loadProjects(); setOverlay(''); go({ page: 'project', id: made.repo.id, area: 'overview' }) }} onCreate={(repo, way) => way === 'code' ? Promise.resolve(openCode(repo)) : create(repo, way)} />}
+    {overlay === 'new' && projectsRead && <NewProject close={close} initialWay={newWay} first={first} onBlank={async path => { const made = await api.createBlank(path); await loadProjects(); setOverlay(''); go({ page: 'project', id: made.repo.id, area: 'overview' }) }} onCreate={(repo, way) => way === 'code' ? Promise.resolve(openCode(repo)) : create(repo, way)} />}
     {overlay === 'code-import' && <CodeImportDialog initial={codeRepo} close={close} onImport={importCode} />}
-    {overlay === 'duplicate' && duplicating && <DuplicateDialog entry={duplicating} initial={into} first={first} close={close}
+    {overlay === 'duplicate' && duplicating && projectsRead && <DuplicateDialog entry={duplicating} initial={into} first={first} close={close}
       onDuplicated={(repo, proposal) => { close(); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: proposal.id }) }} />}
     {overlay === 'references' && <ReferencesDialog initial={into} close={close} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
     {files.dialog && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
