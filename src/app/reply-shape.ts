@@ -13,15 +13,21 @@ export const hexRe = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|(?=[0-9]*[a-f])[0-9a-f]{3})(?!
 function splitHex(nodes: Node[]): Node[] {
   return nodes.flatMap(node => {
     if (node.type !== 'text') return [node]
+    const value = node.value!
     const out: Node[] = []
     let at = 0
-    for (const match of node.value!.matchAll(hexRe)) {
-      if (match.index! > at) out.push(text(node.value!.slice(at, match.index)))
-      out.push(el('span', { className: ['d-hex'], dataHex: match[0] }, [text(match[0])]))
-      at = match.index! + match[0].length
+    for (const match of value.matchAll(hexRe)) {
+      // The punctuation touching the chip stays on its line with it ("(#f5f1f0)" never breaks after the parenthesis:
+      // usability b1-redo-return-96dfbe0), as one unbreakable span
+      const start = match.index!, end = start + match[0].length
+      const before = /[^\s]*$/.exec(value.slice(at, start))![0], after = /^[^\s#]*/.exec(value.slice(end))![0]
+      if (start - before.length > at) out.push(text(value.slice(at, start - before.length)))
+      const chip = el('span', { className: ['d-hex'], dataHex: match[0] }, [text(match[0])])
+      out.push(before || after ? el('span', { className: ['d-nw'] }, [...(before ? [text(before)] : []), chip, ...(after ? [text(after)] : [])]) : chip)
+      at = end + after.length
     }
     if (!out.length) return [node]
-    if (at < node.value!.length) out.push(text(node.value!.slice(at)))
+    if (at < value.length) out.push(text(value.slice(at)))
     return out
   })
 }

@@ -142,6 +142,8 @@ const changes = [
   ...(radii.length ? [...new Set(radii)].slice(0, 3) : [8]).map((v, i) => dimension('radius.' + ['control', 'panel', 'sheet'][i], v)),
   { kind: 'token', id: 'text.body', value: { type: 'typography', value: { fontFamily: '{font.ui}', fontSize: { value: 15, unit: 'px' }, fontWeight: 400, letterSpacing: { value: 0, unit: 'px' }, lineHeight: 1.5 }, description: '' } }
 ]
+// FAKE_CLAUDE_COLLAPSE: a revision that makes ink.muted the same as ink.primary in Dark, as an agent's "less Linear" did
+if (process.env.FAKE_CLAUDE_COLLAPSE) changes.splice(changes.findIndex(c => c.id === 'ink.muted'), 1, color('ink.muted', '{color.mid}', '{color.paper}'))
 await new Promise(done => setTimeout(done, Number(process.env.FAKE_CLAUDE_DELAY_MS || 0)))
 const client = new Client({ name: 'fake-claude', version: '0' })
 await client.connect(new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...process.env } }))

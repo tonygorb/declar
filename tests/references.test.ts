@@ -226,3 +226,19 @@ test('a variable declared for a theme keeps the theme', () => {
   assert.deepEqual(facts.themes, { '--bg-dark': 'dark' })
   assert.equal(facts.colors.find(item => item.hex === '#08090a')?.theme, 'dark')
 })
+
+// b1-redo-return-96dfbe0: a revision that collapses distinct colors is sent back to the agent before anyone sees it
+test('a revision that merges colors the person didn’t ask to merge is never shown', async () => {
+  const target = repo('guard')
+  await run(target, { text: 'Start from settings-dark.png.', references: [image] })
+  const first = store.workspace(target).proposals[0]
+  const thread = store.threads(target)[0]
+  process.env.FAKE_CLAUDE_COLLAPSE = '1'
+  let events: Awaited<ReturnType<typeof run>> = []
+  try { events = await run(target, { text: 'Less like the screenshot, keep everything else.', thread: thread.id }) } finally { delete process.env.FAKE_CLAUDE_COLLAPSE }
+  const [draft] = store.workspace(target).proposals
+  assert.equal(store.workspace(target).proposals.length, 1)
+  assert.equal(draft.revised, undefined, 'the draft is as it was')
+  assert.deepEqual(draft.changes, first.changes)
+  assert.match(events.filter(event => event.type === 'error').map(event => event.text).join(' '), /ink\.primary, ink\.muted are all #[0-9a-f]{6} in Dark now; before they were 2 different values\. Keep them distinct/)
+})

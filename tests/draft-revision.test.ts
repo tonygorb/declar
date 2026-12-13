@@ -39,6 +39,11 @@ test('a follow-up folds into the pending draft, and Undo revision restores it', 
   assert.deepEqual(all[0].changes.map(change => change.id), ['space.1', 'space.2'])
   assert.equal(all[0].revised, undefined)
   assert.equal(all[0].rationale, 'From the references.')
-  assert.deepEqual(store.threads(repo)[0].messages[0].next?.map(step => step.label), ['Apply'], 'Undo revision goes once used')
+  // The revision's reply stays as history; Declar answers with a new turn and the draft reply's own next steps (13 Dec 20:25)
+  const messages = store.threads(repo)[0].messages
+  assert.equal(messages[0].text, 'Revised.')
+  assert.equal(messages[0].next, undefined, 'only the latest turn keeps next steps')
+  assert.deepEqual(messages.slice(1).map(message => [message.role, message.text]), [['user', 'Undo revision'], ['assistant', 'Undone. The draft is back to before the revision. Still one change, nothing applied.']])
+  assert.deepEqual(messages[2].next?.map(step => step.label), ['Apply', 'Redo colors', 'Redo type'])
   assert.throws(() => store.undoRevision(repo, draft.id), /no revision/)
 })

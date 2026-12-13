@@ -101,7 +101,9 @@ export function roleOf(key: string, token: Token): Role | undefined {
   if (onFill(key)) return 'on'
   if (last === 'focus' || last === 'ring' && parts.length > 1) return 'ring'
   if (first === 'feedback') return /soft|subtle|bg|muted/.test(parts.slice(1).join('.')) ? undefined : 'text'
-  if (first === 'action') return last === 'text' ? 'text' : undefined
+  // An action.* token is text when a name part says so (action.text, action.link, action.fg); the rest are fills that on-tokens
+  // go on (build questions, "Contrast: action fills vs action text")
+  if (first === 'action') return segments.slice(1).flatMap(words).some(word => ['text', 'link', 'fg', 'foreground', 'ink'].includes(word)) ? 'text' : undefined
   const all = segments.flatMap(words)
   if (textWords.has(first) || last === 'foreground' || last === 'text' || last === 'ink' || all.some(word => word === 'fg' || word === 'text')) return 'text'
   // A surface word alone is a surface (Starter's page, window; shadcn's card, sidebar); inside a longer name it is a scope, so
@@ -205,4 +207,16 @@ export function contrastNote(system: System) {
   const named = fails.slice(0, 3).map(({ pair, mode, ratio }) => pair.fg + ' on ' + pair.bg + (mode ? ' in ' + mode : '') + ' is ' + ratioText(ratio) + ', below ' + pair.need + (pair.kind === 'ring' ? ' for a focus ring' : ' for text'))
   const pairs = new Set(fails.map(f => f.pair.fg + ' ' + f.pair.bg)).size
   return (pairs === 1 ? 'One pair fails contrast: ' : pairs + ' pairs fail contrast, for example ') + named.join('; ') + '. Apply stays on; Color › Contrast lists them.'
+}
+
+/** How many pairs fail contrast */
+export const failingPairs = (system: System) => contrastPairs(system).filter(pair => Object.values(pair.modes).some(m => m && !m.pass)).length
+/** After a revision Declar measures the draft itself and says what changed, from the run (b1-redo-return-96dfbe0: the agent
+ *  called 11 fails, up from 5, "slightly under"): "Contrast: 11 pairs fail now, 5 before this revision." then the lowest ones */
+export function contrastChangeNote(before: System, after: System) {
+  const was = failingPairs(before), now = failingPairs(after)
+  if (!was && !now) return ''
+  const lead = 'Contrast: ' + (now === 0 ? 'no pair fails now' : now === 1 ? '1 pair fails now' : now + ' pairs fail now') + ', ' + (was === now ? 'the same as' : String(was)) + ' before this revision.'
+  const detail = contrastNote(after).replace(/^(One pair fails contrast: |\d+ pairs fail contrast, for example )/, '').replace(/ Apply stays on; Color › Contrast lists them\.$/, '')
+  return lead + (now ? ' The lowest: ' + detail + ' Apply stays on; Color › Contrast lists them.' : '')
 }

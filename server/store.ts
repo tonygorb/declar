@@ -348,10 +348,17 @@ export function undoRevision(repo: Repo, id: string) {
     delete item.revised
     write(area(repo, 'proposals.json'), all)
   })
-  // The reply that offered Undo revision keeps Apply only
+  // Declar answers in the conversation like any next step (build questions, "Undo revision, and pending signs", 13 Dec 20:25):
+  // the revision's reply stays as it was, and a new turn says what happened, with the draft reply's own next steps
   for (const thread of threads(repo)) {
     const last = thread.messages[thread.messages.length - 1]
-    if (last?.proposals?.includes(id) && last.next?.some(step => step.action === 'undo-revision')) { last.next = last.next.filter(step => step.action !== 'undo-revision'); saveThread(repo, thread) }
+    if (!last?.proposals?.includes(id) || !last.next?.some(step => step.action === 'undo-revision')) continue
+    for (const message of thread.messages) if (message.next) message.next = undefined
+    thread.messages.push({ role: 'user', text: 'Undo revision' }, {
+      role: 'assistant', text: 'Undone. The draft is back to before the revision. Still one change, nothing applied.', proposals: [id], at: new Date().toISOString(),
+      next: [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }]
+    })
+    saveThread(repo, thread)
   }
   return workspace(repo)
 }

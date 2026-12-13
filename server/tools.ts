@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -6,9 +6,10 @@ import { z } from 'zod'
 import { cssName, exportName, hexColor, importPlan, modesOf, exportSystem, importTokens, proposalInput, resolveToken, searchSystem, tokenValue, validateSystem, type EntryKind, type System } from '../shared/system.ts'
 import { contrastPairs, contrastRatio, measure, needed, ratioText, roleOf, toRgba, type Pair } from '../shared/contrast.ts'
 import type { Repo, TurnStep } from '../shared/workspace.ts'
-import type { Proposal } from '../shared/system.ts'
+import type { Change, Proposal } from '../shared/system.ts'
+import { revisionIssues, type RevisionAsk } from '../shared/revision.ts'
 import { agentNames, agentOf, recordCall } from './agents.ts'
-import { draftProposal, readSystem, readVersion } from './store.ts'
+import { draftProposal, proposalsOf, readSystem, readVersion } from './store.ts'
 import { repoFiles } from './adopt.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
 import { isLibraryRepo } from './library.ts'
@@ -47,12 +48,21 @@ export function summarize(system: System, entry: ReturnType<typeof searchSystem>
 }
 
 // pin: the version a kept-separate app reads (D080, its .declar/link.json); reading tools serve only that version
-type ToolContext = { author?: string; base?: string; pin?: number; origin?: Proposal['origin']; onProposal?: (id: string) => void; onSource?: (key: string) => void }
+type ToolContext = { author?: string; base?: string; pin?: number; guard?: string; origin?: Proposal['origin']; onProposal?: (id: string) => void; onSource?: (key: string) => void }
 export function systemTool(repo: Repo, name: string, data: unknown, context: ToolContext): unknown {
   const { system, revision } = context.pin ? readVersion(repo, context.pin) : readSystem(repo)
   const propose = (input: unknown) => {
     if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only. Tell the person to duplicate it into their repo to change it.')
     checkCode(repo, input)
+    // A revision of a references draft keeps what the person didn't ask to change (shared/revision.ts): otherwise it goes back
+    // to the agent with the reason, before anyone sees it
+    if (context.guard && existsSync(context.guard)) {
+      const { draft, ask } = JSON.parse(readFileSync(context.guard, 'utf8')) as { draft: string; ask: RevisionAsk }
+      const pending = proposalsOf(repo).find(item => item.id === draft && item.status === 'pending')
+      const changes = (input as { changes?: unknown })?.changes
+      const issues = pending && Array.isArray(changes) ? revisionIssues(pending.changes, changes as Change[], ask) : []
+      if (issues.length) throw new Error('Not drafted. ' + issues.join(' ') + ' Call propose_change again with the whole draft.')
+    }
     const proposal = draftProposal(repo, input, context.author || 'External agent', context.base, context.origin)
     context.onProposal?.(proposal.id)
     return { id: proposal.id, title: proposal.title, status: proposal.status }

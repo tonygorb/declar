@@ -72,3 +72,10 @@ test('reference names in the opening message are links; only web addresses ever 
   assert.equal(webHref('javascript:alert(1)'), false)
   assert.equal(webHref('https://linear.app/'), true)
 })
+
+// b1-redo-return-96dfbe0: "warm off-white (\n#f5f1f0)": the chip and the punctuation touching it are one unbreakable span
+test('a color chip keeps the punctuation it touches on its line', () => {
+  const tree = shape('A warm off-white (#f5f1f0), and #fff alone.')
+  assert.deepEqual(classed(tree, 'd-nw').map(text), ['(#f5f1f0),'])
+  assert.deepEqual(classed(tree, 'd-hex').map(text), ['#f5f1f0', '#fff'])
+})

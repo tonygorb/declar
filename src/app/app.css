@@ -188,6 +188,8 @@ html, body { margin: 0; background: var(--page); }
 .d-tk .p { color: var(--ink-3); } .d-tk i { font-style: normal; color: var(--ink-3); } .d-tk i::before { content: "‹"; } .d-tk i::after { content: "›"; } .d-tk i.any::before, .d-tk i.any::after { content: none; }
 .d-tk .d-sw, .d-hex .d-sw { width: 10px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 0.5px var(--black-a20, rgb(0 0 0 / .2)); flex: none; }
 .d-hex { font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+/* A color chip and the punctuation touching it never break apart (usability b1-redo-return-96dfbe0) */
+.d-nw { white-space: nowrap; }
 .d-ans p .d-tk, .d-ans p .d-hex, .d-ans li .d-tk, .d-ans li .d-hex { height: 18px; line-height: 18px; padding: 0 5px; margin: 0 1px; }
 /* a list of names: one block with its label and count, the names as gray pills inside */
 .d-grp { margin: 0 0 12px; padding: 12px; border-radius: var(--r-object); background: var(--object); box-shadow: var(--elev-card); }
