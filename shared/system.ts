@@ -49,6 +49,7 @@ export const componentSchema = z.object({ name: title, description: text, source
 export const guidelineSchema = z.object({ name: title, body: text })
 // Version 2 adds modes and every DTCG 2025.10 type. A system without modes keeps the version its file has,
 // so reading and writing a version 1 file changes nothing.
+const librarySource = z.object({ id: z.string().regex(/^[a-z0-9-]+$/).max(80), version: z.string().min(1).max(40) })
 export const systemSchema = z.object({
   version: z.union([z.literal(1), z.literal(2)]), name: title, description: text.default(''),
   modes: z.array(modeName).max(20).optional(),
@@ -61,10 +62,15 @@ export const systemSchema = z.object({
   // later follow it, in name order.
   order: z.array(id).max(50000).optional(),
   settings: z.record(settingName, settingSchema).optional(),
+  // The Library system and release this system came from (PRD D072 section 4, "When Duplicate opens Replaces"): written when a
+  // Library change is applied, so a later Duplicate of a different release of the same system opens Replaces
+  library: librarySource.optional(),
   components: z.record(id, componentSchema),
   guidelines: z.record(id, guidelineSchema)
 })
 export const changeSchema = z.discriminatedUnion('kind', [
+  // The Library release the system comes from (D072 section 4)
+  z.object({ kind: z.literal('library'), id: z.literal('library'), value: librarySource.nullable() }),
   z.object({ kind: z.literal('token'), id, value: tokenSchema.nullable() }),
   z.object({ kind: z.literal('component'), id, value: componentSchema.nullable() }),
   z.object({ kind: z.literal('guideline'), id, value: guidelineSchema.nullable() }),
@@ -194,6 +200,11 @@ export function applyChanges(system: System, changes: Change[]): System {
       else delete next.order
       continue
     }
+    if (change.kind === 'library') {
+      if (change.value) next.library = change.value
+      else delete next.library
+      continue
+    }
     if (change.kind === 'group' || change.kind === 'unread' || change.kind === 'setting') {
       const into = (change.kind === 'group' ? next.groups ??= {} : change.kind === 'setting' ? next.settings ??= {} : next.unread ??= {}) as Record<string, unknown>
       if (change.value === null) delete into[change.id]
@@ -223,6 +234,7 @@ export function makeProposal(draftInput: unknown, system: System, base: string, 
     before: draft.changes.map(change => {
       if (change.kind === 'modes') return system.modes ?? null
       if (change.kind === 'order') return system.order ?? null
+      if (change.kind === 'library') return system.library ?? null
       if (change.kind === 'code') return null
       if (change.kind === 'group' || change.kind === 'unread' || change.kind === 'setting') { const from = (change.kind === 'group' ? system.groups : change.kind === 'setting' ? system.settings : system.unread) ?? {}; return Object.hasOwn(from, change.id) ? from[change.id] : null }
       const entries = system[section[change.kind]]

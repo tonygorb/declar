@@ -89,7 +89,7 @@ export function Projects({ projects, onNew, onRemove }: { projects: Project[]; o
       {menu === project.id && <Popover className="d-menu" style={{ position: 'absolute', right: 8, top: 44, width: 220, zIndex: 5 }} close={close}>
         <button className="it" onClick={() => { close(); void api.reveal(project.id) }}><Icon name="folder-simple" /><span>Show in Finder</span></button>
         <div className="sep" />
-        <button className="it" onClick={() => { close(); onRemove(project) }}><Icon name="trash" /><span>Remove from Declar</span></button>
+        <button className="it danger" onClick={() => { close(); onRemove(project) }}><Icon name="trash" /><span>Remove from Declar</span></button>
       </Popover>}
       <b>{project.title}</b><small>{project.pending > 0 && <><span className="d-status">{project.pending} pending</span>{' · '}</>}{home(project.path)}{project.opened ? ' · ' + ago(project.opened) : ''}</small>
     </div>)}
@@ -260,12 +260,14 @@ export { factsLine, version }
 // One menu, the same items everywhere (sc-project-menu-page, sc-project-context): the name in the conversation, the Overview's
 // "...", and right-click on a sidebar row, which puts Open first and opens at the pointer
 export function ProjectMenu({ close, onRename, onSettings, onReveal, onExport, onRemove, onDuplicate, onConnect, onOpen, at }: { onConnect?: () => void; close: () => void; onRename: () => void; onSettings: () => void; onReveal: () => void; onExport: () => void; onRemove: () => void; onDuplicate?: () => void; onOpen?: () => void; at?: { x: number; y: number } }) {
-  const it = (icon: string, text: string, act: () => void, keys?: string) => <button className="it" onClick={() => { close(); act() }}><Icon name={icon} /><span>{text}</span>{keys && <><span className="sp" /><small>{keys}</small></>}</button>
+  // A right-click menu shows no shortcuts (Apple HIG); "Remove from Declar" is last, after a separator, in the danger color
+  // (design questions, "Remove from Declar in menus", approved 13 Dec 21:28)
+  const it = (icon: string, text: string, act: () => void, keys?: string, danger?: boolean) => <button className={danger ? 'it danger' : 'it'} onClick={() => { close(); act() }}><Icon name={icon} /><span>{text}</span>{keys && !at && <><span className="sp" /><small>{keys}</small></>}</button>
   return <div style={{ position: 'absolute', left: 72, top: 58, zIndex: 5 }}><Popover className="d-menu" style={{ width: 220 }} close={close} at={at}>
     {onOpen && <>{it('arrow-square-out', 'Open', onOpen)}<div className="sep" /></>}
     {onDuplicate ? <>{it('copy', 'Duplicate to edit…', onDuplicate)}<div className="sep" />{it('lock-simple', 'About this system', onSettings, '⌘,')}{it('export', 'Export…', onExport)}</>
       : <>{it('pencil-simple', 'Rename', onRename)}{it('gear-six', 'Project settings', onSettings, '⌘,')}{onConnect && it('app-window', 'Connect to an app…', onConnect)}{it('folder-simple', 'Show in Finder', onReveal)}{it('export', 'Export…', onExport)}
-        <div className="sep" />{it('trash', 'Remove from Declar', onRemove)}</>}
+        <div className="sep" />{it('trash', 'Remove from Declar', onRemove, undefined, true)}</>}
   </Popover></div>
 }
 

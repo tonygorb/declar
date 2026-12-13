@@ -149,7 +149,10 @@ test('D072 PRD acceptance 4: Primer 11.10.1 onto a repo with 11.0.0, counted fro
   // The row values, aliases followed: the theme it changes in, before and after
   const { replaceRows } = await import('../shared/update.ts')
   const rows = replaceRows(older, newer, plan)
-  assert.deepEqual(rows.find(row => row.id === 'fgColor.danger'), { id: 'fgColor.danger', type: 'color', modes: ['Light high contrast'], before: '#86061d', after: '#960d1e' })
+  assert.deepEqual(rows.find(row => row.id === 'fgColor.danger'), { id: 'fgColor.danger', type: 'color', modes: ['Light high contrast'], before: '#86061dff', after: '#960d1eff' })
+  // As the frame draws them: a shadow from its layer objects, a line height as its number, a font stack as written
+  assert.equal(rows.find(row => row.id === 'shadow.floating.small')!.before, '0px 0px 0px 1px rgba(209,217,224,0.251), 0px 6px 12px -3px rgba(37,41,46,0.04), 0px 6px 18px 0px rgba(37,41,46,0.12)')
+  assert.deepEqual([rows.find(row => row.id === 'text.body.lineHeight.medium')!.before, rows.find(row => row.id === 'text.body.lineHeight.medium')!.after], ['1.4285', '1.5'])
 })
 
 test('The receipt (sc-library-proposal): totals and the deprecated and own-type line, counted from the store', { timeout: 120000 }, async () => {

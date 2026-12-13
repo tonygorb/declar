@@ -68,12 +68,33 @@ export function shownValue(system: System, id: string, mode?: string, depth = 0)
     return valueText(token.type, token.value, key => depth < 20 && Object.hasOwn(system.tokens, key) ? shownValue(system, key, mode, depth + 1) : 'var(' + cssName(key) + ')', true)
   } catch { return valueText(system.tokens[id].type, system.tokens[id].value, key => 'var(' + cssName(key) + ')', true) }
 }
-/** What a Replaces row needs: the themes it changes in, and the value before and after in the first of them */
+/** A shadow's layers as CSS, each layer's alpha applied to its color (sc-library-replaces draws its tiles from the layer objects) */
+function shadowCss(value: unknown): string {
+  const layers = (Array.isArray(value) ? value : [value]) as Json[]
+  const len = (v: unknown) => typeof v === 'number' ? v + 'px' : String(v ?? 0)
+  return layers.map(layer => {
+    const hex = String(layer.color ?? '#000000ff').replace('#', '').padEnd(8, 'f')
+    const [r, g, b, a] = [0, 2, 4, 6].map(i => parseInt(hex.slice(i, i + 2), 16))
+    const alpha = Math.round((a / 255) * (typeof layer.alpha === 'number' ? layer.alpha : 1) * 1000) / 1000
+    return (layer.inset ? 'inset ' : '') + [layer.offsetX, layer.offsetY, layer.blur, layer.spread].map(len).join(' ') + ` rgba(${r},${g},${b},${alpha})`
+  }).join(', ')
+}
+/** A value as a Replaces row shows it, aliases followed: a color as 8-digit hex, a shadow as CSS, a number as written, text as is */
+function rowValue(system: System, id: string, type: string, mode?: string): string {
+  const value = JSON.parse(resolvedAt(system, id, mode)) as unknown
+  if (type === 'shadow') return shadowCss(value)
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : JSON.stringify(value)
+}
+/** What a Replaces row needs: the themes it changes in, and the value before and after in the theme it is shown in (the first
+ *  light or dark theme it changes in, else the first) */
 export type ReplaceRow = { id: string; type: string; modes: string[]; before: string; after: string }
 export function replaceRows(current: System, incoming: System, plan: UpdatePlan): ReplaceRow[] {
-  const first = modesOf(incoming)[0]
+  const all = modesOf(incoming), first = all[0], pair = all.slice(0, 2)
   return plan.replaces.map(item => {
-    const mode = item.modes[0] && item.modes[0] !== first ? item.modes[0] : undefined
-    return { id: item.id, type: (incoming.tokens[item.id] ?? current.tokens[item.id])?.type ?? 'other', modes: item.modes, before: shownValue(current, item.id, mode), after: shownValue(incoming, item.id, mode) }
+    const shown = item.modes.find(mode => pair.includes(mode)) ?? item.modes[0]
+    const mode = shown && shown !== first ? shown : undefined
+    const entry = incoming.tokens[item.id] ?? incoming.unread?.[item.id] ?? current.tokens[item.id] ?? current.unread?.[item.id]
+    const type = (entry as { type?: string } | undefined)?.type ?? 'other'
+    return { id: item.id, type, modes: item.modes, before: rowValue(current, item.id, type, mode), after: rowValue(incoming, item.id, type, mode) }
   })
 }

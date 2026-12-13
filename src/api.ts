@@ -98,6 +98,8 @@ export const api = {
   librarySystem: (id: string): Promise<LibraryData & { entry: LibraryEntry }> => request('/api/library/' + id),
   duplicateLibrary: (repo: string, id: string) => request<{ proposal: Workspace['proposals'][number]; thread: Thread }>(scope(repo) + '/library', { id }),
   answerLibrary: (repo: string, id: string, themes: 'all' | 'default') => request<Workspace['proposals'][number]>(scope(repo) + '/library-answer', { id, themes }),
+  /** Keep current on a Replaces row, or its Undo (sc-library-replaces) */
+  keepLibraryToken: (repo: string, id: string, token: string, keep: boolean) => request<Workspace['proposals'][number]>(scope(repo) + '/library-keep', { id, token, keep }),
   decision: async (repo: string, id: string, decision: 'apply' | 'reject', say?: string) => {
     if (!local(repo)) return request<Workspace>(scope(repo) + '/decision', { id, decision, ...(say ? { say } : {}) })
     const state = example()

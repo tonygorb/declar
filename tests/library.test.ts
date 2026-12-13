@@ -176,3 +176,50 @@ test('Primer’s color groups are its own Figma groups verbatim; a color with no
   const tailwind = library.librarySystem(library.libraryIndex().find(entry => entry.name === 'Tailwind CSS')!.id)
   assert.equal(Object.keys(tailwind.groups ?? {}).length, 0)
 })
+
+test('Duplicate onto a repo with another Primer release opens Replaces; Keep current leaves a token out of Apply (D072 section 4)', { timeout: 180000 }, async () => {
+  const primer = await import('../scripts/library/primer.ts')
+  const target = repo('older-primer')
+  // The repo has Primer 11.0.0, as a Duplicate of that release would have written it: the record says so
+  const older = primer.convert('11.0.0').system
+  const changes = [
+    { kind: 'modes', id: 'modes', value: modesOf(older) },
+    { kind: 'library', id: 'library', value: { id: 'primer', version: '11.0.0' } },
+    ...Object.entries(older.tokens).map(([id, value]) => ({ kind: 'token', id, value })),
+    ...Object.entries(older.unread ?? {}).map(([id, value]) => ({ kind: 'unread', id, value })),
+    ...Object.entries(older.settings ?? {}).map(([id, value]) => ({ kind: 'setting', id, value }))
+  ]
+  const seeded = store.draftProposal(target, { title: 'Primer 11.0.0', rationale: 'The older release.', changes }, 'Tester')
+  store.decideProposal(target, seeded.id, 'apply')
+  assert.equal(library.olderRelease(target, 'primer'), '11.0.0')
+  // Another system, or no record, is move-in as before
+  assert.equal(library.olderRelease(target, 'tailwind'), undefined)
+  assert.equal(library.olderRelease(repo('no-record'), 'primer'), undefined)
+
+  const { proposal } = library.updateLibrary(target, 'primer', '11.0.0', 'claude', 'Tester')
+  const update = proposal.origin?.kind === 'library' ? proposal.origin.update! : undefined
+  assert.equal(proposal.title, 'Update Primer to 11.10.1')
+  assert.deepEqual([update?.from, update?.to, update?.replaces.length, update?.added, update?.unchanged, update?.kept], ['11.0.0', '11.10.1', 37, 201, 1250, 7])
+  // Keep current on one row: its change leaves, Undo brings it back
+  const kept = library.keepLibraryToken(target, proposal.id, 'fgColor.danger', true)
+  assert.ok(!kept.changes.some(change => change.id === 'fgColor.danger'))
+  assert.deepEqual(kept.origin?.kind === 'library' && kept.origin.update?.skip, ['fgColor.danger'])
+  assert.ok(library.keepLibraryToken(target, proposal.id, 'fgColor.danger', false).changes.some(change => change.id === 'fgColor.danger'))
+  library.keepLibraryToken(target, proposal.id, 'fgColor.danger', true)
+  const before = store.workspace(target).system.tokens['fgColor.danger']
+  store.decideProposal(target, proposal.id, 'apply')
+  const after = store.workspace(target).system
+  // Apply applies the rest: the kept token stays as it was, the others take 11.10.1, and the record moves to 11.10.1
+  assert.deepEqual(after.tokens['fgColor.danger'], before)
+  assert.deepEqual(after.tokens['fgColor.success'], library.librarySystem('primer').system.tokens['fgColor.success'])
+  assert.ok(Object.hasOwn(after.tokens, library.librarySystem('primer').system.order!.find(id => !Object.hasOwn(older.tokens, id) && !Object.hasOwn(older.unread ?? {}, id) && Object.hasOwn(library.librarySystem('primer').system.tokens, id))!))
+  assert.deepEqual(after.library, { id: 'primer', version: '11.10.1' })
+  assert.equal(library.olderRelease(target, 'primer'), undefined)
+})
+
+test('Duplicate records the Library release it came from', () => {
+  const target = repo('records')
+  const { proposal } = library.duplicateLibrary(target, 'tailwind', 'claude', 'Tester')
+  store.decideProposal(target, proposal.id, 'apply')
+  assert.equal(store.workspace(target).system.library?.id, 'tailwind')
+})

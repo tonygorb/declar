@@ -498,7 +498,8 @@ function App() {
       else if (area === 'changes' && !route.entry) page = <>{bar}<ChangesPage workspace={workspace} checks={checker.label} /></>
       else if (area === 'changes' && entry?.origin?.kind === 'move-in') page = <>{bar}<MoveInChange workspace={workspace} proposal={entry} onDecide={decide(entry.id)} onChanged={setWorkspace}
         agentReady={connections?.[profile.provider as keyof typeof connections]?.state === 'ready'} /></>
-      else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} /></>
+      else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)}
+        onKeep={(token, keep) => void api.keepLibraryToken(workspace.repo.id, entry.id, token, keep).then(() => refresh())} /></>
       // A blank system (sc-blank-overview, D056 as redone on #172-#175): Primer's Blankslate, the system's own parts drawn
       // empty, the name and one line, no buttons. Every way to start sits in the conversation only.
       else if (area === 'overview' && blank) page = <>{bar}

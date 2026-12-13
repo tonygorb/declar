@@ -23,7 +23,7 @@ import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus
 import { outsideTools } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { allRuns, limitsOf } from './usage.ts'
-import { afterApply, answerLibrary, duplicateLibrary, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
+import { afterApply, answerLibrary, duplicateLibrary, keepLibraryToken, olderRelease, updateLibrary, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
 function json(res: ServerResponse, value: unknown, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
@@ -243,7 +243,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         }
         if (action === 'library') {
           const input = z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload)
-          // A project that already has tokens (its system, or variables in its CSS) gets the move-in change page (D077)
+          // A repo whose system came from another release of this Library system gets Replaces (D072 section 4); any other
+          // project that already has tokens (its system, or variables in its CSS) gets the move-in change page (D077)
+          const from = olderRelease(repo, input.id)
+          if (from) return json(res, updateLibrary(repo, input.id, from, getSettings().profile.provider, getSettings().profile.name || 'You'))
           if (appTokens(repo)) {
             const proposal = draftMoveIn(repo, librarySystem(input.id).system, libraryEntry(input.id).name, { library: input.id })
             void runRolePass(repo, proposal.id).catch(() => undefined)
@@ -251,6 +254,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
             return json(res, { proposal, thread: threads(repo).find(item => item.id === origin.thread) })
           }
           return json(res, duplicateLibrary(repo, input.id, getSettings().profile.provider, getSettings().profile.name || 'You'))
+        }
+        if (action === 'library-keep') {
+          const input = z.object({ id: z.uuid(), token: z.string().min(1).max(400), keep: z.boolean() }).parse(payload)
+          return json(res, keepLibraryToken(repo, input.id, input.token, input.keep))
         }
         if (action === 'library-answer') {
           const input = z.object({ id: z.uuid(), themes: z.enum(['all', 'default']) }).parse(payload)

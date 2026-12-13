@@ -9,7 +9,8 @@ import { gunzipSync } from 'node:zlib'
 import type { Change, Draft, System } from '../shared/system.ts'
 import { modesOf, validateSystem } from '../shared/system.ts'
 import type { ChatMessage, Provider, Repo, Thread } from '../shared/workspace.ts'
-import { dataPath, draftProposal, proposalsOf, updateProposal, saveThread, threads } from './store.ts'
+import { dataPath, draftProposal, proposalsOf, readSystem, reviseProposal, updateProposal, saveThread, threads } from './store.ts'
+import { replaceRows, updatePlan } from '../shared/update.ts'
 
 export type LibraryEntry = {
   id: string; name: string; org: string; kind: string; package: string; license: string; source: string
@@ -69,6 +70,8 @@ export function libraryChange(id: string, themes: 'all' | 'default'): Draft {
   const modes = modesOf(system)
   const changes: Change[] = [
     ...(modes.length ? [{ kind: 'modes' as const, id: 'modes' as const, value: modes }] : []),
+    // Where it comes from, so a later release of it opens Replaces (D072 section 4, "When Duplicate opens Replaces")
+    { kind: 'library' as const, id: 'library' as const, value: { id, version: releaseOf(entry) } },
     ...Object.entries(system.tokens).map(([key, value]) => ({ kind: 'token' as const, id: key, value })),
     // D072: what Declar can't read yet, the groups' own words and the source's order come in too
     ...Object.entries(system.unread ?? {}).map(([key, value]) => ({ kind: 'unread' as const, id: key, value })),
@@ -82,6 +85,16 @@ export function libraryChange(id: string, themes: 'all' | 'default'): Draft {
     rationale: `${entry.name} from ${entry.package} (${entry.license}): ${counts.color} colors${modes.length ? ' in ' + modes.length + ' themes' : ''}, ${counts.typography} type tokens, ${counts.spacing} spacing and ${counts.radius} radius values. ${entry.description}`,
     changes
   }
+}
+
+/** The release a Library entry ships: the version its package names ("@primer/primitives 11.10.1") */
+export const releaseOf = (entry: LibraryEntry) => entry.package.split(' ').pop()!
+
+/** The Library release a repo's system came from, when Duplicate of `id` should open Replaces: the same system, another release.
+ *  Anything else (no record, another system, the same release) opens move-in as before. Never inferred from token ids. */
+export function olderRelease(repo: Repo, id: string): string | undefined {
+  const recorded = readSystem(repo).system.library
+  return recorded && recorded.id === id && recorded.version !== releaseOf(libraryEntry(id)) ? recorded.version : undefined
 }
 
 const plural = (n: number, one: string) => n.toLocaleString('en-US') + ' ' + one + (n === 1 ? '' : 's')
@@ -123,6 +136,59 @@ export function duplicateLibrary(repo: Repo, id: string, provider: Provider, aut
   ]
   saveThread(repo, thread)
   return { proposal, thread }
+}
+
+/** A newer release onto a repo that has an older one of the same system (sc-library-replaces, D072 PRD section 4): one change
+ *  that replaces the tokens whose own definition changed, adds the new ones, and leaves the rest and the repo's own as they
+ *  are. "Keep current" on a row (keepLibraryToken) takes that token's change out; Apply applies what is left. */
+export function updateLibraryChange(current: System, incoming: System, skip: string[] = []): Change[] {
+  const plan = updatePlan(current, incoming)
+  const kind = (system: System, id: string) => Object.hasOwn(system.tokens, id) ? 'token' as const : 'unread' as const
+  const entry = (id: string) => (Object.hasOwn(incoming.tokens, id) ? incoming.tokens[id] : incoming.unread![id]) as Change['value']
+  const changes: Change[] = []
+  const incomingModes = modesOf(incoming), currentModes = modesOf(current)
+  if (incomingModes.length && incomingModes.join('\n') !== currentModes.join('\n')) changes.push({ kind: 'modes', id: 'modes', value: incomingModes } as Change)
+  // A value the release now reads (kept as written before) or no longer reads moves place even when it says the same: tokens
+  // that point at it need it where they look
+  const moved = plan.unchanged.filter(id => kind(current, id) !== kind(incoming, id))
+  for (const id of [...plan.replaces.map(item => item.id).filter(id => !skip.includes(id)), ...plan.added, ...moved]) {
+    // A value that moves between read and kept as written leaves its old place
+    if (Object.hasOwn(current.tokens, id) || Object.hasOwn(current.unread ?? {}, id)) { const was = kind(current, id); if (was !== kind(incoming, id)) changes.push({ kind: was, id, value: null } as Change) }
+    changes.push({ kind: kind(incoming, id), id, value: entry(id) } as Change)
+  }
+  for (const [id, value] of Object.entries(incoming.groups ?? {})) changes.push({ kind: 'group', id, value } as Change)
+  // Applying it records the new release
+  if (incoming.library) changes.push({ kind: 'library', id: 'library', value: incoming.library })
+  return changes
+}
+
+export function updateLibrary(repo: Repo, id: string, from: string, provider: Provider, author: string) {
+  const entry = libraryEntry(id)
+  const current = readSystem(repo).system, to = releaseOf(entry)
+  const incoming = { ...librarySystem(id).system, library: { id, version: to } }
+  const plan = updatePlan(current, incoming)
+  const title = `Update ${entry.name} to ${to}`
+  const thread: Thread = { id: randomUUID(), title, provider, created: new Date().toISOString(), kind: 'library', messages: [] }
+  const update = { from, to, replaces: replaceRows(current, incoming, plan), skip: [], added: plan.added.length, unchanged: plan.unchanged.length, kept: plan.kept.length }
+  const proposal = draftProposal(repo, { title, rationale: `${entry.name} ${from} to ${to} from ${entry.package} (${entry.license}).`, changes: updateLibraryChange(current, incoming) }, author, undefined,
+    { kind: 'library', id, thread: thread.id, themes: 'all', update })
+  thread.messages = [
+    { role: 'user', text: `Update ${entry.name} in ${repo.name} to ${to}.` },
+    { role: 'assistant', text: `${entry.name} ${to} is one change on the right. Review it, then apply.` }
+  ]
+  saveThread(repo, thread)
+  return { proposal, thread }
+}
+
+/** "Keep current" on a Replaces row, and its Undo: the token's change leaves the pending change, or comes back */
+export function keepLibraryToken(repo: Repo, proposalId: string, token: string, keep: boolean) {
+  const proposal = proposalsOf(repo).find(item => item.id === proposalId)
+  if (!proposal || proposal.status !== 'pending' || proposal.origin?.kind !== 'library' || !proposal.origin.update) throw new Error('This change has no updates to keep.')
+  const { origin } = proposal, update = origin.update!
+  if (!update.replaces.some(row => row.id === token)) throw new Error('This update doesn’t replace ' + token + '.')
+  const skip = keep ? [...new Set([...update.skip, token])] : update.skip.filter(id => id !== token)
+  const changes = updateLibraryChange(readSystem(repo).system, { ...librarySystem(origin.id).system, library: { id: origin.id, version: update.to } }, skip)
+  return reviseProposal(repo, proposalId, { title: proposal.title, rationale: proposal.rationale, changes }, { ...origin, update: { ...update, skip } })
 }
 
 /** The answer to the themes question: set on the pending change, and written into the conversation. */

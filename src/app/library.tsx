@@ -134,8 +134,10 @@ export function turnExtras({ workspace, onAnswer, onNext, publish }: {
 
 // ---------- The duplicate as one change (library.proposal): the same plain group list as Import from Figma
 const rows = 40
-export function LibraryProposal({ workspace, proposal, onApply, onReject, question }: {
+import { LibraryUpdateBody, updateLine } from './library-update.tsx'
+export function LibraryProposal({ workspace, proposal, onApply, onReject, question, onKeep }: {
   workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void; question?: ReactNode
+  /** Keep current on a Replaces row, and its Undo (sc-library-replaces) */ onKeep?: (token: string, keep: boolean) => void
 }) {
   const compact = useCompact()
   const origin = proposal.origin?.kind === 'library' ? proposal.origin : undefined
@@ -162,11 +164,12 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
     <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? 'Answer the question first' : undefined} onClick={() => { if (!waiting) onApply() }}>Apply change</button></>
   return <>
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
-      <div className="row"><h1>{'Duplicate ' + name}</h1><div className="acts">{decide}</div></div>
-      <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {count(ids.length + Object.keys(keptOf(proposal)).length, 'token')}{modes.length > 1 ? ' · ' + modes.length + ' themes' : ''}</p></div>
+      <div className="row"><h1>{origin?.update ? proposal.title : 'Duplicate ' + name}</h1><div className="acts">{decide}</div></div>
+      <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {origin?.update ? updateLine(origin.update) : count(ids.length + Object.keys(keptOf(proposal)).length, 'token') + (modes.length > 1 ? ' · ' + modes.length + ' themes' : '')}</p></div>
+    {origin?.update ? <div className="body">{question}<LibraryUpdateBody system={workspace.system} update={origin.update} pending={proposal.status === 'pending'} onKeep={onKeep ?? (() => undefined)} /></div> :
     <div className="body">{question}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{data ? 'all of ' + name + ' ' + data.entry.package.split(' ').pop() + ', under its own names' : plural(groups.length, 'group') + ', all new'}</small></div>
       {data ? <Receipt workspace={workspace} proposal={proposal} entry={data.entry} />
-        : <GroupList groups={groups} tokens={tokens as Record<string, Token>} kept={keptOf(proposal)} strip={group => group === 'semantic' || group === 'colors'} />}</div></div>
+        : <GroupList groups={groups} tokens={tokens as Record<string, Token>} kept={keptOf(proposal)} strip={group => group === 'semantic' || group === 'colors'} />}</div></div>}
     {compact && decide && <ChangeBar>{decide}</ChangeBar>}
   </>
 }

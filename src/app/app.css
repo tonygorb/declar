@@ -298,3 +298,27 @@ button.d-tk { border: 0; cursor: pointer; }
 
 /* sc-project-context: the row whose menu is open keeps a 1.5px ink ring */
 .d-side .pj.is-ctx { box-shadow: inset 0 0 0 1.5px var(--ink); color: var(--ink); }
+
+/* sc-library-replaces (approved 13 Dec 21:28), as the frame draws it */
+.lupd .lead { max-width: 640px; margin: 0 0 32px; font: var(--type-body); color: var(--ink-2); } .lupd .lead b { color: var(--ink); font-weight: 500; }
+.lupd .ubar { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+.lupd .d-tabs button { height: var(--control); padding: 0 12px; border: 0; background: none; border-radius: var(--r-pill); display: inline-flex; align-items: center; font: var(--type-label-strong); color: var(--ink-3); cursor: pointer; }
+.lupd .d-tabs button.on { background: var(--window); color: var(--ink); } .lupd .d-tabs button small { margin-left: 6px; color: var(--ink-3); font-weight: 400; }
+.lupd .ua { margin-bottom: 32px; } .lupd .ua h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font: var(--type-body-strong); color: var(--ink); } .lupd .ua h2 small { font: var(--type-label); color: var(--ink-3); }
+.lupd .ur { display: grid; grid-template-columns: 112px minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 64px; border-top: 1px solid var(--line); }
+.lupd .ur .pv { display: inline-flex; flex: none; align-items: center; gap: 6px; color: var(--ink-3); } .lupd .ur .pv svg { flex: none; display: block; }
+.lupd .tl { flex: none; box-sizing: border-box; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; font-style: normal; line-height: 1; }
+.lupd .tl.c { background: linear-gradient(var(--c), var(--c)), var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.lupd .tl.s { background: var(--page); box-shadow: var(--s), inset 0 0 0 1px var(--line); }
+.lupd .tl.t { background: var(--window); font-size: 15px; font-weight: 500; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); } .lupd .tl.t.n { font: var(--type-label-strong); font-variant-numeric: tabular-nums; }
+.lupd .ur .nm { min-width: 0; } .lupd .ur .nm b { display: block; font: var(--type-body-strong); color: var(--ink); overflow-wrap: anywhere; } .lupd .ur .nm small { font: var(--type-label); color: var(--ink-3); }
+.lupd .ur .vl { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font: var(--type-label); color: var(--ink-2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lupd .ur.kept .pv i:last-of-type, .lupd .ur.kept .vl { opacity: .35; } .lupd .ur .kp { display: inline-flex; align-items: center; gap: 8px; font: var(--type-label-strong); color: var(--ink-2); }
+.lupd .ua .mo { width: 100%; height: 44px; display: flex; align-items: center; border: 0; border-top: 1px solid var(--line); background: none; padding: 0; font: var(--type-label-strong); color: var(--ink-2); cursor: pointer; }
+.lupd .also { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 16px 0; border-top: 1px solid var(--line); font: var(--type-body); color: var(--ink-2); } .lupd .also b { color: var(--ink); font-weight: 500; }
+/* Phone: the tiles, then the name and values under them, Keep current at the right */
+.phone .lupd .d-tabs button { display: inline-flex; }
+@media (max-width: 599px) { .lupd .ur { grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; padding: 12px 0; } .lupd .ur .vl { grid-column: 1 / 2; grid-row: 2; align-self: center; } .lupd .ur > :last-child { grid-column: 2; grid-row: 2; justify-self: end; } .lupd .ur .vl { grid-column: 1 / 2; } }
+
+/* A destructive menu item, text and icon in the danger color (Remove from Declar) */
+.d-menu .it.danger, .d-menu .it.danger .i, .d-menu .it.danger svg { color: var(--danger); }
