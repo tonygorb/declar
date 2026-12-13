@@ -12,6 +12,8 @@
 /* Connect an outside agent, in place (sc-connect-agent): the lede, the repo, the agents, What agents can do */
 .cdpage { display: grid; gap: 20px; } .cdpage > .lede { margin-bottom: 0; }
 .cdpage > .repo { padding: 10px 12px; } .cdpage > .repo > div { flex: 1; }
+/* A connect that could not write the agent's settings (sc-connect-agent-cases): the reason, after a danger mark */
+.arow .afail { display: inline-flex; align-items: baseline; gap: 6px; } .arow .afail svg { color: var(--danger); flex: none; transform: translateY(2px); }
 .spane h4 { margin: 28px 0 0; font: var(--type-label-strong); color: var(--ink-3); } .spane h1 + h4 { margin-top: 0; }
 .sl .r { display: flex; align-items: center; gap: 12px; min-height: 64px; border-top: 1px solid var(--line); } .sl .r:first-child { border-top: 0; }
 .sl .mk { width: 32px; height: 32px; border-radius: var(--r-inner); background: var(--window); display: grid; place-items: center; color: var(--ink-2); flex: none; }

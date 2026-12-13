@@ -1,9 +1,9 @@
 // Outside agents (Claude Code, Codex, Grok Build) that work in a project through Declar's MCP server (design flow "Outside agents").
 // Connect writes the agent's own config; the config calls the `declar` command, which Declar installs once as a small script.
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, delimiter, dirname, join, sep } from 'node:path'
+import { basename, delimiter, dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { dataPath, draftProposal, getRepo, projects, readData, readSystem, saveVersion, workspace, writeData } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
@@ -273,6 +273,21 @@ export function connectAgent(repo: Repo, id: AgentId, toolNames: string[], app?:
   const spec = specOf(repo, id, app)
   const dir = app ?? repo.path
   if (!spec.installed) throw new Error(agentNames[id] + ' isn’t installed on this computer.')
+  // A settings file Declar can't write fails before anything is written, in the words sc-connect-agent-cases draws
+  const shown = spec.file.startsWith(dir + sep) ? relative(dir, spec.file) : tilde(spec.file)
+  const fail = (why: string): never => { throw new Error('Couldn’t add Declar to ' + shown + ': ' + why + '.') }
+  if (!existsSync(dir)) fail('the folder moved')
+  if (existsSync(spec.file)) { try { accessSync(spec.file, constants.W_OK) } catch { fail('the file is read-only') } }
+  try { connectSteps(repo, id, spec, dir, app) } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') fail('the file is read-only')
+    if (code === 'ENOENT') fail('the folder moved')
+    throw error
+  }
+  if (app) { link(repo, app, id); pin(repo, app) }
+  return agentsStatus(repo, toolNames, app)
+}
+function connectSteps(repo: Repo, id: AgentId, spec: ReturnType<typeof specOf>, dir: string, app?: string) {
   if (!commandState().installed) installCommand()
   if (id === 'grok') {
     if (!spec.configured) {
@@ -292,8 +307,6 @@ export function connectAgent(repo: Repo, id: AgentId, toolNames: string[], app?:
     if (spec.other) { try { run('codex', ['mcp', 'remove', serverName], repo.path) } catch { /* a stale entry; add replaces it */ } }
     if (!spec.configured) run('codex', ['mcp', 'add', serverName, '--', 'declar', 'mcp'], dir)
   }
-  if (app) { link(repo, app, id); pin(repo, app) }
-  return agentsStatus(repo, toolNames, app)
 }
 
 export function disconnectAgent(repo: Repo, id: AgentId, toolNames: string[], app?: string) {

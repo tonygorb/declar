@@ -6,7 +6,7 @@ import { modesOf, writeCss } from '../../shared/system.ts'
 import { starterSystem } from '../../shared/starter.ts'
 import { defaultProfile, type Boot, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, readRepos } from '../api.ts'
-import { AgentDraft, AgentsSection, ConnectDialog } from './agents.tsx'
+import { AgentDraft, ConnectDialog } from './agents.tsx'
 import { ConnectApp, homeLine } from './connect-app.tsx'
 import { MoveInChange } from './move-in.tsx'
 import type { HomeState } from '../../server/home.ts'
@@ -496,7 +496,13 @@ function App() {
     // Guides and Settings have no New project button (sc-guides, sc-guide, sc-settings)
     const top = route.page === 'guides' || route.page === 'settings' ? undefined : <NewProjectButton onClick={() => openNew()} />
     let body: ReactNode
-    if (route.page === 'settings' && route.tab === 'outside-agents' && route.sub === 'connect') {
+    // Outside agents is the agents list itself (D082): the repo row, each agent with Connect, What agents can do. Only an app
+    // kept separate (Connect an app › Keep it separate, D074) still opens under its own way back.
+    const outsideRepo = connecting && projects.some(p => p.id === connecting) ? connecting : projects[0]?.id
+    const outside = outsideRepo ? <ConnectDialog key={outsideRepo} projects={projects} initial={outsideRepo} close={() => undefined}
+      onDrafted={(id, proposal) => { void refresh(); go({ page: 'project', id, area: 'changes', view: 'all', entry: proposal }) }} />
+      : <p className="note">Open a project first. An agent’s config goes in a project’s repo.</p>
+    if (route.page === 'settings' && route.tab === 'outside-agents' && route.sub === 'connect' && connectingApp) {
       // Connect an outside agent opens in place, under a way back to the list (sc-connect-agent): no dialog on top
       const repo = connecting && projects.some(p => p.id === connecting) ? connecting : projects[0]?.id
       body = <SettingsPane title="Connect an outside agent" back={{ label: 'Outside agents', to: href({ page: 'settings', tab: 'outside-agents' }) }}>
@@ -506,7 +512,7 @@ function App() {
     }
     else if (route.page === 'settings') body = <SettingsPage tab={settingsSlugs[route.tab]} connections={connections} profile={profile} saveProfile={saveProfile} setTheme={setTheme} refresh={loadConnections} version={boot?.version ?? ''}
       onOpenChange={(project, proposal) => go({ page: 'project', id: project, area: 'changes', view: 'all', entry: proposal })}
-      outside={<AgentsSection projects={projects} onManage={id => { setConnecting(id); setConnectingApp(''); go({ page: 'settings', tab: 'outside-agents', sub: 'connect' }) }} />} />
+      outside={outside} />
     else if (route.page === 'projects') body = <Projects projects={projects} onNew={() => openNew()} onRemove={p => { setRemoving({ id: p.id, name: p.title }); setOverlay('remove') }} />
     else if (route.page === 'guides') body = <GuidesPage guide={route.guide} />
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
@@ -520,7 +526,7 @@ function App() {
   const frames = [route.page === 'welcome' && 'f-first-welcome', route.page === 'first' && 'f-first-launch f-first-run-done f-first-run-cases',
     route.page === 'project' && route.area === 'overview' && route.view === 'check' && checker.running && 'f-check-working',
     route.page === 'project' && workspace && conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references') && 'f-references-working',
-    (overlay === 'settings' || overlay === 'rename') && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', (overlay === 'connect-app' || (route.page === 'settings' && route.sub === 'connect')) && 'f-connect-agent', areaFrames(route, areaUi)].filter(Boolean).join(' ')
+    (overlay === 'settings' || overlay === 'rename') && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', (overlay === 'connect-app' || (route.page === 'settings' && route.tab === 'outside-agents')) && 'f-connect-agent', areaFrames(route, areaUi)].filter(Boolean).join(' ')
   return <div className={'d ' + frames}>
     <style>{themeCss}</style>
     {screen}

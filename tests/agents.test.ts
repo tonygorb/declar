@@ -193,3 +193,13 @@ test('an old Codex entry pinned to one repo asks to be set up again by hand (D08
   assert.equal(codex.manual, 'codex mcp add declar \\\n  -- declar mcp')
   writeFileSync(file, '')
 })
+
+test('a settings file Declar can’t write fails before anything is written, in the words the design draws (sc-connect-agent-cases)', () => {
+  agents.disconnectAgent(repo, 'claude-code', tools)
+  const file = join(path, '.mcp.json')
+  writeFileSync(file, '{}\n'); chmodSync(file, 0o444)
+  try {
+    assert.throws(() => agents.connectAgent(repo, 'claude-code', tools), { message: 'Couldn’t add Declar to .mcp.json: the file is read-only.' })
+    assert.equal(readFileSync(file, 'utf8'), '{}\n', 'nothing half-written')
+  } finally { chmodSync(file, 0o644); rmSync(file) }
+})

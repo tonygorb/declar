@@ -14,7 +14,6 @@ import { ago } from './pages.tsx'
 import { href } from './route.ts'
 import { StaleBanner } from './states.tsx'
 import { Dialog, FloatBar, PageHead, Popover, cx } from './shell.tsx'
-import { Row, Rows, muted, ok } from './settings.tsx'
 
 // Each agent's own install page, for "How to install" when it isn't on this computer
 const installUrl: Record<AgentId, string> = { 'claude-code': 'https://code.claude.com/docs/en/setup', codex: 'https://github.com/openai/codex', grok: 'https://docs.grok.com/build' }
@@ -32,7 +31,9 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
   const [picking, setPicking] = useState(false)
   const project = projects.find(p => p.id === repoId)
   const [status, setStatus] = useState<AgentsStatus>()
-  const [open, setOpen] = useState<{ id: AgentId; mode: 'confirm' | 'hand' }>()
+  const [open, setOpen] = useState<{ id: AgentId; mode: 'confirm' | 'hand' | 'off' }>()
+  // A connect that couldn't write the agent's settings: its row says why and offers the hand setup (sc-connect-agent-cases)
+  const [failed, setFailed] = useState<{ id: AgentId; text: string }>()
   const [menu, setMenu] = useState<AgentId>()
   const [working, setWorking] = useState('')
   const [error, setError] = useState('')
@@ -41,14 +42,17 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
   const [app, setApp] = useState<string | undefined>(initialApp)
   const [anyway, setAnyway] = useState('')        // the app folder the person said to connect even though it has its own system
   const load = useCallback(() => api.agents(repoId, forApp ? app : undefined).then(setStatus).catch(e => setError((e as Error).message)), [repoId, app, forApp])
-  useEffect(() => { setStatus(undefined); setOpen(undefined); setMenu(undefined); void load() }, [load])
+  useEffect(() => { setStatus(undefined); setOpen(undefined); setMenu(undefined); setFailed(undefined); void load() }, [load])
   // Waiting turns to Connected on the agent's first call, so the dialog keeps looking while an agent is set up
   const looking = forApp ? !!app && !!status?.agents.some(agent => agent.state === 'waiting') : !!status?.agents.some(agent => agent.state !== 'off')
   useEffect(() => { if (!looking) return; const timer = setInterval(() => void load(), 2500); return () => clearInterval(timer) }, [looking, load])
 
   const act = async (key: string, run: () => Promise<AgentsStatus>) => {
-    setWorking(key); setError('')
-    try { setStatus(await run()); setOpen(undefined); setMenu(undefined) } catch (e) { setError((e as Error).message) } finally { setWorking('') }
+    setWorking(key); setError(''); setFailed(undefined)
+    try { setStatus(await run()); setOpen(undefined); setMenu(undefined) } catch (e) {
+      const text = (e as Error).message
+      if (key.startsWith('on:') && text.startsWith('Couldn’t add Declar')) { setFailed({ id: key.slice(3) as AgentId, text }); setOpen(undefined) } else setError(text)
+    } finally { setWorking('') }
   }
   const copy = (key: string, text: string) => { void navigator.clipboard?.writeText(text).then(() => { setCopied(key); setTimeout(() => setCopied(c => c === key ? '' : c), 1600) }, () => undefined) }
 
@@ -65,25 +69,33 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
       ? <><span className="cst2"><Icon name="check-circle" size={14} />Connected</span>
         <span style={{ position: 'relative' }}><button className="d-ib" aria-label="More" aria-expanded={menu === agent.id} onClick={() => setMenu(menu === agent.id ? undefined : agent.id)}><Icon name="dots-three" /></button>
           {menu === agent.id && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 34, width: 180, zIndex: 3 }} close={() => setMenu(undefined)}>
-            <button className="it" onClick={() => void act('off:' + agent.id, () => api.agentDisconnect(repoId, agent.id, forApp ? app : undefined))}><Icon name="x-circle" /><span>Disconnect</span></button></Popover>}</span></>
+            <button className="it" onClick={() => { setMenu(undefined); setOpen({ id: agent.id, mode: 'off' }) }}><Icon name="x-circle" /><span>Disconnect</span></button></Popover>}</span></>
       : agent.state === 'waiting' ? <span className="cst2"><span className="d-dots"><i /><i /><i /><i /></span>Waiting for its first call</span>
-      : !agent.installed ? (forApp ? <a className="d-btn on-window" href={installUrl[agent.id]} target="_blank" rel="noreferrer">How to install</a> : <span className="cst2"><Icon name="warning" size={14} />Not installed</span>)
+      // Not installed keeps Install instead of Connect; the others still work (sc-connect-agent-cases)
+      : !agent.installed ? <a className="d-btn on-window" href={installUrl[agent.id]} target="_blank" rel="noreferrer">Install</a>
+      : failed?.id === agent.id ? <button className="d-btn on-window" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}>Set up by hand</button>
       // An old Codex entry pinned to one repo (D083): its action is the hand setup, the snippet, not Connect
       : agent.other ? <button className="d-btn on-window" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}>Set up by hand</button>
       : <button className="d-btn primary" disabled={!!working || !!agent.error || (forApp && (!app || (!!status?.app?.ownSystem && anyway !== app)))} onClick={() => setOpen(mode === 'confirm' ? undefined : { id: agent.id, mode: 'confirm' })}>{working === 'on:' + agent.id ? 'Connecting…' : 'Connect'}</button>
-    const line = agent.error || (agent.state === 'off' && !agent.installed ? (forApp ? agent.name + ' isn’t installed on this computer. Install it, then connect.' : agent.name + ' isn’t installed on this computer')
+    const line = agent.error || (agent.state === 'off' && !agent.installed ? agent.name + ' isn’t on this Mac yet. Install it, then connect.'
       : agent.state === 'off' && agent.other ? agent.other
       : forApp && agent.state !== 'off' && status?.app ? appName + '’s ' + agent.name + ' already uses ' + systemName + '.'
       : lastLine(agent, forApp))
-    return <div className={cx('arow', mode && 'open')} key={agent.id}>
+    // Disconnect asks in its row first: Declar removes only its own entry; drafts already in Changes stay
+    const asking = mode === 'off'
+    const fail = failed?.id === agent.id && !asking
+    return <div className={cx('arow', mode && mode !== 'off' && 'open')} key={agent.id}>
       <div className="ah"><span className="btile"><AgentMark name={agent.name as AgentName} /></span>
-        <span className="tx"><b>{agent.name}</b><small>{line}</small></span><span className="sp" /><span className="art">{right}</span>
+        <span className="tx"><b>{agent.name}</b>{asking ? <small>Disconnect {agent.name}? It stops reading {systemName}’s system.</small>
+          : fail ? <small className="afail"><Icon name="x-circle" size={12} />{failed!.text}</small> : <small>{line}</small>}</span><span className="sp" />
+        <span className="art">{asking ? <><button className="d-btn quiet" onClick={() => setOpen(undefined)}>Cancel</button>
+          <button className="d-btn danger" disabled={!!working} onClick={() => void act('off:' + agent.id, () => api.agentDisconnect(repoId, agent.id, forApp ? app : undefined))}>{working === 'off:' + agent.id && <span className="spn" />}Disconnect</button></> : right}</span>
         <button className={cx('d-ib xt', mode === 'hand' && 'on')} title="Set up by hand" aria-label="Set up by hand" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}><Icon name={mode === 'hand' ? 'caret-up' : 'caret-down'} size={14} /></button></div>
       {mode === 'hand' && <div className="xbody">
         {/* Codex's entry is global (D083): it runs from anywhere */}
         <small>{agent.id === 'codex' ? 'Or run this once, from any folder' : 'Or run this in ' + folder}</small>
         <div className="snip sc">{agent.manual}<button className="d-ib cp" title={copied === agent.id ? 'Copied' : 'Copy'} aria-label="Copy" onClick={() => copy(agent.id, agent.manual)}><Icon name={copied === agent.id ? 'check' : 'copy'} size={14} /></button></div>
-        {agent.state !== 'off' && <div className="xacts"><button className="d-btn quiet" disabled={!!working} onClick={() => void act('off:' + agent.id, () => api.agentDisconnect(repoId, agent.id, forApp ? app : undefined))}>Disconnect</button></div>}</div>}
+        {agent.state !== 'off' && <div className="xacts"><button className="d-btn quiet" disabled={!!working} onClick={() => setOpen({ id: agent.id, mode: 'off' })}>Disconnect</button></div>}</div>}
       {mode === 'confirm' && <div className="xbody">
         {agent.steps.map((step, i) => <div key={i} style={{ display: 'grid', gap: 6 }}>
           <small>{step.kind === 'install' ? 'Declar installs the declar command at ' + step.file + ', which runs it with your Node'
@@ -116,9 +128,9 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
     {can}
     {error && <p className="d-err">{error}</p>}
   </div>
-  return <div className="cdpage"><p className="lede">Let an agent you already use work with a project’s system. Its drafts wait in Changes for you.</p>
+  return <div className="cdpage"><p className="lede">Agents you already code with can use your system. Their drafts wait in Changes for you.</p>
     <div className="repo"><span className="oi"><RepoTile /></span>
-      <div><b>{project?.title || project?.name}</b><small>{project ? home(project.path) : ''} · the agent’s config goes in this repo</small></div>
+      <div><b>{project?.title || project?.name}</b><small>{project ? home(project.path) : ''} · {status && !status.agents.some(agent => agent.state !== 'off') && repoId !== initial ? 'no outside agents yet' : 'the agent’s config goes in this repo'}</small></div>
       {projects.length > 1 && <span style={{ position: 'relative' }}><button className="d-btn on-window" aria-label="Change repo" aria-expanded={picking} onClick={() => setPicking(!picking)}><Icon name="caret-down" size={12} /></button>
         {picking && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 36, width: 220, zIndex: 3 }} close={() => setPicking(false)}>
           {projects.map(p => <button key={p.id} className="it" onClick={() => { setRepoId(p.id); setPicking(false) }}><Icon name={p.id === repoId ? 'check' : 'folder-simple'} /><span>{p.title || p.name}</span></button>)}</Popover>}</span>}</div>
@@ -133,22 +145,6 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
     {can}
     {error && <p className="d-err">{error}</p>}
   </div>
-}
-
-// ---------- Settings: Outside agents (sc-settings-agents), one row for each agent that works in a project, no cards (D062)
-export function AgentsSection({ projects, onManage }: { projects: { id: string; title: string }[]; onManage: (repo: string) => void }) {
-  const [rows, setRows] = useState<Awaited<ReturnType<typeof api.agentsOverview>>>()
-  useEffect(() => { void api.agentsOverview().then(setRows, () => setRows([])) }, [])
-  if (!rows) return null
-  const connect = (primary: boolean) => <button className={cx('d-btn', primary && 'primary')} disabled={!projects.length} title={projects.length ? undefined : 'Open a project first'} onClick={() => projects[0] && onManage(projects[0].id)}><Icon name="plus" size={14} />Connect an agent</button>
-  if (!rows.length) return <><p className="note" style={{ margin: '0 0 16px' }}>Let an agent you code with use your system.</p>{connect(true)}</>
-  return <><Rows>{rows.map(agent => {
-    const last = agent.projects.map(p => p.last).filter(Boolean).sort().at(-1)
-    const names = agent.projects.map(p => p.title).join(', ')
-    return <Row key={agent.id} mark={<AgentMark name={agent.name as AgentName} />} name={agent.name} line={'Uses ' + names + ' from your terminal' + (last ? ' · last call ' + ago(last) : '')}
-      state={agent.projects.some(p => p.state === 'connected') ? ok('Connected') : muted('Waiting for its first call')}
-      act={<button className="d-btn" onClick={() => onManage(agent.projects[0].id)}>Manage</button>} />
-  })}</Rows><div style={{ marginTop: 16 }}>{connect(false)}</div></>
 }
 
 // ---------- A change an outside agent drafted (sc-agent-draft): why, what changes, and what the agent did first
