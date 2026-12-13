@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { alias, color, isAlias, referencesIn, typographyParts, valueSchemas, valueText, type TokenType } from './tokens.ts'
+import { alias, color, isAlias, referencesIn, tokenTypes, typographyParts, valueSchemas, valueText, type TokenType } from './tokens.ts'
 
 const id = z.string().min(1).max(160).regex(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/)
 const title = z.string().trim().min(1).max(120)
@@ -16,7 +16,7 @@ const kept = { deprecated: z.union([z.boolean(), z.string().max(4000)]).optional
 // A group's own $description, $deprecated and $extensions, by its dot path
 export const groupSchema = z.object({ description: text.optional(), ...kept })
 // Why a value is kept as written: one plain sentence each, as the design words them (build questions, D072 part 1)
-export const keptReasons = { unread: 'Declar can’t show this type yet', missing: 'The value it points to isn’t in the file', loop: 'These aliases point at each other' } as const
+export const keptReasons = { unread: 'Declar can’t show this type yet', value: 'Declar can’t read this value yet', kept: 'It points to a value kept as written', missing: 'The value it points to isn’t in the file', loop: 'These aliases point at each other' } as const
 // A value Declar can't read yet (an unsupported type or value, or an alias to one): kept exactly as written, with every mode's
 // value, so it exports back unchanged, and listed with why
 export const unreadSchema = z.object({ type: z.unknown().optional(), value: z.unknown(), modes: z.record(modeName, z.unknown()).optional(), description: z.unknown().optional(), ...kept, reason: z.string().max(400) })
@@ -348,7 +348,7 @@ function build(base: Map<string, Raw>, perMode: Record<string, Map<string, Raw>>
     const type = typeOf(key)
     const parsed = tokenSchema.safeParse({ type, value: normalize(type, entry.value), ...(typeof entry.description === 'string' ? { description: entry.description } : {}), ...flags(entry) })
     if (parsed.success) tokens.set(key, parsed.data)
-    else keep(key, entry, keptReasons.unread)
+    else keep(key, entry, typeof type === 'string' && (tokenTypes as readonly string[]).includes(type) ? keptReasons.value : keptReasons.unread)
   }
   for (const [mode, map] of Object.entries(perMode)) {
     for (const [key, entry] of map) {
@@ -359,7 +359,7 @@ function build(base: Map<string, Raw>, perMode: Record<string, Map<string, Raw>>
       if (!parsed.success) {
         // One mode Declar can't read keeps the whole token as written
         const first = base.get(key)
-        if (first) { tokens.delete(key); keep(key, first, keptReasons.unread) } else issues.push(key + ' has an unsupported ' + mode + ' value.')
+        if (first) { tokens.delete(key); keep(key, first, keptReasons.value) } else issues.push(key + ' has an unsupported ' + mode + ' value.')
         continue
       }
       tokens.set(key, { ...current, modes: { ...current.modes, [mode]: parsed.data.value } } as Token)
@@ -382,7 +382,7 @@ function check(tokens: Map<string, Token>, existing: System['tokens'], modes: st
     changed = false
     for (const [key, token] of tokens) {
       const missing = every.flatMap(mode => referencesIn(valueIn(token, mode))).find(target => !Object.hasOwn(live, target))
-      if (missing) { drop(key, token, unread.has(missing) ? keptReasons.unread : keptReasons.missing); changed = true }
+      if (missing) { drop(key, token, unread.has(missing) ? keptReasons.kept : keptReasons.missing); changed = true }
     }
   }
   // Every token in a loop says so: find them all before any is kept aside

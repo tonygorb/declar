@@ -34,7 +34,7 @@ test('D072: invalid values and missing or circular references come in as written
   assert.equal(result.unread.broken.reason, 'The value it points to isn’t in the file')
   assert.equal(result.unread.first.reason, 'These aliases point at each other')
   assert.equal(result.unread.second.reason, 'These aliases point at each other')
-  assert.equal(result.unread.wrong.reason, 'Declar can’t show this type yet')
+  assert.equal(result.unread.wrong.reason, 'Declar can’t read this value yet')
   assert.deepEqual(result.unread.wrong.value, { value: 2, unit: 'em' }, 'kept exactly as written')
 })
 

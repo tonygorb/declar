@@ -7,7 +7,7 @@ import { type Proposal, type Token } from '../../shared/system.ts'
 import type { Repo, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import { Brand, Icon, Tile, tileColor } from './icons.tsx'
-import { GroupList } from './library.tsx'
+import { GroupList, keptOf, withKeptGroups } from './library.tsx'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import { plural } from './model.ts'
 import { WorkStage, type StagePill } from './references.tsx'
@@ -168,13 +168,16 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, que
   const tokens = useMemo(() => Object.fromEntries(proposal.changes.flatMap(change => change.kind === 'token' && change.value ? [[change.id, change.value as Token]] : [])), [proposal])
   const ids = Object.keys(tokens)
   const modes = (proposal.changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined) ?? workspace.system.modes ?? []
-  const groups = useMemo(() => (detail?.groups ?? []).map(([name, list]) => [name, list.filter(id => tokens[id])] as [string, string[]]).filter(([, list]) => list.length), [detail, tokens])
+  const kept = useMemo(() => keptOf(proposal), [proposal])
+  // Kept values sit in the group of their name's first part, as the read groups the others
+  const groups = useMemo(() => withKeptGroups((detail?.groups ?? []).map(([name, list]) => [name, list.filter(id => tokens[id])] as [string, string[]]).filter(([, list]) => list.length), kept,
+    id => id.includes('.') ? id.split('.')[0] : id.replace(/-\d+$/, '')), [detail, tokens, kept])
   const open = origin ? origin.asks.filter(ask => !origin.answers[ask]) : []
   const hiddenAsk = origin && !origin.answers.hidden ? origin.asks.indexOf('hidden') : -1
   const hidden = new Set(detail?.hidden ?? [])
   // What the system held when the change was drafted (its before values), not what it holds now
   const changed = proposal.changes.filter((change, i) => change.kind === 'token' && change.value && proposal.before[i]).length
-  const firstColors = groups.find(([, list]) => list.length >= 3 && list.every(id => tokens[id].type === 'color'))?.[0]
+  const firstColors = groups.find(([, list]) => list.length >= 3 && list.every(id => tokens[id]?.type === 'color'))?.[0]
   const status = proposal.status === 'pending' ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'
   const waiting = proposal.status === 'pending' && open.length > 0
   const noun = detail?.kind === 'tokens' ? 'token' : 'variable'
@@ -185,7 +188,7 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, que
       <div className="row"><h1>{proposal.title}</h1><div className="acts">{decide}</div></div>
       <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {plural(ids.length, noun)}{modes.length > 1 ? ' · ' + modes.length + ' modes' : ''}</p></div>
     <div className="body">{question}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {changed ? plural(ids.length - changed, 'new token') + ', ' + changed + ' changed' : 'all new'}</small></div>
-      <GroupList groups={groups} tokens={tokens} strip={group => group === firstColors}
+      <GroupList groups={groups} tokens={tokens} kept={kept} strip={group => group === firstColors}
         tag={group => hiddenAsk >= 0 && groups.find(([name]) => name === group)?.[1].some(id => hidden.has(id)) ? <span className="qq">Question {hiddenAsk + 1}</span> : null} /></div></div>
     {compact && decide && <div className="fb"><span className="fr">{decide}</span></div>}
   </>

@@ -9,7 +9,7 @@ import { api } from '../api.ts'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import './library.css'
 import { Icon, RepoTile, Tile, tileColor } from './icons.tsx'
-import { areaOf, plural } from './model.ts'
+import { areaOf, keptText, plural, type Kept } from './model.ts'
 import { Dialog, Popover, cx, useCompact, useEdgeCut } from './shell.tsx'
 
 export type LibraryItem = LibraryEntry & { workspace: string }
@@ -150,8 +150,8 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
     const title: Record<string, string> = { color: 'colors', typography: 'typography', spacing: 'spacing', radius: 'radius', other: 'other tokens' }
     const order = ['semantic colors', 'component colors']
     named.sort((a, b) => (order.indexOf(a[0]) + 1 || 9) - (order.indexOf(b[0]) + 1 || 9))
-    return [...named, ...Object.entries(byArea).map(([area, list]) => [title[area] || area, list] as [string, string[]])]
-  }, [data, tokens, ids])
+    return withKeptGroups([...named, ...Object.entries(byArea).map(([area, list]) => [title[area] || area, list] as [string, string[]])], keptOf(proposal), () => title.other)
+  }, [data, tokens, ids, proposal])
   const status = proposal.status === 'pending' ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'
   const waiting = !!origin && !origin.themes && proposal.status === 'pending'
   const name = origin ? (data?.entry.name || proposal.title.replace(/^Duplicate /, '')) : proposal.title
@@ -162,26 +162,35 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
       <div className="row"><h1>{'Duplicate ' + name}</h1><div className="acts">{decide}</div></div>
       <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {plural(ids.length, 'token')}{modes.length > 1 ? ' · ' + modes.length + ' themes' : ''}</p></div>
     <div className="body">{question}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, all new</small></div>
-      <GroupList groups={groups} tokens={tokens as Record<string, Token>} strip={group => group === 'semantic colors' || group === 'colors'} /></div></div>
+      <GroupList groups={groups} tokens={tokens as Record<string, Token>} kept={keptOf(proposal)} strip={group => group === 'semantic colors' || group === 'colors'} /></div></div>
     {compact && decide && <div className="fb"><span className="fr">{decide}</span></div>}
   </>
 }
 
 /** What a change brings in, one row per group that opens to its tokens (library.proposal, figma-proposal). */
-export function GroupList({ groups, tokens, strip, tag }: { groups: [string, string[]][]; tokens: Record<string, Token>; strip?: (group: string) => boolean; tag?: (group: string) => ReactNode }) {
+// Every value kept as written is a row of the change too (D072 build calls): verbatim, no swatch
+export const keptOf = (proposal: Proposal) => Object.fromEntries(proposal.changes.flatMap(change => change.kind === 'unread' && change.value ? [[change.id, change.value]] : [])) as Record<string, Kept>
+/** Kept values join the group named like theirs, or one of their own after the others */
+export function withKeptGroups(groups: [string, string[]][], kept: Record<string, Kept>, groupOf: (id: string) => string) {
+  const out = groups.map(([name, list]) => [name, [...list]] as [string, string[]])
+  for (const id of Object.keys(kept)) { const name = groupOf(id); const into = out.find(([n]) => n === name); if (into) into[1].push(id); else out.push([name, [id]]) }
+  return out
+}
+export function GroupList({ groups, tokens, kept = {}, strip, tag }: { groups: [string, string[]][]; tokens: Record<string, Token>; kept?: Record<string, Kept>; strip?: (group: string) => boolean; tag?: (group: string) => ReactNode }) {
   const [open, setOpen] = useState('')
   const [more, setMore] = useState<Record<string, boolean>>({})
   const shade = (id: string) => { try { return cssValue(resolveToken(tokens as never, id, undefined) as Token) } catch { return '' } }
   const display = (id: string) => { const token = tokens[id]; return token.type === 'color' ? shade(id) : token.type === 'typography' ? 'Type style' : cssValue(token) }
   return <div className="gxs">{groups.map(([group, list]) => {
     const shown = open === group
-    const swatches = strip?.(group) ? list.filter(id => tokens[id]?.type === 'color').slice(0, 6) : []
+    const swatches = strip?.(group) ? list.filter(id => !kept[id] && tokens[id]?.type === 'color').slice(0, 6) : []
     return <div key={group} className={cx('gx', shown && 'open')}>
       <button aria-expanded={shown} onClick={() => setOpen(shown ? '' : group)}><b>{group}</b>
         {!!swatches.length && <span className="st">{swatches.map(id => <i key={id} style={{ background: shade(id) }} />)}</span>}{tag?.(group)}
         <span className="sp" /><small>{list.length.toLocaleString('en-US')}</small><Icon name="caret-right" size={14} /></button>
       {shown && <div className="rows">{list.slice(0, more[group] ? list.length : rows).map(id => <div className="row" key={id}>
-        {tokens[id].type === 'color' ? <i style={{ background: shade(id) }} /> : <span />}<span className="n">{id}</span><span className="v">{display(id)}</span></div>)}
+        {kept[id] ? <><span /><span className="n">{id}</span><span className="v" title={'Kept as written · ' + kept[id].reason}>{keptText(kept[id].value)}</span></>
+          : <>{tokens[id].type === 'color' ? <i style={{ background: shade(id) }} /> : <span />}<span className="n">{id}</span><span className="v">{display(id)}</span></>}</div>)}
         {list.length > rows && !more[group] && <button className="d-btn quiet more" onClick={() => setMore({ ...more, [group]: true })}>Show all {list.length.toLocaleString('en-US')}</button>}</div>}
     </div>
   })}</div>
