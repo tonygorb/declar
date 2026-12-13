@@ -9,7 +9,7 @@ import { providerNames } from '../../shared/workspace.ts'
 import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { ChangeCard as Card } from './changes.tsx'
 import { api, isExample } from '../api.ts'
-import { showsNext } from './model.ts'
+import { sendsOnPick, showsNext } from './model.ts'
 import { Icon } from './icons.tsx'
 import { EnginePicker, Mark, Popover, cx } from './shell.tsx'
 import { openSettings } from './settings.tsx'
@@ -53,7 +53,8 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   useEffect(() => { if (!thread) setEngine(provider) }, [provider, thread])
 
   // `references` starts a new conversation that drafts a system from them (Start from references, D045)
-  const send = useCallback(async (text: string, context: string[], references?: Reference[]) => {
+  // provider: the agent just picked for this message (D068), before the picked one reaches state
+  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider) => {
     if (!repo || !text.trim() || active.current || isExample(repo)) return
     const controller = new AbortController()
     active.current = controller
@@ -72,7 +73,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
       if (event.type === 'proposal') refresh()
       setRun(current)
     }
-    try { await api.compose(repo, { thread: references ? undefined : thread?.id, provider: engine, text, useSystem: true, context, ...(references ? { references } : {}) }, update, controller.signal) }
+    try { await api.compose(repo, { thread: references ? undefined : thread?.id, provider: provider ?? engine, text, useSystem: true, context, ...(references ? { references } : {}) }, update, controller.signal) }
     catch (issue) { current = controller.signal.aborted ? { ...current, stopped: true } : { ...current, error: (issue as Error).message } }
     finally {
       active.current = null
@@ -219,8 +220,12 @@ export function Composer({ state, connections, placeholder, attached, setAttache
   const engineState = connections?.[state.engine]
   const notReady = engineState && engineState.state !== 'ready'
   const canSend = !!text.trim() && !state.busy && !notReady && !sample
+  // D068 (card 13 Dec 00:57): Send with no agent picked opens the agent menu; the pick sends the message right away.
+  // Closing the menu without a pick leaves the text unsent.
   const [ask, setAsk] = useState(0)
-  const submit = () => { if (!canSend) return; if (noAgent) { setAsk(n => n + 1); return } void state.send(text, attached.map(item => item.key)); setText(''); setAttached([]) }
+  const asked = useRef(false)
+  const submit = (provider?: Provider) => { if (!text.trim() || state.busy || sample) return; if (!provider && (notReady || noAgent)) { if (noAgent) { asked.current = true; setAsk(n => n + 1) } return }
+    void state.send(text, attached.map(item => item.key), undefined, provider); setText(''); setAttached([]) }
   const close = useCallback(() => setMenu(''), [])
   return <><div className={cx('d-win d-comp', over && 'drop')} style={{ position: 'relative' }}
     onDragOver={onFiles && !sample ? event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } } : undefined} onDragLeave={() => setOver(false)}
@@ -245,9 +250,10 @@ export function Composer({ state, connections, placeholder, attached, setAttache
       <input ref={picker} type="file" multiple hidden accept=".json,.zip,.fig,application/json" onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) onFiles?.(list.map(file => ({ file, path: file.name }))) }} />
       <span className="sp" />
       <EnginePicker value={state.engine} connections={connections} options={(Object.keys(engines) as Provider[]).map(id => ({ id, name: engines[id] }))}
-        openKey={ask} always={noAgent} onPick={id => { if (state.thread?.messages.length && !noAgent) state.fresh(); state.setEngine(id); onAgent?.(id) }} />
+        openKey={ask} always={noAgent} onClose={() => { asked.current = false }}
+        onPick={id => { if (state.thread?.messages.length && !noAgent) state.fresh(); state.setEngine(id); onAgent?.(id); if (sendsOnPick(asked.current, connections?.[id])) submit(id); asked.current = false }} />
       {state.busy ? <button className="d-btn stopb" onClick={state.stop}><Icon name="stop" size={12} />Stop</button>
-        : <button className={cx('d-ib send', !canSend && 'is-disabled')} aria-label="Send" disabled={!canSend} onClick={submit}><Icon name="arrow-up" size={14} /></button>}
+        : <button className={cx('d-ib send', !canSend && 'is-disabled')} aria-label="Send" disabled={!canSend} onClick={() => submit()}><Icon name="arrow-up" size={14} /></button>}
     </div>
   </div>
   {state.busy && !!text.trim() && <div className="busy-note">Declar is still working here. Send opens when it ends.</div>}

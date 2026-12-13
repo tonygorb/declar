@@ -32,3 +32,11 @@ test('a skipped agent is remembered until one is picked', () => {
   assert.equal(store.getSettings().profile.noAgent, true)
   assert.equal(store.setProfile({ name: 'Tom', theme: 'system', provider: 'codex' }).noAgent, undefined)
 })
+
+test('the agent picked from the menu Send opened sends the message; other picks and a closed menu send nothing', async () => {
+  const { sendsOnPick } = await import('../src/app/model.ts')
+  assert.equal(sendsOnPick(true, { state: 'ready' }), true)
+  assert.equal(sendsOnPick(false, { state: 'ready' }), false, 'a pick the person made on their own')
+  assert.equal(sendsOnPick(true, { state: 'signed-out' }), false, 'an agent that is not signed in waits')
+  assert.equal(sendsOnPick(true, undefined), false)
+})
