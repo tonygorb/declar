@@ -13,7 +13,8 @@ spectrum/           Adobe Spectrum's color palette in Spectrum's token format, @
                     src/color-palette.json (Apache-2.0), from the npm registry.
 sds/                Figma's Simple Design System, scripts/tokens/tokens.json as its REST/plugin exporter writes it
                     (fromFigma.mjs: "@collection" groups, $extensions["com.figma.sds"].modes, Figma-name aliases),
-                    github.com/figma/sds at 05525f7 (MIT, Copyright (c) 2024 Figma).
+                    github.com/figma/sds at 05525f7 (MIT, Copyright (c) 2024 Figma). src/theme.css beside it is the CSS
+                    the repo's scripts/tokens/app.mjs generates from that file, from the same commit.
 usds/               Figma's own variables export with two collections that both have modes: alias (Light Mode, Dark Mode)
                     and responsive (desktop, mobile), both aliasing into base (one mode). From github.com/GSA-TTS/usds
                     tokens/ at a02a402 (MIT).

@@ -12,6 +12,7 @@ import { cssToResolver, readColor } from '../shared/css-tokens.ts'
 import { applyChanges, cssName, importPlan, importTokens, type ImportPlan, modesOf, resolveToken, tokenValue, type Change, type System, type Token } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
 import { afterRest, figmaRestToResolver, isFigmaRest } from '../shared/figma-rest.ts'
+import { codeNames } from '../shared/generated.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
 import { browser, captureDir, devScript, heldPort, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
@@ -60,16 +61,52 @@ function read(repo: Repo): Read | undefined {
   return parts.length ? { ...parts[0], parts } : undefined
 }
 
+/** The CSS variable code uses for a token: its generated name when the import found one (D072 §2), else Declar's */
+const codeVariable = (id: string, token: Token) => {
+  const code = token.extensions?.['org.declar.code'] as { variable?: unknown } | undefined
+  return typeof code?.variable === 'string' ? code.variable : cssName(id)
+}
+
 /** Imports every file read: the leading file's tokens first; another file adds the tokens it alone has. Each token's file is in `from`. */
 function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
   let merged: ReturnType<typeof importTokens> | undefined
   const from: Record<string, string> = {}
   const files: { file: string; tokens: number; colors: number }[] = []
+  // D072 §2: a CSS variable that is a source token's code name (generated CSS), and what it names
+  const named = new Map<string, string>()
+  const shadow: System['tokens'] = {}
+  const renamed = (value: unknown): unknown => typeof value === 'string' ? value.replace(/\{([^{}]+)\}/g, (whole, id: string) => named.has(id) ? '{' + named.get(id) + '}' : whole)
+    : Array.isArray(value) ? value.map(renamed) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, renamed(v)])) : value
   for (const part of best.parts) {
     // A file whose tokens point at another file's (var(--brand) in a second stylesheet) is read with those tokens known
-    const result = importTokens(part.document, { ...existing, ...merged?.tokens }, { modes: part.modes.length ? part.modes : merged?.modes ?? modes })
+    const fromSource = !!merged && part.kind === 'css' && best.parts.some(other => other.kind !== 'css' && other !== part)
+    const result = importTokens(part.document, { ...existing, ...merged?.tokens, ...shadow }, { modes: part.modes.length ? part.modes : merged?.modes ?? modes })
     if (part.rest) afterRest(result, part.rest)
-    const own = Object.entries(result.tokens).filter(([key]) => !(merged && key in merged.tokens))
+    let own = Object.entries(result.tokens).filter(([key]) => !(merged && key in merged.tokens) && !(key in shadow))
+    if (fromSource && merged) {
+      const names = codeNames({ tokens: merged.tokens, modes: merged.modes ?? [], unread: merged.unread }, { tokens: Object.fromEntries(own), modes: part.modes }, best.parts.find(other => other.kind !== 'css')!.file)
+      for (const [cssId, sourceId] of names.match) {
+        const code = { 'org.declar.code': { variable: cssName(cssId), file: part.file } }
+        const kept = merged.unread?.[sourceId]
+        if (kept) { merged.unread![sourceId] = { ...kept, extensions: { ...kept.extensions, ...code } }; continue }
+        named.set(cssId, sourceId)
+        shadow[cssId] = { ...merged.tokens[sourceId], value: '{' + sourceId + '}', modes: undefined } as Token
+        const token = merged.tokens[sourceId]
+        merged.tokens[sourceId] = { ...token, extensions: { ...token.extensions, ...code } } as Token
+      }
+      // What stays its own: its aliases point at the source tokens, and its modes are the source modes its blocks equal
+      own = own.filter(([key]) => !names.match.has(key)).map(([key, token]) => {
+        const value = renamed(token.value)
+        const modesOf = token.modes ? Object.fromEntries(Object.entries(token.modes).map(([mode, given]) => [names.modes.get(mode) ?? mode, renamed(given)]).filter(([, given]) => JSON.stringify(given) !== JSON.stringify(value))) : undefined
+        const { modes: _, ...rest } = token
+        return [key, { ...rest, value, ...(modesOf && Object.keys(modesOf).length ? { modes: modesOf } : {}) } as Token]
+      })
+      // A block no source mode equals comes in as a mode of its own only where a variable that stays its own has a value in it
+      const used = new Set(own.flatMap(([, token]) => Object.keys(token.modes ?? {})))
+      const unmapped = names.unmapped.filter(item => used.has(item.mode))
+      result.modes = (result.modes ?? []).map(mode => names.modes.get(mode) ?? mode).filter(mode => (merged!.modes ?? []).includes(mode) || used.has(mode))
+      part.issues.push(...unmapped.map(item => item.reason), ...own.map(([key]) => names.reasons.get(key)).filter((reason): reason is string => !!reason))
+    } else if (named.size) own = own.map(([key, token]) => [key, { ...token, value: renamed(token.value), ...(token.modes ? { modes: renamed(token.modes) as Token['modes'] } : {}) } as Token])
     for (const [key] of own) from[key] = part.file
     files.push({ file: part.file, tokens: own.length, colors: own.filter(([, token]) => token.type === 'color').length })
     if (!merged) { merged = { ...result, issues: [...part.issues, ...result.issues] }; continue }
@@ -514,7 +551,7 @@ export function importDetail(repo: Repo) {
       if (token.type !== 'color' || (i > 0 && !(token.modes && mode in token.modes))) return undefined
       try { const rgb = toRgb(resolveToken(after.tokens, change.id, i ? mode : undefined).value as DtcgColor); return rgb ? 'rgba(' + [rgb.r, rgb.g, rgb.b].map(c => Math.round(c * 255)).join(',') + ',' + rgb.a + ')' : undefined } catch { return undefined }
     })
-    rows.push({ key: change.id, type: token.type, status: before ? 'changed' : 'new', values, swatches, variable: cssName(change.id), used: reads.get(cssName(change.id)) ?? 0, area: areaName(change.id, token), ...(run.source.from?.[change.id] ? { file: run.source.from[change.id] } : {}) })
+    rows.push({ key: change.id, type: token.type, status: before ? 'changed' : 'new', values, swatches, variable: codeVariable(change.id, token), used: reads.get(codeVariable(change.id, token)) ?? 0, area: areaName(change.id, token), ...(run.source.from?.[change.id] ? { file: run.source.from[change.id] } : {}) })
   }
   // The colors written in the source file itself: distinct values
   const literals = new Set<string>()

@@ -204,3 +204,30 @@ test('B3: figma/sds from code: scripts/tokens/tokens.json (the REST/plugin expor
   assert.deepEqual(Object.keys(made.settings ?? {}), ['responsive'])
   assert.equal(made.tokens['color_primitives.white.1000'].name, 'White/1000')
 })
+
+test('D072 §2: from code, the CSS generated from the tokens file is its code names, not a second set of tokens', async () => {
+  const { codeSystem, scan } = await import('../server/adopt.ts')
+  const r = repo('sds-generated')
+  mkdirSync(join(r.path, 'scripts', 'tokens'), { recursive: true })
+  mkdirSync(join(r.path, 'src'), { recursive: true })
+  writeFileSync(join(r.path, 'scripts', 'tokens', 'tokens.json'), text('sds/tokens.json'))
+  writeFileSync(join(r.path, 'src', 'theme.css'), text('sds/src/theme.css'))
+  const found = scan(r)
+  // The prefers-color-scheme block equals sds_dark: no Light or Dark mode comes in
+  assert.deepEqual(found.modes, ['sds_light', 'sds_dark', 'brand_b_light'])
+  const made = codeSystem(r)!.system
+  const ids = [...Object.keys(made.tokens), ...Object.keys(made.unread ?? {})]
+  const extra = ids.filter(id => id.startsWith('sds.'))
+  // Only what the tokens file doesn't hold, or holds otherwise, stays its own: the 12 shadows (the file has no effects) and the
+  // 10 font families ("inter", sans-serif is not the file's Inter), each saying why
+  assert.equal(ids.length - extra.length, 337)
+  assert.deepEqual(extra.filter(id => !/effects-shadows|font-family|family-(sans|serif|mono)|italic/.test(id)), ['sds.font-body-emphasis'], 'and a font shorthand naming an italic the file has no token for')
+  assert.equal(extra.filter(id => /effects-shadows/.test(id)).length, 12)
+  assert.match(found.issues.join('\n'), /--sds-effects-shadows-drop-shadow-100 stays its own token: no token in scripts\/tokens\/tokens\.json has its name\./)
+  assert.match(found.issues.join('\n'), /--sds-typography-family-sans stays its own token: its value isn’t the same as typography_primitives\.family-sans’s\./)
+  // A matched variable is the token's code name
+  assert.deepEqual(made.tokens['color.background.default.default'].extensions?.['org.declar.code'], { variable: '--sds-color-background-default-default', file: 'src/theme.css' })
+  assert.equal(made.unread!['color.background.brand.default'].reason, 'The value it points to isn’t in the file')
+  // A variable that stays its own points at the source token, not at a generated one
+  assert.equal(made.tokens['sds.typography-body-font-family'].value, '{sds.typography-family-sans}')
+})
