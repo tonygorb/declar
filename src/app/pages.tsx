@@ -257,9 +257,12 @@ export { factsLine, version }
 
 // ---------- Project menu (caret by the project's name)
 // A Library system is read-only (the server refuses writes): its menu offers Duplicate first, then what reads it.
-export function ProjectMenu({ close, onRename, onSettings, onReveal, onExport, onRemove, onDuplicate, onConnect }: { onConnect?: () => void; close: () => void; onRename: () => void; onSettings: () => void; onReveal: () => void; onExport: () => void; onRemove: () => void; onDuplicate?: () => void }) {
+// One menu, the same items everywhere (sc-project-menu-page, sc-project-context): the name in the conversation, the Overview's
+// "...", and right-click on a sidebar row, which puts Open first and opens at the pointer
+export function ProjectMenu({ close, onRename, onSettings, onReveal, onExport, onRemove, onDuplicate, onConnect, onOpen, at }: { onConnect?: () => void; close: () => void; onRename: () => void; onSettings: () => void; onReveal: () => void; onExport: () => void; onRemove: () => void; onDuplicate?: () => void; onOpen?: () => void; at?: { x: number; y: number } }) {
   const it = (icon: string, text: string, act: () => void, keys?: string) => <button className="it" onClick={() => { close(); act() }}><Icon name={icon} /><span>{text}</span>{keys && <><span className="sp" /><small>{keys}</small></>}</button>
-  return <div style={{ position: 'absolute', left: 72, top: 58, zIndex: 5 }}><Popover className="d-menu" style={{ width: 220 }} close={close}>
+  return <div style={{ position: 'absolute', left: 72, top: 58, zIndex: 5 }}><Popover className="d-menu" style={{ width: 220 }} close={close} at={at}>
+    {onOpen && <>{it('arrow-square-out', 'Open', onOpen)}<div className="sep" /></>}
     {onDuplicate ? <>{it('copy', 'Duplicate to edit…', onDuplicate)}<div className="sep" />{it('lock-simple', 'About this system', onSettings, '⌘,')}{it('export', 'Export…', onExport)}</>
       : <>{it('pencil-simple', 'Rename', onRename)}{it('gear-six', 'Project settings', onSettings, '⌘,')}{onConnect && it('app-window', 'Connect to an app…', onConnect)}{it('folder-simple', 'Show in Finder', onReveal)}{it('export', 'Export…', onExport)}
         <div className="sep" />{it('trash', 'Remove from Declar', onRemove)}</>}

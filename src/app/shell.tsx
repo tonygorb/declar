@@ -16,9 +16,11 @@ export const Photo = ({ account }: { account: Account }) => !account ? null
 export const cx = (...names: (string | false | undefined | null)[]) => names.filter(Boolean).join(' ')
 
 // ---------- Outside a project (D027, Surf): the open sidebar
-export function Sidebar({ on, projects, current, account, accountOpen, onAccount, onAddName, onSearch }: {
+export function Sidebar({ on, projects, current, account, accountOpen, onAccount, onAddName, onSearch, onContext, context }: {
   on: 'home' | 'projects' | 'library' | 'search' | ''; projects: Project[]; current?: string; account: Account
   accountOpen: boolean; onAccount: () => void; onAddName: () => void; onSearch: () => void
+  /** The project menu for a row (sc-project-context): right-click or ctrl-click at the pointer, the context-menu key or Shift+F10 under the row */
+  onContext?: (project: Project, at: { x: number; y: number }, row: HTMLElement) => void; context?: string
 }) {
   const nv = (key: string, icon: string, text: string, to?: string, action?: () => void) =>
     <a className={cx('nv', on === key && 'on')} href={to} onClick={action ? e => { e.preventDefault(); action() } : undefined}><Icon name={icon} />{text}</a>
@@ -29,7 +31,11 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
     {nv('home', 'house', 'Home', href({ page: 'home' }))}
     {nv('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
     {!!projects.length && <span className="lbl">Projects</span>}
-    {projects.map(project => <a key={project.id} className={cx('pj', project.id === current && 'on')} href={href({ page: 'project', id: project.id, area: 'overview' })}>
+    {projects.map(project => <a key={project.id} className={cx('pj', project.id === current && 'on', project.id === context && 'is-ctx')} href={href({ page: 'project', id: project.id, area: 'overview' })}
+      aria-haspopup={onContext ? 'menu' : undefined} aria-expanded={onContext ? project.id === context : undefined}
+      onContextMenu={onContext && (event => { event.preventDefault(); onContext(project, { x: event.clientX, y: event.clientY }, event.currentTarget) })}
+      onClick={onContext && (event => { if (event.ctrlKey && !event.metaKey) { event.preventDefault(); onContext(project, { x: event.clientX, y: event.clientY }, event.currentTarget) } })}
+      onKeyDown={onContext && (event => { if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onContext(project, { x: r.left, y: r.bottom + 6 }, event.currentTarget) } })}>
       <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} /><span className="pjt">{project.title}{folders.has(project.id) && <span className="pjf">{' · ' + folders.get(project.id)}</span>}</span>
       {/* D095: the count of changes waiting, in the rail badge's pill */}
       {project.pending > 0 && <span className="badge" role="status" aria-label={project.pending + (project.pending === 1 ? ' pending change' : ' pending changes')} title={project.pending + ' pending'}>{project.pending}</span>}</a>)}
@@ -252,7 +258,8 @@ if (typeof document !== 'undefined') {
   document.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') note(event) }, true)
 }
 
-export function Popover({ className, style, close, children, anchor }: { className: string; style?: React.CSSProperties; close: () => void; children: ReactNode; anchor?: HTMLElement | null }) {
+/** A menu at its trigger, or at a point (a right-click opens it at the pointer: sc-project-context) */
+export function Popover({ className, style, close, children, anchor, at }: { className: string; style?: React.CSSProperties; close: () => void; children: ReactNode; anchor?: HTMLElement | null; at?: { x: number; y: number } }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const down = (event: PointerEvent) => { if (box.current && !box.current.contains(event.target as Node) && !(event.target as Element).closest?.('[aria-expanded="true"]')) close() }
@@ -266,7 +273,8 @@ export function Popover({ className, style, close, children, anchor }: { classNa
   useLayoutEffect(() => {
     const menu = box.current
     const recent = lastTrigger?.isConnected && performance.now() - lastAt < 1000 ? lastTrigger : null
-    const trigger = anchor ?? recent ?? menu?.parentElement?.querySelector<HTMLElement>('[aria-expanded="true"]')
+    const point = at && { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) }
+    const trigger = point ?? anchor ?? recent ?? menu?.parentElement?.querySelector<HTMLElement>('[aria-expanded="true"]')
     if (!menu || !trigger) return
     // Where its own CSS puts it says which side it prefers (the engine menu opens upward); its width is kept as drawn
     menu.style.animation = 'none'
@@ -275,10 +283,11 @@ export function Popover({ className, style, close, children, anchor }: { classNa
     menu.style.animation = ''
     const place = () => {
       const t = trigger.getBoundingClientRect()
-      const vw = window.innerWidth, vh = window.innerHeight, gap = 6, edge = 8
+      const vw = window.innerWidth, vh = window.innerHeight, gap = point ? 0 : 6, edge = 8
       // Its size as drawn, not as its opening motion (scale .98) has it
       const w = first.width, h = first.height
-      const right = t.left + t.width / 2 > vw / 2
+      // At a point it opens to the right of it, unless that leaves the window
+      const right = point ? t.left + w > vw - edge : t.left + t.width / 2 > vw / 2
       const left = Math.min(Math.max(edge, right ? t.right - w : t.left), vw - w - edge)
       const roomBelow = vh - edge - (t.bottom + gap), roomAbove = t.top - gap - edge
       const above = preferAbove ? roomAbove >= h || roomAbove > roomBelow : roomBelow < h && roomAbove > roomBelow
@@ -298,7 +307,7 @@ export function Popover({ className, style, close, children, anchor }: { classNa
     const frame = requestAnimationFrame(() => requestAnimationFrame(place))
     window.addEventListener('resize', place); window.addEventListener('scroll', place, true)
     return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
-  }, [anchor])
+  }, [anchor, at?.x, at?.y])
   useExit(box)
   return <div ref={box} className={className} style={style} role="menu">{children}</div>
 }

@@ -46,7 +46,7 @@ import './phone.css'
 // What needs Declar on the Mac (D085, flow Browser demo): in the browser demo these open the one dialog instead
 const macOnly: Overlay[] = ['new', 'blank', 'clone', 'references', 'duplicate', 'code-import', 'publish', 'connect', 'connect-app']
 const startOver = () => { forget(); location.hash = href({ page: 'project', id: 'example', area: 'overview' }); location.reload() }
-type Overlay = '' | 'mac' | 'clone' | 'search' | 'account' | 'new' | 'blank' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import' | 'shortcuts'
+type Overlay = '' | 'project-context' | 'mac' | 'clone' | 'search' | 'account' | 'new' | 'blank' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import' | 'shortcuts'
 
 // A new page starts at the top; Back and Forward return to where that page was (12 Dec 23:50). place is the route
 // without its selected entry, so picking a row in a table doesn't move the page. Each history entry keeps a key in its state.
@@ -92,6 +92,10 @@ function App() {
   }), [])
   useEffect(() => { if (!isPublic) return; const mac = () => setShown('mac'); addEventListener(macEvent, mac); return () => removeEventListener(macEvent, mac) }, [])
   const [removing, setRemoving] = useState<{ id: string; name: string }>()
+  // The project menu from a sidebar row (sc-project-context): which project, where, and the row focus returns to
+  const [context, setContext] = useState<{ id: string; name: string; at: { x: number; y: number }; row: HTMLElement }>()
+  // A menu item that needs the project open (Rename, Project settings, Export): it opens once that project has loaded
+  const [after, setAfter] = useState<{ id: string; overlay: Overlay }>()
   const [newWay, setNewWay] = useState<Way>()
   const [loadError, setLoadError] = useState('')
   // D081: an opening project keeps its shape at once; its rows show after 200 ms and stay at least 400 ms
@@ -108,6 +112,7 @@ function App() {
   const [start, setStart] = useState<{ repo: string; references: Reference[] }>()
   const [codeRepo, setCodeRepo] = useState<Repo>()  // the repo the Import from code dialog opens on
   const close = useCallback(() => setOverlay(''), [])
+  useEffect(() => { if (after && workspace?.repo.id === after.id) { setOverlay(after.overlay); setAfter(undefined) } }, [after, workspace])
   // Settings is a page (D064): Back to app returns to the page it was opened from, kept for the tab's life so a reload keeps it
   useEffect(() => { if (route.page !== 'settings') sessionStorage.setItem('declar:from', location.hash || '#/') }, [route])
   const backToApp = useCallback(() => { location.hash = sessionStorage.getItem('declar:from') || href({ page: 'home' }) }, [])
@@ -356,6 +361,14 @@ function App() {
       onMoved={project => { setOverlay(''); void loadProjects(); go({ page: 'project', id: project, area: 'overview' }) }}
       onChange={(project, proposal) => { setOverlay(''); void loadProjects(); go({ page: 'project', id: project, area: 'changes', view: 'all', entry: proposal }) }} />}
     {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
+    {overlay === 'project-context' && context && <ProjectMenu at={context.at}
+      close={() => { setOverlay(o => o === 'project-context' ? '' : o); if (document.activeElement === document.body || !document.activeElement) context.row.focus() }}
+      onOpen={() => go({ page: 'project', id: context.id, area: 'overview' })}
+      onRename={() => { setAfter({ id: context.id, overlay: 'rename' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
+      onSettings={() => { setAfter({ id: context.id, overlay: 'settings' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
+      onReveal={() => void api.reveal(context.id)}
+      onExport={() => { setAfter({ id: context.id, overlay: 'export' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
+      onRemove={() => { setRemoving({ id: context.id, name: context.name }); setOverlay('remove') }} />}
   </>
   // Each way in opens its own first step (D043), which chooses its folder (#209, #210, 13 Dec): code and Check at the Import
   // from code dialog, GitHub at Clone from GitHub, Figma at its import dialog, the Library at its page, references at their dialog.
@@ -372,6 +385,8 @@ function App() {
 
   const sideFor = (on: 'home' | 'projects' | 'library' | 'search' | '', current?: string) =>
     <Sidebar on={on} projects={projects} current={current} account={account} accountOpen={overlay === 'account'}
+      context={overlay === 'project-context' ? context?.id : undefined}
+      onContext={(project, at, row) => { setContext({ id: project.id, name: project.title, at, row }); setOverlay('project-context') }}
       onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onAddName={() => openSettings('Profile')} onSearch={() => { setSheet(false); setOverlay('search') }} />
   let screen: ReactNode
   if (route.page === 'welcome') screen = <Welcome onStart={() => go({ page: 'first', step: 1 })} />
