@@ -365,3 +365,15 @@ test('Import from code reads every stylesheet, keeps the leading file’s value 
   assert.equal(detail.areas.flatMap(a => a.rows).find(r => r.key === 'brand')!.file, 'app/brand.css')
   adopt.stopImport(repo)
 })
+
+test('a tokens file leads over a stylesheet made from it: its values win', () => {
+  const repo = shadcnRepo('source')
+  writeFileSync(join(repo.path, 'tokens.json'), JSON.stringify({ color: { $type: 'color', brand: { $value: '#ff5500' } } }))
+  writeFileSync(join(repo.path, 'app/generated.css'), ':root { --color-brand: #000000; --color-extra: #00ff00; }\n')
+  store.rememberRepo(repo)
+  const run = adopt.startImport(repo)
+  assert.equal(run.source.file, 'tokens.json')
+  assert.equal(run.source.from!['color.brand'], 'tokens.json')
+  assert.equal(run.source.from!['color.extra'], 'app/generated.css')
+  adopt.stopImport(repo)
+})

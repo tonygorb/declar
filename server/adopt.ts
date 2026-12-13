@@ -30,7 +30,7 @@ export function sources(repo: Repo) {
 // ---------- Where the styles are
 // Every stylesheet with custom properties and every DTCG / Tokens Studio file is read (bug 4 in the design's
 // research/system-meets-app.md: only the biggest one used to be, and the rest were ignored without a word). The biggest
-// file leads; a token two files define keeps the leading file's value, and each token remembers the file it came from.
+// file leads (a tokens file before any stylesheet); a token two files define keeps the leading file's value, and each token remembers the file it came from.
 type Part = { file: string; kind: 'css' | 'dtcg' | 'tokens-studio'; document: unknown; modes: string[]; issues: string[]; count: number }
 type Read = Part & { parts: Part[] }
 function read(repo: Repo): Read | undefined {
@@ -51,7 +51,9 @@ function read(repo: Repo): Read | undefined {
     if (kind === 'dtcg') parts.push({ file, kind, document: json, modes: [], issues: [], count })
     else { const converted = tokensStudioToDtcg(json, repo.name); parts.push({ file, kind, document: converted.document, modes: converted.modes, issues: converted.issues, count }) }
   }
-  parts.sort((a, b) => b.count - a.count || a.file.localeCompare(b.file))
+  // A tokens file leads over stylesheets: CSS made from it repeats its tokens, so the source's values win (build questions,
+  // 13 Dec 11:55: import the source, never its generated output). Then the biggest first.
+  parts.sort((a, b) => Number(a.kind === 'css') - Number(b.kind === 'css') || b.count - a.count || a.file.localeCompare(b.file))
   return parts.length ? { ...parts[0], parts } : undefined
 }
 
