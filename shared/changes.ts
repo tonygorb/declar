@@ -25,13 +25,17 @@ export function changedModes(system: Pick<System, 'modes'>, before: Token | null
 export type Row = { icon: string; name: string; what: string; kind: Change['kind']; index: number }
 
 /** One line per change, as the change page's "What changes" and Publish list them. */
-export function describe(system: Pick<System, 'modes'>, proposal: Pick<Proposal, 'changes' | 'before'>): Row[] {
+export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: Pick<Proposal, 'changes' | 'before'>): Row[] {
+  // Values read in the modes and settings the change leaves (an import brings its own), so every value shows
+  const modesChange = proposal.changes.find(change => change.kind === 'modes')
+  const settings = { ...current.settings, ...Object.fromEntries(proposal.changes.flatMap(change => change.kind === 'setting' && change.value ? [[change.id, change.value]] : [])) }
+  const system = { modes: modesChange ? modesChange.value ?? undefined : current.modes, settings }
   return proposal.changes.map((change, index) => {
     const before = proposal.before[index]
     if (change.kind === 'token') {
       const now = before as Token | null, next = change.value
       const icon = (next ?? now)?.type === 'color' ? 'circle-half' : (next ?? now)?.type === 'typography' || (next ?? now)?.type === 'fontFamily' ? 'text-aa' : 'square'
-      if (!now && next) return { icon, name: change.id, what: 'New · ' + valuesLine(system, next), kind: change.kind, index }
+      if (!now && next) return { icon, name: change.id, what: 'New · ' + valuesLine(system, next, change.id), kind: change.kind, index }
       if (now && !next) return { icon, name: change.id, what: 'Removed · was ' + valuesLine(system, now), kind: change.kind, index }
       if (!now || !next) return { icon, name: change.id, what: 'Nothing changes', kind: change.kind, index }
       const modes = modesOf(system)
@@ -74,10 +78,19 @@ export function describe(system: Pick<System, 'modes'>, proposal: Pick<Proposal,
   }).filter(row => row.kind !== 'order' && row.kind !== 'setting')
 }
 const list = (items: string[]) => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0] ?? ''
-function valuesLine(system: Pick<System, 'modes'>, token: Token) {
+function valuesLine(system: Pick<System, 'modes' | 'settings'>, token: Token, id?: string) {
   const modes = modesOf(system)
-  if (modes.length < 2 || modes.every(m => shown(token, m) === shown(token, modes[0]))) return shown(token, modes[0])
-  return modes.map(m => m + ' ' + shown(token, m)).join(' · ')
+  const one = modes.length < 2 || modes.every(m => shown(token, m) === shown(token, modes[0]))
+  const line = one ? shown(token, modes[0]) : modes.map(m => m + ' ' + shown(token, m)).join(' · ')
+  // A setting the token varies by (D075, sc-library-pointer): each context's value, the default first, as modes are written
+  for (const setting of Object.values(system.settings ?? {})) {
+    if (!id) break
+    const at = (context: string) => { const given = setting.contexts[context]?.values[id]; return given ? shown({ ...token, value: given.$value, modes: undefined } as Token) : shown(token, modes[0]) }
+    const contexts = Object.keys(setting.contexts)
+    if (contexts.some(context => context !== setting.default && setting.contexts[context]?.values[id] && at(context) !== at(setting.default)))
+      return (one ? '' : line + ' · ') + [setting.default, ...contexts.filter(context => context !== setting.default)].map(context => context + ' ' + at(context)).join(' · ')
+  }
+  return line
 }
 
 /** "1 token, 1 line": what a change touches, counted the way its card and page say it. */

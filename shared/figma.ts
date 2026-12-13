@@ -7,7 +7,7 @@
 import { cssName, emptySystem, keptReasons, modeName, resolveToken, settingSchema, tokenSchema, validateSystem, valueIn, importTokens, type System, type Token } from './system.ts'
 import { isAlias, referencesIn, valueText, type TokenType } from './tokens.ts'
 import { tokensFormat, tokensStudioToDtcg } from './tokens-file.ts'
-import { figmaRestToResolver, isFigmaRest } from './figma-rest.ts'
+import { afterRest, figmaRestToResolver, isFigmaRest } from './figma-rest.ts'
 import { readColor, readValue } from './css-tokens.ts'
 
 /** One JSON file; `from` names the zip or folder it came in, when it came in one. */
@@ -443,15 +443,15 @@ export function readTokensFile(file: TokenFile): Read {
   const issues: string[] = []
   let input: unknown
   try { input = JSON.parse(file.text) } catch { return { ...empty([file], [file.name + ' is not JSON.']), kind: 'tokens' } }
-  let doc: unknown = input, format = 'DTCG 2025.10', deprecated = 0, names: Record<string, string> = {}
-  if (isFigmaRest(input)) { const out = figmaRestToResolver(input as Json, base(file.name)); doc = out.document; names = out.names; issues.push(...out.issues); format = 'Figma variables (REST export)' }
+  let doc: unknown = input, format = 'DTCG 2025.10', deprecated = 0, rest: ReturnType<typeof figmaRestToResolver> | undefined
+  if (isFigmaRest(input)) { rest = figmaRestToResolver(input as Json, base(file.name)); doc = rest.document; issues.push(...rest.issues); format = 'Figma variables (REST export)' }
   else if (isSpectrum(input)) { const out = spectrumToResolver(input as Json, issues); doc = out.doc; deprecated = out.deprecated; format = 'Spectrum token format' }
   else if (tokensFormat(input) === 'tokens-studio') { const out = tokensStudioToDtcg(input, base(file.name)); doc = out.document; issues.push(...out.issues); format = 'Tokens Studio' }
   else if (isObject(input) && Array.isArray(input.resolutionOrder)) format = 'DTCG resolver'
   else if (tokensFormat(input) !== 'dtcg') return { ...empty([file], [file.name + ' holds no tokens Declar can read: DTCG, Tokens Studio or Spectrum.']), kind: 'tokens' }
   const result = importTokens(doc)
-  // Each alias target's Figma name, as the file writes it (D072)
-  for (const [id, name] of Object.entries(names)) { const item = result.tokens[id] ?? result.unread?.[id]; if (item) item.name = name }
+  // Each alias target's Figma name, as the file writes it (D072), and why a value pointing outside the file is kept
+  if (rest) afterRest(result, rest)
   // importTokens reports, it does not drop: keep what resolves, say what stayed out
   const tokens = result.issues.length ? settle(result.tokens, result.modes, issues) : result.tokens
   issues.push(...result.issues)

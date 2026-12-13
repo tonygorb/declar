@@ -11,7 +11,7 @@ import { hexOf, toRgb, type DtcgColor } from '../shared/color.ts'
 import { cssToResolver, readColor } from '../shared/css-tokens.ts'
 import { applyChanges, cssName, importPlan, importTokens, type ImportPlan, modesOf, resolveToken, tokenValue, type Change, type System, type Token } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
-import { figmaRestToResolver, isFigmaRest } from '../shared/figma-rest.ts'
+import { afterRest, figmaRestToResolver, isFigmaRest } from '../shared/figma-rest.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
 import { browser, captureDir, devScript, heldPort, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
@@ -32,7 +32,7 @@ export function sources(repo: Repo) {
 // Every stylesheet with custom properties and every DTCG / Tokens Studio file is read (bug 4 in the design's
 // research/system-meets-app.md: only the biggest one used to be, and the rest were ignored without a word). The biggest
 // file leads (a tokens file before any stylesheet); a token two files define keeps the leading file's value, and each token remembers the file it came from.
-type Part = { file: string; kind: 'css' | 'dtcg' | 'tokens-studio'; document: unknown; modes: string[]; issues: string[]; count: number; names?: Record<string, string> }
+type Part = { file: string; kind: 'css' | 'dtcg' | 'tokens-studio'; document: unknown; modes: string[]; issues: string[]; count: number; rest?: { names: Record<string, string>; missing: Set<string> } }
 type Read = Part & { parts: Part[] }
 function read(repo: Repo): Read | undefined {
   const parts: Part[] = []
@@ -50,7 +50,7 @@ function read(repo: Repo): Read | undefined {
     const count = kind ? countTokens(json) : 0
     if (!kind || !count || parts.some(part => part.file === file)) continue
     // figma/sds's scripts/tokens/tokens.json: Figma's REST/plugin export, read whole with every collection's modes (D072, B3)
-    if (isFigmaRest(json)) { const out = figmaRestToResolver(json as Record<string, unknown>, repo.name); parts.push({ file, kind, document: out.document, modes: [], issues: out.issues, count: out.count, names: out.names }) }
+    if (isFigmaRest(json)) { const out = figmaRestToResolver(json as Record<string, unknown>, repo.name); parts.push({ file, kind, document: out.document, modes: [], issues: out.issues, count: out.count, rest: out }) }
     else if (kind === 'dtcg') parts.push({ file, kind, document: json, modes: [], issues: [], count })
     else { const converted = tokensStudioToDtcg(json, repo.name); parts.push({ file, kind, document: converted.document, modes: converted.modes, issues: converted.issues, count }) }
   }
@@ -68,7 +68,7 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
   for (const part of best.parts) {
     // A file whose tokens point at another file's (var(--brand) in a second stylesheet) is read with those tokens known
     const result = importTokens(part.document, { ...existing, ...merged?.tokens }, { modes: part.modes.length ? part.modes : merged?.modes ?? modes })
-    for (const [id, name] of Object.entries(part.names ?? {})) { const item = result.tokens[id] ?? result.unread?.[id]; if (item && !item.name) item.name = name }
+    if (part.rest) afterRest(result, part.rest)
     const own = Object.entries(result.tokens).filter(([key]) => !(merged && key in merged.tokens))
     for (const [key] of own) from[key] = part.file
     files.push({ file: part.file, tokens: own.length, colors: own.filter(([, token]) => token.type === 'color').length })

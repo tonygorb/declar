@@ -3,7 +3,7 @@
 // each variable's $value is its first mode's value and $extensions[<namespace>].modes holds every mode's; an alias names its
 // target by collection and Figma name ("{@color_primitives.White.1000}"), while the target's key is that name made safe
 // ("white"/"1000"). D072: read whole, written back the same way.
-import type { System } from './system.ts'
+import { keptReasons, type System } from './system.ts'
 import { isAlias as isRef } from './tokens.ts'
 
 type Json = Record<string, unknown>
@@ -54,6 +54,9 @@ function variablesOf(group: Json) {
 export function figmaRestToResolver(input: Json, name: string) {
   const issues: string[] = []
   const names: Record<string, string> = {}
+  // Variables with a value that points at a variable the file doesn't have (sds: "Brand B/800")
+  const missing = new Set<string>()
+  let current = ''
   const collections = Object.entries(input).filter(([key]) => !key.startsWith('$')).map(([key, group]) => {
     const namespace = namespaceOf(group)!
     const own = (group as Json).$extensions as Json
@@ -68,7 +71,7 @@ export function figmaRestToResolver(input: Json, name: string) {
     if (!match) return value
     // A target that isn't in the file (sds: "Brand B" in brand_b_light) stays exactly as written, kept with why
     const target = match[1] + '.' + match[2].split('.').map(safe).join('.')
-    if (!ids.has(match[1]) || !known.has(target)) return value
+    if (!ids.has(match[1]) || !known.has(target)) { missing.add(current); return value }
     names[target] = match[2].split('.').join('/')
     return '{' + target + '}'
   }
@@ -88,7 +91,7 @@ export function figmaRestToResolver(input: Json, name: string) {
   const tree: Json = Object.create(null)
   for (const c of collections) {
     tree[c.id] = { $extensions: c.group.$extensions }
-    for (const variable of c.variables) put(tree, [c.id, ...variable.path], node(variable, c.namespace, valueIn(variable, c.namespace, c.modes[0]), true))
+    for (const variable of c.variables) { current = [c.id, ...variable.path].join('.'); put(tree, [c.id, ...variable.path], node(variable, c.namespace, valueIn(variable, c.namespace, c.modes[0]), true)) }
   }
   // The collections with modes: the one with the most variables is the modes, the others are settings
   const moded = collections.filter(c => c.modes.length > 1).sort((a, b) => b.variables.length - a.variables.length)
@@ -100,7 +103,7 @@ export function figmaRestToResolver(input: Json, name: string) {
       // The modes' first is the set itself; a setting states every context's values, as the file does
       if (i === 0 && index === 0) return [mode, []]
       const values: Json = Object.create(null)
-      for (const variable of c.variables) put(values, [c.id, ...variable.path], node(variable, c.namespace, valueIn(variable, c.namespace, mode), false))
+      for (const variable of c.variables) { current = [c.id, ...variable.path].join('.'); put(values, [c.id, ...variable.path], node(variable, c.namespace, valueIn(variable, c.namespace, mode), false)) }
       return [mode, [values]]
     }))
     modifiers[label] = { contexts, default: c.modes[0] }
@@ -110,7 +113,14 @@ export function figmaRestToResolver(input: Json, name: string) {
     $schema: 'https://www.designtokens.org/schemas/2025.10/resolver.json', version: '2025.10', name,
     sets: { tokens: { sources: [tree] } }, ...(moded.length ? { modifiers } : {}), resolutionOrder: order
   }
-  return { document, names, issues, count: collections.reduce((sum, c) => sum + c.variables.length, 0) }
+  return { document, names, missing, issues, count: collections.reduce((sum, c) => sum + c.variables.length, 0) }
+}
+
+type Imported = { tokens: System['tokens']; unread?: System['unread'] }
+/** After the import: each alias target's Figma name, and why a value pointing outside the file is kept as written */
+export function afterRest(result: Imported, out: { names: Record<string, string>; missing: Set<string> }) {
+  for (const [id, name] of Object.entries(out.names)) { const item = result.tokens[id] ?? result.unread?.[id]; if (item && !item.name) item.name = name }
+  for (const id of out.missing) { const item = result.unread?.[id]; if (item) item.reason = keptReasons.missing }
 }
 
 // ---------- Written back the way the exporter writes it

@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { readFigma, readTokensFile, writeFigmaVariables, type TokenFile } from '../shared/figma.ts'
 import { writeFigmaRest } from '../shared/figma-rest.ts'
+import { describe } from '../shared/changes.ts'
 import { applyChanges, cssValue, emptySystem, validateSystem, writeCss, type Change, type System } from '../shared/system.ts'
 
 const dir = join(import.meta.dirname, 'fixtures', 'figma')
@@ -149,4 +150,18 @@ test('a kept source string goes into CSS only as one plain value', () => {
     const token = { ...shadow, extensions: { ...shadow.extensions, 'org.declar.source': { ...src, $value: bad } } } as typeof shadow
     assert.notEqual(cssValue(token), bad)
   }
+})
+
+test('sds rerun: a value pointing outside the file says so; the change lists every context of the second setting', () => {
+  const read = readTokensFile({ name: 'tokens.json', text: text('sds/tokens.json') })
+  assert.equal(read.unread!['color.background.brand.default'].reason, 'The value it points to isn’t in the file')
+  assert.equal(read.unread!['color.background.brand.default'].modes!.brand_b_light, '{@color_primitives.Brand B.800}')
+  const changes: Change[] = [
+    { kind: 'modes', id: 'modes', value: read.modes },
+    ...Object.entries(read.tokens).map(([id, value]) => ({ kind: 'token' as const, id, value })),
+    ...Object.entries(read.settings ?? {}).map(([id, value]) => ({ kind: 'setting' as const, id, value }))
+  ]
+  const rows = describe(emptySystem(), { changes, before: changes.map(() => null) })
+  assert.equal(rows.find(row => row.name === 'responsive.device-width')!.what, 'New · desktop 1200 · mobile 375 · tablet 768')
+  assert.equal(rows.find(row => row.name === 'responsive.root-font-size')!.what, 'New · typography_primitives.scale-03')
 })

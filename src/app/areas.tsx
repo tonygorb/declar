@@ -101,13 +101,23 @@ function Value({ system, tokenKey, token, mode, first, plain }: { system: System
 // ---------- Values kept as written (D072; build questions, D072 part 1): an ordinary row in its own group's table. The value is
 // the source's text verbatim, no preview; under the name, "Kept as written · <reason>"; the source's own type name rides with it.
 type TableRow = { key: string; removed?: boolean; cells: ReactNode[] }
-function keptRow([key, kept]: [string, Kept], shown: string[], first: string | undefined, preview: boolean): TableRow {
+function keptRow([key, kept]: [string, Kept], shown: string[], first: string | undefined, preview: boolean, varies?: Varies, compact = false): TableRow {
   const type = typeof kept.type === 'string' ? kept.type : ''
+  const name = <span className="k kept" key="k" title={key}><TokenName text={kept.name ?? key} /><small>Kept as written · {kept.reason}{type ? ' · ' + type : ''}</small></span>
+  // In a group that varies by a setting, a kept value has the setting's columns too, each context's text as written
+  if (varies) {
+    const cell = (context: string) => {
+      const value = varies.at(key, context)
+      return context !== varies.contexts[0] && value === undefined ? <span className="m dim">{sameText(varies)}</span> : <span className="kv">{keptText(value)}</span>
+    }
+    if (compact) return { key, cells: [name, <span key="v" className="blk">{varies.contexts.map(context => <span key={context} style={{ display: 'block' }}><span className="m">{settingLabel(context)} </span>{cell(context)}</span>)}</span>] }
+    return { key, cells: [name, ...varies.contexts.map(context => <span key={context}>{cell(context)}</span>)] }
+  }
   const at = (mode: string) => {
     if (mode && mode !== first) return kept.modes && Object.hasOwn(kept.modes, mode) ? <span className="kv">{keptText(kept.modes[mode])}</span> : <span className="m">Same as {first}</span>
     return <span className="kv" title={keptText(kept.value)}>{keptText(kept.value)}</span>
   }
-  return { key, cells: [<span className="k kept" key="k" title={key}><TokenName text={kept.name ?? key} /><small>Kept as written · {kept.reason}{type ? ' · ' + type : ''}</small></span>,
+  return { key, cells: [name,
     ...shown.map(mode => <span key={mode || 'v'}>{at(mode)}</span>), ...(preview ? [<span key="p" />] : [])] }
 }
 // Kept rows join the group of the same name, or open their own after the others
@@ -156,7 +166,8 @@ function OtherPage(p: AreaProps) {
   const rows = (group: Group<Entry>, varies?: Varies) => group.rows.map(([key, token]) => ({ key, cells: varies ? [<span className="k" key="k" title={key}><TokenName text={token.name ?? key} /></span>, ...settingCells(system, key, token, varies, p.compact)] : [<span className="k" key="k" title={key}><TokenName text={token.name ?? key} /></span>,
     ...shown.map(mode => <span key={mode || 'v'}><Value system={system} tokenKey={key} token={token} mode={mode || undefined} first={modes[0]} /></span>)] }))
   const readable = groupRows(tokens.filter(([key, token]) => matches(q, key, token.name ?? key, tokenValue(token))), ([key]) => head(key), nameOf)
-  const groups = withKept(readable.map(group => { const varies = variesBy(system, group.rows.map(([key]) => key)); return { name: group.name, rows: rows(group, varies), labels: settingLabels(varies, p.compact) } }), kept, key => nameOf(head(key)), entry => keptRow(entry, shown, modes[0], false), system.order)
+  const varied = new Map(readable.map(group => [group.name, variesBy(system, [...group.rows.map(([key]) => key), ...kept.filter(([key]) => nameOf(head(key)) === group.name).map(([key]) => key)])]))
+  const groups = withKept(readable.map(group => { const varies = varied.get(group.name); return { name: group.name, rows: rows(group, varies), labels: settingLabels(varies, p.compact) } }), kept, key => nameOf(head(key)), entry => keptRow(entry, shown, modes[0], false, varied.get(nameOf(head(entry[0]))), p.compact), system.order)
   const menu = (key: string, close: () => void) => system.tokens[key] ? <>
     <button className="it" onClick={() => { close(); p.ui.setEditing('token:' + key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
     <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key])) }}><Icon name="copy" /><span>Copy value</span></button>
@@ -359,8 +370,9 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
     : <Toolbar placeholder={'Search ' + (area === 'radius' ? 'radius and borders' : area)} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={!(p.readOnly || p.workspace.library) && (area === 'spacing' || area === 'radius') ? () => p.ui.setDialog('add-token:' + area) : undefined} add="Add token" />
   const kept = keptIn(system, area).filter(([key, item]) => matches(q, key, item.name ?? key, keptText(item.value)))
   const rowMenu = (key: string, close: () => void) => system.tokens[key] ? menu(key, close) : keptMenu(p, system.unread![key], key, close)
+  const varied = new Map(groups.map(g => [g.name, variesBy(system, [...g.rows.map(([key]) => key), ...kept.filter(([key]) => nameOf(head(key)) === g.name).map(([key]) => key)])]))
   const table = <Table cols={compact ? 'minmax(0,1fr) auto' : 'minmax(260px,1fr) minmax(0,220px) minmax(0,260px)'} labels={compact ? ['Value'] : ['Value', '']} empty={empty}
-    groups={withKept(groups.map(g => { const varies = variesBy(system, g.rows.map(([key]) => key)); return { name: g.name, rows: rows(g, varies), labels: settingLabels(varies, compact) } }), kept, key => nameOf(head(key)), entry => keptRow(entry, [''], undefined, !compact), system.order)} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, ...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu: rowMenu }) })} />
+    groups={withKept(groups.map(g => { const varies = varied.get(g.name); return { name: g.name, rows: rows(g, varies), labels: settingLabels(varies, compact) } }), kept, key => nameOf(head(key)), entry => keptRow(entry, [''], undefined, !compact, varied.get(nameOf(head(entry[0]))), compact), system.order)} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, ...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu: rowMenu }) })} />
   return <Frame p={p}>{p.bar}
     <PageHead title={title} line={line} tools={tools} />
     <div className="body">{rad}
