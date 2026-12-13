@@ -29,7 +29,7 @@ import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Start
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
 import { areas, go, href, parse, settingsSlugs, useRoute, type Area } from './route.ts'
 import { CouldntOpen, EngineBanner, GitHubBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
-import { AppShell, AreaBar, AreaMenu, Conversation, DraftHead, EnginePicker, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts } from './shell.tsx'
+import { AppShell, AreaBar, cx, AreaMenu, Conversation, DraftHead, EnginePicker, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts } from './shell.tsx'
 import './hub/components.css'
 import './overlay-scroll.ts'
 import { useSkeleton } from './skeleton.ts'
@@ -475,7 +475,7 @@ function App() {
         line={conversation.run?.steps.some(step => /Drafting/.test(step.text)) ? 'Drafting the system' : 'Reading your references'} /></div></>
       // The draft opens as its change page too (D045, sc-references-draft): it was blank there (walkthrough B1, finding 5)
       else if (draft && (area === 'overview' || (area === 'changes' && entry?.id === draft.id))) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={draftLine(workspace)}
-        acts={<button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button>} />
+        acts={<button className={cx('d-ib', overlay === 'project-menu' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu'} onClick={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}><Icon name="dots-three" /></button>} />
         <div className="body"><DraftOverview workspace={workspace} proposal={draft} applying={false} onApply={() => void applyDraft(draft.id, 'Apply')} /></div><FloatBar /></>
       else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} onChanged={setWorkspace} /></>
       else if (area === 'changes' && entry && (isPlainChange(entry) || (entry.origin?.kind === 'references' && entry.status !== 'pending'))) page = <>{bar}<ChangePage workspace={workspace} proposal={entry} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}

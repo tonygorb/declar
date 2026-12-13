@@ -244,7 +244,15 @@ export function useExit(node: React.RefObject<HTMLElement | null>) {
   }, [node])
 }
 
-export function Popover({ className, style, close, children }: { className: string; style?: React.CSSProperties; close: () => void; children: ReactNode }) {
+// The control a menu opens from: the last one pressed, unless the menu names its anchor
+let lastTrigger: HTMLElement | null = null, lastAt = 0
+if (typeof document !== 'undefined') {
+  const note = (event: Event) => { const target = (event.target as Element | null)?.closest?.('button, a, [role="button"], [aria-expanded]'); if (target instanceof HTMLElement && !target.closest('[role="menu"]')) { lastTrigger = target; lastAt = performance.now() } }
+  document.addEventListener('pointerdown', note, true)
+  document.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') note(event) }, true)
+}
+
+export function Popover({ className, style, close, children, anchor }: { className: string; style?: React.CSSProperties; close: () => void; children: ReactNode; anchor?: HTMLElement | null }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const down = (event: PointerEvent) => { if (box.current && !box.current.contains(event.target as Node) && !(event.target as Element).closest?.('[aria-expanded="true"]')) close() }
@@ -252,15 +260,45 @@ export function Popover({ className, style, close, children }: { className: stri
     document.addEventListener('pointerdown', down); document.addEventListener('keydown', key)
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
   }, [close])
-  // D081: a menu opens from its trigger's corner, moving 4 px toward you: below the trigger it comes down, above it comes up
+  // Every menu sits at the control that opened it (13 Dec 21:07: the header's "..." opened the project menu under the
+  // name pill): below it and aligned to its nearer edge, above it when the menu's own place is above (the engine menu) or
+  // there's no room below, and kept inside the window. 6px from it, the edges aligned (sc-project-menu-page). D081: it opens from that corner, moving 4 px toward you.
   useLayoutEffect(() => {
-    const menu = box.current, trigger = menu?.parentElement?.querySelector<HTMLElement>('[aria-expanded="true"]')
+    const menu = box.current
+    const recent = lastTrigger?.isConnected && performance.now() - lastAt < 1000 ? lastTrigger : null
+    const trigger = anchor ?? recent ?? menu?.parentElement?.querySelector<HTMLElement>('[aria-expanded="true"]')
     if (!menu || !trigger) return
-    const m = menu.getBoundingClientRect(), t = trigger.getBoundingClientRect()
-    const below = m.top >= t.top, right = Math.abs(m.right - t.right) < Math.abs(m.left - t.left)
-    menu.style.setProperty('--menu-origin', (below ? 'top ' : 'bottom ') + (right ? 'right' : 'left'))
-    menu.style.setProperty('--menu-dy', below ? '-4px' : '4px')
-  }, [])
+    // Where its own CSS puts it says which side it prefers (the engine menu opens upward); its width is kept as drawn
+    menu.style.animation = 'none'
+    const first = menu.getBoundingClientRect(), preferAbove = first.bottom <= trigger.getBoundingClientRect().top + 2
+    menu.style.width = first.width + 'px'
+    menu.style.animation = ''
+    const place = () => {
+      const t = trigger.getBoundingClientRect()
+      const vw = window.innerWidth, vh = window.innerHeight, gap = 6, edge = 8
+      // Its size as drawn, not as its opening motion (scale .98) has it
+      const w = first.width, h = first.height
+      const right = t.left + t.width / 2 > vw / 2
+      const left = Math.min(Math.max(edge, right ? t.right - w : t.left), vw - w - edge)
+      const roomBelow = vh - edge - (t.bottom + gap), roomAbove = t.top - gap - edge
+      const above = preferAbove ? roomAbove >= h || roomAbove > roomBelow : roomBelow < h && roomAbove > roomBelow
+      const top = above ? Math.max(edge, t.top - gap - h) : Math.min(t.bottom + gap, Math.max(edge, vh - edge - h))
+      Object.assign(menu.style, { position: 'fixed', margin: '0', right: 'auto', bottom: 'auto', top: top + 'px', left: left + 'px', zIndex: '60' })
+      // A transformed ancestor moves fixed boxes with it: measure (without the menu's own opening motion) and correct
+      const motion = menu.style.animation
+      menu.style.animation = 'none'
+      const got = menu.getBoundingClientRect()
+      menu.style.animation = motion
+      if (Math.abs(got.left - left) > 0.5 || Math.abs(got.top - top) > 0.5) Object.assign(menu.style, { top: top + (top - got.top) + 'px', left: left + (left - got.left) + 'px' })
+      menu.style.setProperty('--menu-origin', (above ? 'bottom ' : 'top ') + (right ? 'right' : 'left'))
+      menu.style.setProperty('--menu-dy', above ? '4px' : '-4px')
+    }
+    place()
+    // The page can still settle after it opens (the trigger's row reflows): place it again once that is done
+    const frame = requestAnimationFrame(() => requestAnimationFrame(place))
+    window.addEventListener('resize', place); window.addEventListener('scroll', place, true)
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
+  }, [anchor])
   useExit(box)
   return <div ref={box} className={className} style={style} role="menu">{children}</div>
 }
