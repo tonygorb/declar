@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, 
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { dataPath, draftProposal, projects, readData, saveVersion, workspace, writeData } from './store.ts'
+import { dataPath, draftProposal, getRepo, projects, readData, readSystem, saveVersion, workspace, writeData } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
 
 // Cursor became Grok Build on 30 Nov 2026 (D062): Grok Build stands where Cursor stood
@@ -87,7 +87,6 @@ const claudeEntry = { type: 'stdio', command: 'declar', args: ['mcp', '--repo', 
 // Two-space JSON with short lists of values on one line, as the design draws the file
 const pretty = (value: unknown) => JSON.stringify(value, null, 2).replace(/\[\s+((?:"(?:[^"\\]|\\.)*"|[-\w.]+)(?:,\s+(?:"(?:[^"\\]|\\.)*"|[-\w.]+))*)\s+\]/g, (_all, list: string) => '[' + list.replace(/,\s+/g, ', ') + ']') + '\n'
 const jsonWith = (existing: Parsed | undefined, entry: unknown) => pretty({ ...existing, mcpServers: { ...existing?.mcpServers, [serverName]: entry } })
-const codexBlock = (repo: Repo) => `[mcp_servers.${serverName}]\ncommand = "declar"\nargs = ["mcp", "--repo", ${JSON.stringify(repo.path)}]\n`
 /** The table of [mcp_servers.declar] in a config.toml, if there is one: its text and the repo it points at. */
 function codexTable(text: string) {
   const start = text.search(/^\[mcp_servers\.declar\]\s*$/m)
@@ -168,11 +167,12 @@ function specOf(repo: Repo, id: AgentId, app?: string) {
   let text = ''
   try { text = readFileSync(codexFile, 'utf8') } catch { /* none yet */ }
   const table = codexTable(text)
-  // By hand it is run in the repo's folder, so "$PWD" is the repo (the design's command); Connect runs it with the path itself
-  const command = 'codex mcp add declar \\\n  -- declar mcp --repo ' + (app ? homeArg(repo.path) : '"$PWD"')
-  return { file: codexFile, shown: '~/.codex/config.toml', installed: have('codex'), configured: table?.repo === repo.path,
-    other: table && table.repo !== repo.path ? 'Set up for ' + (table.repo ? tilde(table.repo) : 'another folder') + '. Connect moves it here.' : undefined,
-    how: 'Adds Declar to ~/.codex/config.toml', manual: command, step: { kind: 'run', command: `codex mcp add declar -- declar mcp --repo ${shell(repo.path)}`, file: '~/.codex/config.toml' } as Step }
+  // Codex has only a global config (D083): one entry with no --repo, which serves the system of whatever folder Codex works in
+  // (servedFrom below), so the same entry reads each project, and an app that pins a version reads that version
+  const command = 'codex mcp add declar \\\n  -- declar mcp'
+  return { file: codexFile, shown: '~/.codex/config.toml', installed: have('codex'), configured: !!table && table.repo === undefined,
+    other: table && table.repo !== undefined ? 'Set up for ' + tilde(table.repo) + ' only. Connect makes it read the folder Codex works in.' : undefined,
+    how: 'Adds Declar to ~/.codex/config.toml', manual: command, step: { kind: 'run', command: 'codex mcp add declar -- declar mcp', file: '~/.codex/config.toml' } as Step }
 }
 
 export function agentsStatus(repo: Repo, toolNames: string[], app?: string): AgentsStatus {
@@ -208,6 +208,25 @@ export function pinOf(app: string, systemPath?: string): AppPin | undefined {
   const pin = readJson(join(app, linkFile)) as AppPin | undefined
   if (!pin || typeof pin.version !== 'number' || typeof pin.system !== 'string') return undefined
   return !systemPath || expand(pin.system) === systemPath ? pin : undefined
+}
+/** What `declar mcp` with no --repo serves (D083): the system of the folder the agent works in, found from that folder up to its
+ *  repo's root. A folder whose .declar/link.json pins a system reads that system at the pinned version (D080). Otherwise the
+ *  reason, in words that name the folder. */
+export function servedFrom(folder: string): { repo: Repo; pin?: number } | { reason: string } {
+  let root: Repo
+  try { root = getRepo(folder) } catch { return { reason: 'Declar has nothing to read in ' + tilde(folder) + ': it isn’t in a Git repo.' } }
+  for (let at = folder; ; at = dirname(at)) {
+    const pin = pinOf(at)
+    if (pin) {
+      try {
+        const system = getRepo(expand(pin.system))
+        if (readSystem(system).initialized) return { repo: system, pin: pin.version }
+      } catch { /* said below */ }
+      return { reason: tilde(at) + ' reads the system in ' + pin.system + ', and Declar can’t find it there.' }
+    }
+    if (at === root.path || dirname(at) === at) break
+  }
+  return readSystem(root).initialized ? { repo: root } : { reason: 'There’s no Declar system in ' + tilde(root.path) + '. Open it in Declar to start one.' }
 }
 export const pinText = (repo: Repo, version: number) => pretty({ system: tilde(repo.path), version })
 function pin(repo: Repo, app: string) {
@@ -264,7 +283,7 @@ export function connectAgent(repo: Repo, id: AgentId, toolNames: string[], app?:
     }
   } else {
     if (spec.other) { try { run('codex', ['mcp', 'remove', serverName], repo.path) } catch { /* a stale entry; add replaces it */ } }
-    if (!spec.configured) run('codex', ['mcp', 'add', serverName, '--', 'declar', 'mcp', '--repo', repo.path], dir)
+    if (!spec.configured) run('codex', ['mcp', 'add', serverName, '--', 'declar', 'mcp'], dir)
   }
   if (app) { link(repo, app, id); pin(repo, app) }
   return agentsStatus(repo, toolNames, app)

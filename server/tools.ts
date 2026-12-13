@@ -277,6 +277,13 @@ function said(tool: string, data: unknown) {
   return tool === 'search_system' ? 'searched the system' : tool === 'read_entry' && input.id ? 'read ' + input.id : tool === 'read_source' && input.id ? 'read the code of ' + input.id : tool === 'read_styles' && input.id ? 'read the styles of ' + input.id : tool === 'export_system' ? 'exported the system' + (input.format ? ' as ' + input.format : '') : ''
 }
 
+/** The server for a folder with no system to read (D083): the same tools, each answering with the reason, never a loading state */
+export async function startMcpWithout(reason: string) {
+  const mcp = new McpServer({ name: 'Declar', version: '0.1.0' })
+  for (const tool of toolSpecs) mcp.registerTool(tool.name, { description: tool.description, inputSchema: tool.input }, () => ({ isError: true, content: [{ type: 'text' as const, text: reason }] }))
+  await mcp.connect(new StdioServerTransport())
+}
+
 export async function startMcp(repo: Repo, context: ToolContext = {}) {
   const mcp = new McpServer({ name: 'Declar', version: '0.1.0' })
   const calls: string[] = []

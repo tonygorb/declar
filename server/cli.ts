@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util'
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { exportSystem } from '../shared/system.ts'
 import { getRepo, readSystem } from './store.ts'
 
@@ -17,8 +17,14 @@ try {
     // Opening outside a Git repo still opens Declar, which says why on Home; the other commands need the repo
     const folder = values.repo || process.cwd()
     let repo: ReturnType<typeof getRepo> | undefined
-    try { repo = getRepo(folder) } catch (error) { if (action !== 'open') throw error }
-    if (action === 'mcp') {
+    try { repo = getRepo(folder) } catch (error) { if (action !== 'open' && !(action === 'mcp' && !values.repo)) throw error }
+    if (action === 'mcp' && !values.repo) {
+      // Codex's one global entry (D083): serve the system of the folder the agent works in, or say plainly that there is none
+      const served = (await import('./agents.ts')).servedFrom(realpathSync(process.cwd()))
+      const tools = await import('./tools.ts')
+      if ('reason' in served) await tools.startMcpWithout(served.reason)
+      else await tools.startMcp(served.repo, { author: values.author, base: values.revision, ...(served.pin ? { pin: served.pin } : {}) })
+    } else if (action === 'mcp') {
       if (!repo) throw new Error('This folder isn’t a Git repo.')
       // Run for a kept-separate app (its agent starts it in the app's folder): only the version the app pins (D080)
       const pinned = values.repo ? (await import('./agents.ts')).pinOf(process.cwd(), repo.path)?.version : undefined

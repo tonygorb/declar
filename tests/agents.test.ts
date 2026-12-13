@@ -17,7 +17,8 @@ const bin = join(root, 'bin')
 mkdirSync(bin, { recursive: true }); mkdirSync(process.env.CODEX_HOME, { recursive: true })
 writeFileSync(join(bin, 'codex'), `#!/bin/sh
 f="$CODEX_HOME/config.toml"
-if [ "$2" = add ]; then printf '[mcp_servers.%s]\\ncommand = "%s"\\nargs = ["mcp", "--repo", "%s"]\\n' "$3" "$5" "$8" >> "$f"; fi
+if [ "$2" = add ] && [ -n "$8" ]; then printf '[mcp_servers.%s]\\ncommand = "%s"\\nargs = ["mcp", "--repo", "%s"]\\n' "$3" "$5" "$8" >> "$f"
+elif [ "$2" = add ]; then printf '[mcp_servers.%s]\\ncommand = "%s"\\nargs = ["mcp"]\\n' "$3" "$5" >> "$f"; fi
 if [ "$2" = remove ]; then : > "$f"; fi
 `)
 chmodSync(join(bin, 'codex'), 0o755)
@@ -110,12 +111,12 @@ test('Claude Code gets .mcp.json and Codex gets its config, each as its own tool
   assert.deepEqual(claude.args, ['mcp', '--repo', '.'])
   // By hand, as the design draws them (sc-connect-codex): run in the repo's folder
   assert.equal(state('claude-code').manual, 'claude mcp add declar --scope project \\\n  -- declar mcp --repo .')
-  assert.equal(state('codex').manual, 'codex mcp add declar \\\n  -- declar mcp --repo "$PWD"')
-  // Connect runs it with the repo's real path (on macOS the temp folder /var is a link to /private/var)
+  // Codex has one global entry, with no --repo: it reads the folder Codex works in (D083)
+  assert.equal(state('codex').manual, 'codex mcp add declar \\\n  -- declar mcp')
   const codexStep = state('codex').steps.at(-1)!
-  assert.ok(codexStep.kind === 'run' && codexStep.command === `codex mcp add declar -- declar mcp --repo ${realpathSync(path)}`)
+  assert.ok(codexStep.kind === 'run' && codexStep.command === 'codex mcp add declar -- declar mcp')
   assert.equal(agents.connectAgent(repo, 'codex', tools).agents[1].state, 'waiting')
-  assert.match(readFileSync(join(process.env.CODEX_HOME!, 'config.toml'), 'utf8'), /\[mcp_servers\.declar\][\s\S]*"--repo", "[^"]+\/app"/)
+  assert.equal(readFileSync(join(process.env.CODEX_HOME!, 'config.toml'), 'utf8'), '[mcp_servers.declar]\ncommand = "declar"\nargs = ["mcp"]\n')
   agents.disconnectAgent(repo, 'codex', tools)
   assert.equal(state('codex').state, 'off')
   agents.disconnectAgent(repo, 'claude-code', tools)
@@ -137,4 +138,41 @@ test('the AGENTS.md line is a change you review; Declar never writes the file it
   assert.match(text, /- Run the tests\.\n- Use Declar’s MCP server/)
   assert.ok(text.endsWith('.\n'), 'the file still ends with a newline')
   assert.equal(agents.agentsStatus(repo, tools).agentsMd.state, 'has')
+})
+
+// D083: `declar mcp` with no --repo, run by Codex's one global entry, serves the folder the agent works in
+async function callIn(cwd: string) {
+  const client = new Client({ name: 'codex-mcp-client', version: '1.0.0' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp'], cwd, env: { ...process.env } as Record<string, string> }))
+  try { return await client.callTool({ name: 'search_system', arguments: { query: 'color' } }) as { isError?: boolean; content: { text: string }[] } } finally { await client.close() }
+}
+
+test('declar mcp with no --repo serves the system of the folder it runs in, from any folder inside the repo', async () => {
+  mkdirSync(join(path, 'src', 'deep'), { recursive: true })
+  for (const at of [path, join(path, 'src', 'deep')]) {
+    const result = await callIn(at)
+    assert.ok(!result.isError, result.content[0].text)
+  }
+  assert.equal(agents.servedFrom(realpathSync(join(path, 'src'))).hasOwnProperty('repo'), true)
+})
+
+test('declar mcp with no --repo says plainly when the folder has no system, naming the folder', async () => {
+  const bare = join(root, 'bare'); mkdirSync(bare)
+  execFileSync('git', ['init', '-b', 'main'], { cwd: bare, stdio: 'ignore' })
+  const result = await callIn(bare)
+  assert.equal(result.isError, true)
+  assert.match(result.content[0].text, /^There’s no Declar system in .*bare\. Open it in Declar to start one\.$/)
+  const loose = join(root, 'loose'); mkdirSync(loose)
+  assert.match((await callIn(loose)).content[0].text, /^Declar has nothing to read in .*loose: it isn’t in a Git repo\.$/)
+})
+
+test('a folder whose .declar/link.json pins a system reads that system at the pinned version (D080)', () => {
+  const app = join(root, 'pinned'); mkdirSync(join(app, '.declar'), { recursive: true })
+  execFileSync('git', ['init', '-b', 'main'], { cwd: app, stdio: 'ignore' })
+  writeFileSync(join(app, '.declar', 'link.json'), agents.pinText(repo, 3))
+  const served = agents.servedFrom(realpathSync(app))
+  assert.ok('repo' in served && served.repo.path === repo.path && served.pin === 3)
+  writeFileSync(join(app, '.declar', 'link.json'), JSON.stringify({ system: join(root, 'gone'), version: 1 }))
+  const missing = agents.servedFrom(realpathSync(app))
+  assert.ok('reason' in missing && /can’t find it there/.test(missing.reason))
 })
