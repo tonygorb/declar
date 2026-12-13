@@ -47,12 +47,14 @@ function saveExample(state: Workspace) { localStorage.setItem(exampleKey, JSON.s
 export const resetExample = () => saveExample(sampleState())
 export const example = () => readBrowser(exampleKey, sampleState())
 export const isExample = (repo: string) => repo === sampleRepo.id
+const exampleProject = (): Project => ({ ...sampleRepo, title: example().system.name, initialized: true, colors: [], pending: example().proposals.filter(item => item.status === 'pending').length })
 
 export const api = {
   boot: (): Promise<Boot> => isPublic ? Promise.resolve({ current: sampleRepo, recent: [], profile: readBrowser('declar-profile', defaultProfile), dataPath: 'In this browser', version: '0.1.0' }) : request('/api/boot'),
   workspace: (repo: string): Promise<Workspace> => isExample(repo) ? Promise.resolve(example()) : request(scope(repo)),
   open: (path: string) => request<Workspace>('/api/workspace/open', { path }),
-  projects: (): Promise<Project[]> => isPublic ? Promise.resolve([{ ...sampleRepo, title: example().system.name, initialized: true, colors: [], pending: example().proposals.filter(item => item.status === 'pending').length }]) : request('/api/projects'),
+  // With no project yet (the first run's repo step skipped, D068), Declar Starter is the one to look around in, read-only
+  projects: (): Promise<Project[]> => isPublic ? Promise.resolve([exampleProject()]) : request<Project[]>('/api/projects').then(list => list.length ? list : [exampleProject()]),
   repos: (): Promise<(Repo & { modified: number; held?: number })[]> => isPublic ? Promise.resolve([]) : request('/api/repos'),
   chooseFolder: (prompt?: 'repo' | 'system' | 'app') => request<{ path?: string }>('/api/choose-folder', { prompt }),
   signIn: (tool: Provider | 'github') => request<{ command: string; opened: boolean }>('/api/sign-in', { tool }),

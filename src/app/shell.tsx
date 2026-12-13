@@ -169,11 +169,15 @@ export function Engine({ name, off, onClick, open }: { name: AgentName; off?: bo
 
 // The agent picker in every composer (Home, a project, the first run): the button, and its menu of agents with their marks,
 // 200 wide, rising from the pressed pill with right edges aligned (sc-agent-menu). A row that can't run says so in one word.
-export function EnginePicker<T extends string>({ value, options, onPick, connections }: {
+export function EnginePicker<T extends string>({ value, options, onPick, connections, openKey, always, onClose }: {
   value: T; options: { id: T; name: AgentName }[]; onPick: (id: T) => void; connections?: Partial<Record<string, ProviderState>>
+  openKey?: number  // each new value opens the menu (D068: the first message sent without a picked agent asks for one here)
+  always?: boolean  // the current one counts as a pick too
+  onClose?: () => void  // the menu closed without a pick
 }) {
   const [open, setOpen] = useState(false)
-  const close = useCallback(() => setOpen(false), [])
+  useEffect(() => { if (openKey) setOpen(true) }, [openKey])
+  const close = useCallback(() => { setOpen(false); onClose?.() }, [onClose])
   const current = options.find(o => o.id === value) ?? options[0]
   const state = (id: string) => connections?.[id]
   const off = !!state(value) && state(value)!.state !== 'ready'
@@ -182,7 +186,7 @@ export function EnginePicker<T extends string>({ value, options, onPick, connect
     {open && <Popover className="d-menu d-emenu" close={close}>
       {options.map(o => {
         const s = state(o.id)
-        return <button key={o.id} role="menuitemradio" aria-checked={o.id === value} className={cx('it', o.id === value && 'on')} onClick={() => { close(); if (o.id !== value) onPick(o.id) }}>
+        return <button key={o.id} role="menuitemradio" aria-checked={o.id === value} className={cx('it', o.id === value && 'on')} onClick={() => { if (o.id !== value || always) onPick(o.id); close() }}>
           <AgentMark name={o.name} size={16} /><span>{o.name}</span><span className="sp" />
           {o.id === value ? <Icon name="check" size={14} /> : s && s.state !== 'ready' ? <small>{s.state === 'unavailable' ? 'Install' : 'Sign in'}</small> : null}</button>
       })}

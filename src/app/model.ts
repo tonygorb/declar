@@ -86,3 +86,7 @@ export const authorName = (author: string) => author === 'Claude Code' || author
 export function showsNext(messages: { role: string }[], index: number, running: boolean) {
   return !running && messages[index]?.role === 'assistant' && index === messages.length - 1
 }
+
+/** D068 (card 13 Dec 00:57): an agent picked from the menu that Send opened sends the message, if that agent is ready.
+ *  A pick made any other way, or a menu closed without a pick, sends nothing. */
+export const sendsOnPick = (askedBySend: boolean, state?: { state: string }) => askedBySend && state?.state === 'ready'

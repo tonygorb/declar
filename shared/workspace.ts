@@ -8,7 +8,8 @@ export const providerNames = { claude: 'Claude Code', codex: 'Codex', opencode: 
 export const signInCommands = { claude: 'claude auth login', codex: 'codex login', opencode: 'opencode auth login', grok: 'grok login', github: 'gh auth login --web' } as const
 // The name is Declar's own, asked in the first run and kept on this computer (D063); the photo is one the person added here.
 // GitHub is optional: it brings only its photo (when none is added here) and Publish.
-export type Profile = { name: string; initials: string; theme: 'system' | 'light' | 'dark'; provider: Provider; photo?: string }
+// noAgent: the agent question was skipped in the first run (D068); Declar asks for one the first time a message is sent
+export type Profile = { name: string; initials: string; theme: 'system' | 'light' | 'dark'; provider: Provider; photo?: string; noAgent?: boolean }
 export const defaultProfile: Profile = { name: '', initials: '', theme: 'system', provider: 'claude' }
 /** The initial an avatar shows until a photo is added (D063): the name's first letter. */
 export const initialOf = (name: string) => [...name.trim().replace(/^@/, '')][0]?.toUpperCase() ?? ''
