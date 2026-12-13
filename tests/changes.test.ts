@@ -98,3 +98,14 @@ test('a ratio under what it needs fails: 3 for a ring, 4.5 for text', async () =
   assert.match(rule, /still draft it, never refuse/)
   assert.match(rule, /below 4\.5/)
 })
+
+test('the card and the page name "All modes" for a token that reads the same in every mode, and the mode for one that doesn’t', () => {
+  const card = (id: string, value: unknown) => stageOf(starterSystem, makeProposal({ title: 'T', rationale: 'R', changes: [{ kind: 'token', id, value: { ...starterSystem.tokens[id], value } }] }, starterSystem, 'r', 'Declar'))!
+  // r.object has no per-mode value and radius.14 and radius.20 have none either (Make cards rounder, the demo's change)
+  assert.equal(card('r.object', '{radius.20}').label, 'All modes')
+  assert.equal(describe(starterSystem, makeProposal({ title: 'T', rationale: 'R', changes: [{ kind: 'token', id: 'r.object', value: { ...starterSystem.tokens['r.object'], value: '{radius.20}' } }] }, starterSystem, 'r', 'Declar'))[0].what, 'radius.14 → radius.20 · all modes')
+  // danger has a Dark value of its own: the card names the mode it shows
+  const danger = card('danger', '{red.400}')
+  assert.equal(danger.label, danger.mode)
+  assert.notEqual(danger.label, 'All modes')
+})

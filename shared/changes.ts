@@ -107,6 +107,8 @@ export type Measured = { lo: number; hi: number; surfaces: number; need: number;
 export type Side = { value: string; css?: string; measured?: Measured; resolved?: unknown }
 export type Stage = {
   key: string; mode: string; role?: 'ring' | 'text' | 'surface'; kind: Token['type']
+  /** The mode the card and the page name: "All modes" when the token reads the same in every mode, before and after */
+  label: string
   now?: Side; after?: Side
   surface?: string; ink?: string
 }
@@ -161,8 +163,11 @@ export function stageOf(system: System, proposal: Pick<Proposal, 'changes' | 'be
   // The stage is painted with the surface where it reads worst now (where the problem shows), else the system's first surface
   const nowMeasured = measured(pairsNow, change.id, mode), afterMeasured = measured(pairsAfter, change.id, mode)
   const surface = nowMeasured?.worst ?? afterMeasured?.worst ?? firstSurface(after), ink = firstInk(after)
+  // A token with no per-mode values whose value resolves alike in every mode changes in all of them, as "What changes" says
+  const alike = (system: System, t: Token | undefined) => !t || (!t.modes && modes.every(each => JSON.stringify(resolvedValue(system, change.id, each)) === JSON.stringify(resolvedValue(system, change.id, modes[0]))))
+  const label = modes.length > 1 && alike(before, now) && alike(after, next) ? 'All modes' : mode
   return {
-    key: change.id, mode, role, kind: token.type,
+    key: change.id, mode, label, role, kind: token.type,
     now: now ? { value: shown(now, m), css: token.type === 'shadow' ? cssFlat(before, change.id, m) : cssColor(before, change.id, m), measured: nowMeasured, resolved: resolvedValue(before, change.id, m) } : undefined,
     after: next ? { value: shown(next, m), css: token.type === 'shadow' ? cssFlat(after, change.id, m) : cssColor(after, change.id, m), measured: afterMeasured, resolved: resolvedValue(after, change.id, m) } : undefined,
     surface: surface && role !== 'surface' ? cssColor(after, surface, m) : undefined, ink: ink && role === 'surface' ? cssColor(after, ink, m) : undefined

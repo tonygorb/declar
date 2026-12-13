@@ -64,10 +64,10 @@ function Specimen({ stage, side, small }: { stage: Stage; side: 'now' | 'after';
 }
 const fact = (stage: Stage, side: 'now' | 'after', same = false): ReactNode => {
   const v = stage[side]
-  if (!v) return stage.mode || 'Not in the system'
+  if (!v) return stage.label || 'Not in the system'
   const m = v.measured
-  if (!m) return [stage.mode, v.value].filter(Boolean).join(' · ')
-  const text = [stage.mode, rangeText(m) + (same ? ' on the same ' + m.surfaces : ' on ' + plural(m.surfaces, 'surface'))].filter(Boolean).join(' · ')
+  if (!m) return [stage.label, v.value].filter(Boolean).join(' · ')
+  const text = [stage.label, rangeText(m) + (same ? ' on the same ' + m.surfaces : ' on ' + plural(m.surfaces, 'surface'))].filter(Boolean).join(' · ')
   // A failing ratio (under 4.5 for text, under 3 for a ring or other non-text) carries the D038 error icon, and its
   // number and words read in ink. The change is still drafted and Apply stays on: you decide (design questions, 13 Dec)
   return failsContrast(m) ? <span className="fails"><Icon name="x-circle" size={12} />{text + ', below ' + m.need}</span> : text
@@ -230,7 +230,7 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
   const measured = stage?.after?.measured
   const ok = measured && measured.lo >= measured.need
   return <div className="d-change enter">
-    <div className="ch"><b>{stage ? stage.key : proposal.title}</b>{stage?.mode && <span className="dim" style={{ marginLeft: 6 }}>{stage.mode}</span>}<span className="sp" /></div>
+    <div className="ch"><b>{stage ? stage.key : proposal.title}</b>{stage?.label && <span className="dim" style={{ marginLeft: 6 }}>{stage.label}</span>}<span className="sp" /></div>
     {stage?.role === 'ring' && !reverted && stage.now && stage.after ? <div className={cx('prev', !dark(stage.surface) && 'lt')} style={{ background: stage.surface }}>
       <div className="pv"><Specimen stage={stage} side="now" small /><small><b>{l1}</b> {stage.now.measured ? rangeText(stage.now.measured) : ''}</small></div><Icon name="arrow-right" size={14} />
       <div className="pv"><Specimen stage={stage} side="after" small /><small><b>{l2}</b> {stage.after.measured ? rangeText(stage.after.measured) : ''}</small></div></div>
