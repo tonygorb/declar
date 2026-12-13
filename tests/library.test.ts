@@ -149,3 +149,20 @@ test('sc-library-pointer: a group that varies by a setting heads its contexts, t
   assert.equal(sameText(brand), 'Same as Default')
   assert.equal(brand.at('stack.gap.normal', 'studio'), '{base.size.24}')
 })
+
+test('D072 PRD section 3: counts come from the store, each token once, and the ramp rule keeps every base color', async () => {
+  const { rampsOf } = await import('../shared/ramps.ts')
+  const primer = library.librarySystem(library.libraryIndex().find(entry => entry.name === 'Primer')!.id).system
+  const colors = tokensIn(primer, 'color').map(([id]) => id)
+  // 915 functional colors + 290 base colors (the frame's 1,204 came from Figma's scales export, which lacks base.color.inset)
+  assert.equal(colors.length, 1205)
+  const base = rampsOf(colors.filter(id => id.startsWith('base.color.')))
+  assert.deepEqual([base.ramps.length, base.ramps.reduce((n, ramp) => n + ramp.steps.size, 0), base.others], [9, 94, ['base.color.black', 'base.color.inset', 'base.color.transparent', 'base.color.white']])
+  assert.deepEqual(base.ramps.map(ramp => ramp.name), ['neutral', 'blue', 'green', 'yellow', 'orange', 'red', 'purple', 'pink', 'coral'])
+  const display = rampsOf(colors.filter(id => id.startsWith('base.display.color.')))
+  assert.deepEqual([display.ramps.length, display.ramps.reduce((n, ramp) => n + ramp.steps.size, 0), display.others], [19, 190, ['base.display.color.black', 'base.display.color.white']])
+  const tailwind = library.librarySystem(library.libraryIndex().find(entry => entry.name === 'Tailwind CSS')!.id).system
+  const tw = rampsOf(tokensIn(tailwind, 'color').map(([id]) => id))
+  assert.equal(tokensIn(tailwind, 'color').length, 288)
+  assert.deepEqual([tw.ramps.length, tw.stepNames, tw.others.length], [26, [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950], 2])
+})
