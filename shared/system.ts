@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { mergeToken, reallyChanged } from './reimport.ts'
 import { alias, color, isAlias, referencesIn, tokenTypes, typographyParts, valueSchemas, valueText, type TokenType } from './tokens.ts'
 
 const id = z.string().min(1).max(160).regex(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/)
@@ -555,11 +556,15 @@ export function importPlan(result: Imported, system: System): ImportPlan {
   const givenIn = (mode: string) => sets.get(mode) ?? sets.set(mode, new Set(result.given?.[mode] ?? [])).get(mode)!
   for (const [id, token] of Object.entries(result.tokens)) {
     const before = Object.hasOwn(system.tokens, id) ? system.tokens[id] : undefined
-    if (before && before.type !== token.type) { plan.clashes.push({ key: id, from: before.type, to: token }); continue }
+    // Re-import merges, never loses (D072 PRD section 2): extensions by key, no type downgrade, a rounded value is the same value
+    const incomingToken = before ? mergeToken(before, token) : token
+    if (before && before.type !== incomingToken.type) { plan.clashes.push({ key: id, from: before.type, to: token }); continue }
     // Values in modes the source doesn't write stay as they were
-    const kept = before?.modes ? Object.fromEntries(Object.entries(before.modes).filter(([mode]) => !(token.modes && mode in token.modes))) : {}
-    const value = (Object.keys(kept).length ? { ...token, modes: { ...kept, ...token.modes } } : token) as Token
+    const kept = before?.modes ? Object.fromEntries(Object.entries(before.modes).filter(([mode]) => !(incomingToken.modes && mode in incomingToken.modes))) : {}
+    const value = (Object.keys(kept).length ? { ...incomingToken, modes: { ...kept, ...incomingToken.modes } } : incomingToken) as Token
     if (before && same(before, value)) { plan.matching++; continue }
+    // Only metadata differs (a key the source carries): the change updates it, but the token isn't counted as replaced
+    if (before && !reallyChanged(before, value)) { plan.matching++; replacing.push({ kind: 'token', id, value }); continue }
     // Missing only where the token's own collection has the mode and gives it no value there (usability rerun 9e13670)
     const moded = result.given && Object.keys(result.given).some(mode => givenIn(mode).has(id))
     for (const mode of modes.slice(1)) {

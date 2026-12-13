@@ -4,6 +4,7 @@
 // work stage, and the import is one pending change with its questions; Apply writes the system through the proposal path.
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { type Proposal, type Token } from '../../shared/system.ts'
+import { reallyChanged } from '../../shared/reimport.ts'
 import type { Repo, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import { Brand, Icon, Tile, tileColor } from './icons.tsx'
@@ -244,7 +245,9 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, que
   const hiddenAsk = origin && !origin.answers.hidden ? origin.asks.indexOf('hidden') : -1
   const hidden = new Set(detail?.hidden ?? [])
   // What the system held when the change was drafted (its before values), not what it holds now
-  const changed = proposal.changes.filter((change, i) => change.kind === 'token' && change.value && proposal.before[i]).length
+  const existing = proposal.changes.filter((change, i) => change.kind === 'token' && change.value && proposal.before[i]).length
+  // Only a real difference in value, alias, type or modes counts as changed, not a form or metadata (D072 PRD section 2)
+  const changed = proposal.changes.filter((change, i) => change.kind === 'token' && change.value && proposal.before[i] && reallyChanged(proposal.before[i] as Token, change.value as Token)).length
   const firstColors = groups.find(([, list]) => list.length >= 3 && list.every(id => tokens[id]?.type === 'color'))?.[0]
   const status = proposal.status === 'pending' ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'
   const waiting = proposal.status === 'pending' && open.length > 0
@@ -258,7 +261,7 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, que
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
       <div className="row"><h1>{proposal.title}</h1><div className="acts">{decide}</div></div>
       <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {counted}{modes.length > 1 ? ' · ' + modes.length + ' modes' : ''}</p></div>
-    <div className="body">{question}{origin?.names?.length && detail ? <NameRows workspace={workspace} proposal={proposal} from={detail.name} onChanged={onChanged} /> : null}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {changed ? plural(ids.length - changed, 'new token') + ', ' + changed + ' changed' : 'all new'}</small></div>
+    <div className="body">{question}{origin?.names?.length && detail ? <NameRows workspace={workspace} proposal={proposal} from={detail.name} onChanged={onChanged} /> : null}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {existing ? plural(ids.length - existing, 'new token') + ', ' + changed + ' changed' : 'all new'}</small></div>
       <GroupList groups={groups} tokens={tokens} kept={kept} strip={group => group === firstColors}
         tag={group => hiddenAsk >= 0 && groups.find(([name]) => name === group)?.[1].some(id => hidden.has(id)) ? <span className="qq">Question {hiddenAsk + 1}</span> : null} /></div></div>
     {compact && decide && <ChangeBar>{decide}</ChangeBar>}

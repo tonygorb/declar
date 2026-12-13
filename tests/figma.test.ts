@@ -319,3 +319,43 @@ test('The SDS .fig: its real counts in the conversation, its kept values in thei
   assert.equal(detail.groups.reduce((sum, [, list]) => sum + list.length, 0), 347)
   for (const change of proposal.changes) if ((change.kind === 'token' || change.kind === 'unread') && change.value) assert.ok(figmaIdOf(change.value as never), change.id)
 })
+
+test('D072 §2: tokens.json re-imported over the applied SDS .fig merges, never loses: no extension dropped, no type downgraded, only real changes counted', async () => {
+  const { reallyChanged } = await import('../shared/reimport.ts')
+  const r = repo('d072-reimport')
+  const fig = startUpload(r, [upload('sds-fig/simple-design-system-community.fig')], 'claude', 'Tom Green').proposal
+  for (const ask of fig.origin?.kind === 'figma' ? fig.origin.asks : []) answerUpload(r, fig.id, ask, ask === 'modes' ? 'all' : 'keep')
+  const before = store.decideProposal(r, fig.id, 'apply').system
+  const { proposal } = startUpload(r, [upload('sds/tokens.json')], 'claude', 'Tom Green')
+  let lost = 0, downgraded = 0, changed = 0, same = 0
+  for (const change of proposal.changes) {
+    if (change.kind !== 'token' || !change.value) continue
+    const current = before.tokens[change.id]
+    if (!current) continue
+    const next = change.value as typeof current
+    for (const [key, value] of Object.entries(current.extensions ?? {})) if (key !== 'org.declar.source' && JSON.stringify(next.extensions?.[key]) !== JSON.stringify(value)) lost++
+    if (current.type !== next.type) downgraded++
+    if (reallyChanged(current, next)) changed++; else same++
+  }
+  console.log('re-import: ' + changed + ' really changed, ' + same + ' the same')
+  assert.equal(lost, 0)
+  assert.equal(downgraded, 0)
+  assert.ok(changed < 325, String(changed))
+})
+
+test('D072 §2 rules, one token at a time: extensions by key, no type downgrade, a rounded color is the same color', async () => {
+  const { mergeToken, reallyChanged } = await import('../shared/reimport.ts')
+  type T = Parameters<typeof mergeToken>[0]
+  const px = { type: 'dimension', value: { value: 16, unit: 'px' }, extensions: { 'com.figma.codeSyntax': { WEB: 'var(--sds-size-16)' }, 'com.figma.scopes': ['GAP'], 'com.figma.variableId': 'VariableID:1' } } as unknown as T
+  const merged = mergeToken(px, { type: 'number', value: 16, extensions: { 'com.figma.variableId': 'VariableID:1', 'com.figma.sds': { figmaId: 'VariableID:1' } } } as unknown as T)
+  assert.deepEqual(merged, { ...px, extensions: { ...px.extensions, 'com.figma.sds': { figmaId: 'VariableID:1' } } })
+  assert.equal(reallyChanged(px, merged), false)
+  // A different number keeps the dimension and its unit, and is a real change
+  const bigger = mergeToken(px, { type: 'number', value: 20 } as unknown as T)
+  assert.deepEqual([bigger.type, bigger.value, reallyChanged(px, bigger)], ['dimension', { value: 20, unit: 'px' }, true])
+  // An exact alpha against its 8-bit hex form: the exact value stays
+  const exact = { type: 'color', value: { colorSpace: 'srgb', components: [0.2, 0.4, 0.6], alpha: 0.1 } } as unknown as T
+  const hex = mergeToken(exact, { type: 'color', value: { colorSpace: 'srgb', components: [51 / 255, 102 / 255, 153 / 255], alpha: 26 / 255 } } as unknown as T)
+  assert.deepEqual(hex.value, exact.value)
+  assert.equal(reallyChanged(exact, mergeToken(exact, { type: 'color', value: { colorSpace: 'srgb', components: [0.21, 0.4, 0.6], alpha: 0.1 } } as unknown as T)), true)
+})

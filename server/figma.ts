@@ -10,6 +10,7 @@ import { figVariables, readCanvas, readFig } from './fig.ts'
 import { isZip, unzip } from './zip.ts'
 import { keepNames, nameRows, useNames, type NameRow } from '../shared/figma-names.ts'
 import { lookOf, renameEdits } from '../shared/merge.ts'
+import { mergeToken } from '../shared/reimport.ts'
 import { sources } from './adopt.ts'
 
 export type Upload = { name: string; data: string; path?: string }
@@ -111,7 +112,9 @@ function draftOf(stored: Stored, system: System, answers: Answers, names: NameRo
   // D089: the file as the system names it (rows on Keep), and the system renamed to the file's spelling (rows on Use)
   const read = { ...keepNames(stored, names), name: stored.name }
   const { system: base, ids } = useNames(system, names)
-  const { tokens, modes } = fit(read, base, answers)
+  const { tokens: fitted, modes } = fit(read, base, answers)
+  // Re-import merges, never loses (D072 PRD section 2): a token the system has keeps what the new file doesn't say
+  const tokens = Object.fromEntries(Object.entries(fitted).map(([id, token]) => [id, base.tokens[id] ? mergeToken(base.tokens[id], token) : token])) as System['tokens']
   const changes: Change[] = [
     ...(modes.join('\n') !== modesOf(system).join('\n') ? [{ kind: 'modes' as const, id: 'modes' as const, value: modes.length ? modes : null }] : []),
     ...Object.entries(tokens).map(([id, value]) => ({ kind: 'token' as const, id, value })),

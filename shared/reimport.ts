@@ -1,0 +1,48 @@
+// Re-import merges, never loses (D072 PRD section 2; usability rerun d10643c): a token the system already has takes what the
+// new source says without losing what the old one gave it.
+//   1. $extensions merge key by key: keys the new source carries are updated, keys it doesn't carry stay (codeSyntax, scopes).
+//   2. A type is never downgraded: 16 from a JSON export over 16px stays 16px, a dimension.
+//   3. A less precise form that rounds to the current value is the same value (an 8-bit hex against an exact alpha): the exact
+//      value stays.
+//   4. A token is changed only when its value, alias or modes really differ after 2 and 3.
+import type { Token } from './system.ts'
+
+type Json = Record<string, unknown>
+const isObject = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value)
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** One value against the current one: the current one when the new one says the same in a less precise or less specific form */
+function keepOrTake(current: unknown, incoming: unknown, currentType: string, incomingType: string): unknown {
+  if (same(current, incoming)) return current
+  // 2 · a plain number over a dimension of that number
+  if (currentType === 'dimension' && incomingType === 'number' && typeof incoming === 'number') {
+    if (isObject(current) && current.value === incoming) return current
+    // A different number still keeps the type: the dimension's own unit
+    if (isObject(current) && typeof current.unit === 'string') return { value: incoming, unit: current.unit }
+  }
+  // 3 · a color written less precisely (8-bit hex) that rounds to the current one
+  if (isObject(current) && isObject(incoming) && Array.isArray(current.components) && Array.isArray(incoming.components) && current.colorSpace === incoming.colorSpace) {
+    const near = (a: unknown, b: unknown) => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 0.5 / 255 + 1e-9
+    const a = current.components as unknown[], b = incoming.components as unknown[]
+    if (a.length === b.length && a.every((part, i) => near(part, b[i])) && near(current.alpha ?? 1, incoming.alpha ?? 1)) return current
+  }
+  return incoming
+}
+
+/** The token the system ends up with: the new source's, merged into the current one by rules 1 to 3 */
+export function mergeToken(current: Token, incoming: Token): Token {
+  const type = current.type === 'dimension' && incoming.type === 'number' ? current.type : incoming.type
+  const value = keepOrTake(current.value, incoming.value, current.type, incoming.type)
+  const modes = incoming.modes && Object.fromEntries(Object.entries(incoming.modes).map(([mode, slot]) =>
+    [mode, keepOrTake((current.modes as Json | undefined)?.[mode] ?? current.value, slot, current.type, incoming.type)]))
+  // 1 · extensions key by key; where every value stayed the current one, so does its source form (org.declar.source)
+  const kept = same(value, current.value) && same(modes ?? {}, current.modes ?? {})
+  const extensions = { ...(current.extensions ?? {}), ...(incoming.extensions ?? {}), ...(kept && current.extensions?.['org.declar.source'] ? { 'org.declar.source': current.extensions['org.declar.source'] } : {}) }
+  if (kept && !current.extensions?.['org.declar.source']) delete extensions['org.declar.source']
+  const { modes: _, ...rest } = { ...current, ...incoming }
+  return { ...rest, type, value, ...(modes && Object.keys(modes).length ? { modes } : {}), ...(Object.keys(extensions).length ? { extensions } : {}) } as Token
+}
+
+/** Rule 4: whether a token really changed, by its type, value, aliases and modes */
+export const reallyChanged = (before: Token | null | undefined, after: Token | null | undefined) =>
+  !before || !after || before.type !== after.type || !same(before.value, after.value) || !same(before.modes ?? {}, after.modes ?? {})
