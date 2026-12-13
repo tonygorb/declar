@@ -12,7 +12,7 @@ try {
   } })
   const [action = 'open', format] = positionals
   if (action === 'help') {
-    process.stdout.write('Usage: declar open [--repo PATH] [--port PORT] | declar mcp [--repo PATH] | declar export <json|css|md>\n')
+    process.stdout.write('Usage: npx declarapp [open] [--repo PATH] [--port PORT] | declar mcp [--repo PATH] | declar export <json|css|md>\n')
   } else {
     // Opening outside a Git repo still opens Declar, which says why on Home; the other commands need the repo
     const folder = values.repo || process.cwd()

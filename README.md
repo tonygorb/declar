@@ -4,9 +4,17 @@ Declar is a local workspace for the design systems humans and agents build toget
 
 **[Try the public demo](https://tonygorb.github.io/declar/)**
 
-## Run it locally
+## Run it
 
-Install Git and Node 22.18 or later.
+Install Git and Node 22.18 or later. In your app's Git repo:
+
+```sh
+npx declarapp
+```
+
+The npm package is `declarapp`; the command it installs is `declar`. Declar opens in your browser at `127.0.0.1:4370`.
+
+## Work on Declar
 
 ```sh
 git clone https://github.com/tonygorb/declar.git

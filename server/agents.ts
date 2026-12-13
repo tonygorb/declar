@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, delimiter, dirname, join } from 'node:path'
+import { basename, delimiter, dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { dataPath, draftProposal, getRepo, projects, readData, readSystem, saveVersion, workspace, writeData } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
@@ -53,7 +53,10 @@ export const commandPath = () => join(binDir(), 'declar')
 export function commandScript() {
   const [major, minor] = process.versions.node.split('.').map(Number)
   const flags = major === 22 && minor < 18 && cliPath.endsWith('.ts') ? ' --experimental-strip-types' : ''
-  return `#!/bin/sh\n# Installed by Declar: runs it with the Node that started it\nexec "${process.execPath}"${flags} "${cliPath}" "$@"\n`
+  // Run from npx (`npx declarapp`), the code lives in npm's cache, which npm may clear: then the same version runs through npx
+  const version = (JSON.parse(readFileSync(join(dirname(cliPath), '..', 'package.json'), 'utf8')) as { version: string }).version
+  const fallback = cliPath.includes(sep + '_npx' + sep) ? `if [ ! -f "${cliPath}" ]; then exec npx -y declarapp@${version} "$@"; fi\n` : ''
+  return `#!/bin/sh\n# Installed by Declar: runs it with the Node that started it\n${fallback}exec "${process.execPath}"${flags} "${cliPath}" "$@"\n`
 }
 export function commandState() {
   const path = commandPath()

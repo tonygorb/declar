@@ -101,7 +101,7 @@
      "title": "Run one command",
      "text": "In a terminal, in your app's folder. Declar opens in your browser. No account.",
      "shot": "first-terminal",
-     "command": "npx declar"
+     "command": "npx declarapp"
     },
     {
      "title": "Tell Declar your name",
