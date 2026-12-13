@@ -1,3 +1,4 @@
+import { homeOf, homeState, moveIn, updateApp } from './home.ts'
 import { spawn } from 'node:child_process'
 import { chooseFolder, folderInfo, localRepos } from './folders.ts'
 import { blankPlace, createBlank, createFolder } from './blank.ts'
@@ -149,6 +150,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         }
         if (action === 'agents') return json(res, agentsStatus(repo, toolSpecs.map(tool => tool.name), url.searchParams.get('app') || undefined))
         if (action === 'scan') return json(res, scan(repo))
+        if (action === 'home') return json(res, await homeOf(repo))
         if (action === 'import') return json(res, { run: importRun(repo), detail: importDetail(repo) })
         if (action === 'check') return json(res, lastCheck(repo))
         if (action === 'code') return json(res, codeOf(repo))
@@ -169,6 +171,9 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       }
       if (req.method === 'POST') {
         if (action === 'agents-line') return json(res, draftAgentsLine(repo))
+        // Connect to an app (D074, D080): move the system into the app by a pull request, or update a kept-separate app's pin
+        if (action === 'move-in') { const input = z.object({ app: z.string().min(1).max(4096), thread: z.string().max(100).optional() }).parse(payload); return json(res, await moveIn(repo, input.app, input.thread)) }
+        if (action === 'app-update') { await updateApp(repo, z.object({ app: z.string().min(1).max(4096) }).parse(payload).app); return json(res, homeState(repo)) }
         if (action === 'agents-install') { installCommand(); return json(res, agentsStatus(repo, toolSpecs.map(tool => tool.name))) }
         if (action === 'agents-connect' || action === 'agents-disconnect') {
           const input = z.object({ agent: z.enum(agentIds as [string, ...string[]]), app: z.string().min(1).max(4096).optional() }).parse(payload)

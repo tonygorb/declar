@@ -18,3 +18,8 @@
 .phone .arow .ah .xt { order: 2; }
 .phone .arow .ah .art { order: 3; flex-basis: 100%; padding-left: 46px; justify-content: space-between; }
 .phone .arow .xbody { padding-left: 12px; }
+.pnote2 { margin: 0; font: var(--type-label); color: var(--ink-3); }
+/* Connect to an app (connect-app): the two choices are buttons; they fit the dialog on phones, and Move in reads off when it is */
+.np > button.np-o { width: 100%; min-width: 0; text-align: left; font: inherit; color: inherit; border: 0; }
+.np > button.np-o > div { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.np > button.np-o:disabled { opacity: .5; cursor: default; }

@@ -34,7 +34,7 @@ export async function slugOf(repo: Repo) {
   return url.match(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1]
 }
 
-async function signedIn(repo: Repo): Promise<Blocked | undefined> {
+export async function signedIn(repo: Repo): Promise<Blocked | undefined> {
   // Disconnected in Settings › Profile: Publish waits until GitHub is connected again
   if (getSettings().githubOff) return { reason: 'signed-out', text: 'GitHub is disconnected in Settings. Connect it to publish; your change stays saved here.' }
   try { await gh(repo, ['api', 'user', '--jq', '.login'], 10000); return undefined }
@@ -171,7 +171,7 @@ const noIndex = async (repo: Repo, path: string, rev?: string) => {
 }
 const showFile = async (repo: Repo, rev: string, path: string) => (await rawCommand('git', ['show', rev + ':' + path], repo.path)) ?? ''
 
-function say(repo: Repo, threadId: string | undefined, messages: ChatMessage[], title: string) {
+export function say(repo: Repo, threadId: string | undefined, messages: ChatMessage[], title: string) {
   const existing = threadId ? threads(repo).find(item => item.id === threadId) : undefined
   const thread: Thread = existing ?? { id: randomUUID(), title, provider: getSettings().profile.provider, created: new Date().toISOString(), messages: [] }
   saveThread(repo, { ...thread, messages: [...thread.messages.map(message => message.next ? { ...message, next: undefined } : message), ...messages] })
@@ -188,7 +188,7 @@ export const conflictText = (preview: { base?: string; conflict: string[] }) => 
 
 /** gh or git could not reach GitHub at all (sc-states-3, Offline) */
 const unreachable = (error: unknown) => /could not resolve host|unable to access|failed to connect|network is unreachable|connection (refused|reset|timed out)|timed out|dial tcp|error connecting|no route to host|temporary failure in name resolution/i.test((error as Error)?.message ?? '')
-const reach = async <T>(work: () => Promise<T>): Promise<T> => { try { return await work() } catch (error) { throw unreachable(error) ? new Error('Couldn’t reach GitHub. Your change is saved here.') : error } }
+export const reach = async <T>(work: () => Promise<T>): Promise<T> => { try { return await work() } catch (error) { throw unreachable(error) ? new Error('Couldn’t reach GitHub. Your change is saved here.') : error } }
 
 /** Update from main (D037): bring main's new commits in, keeping the applied changes. Stops, changing nothing, on a conflict. */
 export async function updateFromMain(repo: Repo, threadId?: string, quiet = false) {

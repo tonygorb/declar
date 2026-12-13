@@ -1,3 +1,4 @@
+import type { HomeState } from '../server/home.ts'
 import { applyChanges, exportSystem, importTokens, modesOf, makeProposal, validateSystem, type Draft, type ExportFormat, type System } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, type Boot, type ComposerEvent, type Connections, type Profile, type Project, type Provider, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
@@ -126,6 +127,10 @@ export const api = {
   agentsOverview: (): Promise<ReturnType<typeof agentsOverview>> => isPublic ? Promise.resolve([]) : request('/api/agents'),
   agentsLine: (repo: string): Promise<{ id: string }> => request(scope(repo) + '/agents-line', {}),
   agentsInstall: (repo: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-install', {}),
+  // Connect to an app (D074, D080): where the system lives, the move-in pull request, and each kept-separate app's pin
+  home: (repo: string): Promise<HomeState> => request(scope(repo) + '/home'),
+  moveIn: (repo: string, app: string, thread?: string): Promise<HomeState> => request(scope(repo) + '/move-in', { app, thread }),
+  appUpdate: (repo: string, app: string): Promise<HomeState> => request(scope(repo) + '/app-update', { app }),
   agentConnect: (repo: string, agent: AgentId, app?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-connect', { agent, app }),
   agentDisconnect: (repo: string, agent: AgentId, app?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-disconnect', { agent, app }),
   stop: (repo: string, thread: string) => request(scope(repo) + '/stop', { thread }),

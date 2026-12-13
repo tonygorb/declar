@@ -25,7 +25,8 @@ const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
 // Connect an app (sc-connect-app, -done, -cases, D056) is the same dialog with an app folder: the agent's settings go in the app's
 // folder and point at this system, so an app in any stack builds with it.
 /** Connect an outside agent opens in place inside Settings › Outside agents (D064: no dialog on a dialog); Connect an app (forApp) stays a dialog (D056). */
-export function ConnectDialog({ projects, initial, close, onDrafted, forApp, onExport }: { projects: Project[]; initial: string; close: () => void; onDrafted: (repo: string, proposal: string) => void; forApp?: boolean; onExport?: () => void }) {
+export function ConnectDialog({ projects, initial, close, onDrafted, app: initialApp }: { projects: Project[]; initial: string; close: () => void; onDrafted: (repo: string, proposal: string) => void; app?: string }) {
+  const forApp = !!initialApp
   // The agent's config goes in one repo, so the dialog names it first (Publish's repo row)
   const [repoId, setRepoId] = useState(initial)
   const [picking, setPicking] = useState(false)
@@ -37,9 +38,8 @@ export function ConnectDialog({ projects, initial, close, onDrafted, forApp, onE
   const [error, setError] = useState('')
   const [copied, setCopied] = useState('')
   const [fold, setFold] = useState(false)
-  const [app, setApp] = useState<string>()
+  const [app, setApp] = useState<string | undefined>(initialApp)
   const [anyway, setAnyway] = useState('')        // the app folder the person said to connect even though it has its own system
-  const [leaving, setLeaving] = useState<string>() // 'path|agent' of a connected app being disconnected, to confirm
   const load = useCallback(() => api.agents(repoId, forApp ? app : undefined).then(setStatus).catch(e => setError((e as Error).message)), [repoId, app, forApp])
   useEffect(() => { setStatus(undefined); setOpen(undefined); setMenu(undefined); void load() }, [load])
   // Waiting turns to Connected on the agent's first call, so the dialog keeps looking while an agent is set up
@@ -98,38 +98,21 @@ export function ConnectDialog({ projects, initial, close, onDrafted, forApp, onE
     {fold && <div className="xbody"><div className="cando">
       {['Search the system', 'Read any entry', 'Export it', 'Draft changes into Changes'].map(text => <span key={text}><Icon name="check" size={12} />{text}</span>)}
       <span className="no"><Icon name="x" size={12} />Apply or publish</span></div></div>}</div>
-  if (forApp) {
-    const apps = status?.apps ?? []
-    const key = (path: string, agent: string) => path + '|' + agent
-    const appRow = (a: NonNullable<typeof status>['apps'][number]) => {
-      const agentName = status?.agents.find(x => x.id === a.agent)?.name ?? a.agent
-      if (!a.found) return <div className="d-banner" key={key(a.path, a.agent)}><Icon name="warning" size={14} /><span>Can’t find {a.name} in {a.shown.replace(/\/[^/]+$/, '')}. It was moved or deleted.</span><span className="sp" />
-        <button className="d-btn on-window" disabled={!!working} onClick={() => void (async () => { const picked = await api.chooseFolder('app').catch(() => ({ path: undefined })); if (picked.path) void act('move', () => api.agentsAppMove(repoId, a.path, picked.path)) })()}>Find it</button>
-        <button className="d-btn quiet" disabled={!!working} onClick={() => void act('move', () => api.agentsAppMove(repoId, a.path))}>Remove</button></div>
-      if (leaving === key(a.path, a.agent)) return <div className="d-banner" key={key(a.path, a.agent)}><Icon name="x-circle" size={14} /><span>Disconnect {a.name}? Its agent stops reading {systemName}.</span><span className="sp" />
-        <button className="d-btn quiet" onClick={() => setLeaving(undefined)}>Cancel</button>
-        <button className="d-btn danger" disabled={!!working} onClick={() => void act('off:' + a.agent, () => api.agentDisconnect(repoId, a.agent, a.path).then(next => { setLeaving(undefined); return a.path === app ? next : api.agents(repoId, app) }))}>Disconnect</button></div>
-      return <div className="d-banner" key={key(a.path, a.agent)}><AgentMark name={agentName as AgentName} size={14} /><span>{a.name} · {agentName} · {a.last ? 'last call ' + ago(a.last.at) + ': ' + a.last.tool : 'waiting for its first call'}</span><span className="sp" />
-        <button className="d-btn danger" onClick={() => setLeaving(key(a.path, a.agent))}>Disconnect</button></div>
-    }
-    return <Dialog title="Connect an app" width={560} close={close}
-      lede={'Pick your app’s folder and the agent that builds it. The agent reads ' + systemName + ' and uses it in whatever the app is built with.'}>
-      <div className="repo"><span className="oi"><RepoTile /></span><div><b>{systemName}</b><small>{project ? home(project.path) : ''} · the system the agent builds with</small></div></div>
-      <div className="repo"><span className="oi"><RepoTile /></span>
-        {status?.app ? <div><b>{status.app.name}</b><small>{status.app.shown} · the agent’s settings go here</small></div> : <div><b>Your app’s folder</b><small>The agent’s settings go here; any stack works</small></div>}
-        <button className="d-btn on-window" onClick={() => void pickApp()}>{app ? 'Change' : 'Choose folder'}</button></div>
-      {status?.app?.ownSystem && anyway !== app && <div className="d-banner"><Icon name="warning" size={14} /><span>{appName} has its own system. Its agent will use {systemName} instead.</span><span className="sp" />
-        <button className="d-btn quiet" onClick={() => setApp(undefined)}>Cancel</button><button className="d-btn on-window" onClick={() => setAnyway(app!)}>Connect anyway</button></div>}
-      <div className="alist" data-cdlg="1">{status ? status.agents.map(row) : <div className="d-banner"><span className="d-dots"><i /><i /><i /><i /></span><span>Looking…</span></div>}</div>
-      {status && !status.command.installed && !open && <div className="d-banner"><Icon name="terminal-window" size={14} />
-        <span>{status.command.exists ? 'The declar command points somewhere else.' : 'The declar command isn’t installed yet.'} Declar adds a small script that runs it with your Node, so agents opened from the Dock find it too.</span><span className="sp" />
-        <button className="d-btn on-window" disabled={!!working} onClick={() => void act('install', () => api.agentsInstall(repoId))}>{status.command.exists ? 'Update command' : 'Install command'}</button></div>}
-      {!!apps.length && <><div className="dlab">Connected apps<small style={{ marginLeft: 6 }}>{systemName} · {plural(new Set(apps.map(a => a.path)).size, 'app')}</small></div>{apps.map(appRow)}</>}
-      {onExport && <div className="d-banner"><Icon name="export" size={14} /><span>Prefer a file? Export {systemName} as CSS variables or DTCG JSON.</span><span className="sp" /><button className="d-btn on-window" onClick={onExport}>Export</button></div>}
-      {can}
-      {error && <p className="d-err">{error}</p>}
-    </Dialog>
-  }
+  // Keep it separate (connect-app-done, D074): the same page with the app as its row; the agent's settings go in the app's folder
+  // and read this system, pinned to its version (D080). Connected apps are listed in Connect to an app.
+  if (forApp) return <div className="cdpage"><p className="lede">Let an agent you already use work with a project’s system. Its drafts wait in Changes for you.</p>
+    <div className="repo"><span className="oi"><RepoTile /></span>
+      {status?.app ? <div><b>{status.app.name}</b><small>{status.app.shown} · its agent’s settings go here and read {systemName}</small></div> : <div><b>Your app’s folder</b><small>Its agent’s settings go here and read {systemName}</small></div>}
+      <button className="d-btn on-window" onClick={() => void pickApp()}>{app ? 'Change' : 'Choose folder'}</button></div>
+    {status?.app?.ownSystem && anyway !== app && <div className="d-banner"><Icon name="warning" size={14} /><span>{appName} has its own system. Its agent will use {systemName} instead.</span><span className="sp" />
+      <button className="d-btn quiet" onClick={() => setApp(undefined)}>Cancel</button><button className="d-btn on-window" onClick={() => setAnyway(app!)}>Connect anyway</button></div>}
+    <div className="alist" data-cdlg="1">{status ? status.agents.map(row) : <div className="d-banner"><span className="d-dots"><i /><i /><i /><i /></span><span>Looking…</span></div>}</div>
+    {status && !status.command.installed && !open && <div className="d-banner"><Icon name="terminal-window" size={14} />
+      <span>{status.command.exists ? 'The declar command points somewhere else.' : 'The declar command isn’t installed yet.'} Declar adds a small script that runs it with your Node, so agents opened from the Dock find it too.</span><span className="sp" />
+      <button className="d-btn on-window" disabled={!!working} onClick={() => void act('install', () => api.agentsInstall(repoId))}>{status.command.exists ? 'Update command' : 'Install command'}</button></div>}
+    {can}
+    {error && <p className="d-err">{error}</p>}
+  </div>
   return <div className="cdpage"><p className="lede">Let an agent you already use work with a project’s system. Its drafts wait in Changes for you.</p>
     <div className="repo"><span className="oi"><RepoTile /></span>
       <div><b>{project?.title || project?.name}</b><small>{project ? home(project.path) : ''} · the agent’s config goes in this repo</small></div>

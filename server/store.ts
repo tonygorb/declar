@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
 import { applyChanges, emptySystem, type Change, makeProposal, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
-import { defaultProfile, initialOf, providers, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
+import { defaultProfile, initialOf, providers, versionOf, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 const cssColor = (token: ReturnType<typeof resolveToken>) => cssValue(token as Token)
 import { formatLike } from './format.ts'
 import { describe, revertDraft } from '../shared/changes.ts'
@@ -93,6 +93,10 @@ export function forgetRepo(id: string) {
   rmSync(own, { recursive: true, force: true })
   return settings().recent
 }
+/** Drops a project from Projects and keeps Declar's data for it (a system that moved into its app, D074). */
+export function dropRepo(id: string) {
+  withLock(join(dataPath, 'settings.lock'), () => { const value = settings(); write(settingsPath, { ...value, recent: value.recent.filter(item => item.id !== id) }) })
+}
 export function setOnboarded() {
   withLock(join(dataPath, 'settings.lock'), () => write(settingsPath, { ...settings(), onboarded: true }))
 }
@@ -143,6 +147,24 @@ function readSource(repo: Repo) {
 export function readSystem(repo: Repo) {
   const { raw: _, ...source } = readSource(repo)
   return source
+}
+
+// Versions a kept-separate app can pin (D080): Declar keeps each version's system file in its data, saved when it is applied
+// and when an app pins it; the current version is always the file itself.
+export function saveVersion(repo: Repo) {
+  const { raw, initialized } = readSource(repo)
+  if (!initialized || raw === undefined) return
+  const n = versionOf(proposals(repo))
+  writeText(area(repo, join('versions', n + '.json')), raw)
+  return n
+}
+export function readVersion(repo: Repo, n: number) {
+  const current = versionOf(proposals(repo))
+  if (n === current) return readSystem(repo)
+  const name = readSystem(repo).system.name || repo.name
+  let raw: string
+  try { raw = readFileSync(area(repo, join('versions', n + '.json')), 'utf8') } catch { throw new Error('Version ' + n + ' of ' + name + ' isn’t kept in Declar. Update the app to version ' + current + '.') }
+  return { system: validateSystem(JSON.parse(raw)), revision: digest(raw), initialized: true }
 }
 
 // The shipped starter file, so a new starter system is written exactly as Declar ships it.
@@ -295,6 +317,7 @@ export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reje
       item.status = 'applied'
     }
     write(area(repo, 'proposals.json'), source.proposals)
+    if (item.status === 'applied') saveVersion(repo)
   })
   return workspace(repo)
 }

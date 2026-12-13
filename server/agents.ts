@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, 
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { dataPath, draftProposal, projects, readData, workspace, writeData } from './store.ts'
+import { dataPath, draftProposal, projects, readData, saveVersion, workspace, writeData } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
 
 // Cursor became Grok Build on 30 Nov 2026 (D062): Grok Build stands where Cursor stood
@@ -144,7 +144,7 @@ export function draftAgentsLine(repo: Repo) {
 // go in the system's own repo, as before.
 const pointsAt = (entry: unknown, path: string) => Array.isArray((entry as { args?: unknown })?.args) && ((entry as { args: unknown[] }).args).includes(path)
 function specOf(repo: Repo, id: AgentId, app?: string) {
-  const dir = app ?? repo.path, where = app ? 'your app’s folder' : 'the repo'
+  const dir = app ?? repo.path, where = app ? basename(app) : 'the repo'
   const grokFile = join(dir, '.grok', 'config.toml'), claudeFile = join(dir, '.mcp.json'), codexFile = join(codexHome(), 'config.toml')
   const claudeMine = app ? { ...claudeEntry, args: ['mcp', '--repo', repo.path] } : claudeEntry
   const isMine = (entry: unknown) => !!entry && (!app || pointsAt(entry, repo.path))
@@ -197,11 +197,33 @@ export function agentsStatus(repo: Repo, toolNames: string[], app?: string): Age
 
 // ---------- Connected apps (sc-connect-app-cases): the apps whose agents read this system, kept in Declar's data for it
 type AppLink = { path: string; agent: AgentId; since: string }
-export type ConnectedApp = AppLink & { name: string; shown: string; found: boolean; last?: { at: string; tool: string } }
+// pinned: the version the app's .declar/link.json names (D080); its agent reads only that version
+export type ConnectedApp = AppLink & { name: string; shown: string; found: boolean; pinned?: number; last?: { at: string; tool: string } }
+
+// ---------- The pin (D080): .declar/link.json in the app, beside its agent's settings, names the system and the version it reads
+export const linkFile = '.declar/link.json'
+export type AppPin = { system: string; version: number }
+const expand = (path: string) => path.startsWith('~/') ? join(homedir(), path.slice(2)) : path
+export function pinOf(app: string, systemPath?: string): AppPin | undefined {
+  const pin = readJson(join(app, linkFile)) as AppPin | undefined
+  if (!pin || typeof pin.version !== 'number' || typeof pin.system !== 'string') return undefined
+  return !systemPath || expand(pin.system) === systemPath ? pin : undefined
+}
+export const pinText = (repo: Repo, version: number) => pretty({ system: tilde(repo.path), version })
+function pin(repo: Repo, app: string) {
+  if (pinOf(app, repo.path)) return
+  const version = saveVersion(repo) ?? 1
+  write(join(app, linkFile), pinText(repo, version))
+}
+function unpin(repo: Repo, app: string) {
+  if (!pinOf(app, repo.path)) return
+  rmSync(join(app, linkFile))
+  try { rmdirSync(join(app, '.declar')) } catch { /* the folder holds more */ }
+}
 const links = (repo: Repo) => readData<AppLink[]>(repo, 'apps.json', [])
-function connectedApps(repo: Repo): ConnectedApp[] {
+export function connectedApps(repo: Repo): ConnectedApp[] {
   const calls = readCalls()[repo.path] ?? {}
-  return links(repo).map(link => ({ ...link, name: basename(link.path), shown: tilde(link.path), found: existsSync(link.path),
+  return links(repo).map(link => ({ ...link, name: basename(link.path), shown: tilde(link.path), found: existsSync(link.path), ...(existsSync(link.path) && pinOf(link.path, repo.path) ? { pinned: pinOf(link.path, repo.path)!.version } : {}),
     ...(calls[link.agent] ? { last: { at: calls[link.agent]!.last, tool: calls[link.agent]!.tool } } : {}) }))
 }
 const link = (repo: Repo, path: string, agent: AgentId) => writeData(repo, 'apps.json', [...links(repo).filter(l => !(l.path === path && l.agent === agent)), { path, agent, since: new Date().toISOString() }])
@@ -244,7 +266,7 @@ export function connectAgent(repo: Repo, id: AgentId, toolNames: string[], app?:
     if (spec.other) { try { run('codex', ['mcp', 'remove', serverName], repo.path) } catch { /* a stale entry; add replaces it */ } }
     if (!spec.configured) run('codex', ['mcp', 'add', serverName, '--', 'declar', 'mcp', '--repo', repo.path], dir)
   }
-  if (app) link(repo, app, id)
+  if (app) { link(repo, app, id); pin(repo, app) }
   return agentsStatus(repo, toolNames, app)
 }
 
@@ -273,7 +295,7 @@ export function disconnectAgent(repo: Repo, id: AgentId, toolNames: string[], ap
       else write(spec.file, pretty({ ...others, mcpServers: rest }))
     }
   }
-  if (app) unlink(repo, app, id)
+  if (app) { unlink(repo, app, id); if (!links(repo).some(l => l.path === app)) unpin(repo, app) }
   // The system's calls stay while another app's same agent still reads it
   if (!links(repo).some(l => l.agent === id)) forgetCalls(repo.path, id)
   return agentsStatus(repo, toolNames, app)

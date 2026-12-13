@@ -7,6 +7,8 @@ import { starterSystem } from '../../shared/starter.ts'
 import { defaultProfile, type Boot, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, readRepos } from '../api.ts'
 import { AgentDraft, AgentsSection, ConnectDialog } from './agents.tsx'
+import { ConnectApp, homeLine } from './connect-app.tsx'
+import type { HomeState } from '../../server/home.ts'
 import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.tsx'
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
 import { ImportEmpty, ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, useImport } from './adopt.tsx'
@@ -20,7 +22,7 @@ import { Icon } from './icons.tsx'
 import { GuidesPage } from './guides.tsx'
 import { CloneDialog } from './source.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, QuestionCard, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
-import { counts, factsLine, followTo, isBlank, type RunEnd } from './model.ts'
+import { counts, factsLine, followTo, isBlank, version, type RunEnd } from './model.ts'
 import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, draftStatus, draftWorkspace, startText } from './references.tsx'
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, StartBlank, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, type Way } from './pages.tsx'
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
@@ -83,6 +85,8 @@ function App() {
   const library = useLibrary()
   const [duplicating, setDuplicating] = useState<LibraryItem>()
   const [connecting, setConnecting] = useState('')  // the project whose Connect dialog is open (a project's menu, or Settings)
+  const [connectingApp, setConnectingApp] = useState('')  // Keep it separate (D074): the app whose agent connects in Settings
+  const [homeInfo, setHomeInfo] = useState<HomeState>()  // where a system kept in its own folder lives (D074): its apps, a move in
   const [into, setInto] = useState<Repo>()  // the repo picked in New project, for the Library or references
   const [start, setStart] = useState<{ repo: string; references: Reference[] }>()
   const [codeRepo, setCodeRepo] = useState<Repo>()  // the repo the Import from code dialog opens on
@@ -123,6 +127,12 @@ function App() {
   // Projects opened before show at once from memory while Declar reads them again (no loading flash between places)
   const seen = useMemo(() => new Map<string, Workspace>(), [])
   useEffect(() => { if (workspace) seen.set(workspace.repo.id, workspace) }, [workspace, seen])
+  // A system in a folder of its own: whether it is in an app yet, and the move-in pull request; a merge opens the app's project
+  const homeId = workspace && !workspace.library && !isExample(workspace.repo.id) ? workspace.repo.id : ''
+  const loadHome = useCallback(() => { if (!homeId) { setHomeInfo(undefined); return } void api.home(homeId).then(next => {
+    if (next.moved) { void loadProjects(); go({ page: 'project', id: next.moved, area: 'overview' }) } else setHomeInfo(next) }, () => setHomeInfo(undefined)) }, [homeId, loadProjects])
+  useEffect(() => { loadHome() }, [loadHome, overlay])
+  useEffect(() => { if (!homeInfo?.moving) return; const timer = setInterval(loadHome, 15000); return () => clearInterval(timer) }, [homeInfo?.moving, loadHome])
   useEffect(() => {
     setWorkspace(current => current?.repo.id === projectId ? current : seen.get(projectId))
     if (!projectId) return
@@ -321,7 +331,9 @@ function App() {
       onDuplicated={(repo, proposal) => { close(); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: proposal.id }) }} />}
     {overlay === 'references' && projectsRead && <ReferencesDialog initial={into} close={close} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
     {files.dialog && projectsRead && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
-    {overlay === 'connect-app' && workspace && <ConnectDialog forApp projects={projects} initial={workspace.repo.id} close={close} onExport={() => setOverlay('export')} onDrafted={() => undefined} />}
+    {overlay === 'connect-app' && workspace && <ConnectApp workspace={workspace} thread={conversation.thread?.id} close={close} onExport={() => setOverlay('export')}
+      onSeparate={app => { setOverlay(''); setConnecting(workspace.repo.id); setConnectingApp(app); go({ page: 'settings', tab: 'outside-agents', sub: 'connect' }) }}
+      onMoved={project => { setOverlay(''); void loadProjects(); go({ page: 'project', id: project, area: 'overview' }) }} />}
     {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
   </>
   // Each way in opens its own first step (D043), which chooses its folder (#209, #210, 13 Dec): code and Check at the Import
@@ -435,7 +447,7 @@ function App() {
         <div className="bs"><div className="bs-v" aria-hidden="true"><i className="sw" /><i>Aa</i><i className="co" /></div>
           <h2>{(workspace.system.name || workspace.repo.name) + ' is empty'}</h2><p>Describe the look in the conversation and Declar drafts every area as one change.</p></div>
         <FloatBar checks="No findings" /></>
-      else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={factsLine(workspace)}
+      else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={homeLine(homeInfo, version(workspace)) ?? factsLine(workspace)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={() => { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }}><Icon name="list-checks" size={14} />Check</button><button className="d-ib" title="Project menu" aria-label="Project menu" onClick={() => setOverlay('project-menu')}><Icon name="dots-three" /></button></>} />
         <div className="body"><EngineBanner provider={profile.provider} connections={connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><GitHubBanner connections={connections} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{workspace.initialized || workspace.proposals.some(p => p.status === 'pending')
           ? <Overview workspace={workspace} onReview={review} findings={checker.run?.findings.length ? <FindingRows state={checker} onReview={review} /> : undefined}
@@ -454,6 +466,7 @@ function App() {
       const projectOver = <>
         {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}
         {overlay === 'project-menu' && <ProjectMenu onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
+          onConnect={homeInfo?.standalone && !lib ? () => setOverlay('connect-app') : undefined}
           onRemove={() => { setRemoving({ id: workspace.repo.id, name: workspace.system.name || workspace.repo.name }); setOverlay('remove') }} />}
         {(overlay === 'settings' || overlay === 'rename') && <ProjectSettings onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} workspace={workspace} close={close} saved={next => { setWorkspace(next); void loadProjects() }} focusName={overlay === 'rename'}
           onAddMode={() => { close(); areaUi.setDialog('add-mode') }} />}
@@ -479,13 +492,13 @@ function App() {
       // Connect an outside agent opens in place, under a way back to the list (sc-connect-agent): no dialog on top
       const repo = connecting && projects.some(p => p.id === connecting) ? connecting : projects[0]?.id
       body = <SettingsPane title="Connect an outside agent" back={{ label: 'Outside agents', to: href({ page: 'settings', tab: 'outside-agents' }) }}>
-        {repo ? <ConnectDialog projects={projects} initial={repo} close={() => go({ page: 'settings', tab: 'outside-agents' })}
+        {repo ? <ConnectDialog key={repo + connectingApp} app={connectingApp || undefined} projects={projects} initial={repo} close={() => go({ page: 'settings', tab: 'outside-agents' })}
           onDrafted={(id, proposal) => { void refresh(); go({ page: 'project', id, area: 'changes', view: 'all', entry: proposal }) }} />
           : <p className="note">Open a project first. An agent’s config goes in a project’s repo.</p>}</SettingsPane>
     }
     else if (route.page === 'settings') body = <SettingsPage tab={settingsSlugs[route.tab]} connections={connections} profile={profile} saveProfile={saveProfile} setTheme={setTheme} refresh={loadConnections} version={boot?.version ?? ''}
       onOpenChange={(project, proposal) => go({ page: 'project', id: project, area: 'changes', view: 'all', entry: proposal })}
-      outside={<AgentsSection projects={projects} onManage={id => { setConnecting(id); go({ page: 'settings', tab: 'outside-agents', sub: 'connect' }) }} />} />
+      outside={<AgentsSection projects={projects} onManage={id => { setConnecting(id); setConnectingApp(''); go({ page: 'settings', tab: 'outside-agents', sub: 'connect' }) }} />} />
     else if (route.page === 'projects') body = <Projects projects={projects} onNew={() => openNew()} onRemove={p => { setRemoving({ id: p.id, name: p.title }); setOverlay('remove') }} />
     else if (route.page === 'guides') body = <GuidesPage guide={route.guide} />
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />

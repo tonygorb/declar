@@ -20,7 +20,9 @@ try {
     try { repo = getRepo(folder) } catch (error) { if (action !== 'open') throw error }
     if (action === 'mcp') {
       if (!repo) throw new Error('This folder isn’t a Git repo.')
-      await (await import('./tools.ts')).startMcp(repo, { author: values.author, base: values.revision })
+      // Run for a kept-separate app (its agent starts it in the app's folder): only the version the app pins (D080)
+      const pinned = values.repo ? (await import('./agents.ts')).pinOf(process.cwd(), repo.path)?.version : undefined
+      await (await import('./tools.ts')).startMcp(repo, { author: values.author, base: values.revision, ...(pinned ? { pin: pinned } : {}) })
     } else if (action === 'export' && format && Object.hasOwn(exportSystem, format)) {
       if (!repo) throw new Error('This folder isn’t a Git repo.')
       const state = readSystem(repo)

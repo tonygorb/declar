@@ -8,7 +8,7 @@ import { contrastPairs, contrastRatio, measure, needed, ratioText, roleOf, toRgb
 import type { Repo, TurnStep } from '../shared/workspace.ts'
 import type { Proposal } from '../shared/system.ts'
 import { agentNames, agentOf, recordCall } from './agents.ts'
-import { draftProposal, readSystem } from './store.ts'
+import { draftProposal, readSystem, readVersion } from './store.ts'
 import { repoFiles } from './adopt.ts'
 import { isLibraryRepo } from './library.ts'
 
@@ -37,9 +37,10 @@ export function summarize(system: System, entry: ReturnType<typeof searchSystem>
   }
 }
 
-type ToolContext = { author?: string; base?: string; origin?: Proposal['origin']; onProposal?: (id: string) => void; onSource?: (key: string) => void }
+// pin: the version a kept-separate app reads (D080, its .declar/link.json); reading tools serve only that version
+type ToolContext = { author?: string; base?: string; pin?: number; origin?: Proposal['origin']; onProposal?: (id: string) => void; onSource?: (key: string) => void }
 export function systemTool(repo: Repo, name: string, data: unknown, context: ToolContext): unknown {
-  const { system, revision } = readSystem(repo)
+  const { system, revision } = context.pin ? readVersion(repo, context.pin) : readSystem(repo)
   const propose = (input: unknown) => {
     if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only. Tell the person to duplicate it into their repo to change it.')
     checkCode(repo, input)
