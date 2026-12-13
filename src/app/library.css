@@ -7,9 +7,6 @@
 .gcard .dup { opacity: 0; transition: opacity .12s ease; }
 .gcard:hover .dup, .gcard:focus-within .dup { opacity: 1; }
 .gcard .gm svg { width: 40px; height: 40px; }
-/* .ppage scrolls (design screens.css), so it would clip the focus ring's 4 px at the field's sides: the page keeps that room
-   outside its content width, which stays where it was */
-.ppage:has(> .ltools) { box-sizing: content-box; padding-inline: 4px; }
 .ltools .d-find input { flex: 1; min-width: 0; font: var(--type-body); color: var(--ink); }
 .ltools .d-find input::placeholder { color: var(--ink-3); }
 /* Phone (card, 13 Dec 08:44): search full width on its own row; the kind buttons on a row under it, scrolling sideways
