@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import type { LibraryData, LibraryEntry } from '../../server/library.ts'
 import { cssValue, resolveToken, type Proposal, type Token } from '../../shared/system.ts'
 import type { ChatMessage, Repo, Workspace } from '../../shared/workspace.ts'
-import { api, knownRepos, readRepos } from '../api.ts'
+import { api } from '../api.ts'
+import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import './library.css'
 import { Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { areaOf, plural } from './model.ts'
@@ -62,40 +63,9 @@ export function LibraryPage({ items, onDuplicate }: { items?: LibraryItem[]; onD
   </div>
 }
 
-// ---------- A repo to put things into: the same row New project uses, with Change (the repos Declar found, or any folder)
-/** No folder yet (D068, sc-first-run-skip): a gray folder-plus tile asks for the app's folder; Continue waits for it */
-export const FolderRow = ({ onChoose }: { onChoose: () => void }) => <div className="repo"><span className="oi"><Tile icon="folder-plus" color={tileColor.repo} /></span>
-  <div><b>Choose your app’s folder</b><small>Declar reads it here and writes only what you approve</small></div>
-  <button className="d-btn on-window" onClick={onChoose}>Choose</button></div>
-
-export function useRepoChoice(initial?: Repo, first?: boolean) {
-  // The repos read before (readRepos): the row opens final instead of "Looking for repos…" swapping to a repo
-  const known = knownRepos()
-  const [repo, setRepo] = useState<Repo | undefined>(() => initial ?? (first ? undefined : known?.[0]))
-  const [searched, setSearched] = useState(!!known)
-  const [error, setError] = useState('')
-  useEffect(() => { void readRepos().then(list => { if (!known) setRepo(current => current ?? (first ? undefined : list[0])) }).catch(e => setError(e.message)).finally(() => setSearched(true)) }, [])
-  const choose = async () => {
-    setError('')
-    try {
-      const picked = await api.chooseFolder()
-      if (!picked.path) return
-      setRepo((await api.open(picked.path)).repo)
-    } catch (e) { setError((e as Error).message) }
-  }
-  return { repo, choose, error, setError, searched }
-}
-export function RepoRow({ choice, first }: { choice: ReturnType<typeof useRepoChoice>; first?: boolean }) {
-  const { repo } = choice
-  if (!repo && first) return <FolderRow onChoose={() => void choice.choose()} />
-  return <div className="repo"><span className="oi"><RepoTile /></span>
-    <div><b>{repo ? repo.name : choice.searched ? 'No repo yet' : 'Looking for repos…'}</b><small>{repo ? home(repo.path) + ' · Git · ' + repo.branch : 'Any folder with a Git repo'}</small></div>
-    <button className="d-btn on-window" onClick={() => void choice.choose()}>{repo ? 'Change' : 'Choose'}</button></div>
-}
-
 // ---------- Duplicate (library.duplicate): asks for the repo, then makes one pending change in it
-export function DuplicateDialog({ entry, initial, first, close, onDuplicated }: { entry: LibraryEntry; initial?: Repo; first?: boolean; close: () => void; onDuplicated: (repo: Repo, proposal: Proposal) => void }) {
-  const choice = useRepoChoice(initial, first)
+export function DuplicateDialog({ entry, initial, close, onDuplicated }: { entry: LibraryEntry; initial?: Repo; close: () => void; onDuplicated: (repo: Repo, proposal: Proposal) => void }) {
+  const choice = useRepoChoice(initial)
   const [busy, setBusy] = useState(false)
   const { counts } = entry
   const themes = entry.modes.length > 1 ? ' in ' + entry.modes.length + ' themes' : ''
@@ -110,6 +80,7 @@ export function DuplicateDialog({ entry, initial, first, close, onDuplicated }: 
   }
   // Open with the folder row final: wait for the repos read at start (readRepos), never "Looking for repos…" swapping in
   if (!choice.searched) return null
+  if (choice.cloning) return <CloneDialog close={() => choice.setCloning(false)} onDone={choice.cloned} />
   return <Dialog title={'Duplicate ' + entry.name} icon="copy" close={close}
     head={<>
       <button className="dx" onClick={close} aria-label="Close"><Icon name="x" size={14} /></button>
@@ -117,7 +88,7 @@ export function DuplicateDialog({ entry, initial, first, close, onDuplicated }: 
       <div><h3>Duplicate {entry.name}</h3><p>{entry.name} becomes a new project in your repo. Change anything after; {entry.org}’s copy stays as it is.</p></div>
     </>}>
     <div className="dlab">Into</div>
-    <RepoRow choice={choice} first={first} />
+    <SourceRow choice={choice} />
     <p className="dupsum">{plural(counts.color, 'color')}{themes}, {plural(counts.typography, 'type token')}, {counts.spacing} spacing and {counts.radius} radius values. Only the tokens come along, not components.</p>
     <p className="dupnote">Next, you review every token. Nothing is saved until you apply.</p>
     {choice.error && <p className="d-err">{choice.error}</p>}

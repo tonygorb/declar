@@ -6,7 +6,6 @@ import { searchSystem, writeCss, writeDtcg, type ExportFormat } from '../../shar
 import { versionOf, type Connections, type Profile, type Project, type Repo, type Thread, type Workspace } from '../../shared/workspace.ts'
 import { api, knownRepos, readRepos, type FoundRepo } from '../api.ts'
 import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
-import { FolderRow } from './library.tsx'
 import { authorName, counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
 import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
@@ -30,7 +29,9 @@ const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
 // ---------- Home (D027, D043, #145, D056): one prompt and the six ways in, the same six and order as New project
 export const ways = [
   { id: 'blank', title: 'Start blank', line: 'An empty system; describe it or add tokens', mark: () => <Tile icon="plus" color={tileColor.blank} />, small: () => <Tile icon="plus" color={tileColor.blank} size={13} /> },
-  { id: 'code', title: 'Import from code', line: 'Styles and tokens already in this repo', mark: () => <Tile icon="file-code" color={tileColor.code} />, small: () => <Tile icon="file-code" color={tileColor.code} size={13} /> },
+  { id: 'code', title: 'Import from code', line: 'Styles and tokens already in a repo', mark: () => <Tile icon="file-code" color={tileColor.code} />, small: () => <Tile icon="file-code" color={tileColor.code} size={13} /> },
+  // Start from GitHub (card, 13 Dec 10:52): clone a repo of yours, then Import from code
+  { id: 'github', title: 'Start from GitHub', line: 'Clone a repo of yours, then import its styles', mark: () => <Brand name="github" size={18} />, small: () => <span className="ft2 bt"><Brand name="github" size={14} /></span> },
   { id: 'figma', title: 'Import from Figma', line: 'A .fig file or a variables export', mark: () => <Brand name="figma-color" size={18} />, small: () => <span className="ft2 bt"><Brand name="figma-color" size={14} /></span> },
   { id: 'library', title: 'Start from the Library', line: 'Duplicate an open system', mark: () => <Tile icon="books" color={tileColor.library} />, small: () => <Tile icon="books" color={tileColor.library} size={13} /> },
   { id: 'references', title: 'Start from references', line: 'Links or images to start from', mark: () => <Tile icon="images" color={tileColor.references} />, small: () => <Tile icon="images" color={tileColor.references} size={13} /> },
@@ -98,59 +99,35 @@ export function AccountMenu({ github, close, onSettings, onShortcuts, inRail, on
 // ---------- New project: pick the repo, then the way in (screens.new_project)
 // New project (sc-new-project, sc-new-project-blank): Blank makes the system its own folder (D056), with no app needed yet;
 // every other way starts from a repo that exists.
-export function NewProject({ close, onCreate, onBlank, initialWay, first }: { close: () => void; onCreate: (repo: Repo, way: Way) => Promise<void>; onBlank: (path: string) => Promise<void>; initialWay?: Way; first?: boolean }) {
-  // Opens with its folder row final: the repos read before (readRepos), so nothing swaps or moves after it shows
-  const known = knownRepos()
-  const [repos, setRepos] = useState<FoundRepo[] | undefined>(known)
-  const [repo, setRepo] = useState<(Repo & { held?: number }) | undefined>(() => first ? undefined : known?.[0])
-  const [way, setWay] = useState<Way>(initialWay || (!first && known?.[0]?.held ? 'check' : 'code'))
-  // A repo that already has a system (D065, sc-new-project-existing): the row says so, every way drafts on top, Check leads
-  const held = repo?.held
-  // Blank makes a new folder; on a repo with a system it keeps that system as it is
-  const blank = way === 'blank' && !held
-  const pick = (next?: Repo & { held?: number }) => { setRepo(next); if (next?.held && !initialWay) setWay('check') }
+export function NewProject({ close, onWay, onBlank, initialWay }: { close: () => void; onWay: (way: Way) => void; onBlank: (path: string) => Promise<void>; initialWay?: Way }) {
+  // Asks only how to start (#209, #210, 13 Dec, frame new-project): each way's own dialog then chooses the folder. Start
+  // blank keeps its folder row and Create here, as it was, while its own flow is redrawn (held, 13 Dec 11:30).
+  const [way, setWay] = useState<Way>(initialWay || 'code')
+  const blank = way === 'blank'
   const [place, setPlace] = useState<string>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  // The first project (D068, sc-first-run-skip): no folder is assumed; the row asks for the app's folder
-  useEffect(() => { void readRepos().then(list => { if (!known) { setRepos(list); if (!first) pick(list[0]) } }).catch(e => { setRepos([]); setError(e.message) }) }, [])
   useEffect(() => { if (blank && !place) void api.blankPlace().then(found => setPlace(found.path), e => setError(e.message)) }, [blank, place])
   const choose = async () => {
     setError('')
-    try {
-      const picked = await api.chooseFolder(blank ? 'system' : 'repo')
-      if (!picked.path) return
-      if (blank) { setPlace(picked.path); return }
-      const opened = await api.open(picked.path)
-      pick({ ...opened.repo, ...(opened.initialized ? { held: versionOf(opened.proposals) } : {}) })
-    } catch (e) { setError((e as Error).message) }
+    try { const picked = await api.chooseFolder('system'); if (picked.path) setPlace(picked.path) } catch (e) { setError((e as Error).message) }
   }
   const go = () => {
+    if (!blank) return onWay(way)
     setBusy(true); setError('')
-    const done = blank ? (place ? onBlank(place) : Promise.reject(new Error('Choose a folder for the system.'))) : repo ? onCreate(repo, way) : Promise.resolve()
-    void done.catch(e => { setError(e.message); setBusy(false) })
+    void (place ? onBlank(place) : Promise.reject(new Error('Choose a folder for the system.'))).catch(e => { setError(e.message); setBusy(false) })
   }
   const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path
-  const V = 'version ' + held
-  const on = (id: Way) => held ? { blank: 'Keeps ' + V + ' as it is; add to it later', code: 'This repo’s styles, as a change to ' + V, figma: 'A .fig or variables export, as a change to ' + V,
-    library: 'An open system, as a change to ' + V, references: 'Links or images, drafted as a change to ' + V, check: 'See what to fix in ' + V }[id] : ways.find(w => w.id === id)!.line
-  // Never read before (the app's first seconds): show once the row is known, rather than swap it in front of you
-  if (!repos) return null
-  return <Dialog title="New project" lede={held ? 'This repo has a system. Every way in drafts a change; nothing is overwritten.' : blank ? 'Nothing changes until you approve.' : first ? 'Your first project needs its folder. Nothing changes until you approve.' : 'One project, one repo. Nothing changes until you approve.'} icon="folder-simple" close={close}>
-    {blank
-      ? <div className="repo"><span className="oi"><RepoTile /></span>
-        <div><b>{place ? name(place) : 'Finding a place…'}</b><small>{place ? 'Saved in ' + home(place) + ' · no app needed yet' : ' '}</small></div>
-        <button className="d-btn on-window" onClick={() => void choose()}>Change</button></div>
-      : !repo && first ? <FolderRow onChoose={() => void choose()} />
-      : <div className="repo"><span className="oi"><RepoTile /></span>
-        <div><b>{repo ? repo.name : repos ? 'No repo yet' : 'Looking for repos…'}</b><small>{repo ? home(repo.path) + (held ? ' · Has a system · ' + V : ' · Git · ' + repo.branch) : 'Any folder with a Git repo'}</small></div>
-        <button className="d-btn on-window" onClick={() => void choose()}>{repo ? 'Change' : 'Choose'}</button></div>}
-    <div className="dlab">Start with</div>
+  return <Dialog title="New project" lede={blank ? 'Nothing changes until you approve.' : 'Pick how to start. Next, you choose its folder. Nothing changes until you approve.'} icon="plus" close={close}>
+    {blank && <div className="repo"><span className="oi"><RepoTile /></span>
+      <div><b>{place ? name(place) : 'Finding a place…'}</b><small>{place ? 'Saved in ' + home(place) + ' · no app needed yet' : ' '}</small></div>
+      <button className="d-btn on-window" onClick={() => void choose()}>Change</button></div>}
+    {blank && <div className="dlab">Start with</div>}
     <div className="np" role="radiogroup">{ways.map(w => <button key={w.id} role="radio" aria-checked={way === w.id} className={cx('np-o', way === w.id && 'on')} onClick={() => { setWay(w.id); setError('') }}>
-      <span className="oi">{w.mark()}</span><div><b>{w.id === 'blank' ? 'Blank' : w.title}</b><small>{on(w.id)}</small></div>{w.id === (held ? 'check' : 'code') && <span className="rec">Recommended</span>}<span className="rd" /></button>)}</div>
+      <span className="oi">{w.mark()}</span><div><b>{w.id === 'blank' ? 'Blank' : w.title}</b><small>{w.line}</small></div><span className="rd" /></button>)}</div>
     {error && <p className="d-err">{error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
-      <button className="d-btn primary" disabled={(blank ? !place : !repo) || busy} onClick={go}>{blank ? (busy ? 'Creating…' : 'Create') : 'Continue'}</button></div>
+      <button className="d-btn primary" disabled={(blank && !place) || busy} onClick={go}>{blank ? (busy ? 'Creating…' : 'Create') : 'Continue'}</button></div>
   </Dialog>
 }
 

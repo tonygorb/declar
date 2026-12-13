@@ -49,3 +49,7 @@
 .rfs .radd { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 44px; border-radius: var(--r-object); background: var(--window); color: var(--ink-3); }
 .rfs .radd input { flex: 1; min-width: 0; font: var(--type-body); } .rfs .radd input::placeholder { color: var(--ink-3); }
 .rfs.drop .radd { box-shadow: inset 0 0 0 1.5px var(--ink); }
+/* The folder row's menu (frame new-project-source) */
+.srcm { position: absolute; right: 0; top: calc(100% + 6px); z-index: 3; } .srcm .hd { padding: var(--space-1-5) var(--space-2-5) var(--space-1); font: var(--type-label); color: var(--ink-3); } .srcm .it svg { flex: none; }
+.srcm .it { min-width: 0; overflow: hidden; } .srcm .it > span:not(.sp) { flex: none; white-space: nowrap; } .srcm .it > .sp { display: none; } .srcm .it small { flex: 1 1 0; margin-left: 12px; color: var(--ink-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.d-dialog .repo small { overflow-wrap: anywhere; }

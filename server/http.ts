@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { chooseFolder, localRepos } from './folders.ts'
 import { blankPlace, createBlank } from './blank.ts'
+import { clonePlace, cloneRepo, githubRepos } from './github.ts'
 import { adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, retryCapture, scan, startImport, stopImport } from './adopt.ts'
 import { codeOf, draftCodeTokens, fixFinding, lastCheck, noteDecision, runCheckLive } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -109,6 +110,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'POST' && url.pathname === '/api/forget') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); stopRuns(id); return json(res, forgetRepo(id)) }
       if (req.method === 'POST' && url.pathname === '/api/profile') return json(res, setProfile(payload))
       if (req.method === 'POST' && url.pathname === '/api/github') { setGithubOff(z.object({ off: z.boolean() }).parse(payload).off); return json(res, await connections()) }
+      // Clone from GitHub (frame clone-github): your repos, a place for the clone, and the clone itself
+      if (req.method === 'GET' && url.pathname === '/api/github/repos') return json(res, await githubRepos())
+      if (req.method === 'GET' && url.pathname === '/api/github/place') return json(res, clonePlace(z.string().max(200).parse(url.searchParams.get('slug') ?? ''), url.searchParams.get('parent') || undefined))
+      if (req.method === 'POST' && url.pathname === '/api/github/clone') return json(res, await cloneRepo(z.object({ slug: z.string().max(200), path: z.string().min(1).max(4096) }).parse(payload)))
       if (req.method === 'GET' && url.pathname === '/api/blank') return json(res, blankPlace())
       if (req.method === 'POST' && url.pathname === '/api/blank') return json(res, createBlank(z.object({ path: z.string().min(1).max(4096).optional() }).parse(payload)))
       if (req.method === 'POST' && url.pathname === '/api/workspace/open') {

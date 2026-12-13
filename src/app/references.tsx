@@ -5,7 +5,7 @@ import { applyChanges, type Proposal } from '../../shared/system.ts'
 import type { Reference, Repo, Workspace } from '../../shared/workspace.ts'
 import { Overview, ago } from './pages.tsx'
 import { Icon } from './icons.tsx'
-import { RepoRow, useRepoChoice } from './library.tsx'
+import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import { authorName, plural } from './model.ts'
 import { href, type Area } from './route.ts'
 import { Dialog, cx } from './shell.tsx'
@@ -96,6 +96,7 @@ export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?
   }
   // Open with the folder row final: wait for the repos read at start (readRepos), never "Looking for repos…" swapping in
   if (!choice.searched) return null
+  if (choice.cloning) return <CloneDialog close={() => choice.setCloning(false)} onDone={choice.cloned} />
   return <Dialog title="Start from references" icon="image" close={close}
     lede="Add links or screenshots you like. Declar drafts one system from them, as a change you review.">
     <div className={cx('rfs', drop && 'drop')} onDragOver={event => { event.preventDefault(); setDrop(true) }} onDragLeave={() => setDrop(false)}
@@ -118,7 +119,7 @@ export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?
         <input ref={file} type="file" accept="image/*" multiple hidden onChange={event => { void addImages([...(event.target.files || [])]); event.target.value = '' }} /></label>
     </div>
     <div className="dlab">Into</div>
-    <RepoRow choice={choice} />
+    <SourceRow choice={choice} />
     {(error || choice.error) && <p className="d-err">{error || choice.error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={onBack}>Back</button>
       <button className="d-btn primary" disabled={!choice.repo || !(items.length || typed) || busy} onClick={() => void draft()}>Draft a system</button></div>

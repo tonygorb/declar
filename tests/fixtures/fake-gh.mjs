@@ -1,6 +1,7 @@
 // A scripted gh for tests and local QA (no network): records each call in $FAKE_GH_DIR/calls.jsonl and keeps pull requests in
 // $FAKE_GH_DIR/state.json. Set $FAKE_GH_DIR/signed-out to answer like gh with no sign-in. Tests mark a pull request merged by
 // writing its state there.
+import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -31,4 +32,13 @@ else if (a === 'pr' && b === 'create') {
   if (!pr) fail('no pull requests found')
   pr.isDraft = false; save()
 } else if (a === 'pr' && b === 'list') console.log('')
+// Clone from GitHub: the repos in state.repos (or two defaults), and a clone that is a fresh repo with that origin
+else if (a === 'repo' && b === 'list') console.log(JSON.stringify(state.repos ?? [{ nameWithOwner: 'tester/app', isPrivate: true }, { nameWithOwner: 'tester/site', isPrivate: false }]))
+else if (a === 'repo' && b === 'clone') {
+  const [slug, path] = args.slice(2)
+  mkdirSync(path, { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
+  execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/' + slug + '.git'], { cwd: path })
+  writeFileSync(join(path, 'README.md'), '# ' + slug + '\n')
+}
 else fail('fake gh: unknown command ' + args.join(' '))

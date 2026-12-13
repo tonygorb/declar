@@ -1,0 +1,57 @@
+// Clone from GitHub (D069 as redone on 13 Dec cards, frame clone-github): your repos, through the gh sign-in Declar
+// already uses for Publish. Declar holds no token; a repo already on this Mac says so, and the clone lands in a folder of its own.
+import { existsSync, readdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { localRepos } from './folders.ts'
+import { command } from './process.ts'
+import { getRepo, getSettings } from './store.ts'
+
+const slugRe = /^[\w.-]+\/[\w.-]+$/
+const slugOfUrl = (url: string) => url.match(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1]
+const empty = (path: string) => !existsSync(path) || readdirSync(path).filter(name => name !== '.DS_Store').length === 0
+
+export type GithubRepo = { slug: string; private: boolean; local?: string }
+export type GithubRepos = { state: 'ready'; repos: GithubRepo[] } | { state: 'signed-out' | 'no-gh' | 'off' }
+
+/** Your repos on GitHub, most recently pushed first; each one already on this Mac carries its folder ("Open instead"). */
+export async function githubRepos(): Promise<GithubRepos> {
+  if (getSettings().githubOff) return { state: 'off' }
+  let raw: string
+  try { raw = await command('gh', ['repo', 'list', '--limit', '100', '--json', 'nameWithOwner,isPrivate'], homedir(), 30000) }
+  catch (error) { return { state: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'no-gh' : 'signed-out' } }
+  const here = new Map<string, string>()
+  for (const repo of localRepos()) {
+    const url = await command('git', ['config', '--get', 'remote.origin.url'], repo.path).catch(() => '')
+    const slug = slugOfUrl(url)
+    if (slug && !here.has(slug.toLowerCase())) here.set(slug.toLowerCase(), repo.path)
+  }
+  const list = JSON.parse(raw || '[]') as { nameWithOwner: string; isPrivate: boolean }[]
+  return { state: 'ready', repos: list.filter(item => slugRe.test(item.nameWithOwner)).map(item => ({ slug: item.nameWithOwner, private: item.isPrivate, ...(here.has(item.nameWithOwner.toLowerCase()) ? { local: here.get(item.nameWithOwner.toLowerCase()) } : {}) })) }
+}
+
+/** Where a clone goes when the person doesn't choose: ~/Projects/<name>, or the first free <name>-N. */
+export function clonePlace(slug: string, parent = join(homedir(), 'Projects')) {
+  if (!slugRe.test(slug)) throw new Error('That isn’t a GitHub repo name.')
+  const name = slug.split('/')[1]
+  for (let n = 1; n < 100; n++) {
+    const path = join(parent, n === 1 ? name : name + '-' + n)
+    if (empty(path)) return { path }
+  }
+  throw new Error('Choose a folder to clone into.')
+}
+
+/** Clones one of your repos into an empty folder with gh, then opens it as a repo. */
+export async function cloneRepo(input: { slug: string; path: string }) {
+  if (!slugRe.test(input.slug)) throw new Error('That isn’t a GitHub repo name.')
+  if (!isAbsolute(input.path)) throw new Error('Choose a folder to clone into.')
+  const path = resolve(input.path)
+  if (!empty(path)) throw new Error(basename(path) + ' already has files in it. Choose another folder.')
+  if (!existsSync(dirname(path))) throw new Error('Declar can’t find ' + dirname(path) + '.')
+  try { await command('gh', ['repo', 'clone', input.slug, path], dirname(path), 300000) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('Declar clones with GitHub’s own command-line tool, gh, which isn’t on this computer.')
+    throw new Error('GitHub couldn’t clone ' + input.slug + '. Check your sign-in and that the repo is yours, then try again.')
+  }
+  return getRepo(path)
+}

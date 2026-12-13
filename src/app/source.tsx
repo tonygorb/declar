@@ -1,0 +1,110 @@
+// Where a way in puts its project (D069 as redone on 13 Dec cards): each way's own dialog has the folder row, and its
+// Change opens one menu, the repos on this Mac, Choose a folder… and Clone from GitHub… (frame new-project-source). Clone from
+// GitHub (frame clone-github) lists your repos through the gh sign-in, says which are already here, and returns the folder.
+import { useEffect, useState } from 'react'
+import { versionOf, type Repo } from '../../shared/workspace.ts'
+import { api, knownRepos, readRepos, type FoundRepo } from '../api.ts'
+import { Brand, Icon, RepoTile } from './icons.tsx'
+import { Dialog, Popover, cx } from './shell.tsx'
+
+const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
+export type Chosen = Repo & { held?: number }
+
+/** The folder a dialog puts its project in. Starts at the given repo or the one used last; `held` is the version of a system
+ *  the folder already has (sc-new-project-existing). While Clone from GitHub is open, the dialog shows it in its place. */
+export function useRepoChoice(initial?: Repo) {
+  // The repos read before (readRepos): the row opens final instead of "Looking for repos…" swapping to a repo
+  const known = knownRepos()
+  const held = (repo?: Repo) => repo && known?.find(item => item.id === repo.id)?.held
+  const [repo, setRepo] = useState<Chosen | undefined>(() => initial ? { ...initial, held: held(initial) } : known?.[0])
+  const [searched, setSearched] = useState(!!known)
+  const [error, setError] = useState('')
+  const [cloning, setCloning] = useState(false)
+  useEffect(() => { void readRepos().then(list => { if (!known) setRepo(current => current ?? list[0]) }).catch(e => setError(e.message)).finally(() => setSearched(true)) }, [])
+  // Any folder: opened first, so a system already in it shows on the row
+  const open = async (path: string) => {
+    const opened = await api.open(path)
+    setRepo({ ...opened.repo, ...(opened.initialized ? { held: versionOf(opened.proposals) } : {}) })
+  }
+  const choose = async () => {
+    setError('')
+    try { const picked = await api.chooseFolder(); if (picked.path) await open(picked.path) } catch (e) { setError((e as Error).message) }
+  }
+  const pick = (next: FoundRepo) => { setError(''); setRepo(next) }
+  const cloned = (path: string) => { setCloning(false); setError(''); void open(path).catch(e => setError((e as Error).message)) }
+  return { repo, setRepo, choose, pick, error, setError, searched, cloning, setCloning, cloned, list: knownRepos }
+}
+export type RepoChoice = ReturnType<typeof useRepoChoice>
+
+/** The folder row: the repo, its path and what it holds; Change opens this Mac's repos, Choose a folder… and Clone from GitHub… */
+export function SourceRow({ choice }: { choice: RepoChoice }) {
+  const { repo } = choice
+  const [menu, setMenu] = useState(false)
+  const close = () => setMenu(false)
+  const mac = (choice.list() ?? []).slice(0, 6)
+  return <div className="repo" style={{ position: 'relative' }}><span className="oi"><RepoTile /></span>
+    <div><b>{repo ? repo.name : 'No repo yet'}</b><small>{repo ? home(repo.path) + (repo.held ? ' · Has a system · version ' + repo.held : ' · Git · ' + repo.branch) : 'Any folder with a Git repo'}</small></div>
+    <button className={cx('d-btn on-window', menu && 'is-press')} aria-expanded={menu} onClick={() => setMenu(!menu)}>{repo ? 'Change' : 'Choose'}</button>
+    {menu && <Popover className="d-menu srcm" style={{ width: 288 }} close={close}>
+      {!!mac.length && <><div className="hd">On this Mac</div>
+        {mac.map(item => <button key={item.id} className={cx('it', item.id === repo?.id && 'on')} onClick={() => { close(); choice.pick(item) }}>
+          <Icon name="folder" /><span>{item.name}</span><span className="sp" style={{ flex: 1 }} /><small>{home(item.path)}</small></button>)}
+        <div className="sep" /></>}
+      <button className="it" onClick={() => { close(); void choice.choose() }}><Icon name="folder-open" /><span>Choose a folder…</span></button>
+      <button className="it" onClick={() => { close(); choice.setCloning(true) }}><Brand name="github" size={16} /><span>Clone from GitHub…</span></button>
+    </Popover>}
+  </div>
+}
+
+/** Clone from GitHub (clone-github): search your repos; one already on this Mac offers "Open instead"; Clone to a folder of its own. */
+export function CloneDialog({ close, onDone }: { close: () => void; onDone: (path: string) => void }) {
+  const [found, setFound] = useState<Awaited<ReturnType<typeof api.githubRepos>>>()
+  const [query, setQuery] = useState('')
+  const [slug, setSlug] = useState('')
+  const [place, setPlace] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = () => { setError(''); void api.githubRepos().then(setFound, e => setError((e as Error).message)) }
+  useEffect(load, [])
+  const repos = found?.state === 'ready' ? found.repos : []
+  const pick = (next: string) => { setSlug(next); setError(''); void api.clonePlace(next).then(p => setPlace(p.path), e => setError((e as Error).message)) }
+  // The first repo that isn't on this Mac yet starts picked
+  useEffect(() => { if (!slug) { const first = repos.find(item => !item.local); if (first) pick(first.slug) } }, [found])
+  const chosen = repos.find(item => item.slug === slug)
+  const change = async () => {
+    setError('')
+    try { const picked = await api.chooseFolder(); if (picked.path && slug) setPlace((await api.clonePlace(slug, picked.path)).path) } catch (e) { setError((e as Error).message) }
+  }
+  const clone = () => {
+    if (!slug || !place) return
+    setBusy(true); setError('')
+    void api.clone(slug, place).then(repo => onDone(repo.path), e => { setError((e as Error).message); setBusy(false) })
+  }
+  const q = query.trim().toLowerCase()
+  const shown = repos.filter(item => !q || item.slug.toLowerCase().includes(q))
+  const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path
+  // Without a GitHub sign-in it asks for that first, as Publish does
+  if (found && found.state !== 'ready') return <Dialog title="Clone from GitHub" lede="Declar copies one of your repos to this Mac." icon="github-logo" close={close}>
+    <div className="repo"><span className="oi"><Brand name="github" size={18} /></span>
+      <div><b>{found.state === 'no-gh' ? 'GitHub’s gh isn’t on this computer' : 'GitHub isn’t connected'}</b><small>{found.state === 'no-gh' ? 'Declar clones with gh and your own sign-in' : found.state === 'off' ? 'Connect it in Settings › Profile' : 'Declar clones with your own sign-in'}</small></div>
+      {found.state === 'signed-out' && <button className="d-btn on-window" onClick={() => void api.signIn('github').then(() => setError('Sign in with gh in Terminal, then Try again.'), e => setError((e as Error).message))}>Sign in</button>}</div>
+    {error && <p className="d-err">{error}</p>}
+    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn primary" onClick={load}>Try again</button></div>
+  </Dialog>
+  if (!found) return null
+  return <Dialog title="Clone from GitHub" lede="Declar copies one of your repos to this Mac." icon="github-logo" close={close}>
+    <label className="d-find" style={{ flex: 'none' }}><Icon name="magnifying-glass" size={14} /><input value={query} placeholder="Search your repos" aria-label="Search your repos" onChange={event => setQuery(event.target.value)} /></label>
+    <div className="np" role="radiogroup">{shown.map(item => <button key={item.slug} role="radio" aria-checked={slug === item.slug} className={cx('np-o', slug === item.slug && 'on')}
+      onClick={() => item.local ? onDone(item.local) : pick(item.slug)}>
+      <span className="oi"><Brand name="github" size={18} /></span><div><b>{item.slug}</b><small>{item.local ? 'Already on this Mac · ' + home(item.local) : item.private ? 'Private' : 'Public'}</small></div>
+      {item.local && <span className="rec">Open instead</span>}<span className="rd" /></button>)}
+      {!shown.length && <p className="dupnote">{repos.length ? 'No repo of yours matches.' : 'Your GitHub account has no repos yet.'}</p>}</div>
+    <div className="dlab">Clone to</div>
+    <div className="repo"><span className="oi"><RepoTile /></span>
+      <div><b>{place ? name(place) : chosen ? chosen.slug.split('/')[1] : 'Pick a repo'}</b><small>{place ? home(place) : ' '}</small></div>
+      <button className="d-btn on-window" disabled={!slug} onClick={() => void change()}>Change</button></div>
+    {error && <p className="d-err">{error}</p>}
+    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
+      <button className="d-btn primary" disabled={!slug || !place || busy} onClick={clone}>{busy ? 'Cloning…' : 'Clone'}</button></div>
+  </Dialog>
+}

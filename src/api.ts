@@ -57,6 +57,10 @@ export const api = {
   projects: (): Promise<Project[]> => isPublic ? Promise.resolve([exampleProject()]) : request<Project[]>('/api/projects').then(list => list.length ? list : [exampleProject()]),
   repos: (): Promise<(Repo & { modified: number; held?: number })[]> => isPublic ? Promise.resolve([]) : request('/api/repos'),
   chooseFolder: (prompt?: 'repo' | 'system' | 'app') => request<{ path?: string }>('/api/choose-folder', { prompt }),
+  // Clone from GitHub (frame clone-github)
+  githubRepos: () => request<{ state: 'ready'; repos: { slug: string; private: boolean; local?: string }[] } | { state: 'signed-out' | 'no-gh' | 'off' }>('/api/github/repos'),
+  clonePlace: (slug: string, parent?: string) => request<{ path: string }>('/api/github/place?' + new URLSearchParams({ slug, ...(parent ? { parent } : {}) })),
+  clone: (slug: string, path: string) => request<Repo>('/api/github/clone', { slug, path }),
   signIn: (tool: Provider | 'github') => request<{ command: string; opened: boolean }>('/api/sign-in', { tool }),
   scan: (repo: string) => request<{ file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string }>(scope(repo) + '/scan'),
   adopt: (repo: string) => request<Workspace['proposals'][number]>(scope(repo) + '/adopt', {}),

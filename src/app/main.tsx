@@ -18,6 +18,7 @@ import { FileImportProposal, ImportDialog, ImportRunThread, ImportWorking, fileI
 import { FirstRun, Welcome } from './firstrun.tsx'
 import { Icon } from './icons.tsx'
 import { GuidesPage } from './guides.tsx'
+import { CloneDialog } from './source.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, QuestionCard, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
 import { counts, factsLine, followTo, isBlank, type RunEnd } from './model.ts'
 import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, draftStatus, draftWorkspace, startText } from './references.tsx'
@@ -34,7 +35,7 @@ import './app.css'
 import './agents.css'
 import './phone.css'
 
-type Overlay = '' | 'search' | 'account' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import' | 'shortcuts'
+type Overlay = '' | 'clone' | 'search' | 'account' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import' | 'shortcuts'
 
 // A new page starts at the top; Back and Forward return to where that page was (12 Dec 23:50). place is the route
 // without its selected entry, so picking a row in a table doesn't move the page. Each history entry keeps a key in its state.
@@ -91,10 +92,7 @@ function App() {
   const backToApp = useCallback(() => { location.hash = sessionStorage.getItem('declar:from') || href({ page: 'home' }) }, [])
   const projectId = route.page === 'project' ? route.id : ''
 
-  // No project of your own yet: only the example is listed (D068); writing anything first asks for a folder
-  const first = projects.every(p => isExample(p.id))
-  // Until the project list is read, `first` can't be known: an empty list reads as a first run, and a dialog opened in
-  // that moment would swap its folder row once the list arrives (13 Dec). Folder dialogs wait for it.
+  // Folder dialogs wait for the project list, so they open final (13 Dec)
   const [projectsRead, setProjectsRead] = useState(false)
   const loadProjects = useCallback(() => api.projects().then(list => { setProjects(list); setProjectsRead(true) }).catch(() => undefined), [])
   const loadConnections = useCallback(() => { void api.connections().then(setConnections).catch(() => undefined) }, [])
@@ -303,21 +301,22 @@ function App() {
     {accountMenu}
     {overlay === 'search' && <Search close={close} projects={projects} workspace={workspace} threads={conversation.list} onEntry={onEntry} />}
     {overlay === 'shortcuts' && <ShortcutsDialog close={close} />}
-    {overlay === 'new' && projectsRead && <NewProject close={close} initialWay={newWay} first={first} onBlank={async path => { const made = await api.createBlank(path); await loadProjects(); setOverlay(''); go({ page: 'project', id: made.repo.id, area: 'overview' }) }} onCreate={(repo, way) => way === 'code' ? Promise.resolve(openCode(repo)) : create(repo, way)} />}
+    {overlay === 'new' && projectsRead && <NewProject close={close} initialWay={newWay} onBlank={async path => { const made = await api.createBlank(path); await loadProjects(); setOverlay(''); go({ page: 'project', id: made.repo.id, area: 'overview' }) }} onWay={way => openNew(way)} />}
+    {overlay === 'clone' && <CloneDialog close={close} onDone={path => void api.open(path).then(opened => openCode(opened.repo), () => openCode())} />}
     {overlay === 'code-import' && <CodeImportDialog initial={codeRepo} close={close} onImport={importCode} />}
-    {overlay === 'duplicate' && duplicating && projectsRead && <DuplicateDialog entry={duplicating} initial={into} first={first} close={close}
+    {overlay === 'duplicate' && duplicating && projectsRead && <DuplicateDialog entry={duplicating} initial={into} close={close}
       onDuplicated={(repo, proposal) => { close(); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: proposal.id }) }} />}
     {overlay === 'references' && projectsRead && <ReferencesDialog initial={into} close={close} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
     {files.dialog && projectsRead && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
     {overlay === 'connect-app' && workspace && <ConnectDialog forApp projects={projects} initial={workspace.repo.id} close={close} onExport={() => setOverlay('export')} onDrafted={() => undefined} />}
     {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
   </>
-  // Each way in opens its own first step (D043): code and Check at the Import from code dialog, Figma at its import dialog,
-  // the Library at its page, references at their dialog. Only New project asks for the repo and the way together.
+  // Each way in opens its own first step (D043), which chooses its folder (#209, #210, 13 Dec): code and Check at the Import
+  // from code dialog, GitHub at Clone from GitHub, Figma at its import dialog, the Library at its page, references at their dialog.
   const openNew = (way?: Way) => {
-    // D068 (sc-first-run-skip): with no project yet, a way in first asks for the app's folder in New project, the way already picked
-    if (first && way && way !== 'blank') { setNewWay(way); setOverlay('new'); return }
     if (way === 'code' || way === 'check') return openCode()
+    // Start from GitHub (clone-github): clone a repo of yours, then Import from code opens on it
+    if (way === 'github') { setOverlay('clone'); return }
     if (way === 'figma') { setOverlay(''); files.open(); return }
     if (way === 'library') { setInto(undefined); setOverlay(''); go({ page: 'library' }); return }
     if (way === 'references') { setInto(undefined); setOverlay('references'); return }
