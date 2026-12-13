@@ -22,16 +22,40 @@ export function areaOf(key: string, token: Token): Area | undefined {
   }
   return undefined
 }
+// A value kept as written (D072) sits in its own group, in the area that group's other tokens are in; a group no area takes is Other.
+// The nearest enclosing group with tokens decides, by the area most of them are in.
+export type Kept = NonNullable<System['unread']>[string]
+export function keptArea(system: System, key: string): Area {
+  const parts = key.split('.')
+  for (let n = parts.length - 1; n > 0; n--) {
+    const prefix = parts.slice(0, n).join('.') + '.'
+    const tally = new Map<Area, number>()
+    for (const [id, token] of Object.entries(system.tokens)) {
+      if (!id.startsWith(prefix)) continue
+      const area = areaOf(id, token)
+      if (area) tally.set(area, (tally.get(area) ?? 0) + 1)
+    }
+    if (tally.size) return [...tally].sort((a, b) => b[1] - a[1])[0][0]
+  }
+  return 'other'
+}
+export function keptIn(system: System, area: Area): [string, Kept][] {
+  return Object.entries(system.unread ?? {}).filter(([key]) => keptArea(system, key) === area)
+}
+/** A kept value as its source wrote it */
+export const keptText = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value)
 export function tokensIn(system: System, area: Area): Entry[] {
   return Object.entries(system.tokens).filter(([key, token]) => areaOf(key, token) === area)
 }
 export function counts(workspace: Workspace): Partial<Record<Area, number>> {
   const { system } = workspace
   const pending = workspace.proposals.filter(item => item.status === 'pending').length
+  // Values kept as written count in their area like any token (D072)
+  const all = (area: Area) => tokensIn(system, area).length + keptIn(system, area).length
   return {
-    changes: pending || undefined, color: tokensIn(system, 'color').length, typography: tokensIn(system, 'typography').length,
-    spacing: tokensIn(system, 'spacing').length, radius: tokensIn(system, 'radius').length,
-    elevation: tokensIn(system, 'elevation').length, motion: tokensIn(system, 'motion').length,
+    changes: pending || undefined, color: all('color'), typography: all('typography'),
+    spacing: all('spacing'), radius: all('radius'),
+    elevation: all('elevation'), motion: all('motion'), other: all('other') || undefined,
     components: Object.keys(system.components).length, guidelines: Object.keys(system.guidelines).length
   }
 }

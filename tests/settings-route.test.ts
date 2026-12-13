@@ -17,3 +17,10 @@ test('a bare or unknown settings address opens Profile', () => {
   assert.equal((parse('#/settings/nope') as { tab: string }).tab, 'profile')
   assert.equal(slugOf('Outside agents'), 'outside-agents')
 })
+
+test('an area with no views keeps the picked entry as the entry, so double-click opens the editor', async () => {
+  const { parse: read, href: write } = await import('../src/app/route.ts')
+  assert.deepEqual(read('#/p/abc/spacing/space.2'), { page: 'project', id: 'abc', area: 'spacing', entry: 'space.2' })
+  assert.equal(write({ page: 'project', id: 'abc', area: 'other', entry: 'viewport.wide' }), '#/p/abc/other/viewport.wide')
+  assert.deepEqual(read('#/p/abc/color/tokens/color.bg'), { page: 'project', id: 'abc', area: 'color', view: 'tokens', entry: 'color.bg' })
+})

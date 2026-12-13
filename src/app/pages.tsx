@@ -213,13 +213,14 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
     components: n.components ? <span className="ovc"><span className="b1" style={{ background: primary }}>Save changes</span><span className="b2" style={{ background: quiet, color: ink }}>Cancel</span></span> : null,
     guidelines: firstGuide ? <span className="ovg"><b>{firstGuide.name}</b><span>{firstGuide.body.split(/(?<=\.)\s/)[0]}</span></span> : null
   }
-  const label: Record<string, string> = { color: 'token', typography: 'token', spacing: 'token', radius: 'token', elevation: 'token', motion: 'token', components: 'component', guidelines: 'guideline' }
+  const label: Record<string, string> = { color: 'token', typography: 'token', spacing: 'token', radius: 'token', elevation: 'token', motion: 'token', other: 'token', components: 'component', guidelines: 'guideline' }
   // An area with no tokens yet says what the code writes out for it ("0 tokens · 9 shadows in the code", D053)
   const inCode: Partial<Record<Area, string>> = {
     elevation: code?.shadows.length ? plural(code.shadows.length, 'shadow') + ' in the code' : '',
     motion: [code?.motion.filter(m => m.kind === 'animation').length ? plural(code!.motion.filter(m => m.kind === 'animation').length, 'animation') : '', code?.motion.filter(m => m.kind === 'transition').length ? plural(code!.motion.filter(m => m.kind === 'transition').length, 'transition') : ''].filter(Boolean).join(', ').replace(/^(.+)$/, '$1 in the code').replace(/^ in the code$/, '')
   }
-  const cards = shown ?? (['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'components', 'guidelines'] as Area[])
+  // Other shows only when the system keeps values no area takes (build questions, D072 part 1: "Other · 6 tokens")
+  const cards = shown ?? (['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', ...(n.other ? ['other'] : []), 'components', 'guidelines'] as Area[])
   return <>
     {(!!pending.length || !!findings) && <><h2 className="ovs">Needs you</h2><div className="pfl ovn">{pending.map(item =>
       <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{item.title}</b><small>Pending change · by {authorName(item.author)}, {ago(item.created)}</small>

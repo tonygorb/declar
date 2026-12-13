@@ -91,7 +91,7 @@ test('imports every DTCG 2025.10 type and writes it as CSS', () => {
 
 test('a reference inside a composite to no token keeps the token as written (D072)', () => {
   const result = importTokens({ border: { $type: 'border', $value: { color: '{missing}', width: { value: 1, unit: 'px' }, style: 'solid' } } })
-  assert.equal(result.unread.border.reason, 'It points to missing, which isn’t in the file.')
+  assert.equal(result.unread.border.reason, 'The value it points to isn’t in the file')
 })
 
 test('reads and writes modes as a DTCG resolver document', () => {

@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom'
 export const areas = {
   overview: { title: 'Overview' }, screens: { title: 'Screens' }, changes: { title: 'Changes' },
   color: { title: 'Color' }, typography: { title: 'Typography' }, spacing: { title: 'Spacing' }, radius: { title: 'Radius and borders' },
-  elevation: { title: 'Elevation' }, motion: { title: 'Motion' }, components: { title: 'Components' }, guidelines: { title: 'Guidelines' }
+  elevation: { title: 'Elevation' }, motion: { title: 'Motion' }, other: { title: 'Other' }, components: { title: 'Components' }, guidelines: { title: 'Guidelines' }
 } as const
 export type Area = keyof typeof areas
 // An area's views sit centered in the bar (components.VIEWS)
@@ -27,10 +27,13 @@ export type Route =
   | { page: 'guides'; guide?: string }
   | { page: 'project'; id: string; area: Area; view?: string; entry?: string }
 
+// Areas with no views: the address after the area is the picked entry (#/p/<id>/spacing/space.2), never a view
+const flat = new Set<string>(['spacing', 'radius', 'elevation', 'motion', 'other'])
 export function parse(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
   if (parts[0] === 'p' && parts[1]) {
     const area = (parts[2] && parts[2] in areas ? parts[2] : 'overview') as Area
+    if (flat.has(area)) return { page: 'project', id: parts[1], area, ...(parts[3] ? { entry: parts[3] } : {}) }
     return { page: 'project', id: parts[1], area, view: parts[3], entry: parts[4] }
   }
   if (parts[0] === 'guides') return { page: 'guides', guide: parts[1] }
@@ -41,7 +44,7 @@ export function parse(hash: string): Route {
 }
 
 export function href(route: Route): string {
-  if (route.page === 'project') return '#/' + ['p', route.id, route.area, route.view, route.entry].filter(Boolean).map(x => encodeURIComponent(x!)).join('/')
+  if (route.page === 'project') return '#/' + ['p', route.id, route.area, flat.has(route.area) ? undefined : route.view, route.entry].filter(Boolean).map(x => encodeURIComponent(x!)).join('/')
   if (route.page === 'first') return '#/first/' + route.step
   if (route.page === 'guides') return '#/guides' + (route.guide ? '/' + encodeURIComponent(route.guide) : '')
   if (route.page === 'settings') return '#/settings/' + route.tab + (route.sub ? '/' + route.sub : '')

@@ -11,7 +11,7 @@ import type { Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { Empty } from './states.tsx'
-import { css, cssFlat, modesLine, plural, tokensIn } from './model.ts'
+import { css, cssFlat, keptIn, keptText, modesLine, plural, tokensIn, type Kept } from './model.ts'
 import { areas, go, type Area, type Route } from './route.ts'
 import { Dialog, PageHead, cx } from './shell.tsx'
 import { AddModeDialog, AddTokenDialog, Editor } from './editor.tsx'
@@ -53,7 +53,7 @@ function groupRows<T>(rows: T[], by: (row: T) => string, label: (id: string) => 
 const byName = (key: string) => head(key)
 const nameOf = (id: string) => upper(id)
 const typeGroup = (token: Token) => token.type === 'fontFamily' ? 'Families' : token.type === 'fontWeight' ? 'Weights' : token.type === 'dimension' ? 'Sizes' : 'Styles'
-export const isAreaPage = (area: Area) => ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'components', 'guidelines'].includes(area)
+export const isAreaPage = (area: Area) => ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'other', 'components', 'guidelines'].includes(area)
 export const kindLabel: Partial<Record<Area, string>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion' }
 
 // ---------- Values the way people read them
@@ -97,6 +97,51 @@ function Value({ system, tokenKey, token, mode, first, plain }: { system: System
   return alias ? <Alias name={alias} /> : <span className="m">{tokenValue(token, mode)}</span>
 }
 
+// ---------- Values kept as written (D072; build questions, D072 part 1): an ordinary row in its own group's table. The value is
+// the source's text verbatim, no preview; under the name, "Kept as written · <reason>"; the source's own type name rides with it.
+type TableRow = { key: string; removed?: boolean; cells: ReactNode[] }
+function keptRow([key, kept]: [string, Kept], shown: string[], first: string | undefined, preview: boolean): TableRow {
+  const type = typeof kept.type === 'string' ? kept.type : ''
+  const at = (mode: string) => {
+    if (mode && mode !== first) return kept.modes && Object.hasOwn(kept.modes, mode) ? <span className="kv">{keptText(kept.modes[mode])}</span> : <span className="m">Same as {first}</span>
+    return <span className="kv" title={keptText(kept.value)}>{keptText(kept.value)}</span>
+  }
+  return { key, cells: [<span className="k kept" key="k" title={key}>{key}<small>Kept as written · {kept.reason}{type ? ' · ' + type : ''}</small></span>,
+    ...shown.map(mode => <span key={mode || 'v'}>{at(mode)}</span>), ...(preview ? [<span key="p" />] : [])] }
+}
+// Kept rows join the group of the same name, or open their own after the others
+function withKept(groups: { name: string; rows: TableRow[] }[], kept: [string, Kept][], groupOf: (key: string) => string, row: (entry: [string, Kept]) => TableRow) {
+  const out = groups.map(group => ({ ...group, rows: [...group.rows] }))
+  for (const entry of kept) {
+    const name = groupOf(entry[0])
+    const into = out.find(group => group.name === name)
+    if (into) into.rows.push(row(entry)); else out.push({ name, rows: [row(entry)] })
+  }
+  return out
+}
+const keptMenu = (p: AreaProps, kept: Kept, key: string, close: () => void) => <>
+  <button className="it" onClick={() => { close(); p.ui.setEditing('token:' + key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
+  <button className="it" onClick={() => { close(); copy(keptText(kept.value)) }}><Icon name="copy" /><span>Copy value</span></button>
+  <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
+
+// ---------- Other: groups no area takes, kept as written (Primer's viewport ranges)
+function OtherPage(p: AreaProps) {
+  const { system } = p.workspace
+  const [q, setQ] = useState('')
+  const modes = modesOf(system)
+  const shown = p.compact && modes.length > 1 ? [modes[0]] : modes.length ? modes : ['']
+  const all = keptIn(system, 'other')
+  const kept = all.filter(([key, item]) => matches(q, key, keptText(item.value)))
+  const groups = withKept([], kept, key => nameOf(head(key)), entry => keptRow(entry, shown, modes[0], false))
+  const onSelect = (key: string) => { if (p.route.entry !== key) go({ ...p.route, entry: key }); p.onEntry('token:' + key) }
+  const editable = !(p.readOnly || p.workspace.library)
+  return <Frame p={p}>{p.bar}
+    <PageHead title="Other" line={plural(all.length, 'token')} tools={<Toolbar placeholder="Search other" q={q} setQ={setQ} more={<More onExport={p.onExport} />} />} />
+    <div className="body"><Table cols={colsFor(shown.length, p.compact)} labels={shown.map(m => m || 'Value')} groups={groups} selected={p.route.entry} onSelect={onSelect}
+      empty={q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : 'Nothing here yet.'}
+      {...(editable ? { onEdit: (key: string) => p.ui.setEditing('token:' + key), menu: (key: string, close: () => void) => keptMenu(p, system.unread![key], key, close) } : {})} /></div></Frame>
+}
+
 // ---------- The page the area shows
 export function AreaPage(p: AreaProps) {
   const { area, view } = p.route
@@ -108,6 +153,7 @@ function Page(p: AreaProps) {
   if (area === 'color') return view === 'tokens' ? <TokensPage {...p} area="color" /> : view === 'contrast' ? <ContrastPage {...p} /> : <ColorOverview {...p} />
   if (area === 'typography') return view === 'tokens' ? <TokensPage {...p} area="typography" /> : <TypographyOverview {...p} />
   if (area === 'spacing' || area === 'radius' || area === 'elevation' || area === 'motion') return <ScalePage {...p} area={area} />
+  if (area === 'other') return <OtherPage {...p} />
   if (area === 'components') return view ? <ComponentPage {...p} id={view} /> : <Components {...p} />
   return view ? <GuidelinePage {...p} id={view} /> : <Guidelines {...p} />
 }
@@ -197,14 +243,20 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
   let left = limit
   const page = paged ? visible.map(g => { const take = Math.max(0, Math.min(g.rows.length, left)); left -= take; return { ...g, rows: g.rows.slice(0, take) } }).filter(g => g.rows.length) : visible
   const title = area === 'color' ? 'Color tokens' : 'Typography tokens'
-  const line = [plural(base.length, 'token'), paged ? 'showing ' + limit : area === 'color' ? (columns.many && !compact ? modes.length + ' modes, ' + columns.shown.length + ' shown' : modesLine(system)) : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
-  const seg = compact ? (modes.length > 1 ? modes : undefined) : allGroups.length > 1 ? ['All', ...allGroups.map(g => g.name)] : undefined
+  const keptAll = keptIn(system, area)
+  const keptGroup = (key: string) => area === 'color' ? nameOf(head(key)) : 'Styles'
+  const kept = keptAll.filter(([key, item]) => matches(q, key, keptText(item.value)) && (compact || filter === 'All' || keptGroup(key) === filter))
+  const tableGroups = withKept(page.map(g => ({ name: g.name, rows: rows(g) })), kept, keptGroup, entry => keptRow(entry, shown, first, false))
+  const keptNames = [...new Set(keptAll.map(([key]) => keptGroup(key)))].filter(name => !allGroups.some(g => g.name === name))
+  const rowMenu = (key: string, close: () => void) => system.tokens[key] ? menu(key, close) : keptMenu(p, system.unread![key], key, close)
+  const line = [plural(base.length + keptAll.length, 'token'), paged ? 'showing ' + limit : area === 'color' ? (columns.many && !compact ? modes.length + ' modes, ' + columns.shown.length + ' shown' : modesLine(system)) : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const seg = compact ? (modes.length > 1 ? modes : undefined) : allGroups.length + keptNames.length > 1 ? ['All', ...allGroups.map(g => g.name), ...keptNames] : undefined
   return <Frame p={p} seg={seg} on={compact ? phoneMode : filter} onSeg={compact ? setPhoneMode : setFilter}>{p.bar}
     <PageHead title={title} line={line} tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<>{!compact && <ModesShown state={columns} label="Modes" />}<More onExport={p.onExport} /></>} onAdd={(p.readOnly || p.workspace.library) ? undefined : () => p.ui.setDialog('add-token:' + area)} add="Add token">
       {pending.tokens.size > 0 && <button className={cx('d-btn', showing && 'is-on')} aria-pressed={showing} onClick={() => { const g = allGroups.find(group => group.rows.some(([key]) => pending.tokens.has(key))); if (!showing && g && !compact) setFilter(g.name); setShowing(!showing) }}><Icon name="eye" size={14} /><span className="lt">{showing ? 'Showing ' + pending.tokens.size + ' pending' : 'Show pending'}</span></button>}</Toolbar>} />
     <div className="body">
       <SideScroll on={columns.all && !compact} n={shown.length}><Table cols={colsFor(shown.length, compact)} labels={shown.map(m => m || 'Value')} empty={q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:' + area)} />}
-        groups={page.map(g => ({ name: g.name, rows: rows(g) }))} selected={route.entry} onSelect={onSelect} {...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu })} /></SideScroll>
+        groups={tableGroups} selected={route.entry} onSelect={onSelect} {...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu: rowMenu })} /></SideScroll>
       {paged && <div className="more50"><button className="d-btn quiet" onClick={() => setMore(Math.ceil(limit / 50) + 1)}>Show 50 more</button></div>}
       {showing && !compact && filter !== 'All' && groups.some(g => g.name === filter && g.rows.some(([key]) => pending.tokens.has(key))) && <p className="pendnote">Showing the group with the pending change. The other {plural(base.length - (groups.find(g => g.name === filter)?.rows.length ?? 0), 'token is', 'tokens are')} unchanged.</p>}
     </div></Frame>
@@ -262,7 +314,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
     catch (e) { setProblem((e as Error).message) } finally { setMaking(false) }
   }
   const title = areas[area].title
-  const none = entries.length === 0
+  const none = entries.length === 0 && !keptIn(system, area).length
   const shadows = shadowsIn(code), motion = motionIn(code)
   const borderTokens = entries.some(([key]) => !isCorner(key))
   const borders = code?.borders ?? []
@@ -271,14 +323,16 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const line = area === 'elevation' || area === 'motion'
     ? [none ? 'No tokens yet' : plural(entries.length, 'token'), none && area === 'elevation' && shadows.length ? plural(shadows.length, 'shadow') + ' in the code' : '',
       none && area === 'motion' && motion.length ? [motion.filter(m => m.kind === 'animation').length && plural(motion.filter(m => m.kind === 'animation').length, 'animation'), motion.filter(m => m.kind === 'transition').length && plural(motion.filter(m => m.kind === 'transition').length, 'transition')].filter(Boolean).join(', ') + ' in the code' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
-    : [plural(entries.length, 'token'), area === 'radius' && !borderTokens ? 'no border tokens yet' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+    : [plural(entries.length + keptIn(system, area).length, 'token'), area === 'radius' && !borderTokens ? 'no border tokens yet' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const empty = q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} />
     : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:' + area)} />
   // Elevation and Motion are drawn by Declar's conversation for now: the dialog adds dimension tokens only
   const tools = none && (area === 'elevation' || area === 'motion') ? undefined
     : <Toolbar placeholder={'Search ' + (area === 'radius' ? 'radius and borders' : area)} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={!(p.readOnly || p.workspace.library) && (area === 'spacing' || area === 'radius') ? () => p.ui.setDialog('add-token:' + area) : undefined} add="Add token" />
+  const kept = keptIn(system, area).filter(([key, item]) => matches(q, key, keptText(item.value)))
+  const rowMenu = (key: string, close: () => void) => system.tokens[key] ? menu(key, close) : keptMenu(p, system.unread![key], key, close)
   const table = <Table cols={compact ? 'minmax(0,1fr) auto' : 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)'} labels={compact ? ['Value'] : ['Value', '']} empty={empty}
-    groups={groups.map(g => ({ name: g.name, rows: rows(g) }))} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, ...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu }) })} />
+    groups={withKept(groups.map(g => ({ name: g.name, rows: rows(g) })), kept, key => nameOf(head(key)), entry => keptRow(entry, [''], undefined, !compact))} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, ...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu: rowMenu }) })} />
   return <Frame p={p}>{p.bar}
     <PageHead title={title} line={line} tools={tools} />
     <div className="body">{rad}
@@ -386,7 +440,9 @@ function RemoveToken({ workspace, id, close, saved }: { workspace: Workspace; id
   const users = Object.entries(system.tokens).filter(([, token]) => JSON.stringify(token).includes('{' + id + '}')).map(([key]) => key)
   const save = async () => {
     setBusy(true)
-    try { await api.draft(workspace.repo.id, removeTokenDraft(system, id)); await saved() } catch (e) { setError((e as Error).message); setBusy(false) }
+    // A value kept as written is removed as itself (D072)
+    const draft = system.tokens[id] ? removeTokenDraft(system, id) : { title: 'Remove ' + id, rationale: 'Removed ' + id + '.', changes: [{ kind: 'unread' as const, id, value: null }] }
+    try { await api.draft(workspace.repo.id, draft); await saved() } catch (e) { setError((e as Error).message); setBusy(false) }
   }
   return <Dialog title={'Remove ' + id} lede={users.length ? plural(users.length, 'token') + ' still refer to it: ' + users.slice(0, 3).join(', ') + (users.length > 3 ? ' and more' : '') + '. Change those first.' : 'This makes a change you review. Nothing is removed until you apply it.'} icon="trash" danger close={close}>
     {error && <p className="d-err">{error}</p>}

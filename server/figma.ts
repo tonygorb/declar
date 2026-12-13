@@ -1,7 +1,7 @@
 // Import from Figma or a tokens file, on the server (D019, D043): the dropped files are read here, on this computer, and become
 // one pending change in the repo with the conversation that explains it. A .fig file is recognized but not read (see readUpload).
 import { randomUUID } from 'node:crypto'
-import { modesOf, resolveToken, valueIn, type Change, type Draft, type System, type Token } from '../shared/system.ts'
+import { modesOf, resolveToken, valueIn, type Change, type Draft, type Proposal, type System, type Token } from '../shared/system.ts'
 import { isAlias, referencesIn } from '../shared/tokens.ts'
 import { aliasCount, readDropped, summary, type Read, type TokenFile } from '../shared/figma.ts'
 import type { ChatMessage, Provider, Repo, Thread, TurnQuestion } from '../shared/workspace.ts'
@@ -193,7 +193,8 @@ export function answerUpload(repo: Repo, proposalId: string, ask: Ask, value: st
   const answers = { ...origin.answers, [ask]: value } as Answers
   const { system } = readSystem(repo)
   const draft = draftOf(read, system, answers)
-  const before = draft.changes.map(change => change.kind === 'token' ? (Object.hasOwn(system.tokens, change.id) ? system.tokens[change.id] : null) : change.kind === 'modes' ? system.modes ?? null : null)
+  const had = (from: Record<string, unknown> | undefined, id: string) => from && Object.hasOwn(from, id) ? from[id] : null
+  const before = draft.changes.map(change => change.kind === 'token' ? had(system.tokens, change.id) : change.kind === 'unread' ? had(system.unread, change.id) : change.kind === 'group' ? had(system.groups, change.id) : change.kind === 'modes' ? system.modes ?? null : null) as Proposal['before']
   const next = updateProposal(repo, proposalId, item => ({ ...item, changes: draft.changes, rationale: draft.rationale, before, origin: { ...origin, answers } }))
   const thread = threads(repo).find(item => item.id === origin.thread)
   if (thread) {

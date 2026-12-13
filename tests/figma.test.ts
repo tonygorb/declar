@@ -180,4 +180,10 @@ test('D072: a tokens file with values Declar can’t read yet brings them in as 
   assert.deepEqual(Object.keys(done.system.tokens), ['color.bg'])
   assert.deepEqual(Object.keys(done.system.unread ?? {}).sort(), ['color.ghost', 'motion'])
   assert.equal(done.system.groups?.color.description, 'Brand colors')
+  // Edit a kept value as text, then remove one: each is an ordinary change
+  const kept = done.system.unread!.motion
+  const edit = store.draftProposal(r, { title: 'Edit motion', rationale: 'Edited.', changes: [{ kind: 'unread', id: 'motion', value: { ...kept, value: 'oblique' } }] }, 'Tom Green')
+  assert.equal(store.decideProposal(r, edit.id, 'apply').system.unread!.motion.value, 'oblique')
+  const remove = store.draftProposal(r, { title: 'Remove color.ghost', rationale: 'Removed.', changes: [{ kind: 'unread', id: 'color.ghost', value: null }] }, 'Tom Green')
+  assert.deepEqual(Object.keys(store.decideProposal(r, remove.id, 'apply').system.unread!), ['motion'])
 })

@@ -25,6 +25,9 @@
 .pt .tr .m { white-space: nowrap; }
 .pt .tr > span.vt { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pt .tr > span.vt .m { display: block; overflow: hidden; text-overflow: ellipsis; }
+/* A value kept as written (D072): the label line under the name, and the source text verbatim in ink-2 with no preview */
+.pt .tr .k.kept small { display: block; font: var(--type-label); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; }
+.pt .tr .kv { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
 /* The empty line under Elevation, Motion and Radius and borders: the action wraps under the text on a narrow window */
 .d-empty.ee { flex-wrap: wrap; }
 .d-empty.ee > span:not(.sp) { flex: 1 1 200px; min-width: 0; }

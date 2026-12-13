@@ -44,11 +44,11 @@ test('a DTCG resolver document round-trips with 0 differences in every mode, unr
   assert.equal(Object.keys(system.tokens).length + Object.keys(system.unread ?? {}).length, tokensIn, 'count in = count kept')
   // What Declar can't read yet is listed with why
   assert.deepEqual(Object.fromEntries(Object.entries(system.unread ?? {}).map(([key, item]) => [key, item.reason])), {
-    'space.em': 'Declar can’t read this dimension value yet.',
-    'font.body': 'Declar can’t read this typography value yet.',
-    'font.style': 'Declar can’t read the fontStyle type yet.',
-    orphan: 'It points to base.green.5, which isn’t in the file.',
-    chain: 'It points to orphan, which Declar keeps as written.'
+    'space.em': 'Declar can’t show this type yet',
+    'font.body': 'Declar can’t show this type yet',
+    'font.style': 'Declar can’t show this type yet',
+    orphan: 'The value it points to isn’t in the file',
+    chain: 'Declar can’t show this type yet'
   })
   assert.equal(system.tokens['fg.old'].deprecated, 'Use fg.default.')
   assert.equal(system.groups?.base.description, 'Raw palette. Reference only.')

@@ -38,6 +38,7 @@ export function Editor({ workspace, entry, close, saved, onReview }: { workspace
   }, [close])
   const [kind, id] = [entry.slice(0, entry.indexOf(':')), entry.slice(entry.indexOf(':') + 1)]
   if (kind === 'token' && workspace.system.tokens[id]) return <TokenEditor workspace={workspace} id={id} close={close} saved={saved} onReview={onReview} />
+  if (kind === 'token' && workspace.system.unread?.[id]) return <KeptEditor workspace={workspace} id={id} close={close} saved={saved} />
   if (kind === 'component') return <ComponentEditor workspace={workspace} id={id} close={close} saved={saved} />
   if (kind === 'guideline') return <GuidelineEditor workspace={workspace} id={id} close={close} saved={saved} />
   return null
@@ -104,6 +105,47 @@ function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Wor
     <div className="lbl">Code</div><div className="d-props c1"><div className="d-prop"><small>CSS</small>var({cssName(id)})</div></div>
   </Shell>
 }
+// A value kept as written (D072): the usual panel, each value a plain text field. Text stays text; a value the source wrote as
+// JSON (an object, a list, a number) is read back as JSON.
+function KeptEditor({ workspace, id, close, saved }: { workspace: Workspace; id: string; close: () => void; saved: () => Promise<void> }) {
+  const kept = workspace.system.unread![id]
+  const modes = modesOf(workspace.system)
+  const columns = modes.length ? modes : ['']
+  const text = (value: unknown) => value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value)
+  const at = (mode: string) => mode && mode !== modes[0] ? kept.modes?.[mode] : kept.value
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(columns.map(mode => [mode, text(at(mode))])))
+  const [description, setDescription] = useState(typeof kept.description === 'string' ? kept.description : '')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const draft = useMemo((): Draft | undefined => {
+    const back = (mode: string) => {
+      const was = at(mode), typed = values[mode] ?? ''
+      if (typed === text(was)) return was
+      if (typeof was === 'string' || was === undefined) return typed
+      try { return JSON.parse(typed) as unknown } catch { return typed }
+    }
+    const others = Object.fromEntries(columns.slice(1).filter(mode => (values[mode] ?? '') !== '').map(mode => [mode, back(mode)]))
+    const next = { ...kept, value: back(columns[0]), ...(Object.keys(others).length ? { modes: others } : { modes: undefined }), ...(description || kept.description !== undefined ? { description } : {}) }
+    if (!Object.keys(others).length) delete next.modes
+    if (JSON.stringify(next) === JSON.stringify(kept)) return undefined
+    return { title: 'Edit ' + id, rationale: 'Edited ' + id + ', kept as written.', changes: [{ kind: 'unread', id, value: next }] }
+  }, [values, description])
+  return <Shell title={id} small={typeof kept.type === 'string' ? kept.type : 'Kept as written'} close={close}
+    foot={<>{error && <span className="perr">{error}</span>}
+      <button className="d-btn quiet" onClick={close}>Cancel</button>
+      <button className="d-btn primary" disabled={!draft || busy} onClick={() => void save(workspace, draft, saved, setError, setBusy)}>Save as change</button></>}>
+    <div className="lbl">Name</div><div className="d-field ro" title="A name is how code refers to the token, so it stays">{id}</div>
+    <div className="lbl">Description</div>
+    <label className="d-field"><input value={description} onChange={event => { setDescription(event.target.value); setError('') }} placeholder="What this token is for" aria-label="Description" /></label>
+    <div className="lbl">Value</div>
+    <div className="d-props c1">{columns.map(mode => <label className="d-prop" key={mode}>{modes.length > 0 && <small>{mode}</small>}
+      <input value={values[mode] ?? ''} placeholder={mode && mode !== modes[0] ? 'Same as ' + modes[0] : ''} aria-label={mode || 'Value'} spellCheck={false}
+        onChange={event => { setValues({ ...values, [mode]: event.target.value }); setError('') }} /></label>)}</div>
+    <small className="ro" style={{ font: 'var(--type-label)' }}>Kept as written · {kept.reason}</small>
+    <div className="lbl">Code</div><div className="d-props c1"><div className="d-prop"><small>CSS</small>var({cssName(id)})</div></div>
+  </Shell>
+}
+
 // What a pending change does to this token, in the design's words: "Dark to action.text, 7.1 to 9.2" (the modes it changes, what they point to, and
 // how the token then reads on the surfaces). A change that doesn't redraw this color is described by its title.
 function pendingText(system: System, proposal: Workspace['proposals'][number], id: string) {
