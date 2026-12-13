@@ -119,7 +119,7 @@ export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?
         <input ref={file} type="file" accept="image/*" multiple hidden onChange={event => { void addImages([...(event.target.files || [])]); event.target.value = '' }} /></label>
     </div>
     <div className="dlab">Into</div>
-    <SourceRow choice={choice} />
+    <SourceRow choice={choice} plain />
     {(error || choice.error) && <p className="d-err">{error || choice.error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={onBack}>Back</button>
       <button className="d-btn primary" disabled={!choice.repo || !(items.length || typed) || busy} onClick={() => void draft()}>Draft a system</button></div>
@@ -180,7 +180,8 @@ export const draftWorkspace = (workspace: Workspace, proposal: Proposal): Worksp
 /** "Draft · not applied · Light and Dark" */
 // D066: once a follow-up revised it, the line says when (sc-references-draft-revised)
 export const draftStatus = (modes: string[], revised?: string) => <><span className="d-status">Draft</span>{'\u00a0· ' + (revised ? 'revised ' + ago(revised) + ' · ' : '') + 'not applied' + (modes.length ? ' · ' + (modes.length > 1 ? modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : modes[0]) : '')}</>
-export const draftLine = (workspace: Workspace) => `No version yet · ${workspace.repo.branch} · ${plural(workspace.proposals.filter(item => item.status === 'pending').length, 'pending change')}`
+// No branch here (D056, build questions 13 Dec 11:55): it shows only in Project settings and Publish
+export const draftLine = (workspace: Workspace) => `No version yet · ${plural(workspace.proposals.filter(item => item.status === 'pending').length, 'pending change')}`
 
 /** What the person asks for, in their words: "Start from a.com, b.com and c.png." */
 export function startText(references: Reference[]) {

@@ -37,13 +37,14 @@ export function useRepoChoice(initial?: Repo) {
 export type RepoChoice = ReturnType<typeof useRepoChoice>
 
 /** The folder row: the repo, its path and what it holds; Change opens this Mac's repos, Choose a folder… and Clone from GitHub… */
-export function SourceRow({ choice }: { choice: RepoChoice }) {
+/** `plain`: the folder only, never "Git" or a branch (D056: Start blank and references never say repo or Git) */
+export function SourceRow({ choice, plain }: { choice: RepoChoice; plain?: boolean }) {
   const { repo } = choice
   const [menu, setMenu] = useState(false)
   const close = () => setMenu(false)
   const mac = (choice.list() ?? []).slice(0, 6)
   return <div className="repo" style={{ position: 'relative' }}><span className="oi"><RepoTile /></span>
-    <div><b>{repo ? repo.name : 'No repo yet'}</b><small>{repo ? home(repo.path) + (repo.held ? ' · Has a system · version ' + repo.held : ' · Git · ' + repo.branch) : 'Any folder with a Git repo'}</small></div>
+    <div><b>{repo ? repo.name : 'No repo yet'}</b><small>{repo ? home(repo.path) + (repo.held ? ' · Has a system · version ' + repo.held : plain ? '' : ' · Git · ' + repo.branch) : 'Any folder with a Git repo'}</small></div>
     <button className={cx('d-btn on-window', menu && 'is-press')} aria-expanded={menu} onClick={() => setMenu(!menu)}>{repo ? 'Change' : 'Choose'}</button>
     {menu && <Popover className="d-menu srcm" style={{ width: 288 }} close={close}>
       {!!mac.length && <><div className="hd">On this Mac</div>
