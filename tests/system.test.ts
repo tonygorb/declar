@@ -22,16 +22,19 @@ test('imports inherited types, aliases and nested groups with root tokens', () =
   assert.deepEqual(roundTrip.tokens, result.tokens)
 })
 
-test('reports invalid values and missing or circular references', () => {
+test('D072: invalid values and missing or circular references come in as written, with why; nothing aborts', () => {
   const result = importTokens({
     broken: { $type: 'color', $value: '{missing}' },
     first: { $type: 'color', $value: '{second}' },
     second: { $type: 'color', $value: '{first}' },
     wrong: { $type: 'dimension', $value: { value: 2, unit: 'em' } }
   })
-  assert.ok(result.issues.some(issue => issue.includes('Unknown token')))
-  assert.ok(result.issues.some(issue => issue.includes('Circular')))
-  assert.ok(result.issues.some(issue => issue.includes('unsupported')))
+  assert.deepEqual(result.issues, [])
+  assert.deepEqual(Object.keys(result.tokens), [])
+  assert.equal(result.unread.broken.reason, 'It points to missing, which isn’t in the file.')
+  assert.equal(result.unread.first.reason, 'Its alias loops back to itself.')
+  assert.equal(result.unread.wrong.reason, 'Declar can’t read this dimension value yet.')
+  assert.deepEqual(result.unread.wrong.value, { value: 2, unit: 'em' }, 'kept exactly as written')
 })
 
 test('proposed changes cannot break existing aliases or shadow another CSS variable', () => {

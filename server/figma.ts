@@ -98,7 +98,10 @@ function draftOf(read: Stored, system: System, answers: Answers): Draft {
   const { tokens, modes } = fit(read, system, answers)
   const changes: Change[] = [
     ...(modes.join('\n') !== modesOf(system).join('\n') ? [{ kind: 'modes' as const, id: 'modes' as const, value: modes.length ? modes : null }] : []),
-    ...Object.entries(tokens).map(([id, value]) => ({ kind: 'token' as const, id, value }))
+    ...Object.entries(tokens).map(([id, value]) => ({ kind: 'token' as const, id, value })),
+    // D072: nothing the source has is left out
+    ...Object.entries(read.unread ?? {}).map(([id, value]) => ({ kind: 'unread' as const, id, value })),
+    ...Object.entries(read.meta ?? {}).map(([id, value]) => ({ kind: 'group' as const, id, value }))
   ]
   const n = Object.keys(tokens).length
   return {
@@ -127,7 +130,7 @@ export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, a
   if (!files.length) throw new Error('Drop a Figma variables export, or a DTCG, Tokens Studio or Spectrum tokens file.')
   const read = readDropped(files)
   const n = Object.keys(read.tokens).length
-  if (!n) throw new Error(read.issues[0] ?? 'These files hold no tokens Declar can read.')
+  if (!n && !Object.keys(read.unread ?? {}).length) throw new Error(read.issues[0] ?? 'These files hold no tokens Declar can read.')
   const stored: Stored = { ...read, name: read.title }
   const asks: Ask[] = [...(read.modes.length > 2 ? ['modes' as const] : []), ...(read.hidden.length ? ['hidden' as const] : [])]
   const thread: Thread = { id: randomUUID(), title: read.kind === 'figma' ? 'Import from Figma' : 'Import ' + read.title, provider, created: new Date().toISOString(), kind: 'figma', messages: [] }
@@ -144,12 +147,13 @@ export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, a
     : [{ label: 'Read the tokens', detail: n.toLocaleString('en-US') + (read.modes.length > 1 ? ' in ' + read.modes.length + ' modes' : '') },
       ...(aliases ? [{ label: 'Followed aliases', detail: aliases.toLocaleString('en-US') + ' kept as aliases' }] : [])]
   const skipped = read.skipped.reduce((sum, s) => sum + s.count, 0)
+  const unreadCount = Object.keys(read.unread ?? {}).length
   const asked = questions(stored, proposal.id, asks)
   thread.messages = [
     { role: 'user', text: read.kind === 'figma' ? 'Import our Figma variables.' : 'Import ' + read.title + '.' },
     {
       role: 'assistant', steps,
-      text: `Everything comes in as one change on the right${aliases ? ', with aliases kept as aliases' : ''}.${skipped ? ' ' + list(read.skipped.map(s => plural(s.count, s.what.replace(/s$/, ''), s.what))) + ' stay in Figma; Declar doesn’t hold those yet.' : ''} ${read.issues.slice(0, 2).map(issue => issue + ' ').join('')}${asks.length === 2 ? 'Two things are yours to decide.' : asks.length ? 'One thing is yours to decide.' : 'Review it, then apply.'}`,
+      text: `Everything comes in as one change on the right${aliases ? ', with aliases kept as aliases' : ''}.${unreadCount ? ' ' + plural(unreadCount, 'value') + ' Declar can’t read yet ' + (unreadCount === 1 ? 'comes' : 'come') + ' in as written.' : ''}${skipped ? ' ' + list(read.skipped.map(s => plural(s.count, s.what.replace(/s$/, ''), s.what))) + ' stay in Figma; Declar doesn’t hold those yet.' : ''} ${read.issues.slice(0, 2).map(issue => issue + ' ').join('')}${asks.length === 2 ? 'Two things are yours to decide.' : asks.length ? 'One thing is yours to decide.' : 'Review it, then apply.'}`,
       ...(asked.length ? { question: asked[0] } : {})
     }
   ]

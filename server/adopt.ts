@@ -69,7 +69,7 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
     for (const [key] of own) from[key] = part.file
     files.push({ file: part.file, tokens: own.length, colors: own.filter(([, token]) => token.type === 'color').length })
     if (!merged) { merged = { ...result, issues: [...part.issues, ...result.issues] }; continue }
-    merged = { ...merged, tokens: { ...merged.tokens, ...Object.fromEntries(own) }, modes: [...(merged.modes ?? []), ...(result.modes ?? []).filter(mode => !(merged!.modes ?? []).includes(mode))], issues: [...merged.issues, ...part.issues.map(issue => part.file + ': ' + issue), ...result.issues.map(issue => part.file + ': ' + issue)] }
+    merged = { ...merged, tokens: { ...merged.tokens, ...Object.fromEntries(own) }, unread: { ...result.unread, ...merged.unread }, groups: { ...result.groups, ...merged.groups }, modes: [...(merged.modes ?? []), ...(result.modes ?? []).filter(mode => !(merged!.modes ?? []).includes(mode))], issues: [...merged.issues, ...part.issues.map(issue => part.file + ': ' + issue), ...result.issues.map(issue => part.file + ': ' + issue)] }
   }
   return { result: merged!, from, files: files.filter(file => file.tokens) }
 }
@@ -235,7 +235,10 @@ function summary(best: Read, result: ReturnType<typeof importTokens>, imported: 
   // Same name, other value: said outright, never "updates the rest" (bug 2): the change replaces them, and they lead it
   const parts = [imported.matching && plural(imported.matching, 'matches', 'match') + ' already.', imported.replaced.length && 'The change replaces ' + imported.replaced.length + ' with new values.', imported.clashes.length && plural(imported.clashes.length, 'is', 'are') + ' another type, so I’ll ask before replacing ' + (imported.clashes.length === 1 ? 'it.' : 'them.')].filter(Boolean)
   const plan = known ? ' ' + plural(known, 'is', 'are').replace(/^(\d+) /, '$1 of them ') + ' already tokens. ' + parts.join(' ') + (imported.added.length ? ' It adds ' + imported.added.length + '.' : '') : ' I’d bring them in as ' + plural(tokens.length, 'token') + '.'
-  const ask = questions.length ? ' It’s one change on the right. ' + (questions.length === 1 ? 'One thing is yours to decide.' : questions.length + ' things are yours to decide.') : ' It’s one change on the right, with nothing to decide.'
+  // D072 (design questions, bug 93): nothing is dropped; what Declar can't read yet comes in as written, counted here
+  const unread = Object.keys(result.unread ?? {}).length
+  const kept = unread ? ' ' + plural(unread, 'value') + ' Declar can’t read yet ' + (unread === 1 ? 'comes' : 'come') + ' in as written.' : ''
+  const ask = kept + (questions.length ? ' It’s one change on the right. ' + (questions.length === 1 ? 'One thing is yours to decide.' : questions.length + ' things are yours to decide.') : ' It’s one change on the right, with nothing to decide.')
   return lead + plan + ask
 }
 

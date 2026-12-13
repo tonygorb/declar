@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { alias, color, isAlias, referencesIn, typographyParts, valueSchemas, valueText, type TokenType } from './tokens.ts'
+import { alias, color, isAlias, referencesIn, tokenTypes, typographyParts, valueSchemas, valueText, type TokenType } from './tokens.ts'
 
 const id = z.string().min(1).max(160).regex(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/)
 const title = z.string().trim().min(1).max(120)
@@ -9,10 +9,20 @@ const codeEdit = z.object({ line: z.number().int().min(1), before: z.string().ma
 const text = z.string().max(30000)
 export const modeName = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9][A-Za-z0-9 _-]*$/)
 
+// D072: what a source says beside a value is kept as it says it. `deprecated` is DTCG's $deprecated (true, or why: 5.2.4);
+// `extensions` is $extensions, kept verbatim because tools "MUST preserve any extension data they do not themselves understand" (5.2.3).
+const extensions = z.record(z.string().max(200), z.unknown())
+const kept = { deprecated: z.union([z.boolean(), z.string().max(4000)]).optional(), extensions: extensions.optional() }
+// A group's own $description, $deprecated and $extensions, by its dot path
+export const groupSchema = z.object({ description: text.optional(), ...kept })
+// A value Declar can't read yet (an unsupported type or value, or an alias to one): kept exactly as written, with every mode's
+// value, so it exports back unchanged, and listed with why
+export const unreadSchema = z.object({ type: z.unknown().optional(), value: z.unknown(), modes: z.record(modeName, z.unknown()).optional(), description: z.unknown().optional(), ...kept, reason: z.string().max(400) })
+
 // One variant per DTCG 2025.10 type. `value` is the first mode's value; `modes` holds the other modes' values.
 const variant = <T extends TokenType>(type: T) => {
   const value = z.union([alias, valueSchemas[type] as (typeof valueSchemas)[T]])
-  return z.object({ type: z.literal(type), value, modes: z.record(modeName, value).optional(), description: text.default('') })
+  return z.object({ type: z.literal(type), value, modes: z.record(modeName, value).optional(), description: text.default(''), ...kept })
 }
 export const tokenSchema = z.discriminatedUnion('type', [
   variant('color'), variant('dimension'), variant('fontFamily'), variant('fontWeight'), variant('duration'), variant('cubicBezier'), variant('number'),
@@ -28,6 +38,8 @@ export const systemSchema = z.object({
   // The contrast level Check measures against (Project settings). Absent means AA.
   contrast: z.enum(['AA', 'AAA']).optional(),
   tokens: z.record(id, tokenSchema),
+  groups: z.record(id, groupSchema).optional(),
+  unread: z.record(id, unreadSchema).optional(),
   components: z.record(id, componentSchema),
   guidelines: z.record(id, guidelineSchema)
 })
@@ -37,6 +49,9 @@ export const changeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('guideline'), id, value: guidelineSchema.nullable() }),
   // The system's whole list of modes. Values of a mode that leaves the list are dropped with it.
   z.object({ kind: z.literal('modes'), id: z.literal('modes'), value: z.array(modeName).max(20).nullable() }),
+  // D072: a group's own description and flags, and a value kept as written
+  z.object({ kind: z.literal('group'), id, value: groupSchema.nullable() }),
+  z.object({ kind: z.literal('unread'), id, value: unreadSchema.nullable() }),
   // Edits to one file of the app's code (Check's fixes, Import from code): each line as it reads now and after. Applying
   // checks every line still reads as it did, so nothing is overwritten. The system file itself doesn't change.
   z.object({ kind: z.literal('code'), id: codePath, value: z.object({ edits: z.array(codeEdit).min(1).max(2000) }).nullable() })
@@ -146,6 +161,12 @@ export function applyChanges(system: System, changes: Change[]): System {
       else delete next.modes
       continue
     }
+    if (change.kind === 'group' || change.kind === 'unread') {
+      const into = (change.kind === 'group' ? next.groups ??= {} : next.unread ??= {}) as Record<string, unknown>
+      if (change.value === null) delete into[change.id]
+      else Object.defineProperty(into, change.id, { value: change.value, enumerable: true, writable: true, configurable: true })
+      continue
+    }
     const entries = next[section[change.kind]] as Record<string, Change['value']>
     if (change.value === null) delete entries[change.id]
     else Object.defineProperty(entries, change.id, { value: change.value, enumerable: true, writable: true, configurable: true })
@@ -169,6 +190,7 @@ export function makeProposal(draftInput: unknown, system: System, base: string, 
     before: draft.changes.map(change => {
       if (change.kind === 'modes') return system.modes ?? null
       if (change.kind === 'code') return null
+      if (change.kind === 'group' || change.kind === 'unread') { const from = (change.kind === 'group' ? system.groups : system.unread) ?? {}; return Object.hasOwn(from, change.id) ? from[change.id] : null }
       const entries = system[section[change.kind]]
       return Object.hasOwn(entries, change.id) ? entries[change.id] : null
     })
@@ -250,10 +272,17 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-type Raw = { type: unknown; value: unknown; description: unknown }
+type Raw = { type: unknown; value: unknown; description: unknown; deprecated?: unknown; extensions?: unknown }
+type Group = z.infer<typeof groupSchema>
+type Unread = z.infer<typeof unreadSchema>
+// $deprecated and $extensions, when the source has them in a usable shape
+const flags = (node: { deprecated?: unknown; extensions?: unknown }) => ({
+  ...(typeof node.deprecated === 'boolean' || typeof node.deprecated === 'string' ? { deprecated: node.deprecated } : {}),
+  ...(isObject(node.extensions) ? { extensions: node.extensions } : {})
+})
 
 // Flattens a DTCG token tree into dot-path keys, keeping inherited $type.
-function collect(input: unknown, issues: string[], label = '') {
+function collect(input: unknown, issues: string[], label = '', groups?: Map<string, Group>) {
   const found = new Map<string, Raw>()
   if (!isObject(input)) { issues.push((label || 'The file') + ' is not a DTCG JSON object.'); return found }
   function walk(node: Record<string, unknown>, path: string[], inherited: unknown) {
@@ -261,8 +290,14 @@ function collect(input: unknown, issues: string[], label = '') {
     if (Object.hasOwn(node, '$value')) {
       const key = path.join('.')
       if (!id.safeParse(key).success || found.has(key)) issues.push((key || 'Root') + ' has an invalid or duplicate token name.')
-      else found.set(key, { type, value: node.$value, description: node.$description })
+      else found.set(key, { type, value: node.$value, description: node.$description, deprecated: node.$deprecated, extensions: node.$extensions })
       return
+    }
+    // A group's own words and flags (D072), kept by its path
+    const key = path.join('.')
+    if (groups && key && id.safeParse(key).success && (typeof node.$description === 'string' || '$deprecated' in node || isObject(node.$extensions))) {
+      const group = { ...(typeof node.$description === 'string' ? { description: node.$description } : {}), ...flags({ deprecated: node.$deprecated, extensions: node.$extensions }) }
+      if (Object.keys(group).length) groups.set(key, { ...groups.get(key), ...group })
     }
     if ('$extends' in node) issues.push((path.join('.') || 'Root') + ' uses unsupported group extension.')
     for (const [key, child] of Object.entries(node)) {
@@ -291,7 +326,13 @@ function normalize(type: unknown, value: unknown): unknown {
  * Builds tokens from a first-mode tree and one tree per other mode.
  * A key that only appears in another mode must already exist in `existing`.
  */
-function build(base: Map<string, Raw>, perMode: Record<string, Map<string, Raw>>, existing: System['tokens'], modes: string[], issues: string[]) {
+function build(base: Map<string, Raw>, perMode: Record<string, Map<string, Raw>>, existing: System['tokens'], modes: string[], issues: string[], unread: Map<string, Unread> = new Map()) {
+  // A value Declar can't read comes in as written, with its other modes (D072: nothing is dropped)
+  const keep = (key: string, entry: Raw, reason: string) => {
+    const others = Object.fromEntries(Object.entries(perMode).filter(([, map]) => map.has(key)).map(([mode, map]) => [mode, map.get(key)!.value]))
+    unread.set(key, { ...(entry.type !== undefined ? { type: entry.type } : {}), value: entry.value, ...(Object.keys(others).length ? { modes: others } : {}),
+      ...(entry.description !== undefined ? { description: entry.description } : {}), ...flags(entry), reason })
+  }
   function typeOf(key: string, trail = new Set<string>()): unknown {
     if (trail.has(key)) return undefined
     const entry = base.get(key) ?? Object.values(perMode).find(map => map.has(key))?.get(key)
@@ -303,33 +344,54 @@ function build(base: Map<string, Raw>, perMode: Record<string, Map<string, Raw>>
   const tokens = new Map<string, Token>()
   for (const [key, entry] of base) {
     const type = typeOf(key)
-    const parsed = tokenSchema.safeParse({ type, value: normalize(type, entry.value), ...(typeof entry.description === 'string' ? { description: entry.description } : {}) })
+    const parsed = tokenSchema.safeParse({ type, value: normalize(type, entry.value), ...(typeof entry.description === 'string' ? { description: entry.description } : {}), ...flags(entry) })
     if (parsed.success) tokens.set(key, parsed.data)
-    else issues.push(key + ' has an unsupported type or value.')
+    else keep(key, entry, type === undefined ? 'It has no type.' : typeof type === 'string' && !tokenTypes.includes(type as TokenType) ? 'Declar can’t read the ' + type + ' type yet.' : 'Declar can’t read this ' + String(type) + ' value yet.')
   }
   for (const [mode, map] of Object.entries(perMode)) {
     for (const [key, entry] of map) {
+      if (unread.has(key)) continue
       const current = tokens.get(key) ?? (Object.hasOwn(existing, key) ? structuredClone(existing[key]) : undefined)
       if (!current) { if (!base.has(key)) issues.push(key + ' has a ' + mode + ' value but no ' + (modes[0] ?? 'base') + ' value.'); continue }
       const parsed = tokenSchema.safeParse({ ...current, value: normalize(current.type, entry.value) })
-      if (!parsed.success) { issues.push(key + ' has an unsupported ' + mode + ' value.'); continue }
+      if (!parsed.success) {
+        // One mode Declar can't read keeps the whole token as written
+        const first = base.get(key)
+        if (first) { tokens.delete(key); keep(key, first, 'Declar can’t read its ' + mode + ' value yet.') } else issues.push(key + ' has an unsupported ' + mode + ' value.')
+        continue
+      }
       tokens.set(key, { ...current, modes: { ...current.modes, [mode]: parsed.data.value } } as Token)
     }
   }
   return tokens
 }
 
-function check(tokens: Map<string, Token>, existing: System['tokens'], modes: string[], found: number, issues: string[]) {
-  const combined = { ...existing, ...Object.fromEntries(tokens) }
-  for (const [key, token] of tokens) for (const mode of [undefined, ...modes.slice(1)]) {
-    try { resolveToken(combined, key, mode) } catch (error) { issues.push((error as Error).message) }
-    for (const target of referencesIn(valueIn(token, mode))) if (!Object.hasOwn(combined, target)) issues.push('Unknown token ' + target)
+function check(tokens: Map<string, Token>, existing: System['tokens'], modes: string[], found: number, issues: string[], unread: Map<string, Unread> = new Map(), groups: Map<string, Group> = new Map()) {
+  // An alias Declar can't follow (to a missing token, to a value kept as written, or in a loop) keeps its token as written too,
+  // and so does every alias to that one: the import never aborts on it (D072)
+  const live: System['tokens'] = { ...existing, ...Object.fromEntries(tokens) }
+  const drop = (key: string, token: Token, reason: string) => {
+    tokens.delete(key); delete live[key]
+    unread.set(key, { type: token.type, value: token.value, ...(token.modes ? { modes: token.modes } : {}), ...(token.description ? { description: token.description } : {}), ...flags(token), reason })
   }
+  const every = [undefined, ...modes.slice(1)]
+  // First the aliases that name a token that isn't there, until none is left, so each says which one; then the loops
+  for (let changed = true; changed;) {
+    changed = false
+    for (const [key, token] of tokens) {
+      const missing = every.flatMap(mode => referencesIn(valueIn(token, mode))).find(target => !Object.hasOwn(live, target))
+      if (missing) { drop(key, token, unread.has(missing) ? 'It points to ' + missing + ', which Declar keeps as written.' : 'It points to ' + missing + ', which isn’t in the file.'); changed = true }
+    }
+  }
+  for (const [key, token] of tokens) for (const mode of every) {
+    try { resolveToken(live, key, mode) } catch (error) { drop(key, token, (error as Error).message.startsWith('Circular') ? 'Its alias loops back to itself.' : 'Declar can’t follow its alias.'); break }
+  }
+  const combined = { ...existing, ...Object.fromEntries(tokens) }
   if (!found && !issues.length) issues.push('This file contains no tokens.')
   if (!issues.length) {
     try { validateSystem({ ...emptySystem(), ...(modes.length ? { modes } : {}), tokens: combined }) } catch (error) { issues.push(error instanceof z.ZodError ? 'A token has an unsupported value.' : (error as Error).message) }
   }
-  return { tokens: Object.fromEntries(tokens), modes, issues: [...new Set(issues)] }
+  return { tokens: Object.fromEntries(tokens), modes, issues: [...new Set(issues)], unread: Object.fromEntries(unread), groups: Object.fromEntries(groups) }
 }
 
 const isResolver = (input: unknown) => isObject(input) && Array.isArray(input.resolutionOrder)
@@ -342,11 +404,12 @@ export function importTokens(input: unknown, existing: System['tokens'] = {}, op
   const issues: string[] = []
   if (isResolver(input)) return importResolver(input as Record<string, unknown>, existing, options.modes ?? [], issues)
   const modes = options.modes ?? []
-  const found = collect(input, issues)
+  const groups = new Map<string, Group>(), unread = new Map<string, Unread>()
+  const found = collect(input, issues, '', groups)
   if (options.mode && !modes.includes(options.mode)) issues.push(options.mode + ' is not a mode of this system.')
   const other = options.mode && options.mode !== modes[0]
-  const tokens = build(other ? new Map() : found, other ? { [options.mode!]: found } : {}, existing, modes, issues)
-  return check(tokens, existing, modes, found.size, issues)
+  const tokens = build(other ? new Map() : found, other ? { [options.mode!]: found } : {}, existing, modes, issues, unread)
+  return check(tokens, existing, modes, found.size, issues, unread, groups)
 }
 
 function importResolver(doc: Record<string, unknown>, existing: System['tokens'], current: string[], issues: string[]) {
@@ -354,6 +417,7 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
   const modifiers = isObject(doc.modifiers) ? doc.modifiers : {}
   const base = new Map<string, Raw>()
   const perMode: Record<string, Map<string, Raw>> = {}
+  const groups = new Map<string, Group>(), unread = new Map<string, Unread>()
   let modes = current
   // Sources are inline token trees; a $ref to another file cannot be read from one dropped file.
   const read = (sources: unknown, into: Map<string, Raw>, label: string) => {
@@ -362,7 +426,7 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
         const local = /^#\/sets\/(.+)$/.exec(source.$ref)
         if (local && isObject(sets[local[1]])) read((sets[local[1]] as Record<string, unknown>).sources, into, label)
         else issues.push(label + ' points to ' + source.$ref + '. Export the tokens inline, or drop that file on its own.')
-      } else for (const [key, raw] of collect(source, issues, label)) into.set(key, raw)
+      } else for (const [key, raw] of collect(source, issues, label, groups)) into.set(key, raw)
     }
   }
   let modifierSeen = false
@@ -387,8 +451,8 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
       else read(sources, perMode[name] = new Map(), name)
     }
   }
-  const tokens = build(base, perMode, existing, modes, issues)
-  return check(tokens, existing, modes, base.size + Object.values(perMode).reduce((sum, map) => sum + map.size, 0), issues)
+  const tokens = build(base, perMode, existing, modes, issues, unread)
+  return check(tokens, existing, modes, base.size + Object.values(perMode).reduce((sum, map) => sum + map.size, 0), issues, unread, groups)
 }
 
 /** What an import does to a system (design, bugs 1 to 3). One rule: it adds and updates, never deletes.
@@ -401,7 +465,7 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
 const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) : isObject(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value
 const same = (a: unknown, b: unknown) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b))
 export type ImportPlan = { changes: Change[]; replaced: string[]; added: string[]; matching: number; clashes: { key: string; from: Token['type']; to: Token; }[]; missing: { key: string; mode: string }[] }
-export function importPlan(result: { tokens: System['tokens']; modes?: string[] }, system: System): ImportPlan {
+export function importPlan(result: { tokens: System['tokens']; modes?: string[]; unread?: System['unread']; groups?: System['groups'] }, system: System): ImportPlan {
   const current = modesOf(system)
   const incoming = result.modes ?? []
   const fresh = incoming.filter(mode => !current.includes(mode))
@@ -420,45 +484,63 @@ export function importPlan(result: { tokens: System['tokens']; modes?: string[] 
     ;(before ? replacing : adding).push({ kind: 'token', id, value })
     ;(before ? plan.replaced : plan.added).push(id)
   }
-  plan.changes = [...modeChange, ...replacing, ...adding]
+  // D072: values kept as written and the groups' own words come in too; nothing in the source is left out
+  const kept: Change[] = [
+    ...Object.entries(result.unread ?? {}).filter(([id, value]) => !same(system.unread?.[id], value)).map(([id, value]) => ({ kind: 'unread' as const, id, value })),
+    ...Object.entries(result.groups ?? {}).filter(([id, value]) => !same(system.groups?.[id], value)).map(([id, value]) => ({ kind: 'group' as const, id, value }))]
+  plan.changes = [...modeChange, ...replacing, ...adding, ...kept]
   return plan
 }
 
 /** The changes that apply an import (importPlan): new modes, then the tokens it replaces, then the ones it adds. */
-export function importChanges(result: { tokens: System['tokens']; modes?: string[] }, system: System): Change[] {
+export function importChanges(result: { tokens: System['tokens']; modes?: string[]; unread?: System['unread']; groups?: System['groups'] }, system: System): Change[] {
   return importPlan(result, system).changes
 }
 
-function tree(entries: [string, Token['type'], unknown, string][]) {
+type Entry = [string, unknown, unknown, unknown, { deprecated?: unknown; extensions?: unknown }?]
+// A token tree. `groups` writes each group's own $description, $deprecated and $extensions (D072).
+function tree(entries: Entry[], groups: System['groups'] = {}) {
   const root: Record<string, unknown> = Object.create(null)
-  for (const [key, type, value, description] of entries.sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [key, type, value, description, more] of entries.sort(([a], [b]) => a.localeCompare(b))) {
     let group = root
     for (const part of key.split('.')) group = (group[part] ??= Object.create(null)) as Record<string, unknown>
-    group.$root = { $type: type, $value: value, ...(description ? { $description: description } : {}) }
+    group.$root = { ...(type !== undefined ? { $type: type } : {}), $value: value, ...(description ? { $description: description } : {}),
+      ...(more?.deprecated !== undefined ? { $deprecated: more.deprecated } : {}), ...(more?.extensions !== undefined ? { $extensions: more.extensions } : {}) }
   }
-  function simplify(group: Record<string, unknown>): Record<string, unknown> {
+  function simplify(group: Record<string, unknown>, path: string): Record<string, unknown> {
     if (Object.keys(group).length === 1 && isObject(group.$root)) return group.$root
-    return Object.fromEntries(Object.entries(group).map(([key, value]) => [key, key === '$root' ? value : simplify(value as Record<string, unknown>)]))
+    const own = path && Object.hasOwn(groups, path) ? groups[path] : undefined
+    return { ...(own?.description !== undefined ? { $description: own.description } : {}), ...(own?.deprecated !== undefined ? { $deprecated: own.deprecated } : {}),
+      ...(own?.extensions !== undefined ? { $extensions: own.extensions } : {}),
+      ...Object.fromEntries(Object.entries(group).map(([key, value]) => [key, key === '$root' ? value : simplify(value as Record<string, unknown>, path ? path + '.' + key : key)])) }
   }
-  return simplify(root)
+  return simplify(root, '')
+}
+// Every entry of the system in a mode: its tokens, and the values it keeps as written (D072)
+function entries(system: System, mode?: string, only?: (modes?: Record<string, unknown>) => boolean): Entry[] {
+  const more = (item: { deprecated?: unknown; extensions?: unknown }) => ({ deprecated: item.deprecated, extensions: item.extensions })
+  return [
+    ...Object.entries(system.tokens).filter(([, token]) => !only || only(token.modes)).map(([key, token]): Entry => [key, token.type, valueIn(token, mode), token.description, more(token)]),
+    ...Object.entries(system.unread ?? {}).filter(([, item]) => !only || only(item.modes)).map(([key, item]): Entry => [key, item.type, mode && item.modes && Object.hasOwn(item.modes, mode) ? item.modes[mode] : item.value, item.description, more(item)])
+  ]
 }
 
 /** One plain DTCG file with every token's value in `mode` (the first mode when not given). */
 export function writeDtcg(system: System, mode?: string) {
-  return JSON.stringify(tree(Object.entries(system.tokens).map(([key, token]) => [key, token.type, valueIn(token, mode), token.description])), null, 2) + '\n'
+  return JSON.stringify(tree(entries(system, mode), system.groups), null, 2) + '\n'
 }
 
 /** One DTCG resolver document: the first mode as a set, the other modes as contexts of one "mode" modifier. */
 export function writeResolver(system: System) {
   const modes = modesOf(system)
   if (modes.length < 2) return writeDtcg(system)
-  const tokens = Object.entries(system.tokens)
-  const contexts = Object.fromEntries(modes.map((mode, index) => [mode, index === 0 ? [] : [tree(tokens.filter(([, token]) => token.modes && Object.hasOwn(token.modes, mode)).map(([key, token]) => [key, token.type, valueIn(token, mode), '']))]]))
+  // Each other mode's context overrides only the values it changes: type and value, no words or flags
+  const contexts = Object.fromEntries(modes.map((mode, index) => [mode, index === 0 ? [] : [tree(entries(system, mode, values => !!values && Object.hasOwn(values, mode)).map(([key, type, value]): Entry => [key, type, value, '']))]]))
   return JSON.stringify({
     $schema: 'https://www.designtokens.org/schemas/2025.10/resolver.json',
     version: '2025.10',
     name: system.name,
-    sets: { tokens: { sources: [tree(tokens.map(([key, token]) => [key, token.type, token.value, token.description]))] } },
+    sets: { tokens: { sources: [tree(entries(system), system.groups)] } },
     modifiers: { mode: { contexts, default: modes[0] } },
     resolutionOrder: [{ $ref: '#/sets/tokens' }, { $ref: '#/modifiers/mode' }]
   }, null, 2) + '\n'

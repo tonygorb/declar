@@ -1,0 +1,51 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
+  "version": "2025.10",
+  "name": "Kitchen sink",
+  "sets": {
+    "base": {
+      "sources": [{
+        "base": {
+          "$description": "Raw palette. Reference only.",
+          "$extensions": { "org.example.figma": { "collection": "Primitives" } },
+          "gray": {
+            "$type": "color",
+            "0": { "$value": { "colorSpace": "srgb", "components": [1, 1, 1] } },
+            "9": { "$value": { "colorSpace": "srgb", "components": [0.1, 0.1, 0.12] }, "$extensions": { "org.example.figma": { "scopes": ["ALL_FILLS"] } } }
+          },
+          "blue": { "$type": "color", "5": { "$value": { "colorSpace": "oklch", "components": [0.6, 0.2, 260] } } }
+        },
+        "fg": {
+          "$type": "color",
+          "$description": "Text and icons.",
+          "default": { "$value": "{base.gray.9}", "$description": "Body text.", "$extensions": { "org.primer.llm": { "use": "Body copy on any background." } } },
+          "link": { "$value": "{base.blue.5}" },
+          "old": { "$value": "{base.gray.9}", "$deprecated": "Use fg.default." }
+        },
+        "bg": { "$type": "color", "default": { "$value": "{base.gray.0}" } },
+        "space": { "$type": "dimension", "2": { "$value": { "value": 8, "unit": "px" } }, "em": { "$value": { "value": 0.5, "unit": "em" } } },
+        "font": {
+          "body": { "$type": "typography", "$value": "400 16px/24px Inter" },
+          "style": { "$type": "fontStyle", "$value": "italic" }
+        },
+        "ease": { "$type": "cubicBezier", "$value": [0.2, 0, 0, 1], "$deprecated": true },
+        "orphan": { "$type": "color", "$value": "{base.green.5}" },
+        "chain": { "$type": "color", "$value": "{orphan}" }
+      }]
+    }
+  },
+  "modifiers": {
+    "theme": {
+      "default": "Light",
+      "contexts": {
+        "Light": [],
+        "Dark": [{
+          "fg": { "default": { "$value": "{base.gray.0}" } },
+          "bg": { "default": { "$value": "{base.gray.9}" } },
+          "space": { "em": { "$value": { "value": 0.75, "unit": "em" } } }
+        }]
+      }
+    }
+  },
+  "resolutionOrder": [{ "$ref": "#/sets/base" }, { "$ref": "#/modifiers/theme" }]
+}

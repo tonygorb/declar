@@ -17,6 +17,9 @@ export type Read = {
   title: string
   modes: string[]
   tokens: System['tokens']
+  // D072: values kept as written, and the source's groups' own words and flags
+  unread?: System['unread']
+  meta?: System['groups']
   groups: [string, string[]][]
   hidden: string[]
   deprecated: number
@@ -329,7 +332,7 @@ export function readTokensFile(file: TokenFile): Read {
   const byGroup = new Map<string, string[]>()
   for (const id of Object.keys(tokens)) byGroup.set(groupOf(id), [...(byGroup.get(groupOf(id)) ?? []), id])
   return {
-    kind: 'tokens', format, title: file.name, modes: result.modes, tokens, groups: [...byGroup], hidden: [], deprecated,
+    kind: 'tokens', format, title: file.name, modes: result.modes, tokens, unread: result.unread, meta: result.groups, groups: [...byGroup], hidden: [], deprecated,
     variables: Object.keys(tokens).length, skipped: [], collections: [], issues: [...new Set(issues)]
   }
 }

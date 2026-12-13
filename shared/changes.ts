@@ -51,6 +51,9 @@ export function describe(system: Pick<System, 'modes'>, proposal: Pick<Proposal,
       const fields = Object.keys({ ...now, ...next }).filter(key => JSON.stringify((now as Record<string, unknown>)?.[key]) !== JSON.stringify((next as Record<string, unknown>)?.[key]))
       return { icon, name, what: fields.length ? list(fields.map(field => field === 'body' ? 'text' : field)) + ' changed' : 'Nothing changes', kind: change.kind, index }
     }
+    // D072: a value kept as written, and a group's own description and flags
+    if (change.kind === 'unread') return { icon: 'question', name: change.id, what: change.value ? 'Kept as written · ' + change.value.reason : 'Removed', kind: change.kind, index }
+    if (change.kind === 'group') return { icon: 'folder', name: change.id, what: change.value ? 'Group ' + (before ? 'details changed' : 'details') : 'Removed', kind: change.kind, index }
     if (change.kind === 'modes') {
       const now = (before as string[] | null) ?? [], next = change.value ?? []
       return { icon: 'circle-half', name: 'Modes', what: (now.length ? now.join(', ') : 'One mode') + ' → ' + (next.length ? next.join(', ') : 'one mode'), kind: change.kind, index }

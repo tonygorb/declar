@@ -169,3 +169,15 @@ test('leaving hidden variables out turns aliases to them into their values', () 
   for (const token of Object.values(system.tokens)) assert.ok(!read.hidden.some(id => JSON.stringify(token).includes('{' + id + '}')), 'no alias points at a variable that stayed out')
   assert.equal(system.tokens['bg.components.input.input'].value, '{bg.primary}', 'an alias to a variable that came in stays an alias')
 })
+
+test('D072: a tokens file with values Declar can’t read yet brings them in as written, counted in Declar’s message', () => {
+  const r = repo('unread')
+  const doc = { color: { $type: 'color', $description: 'Brand colors', bg: { $value: '#ffffff' }, ghost: { $value: '{color.gone}' } }, motion: { $type: 'fontStyle', $value: 'italic' } }
+  const file = { name: 'odd.tokens.json', path: 'odd.tokens.json', data: Buffer.from(JSON.stringify(doc)).toString('base64') }
+  const { proposal, thread } = startUpload(r, [file], 'claude', 'Tom Green')
+  assert.match(thread.messages[1].text, /2 values Declar can’t read yet come in as written\./)
+  const done = store.decideProposal(r, proposal.id, 'apply')
+  assert.deepEqual(Object.keys(done.system.tokens), ['color.bg'])
+  assert.deepEqual(Object.keys(done.system.unread ?? {}).sort(), ['color.ghost', 'motion'])
+  assert.equal(done.system.groups?.color.description, 'Brand colors')
+})
