@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { noToolsLine } from '../shared/workspace.ts'
+import { noStartLine, noToolsLine } from '../shared/workspace.ts'
 import { versionsReady } from './machine.ts'
 import { getRepo, getSettings, initSystem, rememberRepo, saveThread, workspace } from './store.ts'
 
@@ -30,7 +30,11 @@ export function createFolder(input: { path?: string }) {
   mkdirSync(path, { recursive: true })
   const git = spawnSync('git', ['init', '--quiet'], { cwd: path, encoding: 'utf8' })
   // No Git on this computer (on a Mac, Apple's command line tools aren't installed): say what is needed, never blame the folder
-  if (git.error || git.status !== 0) throw new Error(versionsReady() ? (git.stderr || 'Git couldn’t start in this folder.').trim() : noToolsLine)
+  if (git.error || git.status !== 0) {
+    if (!versionsReady()) throw new Error(noToolsLine)
+    console.error('Start blank: git init failed in ' + path + ': ' + (git.stderr || git.error?.message || 'status ' + git.status).trim())
+    throw new Error(noStartLine)
+  }
   const repo = getRepo(path)
   rememberRepo(repo)
   return repo

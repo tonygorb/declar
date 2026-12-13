@@ -211,21 +211,22 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
     thread.push(<You key="t0" text={typed.text} onClick={() => { setTyped(undefined); setKeyFor(undefined) }} />)
     if (typed.kind === 'agent') {
       const e = engines.find(item => item.id === typed.agent)!
-      thread.push(<Say key="t1" text={connections?.[e.id]?.state === 'unavailable' ? `${e.name} isn’t on ${here} yet. Install it and sign in once; I’ll pick it up here.` : `${e.name} isn’t signed in on ${here} yet. Sign in once; I’ll pick it up here.`}>
+      thread.push(<Say key="t1" text={connections?.[e.id]?.state === 'unavailable' ? `${e.name} isn’t on ${here} yet. Install it and sign in once; I’ll pick it up here.` : `${e.name} is on ${here} but not signed in. Sign in once; I’ll pick it up here.`}>
         <Pick label="Pick your agent">{agentRow(e)}</Pick></Say>)
     } else if (typed.kind === 'unknown') {
       thread.push(<Say key="t1" text={`I don’t know ${typed.text}. Pick Claude Code, Codex, OpenCode or Grok Build, or connect your own agent to Declar later from Settings.`}>
         <Pick label="Pick your agent">{engines.map(agentRow)}</Pick></Say>)
     } else {
       const local = typed.ollama, model = local?.split('/').slice(1).join('/')
-      thread.push(<Say key="t1" text={`${typed.label} runs through OpenCode, ${local ? 'either on this Mac with Ollama or ' : ''}with your own key from a provider. Which one?`}><Pick label={`Run ${typed.label} with`}>
+      // With one row there is nothing to choose: no question (build questions, onboarding copy follow-ups, 13 Dec)
+      thread.push(<Say key="t1" text={local ? `${typed.label} runs through OpenCode, either on this Mac with Ollama or with your own key from a provider. Which one?` : `${typed.label} isn’t on this Mac, so it runs through OpenCode with your own key from a provider.`}><Pick label={`Run ${typed.label} with`}>
         {local && <Pk mark={<AgentMark name="Ollama" />} title="On this Mac, with Ollama" line={model + ' · free, private, slower on large repos'} right={REC} onClick={() => opencode ? pickAgent('opencode', local) : tryAgent('opencode')} />}
         <Pk mark={<AgentMark name="OpenCode" />} title="With a provider key" line="OpenRouter, Alibaba Cloud or any provider OpenCode supports" onClick={() => opencode ? setKeyFor({ model: typed.opencode }) : tryAgent('opencode')} />
       </Pick></Say>)
       if (keyFor) {
         thread.push(<You key="k0" text="With a provider key" onClick={() => setKeyFor(undefined)} />)
         thread.push(<Say key="k1" text="OpenCode keeps your key, not me. Run opencode auth login in Terminal, pick your provider, then come back."><Pick label="In Terminal">
-          <Pk mark={<Tile icon="terminal-window" color={tileColor.code} />} title="opencode auth login" line={keyFor.copied ? <><span className="d-dots"><i /><i /><i /><i /></span> Come back when it’s done</> : 'In Terminal · come back when it’s done'}
+          <Pk mark={<Tile icon="terminal-window" color={tileColor.code} />} title="opencode auth login" line={keyFor.copied ? <><span className="d-dots"><i /><i /><i /><i /></span> In Terminal · come back when it’s done</> : 'Copy it, run it in Terminal, then come back'}
             right={<span className="d-btn on-window">{keyFor.copied ? 'Copied' : 'Copy'}</span>} onClick={() => { void navigator.clipboard?.writeText('opencode auth login'); setKeyFor({ ...keyFor, copied: true }) }} />
         </Pick></Say>)
       }

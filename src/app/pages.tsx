@@ -3,7 +3,7 @@
 // and tools/more.py; values are the user's own.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { searchSystem, writeCss, writeDtcg, type ExportFormat } from '../../shared/system.ts'
-import { versionOf, type Connections, type Profile, type Project, type Repo, type Thread, type Workspace } from '../../shared/workspace.ts'
+import { noStartLine, versionOf, type Connections, type Profile, type Project, type Repo, type Thread, type Workspace } from '../../shared/workspace.ts'
 import { api, knownRepos, readRepos, type FoundRepo } from '../api.ts'
 import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { authorName, counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
@@ -126,6 +126,7 @@ export function NewProject({ close, onWay, onBlank, initialWay }: { close: () =>
     <div className="np" role="radiogroup">{ways.map(w => <button key={w.id} role="radio" aria-checked={way === w.id} className={cx('np-o', way === w.id && 'on')} onClick={() => { setWay(w.id); setError('') }}>
       <span className="oi">{w.mark()}</span><div><b>{w.id === 'blank' ? 'Blank' : w.title}</b><small>{w.line}</small></div><span className="rd" /></button>)}</div>
     {error && <p className="d-err">{error}</p>}
+    {blank && error === noStartLine && <div><button className="d-btn on-window" onClick={() => void choose()}>Choose another folder</button></div>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
       <button className="d-btn primary" disabled={(blank && !place) || busy} onClick={go}>{blank ? (busy ? 'Creating…' : 'Create') : 'Continue'}</button></div>
   </Dialog>

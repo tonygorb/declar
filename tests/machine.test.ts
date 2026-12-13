@@ -33,3 +33,19 @@ test('with no Git, Start blank says what is needed and never says Git', () => {
   } finally { process.env.PATH = path }
   assert.equal(versionsReady(), true)
 })
+
+test('when Git is there but fails, Start blank says so plainly and the technical error stays in the log', async () => {
+  const { chmodSync, writeFileSync } = await import('node:fs')
+  const { noStartLine } = await import('../shared/workspace.ts')
+  const fake = join(root, 'failing-git')
+  mkdirSync(fake, { recursive: true })
+  writeFileSync(join(fake, 'git'), '#!/bin/sh\nif [ "$1" = --version ]; then echo "git version 2.0"; exit 0; fi\necho "fatal: cannot mkdir .git" >&2; exit 128\n')
+  chmodSync(join(fake, 'git'), 0o755)
+  const path = process.env.PATH, logged: string[] = [], error = console.error
+  process.env.PATH = fake + ':' + path
+  console.error = (...args: unknown[]) => { logged.push(args.join(' ')) }
+  try {
+    assert.throws(() => createFolder({ path: join(root, 'blank-2') }), (e: Error) => e.message === noStartLine)
+    assert.match(logged.join('\n'), /fatal: cannot mkdir \.git/)
+  } finally { process.env.PATH = path; console.error = error }
+})

@@ -47,3 +47,6 @@ export const versionOf = (proposals: { status: string; base: string }[]) => Math
 
 /** Said where versions can't be kept yet, in the first run and Start blank. Never "Git" (D056; build questions 13 Dec 12:25). */
 export const noToolsLine = 'Declar needs Apple’s command line tools to keep versions. Install them, then come back.'
+/** Start blank, when Git is there but fails in the chosen folder (build questions, onboarding copy follow-ups, 13 Dec). The
+ *  technical error goes to the server's log only; New project offers Choose another folder with it. */
+export const noStartLine = 'Declar couldn’t start keeping versions in this folder.'
