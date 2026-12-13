@@ -78,7 +78,7 @@ async function openPr(repo: Repo, app: Repo, files: Record<string, string>, titl
     rmSync(temp, { recursive: true, force: true })
   }
   let url: string
-  try { url = (await gh(app.path, ['pr', 'create', '--repo', slug, '--base', base, '--head', branch, '--title', title, '--body', body])).split('\n').filter(Boolean).pop()! }
+  try { url = (await gh(app.path, ['pr', 'create', '--repo', slug, '--draft', '--base', base, '--head', branch, '--title', title, '--body', body])).split('\n').filter(Boolean).pop()! }
   catch { throw new Error('The branch ' + branch + ' is on GitHub, but the pull request wasn’t created. Try again.') }
   const number = Number(url.match(/\/pull\/(\d+)/)?.[1])
   if (!number) throw new Error('GitHub didn’t return the pull request’s number.')

@@ -67,6 +67,8 @@ test('Move it into an app opens one pull request that adds only the system file;
   assert.deepEqual(git(studio.remote, 'diff', '--name-only', 'main', branch).split('\n'), ['.declar/system.json'])
   assert.equal(git(studio.remote, 'show', branch + ':.declar/system.json'), readFileSync(join(sys.path, '.declar/system.json'), 'utf8').trim())
   assert.equal(ghState().prs[0].title, 'Move my-system into studio')
+  // Every pull request Declar opens is a draft, as Publish's are (design answer, 13 Dec)
+  assert.equal(ghState().prs[0].isDraft, true)
   // Nothing in the app's checkout changes while the pull request is open
   assert.equal(existsSync(join(studio.path, '.declar/system.json')), false)
   assert.equal((await home.homeOf(sys)).moving?.number, 1)
@@ -124,6 +126,7 @@ test('Keep it separate pins the app to a version; its agent reads only that vers
   await home.updateApp(sys, shop.path)
   const pr = ghState().prs.at(-1)
   assert.equal(pr.title, 'Use shared-system version 3')
+  assert.equal(pr.isDraft, true)
   assert.deepEqual(git(shop.remote, 'diff', '--name-only', 'main', pr.headRefName).split('\n'), ['.declar/link.json'])
   assert.equal(JSON.parse(git(shop.remote, 'show', pr.headRefName + ':.declar/link.json')).version, 3)
   assert.equal((await home.homeOf(sys)).apps[0].update?.number, pr.number)

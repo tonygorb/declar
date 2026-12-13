@@ -63,7 +63,7 @@ export function ConnectApp({ workspace, thread, close, onSeparate, onMoved, onEx
     const pinned = a.pinned ?? state!.version
     const behind = pinned < state!.version
     return <div className="d-banner" key={key}><AgentMark name={agentName as AgentName} size={14} />
-      <span>{a.name} · {agentName} · {a.update ? 'update to version ' + a.update.version + ' · pull request open' : 'on version ' + pinned + (behind ? ', ' + name + ' is at ' + state!.version : '')}</span><span className="sp" />
+      <span>{a.name} · {agentName} · {a.update ? 'Updating to version ' + a.update.version + ' · pull request open' : 'on version ' + pinned + (behind ? ', ' + name + ' is at ' + state!.version : '')}</span><span className="sp" />
       {a.update ? <a className="d-btn on-window" href={a.update.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a>
         : behind && <button className="d-btn on-window" disabled={!!busy} onClick={() => void act('update:' + key, () => api.appUpdate(id, a.path))}>{busy === 'update:' + key ? 'Opening…' : 'Update'}</button>}
       <button className="d-btn danger" onClick={() => setLeaving(key)}>Disconnect</button></div>
@@ -91,6 +91,6 @@ export function ConnectApp({ workspace, thread, close, onSeparate, onMoved, onEx
     {(error || choice.error) && <p className="d-err">{error || choice.error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>{moving ? 'Close' : 'Cancel'}</button>
       {!moving && <button className="d-btn primary" disabled={!app || !!busy || (how === 'move' && !!state?.moveOff)} onClick={go}>
-        {busy === 'move' ? 'Opening pull request…' : how === 'move' ? 'Move into ' + appName : 'Continue'}</button>}</div>
+        {busy === 'move' ? 'Opening pull request…' : how === 'move' ? 'Move into ' + appName : 'Connect ' + appName}</button>}</div>
   </Dialog>
 }
