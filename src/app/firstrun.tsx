@@ -56,13 +56,15 @@ const starts: Record<Exclude<Start, 'starter'>, { title: string; line: string; m
 // The step lives in the address (#/first/1 to 5), so the browser's Back and Forward move between the questions, and a
 // reload keeps the answers it can: the name and the agent are the profile's, a repo has to be picked again.
 // Step -1 is the name (design first-name), 0 the agent, 1 the repo, 2 the way in, 3 the result.
-export function FirstRun({ connections, provider, onProvider, you, onName, onDone, onOpen, at, go }: {
+export function FirstRun({ connections, provider, onProvider, you, onName, onDone, onOpen, at, go, noAgent, onSkipAgent, onSkipRepo }: {
   connections?: Connections; provider: Provider; onProvider: (provider: Provider) => void; you: string; onName: (name: string) => void
+  // D068: no step is a gate. The agent can wait for the first message; the repo for the first thing that must be written.
+  noAgent?: boolean; onSkipAgent: () => void; onSkipRepo: () => Promise<void>
   onDone: () => Promise<void>; onOpen: (repo: Repo, start: Start) => void; at: number; go: (step: number, replace?: boolean) => void
 }) {
   const step = Math.max(-1, Math.min(3, at - 2))
   const setStep = (next: number) => go(next + 2)
-  const [agent, setAgent] = useState<Provider | undefined>(() => at > 2 ? provider : undefined)
+  const [agent, setAgent] = useState<Provider | 'none' | undefined>(() => at > 2 ? (noAgent ? 'none' : provider) : undefined)
   const [repos, setRepos] = useState<(Repo & { modified: number })[]>()
   const [repo, setRepo] = useState<Workspace>()
   const [scan, setScan] = useState<Awaited<ReturnType<typeof api.scan>>>()
@@ -75,13 +77,15 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   // An answer the page no longer holds (a reload, a jump ahead) sends it back to the question that asks for it
   useEffect(() => {
     if (step >= 0 && !you.trim()) go(1, true)
-    if (step >= 1 && !agent) setAgent(provider)
+    if (step >= 1 && !agent) setAgent(noAgent ? 'none' : provider)
     if (step >= 2 && !repo && !busy) go(3, true)
     if (step >= 3 && start !== 'code') go(4, true)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step])
 
   const pickAgent = (id: Provider) => { setAgent(id); onProvider(id); setStep(1); setError('') }
+  const skipAgent = () => { setAgent('none'); onSkipAgent(); setStep(1); setError('') }
+  const skipRepo = async () => { setError(''); setBusy(true); try { await onSkipRepo() } catch (e) { setError((e as Error).message); setBusy(false) } }
   const openRepo = async (path: string) => {
     setError(''); setBusy(true)
     try {
@@ -113,8 +117,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   const found = ready.length > 1 ? `I found ${listed} on ${here}, ${ready.length === 2 ? 'both' : 'all'} signed in.` : ready.length === 1 ? `I found ${listed} on ${here}, signed in.` : connections ? `I didn’t find a signed-in agent on ${here} yet.` : `Looking for agents on ${here}.`
   const q0 = 'Hi, I’m Declar. I’ll look after your app’s design system with you. What should I call you?'
   const q1 = `Thanks, ${you.trim()}. Next, your agent. ${found} I run the one you pick on your own plan. Which one?`
-  const agentName = agent ? engines.find(e => e.id === agent)!.name : ''
-  const q2 = `${agentName} it is, on your own sign-in. Next, your app: I keep its system inside its Git repo. Which repo?`
+  const agentName = agent && agent !== 'none' ? engines.find(e => e.id === agent)!.name : ''
+  const q2 = (agentName ? `${agentName} it is, on your own sign-in. Next, your app` : 'Next, your app') + ': I keep its system inside its Git repo. Which repo?'
   const name = repo?.repo.name || ''
   const q3 = !repo ? '' : repo.initialized
     ? `${name} already has a system file with ${plural(Object.keys(repo.system.tokens).length, 'token')}. Last one: how do you want to start?`
@@ -131,13 +135,13 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
       line={e.id === 'opencode' ? (s?.state === 'ready' ? `Found on ${here} · ` : '') + 'Any model provider, or local models with Ollama'
         : s?.state === 'ready' ? `Found on ${here} · signed in with ${e.plan}` : s?.state === 'unavailable' ? `Not installed · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}` : `Not signed in · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}`}
       right={s?.state === 'ready' ? <Ok text="Ready" /> : <span className="d-btn on-window">{s?.state === 'unavailable' ? 'Install' : 'Sign in'}</span>} />
-  })}</Pick>}</Say>]))
+  })}</Pick>}{step === 0 && <button className="d-btn skip" onClick={skipAgent}>Skip for now, pick one when I need it</button>}</Say>]))
   if (step >= 1 && agent) {
-    thread.push(<You key="a1" text={agentName} onClick={() => setStep(0)} />)
+    thread.push(<You key="a1" text={agentName || 'Skip for now'} onClick={() => setStep(0)} />)
     thread.push(<Say key="q2" text={q2}>{step === 1 && <Pick label={`Repos on ${here}`}>
       {(repos || []).slice(0, 3).map((r, i) => <Pk key={r.id} mark={<RepoTile />} title={r.name} line={home(r.path) + ' · ' + r.branch} right={i === 0 ? REC : undefined} disabled={busy} onClick={() => void openRepo(r.path)} />)}
       <Pk mark={<Tile icon="folder-plus" color={tileColor.repo} />} title="Choose another folder" line="Any folder with a Git repo" disabled={busy} onClick={() => void choose()} />
-    </Pick>}</Say>)
+    </Pick>}{step === 1 && <button className="d-btn skip" disabled={busy} onClick={() => void skipRepo()}>Skip for now, look around first</button>}</Say>)
   }
   if (step >= 2 && repo) {
     thread.push(<You key="a2" text={name} onClick={() => setStep(1)} />)

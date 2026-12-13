@@ -89,6 +89,8 @@ function App() {
   const backToApp = useCallback(() => { location.hash = sessionStorage.getItem('declar:from') || href({ page: 'home' }) }, [])
   const projectId = route.page === 'project' ? route.id : ''
 
+  // No project of your own yet: only the example is listed (D068); writing anything first asks for a folder
+  const first = projects.every(p => isExample(p.id))
   const loadProjects = useCallback(() => api.projects().then(setProjects).catch(() => undefined), [])
   const loadConnections = useCallback(() => { void api.connections().then(setConnections).catch(() => undefined) }, [])
   useEffect(() => {
@@ -136,7 +138,7 @@ function App() {
   const themeCss = useMemo(() => writeCss(own), [own])
   const saveProfile = (next: Profile) => { setProfile(next); void api.profile(next).then(setProfile) }
   const setTheme = (theme: Profile['theme']) => { const next = { ...profile, theme }; setProfile(next); void api.profile(next) }
-  const setProvider = (provider: Provider) => { const next = { ...profile, provider }; setProfile(next); void api.profile(next) }
+  const setProvider = (provider: Provider) => { const next = { ...profile, provider, noAgent: undefined }; setProfile(next); void api.profile(next) }
 
   const conversation = useConversation(workspace, profile.provider, refresh)
   const imports = useImport(workspace, conversation.show, refresh)
@@ -270,9 +272,9 @@ function App() {
     {accountMenu}
     {overlay === 'search' && <Search close={close} projects={projects} workspace={workspace} threads={conversation.list} onEntry={onEntry} />}
     {overlay === 'shortcuts' && <ShortcutsDialog close={close} />}
-    {overlay === 'new' && <NewProject close={close} initialWay={newWay} onBlank={async path => { const made = await api.createBlank(path); await loadProjects(); setOverlay(''); go({ page: 'project', id: made.repo.id, area: 'overview' }) }} onCreate={(repo, way) => way === 'code' ? Promise.resolve(openCode(repo)) : create(repo, way)} />}
+    {overlay === 'new' && <NewProject close={close} initialWay={newWay} first={first} onBlank={async path => { const made = await api.createBlank(path); await loadProjects(); setOverlay(''); go({ page: 'project', id: made.repo.id, area: 'overview' }) }} onCreate={(repo, way) => way === 'code' ? Promise.resolve(openCode(repo)) : create(repo, way)} />}
     {overlay === 'code-import' && <CodeImportDialog initial={codeRepo} close={close} onImport={importCode} />}
-    {overlay === 'duplicate' && duplicating && <DuplicateDialog entry={duplicating} initial={into} close={close}
+    {overlay === 'duplicate' && duplicating && <DuplicateDialog entry={duplicating} initial={into} first={first} close={close}
       onDuplicated={(repo, proposal) => { close(); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: proposal.id }) }} />}
     {overlay === 'references' && <ReferencesDialog initial={into} close={close} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
     {files.dialog && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
@@ -282,6 +284,8 @@ function App() {
   // Each way in opens its own first step (D043): code and Check at the Import from code dialog, Figma at its import dialog,
   // the Library at its page, references at their dialog. Only New project asks for the repo and the way together.
   const openNew = (way?: Way) => {
+    // D068 (sc-first-run-skip): with no project yet, a way in first asks for the app's folder in New project, the way already picked
+    if (first && way && way !== 'blank') { setNewWay(way); setOverlay('new'); return }
     if (way === 'code' || way === 'check') return openCode()
     if (way === 'figma') { setOverlay(''); files.open(); return }
     if (way === 'library') { setInto(undefined); setOverlay(''); go({ page: 'library' }); return }
@@ -298,6 +302,8 @@ function App() {
     you={profile.name} onName={name => saveProfile({ ...profile, name })}
     go={(step, replace) => { const to = href({ page: 'first', step }); if (replace) history.replaceState(null, '', to); else location.hash = to; if (replace) dispatchEvent(new HashChangeEvent('hashchange')) }}
     onDone={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }) }}
+    noAgent={profile.noAgent} onSkipAgent={() => saveProfile({ ...profile, noAgent: true })}
+    onSkipRepo={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }); await loadProjects(); go({ page: 'home' }) }}
     onOpen={(repo, start) => void create(repo, start === 'code' ? 'code' : start === 'starter' ? 'starter' : start as Way)} />
   else if (route.page === 'project') {
     const project = projects.find(p => p.id === route.id)
@@ -344,7 +350,7 @@ function App() {
           {fileRun ? <ImportRunThread run={fileRun} /> : imports.run && conversation.thread?.id === imports.run.thread ? <ImportThread state={imports} workspace={workspace} shown={entry?.id} onReview={review} onReject={id => void reject(id)} />
           : <Thread state={conversation} workspace={workspace} shown={entry?.id} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
         </Conversation>
-        <Composer state={importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={connections} placeholder={lib ? 'Ask about ' + lib.name : blank ? 'Describe the look you want' : conversation.thread && conversation.thread.messages.some(m => m.role === 'user') ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
+        <Composer noAgent={profile.noAgent} onAgent={setProvider} state={importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={connections} placeholder={lib ? 'Ask about ' + lib.name : blank ? 'Describe the look you want' : conversation.thread && conversation.thread.messages.some(m => m.role === 'user') ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
       </>
       const area = route.area
       const n = counts(workspace)

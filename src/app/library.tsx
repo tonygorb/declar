@@ -7,7 +7,7 @@ import { cssValue, resolveToken, type Proposal, type Token } from '../../shared/
 import type { ChatMessage, Repo, Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import './library.css'
-import { Icon, RepoTile } from './icons.tsx'
+import { Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { areaOf, plural } from './model.ts'
 import { Dialog, Popover, cx, useCompact } from './shell.tsx'
 
@@ -61,11 +61,16 @@ export function LibraryPage({ items, onDuplicate }: { items?: LibraryItem[]; onD
 }
 
 // ---------- A repo to put things into: the same row New project uses, with Change (the repos Declar found, or any folder)
-export function useRepoChoice(initial?: Repo) {
+/** No folder yet (D068, sc-first-run-skip): a gray folder-plus tile asks for the app's folder; Continue waits for it */
+export const FolderRow = ({ onChoose }: { onChoose: () => void }) => <div className="repo"><span className="oi"><Tile icon="folder-plus" color={tileColor.repo} /></span>
+  <div><b>Choose your app’s folder</b><small>Declar reads it here and writes only what you approve</small></div>
+  <button className="d-btn on-window" onClick={onChoose}>Choose</button></div>
+
+export function useRepoChoice(initial?: Repo, first?: boolean) {
   const [repo, setRepo] = useState<Repo | undefined>(initial)
   const [searched, setSearched] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => { void api.repos().then(list => setRepo(current => current ?? list[0])).catch(e => setError(e.message)).finally(() => setSearched(true)) }, [])
+  useEffect(() => { void api.repos().then(list => setRepo(current => current ?? (first ? undefined : list[0]))).catch(e => setError(e.message)).finally(() => setSearched(true)) }, [])
   const choose = async () => {
     setError('')
     try {
@@ -76,16 +81,17 @@ export function useRepoChoice(initial?: Repo) {
   }
   return { repo, choose, error, setError, searched }
 }
-export function RepoRow({ choice }: { choice: ReturnType<typeof useRepoChoice> }) {
+export function RepoRow({ choice, first }: { choice: ReturnType<typeof useRepoChoice>; first?: boolean }) {
   const { repo } = choice
+  if (!repo && first) return <FolderRow onChoose={() => void choice.choose()} />
   return <div className="repo"><span className="oi"><RepoTile /></span>
     <div><b>{repo ? repo.name : choice.searched ? 'No repo yet' : 'Looking for repos…'}</b><small>{repo ? home(repo.path) + ' · Git · ' + repo.branch : 'Any folder with a Git repo'}</small></div>
     <button className="d-btn on-window" onClick={() => void choice.choose()}>{repo ? 'Change' : 'Choose'}</button></div>
 }
 
 // ---------- Duplicate (library.duplicate): asks for the repo, then makes one pending change in it
-export function DuplicateDialog({ entry, initial, close, onDuplicated }: { entry: LibraryEntry; initial?: Repo; close: () => void; onDuplicated: (repo: Repo, proposal: Proposal) => void }) {
-  const choice = useRepoChoice(initial)
+export function DuplicateDialog({ entry, initial, first, close, onDuplicated }: { entry: LibraryEntry; initial?: Repo; first?: boolean; close: () => void; onDuplicated: (repo: Repo, proposal: Proposal) => void }) {
+  const choice = useRepoChoice(initial, first)
   const [busy, setBusy] = useState(false)
   const { counts } = entry
   const themes = entry.modes.length > 1 ? ' in ' + entry.modes.length + ' themes' : ''
@@ -105,7 +111,7 @@ export function DuplicateDialog({ entry, initial, close, onDuplicated }: { entry
       <div><h3>Duplicate {entry.name}</h3><p>{entry.name} becomes a new project in your repo. Change anything after; {entry.org}’s copy stays as it is.</p></div>
     </>}>
     <div className="dlab">Into</div>
-    <RepoRow choice={choice} />
+    <RepoRow choice={choice} first={first} />
     <p className="dupsum">{plural(counts.color, 'color')}{themes}, {plural(counts.typography, 'type token')}, {counts.spacing} spacing and {counts.radius} radius values. Only the tokens come along, not components.</p>
     <p className="dupnote">Next, you review every token. Nothing is saved until you apply.</p>
     {choice.error && <p className="d-err">{choice.error}</p>}

@@ -6,6 +6,7 @@ import { searchSystem, writeCss, writeDtcg, type ExportFormat } from '../../shar
 import { versionOf, type Connections, type Profile, type Project, type Repo, type Thread, type Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
+import { FolderRow } from './library.tsx'
 import { authorName, counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
 import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
@@ -97,7 +98,7 @@ export function AccountMenu({ github, close, onSettings, onShortcuts, inRail, on
 // ---------- New project: pick the repo, then the way in (screens.new_project)
 // New project (sc-new-project, sc-new-project-blank): Blank makes the system its own folder (D056), with no app needed yet;
 // every other way starts from a repo that exists.
-export function NewProject({ close, onCreate, onBlank, initialWay }: { close: () => void; onCreate: (repo: Repo, way: Way) => Promise<void>; onBlank: (path: string) => Promise<void>; initialWay?: Way }) {
+export function NewProject({ close, onCreate, onBlank, initialWay, first }: { close: () => void; onCreate: (repo: Repo, way: Way) => Promise<void>; onBlank: (path: string) => Promise<void>; initialWay?: Way; first?: boolean }) {
   const [repos, setRepos] = useState<(Repo & { modified: number; held?: number })[]>()
   const [repo, setRepo] = useState<Repo & { held?: number }>()
   const [way, setWay] = useState<Way>(initialWay || 'code')
@@ -109,7 +110,8 @@ export function NewProject({ close, onCreate, onBlank, initialWay }: { close: ()
   const [place, setPlace] = useState<string>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  useEffect(() => { void api.repos().then(list => { setRepos(list); pick(list[0]) }).catch(e => setError(e.message)) }, [])
+  // The first project (D068, sc-first-run-skip): no folder is assumed; the row asks for the app's folder
+  useEffect(() => { void api.repos().then(list => { setRepos(list); if (!first) pick(list[0]) }).catch(e => setError(e.message)) }, [])
   useEffect(() => { if (blank && !place) void api.blankPlace().then(found => setPlace(found.path), e => setError(e.message)) }, [blank, place])
   const choose = async () => {
     setError('')
@@ -130,11 +132,12 @@ export function NewProject({ close, onCreate, onBlank, initialWay }: { close: ()
   const V = 'version ' + held
   const on = (id: Way) => held ? { blank: 'Keeps ' + V + ' as it is; add to it later', code: 'This repo’s styles, as a change to ' + V, figma: 'A .fig or variables export, as a change to ' + V,
     library: 'An open system, as a change to ' + V, references: 'Links or images, drafted as a change to ' + V, check: 'See what to fix in ' + V }[id] : ways.find(w => w.id === id)!.line
-  return <Dialog title="New project" lede={held ? 'This repo has a system. Every way in drafts a change; nothing is overwritten.' : blank ? 'Nothing changes until you approve.' : 'One project, one repo. Nothing changes until you approve.'} icon="folder-simple" close={close}>
+  return <Dialog title="New project" lede={held ? 'This repo has a system. Every way in drafts a change; nothing is overwritten.' : blank ? 'Nothing changes until you approve.' : first ? 'Your first project needs its folder. Nothing changes until you approve.' : 'One project, one repo. Nothing changes until you approve.'} icon="folder-simple" close={close}>
     {blank
       ? <div className="repo"><span className="oi"><RepoTile /></span>
         <div><b>{place ? name(place) : 'Finding a place…'}</b><small>{place ? 'Saved in ' + home(place) + ' · no app needed yet' : ' '}</small></div>
         <button className="d-btn on-window" onClick={() => void choose()}>Change</button></div>
+      : !repo && first ? <FolderRow onChoose={() => void choose()} />
       : <div className="repo"><span className="oi"><RepoTile /></span>
         <div><b>{repo ? repo.name : repos ? 'No repo yet' : 'Looking for repos…'}</b><small>{repo ? home(repo.path) + (held ? ' · Has a system · ' + V : ' · Git · ' + repo.branch) : 'Any folder with a Git repo'}</small></div>
         <button className="d-btn on-window" onClick={() => void choose()}>{repo ? 'Change' : 'Choose'}</button></div>}

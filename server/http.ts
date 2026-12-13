@@ -49,11 +49,12 @@ const mime: Record<string, string> = { '.html': 'text/html', '.js': 'application
 // `current` is the repo Declar was started in. When the folder isn't a Git repo, Declar still opens (the sidebar stays usable),
 // says why on Home, and looks again each time Boot is asked, so running `git init` there and pressing Try again works.
 export async function serve(current: Repo | undefined, port: number, dev: boolean, startDir?: string) {
-  if (current) rememberRepo(current)
+  // The folder Declar starts in becomes a project once the first run is behind you; before that, the first run asks (and can skip, D068)
+  if (current && getSettings().onboarded) rememberRepo(current)
   let openError = ''
   const opened = () => {
     if (current || !startDir) return current
-    try { current = getRepo(startDir); rememberRepo(current); openError = '' } catch (error) { openError = (error as Error).message }
+    try { current = getRepo(startDir); if (getSettings().onboarded) rememberRepo(current); openError = '' } catch (error) { openError = (error as Error).message }
     return current
   }
   let vite: ViteDevServer | undefined
@@ -117,7 +118,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       }
       const route = url.pathname.match(/^\/api\/workspace\/([a-f0-9]{24})(?:\/([a-z-]+))?$/)
       if (!route) return json(res, { error: 'Unknown route.' }, 404)
-      const repo = libraryRepo(route[1], getSettings().profile.provider) ?? resolveRepo(route[1])
+      // The folder Declar started in stays reachable before the first run makes it a project (D068)
+      const repo = libraryRepo(route[1], getSettings().profile.provider) ?? (current && route[1] === current.id ? current : resolveRepo(route[1]))
       const action = route[2]
       // A Library system is read-only: its conversation can run, nothing else can change
       if (req.method === 'POST' && libraryOf(repo) && action !== 'compose' && action !== 'stop') return json(res, { error: 'A Library system is read-only. Duplicate it to change it.' }, 403)

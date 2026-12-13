@@ -203,7 +203,8 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
 }
 
 // Chips sit above what you type: entries you attached (up to 15). Two show; the rest fold into +N.
-export function Composer({ state, connections, placeholder, attached, setAttached, focusKey, sample, onFiles }: {
+export function Composer({ state, connections, placeholder, attached, setAttached, focusKey, sample, onFiles, noAgent, onAgent }: {
+  noAgent?: boolean; onAgent?: (id: Provider) => void  // D068: the agent question was skipped; sending asks for one first
   state: ConversationState; connections?: Connections; placeholder: string; attached: { key: string; name: string }[]
   setAttached: (items: { key: string; name: string }[]) => void; focusKey: number; sample: boolean
   // A Figma export or a tokens file dropped here, or picked with +, opens the import dialog (figma.tsx)
@@ -218,7 +219,8 @@ export function Composer({ state, connections, placeholder, attached, setAttache
   const engineState = connections?.[state.engine]
   const notReady = engineState && engineState.state !== 'ready'
   const canSend = !!text.trim() && !state.busy && !notReady && !sample
-  const submit = () => { if (!canSend) return; void state.send(text, attached.map(item => item.key)); setText(''); setAttached([]) }
+  const [ask, setAsk] = useState(0)
+  const submit = () => { if (!canSend) return; if (noAgent) { setAsk(n => n + 1); return } void state.send(text, attached.map(item => item.key)); setText(''); setAttached([]) }
   const close = useCallback(() => setMenu(''), [])
   return <><div className={cx('d-win d-comp', over && 'drop')} style={{ position: 'relative' }}
     onDragOver={onFiles && !sample ? event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } } : undefined} onDragLeave={() => setOver(false)}
@@ -243,7 +245,7 @@ export function Composer({ state, connections, placeholder, attached, setAttache
       <input ref={picker} type="file" multiple hidden accept=".json,.zip,.fig,application/json" onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) onFiles?.(list.map(file => ({ file, path: file.name }))) }} />
       <span className="sp" />
       <EnginePicker value={state.engine} connections={connections} options={(Object.keys(engines) as Provider[]).map(id => ({ id, name: engines[id] }))}
-        onPick={id => { if (state.thread?.messages.length) state.fresh(); state.setEngine(id) }} />
+        openKey={ask} always={noAgent} onPick={id => { if (state.thread?.messages.length && !noAgent) state.fresh(); state.setEngine(id); onAgent?.(id) }} />
       {state.busy ? <button className="d-btn stopb" onClick={state.stop}><Icon name="stop" size={12} />Stop</button>
         : <button className={cx('d-ib send', !canSend && 'is-disabled')} aria-label="Send" disabled={!canSend} onClick={submit}><Icon name="arrow-up" size={14} /></button>}
     </div>

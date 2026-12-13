@@ -109,8 +109,8 @@ export function setGithubOff(off: boolean) {
 export function setProfile(input: unknown) {
   const parsed = z.object({ name: z.string().trim().max(70), theme: z.enum(['system', 'light', 'dark']), provider: z.enum(providers),
     // A photo added on this computer, already cut to a small square in the browser
-    photo: z.string().max(400_000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/).optional() }).parse(input)
-  const profile: Profile = { ...parsed, initials: initialOf(parsed.name) }
+    photo: z.string().max(400_000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/).optional(), noAgent: z.boolean().optional() }).parse(input)
+  const profile: Profile = { ...parsed, noAgent: parsed.noAgent || undefined, initials: initialOf(parsed.name) }
   withLock(join(dataPath, 'settings.lock'), () => write(settingsPath, { ...settings(), profile }))
   return profile
 }
