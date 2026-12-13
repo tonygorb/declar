@@ -131,3 +131,14 @@ export function contrastPairs(system: System): Pair[] {
   }
   return pairs
 }
+
+/** The sentence a draft's reply ends with when pairs fail (build questions, 13 Dec 11:55: drafts get the Contrast check, and the
+ *  reply names it). The lowest ratios first, three at most; nothing when every pair passes. */
+export function contrastNote(system: System) {
+  const fails = contrastPairs(system).flatMap(pair => Object.entries(pair.modes).filter(([, m]) => m && !m.pass).map(([mode, m]) => ({ pair, mode, ratio: m!.ratio })))
+    .sort((a, b) => a.ratio - b.ratio)
+  if (!fails.length) return ''
+  const named = fails.slice(0, 3).map(({ pair, mode, ratio }) => pair.fg + ' on ' + pair.bg + (mode ? ' in ' + mode : '') + ' is ' + ratioText(ratio) + ', below ' + pair.need)
+  const pairs = new Set(fails.map(f => f.pair.fg + ' ' + f.pair.bg)).size
+  return (pairs === 1 ? 'One pair fails contrast: ' : pairs + ' pairs fail contrast, for example ') + named.join('; ') + '. Apply stays on; Color › Contrast lists them.'
+}

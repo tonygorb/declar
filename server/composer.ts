@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { exportSystem, searchSystem, section, type EntryKind } from '../shared/system.ts'
+import { applyChanges, exportSystem, searchSystem, section, type EntryKind } from '../shared/system.ts'
+import { contrastNote } from '../shared/contrast.ts'
 import { providers, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { label, readLink } from './references.ts'
@@ -511,6 +512,11 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     // D067: a closing choice becomes next-step buttons, the recommended one first; the options line leaves the text
     const choice = closingChoice(answer.text)
     if (choice) { answer.text = choice.text; answer.next = choice.next }
+    // A references draft is measured like any change: the reply names the pairs that fail contrast (build questions, 13 Dec 11:55)
+    if (references && answer.proposals.length) {
+      const draft = proposalsOf(repo).find(item => item.id === answer.proposals[answer.proposals.length - 1])
+      try { const note = draft ? contrastNote(applyChanges(readSystem(repo).system, draft.changes)) : ''; if (note) answer.text = answer.text.trimEnd() + '\n\n' + note } catch { /* A draft that can't be measured still stands */ }
+    }
     if (answer.proposals.length && revised) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }]
     else if (references && answer.proposals.length) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }]
   } catch (error) {
