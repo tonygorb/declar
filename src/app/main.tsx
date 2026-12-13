@@ -434,7 +434,10 @@ function App() {
       // Blank: a system with nothing in it yet and nothing waiting (Start blank, D056)
       const blank = !lib && !sample && isBlank(workspace)
       const importing = (imports.run?.status === 'starting' || imports.run?.status === 'capturing') && !imports.run.recapture && conversation.thread?.id === imports.run.thread
-      const decide = (id: string) => async (decision: 'apply' | 'reject') => { setWorkspace(await api.decision(workspace.repo.id, id, decision)); void loadProjects(); await checker.start(false); const t = (await api.threads(workspace.repo.id)).find(item => item.id === conversation.thread?.id); if (t) conversation.show(t) }
+      const decide = (id: string) => async (decision: 'apply' | 'reject') => { setWorkspace(await api.decision(workspace.repo.id, id, decision)); void loadProjects(); await checker.start(false); // The conversation the change came from, with its Applied reply, stays on (or comes back to) the left, never an empty one
+        const list = await api.threads(workspace.repo.id)
+        const from = list.find(item => item.messages.some(m => m.proposals?.includes(id))) ?? (imports.run?.proposal === id ? list.find(item => item.id === imports.run!.thread) : undefined)
+        const t = from ?? list.find(item => item.id === conversation.thread?.id); if (t) conversation.show(t) }
       const entry = route.area === 'changes' && route.entry ? workspace.proposals.find(p => p.id === route.entry) : undefined
       // The demo's composer: "Check the system", typed, runs Check as its button does (design answer 3)
       const demoSend: typeof conversation.send = (text, context, references, provider) => asksCheck(text) ? Promise.resolve(nextStep('check')) : conversation.send(text, context, references, provider)

@@ -12,12 +12,18 @@ const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-import-')))
 const home = join(temp, 'home'), data = join(temp, 'data')
 mkdirSync(data, { recursive: true })
-for (const name of ['apply-first', 'skip-first']) {
+for (const name of ['apply-first', 'skip-first', 'deep-files']) {
   const path = join(home, 'Projects', name)
   mkdirSync(path, { recursive: true })
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
   writeFileSync(join(path, 'package.json'), JSON.stringify({ name }))
   writeFileSync(join(path, 'app.css'), ':root { --page: #ffffff; --ink: #111111; --ink-faint: #cccccc; }\n.a { color: var(--ink); background: var(--page); }\n.b { color: var(--ink-faint); background: var(--page); }\n')
+}
+// Token files as deep as Carbon's (packages/themes/tokens/themes/g10/…): long step rows in a 360px conversation
+for (const theme of ['white', 'g10', 'g90', 'g100']) for (const part of ['theme', 'button', 'notification', 'content-switcher']) {
+  const dir = join(home, 'Projects', 'deep-files', 'packages', 'themes', 'tokens', 'themes', theme)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, part + '.tokens.json'), JSON.stringify({ [part + '-' + theme + '-background']: { $type: 'color', $value: '#' + (theme.length * 111111).toString(16).slice(0, 6).padEnd(6, '0') } }))
 }
 writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
 const port = 4440 + Math.floor(Math.random() * 50)
@@ -74,10 +80,55 @@ try {
   await expectReply(page, 'Skip screens, then applied')
   if (await page.getByRole('button', { name: 'Capture screens' }).count()) failures.push('Skip screens, then applied: Capture screens is offered though nothing was left open')
   await page.close()
+  // Nothing in the conversation passes its content edge (13 Dec 23:20): every turn, step row and question card, at the
+  // five sizes, with the screens question open and after Apply
+  const sizes = [[1440, 900], [1024, 768], [768, 1024], [390, 844], [360, 740]]
+  const outside = async (view, label) => {
+    const width = view.viewportSize().width
+    if (width < 600) await view.getByRole('tab', { name: 'Conversation' }).click().catch(() => undefined)
+    else if (width < 1120 && !(await view.locator('.conv-open').count())) await view.locator('.d-rail button[aria-label="Conversation"]').click().catch(() => undefined)
+    await view.waitForTimeout(600)
+    const over = await view.evaluate(() => {
+      const thread = document.querySelector('.d-thread')
+      if (!thread || !thread.getClientRects().length) return ['no conversation on screen']
+      const box = thread.getBoundingClientRect(), style = getComputedStyle(thread)
+      const left = box.left + parseFloat(style.paddingLeft) - 0.5, right = box.right - parseFloat(style.paddingRight) + 0.5
+      return [...thread.querySelectorAll('*')].filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden').flatMap(el => {
+        const r = el.getBoundingClientRect()
+        return r.width && (r.right > right || r.left < left) ? [el.tagName.toLowerCase() + '.' + [...el.classList].join('.') + ' "' + (el.textContent || '').trim().slice(0, 40) + '" ' + Math.round(r.left) + '..' + Math.round(r.right) + ' of ' + Math.round(left) + '..' + Math.round(right)] : []
+      }).slice(0, 3)
+    })
+    for (const line of over) failures.push(label + ' at ' + width + 'px: ' + line)
+  }
+  const deep = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  await importRepo(deep, 'deep-files')
+  const project = deep.url()
+  await deep.close()
+  for (const [width, height] of sizes) {
+    const view = await browser.newPage({ viewport: { width, height } })
+    await view.goto(project); await view.waitForTimeout(1500)
+    await outside(view, 'The screens question open')
+    await view.close()
+  }
+  const id = /#\/p\/([^/]+)/.exec(project)[1]
+  const applier = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  await applier.goto(project); await applier.waitForTimeout(800)
+  // An empty conversation on the left when Apply is pressed: the pane comes back to the import's conversation and its reply
+  await applier.getByRole('button', { name: 'New conversation' }).click(); await applier.waitForTimeout(400)
+  await apply(applier)
+  if (!(await applier.locator('.d-thread').innerText()).includes('Applied, as version 1.')) failures.push('After Apply from an empty conversation: the left pane does not show the import conversation and its Applied reply')
+  await applier.close()
+  for (const [width, height] of sizes) {
+    const view = await browser.newPage({ viewport: { width, height } })
+    await view.goto(url + '/#/p/' + id + '/overview'); await view.waitForTimeout(1500)
+    if (!(await view.locator('.body').first().innerText().catch(() => '')).trim()) failures.push('After Apply at ' + width + 'px: the Overview is blank')
+    await outside(view, 'After Apply')
+    await view.close()
+  }
 } finally {
   await browser.close()
   server.kill()
   rmSync(temp, { recursive: true, force: true })
 }
 if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
-console.log('The import’s conversation shows Apply’s reply and its Check line: Apply closes an open screens question and offers Capture screens; Skip screens, then apply; each after a reload')
+console.log('The import’s conversation shows Apply’s reply and its Check line: Apply closes an open screens question and offers Capture screens; Skip screens, then apply; each after a reload. Nothing in the conversation passes its edge at 5 sizes; after Apply the left pane shows the conversation the change came from')

@@ -646,7 +646,11 @@ test('Two states are never duplicates: a state word in the name is part of the m
 test('Two axes are never duplicates, and in Radius and borders a radius never matches a line width (PRD section 2)', async () => {
   const { axisOf, lineKindOf } = await import('../shared/check.ts')
   assert.deepEqual(['spacingVerticalS', 'spacingHorizontalS', 'paddingX', 'space.y.2', 'margin-inline', 'blockSize', 'box', 'shadow.xy', 'yellow.500', 'gap'].map(axisOf),
-    ['vertical', 'horizontal', 'horizontal', 'vertical', 'inline', 'block', '', '', '', ''])
+    ['vertical', 'horizontal', 'horizontal', 'vertical', 'horizontal', 'vertical', '', '', '', ''])
+  // The logical axes match their physical names: paddingInline is horizontal, paddingBlock vertical
+  assert.equal(axisOf('paddingInline'), axisOf('spacingHorizontalM'))
+  assert.equal(axisOf('paddingBlock'), axisOf('spacingVerticalM'))
+  assert.notEqual(axisOf('paddingInline'), axisOf('paddingBlock'))
   assert.deepEqual(['borderRadiusSmall', 'radii.md', 'rounded-lg', 'corner.s', 'strokeWidthThick', 'borderWidth', 'outline.focus', 'border.muted', 'widthScreen'].map(key => lineKindOf(key, 'Radius and borders')),
     ['radius', 'radius', 'radius', 'radius', 'line', 'line', 'line', '', 'line'])
   assert.equal(lineKindOf('strokeWidthThick', 'Spacing'), '')

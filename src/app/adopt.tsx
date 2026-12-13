@@ -44,6 +44,10 @@ export function useImport(workspace: Workspace | undefined, show: (thread: Threa
     try { const next = await importApi.get(repo); setRun(next.run); setDetail(next.detail) } catch (e) { setError((e as Error).message) }
   }, [repo])
   useEffect(() => { setRun(undefined); setDetail(undefined); void load() }, [load])
+  // A decision changes the run too (Apply closes an open screens question, design answer 13 Dec 23:17): a waiting run is read
+  // again whenever the project's record changes, so no answered question stays drawn as open
+  const revision = workspace?.revision
+  useEffect(() => { if (run && !busy(run)) void load() }, [revision]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!busy(run)) return
     const timer = setInterval(() => void load(), 900)
@@ -91,8 +95,10 @@ function useTick(on: boolean) {
   const [, set] = useState(0)
   useEffect(() => { if (!on) return; const t = setInterval(() => set(n => n + 1), 1000); return () => clearInterval(t) }, [on])
 }
+/** A path breaks after its slashes, never inside a file name (a long token file path in a 360px conversation) */
+const breakable = (text: string) => text.split('/').flatMap((part, i, all) => i < all.length - 1 ? [part + '/', <wbr key={i} />] : [part])
 const Steps = ({ steps }: { steps: ImportRun['steps'] }) => <ul className="d-steps">{steps.map((step, i) =>
-  <li key={i} className={step.bad ? 'bad' : undefined}><Icon name={step.bad ? 'x' : 'check'} size={12} /><span>{step.text}</span><span className="v">{step.value}</span></li>)}</ul>
+  <li key={i} className={step.bad ? 'bad' : undefined}><Icon name={step.bad ? 'x' : 'check'} size={12} /><span title={step.text}>{breakable(step.text)}</span><span className="v">{step.value}</span></li>)}</ul>
 
 // ---------- The import thread, in the conversation
 export function ImportThread({ state, workspace, shown, onReview, onReject, again, tail }: { state: ImportState; workspace: Workspace; shown?: string; onReview: (id: string) => void; onReject: (id: string) => void; again?: boolean

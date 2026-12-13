@@ -344,3 +344,10 @@ button.d-tk { border: 0; cursor: pointer; }
 /* Import from code: a JavaScript tokens package Declar couldn't read (sc-code-import-js-failed) */
 .isum.jerr { display: flex; gap: var(--space-2); color: var(--ink); }
 .isum.jerr svg { flex: none; margin-top: 3px; color: var(--danger); }
+/* Nothing in a turn passes the conversation's content edge (13 Dec 23:20, a Carbon import at a 360px panel): the turn's
+   one column can shrink, a step's text wraps anywhere (a long token file path) while its value stays on the right, and a
+   question card's text wraps beside its Recommended tag */
+.d-turn { grid-template-columns: minmax(0, 1fr); }
+.d-steps li { grid-template-columns: 16px minmax(0, 1fr) auto; }
+.d-steps li > span:not(.v) { overflow-wrap: break-word; min-width: 0; }
+.qcard { min-width: 0; } .qcard .q { overflow-wrap: anywhere; }

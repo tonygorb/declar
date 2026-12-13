@@ -578,9 +578,10 @@ export function stateOf(key: string) {
  *  x and y count as the horizontal and vertical axes, so spacingX and spacingHorizontal are one axis */
 export function axisOf(key: string) {
   for (const part of words(key)) {
-    if (part === 'vertical' || part === 'y') return 'vertical'
-    if (part === 'horizontal' || part === 'x') return 'horizontal'
-    if (part === 'inline' || part === 'block') return part
+    // inline and block are the CSS logical axes: inline runs horizontal, block vertical (PRD section 2), so paddingInline
+    // can match spacingHorizontalM the way x and y do
+    if (part === 'vertical' || part === 'y' || part === 'block') return 'vertical'
+    if (part === 'horizontal' || part === 'x' || part === 'inline') return 'horizontal'
   }
   return ''
 }
