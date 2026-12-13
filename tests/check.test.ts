@@ -336,5 +336,12 @@ test('Import from code into a system says which tokens it replaces, leads with t
   const proposal = store.workspace(repo).proposals.find(p => p.id === run.proposal)!
   assert.deepEqual(proposal.changes.filter(c => c.kind === 'token').map(c => c.id)[0], other)
   assert.ok(!proposal.changes.some(c => c.id === same || c.id === clash))
+  // The other type is a question; keeping the system's leaves it out, replacing adds it to the change
+  const question = run.questions.find(q => q.kind === 'type')!
+  assert.match(question.text, new RegExp('^Your CSS has ' + clash.replace(/\./g, '\\.') + ' as a color, but in the system it’s a dimension\\. Replace it\\?$'))
+  assert.deepEqual(question.options.map(o => [o.id, !!o.recommended]), [['keep', true], ['replace', false]])
+  adopt.answerQuestion(repo, question.id, 'replace')
+  const replaced = store.workspace(repo).proposals.find(p => p.id === run.proposal)!
+  assert.equal((replaced.changes.find(c => c.id === clash) as { value: { type: string } }).value.type, 'color')
   adopt.stopImport(repo)
 })

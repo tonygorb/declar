@@ -3,7 +3,7 @@ import { resolve, sep } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
-import { cssName, exportName, hexColor, importChanges, modesOf, exportSystem, importTokens, proposalInput, resolveToken, searchSystem, tokenValue, validateSystem, type EntryKind, type System } from '../shared/system.ts'
+import { cssName, exportName, hexColor, importPlan, modesOf, exportSystem, importTokens, proposalInput, resolveToken, searchSystem, tokenValue, validateSystem, type EntryKind, type System } from '../shared/system.ts'
 import { contrastPairs, contrastRatio, measure, needed, ratioText, roleOf, toRgba, type Pair } from '../shared/contrast.ts'
 import type { Repo, TurnStep } from '../shared/workspace.ts'
 import type { Proposal } from '../shared/system.ts'
@@ -85,7 +85,11 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       const input = toolSpecs[6].input.parse(data)
       const preview = importTokens(input.tokens, system.tokens, { modes: modesOf(system) })
       if (preview.issues.length) return { issues: preview.issues }
-      return propose({ title: 'Import design tokens', rationale: input.rationale, changes: importChanges(preview, system) })
+      // A token of another type is never replaced (bug 3): it is left out, and the agent is told so it can ask the person
+      const plan = importPlan(preview, system)
+      const leftOut = plan.clashes.map(c => c.key + ' is a ' + c.from + ' in the system and a ' + c.to.type + ' in the import; it was left out. Ask the person before replacing it.')
+      if (!plan.changes.length) return { issues: leftOut.length ? leftOut : ['The system already has every token in the import.'] }
+      return { ...propose({ title: 'Import design tokens', rationale: input.rationale, changes: plan.changes }), ...(leftOut.length ? { leftOut } : {}) }
     }
     default: throw new Error('Unknown design-system tool.')
   }

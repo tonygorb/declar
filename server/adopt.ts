@@ -101,7 +101,7 @@ export function adopt(repo: Repo, author: string) {
 // ---------- The import run
 export type Step = { text: string; value: string; bad?: boolean }
 export type Capture = { id: string; name: string; path: string; mode: string; status: 'waiting' | 'capturing' | 'done' | 'failed'; error?: string; file?: string; marks?: Marks }
-export type Question = { id: string; kind: 'merge' | 'mode' | 'fontsize'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string; values?: number; where?: string }
+export type Question = { id: string; kind: 'merge' | 'mode' | 'fontsize' | 'type'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string; values?: number; where?: string; /** kind type: the token the import brings, held until the answer */ token?: Token }
 export type ImportRun = {
   thread: string; started: string; finished?: string
   status: 'asking' | 'starting' | 'capturing' | 'wont-start' | 'done' | 'stopped'
@@ -130,7 +130,7 @@ export function startImport(repo: Repo) {
   const previous = importRun(repo)
   const { system, initialized } = readSystem(repo)
   const { best, result, plan, changes } = importOf(repo, system)
-  if (!changes.length && !plan.clashes.length) throw new Error('The system already has every token in ' + best.file + '.')
+  if (!changes.length) throw new Error('The system already has every token in ' + best.file + '.')
   const tokens = Object.entries(result.tokens)
   const colors = tokens.filter(([, token]) => token.type === 'color').length
   const steps: Step[] = [{ text: 'Read ' + best.file, value: best.kind === 'css' ? plural(colors, 'color') : plural(tokens.length, 'token') }]
@@ -154,6 +154,11 @@ export function startImport(repo: Repo) {
     questions.push({ id: 'merge:' + other, kind: 'merge', keys: [keep, other], text: other + ' and ' + keep + ' are near-identical: ' + swatch(after, other) + ' and ' + swatch(after, keep) + '. Point ' + other + ' at ' + keep + '?',
       options: [{ id: 'merge', label: 'Point ' + other + ' at ' + keep, recommended: true }, { id: 'keep', label: 'Keep both' }] })
   }
+  // Same name, another type (bug 3): never replaced on its own; the token is left out until the person says otherwise
+  const source = best.kind === 'css' ? 'CSS' : 'tokens file'
+  for (const clash of plan.clashes) questions.push({ id: 'type:' + clash.key, kind: 'type', keys: [clash.key, clash.key], token: clash.to,
+    text: 'Your ' + source + ' has ' + clash.key + ' as a ' + typeName(clash.to.type) + ', but in the system it’s a ' + typeName(clash.from) + '. Replace it?',
+    options: [{ id: 'keep', label: 'Keep the system’s ' + typeName(clash.from), recommended: true }, { id: 'replace', label: 'Replace it with the ' + typeName(clash.to.type) }] })
   const newModes = initialized && modesOf(system).length ? modes.filter(mode => !modesOf(system).includes(mode)) : []
   for (const mode of newModes) {
     const n = tokens.filter(([, token]) => token.modes && mode in token.modes).length
@@ -185,6 +190,7 @@ export function startImport(repo: Repo) {
   return run
 }
 
+const typeName = (type: string) => ({ fontFamily: 'font family', fontWeight: 'font weight', cubicBezier: 'easing curve', strokeStyle: 'stroke style' } as Record<string, string>)[type] ?? type
 function swatch(system: System, key: string) {
   try { const rgb = toRgb(resolveToken(system.tokens, key).value as DtcgColor); return rgb ? hexOf(rgb) : key } catch { return key }
 }
@@ -432,6 +438,7 @@ export function answerQuestion(repo: Repo, id: string, answer: string) {
       const change = changes.find(c => c.kind === 'token' && c.id === q.keys![1])
       if (change && change.kind === 'token' && change.value) { const { modes: _, ...rest } = change.value; change.value = { ...rest, value: '{' + q.keys[0] + '}' } as Token }
     }
+    if (q.kind === 'type' && q.answer === 'replace' && q.token && q.keys) changes.push({ kind: 'token', id: q.keys[0], value: q.token })
     if (q.kind === 'mode' && q.answer === 'leave' && q.mode) {
       const current = modesOf(readSystem(repo).system)
       changes = changes.flatMap((c): Change[] => {
