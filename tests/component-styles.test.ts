@@ -59,3 +59,13 @@ test('an agent’s code edit must be a stylesheet in the repo, and its lines mus
   assert.throws(() => systemTool(repo, 'propose_change', change('../other.css', 1, 'x'), {}))
   assert.throws(() => systemTool(repo, 'propose_change', change('src/styles.css', 1, '.page { color: blue }'), {}), /doesn’t read as your edit says/)
 })
+
+test('read_styles and a code edit never follow a link out of the repo', async () => {
+  const { symlinkSync } = await import('node:fs')
+  const outside = join(root, 'secret.css')
+  writeFileSync(outside, '.button { secret: 1 }\n')
+  symlinkSync(outside, join(path, 'src', 'linked.css'))
+  const read = systemTool(repo, 'read_styles', { id: button }, {}) as { sheets: { file: string }[] }
+  assert.deepEqual(read.sheets.map(sheet => sheet.file), ['src/styles.css'])
+  assert.throws(() => systemTool(repo, 'propose_change', { title: 'x', rationale: 'x', changes: [{ kind: 'code', id: 'src/linked.css', value: { edits: [{ line: 1, before: '.button { secret: 1 }', after: 'y' }] } }] }, {}), /isn’t a file in this repo/)
+})

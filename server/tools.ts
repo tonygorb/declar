@@ -149,7 +149,12 @@ export function readStyles(repo: Repo, source: string, name: string) {
   let size = 0, cut = false
   for (const file of repoFiles(repo, ['*.css', '*.scss', '*.less'], 1_000_000)) {
     if (!styleFiles.test(file) || file.split('/').some(part => part.startsWith('.'))) continue
-    const lines = readFileSync(resolve(root, file), 'utf8').split(/\r?\n/)
+    // Never through a link: the file itself, inside the repo (as codeEdits checks before it writes)
+    const path = resolve(root, file)
+    let real: string
+    try { real = realpathSync(path) } catch { continue }
+    if (real !== path || !real.startsWith(root + sep)) continue
+    const lines = readFileSync(real, 'utf8').split(/\r?\n/)
     const rules: { line: number; text: string }[][] = []
     for (let i = 0; i < lines.length; i++) {
       const brace = lines[i].indexOf('{')
@@ -183,7 +188,7 @@ function checkCode(repo: Repo, input: unknown) {
     if (!styleFiles.test(file) || file.split('/').some(part => part.startsWith('.'))) throw new Error('A code change can only edit a CSS, SCSS or Less file in the repo; ' + file + ' is not one. Use read_styles to find the stylesheet.')
     let real: string
     try { real = realpathSync(resolve(root, file)) } catch { throw new Error(file + ' isn’t in this repo.') }
-    if (!real.startsWith(root + sep)) throw new Error(file + ' isn’t in this repo.')
+    if (real !== resolve(root, file) || !real.startsWith(root + sep)) throw new Error(file + ' isn’t a file in this repo.')
     const lines = readFileSync(real, 'utf8').split(/\r?\n/)
     for (const edit of change.value?.edits ?? []) {
       const was = String(edit.before ?? '').split('\n').length
