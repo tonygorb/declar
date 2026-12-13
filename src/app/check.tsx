@@ -7,7 +7,7 @@ import type { CheckEvent, CheckRun } from '../../server/check.ts'
 import { checkAreas, checkSteps, type Area, type Finding, type Place } from '../../shared/check.ts'
 import { modesOf, type Proposal } from '../../shared/system.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
-import { api, request, stream } from '../api.ts'
+import { api, isPublic, request, stream } from '../api.ts'
 import './adopt.css'
 import { Icon, RepoTile } from './icons.tsx'
 import { NOT_SET, REMOVED, cssEditCells, plural, version } from './model.ts'
@@ -40,7 +40,7 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
   const [running, setRunning] = useState(false)
   const [steps, setSteps] = useState<{ label: string; state: StagePill['state'] }[]>([])
   const [error, setError] = useState('')
-  const live = !!repo && repo !== 'example' && !!workspace?.initialized
+  const live = !!repo && (repo !== 'example' || isPublic) && !!workspace?.initialized
   const revision = workspace?.revision
   useEffect(() => { setRun(undefined); if (live) void checkApi.last(repo!).then(setRun, () => setRun(null)) }, [repo, live])
   const showThread = useCallback(async (id?: string) => { if (!repo || !id) return; const t = (await api.threads(repo)).find(item => item.id === id); if (t) show(t) }, [repo, show])

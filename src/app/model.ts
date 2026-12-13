@@ -102,9 +102,10 @@ export function modesLine(system: System) {
   return modes.length > 1 ? modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : ''
 }
 // The facts line under a project's title (system.DESC): version, branch, modes, pending changes. Never an explanation.
-export function factsLine(workspace: Workspace) {
+// example: the browser demo's Declar Starter (sc-demo-overview), "Example" where a repo shows its version and branch
+export function factsLine(workspace: Workspace, example = false) {
   const pending = workspace.proposals.filter(item => item.status === 'pending').length
-  return ['Version ' + version(workspace), workspace.repo.branch, modesLine(workspace.system), pending ? plural(pending, 'pending change') : ''].filter(Boolean).join(' · ')
+  return [...(example ? ['Example'] : ['Version ' + version(workspace), workspace.repo.branch]), modesLine(workspace.system), pending ? plural(pending, 'pending change') : ''].filter(Boolean).join(' · ')
 }
 
 export function css(system: System, key: string, mode?: string) {

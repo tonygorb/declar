@@ -35,6 +35,8 @@ export const exampleThreads: Thread[] = [{
 }]
 
 export async function request<T>(path: string, payload?: unknown): Promise<T> {
+  // The browser demo (D085) answers in this browser: one branch at the transport, so every screen goes through it
+  if (isPublic) { const demo = await import('./demo/api.ts'); return demo.demoRequest(path, payload) as T }
   // A stopped server fails the fetch itself: say so in the app's words, not the browser's "Failed to fetch"
   const res = await fetch(path, payload === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
@@ -49,17 +51,19 @@ function saveExample(state: Workspace) { localStorage.setItem(exampleKey, JSON.s
 export const resetExample = () => saveExample(sampleState())
 export const example = () => readBrowser(exampleKey, sampleState())
 export const isExample = (repo: string) => repo === sampleRepo.id
+// The local app's read-only example (no project yet); in the browser demo the same repo is live, served by src/demo
+const local = (repo: string) => isExample(repo) && !isPublic
 const exampleProject = (): Project => ({ ...sampleRepo, title: example().system.name, initialized: true, colors: [], pending: example().proposals.filter(item => item.status === 'pending').length })
 
 export const api = {
-  boot: (): Promise<Boot> => isPublic ? Promise.resolve({ current: sampleRepo, recent: [], profile: readBrowser('declar-profile', defaultProfile), dataPath: 'In this browser', version: '0.1.0' }) : request('/api/boot'),
-  workspace: (repo: string): Promise<Workspace> => isExample(repo) ? Promise.resolve(example()) : request(scope(repo)),
+  boot: (): Promise<Boot> => request('/api/boot'),
+  workspace: (repo: string): Promise<Workspace> => local(repo) ? Promise.resolve(example()) : request(scope(repo)),
   open: (path: string) => request<Workspace>('/api/workspace/open', { path }),
   /** A folder's repo, its system's version and what an import would find; adds no project */
   folder: (path: string) => request<Repo & { held?: number; scan: { file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[] } }>('/api/folder', { path }),
   // With no project yet (the first run's repo step skipped, D068), Declar Starter is the one to look around in, read-only
-  projects: (): Promise<Project[]> => isPublic ? Promise.resolve([exampleProject()]) : request<Project[]>('/api/projects').then(list => list.length ? list : [exampleProject()]),
-  repos: (): Promise<(Repo & { modified: number; held?: number; stack?: string })[]> => isPublic ? Promise.resolve([]) : request('/api/repos'),
+  projects: (): Promise<Project[]> => request<Project[]>('/api/projects').then(list => list.length ? list : [exampleProject()]),
+  repos: (): Promise<(Repo & { modified: number; held?: number; stack?: string })[]> => request('/api/repos'),
   chooseFolder: (prompt?: 'repo' | 'system' | 'app') => request<{ path?: string }>('/api/choose-folder', { prompt }),
   // Clone from GitHub (frame clone-github)
   githubRepo: (q: string) => request<{ repo: { slug: string; private: boolean; local?: string; canPush?: boolean } | null }>('/api/github/repo?q=' + encodeURIComponent(q)),
@@ -75,31 +79,27 @@ export const api = {
   scan: (repo: string) => request<{ file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[] }>(scope(repo) + '/scan'),
   adopt: (repo: string) => request<Workspace['proposals'][number]>(scope(repo) + '/adopt', {}),
   forget: (id: string) => request('/api/forget', { id }),
-  onboarded: () => isPublic ? Promise.resolve(localStorage.setItem('declar-onboarded', '1')) : request('/api/onboarded', {}),
+  onboarded: () => request('/api/onboarded', {}),
   saveSettings: (repo: string, input: { name: string; description: string; contrast: 'AA' | 'AAA' }) => request<Workspace>(scope(repo) + '/settings', input),
   reveal: (repo: string) => request(scope(repo) + '/reveal', {}),
   init: (repo: string, mode: 'blank' | 'starter', name: string) => request<Workspace>(scope(repo) + '/init', { mode, name }),
-  connections: (): Promise<Connections> => isPublic ? Promise.resolve({ claude: { state: 'unavailable' }, codex: { state: 'unavailable' }, opencode: { state: 'unavailable' }, grok: { state: 'unavailable' }, github: { state: 'unavailable' } }) : request('/api/connections'),
-  profile: (profile: Profile): Promise<Profile> => {
-    if (!isPublic) return request('/api/profile', profile)
-    localStorage.setItem('declar-profile', JSON.stringify(profile))
-    return Promise.resolve(profile)
-  },
-  threads: (repo: string): Promise<Thread[]> => isExample(repo) ? Promise.resolve(exampleThreads) : request(scope(repo) + '/threads'),
+  connections: (): Promise<Connections> => request('/api/connections'),
+  profile: (profile: Profile): Promise<Profile> => request('/api/profile', profile),
+  threads: (repo: string): Promise<Thread[]> => local(repo) ? Promise.resolve(exampleThreads) : request(scope(repo) + '/threads'),
   draft: async (repo: string, input: Draft) => {
-    if (!isExample(repo)) return request<Workspace['proposals'][number]>(scope(repo) + '/draft', input)
+    if (!local(repo)) return request<Workspace['proposals'][number]>(scope(repo) + '/draft', input)
     const state = example()
     const item = makeProposal(input, state.system, state.revision, readBrowser('declar-profile', defaultProfile).name)
     saveExample({ ...state, proposals: [item, ...state.proposals] })
     return item
   },
   // The Library: open systems shipped with the app. Duplicate makes one pending change (and its conversation) in a repo.
-  library: (): Promise<LibraryEntry[]> => isPublic ? Promise.resolve([]) : request('/api/library'),
+  library: (): Promise<LibraryEntry[]> => request('/api/library'),
   librarySystem: (id: string): Promise<LibraryData & { entry: LibraryEntry }> => request('/api/library/' + id),
   duplicateLibrary: (repo: string, id: string) => request<{ proposal: Workspace['proposals'][number]; thread: Thread }>(scope(repo) + '/library', { id }),
   answerLibrary: (repo: string, id: string, themes: 'all' | 'default') => request<Workspace['proposals'][number]>(scope(repo) + '/library-answer', { id, themes }),
   decision: async (repo: string, id: string, decision: 'apply' | 'reject', say?: string) => {
-    if (!isExample(repo)) return request<Workspace>(scope(repo) + '/decision', { id, decision, ...(say ? { say } : {}) })
+    if (!local(repo)) return request<Workspace>(scope(repo) + '/decision', { id, decision, ...(say ? { say } : {}) })
     const state = example()
     const item = state.proposals.find(proposal => proposal.id === id && proposal.status === 'pending')
     if (!item) throw new Error('This proposal has already been reviewed.')
@@ -112,7 +112,7 @@ export const api = {
     return saveExample(state)
   },
   import: (repo: string, data: unknown): Promise<ReturnType<typeof importTokens>> =>
-    isExample(repo) ? Promise.resolve(importTokens(data, example().system.tokens, { modes: modesOf(example().system) })) : request(scope(repo) + '/import', data),
+    local(repo) ? Promise.resolve(importTokens(data, example().system.tokens, { modes: modesOf(example().system) })) : request(scope(repo) + '/import', data),
   export: (system: System, format: ExportFormat) => exportSystem[format](validateSystem(system)),
   previewPublish: (repo: string) => request<PublishPreview>(scope(repo) + '/publish'),
   publish: (repo: string, input: PublishPreview) => request<{ url: string }>(scope(repo) + '/publish', {
@@ -123,10 +123,10 @@ export const api = {
   blankPlace: () => request<{ path: string; name: string }>('/api/blank'),
   createFolder: (path?: string) => request<Repo>('/api/folder/new', { path }),
   createBlank: (path?: string) => request<Workspace>('/api/blank', { path }),
-  runs: (): Promise<Run[]> => isPublic ? Promise.resolve([]) : request('/api/runs'),
-  limits: (provider: Provider): Promise<Limits> => isPublic ? Promise.resolve({ provider, meters: [] }) : request('/api/usage/' + provider, {}),
+  runs: (): Promise<Run[]> => request('/api/runs'),
+  limits: (provider: Provider): Promise<Limits> => request('/api/usage/' + provider, {}),
   github: (off: boolean): Promise<Connections> => request('/api/github', { off }),
-  agentsOverview: (): Promise<ReturnType<typeof agentsOverview>> => isPublic ? Promise.resolve([]) : request('/api/agents'),
+  agentsOverview: (): Promise<ReturnType<typeof agentsOverview>> => request('/api/agents'),
   agentsLine: (repo: string): Promise<{ id: string }> => request(scope(repo) + '/agents-line', {}),
   agentsInstall: (repo: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-install', {}),
   // Connect to an app (D074, D080): where the system lives, the move-in pull request, and each kept-separate app's pin
@@ -143,6 +143,7 @@ export const api = {
 
 /** A POST whose answer comes one JSON line at a time (the composer, Check's steps) */
 export async function stream<T>(path: string, payload: unknown, apply: (event: T) => void, signal?: AbortSignal, failed = 'This action did not complete.') {
+  if (isPublic) { const demo = await import('./demo/api.ts'); return demo.demoStream(path, payload, apply, signal) }
   const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal })
   if (!res.ok || !res.body) throw new Error(failed)
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()

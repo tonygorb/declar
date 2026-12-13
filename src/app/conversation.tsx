@@ -8,7 +8,7 @@ import { Reply } from './reply.tsx'
 import { providerNames } from '../../shared/workspace.ts'
 import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { ChangeCard as Card } from './changes.tsx'
-import { api, isExample } from '../api.ts'
+import { api, isExample, isPublic } from '../api.ts'
 import { sendsOnPick, showsNext, type RunEnd } from './model.ts'
 import { Icon } from './icons.tsx'
 import { EnginePicker, Mark, Popover, cx } from './shell.tsx'
@@ -58,7 +58,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   // `references` starts a new conversation that drafts a system from them (Start from references, D045)
   // provider: the agent just picked for this message (D068), before the picked one reaches state
   const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider) => {
-    if (!repo || !text.trim() || active.current || isExample(repo)) return
+    if (!repo || !text.trim() || active.current || (isExample(repo) && !isPublic)) return
     const controller = new AbortController()
     active.current = controller
     runRepo.current = repo

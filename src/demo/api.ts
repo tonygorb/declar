@@ -1,0 +1,160 @@
+// The browser demo's server (D085): the routes the app calls on Declar Starter, answered in this browser with the same
+// shared operations the local server uses (makeProposal, applyChanges, importTokens, Check's run). Everything that needs
+// the Mac (publishing, connecting, cloning, Import from code, folders) opens "This runs on your Mac" instead.
+import { appliedLine, checkReply, draftedLine, retried, runCheckSteps, type CheckEvent } from '../../shared/check-run.ts'
+import { codeValues, fixFor } from '../../shared/check.ts'
+import { typeScaleDraft } from '../../shared/code-tokens.ts'
+import { describe, revertDraft } from '../../shared/changes.ts'
+import { applyChanges, importTokens, makeProposal, modesOf } from '../../shared/system.ts'
+import type { ComposerEvent, Connections, Profile, Project, Provider, Thread } from '../../shared/workspace.ts'
+import { MacOnly, macEvent } from './mac.ts'
+import { composeTurn } from './script.ts'
+import { demoRepo, readProfile, readState, saveProfile, saveState, type DemoState } from './store.ts'
+
+const onMac = (): never => { dispatchEvent(new CustomEvent(macEvent)); throw new MacOnly() }
+
+const version = (state: DemoState) => 1 + state.workspace.proposals.filter(p => p.status === 'applied').length
+const unavailable = { state: 'unavailable' as const }
+// The tile color sc-demo-overview draws for Declar Starter
+const project = (state: DemoState): Project => ({ ...demoRepo, title: state.workspace.system.name, initialized: true, colors: ['#9AA097'],
+  pending: state.workspace.proposals.filter(p => p.status === 'pending').length })
+
+const scoped = /^\/api\/workspace\/([^/]+)(?:\/([a-z-]+))?$/
+/** One request, as server/http.ts answers it */
+export function demoRequest(path: string, payload?: unknown): unknown {
+  const url = new URL(path, location.origin)
+  const p = url.pathname, body = (payload ?? {}) as Record<string, unknown>
+  const state = readState()
+  if (p === '/api/boot') return { current: demoRepo, recent: [], profile: readProfile(), dataPath: 'In this browser', version: '0.1.0', onboarded: true }
+  if (p === '/api/projects') return [project(state)]
+  if (['/api/repos', '/api/library', '/api/runs', '/api/agents'].includes(p) && payload === undefined) return []
+  if (p === '/api/connections') return { claude: unavailable, codex: unavailable, opencode: unavailable, grok: unavailable, github: unavailable } satisfies Connections
+  if (p === '/api/profile' && payload) return saveProfile(payload as Profile)
+  if (p === '/api/onboarded') return null
+  if (p.startsWith('/api/usage/')) return { provider: p.slice(11) as Provider, meters: [] }
+  const match = p.match(scoped)
+  if (!match || match[1] !== demoRepo.id) return onMac()
+  const action = match[2] ?? ''
+  const ws = state.workspace
+  if (!action && payload === undefined) return ws
+  if (action === 'threads') return state.threads
+  if (action === 'check' && payload === undefined) return state.check
+  if (action === 'code') return codeValues([])
+  if (action === 'code-context') return []
+  if (action === 'stop') return null
+  if (action === 'import') return importTokens(payload, ws.system.tokens, { modes: modesOf(ws.system) })
+  if (action === 'draft') {
+    const item = makeProposal(payload, ws.system, ws.revision, readProfile().name || 'You')
+    saveState({ ...state, workspace: { ...ws, proposals: [item, ...ws.proposals] } })
+    return item
+  }
+  if (action === 'decision') return decide(state, String(body.id), body.decision === 'apply' ? 'apply' : 'reject')
+  if (action === 'check-fix') return fix(state, String(body.id))
+  if (action === 'revert') return revert(state, String(body.id))
+  if (action === 'undo') {
+    const item = ws.proposals.find(p => p.id === body.id)
+    if (!item || item.status !== 'rejected') throw new Error('Only a rejected change can be brought back.')
+    item.status = 'pending'; delete item.decided
+    saveState(state)
+    return ws
+  }
+  return onMac()
+}
+
+function decide(state: DemoState, id: string, decision: 'apply' | 'reject') {
+  const ws = state.workspace
+  const item = ws.proposals.find(p => p.id === id && p.status === 'pending')
+  if (!item) throw new Error('This proposal has already been reviewed.')
+  if (decision === 'apply') {
+    if (item.base !== ws.revision) throw new Error('The system changed. Draft a new proposal against the current revision.')
+    ws.system = applyChanges(ws.system, item.changes)
+    ws.revision = crypto.randomUUID()
+  }
+  item.status = decision === 'apply' ? 'applied' : 'rejected'
+  // A Check fix: Declar says what happened in the conversation that ran Check (server/check.ts noteDecision)
+  const finding = state.check?.fixes[id]
+  const thread = finding && state.threads.find(t => t.id === state.check!.thread)
+  if (finding && thread) thread.messages.push({ role: 'assistant', text: decision === 'reject' ? 'Rejected. Nothing changed.' : appliedLine(finding, version(state)) })
+  saveState(state)
+  return ws
+}
+
+function fix(state: DemoState, id: string) {
+  const finding = state.check?.findings.find(f => f.id === id)
+  if (!state.check || !finding) throw new Error('That finding is gone. The code or the system changed since Check ran.')
+  const ws = state.workspace
+  const draft = finding.kind === 'type-scale' ? typeScaleDraft(ws.system, []) : fixFor(ws.system, finding)
+  if (!draft) throw new Error('This finding has no change Declar can draft.')
+  const proposal = makeProposal(draft, ws.system, ws.revision, 'Declar')
+  ws.proposals = [proposal, ...ws.proposals]
+  state.check.fixes = { ...state.check.fixes, [proposal.id]: finding }
+  const thread = state.threads.find(t => t.id === state.check!.thread)
+  if (thread) thread.messages.push({ role: 'user', text: finding.action ?? draft.title }, { role: 'assistant', text: draftedLine(finding, draft.title), proposals: [proposal.id] })
+  saveState(state)
+  return proposal
+}
+
+// Revert drafts the opposite of an applied change, reviewed like any other (D031, server/store.ts draftRevert)
+function revert(state: DemoState, id: string) {
+  const ws = state.workspace
+  const item = ws.proposals.find(p => p.id === id)
+  if (!item || item.status !== 'applied') throw new Error('Only an applied change can be reverted.')
+  const open = ws.proposals.find(p => p.revertOf === id && p.status === 'pending')
+  if (open) return open
+  const made = { ...makeProposal(revertDraft(item), ws.system, ws.revision, 'Declar'), revertOf: id }
+  ws.proposals = [made, ...ws.proposals]
+  const thread = state.threads.find(t => t.messages.some(m => m.proposals?.includes(id)))
+  if (thread) {
+    const rows = describe(ws.system, made).filter(row => row.kind !== 'code')
+    const text = 'Drafted the opposite change' + (rows.length ? ': ' + rows.map(row => row.name + ', ' + row.what).join('; ') : '') + '. It waits for your review like any other.'
+    thread.messages = [...thread.messages.map(m => m.next ? { ...m, next: undefined } : m), { role: 'user', text: 'Revert “' + item.title + '”.' }, { role: 'assistant', text, proposals: [made.id] }]
+  }
+  saveState(state)
+  return made
+}
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const timer = setTimeout(resolve, ms)
+  signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('Stopped', 'AbortError')) }, { once: true })
+})
+
+/** A route that answers one JSON line at a time: Check's steps, and the composer */
+export async function demoStream<T>(path: string, payload: unknown, apply: (event: T) => void, signal?: AbortSignal) {
+  const match = new URL(path, location.origin).pathname.match(scoped)
+  if (!match || match[1] !== demoRepo.id) return onMac()
+  const body = (payload ?? {}) as Record<string, unknown>
+  if (match[2] === 'check') return void await check(body.thread === true, body.retry === true, apply as (event: CheckEvent) => void)
+  if (match[2] !== 'compose') return onMac()
+  const state = readState()
+  // Declar answers at a reading pace, as an agent streams; the steps and the draft are the real ones
+  for (const event of composeTurn(state, { thread: typeof body.thread === 'string' ? body.thread : undefined, provider: (body.provider as Provider) || readProfile().provider, text: String(body.text ?? '') })) {
+    await pause(event.type === 'delta' ? 24 : event.type === 'thread' ? 0 : 450, signal)
+    if (event.type === 'proposal' || event.type === 'thread') saveState(state)
+    ;(apply as (event: ComposerEvent) => void)(event)
+  }
+  saveState(state)
+}
+
+// Check, step by step on the demo's system: no app code, so only the system's own findings (server/check.ts steps)
+async function check(thread: boolean, retry: boolean, tell: (event: CheckEvent) => void) {
+  const state = readState()
+  const { system, revision, proposals } = state.workspace
+  const steps = runCheckSteps({ system, code: [], revision, version: version(state), proposals, previous: state.check }, { retry })
+  for (let next = steps.next(); ; next = steps.next()) {
+    if (!next.done) { tell(next.value); await tick(); continue }
+    const run = next.value
+    const reply = checkReply(run)
+    const askedAgain = retried(state.check, revision, retry) && run.thread ? state.threads.find(t => t.id === run.thread) : undefined
+    if (askedAgain) askedAgain.messages.push({ role: 'user', text: 'Try again.' }, reply)
+    else if (thread) {
+      const made: Thread = { id: crypto.randomUUID(), title: 'Check the system', provider: readProfile().provider, created: run.at, messages: [{ role: 'user', text: 'Check the system.' }, reply] }
+      state.threads = [made, ...state.threads]
+      run.thread = made.id
+    }
+    state.check = run
+    saveState(state)
+    tell({ type: 'done', run })
+    return
+  }
+}

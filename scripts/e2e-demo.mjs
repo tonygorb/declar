@@ -1,0 +1,104 @@
+// The browser demo (D085) end to end: the demo build (npm run build first) served by vite preview, at the five window
+// sizes the design's demo answers name. At each: it opens on Declar Starter's Overview with the bar and Declar's opening line,
+// no change and no Check run; Make cards rounder drafts r.object {radius.14} -> {radius.20}, and Apply and Revert work;
+// Check finds type.code and its fix drafts a change; free typing gets the one fixed line; "Check the system" typed runs
+// Check; Run on your Mac and every Mac action open the one dialog; Start over forgets it all. No /api request leaves the
+// browser. Needs Google Chrome.  node scripts/e2e-demo.mjs
+import { spawn } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium } from 'playwright-core'
+
+const root = new URL('..', import.meta.url).pathname
+const port = 4440 + Math.floor(Math.random() * 40)
+const server = spawn(process.execPath, [root + 'node_modules/vite/bin/vite.js', 'preview', '--outDir', 'dist', '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore' })
+const url = 'http://localhost:' + port + '/'
+for (let i = 0; i < 50; i++) { try { await fetch(url); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+
+const sizes = (process.argv[2] ? [process.argv[2].split('x').map(Number)] : [[1440, 900], [1024, 768], [768, 1024], [390, 844], [360, 740]])
+const failures = []
+const expect = (ok, what) => { if (!ok) failures.push(what) }
+const browser = await chromium.launch({ channel: 'chrome' })
+try {
+  for (const [width, height] of sizes) {
+    const at = width + 'x' + height + ': '
+    const page = await browser.newPage({ viewport: { width, height } })
+    const out = [], errors = []
+    page.on('request', r => { if (new URL(r.url()).pathname.startsWith('/api/')) out.push(r.url()) })
+    page.on('pageerror', e => errors.push(e.message)); page.on('dialog', d => { errors.push('alert: ' + d.message()); void d.dismiss() })
+    const compact = width < 600
+    // On a phone the conversation and the page are two tabs
+    // On a phone the conversation and the page are two tabs; under 1120 the conversation folds into the rail
+    const folded = !compact && width < 1120
+    let step = ''
+    const tab = async name => {
+      if (compact) await page.getByRole('tab', { name }).click()
+      else if (folded && name === 'Conversation' && !await page.locator('.conv-open').count()) await page.locator('.d-rail button[aria-label="Conversation"]').click()
+      else if (folded && name === 'Page' && await page.locator('.conv-open').count()) await page.locator('.d-rail button[aria-label="Conversation"]').click()
+    }
+    const mac = async () => { await page.getByRole('dialog', { name: 'This runs on your Mac' }).waitFor({ timeout: 3000 }); await page.getByRole('button', { name: 'Done' }).click(); await page.getByRole('dialog', { name: 'This runs on your Mac' }).waitFor({ state: 'detached', timeout: 3000 }) }
+    try {
+      await page.goto(url); await page.waitForURL(/#\/p\/example\/overview/, { timeout: 8000 })
+      const bar = page.getByRole('region', { name: 'Demo' })
+      expect(await bar.isVisible(), at + 'the bar shows')
+      expect((await bar.boundingBox()).height === 36, at + 'the bar is 36px')
+      expect(await bar.getByText('Your changes stay in this browser.').isVisible() === !compact, at + 'the sentence shows above 600 only')
+      expect(await bar.getByRole('button', { name: compact ? 'Run on your Mac' : 'Run it on your Mac' }).isVisible(), at + 'the pill reads as drawn')
+      const right = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+      expect(right, at + 'nothing runs past the window')
+      // Start: Declar's line and the two prompts, no change, no Check run
+      await tab('Conversation')
+      expect(await page.getByText('This is Declar Starter, an example system.').isVisible(), at + 'opening line')
+      step = 'rounder'
+      await page.getByRole('button', { name: 'Make cards rounder' }).first().click()
+      await page.getByText(/^Drafted it as one change: r\.object/).waitFor({ timeout: 8000 })
+      await tab('Conversation')
+      await page.getByRole('button', { name: 'Review' }).first().click().catch(() => undefined)
+      await tab('Page')
+      // A phone hides a page's actions (phone.css .d-ph .acts) and the design draws no Apply there yet: Apply and Revert run above 600
+      if (!compact) {
+        step = 'apply'
+        await page.getByRole('button', { name: /^Apply/ }).first().click()
+        await page.getByRole('button', { name: 'Revert' }).first().waitFor({ timeout: 5000 })
+        const radius = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--r-object').trim() || [...document.querySelectorAll('style')].map(s => s.textContent).join('').match(/--r-object:\s*([^;]+)/)?.[1])
+        expect(radius === '20px', at + 'applied: the app\'s own --r-object is 20px, got ' + radius)
+        step = 'revert'
+        await page.getByRole('button', { name: 'Revert' }).first().click()
+        await tab('Conversation')
+        await page.getByText('Drafted the opposite change', { exact: false }).first().waitFor({ timeout: 5000 }).catch(() => failures.push(at + 'revert drafts the opposite change'))
+      }
+      // Free typing: the one fixed line and the two prompts
+      await tab('Conversation')
+      step = 'free typing'
+      await page.getByRole('textbox', { name: 'Message Declar' }).fill('Make the buttons blue')
+      await page.getByRole('textbox', { name: 'Message Declar' }).press('Enter')
+      await page.getByText('In the demo I can run these two. Run Declar on your Mac for the rest.').waitFor({ timeout: 8000 })
+      // "Check the system", typed, runs Check; its finding's fix drafts one change
+      step = 'typed check'
+      await tab('Conversation')
+      await page.getByRole('textbox', { name: 'Message Declar' }).fill('check the system')
+      await page.getByRole('textbox', { name: 'Message Declar' }).press('Enter')
+      await tab('Page')
+      await page.getByText('type.label-strong holds the same value as type.code').first().waitFor({ timeout: 8000 })
+      await page.getByRole('button', { name: 'Point type.label-strong at type.code' }).first().click()
+      await page.getByText(/Point type\.label-strong at type\.code|Drafted it/).first().waitFor({ timeout: 5000 })
+      // The Mac: the bar's pill and Publish open the one dialog
+      step = 'mac'
+      await bar.getByRole('button', { name: compact ? 'Run on your Mac' : 'Run it on your Mac' }).click(); await mac()
+      if (!compact) { await page.getByRole('button', { name: 'Publish', exact: true }).first().click(); await mac() }
+      // Start over forgets it all
+      step = 'start over'
+      await (compact ? bar.getByRole('button', { name: 'Start over' }) : bar.getByRole('button', { name: 'Start over' })).click()
+      await page.waitForLoadState('load'); await page.waitForTimeout(800)
+      await tab('Conversation')
+      expect(await page.getByText('This is Declar Starter, an example system.').isVisible(), at + 'Start over: the opening line again')
+      expect(await page.evaluate(() => !localStorage.getItem('declar-demo-v1') || JSON.parse(localStorage.getItem('declar-demo-v1')).workspace.proposals.length === 0), at + 'Start over: no change')
+    } catch (error) { failures.push(at + step + ': ' + error.message.split('\n')[0]) }
+    expect(!out.length, at + 'no request left the browser: ' + out.slice(0, 3).join(', '))
+    expect(!errors.length, at + 'no error: ' + errors.slice(0, 3).join(' | '))
+    await page.screenshot({ path: join(tmpdir(), 'declar-e2e-demo-' + width + '.png') }).catch(() => undefined)
+    await page.close()
+  }
+} finally { await browser.close(); server.kill() }
+if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
+console.log('The demo runs: ' + sizes.length + ' window sizes')
