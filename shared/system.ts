@@ -30,7 +30,8 @@ export const unreadSchema = z.object({ type: z.unknown().optional(), value: z.un
 const settingName = z.string().min(1).max(80).regex(/^[A-Za-z0-9][\w -]*$/)
 export const settingSchema = z.object({
   default: settingName,
-  contexts: z.record(settingName, z.object({ values: z.record(id, z.record(z.string(), z.unknown())), media: z.string().max(400).optional() })),
+  // A media condition only (`(pointer: coarse)`): nothing that could close the block or start another rule
+  contexts: z.record(settingName, z.object({ values: z.record(id, z.record(z.string(), z.unknown())), media: z.string().max(400).regex(/^[\w\s():,.<>=-]+$/).refine(text => !/url\(/i.test(text)).optional() })),
   description: text.optional(), ...kept
 }).refine(setting => Object.hasOwn(setting.contexts, setting.default), 'A setting’s default must be one of its contexts.')
 
@@ -612,10 +613,11 @@ export function writeDtcg(system: System, mode?: string) {
 
 // Token nodes by dot path, nested into a DTCG tree (a group's own token is its $root)
 function nest(values: Record<string, Record<string, unknown>>) {
-  const root: Record<string, unknown> = {}
+  // Prototype-free, so a path segment like __proto__ is only a key
+  const root: Record<string, unknown> = Object.create(null)
   for (const [key, value] of Object.entries(values)) {
     let at = root
-    for (const part of key.split('.')) at = (at[part] ??= {}) as Record<string, unknown>
+    for (const part of key.split('.')) at = (at[part] ??= Object.create(null)) as Record<string, unknown>
     at.$root = value
   }
   const simplify = (group: Record<string, unknown>): Record<string, unknown> => Object.keys(group).length === 1 && isObject(group.$root) ? group.$root
@@ -688,7 +690,11 @@ export function writeCss(system: System, only?: string) {
 // Each setting's context where its source applies it (D075; Primer: `@media (pointer: coarse)`), with the values it gives
 function settingBlocks(system: System) {
   return Object.values(system.settings ?? {}).flatMap(setting => Object.values(setting.contexts)).filter(context => context.media && Object.keys(context.values).length).map(context => {
-    const lines = inOrder(system, Object.entries(context.values)).map(([key, item]) => cssName(key) + ': ' + valueText((item.$type ?? system.tokens[key]?.type) as Token['type'], item.$value, target => 'var(' + cssName(target) + ')', true))
+    // Only values that read as their type are written, as for tokens; a value kept as written stays in the resolver export
+    const lines = inOrder(system, Object.entries(context.values)).flatMap(([key, item]) => {
+      const parsed = tokenSchema.safeParse({ type: item.$type ?? system.tokens[key]?.type, value: item.$value })
+      return parsed.success ? [cssName(key) + ': ' + valueText(parsed.data.type, parsed.data.value, target => 'var(' + cssName(target) + ')', true)] : []
+    })
     return '\n@media ' + context.media + ' {\n' + block(':root', lines, '  ') + '}\n'
   }).join('')
 }
