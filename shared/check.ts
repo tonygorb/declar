@@ -34,17 +34,23 @@ export const fontSizeName = /(^|[.-])font[.-]?size([.-]|$)/i
 /** A font size token: named as one (font.size.1), or a size or scale step under a typography group, as Figma files write them
  *  (figma/sds: typography_primitives.scale-03, typography.heading.size-small; numbers with no unit, px) */
 export const isFontSizeKey = (key: string) => fontSizeName.test(key) || (/^typography/i.test(key) && /(^|[.-])(size|scale)([.-]|$)/i.test(key.split('.').pop()!))
+/** The area a token is in (PRD d072 section 3, "Area rule (exact)", 13 Dec 19:55): by $type first, then a dimension or number
+ *  by its path's segments (case-insensitive, a whole segment or a camelCase part, or a part between hyphens or underscores as
+ *  CSS and Figma names write words: Root-Font-Size, outline-width); everything else is Other. One rule for every
+ *  Overview, receipt, count and Check. When words of two areas are in one path, Typography wins, then Radius (letterSpacing is
+ *  Typography, borderRadius is Radius). */
 export function areaOf(key: string, token: Pick<Token, 'type'>): Area {
   if (token.type === 'color') return 'Color'
   if (token.type === 'typography' || token.type === 'fontFamily' || token.type === 'fontWeight') return 'Typography'
-  if (token.type === 'dimension' && fontSizeName.test(key)) return 'Typography'
   if (token.type === 'shadow') return 'Elevation'
   if (token.type === 'duration' || token.type === 'cubicBezier' || token.type === 'transition') return 'Motion'
   if (token.type === 'border' || token.type === 'strokeStyle') return 'Radius and borders'
   if (token.type === 'dimension' || token.type === 'number') {
-    if (/(^|[.-])(radius|radii|rounded|corner)|^r\./i.test(key)) return 'Radius and borders'
-    if (/(^|[.-])(border|stroke|outline)([.-]|$)/i.test(key)) return 'Radius and borders'
-    if (/(^|[.-])(space|spacing|spacer|gap|gutter|inset|padding|margin)/i.test(key)) return 'Spacing'
+    const words = new Set(key.split('.').flatMap(segment => [segment, ...segment.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[ _-]+/)]).map(word => word.toLowerCase()))
+    const has = (list: string[]) => list.some(word => words.has(word))
+    if (has(['font', 'fontsize', 'text', 'lineheight', 'lineboxheight', 'letterspacing'])) return 'Typography'
+    if (has(['radius', 'radii', 'rounded', 'corner', 'border', 'stroke', 'outline'])) return 'Radius and borders'
+    if (has(['space', 'spacing', 'spacer', 'gap', 'gutter', 'inset', 'padding', 'margin'])) return 'Spacing'
   }
   return 'Other'
 }

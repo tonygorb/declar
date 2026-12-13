@@ -23,9 +23,9 @@
   "counts": {
    "tokens": 1488,
    "color": 1205,
-   "typography": 29,
+   "typography": 60,
    "spacing": 50,
-   "radius": 41
+   "radius": 46
   },
   "modes": [
    "Light",
@@ -75,7 +75,7 @@
   "counts": {
    "tokens": 419,
    "color": 288,
-   "typography": 3,
+   "typography": 38,
    "spacing": 1,
    "radius": 9
   },

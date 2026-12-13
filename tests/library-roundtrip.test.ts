@@ -7,7 +7,7 @@ if (!process.env.DECLAR_LIBRARY_REGISTRY) process.env.DECLAR_LIBRARY_OFFLINE = '
 import { test } from 'node:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { applyChanges, cssName, emptySystem, importChanges, importTokens, resolveToken, writeCss, writeDtcg, writeResolver } from '../shared/system.ts'
+import { applyChanges, cssName, emptySystem, importChanges, importTokens, resolveToken, writeCss, writeDtcg, writeResolver, type System } from '../shared/system.ts'
 import { fetchPackage } from '../scripts/library/fetch.ts'
 import { variables } from '../scripts/library/css.ts'
 import * as primer from '../scripts/library/primer.ts'
@@ -157,7 +157,7 @@ test('The receipt (sc-library-proposal): totals and the deprecated and own-type 
   const n = counts({ system, proposals: [] } as never)
   // The cards count by Declar's areas: colors 1,205 (PRD), 13 shadows and 30 motion values as the frame; Primer's sizes, layers,
   // breakpoints and text values Declar's areas don't take yet are Other (build question: the frame groups them by Primer's files)
-  assert.deepEqual([n.color, n.typography, n.spacing, n.radius, n.elevation, n.motion, n.other], [1205, 29, 50, 41, 13, 30, 120])
+  assert.deepEqual([n.color, n.typography, n.spacing, n.radius, n.elevation, n.motion, n.other], [1205, 60, 50, 46, 13, 30, 84])
   assert.equal(receiptLine(tailwind.convert().system, 'Tailwind CSS'), '')
 })
 
@@ -170,4 +170,30 @@ test('a font stack written as one string exports as Primer publishes it', async 
   assert.ok(writeCss(primer).includes('  --fontStack-monospace: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono, monospace;'))
   const font = (value: string) => validateSystem({ ...emptySystem('Fonts'), tokens: { 'font.body': { type: 'fontFamily', value, description: '' } } })
   assert.match(writeCss(font('"Mona Sans VF", -apple-system, Segoe UI, 2000 Sans, sans-serif')), /--font-body: "Mona Sans VF", -apple-system, Segoe UI, "2000 Sans", sans-serif;/)
+})
+
+// The area rule (PRD d072 section 3, "Area rule (exact)", 13 Dec 19:55): one areaOf for every Overview, receipt and count
+test('the area rule splits Primer, Tailwind, SDS and Starter the same everywhere', async () => {
+  process.env.DECLAR_LIBRARY_OFFLINE = '1'
+  const { tokensIn, keptIn } = await import('../src/app/model.ts')
+  const { areaOf } = await import('../shared/check.ts')
+  const { starterSystem } = await import('../shared/starter.ts')
+  const { readTokensFile } = await import('../shared/figma.ts')
+  const { applyChanges, emptySystem } = await import('../shared/system.ts')
+  const { readFileSync } = await import('node:fs')
+  const read = readTokensFile({ name: 'tokens.json', text: readFileSync(new URL('./fixtures/figma/sds/tokens.json', import.meta.url), 'utf8') })
+  const sds = applyChanges(emptySystem('SDS'), [{ kind: 'modes', id: 'modes', value: read.modes }, ...Object.entries(read.tokens).map(([id, value]) => ({ kind: 'token', id, value }))] as never)
+  const systems = {
+    primer: (await import('../scripts/library/primer.ts')).convert().system, tailwind: (await import('../scripts/library/tailwind.ts')).convert().system, sds, starter: starterSystem
+  }
+  const count = (system: System) => (['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'other'] as const).map(area => tokensIn(system, area).length + keptIn(system, area).length)
+  assert.deepEqual(count(systems.primer), [1205, 60, 50, 46, 13, 30, 84])
+  assert.deepEqual(count(systems.tailwind), [288, 38, 1, 9, 24, 11, 48])
+  assert.deepEqual(count(systems.sds), [226, 28, 18, 6, 0, 0, 48])
+  assert.deepEqual(count(systems.starter), [49, 11, 19, 7, 5, 5, 15])
+  // A segment or a camelCase part (or a part between hyphens or underscores, as CSS and Figma names write words: SDS's
+  // Responsive.Root-Font-Size, Primer's focus.outline-width); Typography before Radius before Spacing
+  const dim = { type: 'dimension' as const }
+  assert.deepEqual(['text.lineHeight.tight', 'letterSpacing.wide', 'borderRadius.md', 'control.medium.gap', 'size.4', 'zIndex.modal', 'breakpoint.lg'].map(key => areaOf(key, dim)),
+    ['Typography', 'Typography', 'Radius and borders', 'Spacing', 'Other', 'Other', 'Other'])
 })

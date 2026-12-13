@@ -3,25 +3,15 @@ import { applyChanges, cssValue, inOrder, type Proposal, modesOf, resolveToken, 
 import { valueText } from '../../shared/tokens.ts'
 import { versionOf, type ChatMessage, type Workspace } from '../../shared/workspace.ts'
 import type { Area } from './route.ts'
+import { areaOf as sharedAreaOf } from '../../shared/check.ts'
 
 type Entry = [string, Token]
 // A token's area. The areas the design draws (D039, D053): Color, Typography, Spacing, Radius and borders, Elevation, Motion.
+/** The area a token is in: shared/check.ts areaOf, the one rule (PRD d072 section 3); Other is no drawn area */
 export function areaOf(key: string, token: Token): Area | undefined {
-  if (token.type === 'color') return 'color'
-  if (token.type === 'typography' || token.type === 'fontFamily' || token.type === 'fontWeight') return 'typography'
-  if (token.type === 'shadow') return 'elevation'
-  if (token.type === 'duration' || token.type === 'cubicBezier' || token.type === 'transition') return 'motion'
-  if (token.type === 'border' || token.type === 'strokeStyle') return 'radius'
-  // By name, as design systems name them (radius.md, r.object, rounded-lg, border.width.thin; spacing.4, space.2, gap.sm).
-  // Other dimensions (sizes) belong to no area the design draws.
-  if (token.type === 'dimension' && /(^|[.-])font[.-]?size([.-]|$)/i.test(key)) return 'typography'
-  if (token.type === 'dimension' || token.type === 'number') {
-    if (/(^|[.-])(radius|radii|rounded|corner)|[a-z]Radius|^r\./i.test(key)) return 'radius'
-    if (/(^|[.-])(border|stroke|outline)([.-]|$)|[a-z]Border(Width)?$/i.test(key)) return 'radius'
-    if (/(^|[.-])(space|spacing|spacer|gap|gutter|inset|padding|margin)/i.test(key)) return 'spacing'
-  }
-  return undefined
+  return areaIds[sharedAreaOf(key, token)]
 }
+const areaIds: Record<ReturnType<typeof sharedAreaOf>, Area | undefined> = { Color: 'color', Typography: 'typography', Spacing: 'spacing', 'Radius and borders': 'radius', Elevation: 'elevation', Motion: 'motion', Contrast: undefined, Other: undefined }
 // A value kept as written (D072) sits in its own group, in the area that group's other tokens are in; a group no area takes is Other.
 // The nearest enclosing group with tokens decides, by the area most of them are in.
 export type Kept = NonNullable<System['unread']>[string]
