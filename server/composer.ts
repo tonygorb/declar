@@ -192,8 +192,7 @@ function codex(turn: Turn): Promise<void> {
     let threadId = session
     let turnId: string | undefined
     let streamed = false
-    let item: string | undefined
-    let said = false
+    const said: CodexSaid = { items: new Map() }
     const send = (message: unknown) => { if (!child.stdin.destroyed) child.stdin.write(JSON.stringify(message) + '\n') }
     const request = (method: string, params: unknown) => new Promise<any>((resolve, reject) => {
       if (completed) return reject(new Error('Codex closed.'))
@@ -245,14 +244,10 @@ function codex(turn: Turn): Promise<void> {
         }
       } else if (message.id !== undefined) {
         send({ id: message.id, error: { code: -32601, message: 'Declar only exposes design-system tools.' } })
-      } else if (message.method === 'item/agentMessage/delta') {
-        // Codex can say more than one message a turn (a line before its tool calls, then the answer): each starts a paragraph
-        if (p.itemId !== item) { if (item !== undefined) emit({ type: 'delta', text: '\n\n' }); item = p.itemId }
-        streamed = true
-        emit({ type: 'delta', text: p.delta })
-      } else if (message.method === 'item/completed' && p.item?.type === 'agentMessage' && !streamed) {
-        emit({ type: 'delta', text: (said ? '\n\n' : '') + p.item.text })
-        said = true
+      } else if (message.method === 'item/started' || message.method === 'item/agentMessage/delta' || message.method === 'item/completed') {
+        const event = codexText(said, message.method, p, streamed)
+        if (event?.type === 'delta') streamed = true
+        if (event) emit(event)
       } else if (message.method === 'turn/started') turnId = p.turn?.id
       else if (message.method === 'turn/completed') {
         finish(p.turn?.status === 'completed' ? undefined : p.turn?.error?.message || 'Codex did not complete the turn.')
@@ -273,6 +268,29 @@ function codex(turn: Turn): Promise<void> {
       await request('turn/start', { threadId, input: [{ type: 'text', text }], cwd, approvalPolicy: 'never' })
     })().catch(error => finish(error.message))
   })
+}
+
+// Codex marks a line it says before its tool calls as commentary ("I'll check which shadow token…"). card (13 Dec 08:43):
+// it shows only as the live status line while Codex works; the saved reply starts with the answer. A message with no phase
+// (older models) stays in the reply.
+export type CodexSaid = { items: Map<string, { phase?: string; text: string }>; answer?: string }
+export function codexText(said: CodexSaid, method: string, p: any, streamed: boolean): ComposerEvent | undefined {
+  // Codex can say more than one answer message a turn: each starts a paragraph
+  const paragraph = (id: string) => { const gap = said.answer !== undefined && said.answer !== id ? '\n\n' : ''; said.answer = id; return gap }
+  if (method === 'item/started') {
+    if (p.item?.type === 'agentMessage') said.items.set(p.item.id, { phase: p.item.phase ?? undefined, text: '' })
+    return
+  }
+  if (method === 'item/agentMessage/delta') {
+    const entry = said.items.get(p.itemId) ?? { text: '' }
+    entry.text += p.delta; said.items.set(p.itemId, entry)
+    if (entry.phase === 'commentary') return  // the whole line goes to the status line once it is said (item/completed)
+    return { type: 'delta', text: paragraph(p.itemId) + p.delta }
+  }
+  if (method === 'item/completed' && p.item?.type === 'agentMessage') {
+    if (p.item.phase === 'commentary' || said.items.get(p.item.id)?.phase === 'commentary') return p.item.text?.trim() ? { type: 'activity', text: p.item.text.trim() } : undefined
+    if (!streamed) return { type: 'delta', text: paragraph(p.item.id) + p.item.text }
+  }
 }
 
 // A finished call to a Declar tool, as any agent reports it: its line in "see what I did", the entry it read, the draft it made.
