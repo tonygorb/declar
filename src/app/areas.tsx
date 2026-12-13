@@ -3,7 +3,7 @@
 // Components and Guidelines are in areas-items.tsx. Everything reads the repo's own system file.
 import { ModesShown, SideScroll, useShownModes } from './modes.tsx'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { modesOf, resolveToken, tokenValue, valueIn, type System, type Token } from '../../shared/system.ts'
+import { keptModesOf, modesOf, resolveToken, tokenValue, valueIn, type System, type Token } from '../../shared/system.ts'
 import { isAlias } from '../../shared/tokens.ts'
 import { contrastPairs, needed, ratioText, type Pair } from '../../shared/contrast.ts'
 import { removeTokenDraft } from '../../shared/edits.ts'
@@ -79,6 +79,9 @@ const Alias = ({ name, color }: { name: string; color?: string }) =>
 
 // One cell: a token's value in a mode
 function Value({ system, tokenKey, token, mode, first, plain }: { system: System; tokenKey: string; token: Token; mode?: string; first?: string; plain?: boolean }) {
+  // A mode kept as written on this token (D091 edge): its text verbatim, no preview
+  const part = mode ? keptModesOf(system, tokenKey)?.modes : undefined
+  if (mode && part && Object.hasOwn(part, mode)) return <span className="kv">{keptText(part[mode])}</span>
   if (!plain && mode && mode !== first && !(token.modes && Object.hasOwn(token.modes, mode))) return <span className="m">Same as {first}</span>
   const raw = valueIn(token, mode)
   // An alias shows its target by the name the target shows (D072)
@@ -266,7 +269,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
     }
     return <Value system={showing ? view : system} tokenKey={key} token={(showing ? next : now) ?? token} mode={m} first={first} />
   }
-  const rows = (group: Group<Entry>) => group.rows.map(entry => ({ key: entry[0], removed: false, cells: [<span className="k" key="k" title={entry[0]}><TokenName text={entry[1].name ?? entry[0]} /></span>, ...shown.map(mode => <span key={mode || 'v'}>{cell(entry, mode)}</span>)] }))
+  const rows = (group: Group<Entry>) => group.rows.map(entry => ({ key: entry[0], removed: false, cells: [<span className={cx('k', keptModesOf(system, entry[0]) && 'kept')} key="k" title={entry[0]}><TokenName text={entry[1].name ?? entry[0]} />{keptModesOf(system, entry[0]) && <small>Kept as written · {keptModesOf(system, entry[0])!.reason}</small>}</span>, ...shown.map(mode => <span key={mode || 'v'}>{cell(entry, mode)}</span>)] }))
   const set = (key: string) => p.ui.setEditing('token:' + key)
   const menu = (key: string, close: () => void) => <>
     <button className="it" onClick={() => { close(); set(key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>

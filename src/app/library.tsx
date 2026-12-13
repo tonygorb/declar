@@ -169,7 +169,11 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
 
 /** What a change brings in, one row per group that opens to its tokens (library.proposal, figma-proposal). */
 // Every value kept as written is a row of the change too (D072 build calls): verbatim, no swatch
-export const keptOf = (proposal: Proposal) => Object.fromEntries(proposal.changes.flatMap(change => change.kind === 'unread' && change.value ? [[change.id, change.value]] : [])) as Record<string, Kept>
+// A token's modes kept as written (D091 edge) ride with its token, not as a kept row of their own
+export const keptOf = (proposal: Proposal) => {
+  const tokens = new Set(proposal.changes.flatMap(change => change.kind === 'token' && change.value ? [change.id] : []))
+  return Object.fromEntries(proposal.changes.flatMap(change => change.kind === 'unread' && change.value && !tokens.has(change.id) ? [[change.id, change.value]] : [])) as Record<string, Kept>
+}
 /** Kept values join the group named like theirs, or one of their own after the others */
 export function withKeptGroups(groups: [string, string[]][], kept: Record<string, Kept>, groupOf: (id: string) => string) {
   const out = groups.map(([name, list]) => [name, [...list]] as [string, string[]])

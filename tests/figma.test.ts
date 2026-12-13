@@ -12,7 +12,7 @@ process.env.DECLAR_DATA_DIR = join(root, 'data')
 const store = await import('../server/store.ts')
 const { decodeUploads, readUpload, startUpload, answerUpload, afterUpload, importDetail, pickUploadName } = await import('../server/figma.ts')
 const { readDropped, readFigma, readTokensFile, summary, aliasCount } = await import('../shared/figma.ts')
-const { validateSystem, writeResolver, emptySystem } = await import('../shared/system.ts')
+const { validateSystem, writeResolver, emptySystem, keptWhole } = await import('../shared/system.ts')
 const { unzip } = await import('../server/zip.ts')
 
 const dir = join(import.meta.dirname, 'fixtures', 'figma')
@@ -199,7 +199,7 @@ test('B3: figma/sds from code: scripts/tokens/tokens.json (the REST/plugin expor
   assert.deepEqual(found.modes, ['sds_light', 'sds_dark', 'brand_b_light'])
   assert.ok(!found.issues.some(issue => /Unknown token/i.test(issue)), found.issues.join(' '))
   const made = codeSystem(r)!.system
-  assert.equal(Object.keys(made.tokens).length + Object.keys(made.unread ?? {}).length, 337)
+  assert.equal(Object.keys(made.tokens).length + Object.keys(keptWhole(made)).length, 337)
   assert.deepEqual(Object.keys(made.settings ?? {}), ['responsive'])
   assert.equal(made.tokens['color_primitives.white.1000'].name, 'White/1000')
   // The dialog counts the file's own variables, not what the stylesheets add (usability rerun 86a9fb3)
@@ -218,7 +218,7 @@ test('D072 §2: from code, the CSS generated from the tokens file is its code na
   // The prefers-color-scheme block equals sds_dark: no Light or Dark mode comes in
   assert.deepEqual(found.modes, ['sds_light', 'sds_dark', 'brand_b_light'])
   const made = codeSystem(r)!.system
-  const ids = [...Object.keys(made.tokens), ...Object.keys(made.unread ?? {})]
+  const ids = [...Object.keys(made.tokens), ...Object.keys(keptWhole(made))]
   const extra = ids.filter(id => id.startsWith('sds.'))
   // Only what the tokens file doesn't hold, or holds otherwise, stays its own: the 12 shadows (the file has no effects) and
   // a font shorthand and the italics it names, each saying why
@@ -345,6 +345,27 @@ test('D072 §2: tokens.json re-imported over the applied SDS .fig merges, never 
   const detail = importDetail(r, proposal.id)
   assert.deepEqual(detail.groups.map(([name]) => name).sort(), ['Color', 'Color Primitives', 'Responsive', 'Size', 'Typography', 'Typography Primitives'])
   assert.ok(detail.groups.find(([name]) => name === 'Typography Primitives')![1].includes('Typography-Primitives.Weight-Thin-Italic'))
+  // Kept as written is per mode value (D091 edge): the token stays, and only brand_b_light (its alias to the missing Brand B.800)
+  // is kept as written on it, with its reason
+  const id = 'Color.Background.Brand.Default'
+  const token = proposal.changes.find(change => change.kind === 'token' && change.id === id)?.value as typeof before.tokens[string]
+  assert.ok(token && !(token.modes && 'brand_b_light' in token.modes))
+  assert.deepEqual(token.value, before.tokens[id].value)
+  assert.deepEqual(proposal.changes.find(change => change.kind === 'unread' && change.id === id)?.value, { type: 'color', modes: { brand_b_light: '{@color_primitives.Brand B.800}' }, reason: 'The value it points to isn’t in the file' })
+  for (const ask of proposal.origin?.kind === 'figma' ? proposal.origin.asks : []) answerUpload(r, proposal.id, ask, ask === 'modes' ? 'all' : 'keep')
+  const after = store.decideProposal(r, proposal.id, 'apply').system
+  assert.equal(after.tokens[id].type, 'color')
+  assert.deepEqual(after.unread![id].modes, { brand_b_light: '{@color_primitives.Brand B.800}' })
+})
+
+test('D091 edge on a first import: a token with one mode it can’t read stays a token; that mode is kept as written, and written back', () => {
+  const read = readTokensFile({ name: 'tokens.json', text: text('sds/tokens.json') })
+  const token = read.tokens['color.background.brand.default']
+  assert.deepEqual([token.value, token.modes], ['{color_primitives.brand.800}', { sds_dark: '{color_primitives.brand.100}' }])
+  assert.deepEqual(read.unread!['color.background.brand.default'], { type: 'color', modes: { brand_b_light: '{@color_primitives.Brand B.800}' }, reason: 'The value it points to isn’t in the file' })
+  // 326 tokens (one with a mode kept as written) + 11 kept whole = 337 variables
+  assert.equal(Object.keys(read.tokens).length, 326)
+  assert.equal(Object.keys(keptWhole(read)).length, 11)
 })
 
 test('D072 §2 rules, one token at a time: extensions by key, no type downgrade, a rounded color is the same color', async () => {

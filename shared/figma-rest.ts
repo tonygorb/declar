@@ -150,11 +150,14 @@ export function writeFigmaRest(system: System) {
     const modes = ((extensions[namespace] as Json).modes as string[])
     const setting = settings[group]
     const collection: Json = Object.assign(Object.create(null), { $extensions: extensions })
-    for (const [id, item] of [...Object.entries(system.tokens), ...Object.entries(system.unread ?? {})]) {
+    // A token's modes kept as written (D091 edge) are written back verbatim, in its own node
+    for (const [id, item] of [...Object.entries(system.tokens), ...Object.entries(system.unread ?? {}).filter(([id]) => !Object.hasOwn(system.tokens, id))]) {
       if (!id.startsWith(group + '.')) continue
+      const part = Object.hasOwn(system.tokens, id) ? system.unread?.[id]?.modes : undefined
       const valueIn = (mode: string, index: number) => {
         if (setting) return index === 0 ? item.value : setting.contexts[mode]?.values[id]?.$value ?? item.value
         if (index === 0) return item.value
+        if (part && Object.hasOwn(part, mode)) return part[mode]
         return item.modes && Object.hasOwn(item.modes, mode) ? (item.modes as Json)[mode] : item.value
       }
       const ext = (item.extensions ?? {}) as Json

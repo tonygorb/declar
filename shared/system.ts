@@ -23,7 +23,7 @@ export const groupSchema = z.object({ description: text.optional(), ...kept })
 export const keptReasons = { unread: 'Declar can’t show this type yet', value: 'Declar can’t read this value yet', kept: 'It points to a value kept as written', missing: 'The value it points to isn’t in the file', loop: 'These aliases point at each other' } as const
 // A value Declar can't read yet (an unsupported type or value, or an alias to one): kept exactly as written, with every mode's
 // value, so it exports back unchanged, and listed with why
-export const unreadSchema = z.object({ type: z.unknown().optional(), value: z.unknown(), modes: z.record(modeName, z.unknown()).optional(), description: z.unknown().optional(), ...kept, ...sourceName, reason: z.string().max(400) })
+export const unreadSchema = z.object({ type: z.unknown().optional(), value: z.unknown().optional(), modes: z.record(modeName, z.unknown()).optional(), description: z.unknown().optional(), ...kept, ...sourceName, reason: z.string().max(400) })
 
 // A Resolver modifier beyond the modes (D075: Primer's pointer, a Brand): its default context and what each context gives,
 // as the source wrote it (each token's DTCG node), plus where the source applies it (Primer's `@media (pointer: coarse)`).
@@ -306,6 +306,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
 type Raw = { type: unknown; value: unknown; description: unknown; deprecated?: unknown; extensions?: unknown }
 type Group = z.infer<typeof groupSchema>
 type Unread = z.infer<typeof unreadSchema>
+/** Values kept as written for a whole token: the unread entries that aren't a token's kept modes (D091 edge) */
+export const keptWhole = (system: Pick<System, 'tokens' | 'unread'>): Record<string, Unread> => Object.fromEntries(Object.entries(system.unread ?? {}).filter(([id]) => !Object.hasOwn(system.tokens, id)))
+/** A token's modes kept as written, with their reason: an unread entry under the token's own id holds them */
+export const keptModesOf = (system: Pick<System, 'tokens' | 'unread'>, id: string) => Object.hasOwn(system.tokens, id) && system.unread && Object.hasOwn(system.unread, id) ? system.unread[id] : undefined
 // $deprecated and $extensions, when the source has them in a usable shape
 const flags = (node: { deprecated?: unknown; extensions?: unknown }) => ({
   ...(typeof node.deprecated === 'boolean' || typeof node.deprecated === 'string' ? { deprecated: node.deprecated } : {}),
@@ -385,15 +389,17 @@ function build(base: Map<string, Raw>, perMode: Record<string, Map<string, Raw>>
   }
   for (const [mode, map] of Object.entries(perMode)) {
     for (const [key, entry] of map) {
-      if (unread.has(key)) continue
+      if (unread.has(key) && !tokens.has(key)) continue
       const current = tokens.get(key) ?? (Object.hasOwn(existing, key) ? structuredClone(existing[key]) : undefined)
       if (!current) { if (!base.has(key)) issues.push(key + ' has a ' + mode + ' value but no ' + (modes[0] ?? 'base') + ' value.'); continue }
       const value = normalize(current.type, entry.value)
       const parsed = tokenSchema.safeParse({ ...current, value })
       if (!parsed.success || !whole(parsed.data.value, value)) {
-        // One mode Declar can't read keeps the whole token as written
-        const first = base.get(key)
-        if (first) { tokens.delete(key); keep(key, first, keptReasons.value) } else issues.push(key + ' has an unsupported ' + mode + ' value.')
+        // Kept as written is per mode value (D091 edge): the token keeps the modes it reads; this one is kept as written under its id
+        if (tokens.has(key)) {
+          const part = unread.get(key)
+          unread.set(key, { type: current.type, modes: { ...(part?.modes ?? {}), [mode]: entry.value }, reason: keptReasons.value })
+        } else issues.push(key + ' has an unsupported ' + mode + ' value.')
         continue
       }
       tokens.set(key, { ...current, modes: { ...current.modes, [mode]: parsed.data.value } } as Token)
@@ -410,13 +416,25 @@ function check(tokens: Map<string, Token>, existing: System['tokens'], modes: st
     tokens.delete(key); delete live[key]
     unread.set(key, { type: token.type, value: token.value, ...(token.modes ? { modes: token.modes } : {}), ...(token.description ? { description: token.description } : {}), ...flags(token), reason })
   }
+  const keepModes = (key: string, token: Token, bad: string[], reason: string) => {
+    const modesLeft = Object.fromEntries(Object.entries(token.modes ?? {}).filter(([mode]) => !bad.includes(mode)))
+    const { modes: _, ...rest } = token
+    const next = { ...rest, ...(Object.keys(modesLeft).length ? { modes: modesLeft } : {}) } as Token
+    tokens.set(key, next); live[key] = next
+    unread.set(key, { type: token.type, modes: Object.fromEntries(bad.map(mode => [mode, token.modes![mode]])), reason })
+  }
   const every = [undefined, ...modes.slice(1)]
   // First the aliases that name a token that isn't there, until none is left, so each says which one; then the loops
   for (let changed = true; changed;) {
     changed = false
     for (const [key, token] of tokens) {
-      const missing = every.flatMap(mode => referencesIn(valueIn(token, mode))).find(target => !Object.hasOwn(live, target))
-      if (missing) { drop(key, token, unread.has(missing) ? keptReasons.kept : keptReasons.missing); changed = true }
+      const missingIn = (mode?: string) => referencesIn(valueIn(token, mode)).find(target => !Object.hasOwn(live, target))
+      const missing = every.map(missingIn).find(Boolean)
+      if (!missing) continue
+      // Kept as written is per mode value (D091 edge): a token whose own value reads keeps it; only the modes that don't are kept as written
+      const bad = modes.slice(1).filter(mode => token.modes && Object.hasOwn(token.modes, mode) && missingIn(mode))
+      if (!missingIn() && bad.length) { keepModes(key, token, bad, unread.has(missingIn(bad[0])!) ? keptReasons.kept : keptReasons.missing); changed = true; continue }
+      drop(key, token, unread.has(missing) ? keptReasons.kept : keptReasons.missing); changed = true
     }
   }
   // Every token in a loop says so: find them all before any is kept aside
@@ -619,8 +637,12 @@ export function inOrder<T extends [string, ...unknown[]]>(system: System, list: 
 function entries(system: System, mode?: string, only?: (modes?: Record<string, unknown>) => boolean): Entry[] {
   const more = (item: { deprecated?: unknown; extensions?: unknown }) => ({ deprecated: item.deprecated, extensions: item.extensions })
   return inOrder(system, [
-    ...Object.entries(system.tokens).filter(([, token]) => !only || only(token.modes)).map(([key, token]): Entry => [key, token.type, valueIn(token, mode), token.description, more(token)]),
-    ...Object.entries(system.unread ?? {}).filter(([, item]) => !only || only(item.modes)).map(([key, item]): Entry => [key, item.type, mode && item.modes && Object.hasOwn(item.modes, mode) ? item.modes[mode] : item.value, item.description, more(item)])
+    // A token's mode kept as written (D091 edge) is written as written in that mode, in the token's own entry
+    ...Object.entries(system.tokens).filter(([key, token]) => !only || only({ ...token.modes, ...keptModesOf(system, key)?.modes })).map(([key, token]): Entry => {
+      const part = keptModesOf(system, key)?.modes
+      return [key, token.type, mode && part && Object.hasOwn(part, mode) ? part[mode] : valueIn(token, mode), token.description, more(token)]
+    }),
+    ...Object.entries(keptWhole(system)).filter(([, item]) => !only || only(item.modes)).map(([key, item]): Entry => [key, item.type, mode && item.modes && Object.hasOwn(item.modes, mode) ? item.modes[mode] : item.value, item.description, more(item)])
   ])
 }
 

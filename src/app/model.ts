@@ -1,5 +1,5 @@
 // What the pages read from a system: which tokens belong to which area, counts, versions, and the values the specimens draw.
-import { cssValue, inOrder, modesOf, resolveToken, valueIn, type System, type Token } from '../../shared/system.ts'
+import { cssValue, inOrder, modesOf, resolveToken, valueIn, type System, type Token, keptWhole } from '../../shared/system.ts'
 import { valueText } from '../../shared/tokens.ts'
 import { versionOf, type ChatMessage, type Workspace } from '../../shared/workspace.ts'
 import type { Area } from './route.ts'
@@ -40,7 +40,7 @@ export function keptArea(system: System, key: string): Area {
   return 'other'
 }
 export function keptIn(system: System, area: Area): [string, Kept][] {
-  return Object.entries(system.unread ?? {}).filter(([key]) => keptArea(system, key) === area)
+  return Object.entries(keptWhole(system)).filter(([key]) => keptArea(system, key) === area)
 }
 /** A kept value as its source wrote it */
 export const keptText = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value)

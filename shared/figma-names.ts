@@ -80,7 +80,7 @@ export function keepNames(read: Read, rows: NameRow[]): Read {
   const modes = keep('mode'), ids = keep('token'), settings = keep('setting')
   const contexts = rows.filter(row => row.kind === 'context' && row.pick === 'keep')
   if (!modes.size && !ids.size && !settings.size && !contexts.length) return read
-  const token = <T extends { value: unknown; modes?: Record<string, unknown> }>(item: T): T => ({ ...item, value: retarget(item.value, ids), ...(item.modes ? { modes: retarget(rekey(item.modes, modes), ids) } : {}) })
+  const token = <T extends { value?: unknown; modes?: Record<string, unknown> }>(item: T): T => ({ ...item, ...(item.value !== undefined ? { value: retarget(item.value, ids) } : {}), ...(item.modes ? { modes: retarget(rekey(item.modes, modes), ids) } : {}) })
   const out: Read = {
     ...read,
     modes: read.modes.map(mode => modes.get(mode) ?? mode),

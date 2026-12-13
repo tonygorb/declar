@@ -4,7 +4,7 @@
 //   "{group.name}"; an alias into another collection is the resolved value plus com.figma.aliasData naming the target.
 // - A loose tokens file: DTCG 2025.10 (a file or a resolver document), a Tokens Studio export, or Adobe Spectrum's token format.
 // Everything becomes Declar tokens with modes, aliases kept as aliases where their target came in too.
-import { cssName, emptySystem, keptReasons, modeName, resolveToken, settingSchema, tokenSchema, validateSystem, valueIn, importTokens, type System, type Token } from './system.ts'
+import { cssName, emptySystem, keptReasons, modeName, resolveToken, settingSchema, tokenSchema, validateSystem, valueIn, importTokens, type System, type Token, keptWhole } from './system.ts'
 import { isAlias, referencesIn, valueText, type TokenType } from './tokens.ts'
 import { tokensFormat, tokensStudioToDtcg } from './tokens-file.ts'
 import { afterRest, figmaRestToResolver, isFigmaRest } from './figma-rest.ts'
@@ -289,16 +289,20 @@ export function readFigma(files: TokenFile[]): Read {
   if (unresolved) issues.push(plural(unresolved, 'value') + ' point to variables in a collection that isn’t in these files; they come in as plain values.')
   // What settle leaves out is kept as written below, so only a system that can't be made is said
   const settled: string[] = []
-  const kept = settle(tokens, modes, settled)
+  const partial: NonNullable<System['unread']> = {}
+  const kept = settle(tokens, modes, settled, partial)
   issues.push(...settled.filter(issue => !issue.endsWith('so it stays out.')))
   // A token that doesn't resolve (its alias points at a kept value or at nothing) is kept as written too
   for (const [id, token] of Object.entries(tokens)) if (!kept[id]) {
     const refs = [token.value, ...Object.values(token.modes ?? {})].flatMap(referencesIn)
     unread[id] = { ...token, reason: refs.some(ref => ref in unread) ? keptReasons.kept : keptReasons.missing }
   }
+  // Kept as written is per mode value (D091 edge): a token whose own value reads, and only some modes don't, stays a token;
+  // those modes are kept as written under its id
+  for (const [id, part] of Object.entries(partial)) if (kept[id]) unread[id] = part
   const byGroup = new Map<string, string[]>()
   // Kept-as-written values sit in their own collection's group too (usability rerun 86a9fb3: they were 11 groups of one)
-  for (const id of [...Object.keys(kept), ...Object.keys(unread)]) { const g = groupOf.get(id); if (g) byGroup.set(g, [...(byGroup.get(g) ?? []), id]) }
+  for (const id of new Set([...Object.keys(kept), ...Object.keys(unread)])) { const g = groupOf.get(id); if (g) byGroup.set(g, [...(byGroup.get(g) ?? []), id]) }
   return {
     kind: 'figma', format: 'Figma variables export', title: titleOf(files), modes, tokens: kept, groups: [...byGroup],
     ...(Object.keys(unread).length ? { unread } : {}), ...(Object.keys(settings).length ? { settings } : {}),
@@ -382,17 +386,27 @@ function titleOf(files: TokenFile[]) {
 }
 
 /** Drops a token that does not resolve in every mode (an alias whose target stayed out), until the rest is a valid system. */
-function settle(tokens: System['tokens'], modes: string[], issues: string[]) {
+function settle(tokens: System['tokens'], modes: string[], issues: string[], partial: NonNullable<System['unread']> = {}) {
   const kept = { ...tokens }
+  const reads = (id: string, token: Token, mode?: string) => {
+    try { resolveToken(kept, id, mode); return referencesIn(valueIn(token, mode)).every(ref => kept[ref]) } catch { return false }
+  }
   for (let changed = true; changed;) {
     changed = false
     for (const [id, token] of Object.entries(kept)) {
-      try {
-        for (const mode of [undefined, ...modes.slice(1)]) {
-          resolveToken(kept, id, mode)
-          for (const ref of referencesIn(valueIn(token, mode))) if (!kept[ref]) throw new Error('missing')
-        }
-      } catch { delete kept[id]; issues.push(id + ' points to a value that didn’t come in, so it stays out.'); changed = true }
+      const bad = [undefined, ...modes.slice(1)].filter(mode => !reads(id, token, mode))
+      if (!bad.length) continue
+      // Only some modes don't read: those are kept as written on the token (D091 edge), the token stays
+      const own = bad.filter((mode): mode is string => !!mode && !!token.modes && Object.hasOwn(token.modes, mode))
+      if (!bad.includes(undefined) && own.length === bad.length) {
+        const { modes: all, ...rest } = token
+        const left = Object.fromEntries(Object.entries(all ?? {}).filter(([mode]) => !own.includes(mode)))
+        kept[id] = { ...rest, ...(Object.keys(left).length ? { modes: left } : {}) } as Token
+        const refs = own.flatMap(mode => referencesIn(valueIn(token, mode)))
+        partial[id] = { type: token.type, modes: Object.fromEntries(own.map(mode => [mode, all![mode]])), reason: refs.some(ref => ref in tokens) ? keptReasons.kept : keptReasons.missing }
+        changed = true; continue
+      }
+      delete kept[id]; issues.push(id + ' points to a value that didn’t come in, so it stays out.'); changed = true
     }
   }
   try { validateSystem({ ...emptySystem(), ...(modes.length ? { modes } : {}), tokens: kept }) }
@@ -495,7 +509,7 @@ export function summary(read: Read) {
   if (read.kind === 'figma') {
     const out = [`${plural(read.variables, 'variable')}${modes}: ${list(kinds)}.`]
     if (skipped) out.push(`${list(read.skipped.map(s => plural(s.count, s.what.replace(/s$/, ''), s.what)))} stay in Figma; Declar doesn’t hold those yet.`)
-    const unread = Object.keys(read.unread ?? {}).length
+    const unread = Object.keys(keptWhole(read)).length
     if (unread) out.push(`${plural(unread, 'value')} Declar can’t read yet ${unread === 1 ? 'comes' : 'come'} in as written.`)
     out.push(...settingsSentence(read))
     // A .fig has its components too; Declar reads its variables only (D019), so the sentence is for an export
@@ -507,7 +521,7 @@ export function summary(read: Read) {
   const single = singleCount(read.tokens)
   if (read.modes.length > 1 && single) out.push(`${single.toLocaleString('en-US')} ${single === 1 ? 'has' : 'have'} one value for ${all}.`)
   if (read.deprecated) out.push(`${read.deprecated.toLocaleString('en-US')} ${read.deprecated === 1 ? 'is' : 'are'} marked deprecated.`)
-  const unread = Object.keys(read.unread ?? {}).length
+  const unread = Object.keys(keptWhole(read)).length
   if (unread) out.push(`${plural(unread, 'value')} Declar can’t read yet ${unread === 1 ? 'comes' : 'come'} in as written.`)
   if (!n) return 'No tokens Declar can read.'
   out.push(...settingsSentence(read))

@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { readFigma, readTokensFile, summary, writeFigmaVariables, type TokenFile } from '../shared/figma.ts'
 import { figmaRestToResolver, writeFigmaRest } from '../shared/figma-rest.ts'
 import { describe } from '../shared/changes.ts'
-import { applyChanges, cssValue, emptySystem, importPlan, importTokens, validateSystem, writeCss, type Change, type System } from '../shared/system.ts'
+import { applyChanges, cssValue, emptySystem, importPlan, keptWhole, importTokens, validateSystem, writeCss, type Change, type System } from '../shared/system.ts'
 
 const dir = join(import.meta.dirname, 'fixtures', 'figma')
 const text = (path: string) => readFileSync(join(dir, path), 'utf8')
@@ -115,7 +115,7 @@ test('figma/sds tokens.json (the REST/plugin exporter): 337 variables, 3 color m
   const read = readTokensFile({ name: 'tokens.json', text: source })
   assert.equal(read.format, 'Figma variables (REST export)')
   assert.deepEqual(read.modes, ['sds_light', 'sds_dark', 'brand_b_light'])
-  assert.equal(Object.keys(read.tokens).length + Object.keys(read.unread ?? {}).length, 337)
+  assert.equal(Object.keys(read.tokens).length + Object.keys(keptWhole(read)).length, 337)
   assert.deepEqual(Object.keys(read.settings ?? {}), ['responsive'])
   // A token from a collection with one mode is never missing a mode's value (usability rerun 9e13670)
   assert.deepEqual(importPlan(importTokens(figmaRestToResolver(JSON.parse(source), 'tokens.json').document), emptySystem()).missing, [])
@@ -186,8 +186,8 @@ test('figma/sds as a .fig (D019): the file’s own variables, as Figma’s Expor
   assert.deepEqual(read.issues, [])
   // Every variable of the REST export of figma/sds (tokens.json, 337) is in the .fig, by its Figma id
   const rest = readTokensFile({ name: 'tokens.json', text: text('sds/tokens.json') })
-  const ids = new Set([...Object.values(read.tokens), ...Object.values(read.unread ?? {})].map(item => String(item.extensions?.['com.figma.variableId']).replace('VariableID:', '')))
-  const restIds = [...Object.values(rest.tokens), ...Object.values(rest.unread ?? {})].map(item => String((item.extensions?.['com.figma.sds'] as { figmaId?: string } | undefined)?.figmaId).replace('VariableID:', ''))
+  const ids = new Set([...Object.values(read.tokens), ...Object.values(keptWhole(read))].map(item => String(item.extensions?.['com.figma.variableId']).replace('VariableID:', '')))
+  const restIds = [...Object.values(rest.tokens), ...Object.values(keptWhole(rest))].map(item => String((item.extensions?.['com.figma.sds'] as { figmaId?: string } | undefined)?.figmaId).replace('VariableID:', ''))
   assert.equal(restIds.length, 337)
   assert.deepEqual(restIds.filter(id => !ids.has(id)), [])
   // Lossless: what Declar writes back holds every value of the file

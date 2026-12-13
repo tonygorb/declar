@@ -38,7 +38,7 @@ export function Editor({ workspace, entry, close, saved, onReview }: { workspace
   }, [close])
   const [kind, id] = [entry.slice(0, entry.indexOf(':')), entry.slice(entry.indexOf(':') + 1)]
   if (kind === 'token' && workspace.system.tokens[id]) return <TokenEditor workspace={workspace} id={id} close={close} saved={saved} onReview={onReview} />
-  if (kind === 'token' && workspace.system.unread?.[id]) return <KeptEditor workspace={workspace} id={id} close={close} saved={saved} />
+  if (kind === 'token' && workspace.system.unread?.[id] && !workspace.system.tokens[id]) return <KeptEditor workspace={workspace} id={id} close={close} saved={saved} />
   if (kind === 'component') return <ComponentEditor workspace={workspace} id={id} close={close} saved={saved} />
   if (kind === 'guideline') return <GuidelineEditor workspace={workspace} id={id} close={close} saved={saved} />
   return null

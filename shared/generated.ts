@@ -43,14 +43,15 @@ export function codeNames(source: Side, css: Side, file = 'the file'): CodeNames
   // A value kept as written takes part by what it reads as where it can: an alias to a token, mode by mode
   const kept = source.unread ?? {}
   const src = (id: string, mode: string) => {
-    if (!kept[id]) return at(all, sourceModes, id, mode)
+    // A token's modes kept as written (D091 edge): only those modes read as kept, the rest as the token
+    if (!kept[id] || (source.tokens[id] && !(mode !== sourceModes[0] && kept[id].modes && Object.hasOwn(kept[id].modes!, mode)))) return at(all, sourceModes, id, mode)
     const item = kept[id], raw = mode !== sourceModes[0] && item.modes && Object.hasOwn(item.modes, mode) ? item.modes[mode] : item.value
     return typeof raw === 'string' && /^\{[^{}]+\}$/.test(raw) && all[raw.slice(1, -1)] ? resolved(all, raw.slice(1, -1), mode === sourceModes[0] ? undefined : mode) : 'kept ' + JSON.stringify(raw)
   }
   const code = (id: string, mode: string) => at(all, cssModes, id, mode)
 
   // 1 · Name candidates: the CSS name ends with the token's path joined (with or without its first group); what's before is the prefix
-  const paths = [...Object.keys(source.tokens), ...Object.keys(kept)].flatMap(id => {
+  const paths = [...new Set([...Object.keys(source.tokens), ...Object.keys(kept)])].flatMap(id => {
     const parts = id.split('.')
     return [...new Set([parts.join('-'), ...(parts.length > 1 ? [parts.slice(1).join('-')] : [])])].map(path => ({ id, path, group: parts[0] }))
   })

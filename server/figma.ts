@@ -1,7 +1,7 @@
 // Import from Figma or a tokens file, on the server (D019, D043): the dropped files are read here, on this computer, and become
 // one pending change in the repo with the conversation that explains it. A .fig file is recognized but not read (see readUpload).
 import { randomUUID } from 'node:crypto'
-import { modesOf, orderAfter, resolveToken, valueIn, type Change, type Draft, type Proposal, type System, type Token } from '../shared/system.ts'
+import { modesOf, orderAfter, resolveToken, valueIn, type Change, type Draft, type Proposal, type System, type Token, keptWhole } from '../shared/system.ts'
 import { isAlias, referencesIn } from '../shared/tokens.ts'
 import { aliasCount, readDropped, summary, type Read, type TokenFile } from '../shared/figma.ts'
 import type { ChatMessage, Provider, Repo, Thread, TurnQuestion } from '../shared/workspace.ts'
@@ -184,7 +184,7 @@ export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, a
     : [{ label: 'Read the tokens', detail: n.toLocaleString('en-US') + (read.modes.length > 1 ? ' in ' + read.modes.length + ' modes' : '') },
       ...(aliases ? [{ label: 'Followed aliases', detail: aliases.toLocaleString('en-US') + ' kept as aliases' }] : [])]
   const skipped = read.skipped.reduce((sum, s) => sum + s.count, 0)
-  const unreadCount = Object.keys(read.unread ?? {}).length
+  const unreadCount = Object.keys(keptWhole(read)).length
   const asked = questions(stored, proposal.id, asks)
   thread.messages = [
     { role: 'user', text: read.kind === 'figma' ? 'Import our Figma variables.' : 'Import ' + read.title + '.' },
