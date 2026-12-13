@@ -22,7 +22,7 @@ import { CloneDialog } from './source.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, QuestionCard, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
 import { counts, factsLine, followTo, isBlank, type RunEnd } from './model.ts'
 import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, draftStatus, draftWorkspace, startText } from './references.tsx'
-import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, type Way } from './pages.tsx'
+import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, StartBlank, Overview, ProjectMenu, ProjectSettings, Projects, RemoveProject, Search, type Way } from './pages.tsx'
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
 import { areas, go, href, parse, settingsSlugs, useRoute, type Area } from './route.ts'
 import { CouldntOpen, EngineBanner, GitHubBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
@@ -35,7 +35,7 @@ import './app.css'
 import './agents.css'
 import './phone.css'
 
-type Overlay = '' | 'clone' | 'search' | 'account' | 'new' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import' | 'shortcuts'
+type Overlay = '' | 'clone' | 'search' | 'account' | 'new' | 'blank' | 'remove' | 'project-menu' | 'settings' | 'rename' | 'export' | 'area' | 'history' | 'duplicate' | 'references' | 'publish' | 'connect' | 'connect-app' | 'code-import' | 'shortcuts'
 
 // A new page starts at the top; Back and Forward return to where that page was (12 Dec 23:50). place is the route
 // without its selected entry, so picking a row in a table doesn't move the page. Each history entry keeps a key in its state.
@@ -313,7 +313,8 @@ function App() {
     {accountMenu}
     {overlay === 'search' && <Search close={close} projects={projects} workspace={workspace} threads={conversation.list} onEntry={onEntry} />}
     {overlay === 'shortcuts' && <ShortcutsDialog close={close} />}
-    {overlay === 'new' && projectsRead && <NewProject close={close} initialWay={newWay} onBlank={async path => { const made = await api.createBlank(path); await loadProjects(); setOverlay(''); go({ page: 'project', id: made.repo.id, area: 'overview' }) }} onWay={way => openNew(way)} />}
+    {overlay === 'new' && projectsRead && <NewProject close={close} initialWay={newWay} onWay={way => openNew(way)} />}
+    {overlay === 'blank' && <StartBlank close={close} onBlank={async path => { const made = await api.createBlank(path); await loadProjects(); setOverlay(''); go({ page: 'project', id: made.repo.id, area: 'overview' }) }} />}
     {overlay === 'clone' && <CloneDialog close={close} onDone={path => void api.folder(path).then(found => openCode(found), () => openCode())} />}
     {overlay === 'code-import' && <CodeImportDialog initial={codeRepo} close={close} onImport={importCode} />}
     {overlay === 'duplicate' && duplicating && projectsRead && <DuplicateDialog entry={duplicating} initial={into} close={close}
@@ -332,6 +333,7 @@ function App() {
     if (way === 'figma') { setOverlay(''); files.open(); return }
     if (way === 'library') { setInto(undefined); setOverlay(''); go({ page: 'library' }); return }
     if (way === 'references') { setInto(undefined); setOverlay('references'); return }
+    if (way === 'blank') { setOverlay('blank'); return }
     setNewWay(way); setOverlay('new')
   }
 

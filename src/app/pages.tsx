@@ -99,36 +99,42 @@ export function AccountMenu({ github, close, onSettings, onShortcuts, inRail, on
 // ---------- New project: pick the repo, then the way in (screens.new_project)
 // New project (sc-new-project, sc-new-project-blank): Blank makes the system its own folder (D056), with no app needed yet;
 // every other way starts from a repo that exists.
-export function NewProject({ close, onWay, onBlank, initialWay }: { close: () => void; onWay: (way: Way) => void; onBlank: (path: string) => Promise<void>; initialWay?: Way }) {
-  // Asks only how to start (#209, #210, 13 Dec, frame new-project): each way's own dialog then chooses the folder. Start
-  // blank keeps its folder row and Create here, as it was, while its own flow is redrawn (held, 13 Dec 11:30).
+export function NewProject({ close, onWay, initialWay }: { close: () => void; onWay: (way: Way) => void; initialWay?: Way }) {
+  // Asks only how to start (#209, #210, 13 Dec, frame new-project): each way's own dialog then chooses the folder,
+  // Blank's too (sc-new-project-blank)
   const [way, setWay] = useState<Way>(initialWay || 'code')
-  const blank = way === 'blank'
+  return <Dialog title="New project" lede="Pick how to start. Next, you choose its folder. Nothing changes until you approve." icon="plus" close={close}>
+    <div className="np" role="radiogroup">{ways.map(w => <button key={w.id} role="radio" aria-checked={way === w.id} className={cx('np-o', way === w.id && 'on')} onClick={() => setWay(w.id)}>
+      <span className="oi">{w.mark()}</span><div><b>{w.id === 'blank' ? 'Blank' : w.title}</b><small>{w.line}</small></div><span className="rd" /></button>)}</div>
+    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
+      <button className="d-btn primary" onClick={() => onWay(way)}>Continue</button></div>
+  </Dialog>
+}
+
+// Start blank (sc-new-project-blank, approved 13 Dec 12:37): its own small dialog, the system's own folder (D056) with Change
+export function StartBlank({ close, onBlank }: { close: () => void; onBlank: (path: string) => Promise<void> }) {
   const [place, setPlace] = useState<string>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  useEffect(() => { if (blank && !place) void api.blankPlace().then(found => setPlace(found.path), e => setError(e.message)) }, [blank, place])
+  useEffect(() => { if (!place) void api.blankPlace().then(found => setPlace(found.path), e => setError(e.message)) }, [place])
   const choose = async () => {
     setError('')
     try { const picked = await api.chooseFolder('system'); if (picked.path) setPlace(picked.path) } catch (e) { setError((e as Error).message) }
   }
-  const go = () => {
-    if (!blank) return onWay(way)
+  const create = () => {
+    if (!place) return
     setBusy(true); setError('')
-    void (place ? onBlank(place) : Promise.reject(new Error('Choose a folder for the system.'))).catch(e => { setError(e.message); setBusy(false) })
+    void onBlank(place).catch(e => { setError(e.message); setBusy(false) })
   }
   const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path
-  return <Dialog title="New project" lede={blank ? 'Nothing changes until you approve.' : 'Pick how to start. Next, you choose its folder. Nothing changes until you approve.'} icon="plus" close={close}>
-    {blank && <div className="repo"><span className="oi"><RepoTile /></span>
-      <div><b>{place ? name(place) : 'Finding a place…'}</b><small>{place ? 'Saved in ' + home(place) + ' · no app needed yet' : ' '}</small></div>
-      <button className="d-btn on-window" onClick={() => void choose()}>Change</button></div>}
-    {blank && <div className="dlab">Start with</div>}
-    <div className="np" role="radiogroup">{ways.map(w => <button key={w.id} role="radio" aria-checked={way === w.id} className={cx('np-o', way === w.id && 'on')} onClick={() => { setWay(w.id); setError('') }}>
-      <span className="oi">{w.mark()}</span><div><b>{w.id === 'blank' ? 'Blank' : w.title}</b><small>{w.line}</small></div><span className="rd" /></button>)}</div>
+  return <Dialog title="Start blank" lede="An empty system in its own folder. Apps connect to it later." icon="plus" close={close}>
+    <div className="repo"><span className="oi"><RepoTile /></span>
+      <div><b>{place ? name(place) : 'Finding a place…'}</b><small>{place ? 'Saved in ' + home(place) : ' '}</small></div>
+      <button className="d-btn on-window" onClick={() => void choose()}>Change</button></div>
     {error && <p className="d-err">{error}</p>}
-    {blank && error === noStartLine && <div><button className="d-btn on-window" onClick={() => void choose()}>Choose another folder</button></div>}
+    {error === noStartLine && <div><button className="d-btn on-window" onClick={() => void choose()}>Choose another folder</button></div>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
-      <button className="d-btn primary" disabled={(blank && !place) || busy} onClick={go}>{blank ? (busy ? 'Creating…' : 'Create') : 'Continue'}</button></div>
+      <button className="d-btn primary" disabled={!place || busy} onClick={create}>{busy ? 'Creating…' : 'Create'}</button></div>
   </Dialog>
 }
 
