@@ -11,7 +11,7 @@ import type { Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { Empty } from './states.tsx'
-import { css, cssFlat, keptIn, keptText, modesLine, plural, tokensIn, type Kept } from './model.ts'
+import { css, cssFlat, keptIn, keptText, modesLine, plural, sameText, settingLabel, settingLine, tokensIn, variesBy, type Kept, type Varies } from './model.ts'
 import { areas, go, type Area, type Route } from './route.ts'
 import { Dialog, PageHead, cx } from './shell.tsx'
 import { AddModeDialog, AddTokenDialog, Editor } from './editor.tsx'
@@ -112,7 +112,20 @@ function keptRow([key, kept]: [string, Kept], shown: string[], first: string | u
 }
 // Kept rows join the group of the same name, or open their own after the others
 // Where the system keeps its source order (D072), a kept row takes its source position in the group
-function withKept(groups: { name: string; rows: TableRow[] }[], kept: [string, Kept][], groupOf: (key: string) => string, row: (entry: [string, Kept]) => TableRow, order?: string[]) {
+// A token's cells in a group that varies by a setting (sc-library-pointer): one column per context, the default first; a
+// context that gives no other value says so. On a phone the contexts stack in one cell, as Contrast stacks its modes.
+function settingCells(system: System, key: string, token: Token, varies: Varies, compact: boolean) {
+  const cell = (context: string) => {
+    const value = varies.at(key, context)
+    if (context !== varies.contexts[0] && value === undefined) return <span className="m dim">{sameText(varies)}</span>
+    return <Value system={system} tokenKey={key} token={{ ...token, value, modes: undefined } as Token} plain />
+  }
+  if (compact) return [<span key="v" className="blk">{varies.contexts.map(context => <span key={context} style={{ display: 'block' }}><span className="m">{settingLabel(context)} </span>{cell(context)}</span>)}</span>]
+  return varies.contexts.map(context => <span key={context}>{cell(context)}</span>)
+}
+const settingLabels = (varies: Varies | undefined, compact: boolean) => varies ? (compact ? ['Value'] : varies.contexts.map(settingLabel)) : undefined
+
+function withKept(groups: { name: string; rows: TableRow[]; labels?: string[] }[], kept: [string, Kept][], groupOf: (key: string) => string, row: (entry: [string, Kept]) => TableRow, order?: string[]) {
   const out = groups.map(group => ({ ...group, rows: [...group.rows] }))
   for (const entry of kept) {
     const name = groupOf(entry[0])
@@ -140,10 +153,10 @@ function OtherPage(p: AreaProps) {
   const shown = p.compact && modes.length > 1 ? [modes[0]] : modes.length ? columns.shown : ['']
   const tokens = tokensIn(system, 'other'), all = keptIn(system, 'other')
   const kept = all.filter(([key, item]) => matches(q, key, item.name ?? key, keptText(item.value)))
-  const rows = (group: Group<Entry>) => group.rows.map(([key, token]) => ({ key, cells: [<span className="k" key="k" title={key}>{token.name ?? key}</span>,
+  const rows = (group: Group<Entry>, varies?: Varies) => group.rows.map(([key, token]) => ({ key, cells: varies ? [<span className="k" key="k" title={key}>{token.name ?? key}</span>, ...settingCells(system, key, token, varies, p.compact)] : [<span className="k" key="k" title={key}>{token.name ?? key}</span>,
     ...shown.map(mode => <span key={mode || 'v'}><Value system={system} tokenKey={key} token={token} mode={mode || undefined} first={modes[0]} /></span>)] }))
   const readable = groupRows(tokens.filter(([key, token]) => matches(q, key, token.name ?? key, tokenValue(token))), ([key]) => head(key), nameOf)
-  const groups = withKept(readable.map(group => ({ name: group.name, rows: rows(group) })), kept, key => nameOf(head(key)), entry => keptRow(entry, shown, modes[0], false), system.order)
+  const groups = withKept(readable.map(group => { const varies = variesBy(system, group.rows.map(([key]) => key)); return { name: group.name, rows: rows(group, varies), labels: settingLabels(varies, p.compact) } }), kept, key => nameOf(head(key)), entry => keptRow(entry, shown, modes[0], false), system.order)
   const menu = (key: string, close: () => void) => system.tokens[key] ? <>
     <button className="it" onClick={() => { close(); p.ui.setEditing('token:' + key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
     <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key])) }}><Icon name="copy" /><span>Copy value</span></button>
@@ -151,7 +164,7 @@ function OtherPage(p: AreaProps) {
   const onSelect = (key: string) => { if (p.route.entry !== key) go({ ...p.route, entry: key }); p.onEntry('token:' + key) }
   const editable = !(p.readOnly || p.workspace.library)
   return <Frame p={p}>{p.bar}
-    <PageHead title="Other" line={plural(tokens.length + all.length, 'token')} tools={<Toolbar placeholder="Search other" q={q} setQ={setQ} more={<>{!p.compact && <ModesShown state={columns} label="Modes" />}<More onExport={p.onExport} /></>} />} />
+    <PageHead title="Other" line={[plural(tokens.length + all.length, 'token'), settingLine(variesBy(system, tokens.map(([key]) => key)))].filter(Boolean).join(' · ')} tools={<Toolbar placeholder="Search other" q={q} setQ={setQ} more={<>{!p.compact && <ModesShown state={columns} label="Modes" />}<More onExport={p.onExport} /></>} />} />
     <div className="body"><SideScroll on={columns.all && !p.compact} n={shown.length}><Table cols={colsFor(shown.length, p.compact)} labels={shown.map(m => m || 'Value')} groups={groups} selected={p.route.entry} onSelect={onSelect}
       empty={q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : 'Nothing here yet.'}
       {...(editable ? { onEdit: (key: string) => p.ui.setEditing('token:' + key), menu } : {})} /></SideScroll></div></Frame>
@@ -309,7 +322,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
     if (area === 'radius') return <WidthBar px={value} />
     return <SpacingBar px={value} />
   }
-  const rows = (group: Group<Entry>) => group.rows.map(([key, token]) => ({ key, cells: [
+  const rows = (group: Group<Entry>, varies?: Varies) => group.rows.map(([key, token]) => ({ key, cells: varies ? [<span className="k" key="k" title={key}>{token.name ?? key}</span>, ...settingCells(system, key, token, varies, compact)] : [
     <span className="k" key="k" title={key}>{token.name ?? key}</span>,
     area === 'elevation' || area === 'motion'
       ? <span key="v" className="vt" title={tokenValue(token)}><Value system={system} tokenKey={key} token={token} /></span>
@@ -338,7 +351,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const line = area === 'elevation' || area === 'motion'
     ? [none ? 'No tokens yet' : plural(entries.length, 'token'), none && area === 'elevation' && shadows.length ? plural(shadows.length, 'shadow') + ' in the code' : '',
       none && area === 'motion' && motion.length ? [motion.filter(m => m.kind === 'animation').length && plural(motion.filter(m => m.kind === 'animation').length, 'animation'), motion.filter(m => m.kind === 'transition').length && plural(motion.filter(m => m.kind === 'transition').length, 'transition')].filter(Boolean).join(', ') + ' in the code' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
-    : [plural(entries.length + keptIn(system, area).length, 'token'), area === 'radius' && !borderTokens ? 'no border tokens yet' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+    : [plural(entries.length + keptIn(system, area).length, 'token'), settingLine(variesBy(system, entries.map(([key]) => key))), area === 'radius' && !borderTokens ? 'no border tokens yet' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const empty = q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} />
     : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:' + area)} />
   // Elevation and Motion are drawn by Declar's conversation for now: the dialog adds dimension tokens only
@@ -347,7 +360,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const kept = keptIn(system, area).filter(([key, item]) => matches(q, key, item.name ?? key, keptText(item.value)))
   const rowMenu = (key: string, close: () => void) => system.tokens[key] ? menu(key, close) : keptMenu(p, system.unread![key], key, close)
   const table = <Table cols={compact ? 'minmax(0,1fr) auto' : 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)'} labels={compact ? ['Value'] : ['Value', '']} empty={empty}
-    groups={withKept(groups.map(g => ({ name: g.name, rows: rows(g) })), kept, key => nameOf(head(key)), entry => keptRow(entry, [''], undefined, !compact), system.order)} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, ...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu: rowMenu }) })} />
+    groups={withKept(groups.map(g => { const varies = variesBy(system, g.rows.map(([key]) => key)); return { name: g.name, rows: rows(g, varies), labels: settingLabels(varies, compact) } }), kept, key => nameOf(head(key)), entry => keptRow(entry, [''], undefined, !compact), system.order)} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, ...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu: rowMenu }) })} />
   return <Frame p={p}>{p.bar}
     <PageHead title={title} line={line} tools={tools} />
     <div className="body">{rad}

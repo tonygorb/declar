@@ -50,6 +50,34 @@ export function tokensIn(system: System, area: Area): Entry[] {
   // In the source's order where the system keeps one (D072)
   return system.order ? inOrder(system, list) : list
 }
+// ---------- A second setting (D075: Primer's pointer, a Brand), drawn in sc-library-pointer
+export type Varies = { name: string; contexts: string[]; at: (key: string, context: string) => unknown }
+const upperFirst = (text: string) => text ? text[0].toUpperCase() + text.slice(1) : text
+/** The setting the given tokens vary by, if any: its contexts (the default first) and each token's value in a context
+ *  (undefined where the context gives it no other value). */
+export function variesBy(system: System, keys: string[]): Varies | undefined {
+  for (const [name, setting] of Object.entries(system.settings ?? {})) {
+    const others = Object.keys(setting.contexts).filter(context => context !== setting.default)
+    const at = (key: string, context: string) => {
+      const own = system.tokens[key]?.value ?? system.unread?.[key]?.value
+      if (context === setting.default) return own
+      const given = setting.contexts[context]?.values[key]
+      return given && JSON.stringify(given.$value) !== JSON.stringify(own) ? given.$value : undefined
+    }
+    if (keys.some(key => others.some(context => at(key, context) !== undefined))) return { name, contexts: [setting.default, ...others], at }
+  }
+  return undefined
+}
+export const settingLabel = (context: string) => upperFirst(context)
+/** "Pointer: Fine and Coarse", for the page line of an area whose tokens vary by a setting */
+export function settingLine(varies?: Varies) {
+  if (!varies) return ''
+  const names = varies.contexts.map(settingLabel)
+  return upperFirst(varies.name) + ': ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0])
+}
+/** What a context shows for a token that doesn't vary: "Same for both" with two contexts, else "Same as <default>" */
+export const sameText = (varies: Varies) => varies.contexts.length === 2 ? 'Same for both' : 'Same as ' + settingLabel(varies.contexts[0])
+
 export function counts(workspace: Workspace): Partial<Record<Area, number>> {
   const { system } = workspace
   const pending = workspace.proposals.filter(item => item.status === 'pending').length

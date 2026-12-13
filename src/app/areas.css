@@ -187,3 +187,4 @@ a.ctile:hover { background: var(--inset); }
 .phone .fb .fchg { max-width: 62%; }
 .phone .cgh { margin-top: 16px; }
 .more50 { display: flex; justify-content: center; padding: var(--space-4) 0 var(--space-2); }
+.pt .tr .dim { color: var(--ink-3); }

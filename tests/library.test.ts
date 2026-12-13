@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { keptIn, tokensIn } from '../src/app/model.ts'
+import { keptIn, sameText, settingLine, tokensIn, variesBy } from '../src/app/model.ts'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -127,4 +127,25 @@ test('every token of Primer and Tailwind, readable or kept as written, is on som
     assert.deepEqual(new Set(shown), new Set([...Object.keys(system.tokens), ...Object.keys(system.unread ?? {})]), id + ': none unreachable')
   }
   assert.ok(tokensIn(library.librarySystem('primer').system, 'other').some(([key]) => key === 'control.minTarget.auto'))
+})
+
+test('sc-library-pointer: a group that varies by a setting heads its contexts, the default first (D075, generic)', () => {
+  const { system } = library.librarySystem('primer')
+  const spacing = tokensIn(system, 'spacing').map(([key]) => key)
+  assert.equal(spacing.length, 50)
+  const stack = spacing.filter(key => key.startsWith('controlStack.'))
+  const varies = variesBy(system, stack)!
+  assert.deepEqual(varies.contexts, ['fine', 'coarse'])
+  assert.equal(varies.at('controlStack.small.gap.auto', 'fine'), '{base.size.8}')
+  assert.equal(varies.at('controlStack.small.gap.auto', 'coarse'), '{base.size.16}')
+  assert.equal(varies.at('controlStack.small.gap.condensed', 'coarse'), undefined, 'no other value: "Same for both"')
+  assert.equal(sameText(varies), 'Same for both')
+  assert.equal(settingLine(variesBy(system, spacing)), 'Pointer: Fine and Coarse')
+  assert.equal(variesBy(system, spacing.filter(key => key.startsWith('stack.'))), undefined, 'a group that doesn’t vary keeps Value and the bar')
+  // A Brand with three contexts works the same way
+  const branded = { ...system, settings: { brand: { default: 'default', contexts: { default: { values: {} }, studio: { values: { 'stack.gap.normal': { $value: '{base.size.24}' } } }, shop: { values: {} } } } } }
+  const brand = variesBy(branded, ['stack.gap.normal', 'stack.gap.spacious'])!
+  assert.equal(settingLine(brand), 'Brand: Default, Studio and Shop')
+  assert.equal(sameText(brand), 'Same as Default')
+  assert.equal(brand.at('stack.gap.normal', 'studio'), '{base.size.24}')
 })

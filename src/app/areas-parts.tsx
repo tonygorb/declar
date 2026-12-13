@@ -34,7 +34,7 @@ export const copy = (text: string) => { void navigator.clipboard?.writeText(text
 
 // ---------- The panel table (system.ptable): a block per group, the mode names over their columns, no header row (D022)
 export type Cells = { key: string; cells: ReactNode[]; removed?: boolean }
-export type TableProps = { cols: string; labels: string[]; groups: { name: string; rows: Cells[] }[]; selected?: string; onSelect?: (key: string) => void
+export type TableProps = { cols: string; labels: string[]; groups: { name: string; rows: Cells[]; labels?: string[] }[]; selected?: string; onSelect?: (key: string) => void
   onEdit?: (key: string) => void; menu?: (key: string, close: () => void) => ReactNode; empty?: ReactNode }
 export function Table({ cols, labels, groups, selected, onSelect, onEdit, menu, empty }: TableProps) {
   const [open, setOpen] = useState('')
@@ -51,7 +51,7 @@ export function Table({ cols, labels, groups, selected, onSelect, onEdit, menu, 
   }
   if (!groups.length) return typeof empty === 'object' && empty ? <>{empty}</> : <div className="pt"><div className="empty">{empty ?? 'Nothing here yet.'}</div></div>
   return <div className="pt" style={{ '--cols': cols } as CSSProperties}>{groups.map(group => <Fragment key={group.name}>
-    {group.name && <div className="gh"><span>{group.name}<small>{group.rows.length}</small></span>{labels.map((label, i) => <span className="hl" key={i}>{label}</span>)}</div>}
+    {group.name && <div className="gh"><span>{group.name}<small>{group.rows.length}</small></span>{(group.labels ?? labels).map((label, i) => <span className="hl" key={i}>{label}</span>)}</div>}
     {group.rows.map(row => {
       const sel = selected === row.key
       return <div key={row.key} className={cx('tr', sel && 'sel')} tabIndex={onSelect ? 0 : undefined} role={onSelect ? 'button' : undefined} aria-pressed={onSelect ? sel : undefined}
