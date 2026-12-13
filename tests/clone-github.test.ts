@@ -77,3 +77,15 @@ test('a pasted github.com link finds that repo, and one you can’t push to says
   assert.equal(await githubRepo('just words'), undefined)
   rmSync(join(root, 'gh', 'state.json'))
 })
+
+test('a clone makes ~/Projects when it isn’t there yet', async () => {
+  const home = process.env.HOME
+  process.env.HOME = join(root, 'bare-home')
+  mkdirSync(process.env.HOME, { recursive: true })
+  try {
+    const place = clonePlace('tester/site').path
+    assert.equal(place, join(root, 'bare-home', 'Projects', 'site'))
+    await cloneRepo({ slug: 'tester/site', path: place })
+    assert.ok(existsSync(join(place, '.git')))
+  } finally { process.env.HOME = home }
+})

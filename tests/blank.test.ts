@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, realpathSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -56,4 +56,16 @@ test('Start from references drafts into a new folder: Git, no system yet, and no
   assert.ok(!existsSync(join(repo.path, '.declar')))
   assert.equal(threads(repo).length, 0)
   assert.throws(() => createFolder({ path: join(root, 'home', 'Projects', 'refs') }), /already has files/)
+})
+
+test('Start blank makes ~/Projects when it isn’t there yet (first-run stress test, 13 Dec)', () => {
+  const home = process.env.HOME
+  process.env.HOME = join(root, 'bare-home')
+  mkdirSync(process.env.HOME, { recursive: true })
+  try {
+    assert.ok(!existsSync(join(process.env.HOME, 'Projects')))
+    const made = createBlank({})
+    assert.equal(made.repo.path, join(realpathSync(process.env.HOME), 'Projects', 'my-system'))
+    assert.ok(existsSync(join(process.env.HOME, 'Projects')))
+  } finally { process.env.HOME = home }
 })

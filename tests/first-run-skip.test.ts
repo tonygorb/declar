@@ -40,3 +40,30 @@ test('the agent picked from the menu Send opened sends the message; other picks 
   assert.equal(sendsOnPick(true, { state: 'signed-out' }), false, 'an agent that is not signed in waits')
   assert.equal(sendsOnPick(true, undefined), false)
 })
+
+test('first run: a pasted ~ path is the home folder’s, and initials skip leading punctuation', async () => {
+  const { homedir } = await import('node:os')
+  const { initialOf } = await import('../shared/workspace.ts')
+  assert.equal(initialOf('<Tom'), 'T')
+  assert.equal(initialOf('  @ana'), 'A')
+  assert.equal(initialOf('42 labs'), '4')
+  assert.equal(initialOf('***'), '')
+  // ~ alone and ~/… expand; a ~ inside a name does not
+  assert.throws(() => store.getRepo('~/declar-no-such-folder-' + Date.now()), /Choose an existing Git repository folder/)
+  // A home of the test's own, so nothing is made in the real one
+  const home = process.env.HOME
+  process.env.HOME = join(root, 'home')
+  try {
+    const inHome = join(homedir(), 'app')
+    mkdirSync(inHome, { recursive: true })
+    execFileSync('git', ['init', '-b', 'main'], { cwd: inHome, stdio: 'ignore' })
+    assert.equal(store.getRepo('~/app').path, store.getRepo(inHome).path)
+  } finally { process.env.HOME = home }
+})
+
+test('a model picked in the first run is kept only with OpenCode', () => {
+  const base = { name: 'Tom', theme: 'system' as const }
+  assert.equal(store.setProfile({ ...base, provider: 'opencode', model: 'ollama/qwen3-coder' }).model, 'ollama/qwen3-coder')
+  assert.equal(store.setProfile({ ...base, provider: 'claude', model: 'ollama/qwen3-coder' }).model, undefined)
+  assert.throws(() => store.setProfile({ ...base, provider: 'opencode', model: '--danger' }))
+})

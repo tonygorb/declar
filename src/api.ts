@@ -34,9 +34,10 @@ export const exampleThreads: Thread[] = [{
 }]
 
 export async function request<T>(path: string, payload?: unknown): Promise<T> {
+  // A stopped server fails the fetch itself: say so in the app's words, not the browser's "Failed to fetch"
   const res = await fetch(path, payload === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-  })
+  }).catch(() => { throw new Error('The local Declar service is unavailable.') })
   if (!res.headers.get('content-type')?.includes('application/json')) throw new Error('The local Declar service is unavailable.')
   const data = await res.json()
   if (!res.ok) throw new Error(data.error || 'This action did not complete.')

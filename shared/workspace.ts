@@ -9,10 +9,11 @@ export const signInCommands = { claude: 'claude auth login', codex: 'codex login
 // The name is Declar's own, asked in the first run and kept on this computer (D063); the photo is one the person added here.
 // GitHub is optional: it brings only its photo (when none is added here) and Publish.
 // noAgent: the agent question was skipped in the first run (D068); Declar asks for one the first time a message is sent
-export type Profile = { name: string; initials: string; theme: 'system' | 'light' | 'dark'; provider: Provider; photo?: string; noAgent?: boolean }
+// model: the model the agent runs (OpenCode's provider/model), when one was picked for it (First run 1b)
+export type Profile = { name: string; initials: string; theme: 'system' | 'light' | 'dark'; provider: Provider; photo?: string; noAgent?: boolean; model?: string }
 export const defaultProfile: Profile = { name: '', initials: '', theme: 'system', provider: 'claude' }
 /** The initial an avatar shows until a photo is added (D063): the name's first letter. */
-export const initialOf = (name: string) => [...name.trim().replace(/^@/, '')][0]?.toUpperCase() ?? ''
+export const initialOf = (name: string) => [...name.trim()].find(c => /[\p{L}\p{N}]/u.test(c))?.toUpperCase() ?? ''
 
 export type Repo = { id: string; path: string; name: string; branch: string; opened?: string }
 export type Workspace = { repo: Repo; initialized: boolean; system: System; revision: string; proposals: Proposal[]; remote?: string; library?: string }

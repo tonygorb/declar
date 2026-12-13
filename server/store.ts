@@ -19,7 +19,8 @@ export const gitSync = (cwd: string, ...args: string[]) => execFileSync('git', a
 
 export function getRepo(path: string): Repo {
   let root: string
-  try { root = realpathSync(gitSync(resolve(path), 'rev-parse', '--show-toplevel')) }
+  // A pasted ~/Projects/app is the home folder's, as in a terminal
+  try { root = realpathSync(gitSync(resolve(path.replace(/^~(?=\/|$)/, homedir())), 'rev-parse', '--show-toplevel')) }
   catch { throw new Error('Choose an existing Git repository folder.') }
   let branch: string
   try { branch = gitSync(root, 'symbolic-ref', '--quiet', '--short', 'HEAD') }
@@ -109,8 +110,10 @@ export function setGithubOff(off: boolean) {
 export function setProfile(input: unknown) {
   const parsed = z.object({ name: z.string().trim().max(70), theme: z.enum(['system', 'light', 'dark']), provider: z.enum(providers),
     // A photo added on this computer, already cut to a small square in the browser
-    photo: z.string().max(400_000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/).optional(), noAgent: z.boolean().optional() }).parse(input)
-  const profile: Profile = { ...parsed, noAgent: parsed.noAgent || undefined, initials: initialOf(parsed.name) }
+    photo: z.string().max(400_000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/).optional(), noAgent: z.boolean().optional(),
+    // A model the agent runs, in OpenCode's provider/model form (First run 1b: ollama/qwen3-coder); kept only with OpenCode
+    model: z.string().regex(/^[\w.-]+\/[\w.:/-]+$/).max(120).optional() }).parse(input)
+  const profile: Profile = { ...parsed, noAgent: parsed.noAgent || undefined, model: parsed.provider === 'opencode' ? parsed.model : undefined, initials: initialOf(parsed.name) }
   withLock(join(dataPath, 'settings.lock'), () => write(settingsPath, { ...settings(), profile }))
   return profile
 }

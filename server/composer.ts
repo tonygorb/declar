@@ -401,7 +401,8 @@ function opencode(turn: Turn): Promise<void> {
     ...(turn.useSystem ? { mcp: { servers: { declar: { type: 'local', command: [server.command, ...server.args], codemode: false } } } } : {}),
     permissions: [{ action: '*', resource: '*', effect: 'deny' }, ...(turn.useSystem ? [{ action: 'declar_*', resource: '*', effect: 'allow' }] : [])]
   }
-  const args = ['run', '--standalone', '--format', 'json', ...(session ? ['--session', session] : []), text]
+  const model = getSettings().profile.model
+  const args = ['run', '--standalone', '--format', 'json', ...(model ? ['--model', model] : []), ...(session ? ['--session', session] : []), text]
   return new Promise((resolve, reject) => {
     let completed = false
     const finish = (error?: string) => {
