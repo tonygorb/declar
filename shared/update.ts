@@ -10,13 +10,13 @@ import { valueText } from './tokens.ts'
 type Json = Record<string, unknown>
 
 /** The token's source definition in a mode, as written (an alias as its alias text), without formatting (shared/reimport.ts) */
-function valueAt(system: System, id: string, mode?: string): string {
+export function valueAt(system: System, id: string, mode?: string): string {
   const entry = Object.hasOwn(system.tokens, id) ? system.tokens[id] : system.unread?.[id]
   const value = entry && mode && 'modes' in entry && entry.modes && Object.hasOwn(entry.modes, mode) ? (entry.modes as Json)[mode] : entry?.value
   return JSON.stringify(plainValue(value))
 }
 /** The same value with every alias followed (inside composites too), to tell a refactor from a change */
-function resolvedAt(system: System, id: string, mode?: string): string {
+export function resolvedAt(system: System, id: string, mode?: string): string {
   const follow = (value: unknown, depth: number): unknown => {
     if (Array.isArray(value)) return value.map(inner => follow(inner, depth + 1))
     if (depth < 20 && typeof value === 'string' && /^\{[^{}]+\}$/.test(value)) {

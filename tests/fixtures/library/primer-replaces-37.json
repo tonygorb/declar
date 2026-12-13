@@ -1,0 +1,4229 @@
+{
+  "from": "Primer 11.0.0 (@primer/primitives)",
+  "to": "Primer 11.10.1",
+  "rule": "Each token’s own source definition, as written, in every theme; an alias compares as its alias text; formatting is never a change (PRD section 4, 13 Dec 21:07).",
+  "counts": {
+    "replaced": 37,
+    "added": 201,
+    "unchanged": 1250,
+    "kept": 7,
+    "areas": {
+      "Color": 19,
+      "Radius and borders": 1,
+      "Typography": 10,
+      "Elevation": 6,
+      "Other": 1
+    },
+    "tabs": {
+      "Light and Dark": 19,
+      "All themes": 37
+    }
+  },
+  "themes": [
+    "Light",
+    "Dark",
+    "Light colorblind",
+    "Dark colorblind",
+    "Light tritanopia",
+    "Dark tritanopia",
+    "Dark dimmed",
+    "Light high contrast",
+    "Dark high contrast",
+    "Light colorblind high contrast",
+    "Dark colorblind high contrast",
+    "Light tritanopia high contrast",
+    "Dark tritanopia high contrast",
+    "Dark dimmed high contrast"
+  ],
+  "tokens": [
+    {
+      "id": "bgColor.closed.muted",
+      "name": "bgColor-closed-muted",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Dark tritanopia high contrast"
+      ],
+      "definition": {
+        "Dark tritanopia high contrast": {
+          "before": "{bgColor.danger.muted}",
+          "after": "#2128301a"
+        }
+      },
+      "value": {
+        "Dark tritanopia high contrast": {
+          "before": "#ff80801a",
+          "after": "#2128301a"
+        }
+      }
+    },
+    {
+      "id": "bgColor.danger.muted",
+      "name": "bgColor-danger-muted",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Dark colorblind high contrast"
+      ],
+      "definition": {
+        "Dark colorblind high contrast": {
+          "before": "#ff80801a",
+          "after": "#f48b251a"
+        }
+      },
+      "value": {
+        "Dark colorblind high contrast": {
+          "before": "#ff80801a",
+          "after": "#f48b251a"
+        }
+      }
+    },
+    {
+      "id": "bgColor.severe.muted",
+      "name": "bgColor-severe-muted",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Dark tritanopia high contrast"
+      ],
+      "definition": {
+        "Dark tritanopia high contrast": {
+          "before": "#f48b251a",
+          "after": "#ff80801a"
+        }
+      },
+      "value": {
+        "Dark tritanopia high contrast": {
+          "before": "#f48b251a",
+          "after": "#ff80801a"
+        }
+      }
+    },
+    {
+      "id": "borderColor.danger.muted",
+      "name": "borderColor-danger-muted",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Light colorblind"
+      ],
+      "definition": {
+        "Light colorblind": {
+          "before": "{base.color.orange.0}",
+          "after": "#fb8f4466"
+        }
+      },
+      "value": {
+        "Light colorblind": {
+          "before": "#fff1e5ff",
+          "after": "#fb8f4466"
+        }
+      }
+    },
+    {
+      "id": "borderColor.severe.emphasis",
+      "name": "borderColor-severe-emphasis",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Dark tritanopia high contrast"
+      ],
+      "definition": {
+        "Dark tritanopia high contrast": {
+          "before": "{base.color.orange.5}",
+          "after": "{base.color.red.5}"
+        }
+      },
+      "value": {
+        "Dark tritanopia high contrast": {
+          "before": "#e7811dff",
+          "after": "#ff6a69ff"
+        }
+      }
+    },
+    {
+      "id": "borderColor.severe.muted",
+      "name": "borderColor-severe-muted",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Light colorblind high contrast"
+      ],
+      "definition": {
+        "Light colorblind high contrast": {
+          "before": "#dc6d1a66",
+          "after": "{base.color.orange.3}"
+        }
+      },
+      "value": {
+        "Light colorblind high contrast": {
+          "before": "#dc6d1a66",
+          "after": "#dc6d1aff"
+        }
+      }
+    },
+    {
+      "id": "button.danger.fgColor.disabled",
+      "name": "button-danger-fgColor-disabled",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Light high contrast"
+      ],
+      "definition": {
+        "Light high contrast": {
+          "before": "#86061d80",
+          "after": "#960d1e80"
+        }
+      },
+      "value": {
+        "Light high contrast": {
+          "before": "#86061d80",
+          "after": "#960d1e80"
+        }
+      }
+    },
+    {
+      "id": "buttonCounter.danger.fgColor.disabled",
+      "name": "buttonCounter-danger-fgColor-disabled",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Light high contrast"
+      ],
+      "definition": {
+        "Light high contrast": {
+          "before": "#86061d80",
+          "after": "#960d1e80"
+        }
+      },
+      "value": {
+        "Light high contrast": {
+          "before": "#86061d80",
+          "after": "#960d1e80"
+        }
+      }
+    },
+    {
+      "id": "color.prettylights.syntax.invalid.illegal.bg",
+      "name": "color-prettylights-syntax-invalid-illegal-bg",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Light",
+        "Dark",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": "{base.color.red.7}",
+          "after": "{prettylights.syntax.invalidIllegal.bg}"
+        },
+        "Dark": {
+          "before": "{base.color.red.7}",
+          "after": "{prettylights.syntax.invalidIllegal.bg}"
+        },
+        "Light colorblind": {
+          "before": "{base.color.orange.7}",
+          "after": "{prettylights.syntax.invalidIllegal.bg}"
+        },
+        "Dark colorblind": {
+          "before": "{base.color.orange.7}",
+          "after": "{prettylights.syntax.invalidIllegal.bg}"
+        },
+        "Light tritanopia": {
+          "before": "{base.color.red.7}",
+          "after": "{prettylights.syntax.invalidIllegal.bg}"
+        },
+        "Dark tritanopia": {
+          "before": "{base.color.red.7}",
+          "after": "{prettylights.syntax.invalidIllegal.bg}"
+        },
+        "Dark dimmed": {
+          "before": "{base.color.red.7}",
+          "after": "{prettylights.syntax.invalidIllegal.bg}"
+        },
+        "Light high contrast": {
+          "before": "{base.color.red.7}",
+          "after": "{prettylights.syntax.invalidIllegal.bg}"
+        },
+        "Dark high contrast": {
+          "before": "{base.color.red.7}",
+          "after": "{prettylights.syntax.invalidIllegal.bg}"
+        },
+        "Light colorblind high contrast": {
+          "before": "{base.color.orange.7}",
+          "after": "{prettylights.syntax.invalidIllegal.bg}"
+        },
+        "Dark colorblind high contrast": {
+          "before": "{base.color.orange.7}",
+          "after": "{prettylights.syntax.invalidIllegal.bg}"
+        },
+        "Light tritanopia high contrast": {
+          "before": "{base.color.red.7}",
+          "after": "{prettylights.syntax.invalidIllegal.bg}"
+        },
+        "Dark tritanopia high contrast": {
+          "before": "{base.color.red.7}",
+          "after": "{prettylights.syntax.invalidIllegal.bg}"
+        },
+        "Dark dimmed high contrast": {
+          "before": "{base.color.red.7}",
+          "after": "{prettylights.syntax.invalidIllegal.bg}"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": "#82071eff",
+          "after": "#ffebe9ff"
+        },
+        "Dark": {
+          "before": "#8e1519ff",
+          "after": "#f851491a"
+        }
+      }
+    },
+    {
+      "id": "color.prettylights.syntax.invalid.illegal.text",
+      "name": "color-prettylights-syntax-invalid-illegal-text",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Light",
+        "Dark",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": "{base.color.neutral.1}",
+          "after": "{prettylights.syntax.invalidIllegal.text}"
+        },
+        "Dark": {
+          "before": "{base.color.neutral.12}",
+          "after": "{prettylights.syntax.invalidIllegal.text}"
+        },
+        "Light colorblind": {
+          "before": "{base.color.neutral.1}",
+          "after": "{prettylights.syntax.invalidIllegal.text}"
+        },
+        "Dark colorblind": {
+          "before": "#f0f6fcff",
+          "after": "{prettylights.syntax.invalidIllegal.text}"
+        },
+        "Light tritanopia": {
+          "before": "{base.color.neutral.1}",
+          "after": "{prettylights.syntax.invalidIllegal.text}"
+        },
+        "Dark tritanopia": {
+          "before": "#f0f6fcff",
+          "after": "{prettylights.syntax.invalidIllegal.text}"
+        },
+        "Dark dimmed": {
+          "before": "#f0f6fcff",
+          "after": "{prettylights.syntax.invalidIllegal.text}"
+        },
+        "Light high contrast": {
+          "before": "{base.color.neutral.1}",
+          "after": "{prettylights.syntax.invalidIllegal.text}"
+        },
+        "Dark high contrast": {
+          "before": "#f0f6fcff",
+          "after": "{prettylights.syntax.invalidIllegal.text}"
+        },
+        "Light colorblind high contrast": {
+          "before": "{base.color.neutral.1}",
+          "after": "{prettylights.syntax.invalidIllegal.text}"
+        },
+        "Dark colorblind high contrast": {
+          "before": "#f0f6fcff",
+          "after": "{prettylights.syntax.invalidIllegal.text}"
+        },
+        "Light tritanopia high contrast": {
+          "before": "{base.color.neutral.1}",
+          "after": "{prettylights.syntax.invalidIllegal.text}"
+        },
+        "Dark tritanopia high contrast": {
+          "before": "#f0f6fcff",
+          "after": "{prettylights.syntax.invalidIllegal.text}"
+        },
+        "Dark dimmed high contrast": {
+          "before": "#f0f6fcff",
+          "after": "{prettylights.syntax.invalidIllegal.text}"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": "#f6f8faff",
+          "after": "#d1242fff"
+        },
+        "Dark": {
+          "before": "#f0f6fcff",
+          "after": "#f85149ff"
+        }
+      }
+    },
+    {
+      "id": "controlKnob.bgColor.rest",
+      "name": "controlKnob-bgColor-rest",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Dark",
+        "Dark colorblind",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Dark high contrast",
+        "Dark colorblind high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Dark": {
+          "before": "{bgColor.inset}",
+          "after": "{base.color.neutral.4}"
+        },
+        "Dark colorblind": {
+          "before": "{base.color.neutral.0}",
+          "after": "#262c36ff"
+        },
+        "Dark tritanopia": {
+          "before": "{base.color.neutral.0}",
+          "after": "#262c36ff"
+        },
+        "Dark dimmed": {
+          "before": "{bgColor.inset}",
+          "after": "{base.color.neutral.5}"
+        },
+        "Dark high contrast": {
+          "before": "{base.color.neutral.0}",
+          "after": "{base.color.neutral.5}"
+        },
+        "Dark colorblind high contrast": {
+          "before": "{base.color.neutral.0}",
+          "after": "{base.color.neutral.5}"
+        },
+        "Dark tritanopia high contrast": {
+          "before": "{base.color.neutral.0}",
+          "after": "{base.color.neutral.5}"
+        },
+        "Dark dimmed high contrast": {
+          "before": "#151b23ff",
+          "after": "{base.color.neutral.5}"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": "#ffffffff",
+          "after": "#ffffffff"
+        },
+        "Dark": {
+          "before": "#010409ff",
+          "after": "#262c36ff"
+        }
+      }
+    },
+    {
+      "id": "controlKnob.borderColor.rest",
+      "name": "controlKnob-borderColor-rest",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Light",
+        "Dark",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed"
+      ],
+      "definition": {
+        "Light": {
+          "before": "{control.borderColor.emphasis}",
+          "after": "{control.borderColor.rest}"
+        },
+        "Dark": {
+          "before": "{control.borderColor.emphasis}",
+          "after": "{control.borderColor.rest}"
+        },
+        "Light colorblind": {
+          "before": "{control.borderColor.emphasis}",
+          "after": "{control.borderColor.rest}"
+        },
+        "Dark colorblind": {
+          "before": "{control.borderColor.emphasis}",
+          "after": "{control.borderColor.rest}"
+        },
+        "Light tritanopia": {
+          "before": "{control.borderColor.emphasis}",
+          "after": "{control.borderColor.rest}"
+        },
+        "Dark tritanopia": {
+          "before": "{control.borderColor.emphasis}",
+          "after": "{control.borderColor.rest}"
+        },
+        "Dark dimmed": {
+          "before": "{control.borderColor.emphasis}",
+          "after": "{control.borderColor.rest}"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": "#818b98ff",
+          "after": "#d1d9e0ff"
+        },
+        "Dark": {
+          "before": "#656c76ff",
+          "after": "#3d444dff"
+        }
+      }
+    },
+    {
+      "id": "controlTrack.bgColor.rest",
+      "name": "controlTrack-bgColor-rest",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Dark",
+        "Dark colorblind",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Dark high contrast",
+        "Dark colorblind high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Dark": {
+          "before": "{base.color.neutral.4}",
+          "after": "{base.color.neutral.0}"
+        },
+        "Dark colorblind": {
+          "before": "#262c36ff",
+          "after": "#010409ff"
+        },
+        "Dark tritanopia": {
+          "before": "#262c36ff",
+          "after": "#010409ff"
+        },
+        "Dark dimmed": {
+          "before": "{base.color.neutral.5}",
+          "after": "{base.color.neutral.2}"
+        },
+        "Dark high contrast": {
+          "before": "{base.color.neutral.5}",
+          "after": "{base.color.neutral.0}"
+        },
+        "Dark colorblind high contrast": {
+          "before": "{base.color.neutral.5}",
+          "after": "{base.color.neutral.0}"
+        },
+        "Dark tritanopia high contrast": {
+          "before": "{base.color.neutral.5}",
+          "after": "{base.color.neutral.0}"
+        },
+        "Dark dimmed high contrast": {
+          "before": "{base.color.neutral.5}",
+          "after": "{base.color.neutral.2}"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": "#e6eaefff",
+          "after": "#e6eaefff"
+        },
+        "Dark": {
+          "before": "#262c36ff",
+          "after": "#010409ff"
+        }
+      }
+    },
+    {
+      "id": "diffBlob.deletionLine.bgColor",
+      "name": "diffBlob-deletionLine-bgColor",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Dark colorblind high contrast"
+      ],
+      "definition": {
+        "Dark colorblind high contrast": {
+          "before": "#ff808033",
+          "after": "#f48b2533"
+        }
+      },
+      "value": {
+        "Dark colorblind high contrast": {
+          "before": "#ff808033",
+          "after": "#f48b2533"
+        }
+      }
+    },
+    {
+      "id": "fgColor.danger",
+      "name": "fgColor-danger",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Light high contrast"
+      ],
+      "definition": {
+        "Light high contrast": {
+          "before": "{base.color.red.6}",
+          "after": "#960d1eff"
+        }
+      },
+      "value": {
+        "Light high contrast": {
+          "before": "#86061dff",
+          "after": "#960d1eff"
+        }
+      }
+    },
+    {
+      "id": "fgColor.done",
+      "name": "fgColor-done",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Dark colorblind",
+        "Light high contrast"
+      ],
+      "definition": {
+        "Dark colorblind": {
+          "before": "#ab7df8ff",
+          "after": "{base.color.neutral.10}"
+        },
+        "Light high contrast": {
+          "before": "{base.color.purple.6}",
+          "after": "#5e2bb4ff"
+        }
+      },
+      "value": {
+        "Dark colorblind": {
+          "before": "#ab7df8ff",
+          "after": "#b7bdc8ff"
+        }
+      }
+    },
+    {
+      "id": "fgColor.success",
+      "name": "fgColor-success",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Light high contrast"
+      ],
+      "definition": {
+        "Light high contrast": {
+          "before": "{base.color.green.6}",
+          "after": "#04591fff"
+        }
+      },
+      "value": {
+        "Light high contrast": {
+          "before": "#024c1aff",
+          "after": "#04591fff"
+        }
+      }
+    },
+    {
+      "id": "focus.outline",
+      "name": "focus-outline",
+      "area": "Radius and borders",
+      "type": "border",
+      "themes": [
+        "Dark dimmed"
+      ],
+      "definition": {
+        "Dark dimmed": {
+          "before": {
+            "color": "{focus.outlineColor}",
+            "style": "solid",
+            "width": "2px"
+          },
+          "after": {
+            "color": "{focus.outline-color}",
+            "style": "solid",
+            "width": "{focus.outline-width}"
+          }
+        }
+      },
+      "value": {
+        "Dark dimmed": {
+          "before": {
+            "color": "#316dcaff",
+            "style": "solid",
+            "width": "2px"
+          },
+          "after": {
+            "color": "#478be6ff",
+            "style": "solid",
+            "width": "2px"
+          }
+        }
+      }
+    },
+    {
+      "id": "focus.outlineColor",
+      "name": "focus-outlineColor",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Dark dimmed"
+      ],
+      "definition": {
+        "Dark dimmed": {
+          "before": "{borderColor.accent.emphasis}",
+          "after": "{focus.outline-color}"
+        }
+      },
+      "value": {
+        "Dark dimmed": {
+          "before": "#316dcaff",
+          "after": "#478be6ff"
+        }
+      }
+    },
+    {
+      "id": "overlay.bgColor",
+      "name": "overlay-bgColor",
+      "area": "Color",
+      "type": "color",
+      "themes": [
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Dark dimmed high contrast": {
+          "before": "{base.color.neutral.0}",
+          "after": "{base.color.neutral.4}"
+        }
+      },
+      "value": {
+        "Dark dimmed high contrast": {
+          "before": "#010409ff",
+          "after": "#262c36ff"
+        }
+      }
+    },
+    {
+      "id": "text.body.lineHeight.medium",
+      "name": "text-body-lineHeight-medium",
+      "area": "Typography",
+      "type": "number",
+      "themes": [
+        "Light",
+        "Dark",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": 1.4285,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark": {
+          "before": 1.4285,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Light colorblind": {
+          "before": 1.4285,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark colorblind": {
+          "before": 1.4285,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Light tritanopia": {
+          "before": 1.4285,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark tritanopia": {
+          "before": 1.4285,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark dimmed": {
+          "before": 1.4285,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Light high contrast": {
+          "before": 1.4285,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark high contrast": {
+          "before": 1.4285,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Light colorblind high contrast": {
+          "before": 1.4285,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark colorblind high contrast": {
+          "before": 1.4285,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Light tritanopia high contrast": {
+          "before": 1.4285,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark tritanopia high contrast": {
+          "before": 1.4285,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark dimmed high contrast": {
+          "before": 1.4285,
+          "after": "{base.text.lineHeight.normal}"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": 1.4285,
+          "after": 1.5
+        },
+        "Dark": {
+          "before": 1.4285,
+          "after": 1.5
+        }
+      }
+    },
+    {
+      "id": "text.body.lineHeight.small",
+      "name": "text-body-lineHeight-small",
+      "area": "Typography",
+      "type": "number",
+      "themes": [
+        "Light",
+        "Dark",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": 1.6666,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark": {
+          "before": 1.6666,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light colorblind": {
+          "before": 1.6666,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark colorblind": {
+          "before": 1.6666,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light tritanopia": {
+          "before": 1.6666,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark tritanopia": {
+          "before": 1.6666,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark dimmed": {
+          "before": 1.6666,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light high contrast": {
+          "before": 1.6666,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark high contrast": {
+          "before": 1.6666,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light colorblind high contrast": {
+          "before": 1.6666,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark colorblind high contrast": {
+          "before": 1.6666,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light tritanopia high contrast": {
+          "before": 1.6666,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark tritanopia high contrast": {
+          "before": 1.6666,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark dimmed high contrast": {
+          "before": 1.6666,
+          "after": "{base.text.lineHeight.relaxed}"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": 1.6666,
+          "after": 1.625
+        },
+        "Dark": {
+          "before": 1.6666,
+          "after": 1.625
+        }
+      }
+    },
+    {
+      "id": "text.caption.lineHeight",
+      "name": "text-caption-lineHeight",
+      "area": "Typography",
+      "type": "number",
+      "themes": [
+        "Light",
+        "Dark",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": 1.3333,
+          "after": "{base.text.lineHeight.tight}"
+        },
+        "Dark": {
+          "before": 1.3333,
+          "after": "{base.text.lineHeight.tight}"
+        },
+        "Light colorblind": {
+          "before": 1.3333,
+          "after": "{base.text.lineHeight.tight}"
+        },
+        "Dark colorblind": {
+          "before": 1.3333,
+          "after": "{base.text.lineHeight.tight}"
+        },
+        "Light tritanopia": {
+          "before": 1.3333,
+          "after": "{base.text.lineHeight.tight}"
+        },
+        "Dark tritanopia": {
+          "before": 1.3333,
+          "after": "{base.text.lineHeight.tight}"
+        },
+        "Dark dimmed": {
+          "before": 1.3333,
+          "after": "{base.text.lineHeight.tight}"
+        },
+        "Light high contrast": {
+          "before": 1.3333,
+          "after": "{base.text.lineHeight.tight}"
+        },
+        "Dark high contrast": {
+          "before": 1.3333,
+          "after": "{base.text.lineHeight.tight}"
+        },
+        "Light colorblind high contrast": {
+          "before": 1.3333,
+          "after": "{base.text.lineHeight.tight}"
+        },
+        "Dark colorblind high contrast": {
+          "before": 1.3333,
+          "after": "{base.text.lineHeight.tight}"
+        },
+        "Light tritanopia high contrast": {
+          "before": 1.3333,
+          "after": "{base.text.lineHeight.tight}"
+        },
+        "Dark tritanopia high contrast": {
+          "before": 1.3333,
+          "after": "{base.text.lineHeight.tight}"
+        },
+        "Dark dimmed high contrast": {
+          "before": 1.3333,
+          "after": "{base.text.lineHeight.tight}"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": 1.3333,
+          "after": 1.25
+        },
+        "Dark": {
+          "before": 1.3333,
+          "after": 1.25
+        }
+      }
+    },
+    {
+      "id": "text.codeBlock.lineHeight",
+      "name": "text-codeBlock-lineHeight",
+      "area": "Typography",
+      "type": "number",
+      "themes": [
+        "Light",
+        "Dark",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": 1.5385,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark": {
+          "before": 1.5385,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Light colorblind": {
+          "before": 1.5385,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark colorblind": {
+          "before": 1.5385,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Light tritanopia": {
+          "before": 1.5385,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark tritanopia": {
+          "before": 1.5385,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark dimmed": {
+          "before": 1.5385,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Light high contrast": {
+          "before": 1.5385,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark high contrast": {
+          "before": 1.5385,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Light colorblind high contrast": {
+          "before": 1.5385,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark colorblind high contrast": {
+          "before": 1.5385,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Light tritanopia high contrast": {
+          "before": 1.5385,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark tritanopia high contrast": {
+          "before": 1.5385,
+          "after": "{base.text.lineHeight.normal}"
+        },
+        "Dark dimmed high contrast": {
+          "before": 1.5385,
+          "after": "{base.text.lineHeight.normal}"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": 1.5385,
+          "after": 1.5
+        },
+        "Dark": {
+          "before": 1.5385,
+          "after": 1.5
+        }
+      }
+    },
+    {
+      "id": "text.display.lineHeight",
+      "name": "text-display-lineHeight",
+      "area": "Typography",
+      "type": "number",
+      "themes": [
+        "Light",
+        "Dark",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": 1.4,
+          "after": "{base.text.lineHeight.snug}"
+        },
+        "Dark": {
+          "before": 1.4,
+          "after": "{base.text.lineHeight.snug}"
+        },
+        "Light colorblind": {
+          "before": 1.4,
+          "after": "{base.text.lineHeight.snug}"
+        },
+        "Dark colorblind": {
+          "before": 1.4,
+          "after": "{base.text.lineHeight.snug}"
+        },
+        "Light tritanopia": {
+          "before": 1.4,
+          "after": "{base.text.lineHeight.snug}"
+        },
+        "Dark tritanopia": {
+          "before": 1.4,
+          "after": "{base.text.lineHeight.snug}"
+        },
+        "Dark dimmed": {
+          "before": 1.4,
+          "after": "{base.text.lineHeight.snug}"
+        },
+        "Light high contrast": {
+          "before": 1.4,
+          "after": "{base.text.lineHeight.snug}"
+        },
+        "Dark high contrast": {
+          "before": 1.4,
+          "after": "{base.text.lineHeight.snug}"
+        },
+        "Light colorblind high contrast": {
+          "before": 1.4,
+          "after": "{base.text.lineHeight.snug}"
+        },
+        "Dark colorblind high contrast": {
+          "before": 1.4,
+          "after": "{base.text.lineHeight.snug}"
+        },
+        "Light tritanopia high contrast": {
+          "before": 1.4,
+          "after": "{base.text.lineHeight.snug}"
+        },
+        "Dark tritanopia high contrast": {
+          "before": 1.4,
+          "after": "{base.text.lineHeight.snug}"
+        },
+        "Dark dimmed high contrast": {
+          "before": 1.4,
+          "after": "{base.text.lineHeight.snug}"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": 1.4,
+          "after": 1.375
+        },
+        "Dark": {
+          "before": 1.4,
+          "after": 1.375
+        }
+      }
+    },
+    {
+      "id": "text.subtitle.lineHeight",
+      "name": "text-subtitle-lineHeight",
+      "area": "Typography",
+      "type": "number",
+      "themes": [
+        "Light",
+        "Dark",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light colorblind": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark colorblind": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light tritanopia": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark tritanopia": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark dimmed": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light high contrast": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark high contrast": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light colorblind high contrast": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark colorblind high contrast": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light tritanopia high contrast": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark tritanopia high contrast": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark dimmed high contrast": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": 1.6,
+          "after": 1.625
+        },
+        "Dark": {
+          "before": 1.6,
+          "after": 1.625
+        }
+      }
+    },
+    {
+      "id": "text.title.lineHeight.medium",
+      "name": "text-title-lineHeight-medium",
+      "area": "Typography",
+      "type": "number",
+      "themes": [
+        "Light",
+        "Dark",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light colorblind": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark colorblind": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light tritanopia": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark tritanopia": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark dimmed": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light high contrast": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark high contrast": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light colorblind high contrast": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark colorblind high contrast": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Light tritanopia high contrast": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark tritanopia high contrast": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        },
+        "Dark dimmed high contrast": {
+          "before": 1.6,
+          "after": "{base.text.lineHeight.relaxed}"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": 1.6,
+          "after": 1.625
+        },
+        "Dark": {
+          "before": 1.6,
+          "after": 1.625
+        }
+      }
+    },
+    {
+      "id": "shadow.floating.large",
+      "name": "shadow-floating-large",
+      "area": "Elevation",
+      "type": "shadow",
+      "themes": [
+        "Light high contrast",
+        "Light colorblind high contrast",
+        "Light tritanopia high contrast"
+      ],
+      "definition": {
+        "Light high contrast": {
+          "before": [
+            {
+              "alpha": 0,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.24,
+              "blur": "80px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "40px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 1,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.24,
+              "blur": "80px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "40px",
+              "spread": 0
+            }
+          ]
+        },
+        "Light colorblind high contrast": {
+          "before": [
+            {
+              "alpha": 0,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.24,
+              "blur": "80px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "40px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 1,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.24,
+              "blur": "80px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "40px",
+              "spread": 0
+            }
+          ]
+        },
+        "Light tritanopia high contrast": {
+          "before": [
+            {
+              "alpha": 0,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.24,
+              "blur": "80px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "40px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 1,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.24,
+              "blur": "80px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "40px",
+              "spread": 0
+            }
+          ]
+        }
+      },
+      "value": {
+        "Light high contrast": {
+          "before": [
+            {
+              "alpha": 0,
+              "blur": 0,
+              "color": "#454c54ff",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.24,
+              "blur": "80px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "40px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 1,
+              "blur": 0,
+              "color": "#454c54ff",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.24,
+              "blur": "80px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "40px",
+              "spread": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "shadow.floating.medium",
+      "name": "shadow-floating-medium",
+      "area": "Elevation",
+      "type": "shadow",
+      "themes": [
+        "Light high contrast",
+        "Light colorblind high contrast",
+        "Light tritanopia high contrast"
+      ],
+      "definition": {
+        "Light high contrast": {
+          "before": [
+            {
+              "alpha": 0,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "16px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "8px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "32px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "4px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "48px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "24px",
+              "spread": "-12px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "96px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "48px",
+              "spread": "-24px"
+            }
+          ],
+          "after": [
+            {
+              "alpha": 1,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "16px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "8px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "32px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "4px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "48px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "24px",
+              "spread": "-12px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "96px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "48px",
+              "spread": "-24px"
+            }
+          ]
+        },
+        "Light colorblind high contrast": {
+          "before": [
+            {
+              "alpha": 0,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "16px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "8px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "32px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "4px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "48px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "24px",
+              "spread": "-12px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "96px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "48px",
+              "spread": "-24px"
+            }
+          ],
+          "after": [
+            {
+              "alpha": 1,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "16px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "8px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "32px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "4px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "48px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "24px",
+              "spread": "-12px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "96px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "48px",
+              "spread": "-24px"
+            }
+          ]
+        },
+        "Light tritanopia high contrast": {
+          "before": [
+            {
+              "alpha": 0,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "16px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "8px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "32px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "4px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "48px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "24px",
+              "spread": "-12px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "96px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "48px",
+              "spread": "-24px"
+            }
+          ],
+          "after": [
+            {
+              "alpha": 1,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "16px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "8px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "32px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "4px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "48px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "24px",
+              "spread": "-12px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "96px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "48px",
+              "spread": "-24px"
+            }
+          ]
+        }
+      },
+      "value": {
+        "Light high contrast": {
+          "before": [
+            {
+              "alpha": 0,
+              "blur": 0,
+              "color": "#454c54ff",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "16px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "8px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "32px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "4px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "48px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "24px",
+              "spread": "-12px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "96px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "48px",
+              "spread": "-24px"
+            }
+          ],
+          "after": [
+            {
+              "alpha": 1,
+              "blur": 0,
+              "color": "#454c54ff",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "16px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "8px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "32px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "4px",
+              "spread": "-4px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "48px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "24px",
+              "spread": "-12px"
+            },
+            {
+              "alpha": 0.08,
+              "blur": "96px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "48px",
+              "spread": "-24px"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "shadow.floating.small",
+      "name": "shadow-floating-small",
+      "area": "Elevation",
+      "type": "shadow",
+      "themes": [
+        "Light",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": [
+            {
+              "alpha": 0.5,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.25,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        },
+        "Light colorblind": {
+          "before": [
+            {
+              "alpha": 0.5,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.25,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark colorblind": {
+          "before": [
+            {
+              "alpha": 0.5,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.25,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        },
+        "Light tritanopia": {
+          "before": [
+            {
+              "alpha": 0.5,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.25,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark tritanopia": {
+          "before": [
+            {
+              "alpha": 0.5,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.25,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark dimmed": {
+          "before": [
+            {
+              "alpha": 0.5,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.25,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        },
+        "Light high contrast": {
+          "before": [
+            {
+              "alpha": 0.5,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.25,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark high contrast": {
+          "before": [
+            {
+              "alpha": 0.5,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.25,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        },
+        "Light colorblind high contrast": {
+          "before": [
+            {
+              "alpha": 0.5,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.25,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark colorblind high contrast": {
+          "before": [
+            {
+              "alpha": 0.5,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.25,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        },
+        "Light tritanopia high contrast": {
+          "before": [
+            {
+              "alpha": 0.5,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.25,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark tritanopia high contrast": {
+          "before": [
+            {
+              "alpha": 0.5,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.25,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark dimmed high contrast": {
+          "before": [
+            {
+              "alpha": 0.5,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.25,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        }
+      },
+      "value": {
+        "Light": {
+          "before": [
+            {
+              "alpha": 0.5,
+              "blur": 0,
+              "color": "#d1d9e080",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.25,
+              "blur": 0,
+              "color": "#d1d9e080",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.04,
+              "blur": "12px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.12,
+              "blur": "18px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark": {
+          "before": [
+            {
+              "alpha": 1,
+              "blur": 0,
+              "color": "#3d444db3",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.4,
+              "blur": "12px",
+              "color": "#010409ff",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.4,
+              "blur": "18px",
+              "color": "#010409ff",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 1,
+              "blur": 0,
+              "color": "#3d444db3",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.4,
+              "blur": "12px",
+              "color": "#010409ff",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": "-3px"
+            },
+            {
+              "alpha": 0.4,
+              "blur": "18px",
+              "color": "#010409ff",
+              "offsetX": 0,
+              "offsetY": "6px",
+              "spread": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "shadow.floating.xlarge",
+      "name": "shadow-floating-xlarge",
+      "area": "Elevation",
+      "type": "shadow",
+      "themes": [
+        "Light high contrast",
+        "Light colorblind high contrast",
+        "Light tritanopia high contrast"
+      ],
+      "definition": {
+        "Light high contrast": {
+          "before": [
+            {
+              "alpha": 0,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.32,
+              "blur": "112px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "56px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 1,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.32,
+              "blur": "112px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "56px",
+              "spread": 0
+            }
+          ]
+        },
+        "Light colorblind high contrast": {
+          "before": [
+            {
+              "alpha": 0,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.32,
+              "blur": "112px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "56px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 1,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.32,
+              "blur": "112px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "56px",
+              "spread": 0
+            }
+          ]
+        },
+        "Light tritanopia high contrast": {
+          "before": [
+            {
+              "alpha": 0,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.32,
+              "blur": "112px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "56px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 1,
+              "blur": 0,
+              "color": "{overlay.borderColor}",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.32,
+              "blur": "112px",
+              "color": "{base.color.neutral.12}",
+              "offsetX": 0,
+              "offsetY": "56px",
+              "spread": 0
+            }
+          ]
+        }
+      },
+      "value": {
+        "Light high contrast": {
+          "before": [
+            {
+              "alpha": 0,
+              "blur": 0,
+              "color": "#454c54ff",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.32,
+              "blur": "112px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "56px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 1,
+              "blur": 0,
+              "color": "#454c54ff",
+              "offsetX": 0,
+              "offsetY": 0,
+              "spread": "1px"
+            },
+            {
+              "alpha": 0.32,
+              "blur": "112px",
+              "color": "#25292eff",
+              "offsetX": 0,
+              "offsetY": "56px",
+              "spread": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "shadow.resting.small",
+      "name": "shadow-resting-small",
+      "area": "Elevation",
+      "type": "shadow",
+      "themes": [
+        "Light",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": [
+            {
+              "alpha": 0.06,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.06,
+              "blur": "3px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.04,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.03,
+              "blur": "2px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        },
+        "Light colorblind": {
+          "before": [
+            {
+              "alpha": 0.06,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.06,
+              "blur": "3px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.04,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.03,
+              "blur": "2px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark colorblind": {
+          "before": [
+            {
+              "alpha": 0.06,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.06,
+              "blur": "3px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.04,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.03,
+              "blur": "2px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        },
+        "Light tritanopia": {
+          "before": [
+            {
+              "alpha": 0.06,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.06,
+              "blur": "3px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.04,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.03,
+              "blur": "2px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark tritanopia": {
+          "before": [
+            {
+              "alpha": 0.06,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.06,
+              "blur": "3px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.04,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.03,
+              "blur": "2px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark dimmed": {
+          "before": [
+            {
+              "alpha": 0.06,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.06,
+              "blur": "3px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.04,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.03,
+              "blur": "2px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        },
+        "Light high contrast": {
+          "before": [
+            {
+              "alpha": 0.06,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.06,
+              "blur": "3px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.04,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.03,
+              "blur": "2px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark high contrast": {
+          "before": [
+            {
+              "alpha": 0.06,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.06,
+              "blur": "3px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.04,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.03,
+              "blur": "2px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        },
+        "Light colorblind high contrast": {
+          "before": [
+            {
+              "alpha": 0.06,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.06,
+              "blur": "3px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.04,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.03,
+              "blur": "2px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark colorblind high contrast": {
+          "before": [
+            {
+              "alpha": 0.06,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.06,
+              "blur": "3px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.04,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.03,
+              "blur": "2px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        },
+        "Light tritanopia high contrast": {
+          "before": [
+            {
+              "alpha": 0.06,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.06,
+              "blur": "3px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.04,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.03,
+              "blur": "2px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark tritanopia high contrast": {
+          "before": [
+            {
+              "alpha": 0.06,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.06,
+              "blur": "3px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.04,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.03,
+              "blur": "2px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark dimmed high contrast": {
+          "before": [
+            {
+              "alpha": 0.06,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.06,
+              "blur": "3px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.04,
+              "blur": "1px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.03,
+              "blur": "2px",
+              "color": "{base.color.neutral.13}",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        }
+      },
+      "value": {
+        "Light": {
+          "before": [
+            {
+              "alpha": 0.06,
+              "blur": "1px",
+              "color": "#1f2328ff",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.06,
+              "blur": "3px",
+              "color": "#1f2328ff",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.04,
+              "blur": "1px",
+              "color": "#1f2328ff",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.03,
+              "blur": "2px",
+              "color": "#1f2328ff",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        },
+        "Dark": {
+          "before": [
+            {
+              "alpha": 0.6,
+              "blur": "1px",
+              "color": "#010409ff",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.6,
+              "blur": "3px",
+              "color": "#010409ff",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ],
+          "after": [
+            {
+              "alpha": 0.6,
+              "blur": "1px",
+              "color": "#010409ff",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            },
+            {
+              "alpha": 0.6,
+              "blur": "3px",
+              "color": "#010409ff",
+              "inset": false,
+              "offsetX": 0,
+              "offsetY": "1px",
+              "spread": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "shadow.resting.xsmall",
+      "name": "shadow-resting-xsmall",
+      "area": "Elevation",
+      "type": "shadow",
+      "themes": [
+        "Light",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": {
+            "alpha": 0.06,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.05,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        },
+        "Light colorblind": {
+          "before": {
+            "alpha": 0.06,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.05,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        },
+        "Dark colorblind": {
+          "before": {
+            "alpha": 0.06,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.05,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        },
+        "Light tritanopia": {
+          "before": {
+            "alpha": 0.06,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.05,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        },
+        "Dark tritanopia": {
+          "before": {
+            "alpha": 0.06,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.05,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        },
+        "Dark dimmed": {
+          "before": {
+            "alpha": 0.06,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.05,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        },
+        "Light high contrast": {
+          "before": {
+            "alpha": 0.06,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.05,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        },
+        "Dark high contrast": {
+          "before": {
+            "alpha": 0.06,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.05,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        },
+        "Light colorblind high contrast": {
+          "before": {
+            "alpha": 0.06,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.05,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        },
+        "Dark colorblind high contrast": {
+          "before": {
+            "alpha": 0.06,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.05,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        },
+        "Light tritanopia high contrast": {
+          "before": {
+            "alpha": 0.06,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.05,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        },
+        "Dark tritanopia high contrast": {
+          "before": {
+            "alpha": 0.06,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.05,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        },
+        "Dark dimmed high contrast": {
+          "before": {
+            "alpha": 0.06,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.05,
+            "blur": "1px",
+            "color": "{base.color.neutral.13}",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        }
+      },
+      "value": {
+        "Light": {
+          "before": {
+            "alpha": 0.06,
+            "blur": "1px",
+            "color": "#1f2328ff",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.05,
+            "blur": "1px",
+            "color": "#1f2328ff",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        },
+        "Dark": {
+          "before": {
+            "alpha": 0.8,
+            "blur": "1px",
+            "color": "#010409ff",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          },
+          "after": {
+            "alpha": 0.8,
+            "blur": "1px",
+            "color": "#010409ff",
+            "inset": false,
+            "offsetX": 0,
+            "offsetY": "1px",
+            "spread": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "viewportRange.narrowLandscape",
+      "name": "viewportRange-narrowLandscape",
+      "area": "Other",
+      "type": "custom-viewportRange",
+      "themes": [
+        "Light",
+        "Dark",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        },
+        "Dark": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        },
+        "Light colorblind": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        },
+        "Dark colorblind": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        },
+        "Light tritanopia": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        },
+        "Dark tritanopia": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        },
+        "Dark dimmed": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        },
+        "Light high contrast": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        },
+        "Dark high contrast": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        },
+        "Light colorblind high contrast": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        },
+        "Dark colorblind high contrast": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        },
+        "Light tritanopia high contrast": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        },
+        "Dark tritanopia high contrast": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        },
+        "Dark dimmed high contrast": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        },
+        "Dark": {
+          "before": "(max-width: calc({breakpoint.large} - 0.02px) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))",
+          "after": "((max-width: calc({breakpoint.large} - 0.02px)) and (max-height: calc({breakpoint.small} - 0.02px)) and (orientation: landscape))"
+        }
+      }
+    },
+    {
+      "id": "fontStack.sansSerif",
+      "name": "fontStack-sansSerif",
+      "area": "Typography",
+      "type": "fontFamily",
+      "themes": [
+        "Light",
+        "Dark",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light colorblind": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark colorblind": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light tritanopia": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark tritanopia": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark dimmed": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light colorblind high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark colorblind high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light tritanopia high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark tritanopia high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark dimmed high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        }
+      }
+    },
+    {
+      "id": "fontStack.sansSerifDisplay",
+      "name": "fontStack-sansSerifDisplay",
+      "area": "Typography",
+      "type": "fontFamily",
+      "themes": [
+        "Light",
+        "Dark",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light colorblind": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark colorblind": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light tritanopia": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark tritanopia": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark dimmed": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light colorblind high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark colorblind high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light tritanopia high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark tritanopia high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark dimmed high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        }
+      }
+    },
+    {
+      "id": "fontStack.system",
+      "name": "fontStack-system",
+      "area": "Typography",
+      "type": "fontFamily",
+      "themes": [
+        "Light",
+        "Dark",
+        "Light colorblind",
+        "Dark colorblind",
+        "Light tritanopia",
+        "Dark tritanopia",
+        "Dark dimmed",
+        "Light high contrast",
+        "Dark high contrast",
+        "Light colorblind high contrast",
+        "Dark colorblind high contrast",
+        "Light tritanopia high contrast",
+        "Dark tritanopia high contrast",
+        "Dark dimmed high contrast"
+      ],
+      "definition": {
+        "Light": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light colorblind": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark colorblind": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light tritanopia": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark tritanopia": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark dimmed": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light colorblind high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark colorblind high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Light tritanopia high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark tritanopia high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark dimmed high contrast": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        }
+      },
+      "value": {
+        "Light": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        },
+        "Dark": {
+          "before": "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'",
+          "after": "'Mona Sans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Backtick Fix', 'Noto Sans', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'"
+        }
+      }
+    }
+  ]
+}
