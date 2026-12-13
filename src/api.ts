@@ -63,6 +63,8 @@ export const api = {
   chooseFolder: (prompt?: 'repo' | 'system' | 'app') => request<{ path?: string }>('/api/choose-folder', { prompt }),
   // Clone from GitHub (frame clone-github)
   githubRepo: (q: string) => request<{ repo: { slug: string; private: boolean; local?: string; canPush?: boolean } | null }>('/api/github/repo?q=' + encodeURIComponent(q)),
+  githubOwners: () => request<{ state: 'ready'; login: string; owners: string[] } | { state: 'signed-out' | 'no-gh' | 'off' }>('/api/github/owners'),
+  githubOwnerRepos: (owner: string, yours: boolean) => request<{ slug: string; private: boolean; local?: string }[]>('/api/github/owner-repos?owner=' + encodeURIComponent(owner) + (yours ? '&yours=1' : '')),
   githubRepos: () => request<{ state: 'ready'; login: string; repos: { slug: string; private: boolean; local?: string }[] } | { state: 'signed-out' | 'no-gh' | 'off' }>('/api/github/repos'),
   clonePlace: (slug: string, parent?: string) => request<{ path: string }>('/api/github/place?' + new URLSearchParams({ slug, ...(parent ? { parent } : {}) })),
   clone: (slug: string, path: string) => request<Repo>('/api/github/clone', { slug, path }),

@@ -2,7 +2,7 @@ import { homeOf, homeState, moveIn, updateApp } from './home.ts'
 import { spawn } from 'node:child_process'
 import { chooseFolder, folderInfo, localRepos } from './folders.ts'
 import { blankPlace, createBlank, createFolder } from './blank.ts'
-import { clonePlace, cloneRepo, githubRepos, githubRepo } from './github.ts'
+import { clonePlace, cloneRepo, githubOwnerRepos, githubOwners, githubRepos, githubRepo } from './github.ts'
 import { adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, retryCapture, scan, startImport, stopImport } from './adopt.ts'
 import { codeOf, draftCodeTokens, fixFinding, lastCheck, noteDecision, runCheckLive } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -117,6 +117,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'POST' && url.pathname === '/api/github') { setGithubOff(z.object({ off: z.boolean() }).parse(payload).off); return json(res, await connections()) }
       // Clone from GitHub (frame clone-github): your repos, a place for the clone, and the clone itself
       if (req.method === 'GET' && url.pathname === '/api/github/repos') return json(res, await githubRepos())
+      if (req.method === 'GET' && url.pathname === '/api/github/owners') return json(res, await githubOwners())
+      if (req.method === 'GET' && url.pathname === '/api/github/owner-repos') return json(res, await githubOwnerRepos(z.string().max(100).parse(url.searchParams.get('owner') ?? ''), url.searchParams.get('yours') === '1'))
       if (req.method === 'GET' && url.pathname === '/api/github/repo') return json(res, { repo: await githubRepo(z.string().max(300).parse(url.searchParams.get('q') ?? '')) ?? null })
       if (req.method === 'GET' && url.pathname === '/api/github/place') return json(res, clonePlace(z.string().max(200).parse(url.searchParams.get('slug') ?? ''), url.searchParams.get('parent') || undefined))
       if (req.method === 'POST' && url.pathname === '/api/github/clone') return json(res, await cloneRepo(z.object({ slug: z.string().max(200), path: z.string().min(1).max(4096) }).parse(payload)))

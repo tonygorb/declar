@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -88,4 +88,35 @@ test('a clone makes ~/Projects when it isn’t there yet', async () => {
     await cloneRepo({ slug: 'tester/site', path: place })
     assert.ok(existsSync(join(place, '.git')))
   } finally { process.env.HOME = home }
+})
+
+test('the list reads each owner once, all at once, and runs no git per repo on this Mac', async () => {
+  // A git that records every call, ahead of the real one (13 Dec: the dialog froze while git ran once per local repo)
+  const bin = join(root, 'spy-bin'), log = join(root, 'git-calls')
+  mkdirSync(bin, { recursive: true })
+  const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\necho "$@" >> ${log}\nexec ${real} "$@"\n`, { mode: 0o755 })
+  for (let i = 0; i < 12; i++) {
+    const path = join(root, 'home', 'Projects', 'many-' + i)
+    mkdirSync(path)
+    execFileSync('git', ['init', '-q'], { cwd: path })
+    execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/acme/many-' + i + '.git'], { cwd: path })
+  }
+  writeFileSync(join(root, 'gh', 'state.json'), JSON.stringify({ next: 1, prs: [], orgs: ['zeta', 'acme'], delayMs: 250, repos: [
+    { nameWithOwner: 'tester/app', isPrivate: true }, ...Array.from({ length: 12 }, (_, i) => ({ nameWithOwner: 'acme/many-' + i, isPrivate: false })), { nameWithOwner: 'zeta/web', isPrivate: true }] }))
+  const path = process.env.PATH
+  process.env.PATH = bin + ':' + path
+  writeFileSync(join(root, 'gh', 'calls.jsonl'), '')
+  const started = Date.now()
+  const found = await githubRepos()
+  const took = Date.now() - started
+  process.env.PATH = path
+  rmSync(join(root, 'gh', 'state.json'))
+  assert.ok(found.state === 'ready')
+  assert.equal(found.repos.filter(repo => repo.local).length, 13)
+  assert.equal(existsSync(log), false, 'no git process runs while the list is read')
+  const calls = readFileSync(join(root, 'gh', 'calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line).slice(0, 3).join(' '))
+  assert.deepEqual(calls.sort(), ['api user --jq', 'api user/orgs --jq', 'repo list --limit', 'repo list acme', 'repo list zeta'])
+  // Five gh calls of 250 ms each: two rounds when they run together, five one after another
+  assert.ok(took < 5 * 250, `read in ${took} ms`)
 })

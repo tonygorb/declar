@@ -35,8 +35,10 @@
 .phone .scrim { position: fixed; inset: 0; z-index: 20; background: rgb(0 0 0 / .32); display: block; padding: 0; }
 .phone .d-dialog { position: absolute; z-index: 21; left: 0; right: 0; bottom: 0; width: auto !important; max-height: 90%; overflow: auto;
   border-radius: 20px 20px 0 0; padding: 8px 16px calc(28px + env(safe-area-inset-bottom)); box-shadow: var(--elev-dialog);
-  display: grid; grid-template-columns: minmax(0, 1fr); }
+  display: flex; flex-direction: column; }
 .phone .d-dialog > * { min-width: 0; max-width: 100%; }
+/* The sheet keeps its handle, head and buttons; only its body scrolls (the dialog height rule, 13 Dec) */
+.phone .d-dialog > .dbody > * { min-width: 0; max-width: 100%; }
 .phone .d-dialog::before { content: ""; display: block; width: 36px; height: 5px; border-radius: 3px; background: var(--ink-4); opacity: .5; margin: 0 auto 4px; }
 .phone .d-dialog .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .phone .d-dialog .acts .d-btn { height: 44px; justify-content: center; }
 .phone .d-dialog .dx { top: 20px; }

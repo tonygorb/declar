@@ -1,7 +1,7 @@
 // Where a way in puts its project (D069 as redone on 13 Dec cards): each way's own dialog has the folder row, and its
 // Change opens one menu, the repos on this Mac, Choose a folder… and Clone from GitHub… (frame new-project-source). Clone from
 // GitHub (frame clone-github) lists your repos through the gh sign-in, says which are already here, and returns the folder.
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { Repo } from '../../shared/workspace.ts'
 import { api, knownRepos, readRepos, type FoundRepo } from '../api.ts'
 import { Brand, Icon, RepoTile } from './icons.tsx'
@@ -69,19 +69,41 @@ export function SourceRow({ choice, plain, app }: { choice: RepoChoice; plain?: 
 }
 
 /** Clone from GitHub (clone-github): search your repos; one already on this Mac offers "Open instead"; Clone to a folder of its own. */
+// Your GitHub repos, kept for the page's session: the dialog opens on them at once and checks again behind them. They come
+// in one owner at a time, yours first, each owner's list on its own request (13 Dec: the dialog waited on all of them).
+type GhRepo = { slug: string; private: boolean; local?: string }
+type Found = { state: 'ready'; login: string; owners: string[]; lists: Record<string, GhRepo[] | undefined> } | { state: 'signed-out' | 'no-gh' | 'off' }
+let kept: Found | undefined
 export function CloneDialog({ close, onDone }: { close: () => void; onDone: (path: string) => void }) {
-  const [found, setFound] = useState<Awaited<ReturnType<typeof api.githubRepos>>>()
+  const [found, setFoundState] = useState<Found | undefined>(kept)
   const [query, setQuery] = useState('')
   const [slug, setSlug] = useState('')
   const [place, setPlace] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const load = () => { setError(''); void api.githubRepos().then(setFound, e => setError((e as Error).message)) }
+  const live = useRef(true)
+  useEffect(() => () => { live.current = false }, [])
+  const setFound = (next: Found) => { kept = next; if (live.current) setFoundState(next) }
+  const load = () => {
+    setError('')
+    void api.githubOwners().then(who => {
+      if (who.state !== 'ready') return setFound(who)
+      const before = kept?.state === 'ready' && kept.login === who.login ? kept.lists : {}
+      let lists: Record<string, GhRepo[] | undefined> = Object.fromEntries(who.owners.map(owner => [owner, before[owner]]))
+      setFound({ ...who, lists })
+      who.owners.forEach((owner, i) => void api.githubOwnerRepos(owner, i === 0).catch(() => [] as GhRepo[]).then(list => {
+        lists = { ...lists, [owner]: list }; setFound({ ...who, lists })
+      }))
+    }, e => setError((e as Error).message))
+  }
   useEffect(load, [])
-  const repos = found?.state === 'ready' ? found.repos : []
+  const owners = found?.state === 'ready' ? found.owners : []
+  const repos = found?.state === 'ready' ? owners.flatMap(owner => found.lists[owner] ?? []) : []
+  // Owners whose list hasn't come in yet keep their place as Loading rows (sc-states-2: rows fill in, no words of their own)
+  const waiting = found?.state === 'ready' ? owners.filter(owner => !found.lists[owner]) : []
   const pick = (next: string) => { setSlug(next); setError(''); void api.clonePlace(next).then(p => setPlace(p.path), e => setError((e as Error).message)) }
   // The first repo that isn't on this Mac yet starts picked
-  useEffect(() => { if (!slug) { const first = repos.find(item => !item.local); if (first) pick(first.slug) } }, [found])
+  useEffect(() => { if (!slug) { const first = repos.find(item => !item.local); if (first) pick(first.slug) } }, [repos.length])
   const change = async () => {
     setError('')
     try { const picked = await api.chooseFolder(); if (picked.path && slug) setPlace((await api.clonePlace(slug, picked.path)).path) } catch (e) { setError((e as Error).message) }
@@ -117,17 +139,19 @@ export function CloneDialog({ close, onDone }: { close: () => void; onDone: (pat
     {error && <p className="d-err">{error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn primary" onClick={load}>Try again</button></div>
   </Dialog>
-  if (!found) return null
+  const loading = !found || (!link && waiting.length > 0)
   return <Dialog title="Clone from GitHub" lede="Declar copies one of your repos to this Mac." icon="github-logo" close={close}>
     <label className="d-find" style={{ flex: 'none' }}><Icon name="magnifying-glass" size={14} /><input value={query} placeholder="Search your repos" aria-label="Search your repos" onChange={event => setQuery(event.target.value)} /></label>
-    <div className="np" role="radiogroup">{shown.map((item, i) => <Fragment key={item.slug}>
+    {/* The list is the dialog's growing part: it scrolls between the search and Clone to (the dialog height rule, 13 Dec) */}
+    <div className="dbody dlist" aria-busy={loading || undefined}><div className="np" role="radiogroup">{shown.map((item, i) => <Fragment key={item.slug}>
       {/* Grouped by owner, yours first, the owner's name above its rows (build question 2, 13 Dec; GitHub Desktop's list) */}
       {owner(item.slug) !== owner(shown[i - 1]?.slug ?? '') && <div className="dlab">{owner(item.slug)}</div>}
       <button role="radio" aria-checked={slug === item.slug} className={cx('np-o', slug === item.slug && 'on')}
       onClick={() => item.local ? onDone(item.local) : pick(item.slug)}>
       <span className="oi"><Brand name="github" size={18} /></span><div><b>{item.slug}</b><small>{item.local ? 'Already on this Mac · ' + home(item.local) : ('canPush' in item && item.canPush === false ? 'You can’t publish here' : item.private ? 'Private' : 'Public')}</small></div>
       {item.local && <span className="rec">Open instead</span>}<span className="rd" /></button></Fragment>)}
-      {!shown.length && <p className="dupnote">{link && linked?.q !== query.trim() ? 'Looking it up…' : repos.length || link ? 'No repo matches' : 'Your GitHub account has no repos yet.'}</p>}</div>
+      {!shown.length && !loading && <p className="dupnote">{link && linked?.q !== query.trim() ? 'Looking it up…' : repos.length || link ? 'No repo matches' : 'Your GitHub account has no repos yet.'}</p>}</div>
+      {loading && <div className="skel" aria-label="Reading your repos"><i /><i /><i /></div>}</div>
     <div className="dlab">Clone to</div>
     <div className="repo"><span className="oi"><RepoTile /></span>
       <div><b>{selected && place ? name(place) : 'Pick a repo'}</b><small>{selected && place ? home(place) : ' '}</small></div>

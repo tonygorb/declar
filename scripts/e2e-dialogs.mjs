@@ -1,0 +1,65 @@
+// Every dialog fits the window (the dialog height rule, design components.css, 13 Dec): its head and its buttons stay in view and
+// only its body scrolls. Runs the built app (npm run build:local first) on a scratch Mac (HOME, data, a scripted gh with 200
+// repos across three organizations and 60 repos on disk) and checks Clone from GitHub, New project and Start blank at the
+// window sizes Declar covers. Needs Google Chrome.  node scripts/e2e-dialogs.mjs
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium } from 'playwright-core'
+
+const root = new URL('..', import.meta.url).pathname
+const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-dialogs-')))
+const home = join(temp, 'home'), gh = join(temp, 'gh'), data = join(temp, 'data')
+for (const dir of [join(home, 'Projects'), gh, data]) mkdirSync(dir, { recursive: true })
+const repos = []
+for (const [owner, n] of [['tester', 80], ['acme', 50], ['beta', 40], ['gamma', 30]]) for (let i = 0; i < n; i++) repos.push({ nameWithOwner: owner + '/repo-' + i, isPrivate: i % 2 === 0 })
+writeFileSync(join(gh, 'state.json'), JSON.stringify({ next: 1, prs: [], orgs: ['acme', 'beta', 'gamma'], repos, delayMs: 300 }))
+for (let i = 0; i < 60; i++) {
+  const path = join(home, 'Projects', 'repo-' + i)
+  mkdirSync(path)
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
+  execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:tester/repo-' + i + '.git'], { cwd: path })
+}
+writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
+const port = 4390 + Math.floor(Math.random() * 50)
+const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, FAKE_GH_DIR: gh, PATH: join(root, 'tests/fixtures/bin') + ':' + process.env.PATH }
+const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: join(home, 'Projects', 'repo-0'), env, stdio: 'ignore' })
+const url = 'http://127.0.0.1:' + port
+for (let i = 0; i < 50; i++) { try { await fetch(url + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+
+const sizes = [[1440, 900], [1280, 720], [1280, 595], [1024, 768], [390, 844], [844, 390]]
+const dialogs = {
+  'Clone from GitHub': async page => { await page.getByText('Start from GitHub').first().click(); await page.locator('.np-o').nth(40).waitFor({ timeout: 8000 }) },
+  'New project': async page => { await page.getByRole('button', { name: /^New project/ }).first().click() },
+  'Start blank': async page => { await page.getByText('Start blank').first().click() },
+}
+const failures = []
+const browser = await chromium.launch({ channel: 'chrome' })
+try {
+  for (const [width, height] of sizes) for (const [name, open] of Object.entries(dialogs)) {
+    const page = await browser.newPage({ viewport: { width, height } })
+    await page.goto(url + '/#/'); await page.waitForTimeout(800)
+    try { await open(page) } catch (error) { failures.push(`${width}x${height} ${name}: couldn't open (${error.message.split('\n')[0]})`); await page.close(); continue }
+    await page.waitForTimeout(400)
+    const box = await page.evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]'), acts = dialog?.querySelector(':scope > .acts'), body = dialog?.querySelector(':scope > .dbody')
+      if (!dialog) return undefined
+      const d = dialog.getBoundingClientRect(), a = acts?.getBoundingClientRect()
+      return { top: d.top, bottom: d.bottom, acts: a ? a.bottom : undefined, scrolls: body ? body.scrollHeight > body.clientHeight + 1 : false, view: innerHeight }
+    })
+    if (!box) failures.push(`${width}x${height} ${name}: no dialog`)
+    else {
+      if (box.top < 0 || box.bottom > box.view + 0.5) failures.push(`${width}x${height} ${name}: runs past the window (${Math.round(box.top)}..${Math.round(box.bottom)} of ${box.view})`)
+      if (box.acts === undefined || box.acts > box.view + 0.5) failures.push(`${width}x${height} ${name}: its buttons are out of view`)
+      if (name === 'Clone from GitHub' && !box.scrolls) failures.push(`${width}x${height} ${name}: the 200 repos don't scroll in the body`)
+    }
+    await page.close()
+  }
+} finally {
+  await browser.close()
+  server.kill()
+  rmSync(temp, { recursive: true, force: true })
+}
+if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
+console.log(`Every dialog fits: ${Object.keys(dialogs).length} dialogs at ${sizes.length} window sizes`)

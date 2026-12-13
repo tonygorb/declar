@@ -1,8 +1,9 @@
 // Finding repos on this computer, for New project and First run ("Repos on this Mac", "Choose another folder").
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { getRepo, proposalsOf, readSystem } from './store.ts'
 import { versionOf, type Repo } from '../shared/workspace.ts'
 
@@ -28,18 +29,34 @@ export function stackOf(path: string) {
   return [framework, tool].filter(Boolean).join(' and ') || undefined
 }
 /** The repos New project offers; held is the version of a system the repo already has (D065, sc-new-project-existing) */
-export function localRepos(): (Repo & { modified: number; held?: number; stack?: string })[] {
-  const found = new Map<string, Repo & { modified: number; held?: number; stack?: string }>()
+type Local = Repo & { modified: number; held?: number; stack?: string }
+/** The repos on this Mac, newest first: the folder menus show the first 20. */
+export function localRepos(): Local[] { return repoIndex().slice(0, 20).map(({ origin: _, ...repo }) => repo) }
+/** Every repo in the usual folders, with its origin's URL, newest first. Read from each folder's own .git files, with no git
+ *  process, so a Mac with many repos never holds the server up (13 Dec: Clone from GitHub froze while git ran once per repo).
+ *  A folder whose .git is a file (a worktree, a submodule) is read with git. */
+export function repoIndex(): (Local & { origin?: string })[] {
+  const found = new Map<string, Local & { origin?: string }>()
   for (const root of roots.map(name => join(homedir(), name))) {
     let names: string[]
     try { names = readdirSync(root) } catch { continue }
     for (const name of names) {
       const path = join(root, name)
       if (name.startsWith('.') || !existsSync(join(path, '.git'))) continue
-      try { const repo = getRepo(path); found.set(repo.id, { ...repo, modified: statSync(join(path, '.git')).mtimeMs, ...held(repo), stack: stackOf(repo.path) }) } catch { /* not a readable repo */ }
+      try { const repo = quickRepo(path); found.set(repo.id, { ...repo, modified: statSync(join(path, '.git')).mtimeMs, ...held(repo), stack: stackOf(repo.path) }) } catch { /* not a readable repo */ }
     }
   }
-  return [...found.values()].sort((a, b) => b.modified - a.modified).slice(0, 20)
+  return [...found.values()].sort((a, b) => b.modified - a.modified)
+}
+const digest = (data: string) => createHash('sha256').update(data).digest('hex')
+function quickRepo(path: string): Repo & { origin?: string } {
+  const dotgit = join(path, '.git')
+  if (!statSync(dotgit).isDirectory()) return getRepo(path)
+  const root = realpathSync(path), head = readFileSync(join(dotgit, 'HEAD'), 'utf8').trim()
+  const branch = head.startsWith('ref: refs/heads/') ? head.slice('ref: refs/heads/'.length) : 'detached @ ' + head.slice(0, 7)
+  let origin: string | undefined
+  try { origin = readFileSync(join(dotgit, 'config'), 'utf8').match(/\[remote "origin"\]([^[]*)/)?.[1].match(/^\s*url\s*=\s*(.+?)\s*$/m)?.[1] } catch { /* no config */ }
+  return { id: digest(root).slice(0, 24), name: basename(root), path: root, branch, ...(origin ? { origin } : {}) }
 }
 
 // The system's own folder picker. macOS has one through AppleScript; elsewhere zenity, when it's installed.

@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
-import { localRepos } from './folders.ts'
+import { repoIndex } from './folders.ts'
 import { command } from './process.ts'
 import { getRepo, getSettings } from './store.ts'
 
@@ -20,20 +20,36 @@ const list = async (owner?: string) => JSON.parse(await command('gh', ['repo', '
 /** Your repos on GitHub, then each organization's you belong to (build question 2, 13 Dec: grouped by owner, yours first), most
  *  recently pushed first; each one already on this Mac carries its folder ("Open instead"). */
 export async function githubRepos(): Promise<GithubRepos> {
+  const who = await githubOwners()
+  if (who.state !== 'ready') return who
+  const lists = await Promise.all(who.owners.map((owner, i) => githubOwnerRepos(owner, i === 0).catch(() => [])))
+  return { state: 'ready', login: who.login, repos: lists.flat() }
+}
+/** Who you are and the organizations you belong to, yours first: the dialog shows at once and fills in one owner at a time
+ *  (13 Dec: the list waited on every organization, one after another). Both questions go to gh together. */
+export async function githubOwners(): Promise<{ state: 'ready'; login: string; owners: string[] } | { state: 'signed-out' | 'no-gh' | 'off' }> {
   if (getSettings().githubOff) return { state: 'off' }
-  let login: string, listed: Listed[]
-  try { login = (await command('gh', ['api', 'user', '--jq', '.login'], homedir(), 30000)).trim(); listed = await list() }
-  catch (error) { return { state: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'no-gh' : 'signed-out' } }
   // An organization that can't be read (single sign-on not granted, say) is left out rather than failing the list
-  const orgs = (await command('gh', ['api', 'user/orgs', '--jq', '.[].login'], homedir(), 30000).catch(() => '')).split('\n').map(name => name.trim()).filter(Boolean).sort((a, b) => a.localeCompare(b))
-  for (const org of orgs) listed.push(...await list(org).catch(() => []))
+  const [user, orgs] = await Promise.allSettled([command('gh', ['api', 'user', '--jq', '.login'], homedir(), 30000),
+    command('gh', ['api', 'user/orgs', '--jq', '.[].login'], homedir(), 30000)])
+  if (user.status === 'rejected') return { state: (user.reason as NodeJS.ErrnoException).code === 'ENOENT' ? 'no-gh' : 'signed-out' }
+  const names = orgs.status === 'fulfilled' ? orgs.value.split('\n').map(name => name.trim()).filter(Boolean).sort((a, b) => a.localeCompare(b)) : []
+  return { state: 'ready', login: user.value.trim(), owners: [user.value.trim(), ...names] }
+}
+/** One owner's repos, most recently pushed first; each one already on this Mac carries its folder, from the repo index. */
+export async function githubOwnerRepos(owner: string, yours = false): Promise<GithubRepo[]> {
+  if (!/^[\w.-]+$/.test(owner)) throw new Error('That isn’t a GitHub account name.')
+  const listed = await list(yours ? undefined : owner)
+  const here = localSlugs()
+  return listed.filter(item => slugRe.test(item.nameWithOwner)).map(item => ({ slug: item.nameWithOwner, private: item.isPrivate, ...(here.has(item.nameWithOwner.toLowerCase()) ? { local: here.get(item.nameWithOwner.toLowerCase()) } : {}) }))
+}
+function localSlugs() {
   const here = new Map<string, string>()
-  for (const repo of localRepos()) {
-    const url = await command('git', ['config', '--get', 'remote.origin.url'], repo.path).catch(() => '')
-    const slug = slugOfUrl(url)
+  for (const repo of repoIndex()) {
+    const slug = slugOfUrl(repo.origin ?? '')
     if (slug && !here.has(slug.toLowerCase())) here.set(slug.toLowerCase(), repo.path)
   }
-  return { state: 'ready', login, repos: listed.filter(item => slugRe.test(item.nameWithOwner)).map(item => ({ slug: item.nameWithOwner, private: item.isPrivate, ...(here.has(item.nameWithOwner.toLowerCase()) ? { local: here.get(item.nameWithOwner.toLowerCase()) } : {}) })) }
+  return here
 }
 
 /** A repo named by a pasted github.com link or owner/name: any repo you can read, yours or not (build questions, 13 Dec 11:55).
@@ -44,14 +60,8 @@ export async function githubRepo(text: string): Promise<GithubRepo | undefined> 
   let found: { nameWithOwner: string; isPrivate: boolean; viewerPermission?: string }
   try { found = JSON.parse(await command('gh', ['repo', 'view', slug, '--json', 'nameWithOwner,isPrivate,viewerPermission'], homedir(), 30000)) } catch { return undefined }
   if (!slugRe.test(found.nameWithOwner)) return undefined
-  const local = localRepos().length ? await localFor(found.nameWithOwner) : undefined
+  const local = localSlugs().get(found.nameWithOwner.toLowerCase())
   return { slug: found.nameWithOwner, private: found.isPrivate, canPush: ['ADMIN', 'MAINTAIN', 'WRITE'].includes(found.viewerPermission ?? ''), ...(local ? { local } : {}) }
-}
-async function localFor(slug: string) {
-  for (const repo of localRepos()) {
-    const url = await command('git', ['config', '--get', 'remote.origin.url'], repo.path).catch(() => '')
-    if (slugOfUrl(url)?.toLowerCase() === slug.toLowerCase()) return repo.path
-  }
 }
 
 /** Where a clone goes when the person doesn't choose: ~/Projects/<name>, or the first free <name>-N. */

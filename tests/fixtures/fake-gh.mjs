@@ -16,6 +16,8 @@ const flag = name => args[args.indexOf(name) + 1]
 const fail = message => { process.stderr.write(message + '\n'); process.exit(1) }
 if (existsSync(join(dir, 'signed-out'))) fail('You are not logged into any GitHub hosts. To log in, run: gh auth login')
 const [a, b] = args
+// state.delayMs: answer as slowly as a real gh on a big account (Clone's timing check, 13 Dec)
+if (state.delayMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, state.delayMs)
 if (a === 'api' && b === 'user') console.log('tester')
 // The organizations in state.orgs (none by default)
 else if (a === 'api' && b === 'user/orgs') console.log((state.orgs ?? []).join('\n'))

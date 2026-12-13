@@ -1,7 +1,7 @@
 // The app frame, drawn with the design's own markup and classes (tools/screens.py: sidebar, rail, appshell, conv, composer, shell;
 // tools/components.py: abar, area_menu, fbar, phead, toolbar). Class names stay the design's so hub/screens.css and
 // hub/components.css apply unchanged.
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Children, Fragment, createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { initialOf, type Project, type ProviderState } from '../../shared/workspace.ts'
 import { AgentMark, Icon, Logo, Wordmark, type AgentName } from './icons.tsx'
 import { go, href, type Area, areas, viewsOf } from './route.ts'
@@ -228,6 +228,21 @@ export function Popover({ className, style, close, children }: { className: stri
 }
 
 // A dialog opens with its icon in a soft tile and a close button (screens._dialog_head), centered over a scrim.
+// A dialog's children, with its .acts rows (Cancel, the primary action) taken out to sit under the scrolling body. A dialog
+// that marks its own growing part (Clone from GitHub's list) keeps the rest of its rows fixed around it.
+function splitActs(children: ReactNode) {
+  const body: ReactNode[] = [], acts: ReactNode[] = []
+  let own = false
+  const walk = (nodes: ReactNode) => Children.forEach(nodes, node => {
+    if (isValidElement(node) && node.type === Fragment) return walk((node as ReactElement<{ children?: ReactNode }>).props.children)
+    const cls = isValidElement(node) ? (node as ReactElement<{ className?: unknown }>).props.className : undefined
+    const classes = typeof cls === 'string' ? cls.split(' ') : []
+    if (classes.includes('dbody')) own = true
+    if (classes.includes('acts')) acts.push(node); else body.push(node)
+  })
+  walk(children)
+  return { body, acts, own }
+}
 export function Dialog({ title, lede, icon, width = 520, danger, close, children, head }: {
   title: string; lede?: ReactNode; icon?: string; width?: number; danger?: boolean; close: () => void; children: ReactNode; head?: ReactNode
 }) {
@@ -247,7 +262,9 @@ export function Dialog({ title, lede, icon, width = 520, danger, close, children
         {icon && <span className="dtile"><Icon name={icon} size={20} /></span>}
         <div><h3>{title}</h3>{lede && <p>{lede}</p>}</div>
       </>}
-      {children}
+      {/* The dialog height rule (design components.css, 13 Dec): the head and the .acts row stay put; everything between them
+          is the .dbody, which scrolls with the overlay scrollbar when the window is too short */}
+      {(() => { const { body, acts, own } = splitActs(children); return <>{own ? body : <div className="dbody">{body}</div>}{acts}</> })()}
     </div>
   </div>
 }

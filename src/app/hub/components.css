@@ -440,3 +440,15 @@ svg.i.i-check-circle { color: var(--positive); } svg.i.i-warning { color: var(--
    one quiet hairline in ink at 20% (the Claude and Codex composer pattern); buttons keep --focus. Works in both modes because it mixes from --ink. */
 .d-field:focus-within, .d-comp:focus-within, .d-search:focus-within, .d-find:focus-within, .d-field.is-focus, .d-comp.is-focus, .d-find.is-focus { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 20%, transparent); }
 .d-comp :is(textarea, input):focus, .d-field :is(textarea, input):focus, .d-search input:focus, .d-find input:focus { outline: none; }
+/* Dialog height (design, 13 Dec, Clone from GitHub ran past the window): a dialog never exceeds the window
+   minus 24px top and bottom. Its head and its .acts row stay put; the part that can grow is the .dbody and scrolls with the
+   overlay scrollbar (D040). The shared Dialog wraps everything between the head and .acts in it, so every dialog follows the
+   rule; the body keeps the dialog's own spacing, so a dialog that fits looks as drawn. */
+.d-dialog { max-height: calc(100dvh - 48px); display: flex; flex-direction: column; }
+.d-dialog > * { flex: none; }
+.d-dialog > .dbody.dlist { min-height: 120px; }
+.d-dialog > .dbody { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: grid; gap: inherit; align-content: start; margin: 0 calc(var(--space-2) * -1); padding: 0 var(--space-2); }
+/* A window too short for the head, the fixed rows and some of the body (a phone on its side): the dialog scrolls as a whole and
+   its buttons stay pinned to its bottom edge, so Cancel and the action are always in reach */
+.d-dialog { overflow-y: auto; overscroll-behavior: contain; }
+.d-dialog > .acts { position: sticky; bottom: 0; background: var(--object); z-index: 1; }
