@@ -43,8 +43,8 @@ const calls = () => readFileSync(join(root, 'gh/calls.jsonl'), 'utf8').trim().sp
 const focus = {
   title: 'Focus ring in dark', rationale: 'Keyboard users follow the ring; in Dark it reads below 3.',
   changes: [
-    { kind: 'token', id: 'action.focus', value: { type: 'color', value: '{action.primary}', description: 'Focus follows the primary action color.', modes: { Dark: '{white.a12}' } } },
-    { kind: 'code', id: 'src/styles.css', value: { edits: [{ line: 51, before: 'button:focus-visible { outline: 2px solid var(--blue); }', after: 'button:focus-visible { outline: 2px solid var(--action-focus); }' }] } }
+    { kind: 'token', id: 'ring', value: { type: 'color', value: '{black.a8}', description: 'The ring around objects and focus.', modes: { Dark: '{white.a12}' } } },
+    { kind: 'code', id: 'src/styles.css', value: { edits: [{ line: 51, before: 'button:focus-visible { outline: 2px solid var(--blue); }', after: 'button:focus-visible { outline: 2px solid var(--ring); }' }] } }
   ]
 }
 
@@ -56,9 +56,9 @@ test('Publish opens one draft pull request with the system file and the code the
   assert.equal(preview.slug, 'declar-fixture/app')
   assert.equal(preview.behind, 0)
   assert.equal(preview.title, 'Focus ring in dark')
-  assert.deepEqual(preview.files.map(file => [file.path, file.what]), [['.declar/system.json', 'action.focus in Dark → white.a12'], ['src/styles.css', 'line 51']])
+  assert.deepEqual(preview.files.map(file => [file.path, file.what]), [['.declar/system.json', 'ring in Dark → white.a12'], ['src/styles.css', 'line 51']])
   const line = preview.files[1].diff.filter(d => d.mark !== ' ')
-  assert.deepEqual(line, [{ a: 51, mark: '-', text: 'button:focus-visible { outline: 2px solid var(--blue); }' }, { b: 51, mark: '+', text: 'button:focus-visible { outline: 2px solid var(--action-focus); }' }])
+  assert.deepEqual(line, [{ a: 51, mark: '-', text: 'button:focus-visible { outline: 2px solid var(--blue); }' }, { b: 51, mark: '+', text: 'button:focus-visible { outline: 2px solid var(--ring); }' }])
   const thread = store.threads(app)[0]?.id
   const result = await publish(app, { title: 'Focus ring in dark (edited)', digest: preview.digest, mode: 'new', thread })
   assert.equal(result.number, 1)
@@ -173,13 +173,13 @@ test('Reject can be undone; Revert drafts the opposite change, which applies lik
   const one = store.draftProposal(repo, { ...focus, changes: [token] }, 'Declar')
   store.decideProposal(repo, one.id, 'reject')
   assert.equal(store.undoReject(repo, one.id).proposals.find(p => p.id === one.id)?.status, 'pending')
-  const before = store.workspace(repo).system.tokens['action.focus']
+  const before = store.workspace(repo).system.tokens['ring']
   store.decideProposal(repo, one.id, 'apply')
   const revert = store.draftRevert(repo, one.id, 'You')
   assert.equal(revert.revertOf, one.id)
   assert.equal(revert.title, 'Revert: Focus ring in dark')
   assert.equal(store.draftRevert(repo, one.id, 'You').id, revert.id)  // one open revert per change
   store.decideProposal(repo, revert.id, 'apply')
-  assert.deepEqual(store.workspace(repo).system.tokens['action.focus'], before)
+  assert.deepEqual(store.workspace(repo).system.tokens['ring'], before)
   assert.ok(existsSync(join(local, '.declar/system.json')))
 })

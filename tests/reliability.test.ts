@@ -46,4 +46,11 @@ test('a second send on a conversation that is still answering is refused, and a 
   await ask('Focus rings are hard to see in dark mode. Fix it.', again)
   assert.ok(!again.some(event => event.startsWith('error')), again.join(', '))
   assert.equal(store.workspace(repo).proposals.filter(item => item.status === 'pending').length, 1)
+
+  // A second take in the same conversation revises that draft instead of adding a second change (D066, every conversation)
+  await ask('Focus rings are still hard to see in dark mode. Fix it.')
+  const pending = store.workspace(repo).proposals.filter(item => item.status === 'pending')
+  assert.equal(pending.length, 1, 'still one change')
+  assert.ok(pending[0].revised)
+  assert.equal(store.threads(repo)[0].messages.at(-1)?.next?.map(step => step.label).join(), 'Apply,Undo revision')
 })

@@ -37,12 +37,11 @@ test('approving a proposal changes only the lines it touches', () => {
   const file = join(a.path, '.declar/system.json')
   assert.equal(readFileSync(file, 'utf8'), starter)
 
-  const token = store.workspace(a).system.tokens['surface.panel']
-  const edit = store.draftProposal(a, { title: 'Reword panel', rationale: 'Clearer.', changes: [{ kind: 'token', id: 'surface.panel', value: { ...token, description: 'Main reading surface.' } }] }, 'Tester')
+  const token = store.workspace(a).system.tokens['object']
+  const edit = store.draftProposal(a, { title: 'Reword object', rationale: 'Clearer.', changes: [{ kind: 'token', id: 'object', value: { ...token, description: 'Main reading surface.' } }] }, 'Tester')
   store.decideProposal(a, edit.id, 'apply')
   const after = readFileSync(file, 'utf8')
-  assert.deepEqual(changedLines(starter, after), { sameLength: true, changed: ['      "description": "Main reading surface."'] })
-  assert.match(after, /1\.0,/)
+  assert.deepEqual(changedLines(starter, after), { sameLength: true, changed: ['      "description": "Main reading surface.",'] })
   assert.equal(store.workspace(a).proposals[0].status, 'applied')
 
   const added = store.draftProposal(a, { title: 'Add accent', rationale: 'Needed.', changes: [{ kind: 'token', id: 'accent.new', value: { description: 'New accent.', type: 'color', value: { colorSpace: 'srgb', components: [0.5, 0.25, 1] } } }] }, 'Tester')

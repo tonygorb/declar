@@ -7,7 +7,7 @@ test('round-trips shared tokens and keeps aliases in CSS', () => {
   const output = importTokens(JSON.parse(writeResolver(starterSystem)))
   assert.deepEqual(output.issues, [])
   assert.deepEqual(output.tokens, starterSystem.tokens)
-  assert.match(writeCss(starterSystem), /--action-focus: var\(--action-primary\)/)
+  assert.match(writeCss(starterSystem), /--ink: var\(--gray-1000\)/)
 })
 
 test('imports inherited types, aliases and nested groups with root tokens', () => {
@@ -35,11 +35,11 @@ test('reports invalid values and missing or circular references', () => {
 })
 
 test('proposed changes cannot break existing aliases or shadow another CSS variable', () => {
-  assert.throws(() => applyChanges(starterSystem, [{ kind: 'token', id: 'action.primary', value: null }]), /Unknown token/)
-  assert.throws(() => validateSystem({ ...starterSystem, tokens: { ...starterSystem.tokens, 'action-primary': starterSystem.tokens['action.primary'] } }), /Conflicting CSS/)
-  const updated = applyChanges(starterSystem, [{ kind: 'token', id: 'action.primary', value: { type: 'color', value: hexColor('#263caf'), description: 'Updated' } } as const])
-  assert.match(writeCss(updated), /--action-primary: #263caf/)
-  assert.match(writeCss(starterSystem), /--action-primary: #304ee2/)
+  assert.throws(() => applyChanges(starterSystem, [{ kind: 'token', id: 'gray.1000', value: null }]), /Unknown token/)
+  assert.throws(() => validateSystem({ ...starterSystem, tokens: { ...starterSystem.tokens, 'gray-1000': starterSystem.tokens['gray.1000'] } }), /Conflicting CSS/)
+  const updated = applyChanges(starterSystem, [{ kind: 'token', id: 'gray.600', value: { type: 'color', value: hexColor('#263caf'), description: 'Updated' } } as const])
+  assert.match(writeCss(updated), /--gray-600: #263caf/)
+  assert.match(writeCss(starterSystem), /--gray-600: #525252/)
 })
 
 test('finds components by role words and camelCase names, ranked by match', async () => {
@@ -49,13 +49,14 @@ test('finds components by role words and camelCase names, ranked by match', asyn
   }
   assert.equal(searchSystem(starterSystem, 'dropdown', 'component')[0]?.id, 'select')
   assert.equal(searchSystem(starterSystem, 'switch', 'component')[0]?.id, 'toggle')
-  assert.equal(searchSystem(starterSystem, 'border width', 'token')[0]?.id, 'border.width.default')
+  assert.equal(searchSystem(starterSystem, 'card shadow', 'token')[0]?.id, 'elev.card')
   assert.deepEqual(searchSystem(starterSystem, 'zzz-nothing'), [])
   assert.equal(searchSystem(starterSystem, '').length, Object.keys(starterSystem.tokens).length + Object.keys(starterSystem.components).length + Object.keys(starterSystem.guidelines).length)
 })
 
-test('ships border-width tokens as CSS variables', () => {
-  const css = writeCss(starterSystem)
-  assert.match(css, /--border-width-default: 1px;/)
-  assert.match(css, /--border-width-focus: 2px;/)
+// The starter's roles hold a value for Dark; only the palette steps they point at are the same in every mode
+test('every color role in the starter has a Dark value', () => {
+  const palette = /^(gray|black|white|red|green|amber)\./
+  const missing = Object.entries(starterSystem.tokens).filter(([key, token]) => token.type === 'color' && !palette.test(key) && !token.modes?.Dark).map(([key]) => key)
+  assert.deepEqual(missing, [])
 })

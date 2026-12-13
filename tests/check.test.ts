@@ -93,12 +93,13 @@ test('unused and duplicate tokens, each with the change that fixes it', () => {
   assert.ok(!result.findings.some(f => f.kind === 'duplicate' && [f.token, ...f.tokens!].includes('primary.foreground') && [f.token, ...f.tokens!].includes('sidebar')))
 })
 
-test('Declar’s own repo: 12px written out where spacing.3 fits in src/styles.css', () => {
+// The starter's spacing is space.*; a stylesheet that reads the system's variables at runtime gets them suggested
+test('Declar’s own repo: 12px written out where space.3 fits in src/styles.css', () => {
   const repoRoot = new URL('..', import.meta.url).pathname
   const system = JSON.parse(readFileSync(join(repoRoot, '.declar/system.json'), 'utf8'))
-  const result = check(validateSystem(system), [{ path: 'src/styles.css', text: readFileSync(join(repoRoot, 'src/styles.css'), 'utf8') }])
+  const result = check(validateSystem(system), [{ path: 'src/styles.css', text: readFileSync(join(repoRoot, 'src/styles.css'), 'utf8') + '\n.uses-system { gap: var(--space-2); }\n' }])
   const twelve = result.findings.find(f => f.kind === 'hard-coded' && f.literal === '12px' && f.area === 'Spacing')!
-  assert.equal(twelve.token, 'spacing.3')
+  assert.equal(twelve.token, 'space.3')
   assert.ok(twelve.places!.some(p => p.selector === '.section-heading' && p.property === 'gap'))
 })
 

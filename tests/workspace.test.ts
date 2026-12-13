@@ -143,6 +143,6 @@ test('search_system returns import names and a catalog when nothing matches', as
   const { starterSystem } = await import('../shared/starter.ts')
   const input = searchSystem(starterSystem, 'text field', 'component')[0]
   assert.deepEqual({ ...summarize(starterSystem, input) }, { id: 'input', kind: 'component', name: 'Text input', import: 'TextInput', source: 'src/ui.tsx', description: starterSystem.components.input.description, example: '<TextInput label="Workspace name" />' })
-  const border = summarize(starterSystem, searchSystem(starterSystem, 'stroke', 'token')[0])
-  assert.equal((border as { css?: string }).css, 'var(--border-width-default)')
+  const shadow = summarize(starterSystem, searchSystem(starterSystem, 'card shadow', 'token')[0])
+  assert.equal((shadow as { css?: string }).css, 'var(--elev-card)')
 })

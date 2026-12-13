@@ -29,18 +29,18 @@ test('a turn that runs past the limit says so; one the person stops reads Stoppe
 })
 
 test('measure_contrast measures a border color as non-text (3 to 1) on every surface, in each mode', () => {
-  const result = systemTool(repo, 'measure_contrast', { id: 'line.subtle' }, {}) as { need: number; modes: Record<string, { surfaces: { surface: string; ratio: number; pass: boolean }[]; lowest: number }> }
+  const result = systemTool(repo, 'measure_contrast', { id: 'line' }, {}) as { need: number; modes: Record<string, { surfaces: { surface: string; ratio: number; pass: boolean }[]; lowest: number }> }
   assert.equal(result.need, 3)
   assert.deepEqual(Object.keys(result.modes), ['Light', 'Dark'])
   assert.ok(result.modes.Light.surfaces.length > 0)
   assert.ok(result.modes.Light.surfaces.every(item => item.pass === item.ratio >= 3))
-  assert.match(stepOf('measure_contrast', { id: 'line.subtle' }, result)!.label, /^Measured line\.subtle on /)
+  assert.match(stepOf('measure_contrast', { id: 'line' }, result)!.label, /^Measured line on /)
 })
 
 test('measure_contrast still measures text at 4.5, and refuses a surface or a value that is not a color', () => {
-  assert.equal((systemTool(repo, 'measure_contrast', { id: 'ink.muted' }, {}) as { need: number }).need, 4.5)
-  assert.throws(() => systemTool(repo, 'measure_contrast', { id: 'surface.canvas' }, {}), /is a surface/)
-  assert.throws(() => systemTool(repo, 'measure_contrast', { id: 'spacing.3' }, {}), /is not a color/)
+  assert.equal((systemTool(repo, 'measure_contrast', { id: 'ink.2' }, {}) as { need: number }).need, 4.5)
+  assert.throws(() => systemTool(repo, 'measure_contrast', { id: 'page' }, {}), /is a surface/)
+  assert.throws(() => systemTool(repo, 'measure_contrast', { id: 'space.3' }, {}), /is not a color/)
 })
 
 test('read_source reads a component’s file from the repo, and never a file outside it', async () => {

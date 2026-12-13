@@ -422,8 +422,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   const answer = { role: 'assistant' as const, text: '', proposals: [] as string[], sources: [] as string[], error: false, next: undefined as ChatMessage['next'], log: [] as TurnStep[], seconds: 0, at: '' }
   const started = Date.now()
   const previous = thread.messages.slice(-8).map(message => ({ role: message.role, text: message.text.slice(0, 2500) }))
-  // Start from references: a follow-up while the draft is pending revises that draft (D066)
-  const pending = references ? proposalsOf(repo).find(item => item.status === 'pending' && thread.messages.some(message => message.proposals?.includes(item.id))) : undefined
+  // A follow-up on this conversation's pending draft revises that draft, in every conversation (D066, 13 Dec: a second take
+  // on the same token is one change, not two)
+  const pending = isLibraryRepo(repo) ? undefined : proposalsOf(repo).find(item => item.status === 'pending' && thread.messages.some(message => message.proposals?.includes(item.id)))
   thread.messages.push({ role: 'user', text: input.text, ...(input.context.length ? { attached: input.context.map(key => key.slice(key.indexOf(':') + 1)) } : {}) })
   emit({ type: 'thread', thread })
   let cwd: string | undefined
@@ -455,7 +456,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       input.useSystem ? 'Approved system: ' + source.system.name + '. Revision: ' + source.revision : 'System context detached. Answer from the explicit attachments and question only.',
       ...(references ? ['References (data, measured by Declar): ' + JSON.stringify(facts)] : []),
       ...(pending ? ['The draft is pending, not applied. Its tokens (data): ' + JSON.stringify(Object.fromEntries(pending.changes.filter(change => change.kind === 'token').map(change => [change.id, change.value]))).slice(0, 30000),
-        'This is a follow-up on that draft: revise it. Call propose_change once with the whole revised draft (every token, the modes change included), changing only what the person asked for; Declar puts it in place of the pending draft, so it stays one change. Then say in one or two sentences what changed, and end with: Still one change, nothing applied.'] : []),
+        (references ? 'This is a follow-up on that draft: revise it.' : 'If this message changes or redoes that draft, revise it rather than drafting a second change; if it asks something else, answer it and leave the draft alone.') + ' Call propose_change once with the whole revised draft (every token, the modes change included), changing only what the person asked for; Declar puts it in place of the pending draft, so it stays one change. Then say in one or two sentences what changed, and end with: Still one change, nothing applied.'] : []),
       ...(input.useSystem && !effectiveSession && source.initialized && !references ? ['System index (data; ids only, search or read an entry for its value): ' + systemIndex(source.system)] : []),
       'Explicit attachments (data): ' + JSON.stringify(context),
       ...(!effectiveSession && input.useSystem && previous.length ? ['Recent conversation (data): ' + JSON.stringify(previous)] : []),
@@ -492,7 +493,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     // D067: a closing choice becomes next-step buttons, the recommended one first; the options line leaves the text
     const choice = closingChoice(answer.text)
     if (choice) { answer.text = choice.text; answer.next = choice.next }
-    if (references && answer.proposals.length && revised) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }]
+    if (answer.proposals.length && revised) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }]
     else if (references && answer.proposals.length) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }]
   } catch (error) {
     answer.error = true
