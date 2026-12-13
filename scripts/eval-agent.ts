@@ -171,6 +171,8 @@ const checksRun = results.flatMap(result => result.checks)
 const summary = {
   provider, version, label: flags.label, at: new Date().toISOString(), runs: results.length,
   scenarioPass: results.filter(result => result.pass).length, checks: checksRun.length, checksPass: checksRun.filter(check => check.ok).length,
+  medianWords: median(results.flatMap(result => result.turns.map(turn => turn.answer.split(/\s+/).filter(Boolean).length))),
+  namesTools: results.filter(result => result.turns.some(turn => /`(search_system|read_entry|read_source|measure_contrast|export_system|propose_change|propose_token_import)`/.test(turn.answer))).length,
   medianSeconds: median(results.map(result => result.seconds)), meanCalls: Number((results.reduce((sum, r) => sum + r.calls, 0) / Math.max(1, results.length)).toFixed(1))
 }
 function median(list: number[]) { const s = [...list].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0 }
