@@ -239,3 +239,24 @@ button.d-tk { border: 0; cursor: pointer; }
 }
 /* A dialog with a list that fills in (Clone from GitHub) opens at its full size and never grows as it fills (D081) */
 .scrim > .d-dialog:has(> .dbody.dlist) { height: min(640px, calc(100dvh - 48px)); } .d-dialog > .dbody.dlist { flex: 1 1 auto; }
+
+/* ---------- The move-in change page (D077, frame move-in-change), as the frame draws it */
+.mvh { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 248px 28px; gap: var(--space-4); padding: 0 0 var(--space-2); font: var(--type-label); color: var(--ink-3); }
+.mvh .sa { grid-column: 3 / -1; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); }
+.mvh .sa .d-btn { height: 28px; }
+.mvr { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 248px 28px; gap: var(--space-4); align-items: center; min-height: 52px; border-top: 1px solid var(--line); }
+.mvc { display: flex; align-items: center; gap: 10px; min-width: 0; font: var(--type-body); }
+.mvc b { font: var(--type-body-strong); } .mvc small { font: var(--type-label); color: var(--ink-3); }
+.mv-sw { width: 20px; height: 20px; border-radius: var(--radius-6); flex: none; box-shadow: inset 0 0 0 1px var(--black-a8); }
+.mvseg { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-1); }
+.mvseg .two :is(span, button) { white-space: nowrap; }
+.mvsec { margin-top: var(--space-8); }
+.mvsec h3 { margin: 0 0 var(--space-2); font: var(--type-body-strong); }
+.mvsec p { margin: 0; font: var(--type-body); color: var(--ink-2); }
+/* Built from the design's answers, not drawn: a role pair's reason under it, a quiet note, a rename that needs the agent */
+.mvc2 { display: grid; gap: 2px; min-width: 0; padding: 6px 0; }
+.mvwhy { font: var(--type-label); color: var(--ink-3); flex-basis: 100%; text-align: inherit; }
+.mvseg .mvwhy { text-align: right; }
+.mvnote { margin: 0 0 var(--space-4); font: var(--type-label); color: var(--ink-3); }
+.mvc b, .mvc small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) { .mvh, .mvr { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 28px; } .mvh .sa { grid-column: 1 / -1; justify-content: flex-start; } .mvr .mvseg { grid-column: 1 / 3; grid-row: 2; justify-self: start; justify-content: flex-start; } .mvr .mvmore { grid-column: 3; grid-row: 2; } .mvr { padding: var(--space-2) 0; } .mvseg .mvwhy { text-align: left; } .mvc { flex-wrap: wrap; row-gap: 0; } .mvc small { flex-basis: 100%; padding-left: 30px; } }

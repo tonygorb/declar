@@ -17,11 +17,13 @@ const agentNames: Record<string, string> = { 'claude-code': 'Claude Code', codex
 /** The header line of a system kept in its own folder (project-menu-blank, design answer 13 Dec 12:45). */
 export function homeLine(state: HomeState | undefined, version: number) {
   if (!state?.standalone) return undefined
-  return 'Version ' + version + ' · ' + (state.moving ? 'Moving into ' + state.moving.name + ' · pull request open' : state.apps.length ? plural(new Set(state.apps.map(a => a.path)).size, 'app') : 'not used by an app yet')
+  return 'Version ' + version + ' · ' + (state.moving ? 'Moving into ' + state.moving.name + ' · ' + (state.moving.url ? 'pull request open' : 'change waiting in ' + state.moving.name) : state.apps.length ? plural(new Set(state.apps.map(a => a.path)).size, 'app') : 'not used by an app yet')
 }
 
-export function ConnectApp({ workspace, thread, close, onSeparate, onMoved, onExport }: {
+export function ConnectApp({ workspace, thread, close, onSeparate, onMoved, onExport, onChange }: {
   workspace: Workspace; thread?: string; close: () => void; onSeparate: (app: string) => void; onMoved: (project: string) => void; onExport: () => void
+  /** A move into an app that has tokens drafted its change in the app's project (D077): open that change page */
+  onChange: (project: string, proposal: string) => void
 }) {
   const id = workspace.repo.id
   const name = workspace.system.name || workspace.repo.name
@@ -49,7 +51,7 @@ export function ConnectApp({ workspace, thread, close, onSeparate, onMoved, onEx
   const go = () => {
     if (!app) return
     if (how === 'separate') return onSeparate(app.path)
-    void act('move', () => api.moveIn(id, app.path, thread))
+    void act('move', async () => { const next = await api.moveIn(id, app.path, thread); if (next.moving?.change) onChange(next.moving.change.project, next.moving.change.proposal) })
   }
   const row = (a: HomeApp) => {
     const key = a.path + '|' + a.agent
@@ -73,8 +75,9 @@ export function ConnectApp({ workspace, thread, close, onSeparate, onMoved, onEx
   return <Dialog title={'Connect ' + name + ' to an app'} icon="app-window" close={close}
     lede={'Your app’s repo, on this Mac or on GitHub. Then choose where ' + name + ' lives from now on.'}>
     {moving ? <>
-      <div className="repo"><span className="oi"><RepoTile /></span><div><b>{moving.name}</b><small>Moving into {moving.name} · pull request open</small></div>
-        <a className="d-btn on-window" href={moving.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a></div>
+      <div className="repo"><span className="oi"><RepoTile /></span><div><b>{moving.name}</b><small>Moving into {moving.name} · {moving.url ? 'pull request open' : 'change waiting in ' + moving.name}</small></div>
+        {moving.url ? <a className="d-btn on-window" href={moving.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a>
+          : moving.change && <button className="d-btn on-window" onClick={() => onChange(moving.change!.project, moving.change!.proposal)}>Open the change</button>}</div>
       <p className="pnote2">After it merges, this project is {moving.name}’s.</p>
     </> : <>
       <SourceRow choice={choice} app />

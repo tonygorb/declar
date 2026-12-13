@@ -1,4 +1,5 @@
 import { homeOf, homeState, moveIn, updateApp } from './home.ts'
+import { incomingOf, pickMoveIn } from './merge.ts'
 import { spawn } from 'node:child_process'
 import { chooseFolder, folderInfo, localRepos } from './folders.ts'
 import { blankPlace, createBlank, createFolder } from './blank.ts'
@@ -175,6 +176,14 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'agents-line') return json(res, draftAgentsLine(repo))
         // Connect to an app (D074, D080): move the system into the app by a pull request, or update a kept-separate app's pin
         if (action === 'move-in') { const input = z.object({ app: z.string().min(1).max(4096), thread: z.string().max(100).optional() }).parse(payload); return json(res, await moveIn(repo, input.app, input.thread)) }
+        // A choice on a move-in change (D077): one pair's Keep, Use or Not a pair, or every pair's (Set all to)
+        if (action === 'move-pick') {
+          const input = z.object({ proposal: z.string().min(1).max(100), pair: z.string().min(1).max(160).optional(), pick: z.enum(['keep', 'use', 'unpair']) }).parse(payload)
+          const origin = workspace(repo).proposals.find(item => item.id === input.proposal)?.origin
+          if (origin?.kind !== 'move-in') throw new Error('This change has already been reviewed.')
+          pickMoveIn(repo, incomingOf(origin.source), input.proposal, { pair: input.pair, pick: input.pick })
+          return json(res, workspace(repo))
+        }
         if (action === 'app-update') { await updateApp(repo, z.object({ app: z.string().min(1).max(4096) }).parse(payload).app); return json(res, homeState(repo)) }
         if (action === 'agents-install') { installCommand(); return json(res, agentsStatus(repo, toolSpecs.map(tool => tool.name))) }
         if (action === 'agents-connect' || action === 'agents-disconnect') {

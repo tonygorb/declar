@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { command } from './process.ts'
 import { connectedApps, linkFile, pinText } from './agents.ts'
 import { reach, say, signedIn, slugOf } from './publish.ts'
+import { appTokens, draftMoveIn } from './merge.ts'
 import { dropRepo, getRepo, proposalsOf, readData, readSystem, rememberRepo, systemFile, threads, workspace, writeData } from './store.ts'
 import { versionOf, type Repo } from '../shared/workspace.ts'
 
@@ -19,9 +20,11 @@ const gh = (cwd: string, args: string[]) => command('gh', args, cwd, 45000)
 const tilde = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 
-export type Moving = { app: string; slug: string; base: string; branch: string; number: number; url: string; thread?: string }
+// A plain move-in is a pull request Declar opens; a move into an app that has tokens is a pending change in the app's project
+// (`proposal`, D077), and its pull request is the one Publish opens
+export type Moving = { app: string; slug?: string; base?: string; branch?: string; number?: number; url?: string; thread?: string; proposal?: string }
 export type HomeApp = ReturnType<typeof connectedApps>[number] & { update?: { number: number; url: string; version: number } }
-export type HomeState = { standalone: boolean; version: number; apps: HomeApp[]; moving?: { app: string; name: string; number: number; url: string }; moveOff?: string; moved?: string }
+export type HomeState = { standalone: boolean; version: number; apps: HomeApp[]; moving?: { app: string; name: string; number?: number; url?: string; change?: { project: string; proposal: string } }; moveOff?: string; moved?: string }
 
 const marker = 'standalone.json'
 /** Start blank and references make the system's own folder: Declar marks it so the project menu offers Connect to an app. */
@@ -35,6 +38,11 @@ export function isStandalone(repo: Repo) {
 }
 
 const movingOf = (repo: Repo) => readData<Moving | null>(repo, 'moving.json', null)
+/** The move-in's pull request: Declar's own, or the one Publish opened for the move-in change */
+function movingPr(moving: Moving) {
+  if (!moving.proposal) return { number: moving.number, url: moving.url }
+  try { const published = proposalsOf(getRepo(moving.app)).find(item => item.id === moving.proposal)?.published; return published ? { number: published.number, url: published.url } : {} } catch { return {} }
+}
 const appsOf = (repo: Repo) => new Set(connectedApps(repo).map(app => app.path)).size
 
 /** Why Move in is off, in the dialog's words, or nothing. */
@@ -49,7 +57,7 @@ export function homeState(repo: Repo): HomeState {
   const moving = movingOf(repo)
   const updates = updatesOf(repo)
   const apps = connectedApps(repo).map(app => { const u = updates.find(item => item.app === app.path); return u ? { ...app, update: { number: u.number, url: u.url, version: u.version } } : app })
-  return { standalone: isStandalone(repo), version: versionOf(proposalsOf(repo)), apps, ...(moving ? { moving: { app: moving.app, name: basename(moving.app), number: moving.number, url: moving.url } } : {}), ...(moveOff(repo) ? { moveOff: moveOff(repo) } : {}) }
+  return { standalone: isStandalone(repo), version: versionOf(proposalsOf(repo)), apps, ...(moving ? { moving: { app: moving.app, name: basename(moving.app), ...movingPr(moving), ...(moving.proposal ? { change: { project: getRepo(moving.app).id, proposal: moving.proposal } } : {}) } } : {}), ...(moveOff(repo) ? { moveOff: moveOff(repo) } : {}) }
 }
 
 // One branch from the app's latest main with the given files, pushed, and a pull request on it (Move in, Update)
@@ -132,14 +140,22 @@ export async function homeOf(repo: Repo): Promise<HomeState> {
 
 /** Move it into <app>: a branch from the app's latest main that adds .declar/system.json, pushed, and a pull request on it. */
 export async function moveIn(repo: Repo, appPath: string, threadId?: string) {
-  if (movingOf(repo)) throw new Error('A pull request to move this system is already open.')
+  const already = movingOf(repo)
+  if (already) throw new Error(already.proposal ? 'The move into ' + basename(already.app) + ' is waiting as a change there.' : 'A pull request to move this system is already open.')
   const off = moveOff(repo)
   if (off) throw new Error(off)
   if (!existsSync(appPath)) throw new Error('Declar can’t find ' + tilde(appPath) + '.')
   const app = getRepo(appPath)
   if (app.path === repo.path) throw new Error('Choose your app’s folder, not the system’s own.')
   const name = workspace(repo).system.name || repo.name
-  if (existsSync(join(app.path, systemFile))) throw new Error(app.name + ' has its own system.')
+  // An app that already has tokens (its system file, or variables in its CSS): one pending change in its project, with a choice
+  // per matched pair; no pull request until Publish (D077)
+  if (appTokens(app)) {
+    const proposal = draftMoveIn(app, readSystem(repo).system, name, { path: repo.path })
+    rememberRepo(app)
+    writeData(repo, 'moving.json', { app: app.path, proposal: proposal.id } satisfies Moving)
+    return homeState(repo)
+  }
   const title = 'Move ' + name + ' into ' + app.name
   const { slug, base, branch, number, url } = await openPr(repo, app, { [systemFile]: readFileSync(join(repo.path, systemFile), 'utf8') }, title,
     'Adds ' + systemFile + ', the design system ' + name + ', kept with Declar. After it merges, Declar keeps ' + name + ' here, next to ' + app.name + '’s code.', 'move')
@@ -153,12 +169,21 @@ export async function moveIn(repo: Repo, appPath: string, threadId?: string) {
 export async function moveState(repo: Repo): Promise<{ state?: 'open' | 'merged' | 'closed'; project?: string }> {
   const moving = movingOf(repo)
   if (!moving) return {}
-  const state = await prState(moving.app, moving.slug, moving.number)
+  let state: string | undefined
+  if (moving.proposal) {
+    // The move-in change: rejected (or gone), the system is back to not used by an app; published, its pull request decides
+    const change = existsSync(moving.app) ? proposalsOf(getRepo(moving.app)).find(item => item.id === moving.proposal) : undefined
+    if (!change || change.status === 'rejected') { writeData(repo, 'moving.json', null); return { state: 'closed' } }
+    if (!change.published) return { state: 'open' }
+    const slug = await slugOf(getRepo(moving.app))
+    state = change.published.state === 'merged' ? 'MERGED' : change.published.state === 'closed' ? 'CLOSED' : slug ? await prState(moving.app, slug, change.published.number) : undefined
+    if (state === 'MERGED') moving.number = change.published.number
+  } else state = await prState(moving.app, moving.slug!, moving.number!)
   if (!state || state === 'OPEN') return { state: 'open' }
   writeData(repo, 'moving.json', null)
   if (state !== 'MERGED') return { state: 'closed' }
   const app = getRepo(moving.app)
-  await takeMerge(app, moving.base)
+  if (moving.base) await takeMerge(app, moving.base)
   const talks = threads(repo)
   const theirs = readData<unknown[]>(app, 'threads.json', [])
   const name = readSystem(repo).system.name || repo.name

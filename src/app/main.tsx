@@ -8,6 +8,7 @@ import { defaultProfile, type Boot, type Connections, type Profile, type Project
 import { api, isExample, isPublic, readRepos } from '../api.ts'
 import { AgentDraft, AgentsSection, ConnectDialog } from './agents.tsx'
 import { ConnectApp, homeLine } from './connect-app.tsx'
+import { MoveInChange } from './move-in.tsx'
 import type { HomeState } from '../../server/home.ts'
 import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.tsx'
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
@@ -337,7 +338,8 @@ function App() {
     {files.dialog && projectsRead && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
     {overlay === 'connect-app' && workspace && <ConnectApp workspace={workspace} thread={conversation.thread?.id} close={close} onExport={() => setOverlay('export')}
       onSeparate={app => { setOverlay(''); setConnecting(workspace.repo.id); setConnectingApp(app); go({ page: 'settings', tab: 'outside-agents', sub: 'connect' }) }}
-      onMoved={project => { setOverlay(''); void loadProjects(); go({ page: 'project', id: project, area: 'overview' }) }} />}
+      onMoved={project => { setOverlay(''); void loadProjects(); go({ page: 'project', id: project, area: 'overview' }) }}
+      onChange={(project, proposal) => { setOverlay(''); void loadProjects(); go({ page: 'project', id: project, area: 'changes', view: 'all', entry: proposal }) }} />}
     {overlay === 'remove' && removing && <RemoveProject name={removing.name} close={close} onRemove={() => void remove(removing.id)} />}
   </>
   // Each way in opens its own first step (D043), which chooses its folder (#209, #210, 13 Dec): code and Check at the Import
@@ -443,6 +445,8 @@ function App() {
       else if (area === 'changes' && entry && (isPlainChange(entry) || (entry.origin?.kind === 'references' && entry.status !== 'pending'))) page = <>{bar}<ChangePage workspace={workspace} proposal={entry} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}
         onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
       else if (area === 'changes' && !route.entry) page = <>{bar}<ChangesPage workspace={workspace} checks={checker.label} /></>
+      else if (area === 'changes' && entry?.origin?.kind === 'move-in') page = <>{bar}<MoveInChange workspace={workspace} proposal={entry} onDecide={decide(entry.id)} onChanged={setWorkspace}
+        agentReady={connections?.[profile.provider as keyof typeof connections]?.state === 'ready'} /></>
       else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} /></>
       // A blank system (sc-blank-overview, D056 as redone on #172-#175): Primer's Blankslate, the system's own parts drawn
       // empty, the name and one line, no buttons. Every way to start sits in the conversation only.

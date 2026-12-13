@@ -83,3 +83,8 @@ test('a rename edits every CSS variable use, and finds the uses that need the ag
   ])
   assert.deepEqual(elsewhere, ['src/theme.ts', 'src/card.tsx'])
 })
+
+test('a pair by name renames nothing', async () => {
+  const { renameEdits } = await import('../shared/merge.ts')
+  assert.deepEqual(renameEdits([{ path: 'a.css', text: 'a { color: var(--ink); }' }], 'ink', 'ink'), { changes: [], elsewhere: [] })
+})

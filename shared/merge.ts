@@ -113,6 +113,8 @@ export function mergeChanges(app: System, incoming: System, pairs: PickedPair[],
 export function renameEdits(files: { path: string; text: string }[], from: string, to: string) {
   const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const oldVar = cssName(from), newVar = cssName(to), dashed = oldVar.slice(2)
+  // The same name both sides (a pair by name): nothing to rename
+  if (oldVar === newVar) return { changes: [], elsewhere: [] }
   const css = new RegExp(escape(oldVar) + '(?![\\w-])', 'g')
   const other = [
     ...(from.includes('.') ? [new RegExp('(?<![\\w-])' + escape(from) + '(?![\\w-])')] : []),
@@ -130,4 +132,12 @@ export function renameEdits(files: { path: string; text: string }[], from: strin
     if (other.some(pattern => pattern.test(file.text.replace(css, '')))) elsewhere.push(file.path)
   }
   return { changes, elsewhere }
+}
+
+/** How a pair's side reads on the change page: the value in the system's first mode, aliases followed, and a color's swatch. */
+export function lookOf(system: System, id: string): { text: string; swatch?: string } {
+  const found = resolved(system, id)
+  if (!found) return { text: '' }
+  const text = valueText(found.token.type, found.value, key => key)
+  return found.token.type === 'color' ? { text: text.startsWith('#') ? text.toUpperCase() : text, swatch: text } : { text }
 }

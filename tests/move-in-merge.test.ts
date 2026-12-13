@@ -83,3 +83,22 @@ test('Not a pair: both sides move out; theirs stays, ours comes in under its own
   assert.ok(origin.added.includes('page') && origin.left.includes('surface.canvas'))
   assert.ok(next.changes.some(c => c.kind === 'token' && c.id === 'page'))
 })
+
+test('Move in onto an app with tokens drafts the change there; the system leaves Projects when its published PR merges', async () => {
+  const { createBlank } = await import('../server/blank.ts')
+  const home = await import('../server/home.ts')
+  const system = store.getRepo(createBlank({ path: join(root, 'my-system') }).repo.path)
+  writeFileSync(join(system.path, '.declar', 'system.json'), JSON.stringify(incoming, null, 2))
+  const target = app('site', ':root {\n  --page: #FFFFFF;\n}\n')
+  const state = await home.moveIn(system, target.path)
+  const change = state.moving!.change!
+  assert.equal(change.project, target.id)
+  assert.equal(state.moving!.url, undefined, 'no pull request until Publish')
+  await assert.rejects(home.moveIn(system, target.path), /waiting as a change there/)
+  assert.deepEqual(await home.moveState(system), { state: 'open' })
+  store.decideProposal(target, change.proposal, 'apply')
+  store.markPublished(target, [change.proposal], { number: 7, url: 'https://github.com/t/site/pull/7', state: 'merged' })
+  const done = await home.moveState(system)
+  assert.deepEqual(done, { state: 'merged', project: target.id })
+  assert.ok(!store.projects().some(p => p.id === system.id), 'my-system left Projects')
+})

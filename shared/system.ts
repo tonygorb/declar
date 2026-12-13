@@ -64,7 +64,7 @@ export type Proposal = Draft & {
     // A system moved into an app that has tokens, or a Library system duplicated onto one (D077): its pairs with the choice for
     // each, the tokens added under their own names, the app's tokens left as they are, and for each pair the files that name the
     // token in a way only the agent can edit. `imported`: the app had tokens only in its CSS, read by Import from code first.
-    | { kind: 'move-in'; from: string; source: { path: string } | { library: string }; thread?: string; pairs: (import('./merge.ts').PickedPair & { elsewhere: string[] })[]
+    | { kind: 'move-in'; from: string; source: { path: string } | { library: string }; thread?: string; pairs: (import('./merge.ts').PickedPair & { elsewhere: string[]; look: { app: { text: string; swatch?: string }; incoming: { text: string; swatch?: string } } })[]
         added: string[]; left: string[]; imported?: string; roles: 'done' | 'skipped' }
   // When it was applied or rejected; the pull request it went out in (Publish); the applied change it reverts (Revert)
   decided?: string
