@@ -108,13 +108,14 @@ const plural = (n: number, word: string) => n + ' ' + word + (n === 1 ? '' : 's'
 const reasonOf = (message: string) => message.split('\n')[0].replace(/[.\s]+$/, '').slice(0, 140)
 
 /** The redo didn't happen: the screen stays Rejected with the reason, the reply says so and offers Try again (sc-review-rejected) */
-export function failRedo(repo: Repo, id: string, answer: Pick<ChatMessage, 'text' | 'next' | 'error' | 'proposals'>, why: string) {
+export function failRedo(repo: Repo, id: string, answer: Pick<ChatMessage, 'text' | 'next' | 'error' | 'proposals' | 'bare'>, why: string) {
   const reason = reasonOf(why)
   const capture = importRun(repo)?.captures.find(item => item.id === id)
   update(repo, id, { redo: { at: new Date().toISOString(), failed: reason } })
   answer.text = 'I couldn’t redo ' + (capture?.name ?? 'this screen') + ': ' + reason + '. ' + (/sign in/i.test(reason) ? 'Sign in and try again' : 'Try again') + ', or fix it in your code and capture again.'
   answer.next = [{ icon: 'arrow-counter-clockwise', label: 'Try again', action: 'redo:' + id }]
   answer.error = false
+  answer.bare = true
   answer.proposals = []
 }
 

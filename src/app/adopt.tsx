@@ -15,7 +15,7 @@ import { ChangeCard } from './conversation.tsx'
 import { Icon } from './icons.tsx'
 import { css, plural, totalsAfter } from './model.ts'
 import { href } from './route.ts'
-import { ChangeBar, FloatBar, Mark, PageHead, cx } from './shell.tsx'
+import { ChangeBar, FloatBar, Mark, PageHead, cx, useCompact } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
 import { TokenName } from './areas-parts.tsx'
 import { Empty } from './states.tsx'
@@ -408,7 +408,10 @@ function ScreenCompare({ repo, run, item, compare: compared, checks, onDone, onR
   /** Redone by Declar (sc-review-redo): Before is the rejected capture, After Declar's draft in a preview, Approve and apply */ redo?: NonNullable<Capture['redo']>; onApplied?: () => Promise<void>
   /** Rejected and not redone (sc-review-rejected): the note stays pinned on After, Approve stays */ rejected?: ReviewInfo['notes'][string] }) {
   const compare = redo ? { box: redo.box, commit: undefined, commits: 0, files: redo.files ?? [], why: redo.why ?? '', before: redo.before ?? item.mode, after: redo.after ?? item.mode, by: 'facts' as const } : compared!
-  const [view, setView] = useState('Side by side')
+  // On a phone one picture at a time, After first, switched by Before and After above it (sc-phone-review-compare)
+  const compact = useCompact()
+  const [wide, setView] = useState('Side by side')
+  const view = compact && wide === 'Side by side' ? 'After' : wide
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   // Reject: the pin starts at the middle of the changed area and moves to wherever the person clicks on After (Vercel Comments)
@@ -450,6 +453,7 @@ function ScreenCompare({ repo, run, item, compare: compared, checks, onDone, onR
   return <>
     <PageHead title={item.name} up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={line} acts={acts} />
     <div className="body">
+      {compact && <div className="vsw"><span className="seg">{['Before', 'After'].map(item => <button key={item} className={cx(item === view && 'on')} aria-pressed={item === view} onClick={() => setView(item)}>{item}</button>)}</span></div>}
       <div className={cx('cmp', view !== 'Side by side' && 'solo')}>{view !== 'After' && before}{view !== 'Before' && after}</div>
       {error && <p className="d-err">{error}</p>}
       <div className="blk"><div className="why">{redo && <small>Your note</small>}{compare.why}</div></div>
@@ -458,7 +462,7 @@ function ScreenCompare({ repo, run, item, compare: compared, checks, onDone, onR
     </div>
     {/* On a phone Reject and Approve sit in the change bar (sc-phone-change), the view switch just above it */}
     <ChangeBar>{acts}</ChangeBar>
-    <FloatBar seg={['Side by side', 'Before', 'After']} on={view} onSeg={setView} checks={checks} />
+    {!compact && <FloatBar seg={['Side by side', 'Before', 'After']} on={view} onSeg={setView} checks={checks} />}
   </>
 }
 

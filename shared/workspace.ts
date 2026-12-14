@@ -28,6 +28,7 @@ export type ChatMessage = { role: 'user' | 'assistant'; text: string; attached?:
   // An agent run's record: the steps it took ("see what I did") and how long it ran
   log?: TurnStep[]; seconds?: number; at?: string
   /** A rejection sent to Declar (sc-review-redo): the screen it names leads the message as a Rejected status */ rejected?: string
+  /** A redo that couldn't run: the reply alone, with no run line (sc-review-rejected) */ bare?: boolean
   /** A redo's draft, captured in a preview copy: its card's footer (sc-review-redo) */ preview?: string
   /** The run line's verb when it isn't "Done": "Captured 8 screens in 38s" (sc-review-changed); its steps ran the app */ done?: string
   /** Declar's message about an import, written out again from these when read (shared/changes.ts summaryText) */ facts?: SummaryFacts }

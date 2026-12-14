@@ -61,6 +61,7 @@ test('a pending redo puts a rejected screen back In review; a failed one keeps i
   const answer = { text: 'partial', next: undefined, error: true, proposals: ['x'] } as Parameters<typeof redo.failRedo>[2]
   redo.failRedo(repo, shot.id, answer, 'Claude Code needs you to sign in.\nRun claude')
   assert.equal(answer.text, 'I couldn’t redo Home: Claude Code needs you to sign in. Sign in and try again, or fix it in your code and capture again.')
+  assert.equal(answer.bare, true)  // the reply alone, no run line (sc-review-rejected)
   assert.deepEqual(answer.next, [{ icon: 'arrow-counter-clockwise', label: 'Try again', action: 'redo:p0-light' }])
   assert.equal(importRun(repo)!.captures[0].redo?.failed, 'Claude Code needs you to sign in')
   // What changes: the line above, the line it replaces, its new line, the line below

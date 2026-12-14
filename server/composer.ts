@@ -522,7 +522,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   const controller = new AbortController()
   const signal = AbortSignal.any([controller.signal, disconnected, AbortSignal.timeout(turnLimit)])
   runs.set(id, controller)
-  const answer = { role: 'assistant' as const, text: '', proposals: [] as string[], sources: [] as string[], error: false, next: undefined as ChatMessage['next'], log: [] as TurnStep[], seconds: 0, at: '', preview: undefined as string | undefined }
+  const answer = { role: 'assistant' as const, text: '', proposals: [] as string[], sources: [] as string[], error: false, next: undefined as ChatMessage['next'], log: [] as TurnStep[], seconds: 0, at: '', preview: undefined as string | undefined, bare: undefined as boolean | undefined }
   const started = Date.now()
   const previous = thread.messages.slice(-8).map(message => ({ role: message.role, text: message.text.slice(0, 2500) }))
   // A follow-up on this conversation's pending draft revises that draft, in every conversation (D066, 13 Dec: a second take
