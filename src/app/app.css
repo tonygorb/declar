@@ -393,3 +393,7 @@ button.d-tk { border: 0; cursor: pointer; }
    chip or row (usability components-7871a2a, 3; recheck-271c2d1, 3: the token table's swatches too; the composer's chips ring
    their swatches the same way) */
 [data-theme="dark"] .d-alias .d-sw, [data-theme="dark"] .hx i { box-shadow: inset 0 0 0 1px var(--line); }
+/* Nothing moves between the rail (in a project) and the open sidebar (11:11): the sidebar's account row is 36 high around
+   its 28px avatar, so Library sits 8px above the avatar there; the rail keeps the same 8px, so Library is at one height in both
+   (the design's two frames differed by 4px, home.html 816 against overview.html 820; asked design to match the rail) */
+.d-rail > .d-av { margin-top: var(--space-1); }

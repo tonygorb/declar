@@ -85,10 +85,33 @@ try {
   await page.locator('.d-toast button').blur(); await page.waitForTimeout(5200)
   if (await showing()) failures.push('Toast: still there 5.2 s after focus left it')
   await page.close()
+  // Nothing moves between the open sidebar (Home) and the rail (in a project), 11:11: the logo, Search, Home, Projects,
+  // Library and the avatar keep their x center and top, to 0.5px, at a short and a tall window
+  for (const height of [900, 1200]) {
+    const nav = await browser.newPage({ viewport: { width: 1440, height } })
+    const spots = async () => nav.evaluate(() => {
+      const bar = document.querySelector('nav.d-side, nav.d-rail'), out = {}
+      for (const icon of bar.querySelectorAll('svg, .d-av')) {
+        if (icon.closest('.d-av') && icon !== icon.closest('.d-av')) continue
+        const r = icon.getBoundingClientRect(); if (!r.width || r.left > 60) continue
+        const key = icon.classList.contains('d-av') ? 'avatar' : String(icon.getAttribute('class')).split(' ').find(c => c.startsWith('i-') || c === 'logo')
+        if (key) out[key] = [r.left + r.width / 2, r.top]
+      }
+      return out
+    })
+    await nav.goto(url + '/#/'); await nav.waitForTimeout(800); const open = await spots()
+    await nav.goto(url + '/#/p/' + seeded + '/components'); await nav.waitForTimeout(800); const rail = await spots()
+    for (const key of ['logo', 'i-magnifying-glass', 'i-house', 'i-squares-four', 'i-books', 'avatar']) {
+      const [a, b] = [open[key], rail[key]]
+      if (!a || !b) failures.push(`Rail and sidebar at 1440x${height}: ${key} missing in the ${a ? 'rail' : 'sidebar'}`)
+      else if (Math.abs(a[0] - b[0]) > .5 || Math.abs(a[1] - b[1]) > .5) failures.push(`Rail and sidebar at 1440x${height}: ${key} moves from ${a.map(n => n.toFixed(1))} to ${b.map(n => n.toFixed(1))}`)
+    }
+    await nav.close()
+  }
 } finally {
   await browser.close()
   server.kill()
   rmSync(temp, { recursive: true, force: true })
 }
 if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
-console.log(`Every dialog fits: ${Object.keys(dialogs).length} dialogs at ${sizes.length} window sizes; a toast holds while hovered or focused`)
+console.log(`Every dialog fits: ${Object.keys(dialogs).length} dialogs at ${sizes.length} window sizes; a toast holds while hovered or focused; nothing moves between the rail and the sidebar`)
