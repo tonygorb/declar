@@ -618,8 +618,8 @@ function App() {
     const on = route.page === 'home' ? 'home' : route.page === 'projects' || route.page === 'trash' ? 'projects' : route.page === 'library' ? 'library' : ''
     // On Settings its tabs take the sidebar's place (D064, Linear style): one menu on the left
     const side = route.page === 'settings' ? <SettingsSide tab={route.tab} onBack={backToApp} /> : sideFor(overlay === 'search' ? 'search' : on)
-    // Guides and Settings have no New project button (sc-guides, sc-guide, sc-settings)
-    const top = route.page === 'guides' || route.page === 'settings' || (route.page === 'trash' && compact) ? undefined : <NewProjectButton onClick={() => openNew()} />
+    // Guides, Settings and the Library have no New project button (sc-guides, sc-guide, sc-settings, sc-library)
+    const top = route.page === 'guides' || route.page === 'settings' || route.page === 'library' || (route.page === 'trash' && compact) ? undefined : <NewProjectButton onClick={() => openNew()} />
     let body: ReactNode
     // Outside agents is the agents list itself (D082): the repo row, each agent with Connect, What agents can do. An app kept
     // separate (Connect an app › Keep it separate, D074) is the same page with the app as its row (sc-connect-app-done).

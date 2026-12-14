@@ -201,6 +201,16 @@ try {
     if (!await page.locator('.d-you .yc .d-chip .d-sw').count()) failures.push('A message sent with a draft token: its chip shows no swatch')
     await page.close()
   }
+  // The Library draws no New project button and no ··· on its cards (sc-library); Projects has New project (sc-projects)
+  {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await page.goto(url + '/#/library'); await page.getByRole('heading', { name: 'Library' }).waitFor()
+    if (await page.getByRole('button', { name: /New project/ }).count()) failures.push('The Library shows a New project button; sc-library draws none')
+    if (await page.getByRole('button', { name: /^More for / }).count()) failures.push('A Library card has a ··· button; sc-library draws only Duplicate')
+    await page.goto(url + '/#/projects'); await page.getByRole('heading', { name: 'Projects' }).waitFor()
+    if (!await page.getByRole('button', { name: /New project/ }).count()) failures.push('Projects has no New project button')
+    await page.close()
+  }
 } finally {
   await browser.close()
   server.kill()

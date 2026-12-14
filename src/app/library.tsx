@@ -1,7 +1,7 @@
 // The Library (design flow "Start from the Library", build step 9): a gallery of open systems, a system opened read-only on the same pages
 // a project has, Duplicate (asks for a repo), and the duplicate as one change with one question. Markup follows tools/library.py and
 // tools/screens.py (lcard, library); values come from the shipped systems (library/, built by scripts/library/build.ts).
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { LibraryData, LibraryEntry } from '../../server/library.ts'
 import { applyChanges, cssValue, resolveToken, type Proposal, type System, type Token } from '../../shared/system.ts'
 import { aliasCount, receiptLine } from '../../shared/changes.ts'
@@ -14,7 +14,7 @@ import { Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { areaOf, counts, firstSummary, keptText, plural, type Kept } from './model.ts'
 import type { Area } from './route.ts'
 import { Overview } from './pages.tsx'
-import { ChangeBar, Dialog, Popover, cx, useCompact, useEdgeCut } from './shell.tsx'
+import { ChangeBar, Dialog, cx, useCompact, useEdgeCut } from './shell.tsx'
 
 export type LibraryItem = LibraryEntry & { workspace: string }
 const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
@@ -37,8 +37,6 @@ export function LibraryPage({ items, onDuplicate }: { items?: LibraryItem[]; onD
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState('All')
   const [kindsRef, cut] = useEdgeCut<HTMLSpanElement>(3)
-  const [menu, setMenu] = useState('')
-  const close = useCallback(() => setMenu(''), [])
   const kinds = ['All', 'Product systems', 'Component libraries']
   const q = query.trim().toLowerCase()
   const shown = (items || []).filter(item => (kind === 'All' || item.kind + 's' === kind) && (!q || (item.name + ' ' + item.org + ' ' + item.kind).toLowerCase().includes(q)))
@@ -57,11 +55,7 @@ export function LibraryPage({ items, onDuplicate }: { items?: LibraryItem[]; onD
         {!!item.strip.length && <span className="gs">{item.strip.slice(0, 4).map((color, i) => <i key={i} style={{ background: color }} />)}</span>}
         <button className="d-btn primary dup" onClick={() => onDuplicate(item)}><Icon name="copy" size={14} />Duplicate</button>
       </div>
-      <button className="d-ib more" aria-label={'More for ' + item.name} aria-expanded={menu === item.id} onClick={() => setMenu(menu === item.id ? '' : item.id)}><Icon name="dots-three" /></button>
-      {menu === item.id && <Popover className="d-menu" style={{ position: 'absolute', right: 8, top: 44, width: 220, zIndex: 5 }} close={close}>
-        <button className="it" onClick={() => { close(); onDuplicate(item) }}><Icon name="copy" /><span>Duplicate</span></button>
-        <a className="it" href={item.source} target="_blank" rel="noreferrer" onClick={close}><Icon name="arrow-square-out" /><span>View the source</span></a>
-      </Popover>}
+      {/* No ··· on a Library card: sc-library draws only Duplicate on hover; the card opens the system, whose bar has Duplicate */}
       <b>{item.name}</b><small>{item.org} · {item.kind}</small>
     </div>)}</div>
   </div>
