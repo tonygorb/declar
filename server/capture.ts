@@ -265,22 +265,99 @@ function mark(probe: Probe): Marks {
   const visible = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < H && r.right > 0 && r.left < W && getComputedStyle(el).visibility !== 'hidden' }
   const at = (el: Element) => { const r = el.getBoundingClientRect(); return { x: Math.round(Math.min(W - 10, Math.max(10, r.left + Math.min(r.width / 2, 24))) / W * 1000) / 10, y: Math.round(Math.min(H - 10, Math.max(10, r.top + r.height / 2)) / H * 1000) / 10 } }
   const all = (selector: string) => { try { return [...document.querySelectorAll(selector)].filter(visible) } catch { return [] } }
-  const counts = new Map<string, Set<Element>>()
   // Each component's elements, so the rules that style them name its tokens
   const compEls = probe.components.map(c => new Set(all(c.selector)))
   const compTokens = probe.components.map(() => new Set<string>())
-  const rules: CSSStyleRule[] = []
-  const walk = (list: CSSRuleList) => { for (const rule of [...list]) { if ('selectorText' in rule) rules.push(rule as CSSStyleRule); if ('cssRules' in rule && (rule as CSSGroupingRule).cssRules) walk((rule as CSSGroupingRule).cssRules) } }
-  for (const sheet of [...document.styleSheets]) { try { walk(sheet.cssRules) } catch { /* another origin */ } }
-  for (const rule of rules) {
-    const text = rule.style.cssText
-    const names = [...text.matchAll(/var\(\s*(--[\w-]+)/g)].map(m => m[1]).filter(name => probe.vars[name])
-    if (!names.length || /^\s*(:root|html|\*)\s*$/.test(rule.selectorText)) continue
-    const elements = all(rule.selectorText)
+  // Only the declaration that wins counts, as the browser resolves it (usability color-usage-c5905ef): for each element and
+  // property, the matched rule with the highest !important, layer, specificity and source order, unless the element's own style
+  // sets it. `button { background: var(--action) }` doesn't count for a `button.secondary` whose own background wins.
+  type Rule = { rule: CSSStyleRule; order: number; layer: number }
+  const rules: Rule[] = []
+  const layers: string[] = []
+  const layerRank = (name: string) => { if (!layers.includes(name)) layers.push(name); return layers.indexOf(name) }
+  const walk = (list: CSSRuleList, layer: string | undefined) => {
+    for (const rule of [...list]) {
+      if ('selectorText' in rule) { rules.push({ rule: rule as CSSStyleRule, order: rules.length, layer: layer === undefined ? Infinity : layerRank(layer) }); continue }
+      // A layer statement fixes the order of the layers it names
+      if (rule.constructor.name === 'CSSLayerStatementRule') { for (const name of (rule as unknown as { nameList: string[] }).nameList) layerRank(layer ? layer + '.' + name : name); continue }
+      if ('media' in rule && rule.constructor.name === 'CSSMediaRule' && !matchMedia((rule as CSSMediaRule).media.mediaText).matches) continue
+      if (rule.constructor.name === 'CSSSupportsRule' && !CSS.supports((rule as CSSSupportsRule).conditionText)) continue
+      const named = rule.constructor.name === 'CSSLayerBlockRule' ? (rule as unknown as { name: string }).name || ('anonymous' + rules.length) : undefined
+      if ('cssRules' in rule && (rule as CSSGroupingRule).cssRules) walk((rule as CSSGroupingRule).cssRules, named !== undefined ? (layer ? layer + '.' + named : named) : layer)
+    }
+  }
+  for (const sheet of [...document.styleSheets]) { try { if (!sheet.media.mediaText || matchMedia(sheet.media.mediaText).matches) walk(sheet.cssRules, undefined) } catch { /* another origin */ } }
+  // Selector specificity (Selectors 4): ids, then classes, attributes and pseudo-classes, then types and pseudo-elements;
+  // :where() adds nothing, :is(), :not() and :has() add their most specific argument
+  const split = (text: string) => { const out: string[] = []; let depth = 0, start = 0; for (let i = 0; i < text.length; i++) { const c = text[i]; if (c === '(' || c === '[') depth++; else if (c === ')' || c === ']') depth--; else if (c === ',' && !depth) { out.push(text.slice(start, i)); start = i + 1 } } out.push(text.slice(start)); return out.map(t => t.trim()).filter(Boolean) }
+  const add = (a: number[], b: number[]) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+  const more = (a: number[], b: number[]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
+  const specificity = (selector: string): number[] => {
+    let total = [0, 0, 0]
+    for (let i = 0; i < selector.length;) {
+      const c = selector[i]
+      if (c === '#') { total = add(total, [1, 0, 0]); i++; while (i < selector.length && /[\w-]/.test(selector[i])) i++ }
+      else if (c === '.') { total = add(total, [0, 1, 0]); i++; while (i < selector.length && /[\w-]/.test(selector[i])) i++ }
+      else if (c === '[') { total = add(total, [0, 1, 0]); let depth = 0; for (; i < selector.length; i++) { if (selector[i] === '[') depth++; else if (selector[i] === ']' && !--depth) { i++; break } } }
+      else if (c === ':') {
+        const element = selector[i + 1] === ':'; i += element ? 2 : 1
+        let name = ''; while (i < selector.length && /[\w-]/.test(selector[i])) name += selector[i++]
+        let args = ''
+        if (selector[i] === '(') { let depth = 0; const from = i; for (; i < selector.length; i++) { if (selector[i] === '(') depth++; else if (selector[i] === ')' && !--depth) { i++; break } } args = selector.slice(from + 1, i - 1) }
+        if (element || ['before', 'after', 'first-line', 'first-letter'].includes(name)) total = add(total, [0, 0, 1])
+        else if (name === 'where') { /* nothing */ }
+        else if (['is', 'not', 'has', 'matches'].includes(name)) total = add(total, split(args).map(specificity).reduce((a, b) => more(a, b) >= 0 ? a : b, [0, 0, 0]))
+        else if (/^nth-(last-)?child$/.test(name) && / of /.test(args)) total = add(add(total, [0, 1, 0]), split(args.split(/ of /)[1]).map(specificity).reduce((a, b) => more(a, b) >= 0 ? a : b, [0, 0, 0]))
+        else total = add(total, [0, 1, 0])
+      }
+      else if (/[a-zA-Z_-]/.test(c) || c.charCodeAt(0) > 127) { total = add(total, [0, 0, 1]); while (i < selector.length && /[\w-]/.test(selector[i])) i++; if (selector[i] === '|') i++ }
+      else i++
+    }
+    return total
+  }
+  // The longhands a declaration sets: `background: var(--x)` sets background-color among others
+  const longhands = new Map<string, string[]>()
+  const longhandsOf = (property: string) => {
+    if (property.startsWith('--')) return [property]
+    let list = longhands.get(property)
+    if (!list) { const style = document.createElement('div').style; style.setProperty(property, 'inherit'); list = [...style]; if (!list.length) list = [property]; longhands.set(property, list) }
+    return list
+  }
+  const declarations = (text: string) => split(text.replace(/,/g, '\u0000').replace(/;/g, ',')).map(d => d.replace(/\u0000/g, ',')).map(d => { const at = d.indexOf(':'); return at < 0 ? undefined : { property: d.slice(0, at).trim().toLowerCase(), value: d.slice(at + 1).trim() } }).filter(d => !!d) as { property: string; value: string }[]
+  type Win = { important: boolean; layer: number; spec: number[]; order: number; names: string[] }
+  const wins = new Map<Element, Map<string, Win>>()
+  const beats = (a: Win, b: Win) => a.important !== b.important ? a.important
+    : a.layer !== b.layer ? (a.important ? a.layer < b.layer : a.layer > b.layer)
+    : more(a.spec, b.spec) ? more(a.spec, b.spec) > 0 : a.order > b.order
+  for (const { rule, order, layer } of rules) {
+    if (/^\s*(:root|html|\*)\s*$/.test(rule.selectorText)) continue
+    const decls = declarations(rule.style.cssText)
+    if (!decls.length) continue
+    const selectors = split(rule.selectorText).map(text => ({ text, spec: specificity(text) }))
+    for (const el of all(rule.selectorText)) {
+      const spec = selectors.filter(sel => { try { return el.matches(sel.text) } catch { return false } }).map(sel => sel.spec).reduce((a, b) => more(a, b) >= 0 ? a : b, [-1, 0, 0])
+      if (spec[0] < 0) continue
+      const own = (el as HTMLElement).style
+      const mine = wins.get(el) ?? new Map<string, Win>(); wins.set(el, mine)
+      for (const decl of decls) {
+        const important = /!\s*important\s*$/i.test(decl.value)
+        const names = [...decl.value.matchAll(/var\(\s*(--[\w-]+)/g)].map(m => m[1]).filter(name => probe.vars[name])
+        for (const property of longhandsOf(decl.property)) {
+          // The element's own style wins over any rule that isn't !important
+          if (own && own.getPropertyValue(property) && !important) continue
+          const win: Win = { important, layer, spec, order, names }
+          const held = mine.get(property)
+          if (!held || beats(win, held)) mine.set(property, win)
+        }
+      }
+    }
+  }
+  const counts = new Map<string, Set<Element>>()
+  for (const [el, mine] of wins) for (const win of mine.values()) for (const name of win.names) {
     // Counted per token, not per variable: an app alias (--color-action: var(--color-brand)) and the token's own variable add
     // up to one count for the token, each element once (usability recheck-3378320)
-    for (const name of names) for (const key of [probe.vars[name], ...(probe.through?.[probe.vars[name]] ?? [])]) { const set = counts.get(key) ?? new Set(); elements.forEach(el => set.add(el)); counts.set(key, set) }
-    compEls.forEach((set, i) => { if (elements.some(el => set.has(el))) for (const name of names) compTokens[i].add(probe.vars[name]) })
+    for (const key of [probe.vars[name], ...(probe.through?.[probe.vars[name]] ?? [])]) { const set = counts.get(key) ?? new Set(); set.add(el); counts.set(key, set) }
+    compEls.forEach((set, i) => { if (set.has(el)) compTokens[i].add(probe.vars[name]) })
   }
   const tokens = [...counts].map(([key, set]) => ({ key, count: set.size })).filter(t => t.count).sort((a, b) => b.count - a.count)
   const surface = (el: Element) => { for (let node: Element | null = el.parentElement; node; node = node.parentElement) { const bg = getComputedStyle(node).backgroundColor; const alpha = /rgba?\([^)]*?,\s*([\d.]+)\)/.exec(bg)?.[1]; if (bg !== 'transparent' && (alpha === undefined ? /^rgb\(/.test(bg) : Number(alpha) >= 1)) return bg } return 'rgb(255, 255, 255)' }
