@@ -309,6 +309,9 @@ function pairsOf(system: System): Pair[] {
     const measured: Pair['modes'] = {}
     let same = true
     for (const mode of modes) {
+      // A fill with alpha 0 in a mode isn't a fill there: whatever is under it is, so that mode isn't measured (build questions
+      // 14 Dec 16:20); a partly transparent fill is blended over the page
+      if (rgbaIn(system, bg, mode)?.[3] === 0) { measured[mode ?? ''] = undefined; continue }
       const a = rgbaIn(system, fg, mode), raw = rgbaIn(system, bg, mode), b = raw && raw[3] < 1 ? over(raw, ground(mode)) : raw
       if (!a || !b || a.some((v, i) => Math.abs(v - b[i]) > 1e-6)) same = false
       measured[mode ?? ''] = a && b ? measure(contrastRatio(a, b), kind, level, highContrast(mode)) : undefined

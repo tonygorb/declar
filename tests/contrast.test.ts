@@ -147,10 +147,10 @@ test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name
   // 379 before rest text stayed off state fills its family has text for (01:22, b)
   // 328 before a role-first family with no fill of its own went global (14 Dec 15:30): fgColor.link, with no link fill, now goes
   // on the page's plain fills as quiet pairs (link text on bgColor.default, .muted, .inset)
-  // 331 before the net worked both ways (14 Dec 16:08): bgColor.transparent, a fill with no text of its own family, is global,
-  // so the global text, focus outlines and invisible buttons go on it as quiet pairs
-  assert.equal(primerPairs.length, 339)
-  assert.deepEqual(primerPairs.filter(pair => pair.fg === 'fgColor.link').map(pair => pair.bg + (pair.confirmed ? '' : ' (quiet)')).sort(), ['bgColor.default (quiet)', 'bgColor.inset (quiet)', 'bgColor.muted (quiet)', 'bgColor.transparent (quiet)'])
+  // 339 while bgColor.transparent (alpha 0 in every mode) was paired; a fill with alpha 0 isn't measured (14 Dec 16:20)
+  // button.invisible.bgColor.rest is alpha 0 too, so its rest text is no longer measured on it
+  assert.equal(primerPairs.length, 330)
+  assert.deepEqual(primerPairs.filter(pair => pair.fg === 'fgColor.link').map(pair => pair.bg + (pair.confirmed ? '' : ' (quiet)')).sort(), ['bgColor.default (quiet)', 'bgColor.inset (quiet)', 'bgColor.muted (quiet)'])
   // global text never goes on a hover, active or pressed fill
   assert.ok(!primerPairs.some(pair => /^fgColor\./.test(pair.fg) && /(^|[^a-z])(hover|active|pressed)/i.test(pair.bg)))
 })
@@ -449,4 +449,21 @@ test('The safety net works both ways (14 Dec 16:08): Declar’s own surfaces wit
   } })
   assert.deepEqual(contrastPairs(system).filter(pair => pair.fg === 'ink.primary').map(pair => pair.bg).sort(),
     ['surface.canvas', 'surface.panel', 'surface.quiet', 'surface.raised', 'surface.sunken'])
+})
+
+test('A fill with alpha 0 in a mode is skipped in that mode only; a partly transparent fill is still paired (14 Dec 16:20)', () => {
+  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
+  const clear = { colorSpace: 'srgb', components: [1, 1, 1], alpha: 0 }
+  const system = validateSystem({ ...emptySystem('Alpha'), modes: ['Light', 'Dark'], contrast: 'AA', tokens: {
+    'bgColor.default': { ...color('#ffffff'), modes: { Dark: hexColor('#000000') } },
+    'bgColor.clear': { ...color('#ffffff'), value: clear as never, modes: { Dark: hexColor('#202020') } },
+    'bgColor.gone': { ...color('#ffffff'), value: clear as never, modes: { Dark: clear as never } },
+    'bgColor.veil': { ...color('#000000'), value: { colorSpace: 'srgb', components: [0, 0, 0], alpha: 0.5 } as never },
+    'fgColor.default': { ...color('#111111'), modes: { Dark: hexColor('#eeeeee') } }
+  } })
+  const on = (bg: string) => contrastPairs(system).find(pair => pair.fg === 'fgColor.default' && pair.bg === bg)
+  assert.equal(on('bgColor.clear')!.modes.Light, undefined)
+  assert.ok(on('bgColor.clear')!.modes.Dark)
+  assert.equal(on('bgColor.gone'), undefined)
+  assert.ok(on('bgColor.veil')!.modes.Light && on('bgColor.veil')!.modes.Dark)
 })
