@@ -54,7 +54,8 @@ try {
       if (!dialog) return undefined
       const d = dialog.getBoundingClientRect(), a = acts?.getBoundingClientRect()
       // Nothing in the dialog sits over a field, its note or its buttons (recheck-271c2d1, 1: the note covered Group)
-      const parts = [...dialog.querySelectorAll('.fl2, .note, :scope > .acts, .d-err')].map(el => ({ el, r: el.getBoundingClientRect() })).filter(p => p.r.width && p.r.height)
+      // The buttons stay pinned while a short window scrolls the body under them (sticky, by design), so they don't count
+      const parts = [...dialog.querySelectorAll('.fl2, .note, :scope > .acts, .d-err')].filter(el => getComputedStyle(el).position !== 'sticky').map(el => ({ el, r: el.getBoundingClientRect() })).filter(p => p.r.width && p.r.height)
       const over = parts.flatMap((p, i) => parts.slice(i + 1).filter(q => !p.el.contains(q.el) && !q.el.contains(p.el) && p.r.left < q.r.right - 0.5 && q.r.left < p.r.right - 0.5 && p.r.top < q.r.bottom - 0.5 && q.r.top < p.r.bottom - 0.5).map(q => p.el.className + ' over ' + q.el.className))
       return { top: d.top, bottom: d.bottom, acts: a ? a.bottom : undefined, scrolls: body ? body.scrollHeight > body.clientHeight + 1 : false, view: innerHeight, over }
     })
