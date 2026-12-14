@@ -56,3 +56,7 @@
 .sec.sec.lead { border-top: 1px solid var(--line); padding-top: var(--space-6); margin-top: var(--space-8); }
 /* A Used on screen is a button that opens it full size (the guides' lightbox); it looks like the thumb, with a zoom cursor */
 .used .zoom { display: block; padding: 0; border: 0; background: none; border-radius: var(--radius-4); cursor: zoom-in; flex: none; }
+/* A crop opens its screen with the instance outlined: the compare stage's box (.chg: 4px radius, 2px ring, 4px outside the
+   element) in --ink, since nothing changed (design 14 Dec 10:35) */
+.stage.zoom { cursor: zoom-in; }
+.lbx .pic { position: relative; } .lbx .ring { position: absolute; border-radius: 4px; box-shadow: 0 0 0 2px var(--ink); pointer-events: none; }
