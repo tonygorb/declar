@@ -31,7 +31,9 @@ export type Finding = {
 }
 /** A failing pair Declar couldn't confirm is used together (build questions, 14 Dec 00:52): no finding, no fix; one quiet line */
 export type QuietPair = { fg: string; bg: string; kind: 'text' | 'ring' | 'border'; ratios: { mode: string; ratio: number; needs: number }[] }
-export type CheckResult = { findings: Finding[]; clean: Area[]; files: number; paths?: string[]; tokens: number; modes: string[]; unconfirmed?: QuietPair[] }
+export type CheckResult = { findings: Finding[]; clean: Area[]; files: number; paths?: string[]; tokens: number; modes: string[]; unconfirmed?: QuietPair[]
+  /** The system's own contrast pairs Contrast checked against, for the reply's one line (design, 14 Dec 01:47) */ oracle?: { name: string; pairs: number } }
+const oracleOf = (system: System) => system.contrastPairs?.owner ? { oracle: { name: system.contrastPairs.owner, pairs: system.contrastPairs.pairs.length } } : {}
 
 // ---------- Areas, as the project's areas split tokens (src/app/model.ts areaOf)
 /** A size token of the type scale (font.size.1, font-size-lg) */
@@ -189,10 +191,22 @@ export function joinSteps(system: System, sources: Source[], parts: CheckResult[
   // The quiet pairs of each mode's step, one row per pair (00:52)
   const quiet = new Map<string, QuietPair>()
   for (const part of parts) for (const q of part.unconfirmed ?? []) { const was = quiet.get(q.fg + '|' + q.bg); if (was) was.ratios.push(...q.ratios); else quiet.set(q.fg + '|' + q.bg, { ...q, ratios: [...q.ratios] }) }
-  return { findings, clean: checkAreas.filter(area => !notChecked.includes(area) && !withFindings.has(area) && !failed.includes(area)), files: first?.files ?? 0, paths: first?.paths ?? [], tokens: first?.tokens ?? 0, modes, ...(quiet.size ? { unconfirmed: [...quiet.values()] } : {}) }
+  return { findings, clean: checkAreas.filter(area => !notChecked.includes(area) && !withFindings.has(area) && !failed.includes(area)), files: first?.files ?? 0, paths: first?.paths ?? [], tokens: first?.tokens ?? 0, modes, ...(quiet.size ? { unconfirmed: [...quiet.values()] } : {}), ...(notChecked.includes('Contrast') || failed.includes('Contrast') ? {} : oracleOf(system)) }
 }
 const order = (f: Finding) => checkAreas.indexOf(f.area) * 10 + ['contrast', 'hard-coded', 'type-scale', 'duplicate', 'unused'].indexOf(f.kind)
 const r1 = (n: number) => (Math.floor(n * 10 + 1e-9) / 10).toFixed(1)  // one decimal, as everywhere the app shows a ratio
+/** Text whose name or description says it is meant to be quiet (muted, subtle, placeholder, disabled, faint, a low ink step such
+ *  as ink.4) may be disabled-only; role text (accent, danger, success, attention, link, default) never is (design, 14 Dec 01:47) */
+const quietWords = ['muted', 'subtle', 'placeholder', 'disabled', 'faint']
+const roleWords = ['accent', 'danger', 'success', 'attention', 'link', 'default']
+export function deEmphasized(key: string, system: System) {
+  const words = key.split(/[.\-_]|(?=[A-Z])/).map(word => word.toLowerCase()).filter(Boolean)
+  if (words.some(word => roleWords.includes(word))) return false
+  const lowInk = words[0] === 'ink' && Number(words.at(-1)) >= 3
+  const description = (system.tokens[key]?.description ?? '').toLowerCase()
+  return lowInk || words.some(word => quietWords.includes(word)) || quietWords.some(word => description.includes(word))
+}
+
 function contrastFindings(failing: Map<string, Pair[]>, modes: string[], system: System): Finding[] {
   return [...failing].map(([fg, list]) => {
     const inModes = [...new Set(list.map(p => p.mode).filter(Boolean))]
@@ -201,12 +215,14 @@ function contrastFindings(failing: Map<string, Pair[]>, modes: string[], system:
     const ring = list[0].needs === 3
     const surfaces = [...new Set(list.map(p => p.bg))]
     const where = inModes.length && inModes.length < Math.max(1, modes.length) ? ' in ' + inModes.join(' and ') : ''
+    const fix = contrastFix(system, fg, list)
     return {
       id: 'contrast|' + fg, kind: 'contrast', area: 'Contrast', token: fg, pairs: list,
       title: ring ? fg + ' too faint' + where : surfaces.length === 1 ? fg + ' on ' + surfaces[0] + ' too low' + where : fg + ' too low on ' + surfaces.length + ' surfaces' + where,
       sub: 'Contrast · ' + (r1(lo) === r1(hi) ? r1(lo) : r1(lo) + ' to ' + r1(hi)) + ', ' + (ring ? 'a ring' : 'text') + ' needs ' + list[0].needs,
-      ...(contrastFix(system, fg, list) ? { action: contrastFix(system, fg, list)!.title } : {}),
-      ...(ring ? {} : { asks: true })
+      ...(fix ? { action: fix.title } : {}),
+      // "Disabled only" is a second answer, only for de-emphasized text, never alone (design, 14 Dec 01:47)
+      ...(!ring && fix && deEmphasized(fg, system) ? { asks: true } : {})
     } satisfies Finding
   })
 }
@@ -404,7 +420,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
 
   findings.sort((a, b) => order(a) - order(b))
   const withFindings = new Set(findings.map(f => f.area))
-  return { findings, clean: checkAreas.filter(area => wants(area) && !notChecked.includes(area) && !withFindings.has(area)), files: sources.length, paths: sources.map(source => source.path), tokens: keys.length, modes, ...(unconfirmed.length ? { unconfirmed } : {}) }
+  return { findings, clean: checkAreas.filter(area => wants(area) && !notChecked.includes(area) && !withFindings.has(area)), files: sources.length, paths: sources.map(source => source.path), tokens: keys.length, modes, ...(unconfirmed.length ? { unconfirmed } : {}), ...(wants('Contrast') ? oracleOf(system) : {}) }
 }
 
 /** The one change a finding's action drafts. Code edits for a hard-coded value; token changes for the rest. */

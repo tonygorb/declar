@@ -96,7 +96,8 @@ test('Check runs the real steps on Starter: type.code’s finding, and its fix d
   // sc-check's reply, each finding in plain words with the run's own numbers (ratios cut); ink.4 fails in Light too (3.2 at most)
   // The contrast finding asks first (build questions, "Demo Check, contrast fix"): faint text is allowed if it is only disabled
   assert.equal(thread.messages[1].text, '2 findings, listed on the right. ink.4 is too faint in Light and Dark: 1.8 to 3.2 on the surfaces, and text needs 4.5. If ink.4 is only for disabled or decorative text, that’s allowed. Is it? The other is type.code, which is the same as type.label-strong. Nothing changes until you pick one and apply it.')
-  assert.deepEqual(thread.messages[1].next?.map(n => n.label), ['Disabled only', 'Make it readable', 'Point type.label-strong at type.code'])
+  // Make it readable first; Disabled only second, as ink.4 is a low ink step (design, 14 Dec 01:47)
+  assert.deepEqual(thread.messages[1].next?.map(n => n.label), ['Make it readable', 'Disabled only', 'Point type.label-strong at type.code'])
   const ink = run.findings.find(f => f.token === 'ink.4')!.id
   // Disabled only: one change, ink.4's description; its value stays
   const disabled = demoRequest(ws + '/check-fix', { id: ink, choice: 'disabled' }) as Proposal

@@ -6,6 +6,7 @@ import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'reac
 import type { CheckEvent, CheckRun } from '../../server/check.ts'
 import { checkAreas, checkSteps, type Area, type Finding, type Place, type QuietPair } from '../../shared/check.ts'
 import { modesOf, type Proposal } from '../../shared/system.ts'
+import { ratioText } from '../../shared/contrast.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
 import { api, isPublic, request, stream } from '../api.ts'
 import './adopt.css'
@@ -77,7 +78,7 @@ function Evidence({ finding }: { finding: Finding }) {
   if (finding.places) return <div className="dblk">{finding.places.slice(0, 40).map(p => <div className="dl one" key={p.file + p.line}>
     <span className="no">{p.line}</span><span className="mk" /><code title={p.file}>{under(p.before.trim(), finding.literal ?? p.value)}</code></div>)}
     {finding.places.length > 40 && <div className="dl one"><span className="no" /><span className="mk" /><code className="dim">{plural(finding.places.length - 40, 'more place')}</code></div>}</div>
-  if (finding.pairs) return <div className="ckev">{finding.pairs.map((p, i) => <div className="row" key={i}><span>{p.fg} on {p.bg}</span><span className="dim">{p.mode || 'All modes'}</span><span className="dim">{p.ratio.toFixed(2)} of {p.needs}</span></div>)}</div>
+  if (finding.pairs) return <div className="ckev">{finding.pairs.map((p, i) => <div className="row" key={i}><span>{p.fg} on {p.bg}</span><span className="dim">{p.mode || 'All modes'}</span><span className="dim">{ratioText(p.ratio)} of {p.needs}</span></div>)}</div>
   return <div className="ckev">{(finding.tokens ?? []).map(key => <div className="row" key={key}><span>{key}</span><span /><span className="dim">{finding.kind === 'duplicate' ? 'same as ' + finding.token : 'not read'}</span></div>)}</div>
 }
 /** "Color is clean", "Color and Spacing are clean", "Color, Typography, and Radius and borders are clean" (D055: the serial comma, since one area's name has an and) */
@@ -106,7 +107,7 @@ export function QuietPairs({ pairs }: { pairs: QuietPair[] }) {
     <p>{plural(pairs.length, 'more pair')} Declar couldn’t confirm {pairs.length === 1 ? 'is' : 'are'} used together · <button className="lnk" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button></p>
     {open && <div className="ckqr">{pairs.map(pair => <div className="qrow" key={pair.fg + '|' + pair.bg}>
       <span className="qn"><span className="qf">{pair.fg}</span><span>on {pair.bg}</span></span>
-      <span className="qm">{pair.ratios.map(r => <span key={r.mode}>{(r.mode ? r.mode + ' ' : '') + r.ratio.toFixed(2)}</span>)}</span></div>)}</div>}
+      <span className="qm">{pair.ratios.map(r => <span key={r.mode}>{(r.mode ? r.mode + ' ' : '') + ratioText(r.ratio)}</span>)}</span></div>)}</div>}
   </div>
 }
 
@@ -156,9 +157,9 @@ export function CheckPage({ workspace, state, onReview }: { workspace: Workspace
         const pending = state.pendingFix(f)
         const label = pending ? 'Review fix' : f.action
         return <div className="pfw fr" key={f.id}><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b title={f.title}>{f.title}</b><small title={f.sub}>{f.sub}</small>
-          {/* A finding that asks carries both answers, as the conversation does: Disabled only first (build questions, "Check asks first, build calls" 3) */}
-          {f.asks && !pending ? <><button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f, 'disabled')}>Disabled only</button>
-            {f.action && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f, 'readable')}>Make it readable</button>}</>
+          {/* Every contrast finding offers Make it readable first; Disabled only follows on de-emphasized text (design, 14 Dec 01:47) */}
+          {f.kind === 'contrast' && f.action && !pending ? <><button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f, 'readable')}>Make it readable</button>
+            {f.asks && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f, 'disabled')}>Disabled only</button>}</>
             : label && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f)}>{label}</button>}
           <button className="cv cvb" aria-label={open === f.id ? 'Hide where' : 'Show where'} aria-expanded={open === f.id} onClick={() => setOpen(open === f.id ? '' : f.id)}><Icon name={open === f.id ? 'caret-up' : 'caret-down'} size={12} /></button></div>
           {open === f.id && <div className="pfx"><Evidence finding={f} /></div>}</div>

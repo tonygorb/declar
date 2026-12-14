@@ -329,3 +329,33 @@ test('Ratios come from the source\'s own hex where its hsl is a rounded copy, an
   // 4.4968 fails 4.5, shown cut to 4.49
   assert.deepEqual(run.findings.filter(f => f.kind === 'contrast').flatMap(f => f.pairs!.map(p => p.ratio)), [4.49])
 })
+
+test('Fluent sanity: an Inverted fill takes only inverted text, and Static text and Static fills only pair with each other (founder recheck aab2974)', () => {
+  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
+  const system = validateSystem({ ...emptySystem('Fluentish'), tokens: {
+    colorNeutralForeground1: color('#242424'), colorNeutralForegroundOnBrand: color('#ffffff'), colorNeutralForegroundInverted: color('#ffffff'),
+    colorNeutralForeground1Static: color('#242424'), colorNeutralForegroundStaticInverted: color('#ffffff'),
+    colorNeutralBackground1: color('#ffffff'), colorNeutralBackgroundInverted: color('#292929'), colorNeutralBackgroundStatic: color('#333333'),
+    colorBrandBackground: color('#0f6cbd'), colorBrandBackgroundInverted: color('#ffffff')
+  } })
+  const pairs = contrastPairs(system).filter(pair => pair.kind === 'text')
+  assert.ok(!pairs.some(pair => pair.fg === 'colorNeutralForegroundOnBrand' && pair.bg === 'colorBrandBackgroundInverted'))
+  assert.ok(pairs.filter(pair => /Inverted$/.test(pair.bg)).every(pair => /Inverted/.test(pair.fg)))
+  assert.ok(pairs.filter(pair => /Static/.test(pair.fg) || /Static/.test(pair.bg)).every(pair => /Static/.test(pair.fg) && /Static/.test(pair.bg)))
+  assert.ok(!pairs.some(pair => pair.fg === 'colorNeutralForeground1' && pair.bg === 'colorNeutralBackgroundStatic'))
+})
+
+test('Make it readable comes first on every contrast finding; Disabled only only on de-emphasized text; Check names a system\'s own pairs once (design, 14 Dec 01:47)', async () => {
+  const { check, deEmphasized } = await import('../shared/check.ts')
+  const { checkReply } = await import('../shared/check-run.ts')
+  const system = validateSystem({ ...emptySystem('Starter'), tokens: {} })
+  for (const name of ['fgColor.muted', 'text-subtle', 'placeholder', 'ink.4', 'colorNeutralForegroundDisabled']) assert.ok(deEmphasized(name, system), name)
+  for (const name of ['fgColor.accent', 'fgColor.danger', 'fgColor.default', 'ink.1', 'link', 'text-primary']) assert.ok(!deEmphasized(name, system), name)
+  process.env.DECLAR_LIBRARY_OFFLINE = '1'
+  const primer = (await import('../scripts/library/primer.ts')).convert().system
+  const run = check(primer, [])
+  assert.deepEqual(run.oracle, { name: 'Primer', pairs: 192 })
+  const reply = checkReply({ ...run, at: '', seconds: 0, revision: '', version: 2, fixes: {} })
+  assert.equal(reply.text.split('Checked against Primer’s own 192 contrast pairs.').length, 2)
+  assert.equal(check(validateSystem({ ...emptySystem('None'), tokens: {} }), []).oracle, undefined)
+})

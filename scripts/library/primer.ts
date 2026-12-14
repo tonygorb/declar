@@ -232,7 +232,7 @@ export function convert(at = version) {
   }
   const order = Object.values(modeNames)
   const pairs = [...merged.values()].map(pair => ({ ...pair, modes: order.filter(mode => pair.modes.includes(mode)) }))
-  if (pairs.length) system.contrastPairs = { source: 'Primer’s contrast config (' + oracle.source.split(';')[0] + ')', pairs }
+  if (pairs.length) system.contrastPairs = { owner: 'Primer', source: 'Primer’s contrast config (' + oracle.source.split(';')[0] + ')', pairs }
   return {
     license, source: 'https://www.npmjs.com/package/@primer/primitives/v/' + at, package: '@primer/primitives ' + at,
     system: system as System, groups,

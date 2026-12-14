@@ -54,7 +54,7 @@ export const guidelineSchema = z.object({ name: title, body: text })
 // reports, and every other pair goes on the quiet line (build questions, 14 Dec 01:10). Token ids, as this system names them;
 // modes, when given, are the themes the source checks the pair in: kept as written, but a confirmed pair is measured in
 // every mode (01:35).
-export const contrastPairsSchema = z.object({ source: text, pairs: z.array(z.object({ fg: id, bg: id, kind: z.enum(['text', 'border']), modes: z.array(modeName).max(20).optional() })).max(5000) })
+export const contrastPairsSchema = z.object({ source: text, /** Whose pairs, for Check’s reply: "Primer" */ owner: title.optional(), pairs: z.array(z.object({ fg: id, bg: id, kind: z.enum(['text', 'border']), modes: z.array(modeName).max(20).optional() })).max(5000) })
 const librarySource = z.object({ id: z.string().regex(/^[a-z0-9-]+$/).max(80), version: z.string().min(1).max(40) })
 export const systemSchema = z.object({
   version: z.union([z.literal(1), z.literal(2)]), name: title, description: text.default(''),
@@ -763,8 +763,11 @@ export function writeResolver(system: System) {
 
 /** A kept source string is written into CSS only as one plain value: nothing that could end the declaration or start a rule,
  *  no url(), comments or escapes, and balanced parentheses (a file is untrusted input) */
+const keptFunctions = new Set(['', 'var', 'calc', 'min', 'max', 'clamp', 'rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix', 'cubic-bezier', 'steps', 'linear-gradient', 'radial-gradient', 'conic-gradient', 'repeating-linear-gradient', 'repeating-radial-gradient', 'linear'])
 function safeValue(text: string) {
   if (text.length > 400 || /[;{}<>@\\\n\r`!]|url\(|\/\*/i.test(text)) return false
+  // Only functions that compute a value: no image-set(), src(), element() or anything else that loads or paints
+  for (const call of text.replace(/"[^"]*"|'[^']*'/g, '""').matchAll(/([a-z-]*)\s*\(/gi)) if (!keptFunctions.has(call[1].toLowerCase())) return false
   // Quotes only as a font name's ("Segoe UI", 'Courier New'): every quote closes, and nothing else happens inside one
   let depth = 0, quote = ''
   for (const char of text) {

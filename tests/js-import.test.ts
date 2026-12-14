@@ -154,3 +154,16 @@ test('No dev script: the install is asked alone, with the manager the lockfile n
   assert.equal(run.command, undefined)
   stopImport(repo)
 })
+
+test('A kept source value only calls functions that compute a value: image-set(), src() and element() fall back to the token (security review of a1d281f)', async () => {
+  const { cssValue, sourceParts, hexColor } = await import('../shared/system.ts')
+  const value = hexColor('#ffffff')
+  const kept = (text: string) => ({ type: 'color' as const, value, description: '', extensions: { 'org.declar.source': { $value: text, read: value } } })
+  assert.equal(cssValue(kept('rgb(255 255 255)')), 'rgb(255 255 255)')
+  for (const bad of ['image-set("https://x.test/a.png" 1x)', '-webkit-image-set("a.png" 1x)', 'src("a.png")', 'element(#a)', 'cross-fade(a, b)', 'var(--a, image("a.png"))'])
+    assert.notEqual(cssValue(kept(bad)), bad, bad)
+  const font = { type: 'typography' as const, value: { fontFamily: 'Segoe UI', fontSize: { value: 14, unit: 'px' } }, description: '' }
+  const parts = sourceParts({ ...font, extensions: { 'org.declar.source': { $value: { fontFamily: '"Segoe UI", image-set("a.png" 1x)', fontSize: '14px' }, read: font.value } } } as never)
+  assert.equal(parts?.fontFamily, undefined)
+  assert.equal(parts?.fontSize, '14px')
+})

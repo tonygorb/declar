@@ -130,6 +130,7 @@ export function roleOf(key: string, token: Token): Role | undefined {
 const nameWords = (key: string) => key.split('.').flatMap(segment => words(segment).slice(1))
 // Fluent spells it inverted (colorNeutralForegroundInverted on colorNeutralBackgroundInverted)
 const isInverse = (key: string) => nameWords(key).some(word => word === 'inverse' || word === 'inverted')
+const isStatic = (key: string) => nameWords(key).includes('static')
 const colored = new Set(['brand', 'accent', 'interactive', 'button', 'emphasis', 'danger', 'error', 'success', 'warning', 'info', 'highlight', 'support'])
 const notFill = new Set(['text', 'icon', 'border', 'stroke', 'outline', 'focus', 'ring', 'fg', 'foreground', 'ink', 'link'])
 /** The X of a text token named on-X inside its name (text-on-color: "color"); onFill covers a last part that starts with on */
@@ -256,6 +257,10 @@ export function contrastPairs(system: System): Pair[] {
   const add = (fg: string, bg: string, kind: 'text' | 'ring' | 'border', confirmed = false) => {
     const was = made.get(fg + '|' + bg)
     if (was) { if (confirmed) was.confirmed = true; return }
+    // Fluent sanity (founder recheck aab2974): an inverse or Inverted fill only takes inverse text (never ForegroundOnBrand on
+    // BrandBackgroundInverted), and a Static fill only Static text, as Static text only goes on Static fills: a static token
+    // keeps one color whatever the mode, so it only reads against another that does
+    if (kind === 'text' && (isInverse(bg) && !isInverse(fg) || isStatic(fg) !== isStatic(bg))) return
     const measured: Pair['modes'] = {}
     let same = true
     for (const mode of modes) {
@@ -294,8 +299,6 @@ export function contrastPairs(system: System): Pair[] {
     // (build questions, 14 Dec 00:50, 5, revising (b) of 00:15): control.fgColor.rest on control.bgColor.hover, as Primer checks it
     const global = !family(fg)
     if (transient(fg) && global) continue
-    // A static token keeps one color whatever the mode (Fluent's colorNeutralForeground1Static): not paired (00:50, 4)
-    if (nameWords(fg).includes('static')) continue
     // Inverse text keeps to its own family's inverse fills too (Fluent's colorNeutralForegroundInverted never on colorBrandBackgroundInverted)
     if (isInverse(fg)) { for (const bg of inverseFills) if (family(fg) === undefined || family(bg) === undefined || family(bg) === family(fg)) add(fg, bg, 'text', true); continue }
     // shadcn's X-foreground goes on X (sidebar.primary-foreground on sidebar.primary, card-foreground on card), now that a

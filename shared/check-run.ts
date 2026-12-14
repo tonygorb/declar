@@ -54,9 +54,9 @@ export const checkReply = (run: CheckRun) => ({ role: 'assistant' as const, text
 /** With one or two findings, the next steps are their own fixes, contrast first (build questions, "Demo Check reply with 2
  *  findings", 13 Dec 20:20) */
 const fixable = (run: CheckRun) => run.findings.length <= 2 && run.findings.every(f => (f.action || f.asks) && !f.fixedBy) ? [...run.findings].sort((a, b) => Number(b.kind === 'contrast') - Number(a.kind === 'contrast')) : []
-// A finding that asks gives two answers, "Disabled only" first (D042: a question with options becomes next steps)
-const fixNexts = (run: CheckRun) => fixable(run).flatMap(f => f.asks
-  ? [{ label: 'Disabled only', action: 'finding-choice:disabled:' + f.id }, ...(f.action ? [{ label: 'Make it readable', action: 'finding-choice:readable:' + f.id }] : [])]
+// A contrast finding offers Make it readable first, and Disabled only second on de-emphasized text (design, 14 Dec 01:47)
+const fixNexts = (run: CheckRun) => fixable(run).flatMap(f => f.kind === 'contrast' && f.action
+  ? [{ label: 'Make it readable', action: 'finding-choice:readable:' + f.id }, ...(f.asks ? [{ label: 'Disabled only', action: 'finding-choice:disabled:' + f.id }] : [])]
   : [{ label: f.action!, action: 'finding:' + f.id }]).map((step, i) => ({ icon: i ? 'arrow-right' : 'check', ...step }))
 const question = (f: Finding) => f.asks ? ' If ' + f.token + ' is only for disabled or decorative text, that’s allowed. Is it?' : ''
 /** One finding in plain words with its real numbers: "ink.4 is too faint in Dark: 1.8 to 2.2 on the surfaces, and text needs
@@ -80,7 +80,9 @@ function said(f: Finding, other: boolean) {
 function answer(run: CheckRun) {
   // One sentence per step that couldn't run, after the findings (D042: its Try again is the next step under the reply)
   const couldnt = (run.failed ?? []).map(f => ' I couldn’t check ' + f.label + ': ' + f.reason.replace(/[.\s]+$/, '') + '.').join('')
-  return (found(run) + couldnt).trim()
+  // Once, for a system that carries its own pairs (design, 14 Dec 01:47)
+  const oracle = run.oracle ? ' Checked against ' + run.oracle.name + '’s own ' + run.oracle.pairs.toLocaleString('en-US') + ' contrast pairs.' : ''
+  return (found(run) + oracle + couldnt).trim()
 }
 function found(run: CheckRun) {
   if (!run.findings.length) return 'No findings. ' + plural(run.tokens, 'token') + ' checked against ' + plural(run.files, 'file') + (run.modes.length > 1 ? ', in ' + run.modes.join(' and ') : '') + '.'

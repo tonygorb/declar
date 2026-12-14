@@ -25,7 +25,7 @@ function* steps(repo: Repo, options: CheckOptions): Generator<CheckEvent, CheckR
   if (!initialized) throw new Error('Check reads the system file. Import from code or start a system first.')
   const previous = lastCheck(repo)
   const ws = workspace(repo)
-  const run = yield* runSteps({ system, code: sources(repo), revision, version: 1 + ws.proposals.filter(p => p.status === 'applied').length, proposals: ws.proposals, previous }, options)
+  const run = yield* runSteps({ system, code: sources(repo), revision, version: versionOf(ws.proposals), proposals: ws.proposals, previous }, options)
   const reply = checkReply(run)
   const asked = retried(previous, revision, options.retry) && run.thread ? threads(repo).find(t => t.id === run.thread) : undefined
   if (asked) saveThread(repo, { ...asked, messages: [...asked.messages, { role: 'user', text: 'Try again.' }, reply] })
