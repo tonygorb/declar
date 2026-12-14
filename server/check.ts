@@ -123,7 +123,7 @@ export function checkAfterImport(repo: Repo, id: string) {
   const thread = threadId && threads(repo).find(item => item.id === threadId)
   if (!thread) return
   let line: string, findings = 0
-  try { const run = runCheck(repo); findings = run.findings.length; line = checkedLine(run.findings, run.modes) } catch { return }
+  try { const run = runCheck(repo); findings = run.findings.length; line = checkedLine(run.findings, run.modes, run.oracle) } catch { return }
   const version = versionOf(workspace(repo).proposals)
   const next = [...(findings ? [{ icon: 'list-checks', label: 'See findings', action: 'findings' }] : []), { icon: 'git-pull-request', label: 'Publish version ' + version, action: 'publish' },
     ...(closed ? [{ icon: 'app-window', label: 'Capture screens', action: 'capture' }] : [])]

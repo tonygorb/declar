@@ -40,7 +40,8 @@ export type TableProps = { cols: string; labels: string[]; groups: { name: strin
   onEdit?: (key: string) => void; menu?: (key: string, close: () => void) => ReactNode; empty?: ReactNode }
 /** A token's name in a table: on a phone a long name wraps, after a ".", "-" or "/" first, never cut (design thread, 13 Dec) */
 export function TokenName({ text }: { text: string }) {
-  const parts = text.split(/(?<=[./-])/)
+  // A long name breaks only between its words: after . / - _ and where camelCase starts a new word (coordinator, 14 Dec 02:07)
+  const parts = text.split(/(?<=[./_-])|(?<=[a-z0-9])(?=[A-Z])/)
   return <>{parts.map((part, i) => <Fragment key={i}>{part}{i < parts.length - 1 && <wbr />}</Fragment>)}</>
 }
 

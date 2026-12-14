@@ -4,7 +4,7 @@
 import { Prose } from './reply.tsx'
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { CheckEvent, CheckRun } from '../../server/check.ts'
-import { checkAreas, checkSteps, type Area, type Finding, type Place, type QuietPair } from '../../shared/check.ts'
+import { checkAreas, checkSteps, handsOff, readableAsk, type Area, type Finding, type Place, type QuietPair } from '../../shared/check.ts'
 import { modesOf, type Proposal } from '../../shared/system.ts'
 import { ratioText } from '../../shared/contrast.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
@@ -67,7 +67,9 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
   const pendingFix = (finding: Finding) => {
     if (!run || !workspace) return undefined
     if (finding.fixedBy && workspace.proposals.some(p => p.id === finding.fixedBy && p.status === 'pending')) return finding.fixedBy
-    return Object.entries(run.fixes).find(([id, f]) => f.id === finding.id && workspace.proposals.some(p => p.id === id && p.status === 'pending'))?.[0]
+    const drafted = Object.entries(run.fixes).find(([id, f]) => f.id === finding.id && workspace.proposals.some(p => p.id === id && p.status === 'pending'))?.[0]
+    // A contrast finding Declar drafted in the conversation (Make it readable with no passing step): its pending change
+    return drafted ?? (finding.kind === 'contrast' && finding.token ? workspace.proposals.find(p => p.status === 'pending' && p.author === 'Declar' && p.changes.some(c => c.kind === 'token' && c.id === finding.token))?.id : undefined)
   }
   return { run, running, steps, error, start, fix, pendingFix, label: run ? (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') : undefined }
 }
@@ -111,7 +113,8 @@ export function QuietPairs({ pairs }: { pairs: QuietPair[] }) {
   </div>
 }
 
-export function CheckPage({ workspace, state, onReview }: { workspace: Workspace; state: CheckState; onReview: (id: string) => void }) {
+export function CheckPage({ workspace, state, onReview, onAsk }: { workspace: Workspace; state: CheckState; onReview: (id: string) => void
+  /** A finding Declar drafts in the conversation, with its token attached (design thread, 14 Dec 02:09) */ onAsk: (text: string, context: string[]) => void }) {
   const { run } = state
   const [area, setArea] = useState('All')
   const [open, setOpen] = useState('')
@@ -158,7 +161,7 @@ export function CheckPage({ workspace, state, onReview }: { workspace: Workspace
         const label = pending ? 'Review fix' : f.action
         return <div className="pfw fr" key={f.id}><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b title={f.title}>{f.title}</b><small title={f.sub}>{f.sub}</small>
           {/* Every contrast finding offers Make it readable first; Disabled only follows on de-emphasized text (design, 14 Dec 01:47) */}
-          {f.kind === 'contrast' && f.action && !pending ? <><button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f, 'readable')}>Make it readable</button>
+          {f.kind === 'contrast' && !pending ? <><button className="d-btn on-window" disabled={busy === f.id} onClick={() => handsOff(f) ? onAsk(readableAsk(f), ['token:' + f.token]) : void act(f, 'readable')}>Make it readable</button>
             {f.asks && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f, 'disabled')}>Disabled only</button>}</>
             : label && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f)}>{label}</button>}
           <button className="cv cvb" aria-label={open === f.id ? 'Hide where' : 'Show where'} aria-expanded={open === f.id} onClick={() => setOpen(open === f.id ? '' : f.id)}><Icon name={open === f.id ? 'caret-up' : 'caret-down'} size={12} /></button></div>

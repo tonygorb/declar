@@ -63,3 +63,6 @@ a.sitem { display: block; color: inherit; }
 .ckq .qf { color: var(--ink-2); }
 .ckq .qm { font-variant-numeric: tabular-nums; text-align: right; }
 @media (max-width: 599px) { .ckq .qrow { grid-template-columns: minmax(0, 1fr); } .ckq .qm { text-align: left; } }
+/* A text style or shadow row in an import draws its value (coordinator 14 Dec 02:07, as sc-library-replaces) */
+.hx2.pv i.pvt { width: auto; height: auto; box-shadow: none; border-radius: 0; font-style: normal; font-size: 15px; line-height: 1; color: var(--ink); }
+.hx2.pv i.pvs { background: var(--page); }

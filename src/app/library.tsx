@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import type { LibraryData, LibraryEntry } from '../../server/library.ts'
 import { applyChanges, cssValue, resolveToken, type Proposal, type System, type Token } from '../../shared/system.ts'
 import { aliasCount, receiptLine } from '../../shared/changes.ts'
+import { previewOf, type Preview } from '../../shared/preview.ts'
 import type { ChatMessage, Repo, Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
@@ -216,11 +217,18 @@ export function withKeptGroups(groups: [string, string[]][], kept: Record<string
   for (const id of Object.keys(kept)) { if (placed.has(id)) continue; const name = groupOf(id); const into = out.find(([n]) => n === name); if (into) into[1].push(id); else out.push([name, [id]]) }
   return out
 }
+/** A row's value drawn as sc-library-replaces draws it (shared/preview.ts) */
+export function PreviewTile({ preview }: { preview: Preview }) {
+  if (preview.kind === 'type') return <i className="pvt" style={{ fontFamily: preview.family || undefined, fontWeight: preview.weight }}>Aa</i>
+  if (preview.kind === 'shadow') return <i className="pvs" style={{ boxShadow: preview.css + ', inset 0 0 0 1px var(--line)' }} />
+  if (preview.kind === 'color' || preview.kind === 'gradient') return <i style={{ background: preview.css }} />
+  return <span />
+}
+
 export function GroupList({ groups, tokens, kept = {}, strip, tag }: { groups: [string, string[]][]; tokens: Record<string, Token>; kept?: Record<string, Kept>; strip?: (group: string) => boolean; tag?: (group: string) => ReactNode }) {
   const [open, setOpen] = useState('')
   const [more, setMore] = useState<Record<string, boolean>>({})
   const shade = (id: string) => { try { return cssValue(resolveToken(tokens as never, id, undefined) as Token) } catch { return '' } }
-  const display = (id: string) => { const token = tokens[id]; return token.type === 'color' ? shade(id) : token.type === 'typography' ? 'Type style' : cssValue(token) }
   return <div className="gxs">{groups.map(([group, list]) => {
     const shown = open === group
     const swatches = strip?.(group) ? list.filter(id => !kept[id] && tokens[id]?.type === 'color').slice(0, 6) : []
@@ -230,7 +238,7 @@ export function GroupList({ groups, tokens, kept = {}, strip, tag }: { groups: [
         <span className="sp" /><small>{list.length.toLocaleString('en-US')}</small><Icon name="caret-right" size={14} /></button>
       {shown && <div className="rows">{list.slice(0, more[group] ? list.length : rows).map(id => <div className="row" key={id}>
         {kept[id] ? <><span /><span className="n">{kept[id].name ?? id}</span><span className="v" title={'Kept as written · ' + kept[id].reason}>{keptText(kept[id].value)}</span></>
-          : <>{tokens[id].type === 'color' ? <i style={{ background: shade(id) }} /> : <span />}<span className="n">{tokens[id].name ?? id}</span><span className="v">{display(id)}</span></>}</div>)}
+          : (pv => <><PreviewTile preview={pv} /><span className="n">{tokens[id].name ?? id}</span><span className="v">{pv.text}</span></>)(previewOf(tokens, id))}</div>)}
         {list.length > rows && !more[group] && <button className="d-btn quiet more" onClick={() => setMore({ ...more, [group]: true })}>Show all {list.length.toLocaleString('en-US')}</button>}</div>}
     </div>
   })}</div>

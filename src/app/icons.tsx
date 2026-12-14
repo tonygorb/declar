@@ -6,6 +6,8 @@ const load = (files: Record<string, string>) => Object.fromEntries(Object.entrie
   const name = path.split('/').pop()!.replace('.svg', '')
   const viewBox = svg.match(/viewBox="([^"]+)"/)?.[1] || '0 0 256 256'
   const inner = svg.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '').replace(/<title>[\s\S]*?<\/title>/, '')
+    // 21 design icons carry a C2PA manifest (base64) in <metadata>: drawn as text, it reached the menu's accessible name (founder recheck 9ca4a63)
+    .replace(/<metadata[\s\S]*?<\/metadata>/g, '')
   const fillRule = svg.match(/<svg[^>]*fill-rule="([^"]+)"/)?.[1]
   return [name, { viewBox, inner, fillRule }]
 }))

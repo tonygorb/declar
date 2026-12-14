@@ -59,3 +59,5 @@
 /* The receipt's totals row and its line (library-primer-receipt.html) */
 .ovq { display: flex; gap: var(--space-6); margin-top: var(--space-8); padding-top: var(--space-5); border-top: 1px solid var(--line); } .ovq div { display: grid; gap: var(--space-0-5); } .ovq b { font: var(--type-title); font-variant-numeric: tabular-nums; } .ovq small { font: var(--type-label); color: var(--ink-3); }
 .ovx { margin-top: var(--space-4); font: var(--type-label); color: var(--ink-3); }
+.gx .row i.pvs { background: var(--page); border-radius: 4px; }
+.gx .row i.pvt { width: auto; height: auto; box-shadow: none; border-radius: 0; font-style: normal; font-size: 15px; line-height: 1; color: var(--ink); }

@@ -280,6 +280,9 @@ export function contrastPairs(system: System): Pair[] {
   const state = (key: string) => key.split('.').flatMap(words).findLast(word => states.has(word))
   const named = (scope: string) => Object.keys(system.tokens).filter(bg => bg.toLowerCase() === scope && system.tokens[bg].type === 'color')
   const family = familyFor(system)
+  // The fill an on-X token names: X is the fill's family, or a whole part of its name (SDS text-on-overlay on
+  // background.utilities.overlay), never a word inside a longer family (Fluent's Light inside PaletteLightGreen)
+  const exactFill = (bg: string, word: string) => family(bg) === undefined || family(bg) === word || bg.toLowerCase().split(/[.\/_-]/).includes(word)
   // Which states each family has text for (01:22, b)
   const textStates = new Set(Object.keys(system.tokens).filter(key => roleOf(key, system.tokens[key]) === 'text').map(key => family(key) + '|' + state(key)))
   const plainGlobal = (bg: string) => family(bg) !== '' ? family(bg) === undefined : !nameWords(bg).some(word => colored.has(word)) || nameWords(bg).some(word => plainFill.has(word))
@@ -291,7 +294,8 @@ export function contrastPairs(system: System): Pair[] {
   for (const [fg, role] of roles) {
     if (role === 'on') for (const bg of fillsOf(system, onFill(fg)!)) covered.add(bg)
     const on = role === 'text' && !isInverse(fg) ? onWord(fg) : undefined
-    if (on) for (const bg of fillsOf(system, on).length ? fillsOf(system, on) : coloredFills) covered.add(bg)
+    const exact = on ? fillsOf(system, on).filter(bg => exactFill(bg, on)) : []
+    if (on) for (const bg of exact.length ? exact : fillsOf(system, on).length ? [] : coloredFills) covered.add(bg)
   }
   const colorFill = (key: string) => coloredFills.includes(key) || nameWords(key).some(word => colored.has(word)) && !nameWords(key).some(word => plainFill.has(word))
   for (const [fg, role] of roles) if (role === 'text') {
@@ -305,12 +309,16 @@ export function contrastPairs(system: System): Pair[] {
     // foreground inside a name part is text (follow-ups (d))
     const base = fg.replace(/[-_]?foreground$/i, '')
     if (base !== fg && !base.endsWith('.') && system.tokens[base]?.type === 'color') { add(fg, base, 'text', true); continue }
-    const on = onWord(fg)
+    // On-X names a fill only where a fill family exactly X exists (00:50, 4; founder recheck 9ca4a63): Fluent's
+    // BrandForegroundOnLight never goes on PaletteLightGreen, whose family is "palette light green", not "light"
+    const onFills = (word: string) => fillsOf(system, word).filter(bg => exactFill(bg, word))
+    const onRaw = onWord(fg)
+    const on = onRaw && (onFills(onRaw).length || !fillsOf(system, onRaw).length) ? onRaw : undefined
     // Only where X names no fill; text named after a fill keeps the pairs it had (SDS text-on-overlay, text-on-measurement)
     if (on && !fillsOf(system, on).length) { for (const bg of onColorFills) add(fg, bg, 'text', true); continue }
     // Where X names fills, on-X text goes only on them (Fluent's colorNeutralForegroundOnBrand on colorBrandBackground*, never on
     // colorNeutralBackground1; SDS text-on-overlay on background.utilities.overlay)
-    if (on) { for (const bg of fillsOf(system, on)) add(fg, bg, 'text', true); continue }
+    if (on) { for (const bg of onFills(on)) add(fg, bg, 'text', true); continue }
     const scope = scopeOf(fg, 'text')
     // With no surfaces of its own scope, text named after a color goes on that color (shadcn card.foreground on card,
     // muted.foreground on muted, primary.foreground on primary);

@@ -359,3 +359,33 @@ test('Make it readable comes first on every contrast finding; Disabled only only
   assert.equal(reply.text.split('Checked against Primer’s own 192 contrast pairs.').length, 2)
   assert.equal(check(validateSystem({ ...emptySystem('None'), tokens: {} }), []).oracle, undefined)
 })
+
+test('On-X names a fill only where a fill family exactly X exists: Fluent BrandForegroundOnLight never goes on PaletteLightGreen (founder recheck 9ca4a63)', () => {
+  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
+  const system = validateSystem({ ...emptySystem('Fluentish'), tokens: {
+    colorBrandForegroundOnLight: color('#0f6cbd'), colorNeutralForeground1: color('#242424'),
+    colorNeutralBackground1: color('#ffffff'), colorPaletteLightGreenBackground1: color('#f2fbf2'), colorPaletteLightTealBackground2: color('#a6e9ed'),
+    colorBrandBackground: color('#0f6cbd')
+  } })
+  const pairs = contrastPairs(system)
+  assert.ok(!pairs.some(pair => pair.fg === 'colorBrandForegroundOnLight' && /PaletteLight/.test(pair.bg)), JSON.stringify(pairs.filter(pair => pair.fg === 'colorBrandForegroundOnLight').map(pair => pair.bg)))
+})
+
+test('Contrast is counted the same way in Check’s reply and the after-Apply line, and the after-Apply line names a system’s own pairs (founder recheck 9ca4a63)', async () => {
+  const { checkedLine, checkReply, contrastFails } = await import('../shared/check-run.ts')
+  const pair = (bg: string) => ({ fg: 'fgColor.accent', bg, mode: 'Dark dimmed', ratio: 3.8, needs: 4.5 })
+  const findings = [
+    { id: 'contrast|fgColor.accent', kind: 'contrast', area: 'Contrast', token: 'fgColor.accent', title: 'fgColor.accent too low on 2 surfaces in Dark dimmed', sub: 'Contrast · 3.8, text needs 4.5', pairs: [pair('bgColor.default'), pair('bgColor.muted')] },
+    { id: 'contrast|fgColor.danger', kind: 'contrast', area: 'Contrast', token: 'fgColor.danger', title: 'fgColor.danger too low in Dark dimmed', sub: 'Contrast · 3.6, text needs 4.5', pairs: [{ ...pair('bgColor.default'), fg: 'fgColor.danger' }] },
+    { id: 'dup|a', kind: 'duplicate', area: 'Color', title: 'a and b look the same', sub: '' }
+  ] as never[]
+  const modes = ['Light', 'Dark', 'Dark dimmed']
+  assert.equal(contrastFails(findings, modes), '3 contrast fails, all in Dark dimmed')
+  const oracle = { name: 'Primer', pairs: 192 }
+  const reply = checkReply({ findings, clean: [], files: 0, tokens: 0, modes, oracle, at: '', seconds: 0, revision: '', version: 1, fixes: {} } as never).text
+  assert.match(reply, /3 contrast fails, all in Dark dimmed; 1 duplicate/)
+  assert.equal(reply.split('Checked against Primer’s own 192 contrast pairs.').length, 2)
+  const applied = checkedLine(findings, modes, oracle)
+  assert.equal(applied, 'Checked it: 3 findings, the worst 3 contrast fails, all in Dark dimmed. Checked against Primer’s own 192 contrast pairs.')
+  assert.equal(checkedLine(findings, modes), 'Checked it: 3 findings, the worst 3 contrast fails, all in Dark dimmed.')
+})

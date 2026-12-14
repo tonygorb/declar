@@ -13,6 +13,8 @@ import { Icon } from './icons.tsx'
 import { css, plural, totalsAfter } from './model.ts'
 import { href } from './route.ts'
 import { FloatBar, Mark, PageHead, cx } from './shell.tsx'
+import { PreviewTile } from './library.tsx'
+import { TokenName } from './areas-parts.tsx'
 
 export type ImportDetail = {
   proposal: string; status: Proposal['status']; modes: string[]; newModes: string[]; source: ImportRun['source']
@@ -379,8 +381,9 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
         <div className="pt imp" style={{ ['--wide' as string]: cols, ['--n' as string]: Math.max(1, modes.length) }}>
           {detail.areas.map(({ area, rows }) => <Fragment key={area}>
             <div className="gh"><span style={{ gridColumn: 'span 1' }}>{area}<small>{rows.length}</small></span>{head.map(h => <span className="hl" key={h}>{h}</span>)}<span className="hl wide">Now in the code</span><span className="hl r wide">Used</span></div>
-            {rows.map(row => <div className="tr" key={row.key}><span className="k">{row.key}{row.status === 'changed' && <small className="dim"> · changes</small>}{row.status === 'mode' && <small className="dim"> · adds {detail.newModes.join(' and ')}</small>}</span>
-              {(modes.length > 1 ? modes : ['']).map((m, i) => <span key={m || i} className={cx('cell', i > 0 && 'dimhx')} title={row.values[i]}>{row.values[i] ? row.swatches[i] ? <span className="hx2"><i style={{ background: row.swatches[i] }} />{row.values[i]}</span> : row.values[i] : <span className="dim">Same</span>}</span>)}
+            {rows.map(row => <div className="tr" key={row.key}><span className="k"><TokenName text={row.key} />{row.status === 'changed' && <small className="dim"> · changes</small>}{row.status === 'mode' && <small className="dim"> · adds {detail.newModes.join(' and ')}</small>}</span>
+              {(modes.length > 1 ? modes : ['']).map((m, i) => <span key={m || i} className={cx('cell', i > 0 && 'dimhx')} title={row.values[i]}>{row.values[i] || (row.previews?.[i] && row.previews[i]!.kind !== 'plain') ? row.swatches[i] ? <span className="hx2"><i style={{ background: row.swatches[i] }} />{row.values[i]}</span>
+                : row.previews?.[i] && row.previews[i]!.kind !== 'plain' && row.previews[i]!.kind !== 'color' ? <span className="hx2 pv"><PreviewTile preview={row.previews[i]!} />{row.values[i]}</span> : row.values[i] : <span className="dim">Same</span>}</span>)}
               <span className="code2 cell wide">{row.variable}{row.file && <small className="dim"> · {row.file}</small>}</span><span className="m r wide">{row.used}</span></div>)}
           </Fragment>)}
         </div></section>}

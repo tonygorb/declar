@@ -2,6 +2,7 @@
 // or a DTCG / Tokens Studio file if one holds more), drafts one pending change, asks before it runs anything, starts the
 // app with its dev script, captures its pages and marks what each uses. It asks only where it can't decide: a mode the system
 // doesn't have yet. It never suggests merging values, near-identical or not: those are Check's findings (D092). Everything Declar keeps about a run sits in its data folder.
+import { previewOf, type Preview } from '../shared/preview.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { join, posix } from 'node:path'
@@ -805,7 +806,7 @@ export function answerQuestion(repo: Repo, id: string, answer: string) {
 }
 
 // ---------- What the proposal page shows: the new tokens by area, each with its values, its variable and how often the code reads it
-export type ImportRow = { key: string; type: string; status: 'new' | 'changed' | 'mode'; values: string[]; swatches: (string | undefined)[]; variable: string; used: number; area: string; /** The file it came from, when the import read more than one */ file?: string }
+export type ImportRow = { key: string; type: string; status: 'new' | 'changed' | 'mode'; values: string[]; swatches: (string | undefined)[]; /** Each mode's value as a row draws it (shared/preview.ts) */ previews?: (Preview | undefined)[]; variable: string; used: number; area: string; /** The file it came from, when the import read more than one */ file?: string }
 export function importDetail(repo: Repo) {
   const run = importRun(repo)
   const ws = workspace(repo)
@@ -828,12 +829,15 @@ export function importDetail(repo: Repo) {
     // one that only gains a value for a new mode is labeled with that mode, not as a change
     const how = before ? howChanged(before, token, modesOf(base)) : 'value'
     if (how === 'same') continue
-    const values = (modes.length ? modes : ['']).map((mode, i) => i === 0 ? tokenValue(token) : token.modes && mode in token.modes ? tokenValue(token, mode) : '')
+    const shown = (modes.length ? modes : ['']).map((mode, i) => i === 0 || !!(token.modes && mode in token.modes))
+    const previews = (modes.length ? modes : ['']).map((mode, i) => shown[i] ? previewOf(after.tokens, change.id, i ? mode : undefined) : undefined)
+    // A composite (a text style, a shadow) reads as its preview's words, never as its raw value
+    const values = (modes.length ? modes : ['']).map((mode, i) => !shown[i] ? '' : token.type === 'color' ? tokenValue(token, i ? mode : undefined) : previews[i]!.text || (previews[i]!.kind === 'plain' ? tokenValue(token, i ? mode : undefined) : ''))
     const swatches = (modes.length ? modes : ['']).map((mode, i) => {
       if (token.type !== 'color' || (i > 0 && !(token.modes && mode in token.modes))) return undefined
       try { const rgb = toRgb(resolveToken(after.tokens, change.id, i ? mode : undefined).value as DtcgColor); return rgb ? 'rgba(' + [rgb.r, rgb.g, rgb.b].map(c => Math.round(c * 255)).join(',') + ',' + rgb.a + ')' : undefined } catch { return undefined }
     })
-    rows.push({ key: change.id, type: token.type, status: !before ? 'new' : how === 'mode' ? 'mode' : 'changed', values, swatches, variable: codeVariable(change.id, token), used: reads.get(codeVariable(change.id, token)) ?? 0, area: areaName(change.id, token), ...(run.source.from?.[change.id] ? { file: run.source.from[change.id] } : {}) })
+    rows.push({ key: change.id, type: token.type, status: !before ? 'new' : how === 'mode' ? 'mode' : 'changed', values, swatches, previews, variable: codeVariable(change.id, token), used: reads.get(codeVariable(change.id, token)) ?? 0, area: areaName(change.id, token), ...(run.source.from?.[change.id] ? { file: run.source.from[change.id] } : {}) })
   }
   // The colors written in the source file itself: distinct values
   const literals = new Set<string>()

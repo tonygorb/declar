@@ -3,7 +3,7 @@
 // change page for every state (Now/After stage, why, "What changes" rows; Before/Now and Revert once applied, D042).
 // Every number is measured from the system (shared/changes.ts); every value is the system's own.
 import { Prose } from './reply.tsx'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { changesLine, describe, rangeText, stageOf, statusOf, touches, failsContrast, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
@@ -142,7 +142,8 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const by = proposal.author === workspace.system.name ? 'you' : authorName(proposal.author)
   const when = applied && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)
   const line = stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), when, applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
-  const stage = stageOf(workspace.system, proposal, applied)
+  // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
+  const stage = useMemo(() => stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
   const reverts = proposal.revertOf ? workspace.proposals.find(p => p.id === proposal.revertOf) : undefined
   return <>
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} acts={acts} />
@@ -224,7 +225,8 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" size={16} /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div>
     <span className="sp" /><button className="d-btn on-window" onClick={onUndo}>Undo</button></div>
   const applied = proposal.status === 'applied'
-  const stage = stageOf(workspace.system, proposal, applied)
+  // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
+  const stage = useMemo(() => stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
   const rows = describe(workspace.system, proposal)
   const st = statusOf(workspace.proposals, proposal)
   // A revert is drawn as the two colors side by side: what it reads now, and what it brings back

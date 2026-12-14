@@ -15,6 +15,7 @@ import { Composer, Thread, engines, useConversation } from './conversation.tsx'
 import { ImportEmpty, ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, useImport } from './adopt.tsx'
 import { CodeImportDialog } from './code-import.tsx'
 import { CheckPage, CodeChange, FindingRows, isCodeChange, useCheck } from './check.tsx'
+import { readableAsk } from '../../shared/check.ts'
 import { ChangePage, allMerged, ChangesPage, changesApi, isPlainChange, useMergedCheck } from './changes.tsx'
 import { PublishDialog } from './publish.tsx'
 import { FileImportProposal, ImportDialog, ImportRunThread, ImportWorking, fileImportApi, useFileImport } from './figma.tsx'
@@ -451,6 +452,7 @@ function App() {
         else if (action.startsWith('review:')) review(action.slice(7))
         // A finding that asks first (build questions, "Demo Check, contrast fix"): its options carry the answer
         else if (action.startsWith('finding-choice:')) { const [choice, ...rest] = action.slice(15).split(':'); const f = checker.run?.findings.find(item => item.id === rest.join(':')); if (f) void checker.fix(f.id, choice).then(change => review(change.id), e => alert((e as Error).message)) }
+        else if (action.startsWith('finding-ask:')) { const f = checker.run?.findings.find(item => item.id === action.slice(12)); if (f) { setPhoneTab('conv'); void conversation.send(readableAsk(f), ['token:' + f.token], undefined, undefined, true) } }
         else if (action.startsWith('finding:')) { const f = checker.run?.findings.find(item => item.id === action.slice(8)); if (f) void checker.fix(f.id).then(change => review(change.id), e => alert((e as Error).message)) }
         // D100: See findings opens the Check that ran after the import, it doesn't run another
         // Capture screens (design answer 13 Dec 23:17): the import's screens, later, with the same steps; it asks first
@@ -508,7 +510,7 @@ function App() {
       let page: ReactNode
       const refsRun = conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references')
       if (fileRun) page = <>{bar}<div className="body"><ImportWorking run={fileRun} /></div></>
-      else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onReview={review} /></>
+      else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onReview={review} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)}
           onAgain={() => { setOverlay(o => o === 'code-import' ? '' : o); // The import's own conversation stays as it was: with it open, Capture again opens its own

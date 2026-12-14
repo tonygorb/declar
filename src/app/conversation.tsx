@@ -59,15 +59,17 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
 
   // `references` starts a new conversation that drafts a system from them (Start from references, D045)
   // provider: the agent just picked for this message (D068), before the picked one reaches state
-  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider) => {
+  // apart: a conversation of its own, so its draft is never folded into another's (a Check finding handed to Declar)
+  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider, apart?: boolean) => {
     if (!repo || !text.trim() || active.current || (isExample(repo) && !isPublic)) return
     const controller = new AbortController()
     active.current = controller
     runRepo.current = repo
     const started = Date.now()
     let current: Run = { text, live: '', steps: [], log: [], drafted: [], started, ...(references ? { references } : {}) }
-    let threadId = references ? '' : thread?.id || ''
-    if (references) setThread(undefined)
+    const fresh = !!references || !!apart
+    let threadId = fresh ? '' : thread?.id || ''
+    if (fresh) setThread(undefined)
     setRun(current); setLast(undefined)
     const update = (event: ComposerEvent) => {
       if (event.type === 'thread') { threadId = event.thread.id; setThread(event.thread); setList(items => [event.thread, ...items.filter(item => item.id !== event.thread.id)]) }
@@ -78,7 +80,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
       if (event.type === 'proposal') { if (!current.drafted.includes(event.id)) current = { ...current, drafted: [...current.drafted, event.id] }; refresh() }
       setRun(current)
     }
-    try { await api.compose(repo, { thread: references ? undefined : thread?.id, provider: provider ?? engine, text, useSystem: true, context, ...(references ? { references } : {}) }, update, controller.signal) }
+    try { await api.compose(repo, { thread: fresh ? undefined : thread?.id, provider: provider ?? engine, text, useSystem: true, context, ...(references ? { references } : {}) }, update, controller.signal) }
     catch (issue) { current = controller.signal.aborted ? { ...current, stopped: true } : { ...current, error: (issue as Error).message } }
     finally {
       active.current = null

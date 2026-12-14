@@ -53,9 +53,9 @@ export const retried = (previous: CheckRun | null, revision: string, retry?: boo
 export const checkReply = (run: CheckRun) => ({ role: 'assistant' as const, text: answer(run), ...(run.failed?.length ? { next: [{ icon: 'arrows-clockwise', label: 'Try again', action: 'check-retry' }] } : fixNexts(run).length ? { next: fixNexts(run) } : {}) })
 /** With one or two findings, the next steps are their own fixes, contrast first (build questions, "Demo Check reply with 2
  *  findings", 13 Dec 20:20) */
-const fixable = (run: CheckRun) => run.findings.length <= 2 && run.findings.every(f => (f.action || f.asks) && !f.fixedBy) ? [...run.findings].sort((a, b) => Number(b.kind === 'contrast') - Number(a.kind === 'contrast')) : []
+const fixable = (run: CheckRun) => run.findings.length <= 2 && run.findings.every(f => (f.action || f.asks || f.kind === 'contrast') && !f.fixedBy) ? [...run.findings].sort((a, b) => Number(b.kind === 'contrast') - Number(a.kind === 'contrast')) : []
 // A contrast finding offers Make it readable first, and Disabled only second on de-emphasized text (design, 14 Dec 01:47)
-const fixNexts = (run: CheckRun) => fixable(run).flatMap(f => f.kind === 'contrast' && f.action
+const fixNexts = (run: CheckRun) => fixable(run).flatMap(f => f.kind === 'contrast' && !f.action ? [{ label: 'Make it readable', action: 'finding-ask:' + f.id }] : f.kind === 'contrast' && f.action
   ? [{ label: 'Make it readable', action: 'finding-choice:readable:' + f.id }, ...(f.asks ? [{ label: 'Disabled only', action: 'finding-choice:disabled:' + f.id }] : [])]
   : [{ label: f.action!, action: 'finding:' + f.id }]).map((step, i) => ({ icon: i ? 'arrow-right' : 'check', ...step }))
 const question = (f: Finding) => f.asks ? ' If ' + f.token + ' is only for disabled or decorative text, that’s allowed. Is it?' : ''
@@ -81,7 +81,7 @@ function answer(run: CheckRun) {
   // One sentence per step that couldn't run, after the findings (D042: its Try again is the next step under the reply)
   const couldnt = (run.failed ?? []).map(f => ' I couldn’t check ' + f.label + ': ' + f.reason.replace(/[.\s]+$/, '') + '.').join('')
   // Once, for a system that carries its own pairs (design, 14 Dec 01:47)
-  const oracle = run.oracle ? ' Checked against ' + run.oracle.name + '’s own ' + run.oracle.pairs.toLocaleString('en-US') + ' contrast pairs.' : ''
+  const oracle = run.oracle ? ' ' + oracleLine(run.oracle) : ''
   return (found(run) + oracle + couldnt).trim()
 }
 function found(run: CheckRun) {
@@ -98,7 +98,7 @@ function found(run: CheckRun) {
   const ordered = fixable(run)
   if (ordered.length) return plural(run.findings.length, 'finding') + ', listed on the right. ' + ordered.map((f, i) => said(f, i > 0) + question(f)).join(' ')
     + (ordered.some(f => f.asks) ? ' Nothing changes until you pick one and apply it.' : ordered.length === 1 ? ' Its fix is below. Nothing changes until you apply it.' : ' Each has its fix below. Nothing changes until you apply one.')
-  return plural(run.findings.length, 'finding') + ', listed on the right: ' + kinds.map(([n, one, many]) => n + ' ' + (one === 'contrast' ? (n === 1 ? 'contrast failure' : 'contrast failures') : n === 1 ? one : many ?? one + 's')).join(', ') + '.'
+  return plural(run.findings.length, 'finding') + ', listed on the right: ' + kinds.map(([n, one, many]) => one === 'contrast' ? contrastFails(run.findings, run.modes) : n + ' ' + (n === 1 ? one : many ?? one + 's')).join('; ') + '.'
     + (fixed.length ? ' ' + fixed.map(f => f.token + (f.pairs?.[0]?.mode ? ' in ' + [...new Set(f.pairs.map(p => p.mode))].join(' and ') : '')).join(' and ') + ' already ' + (fixed.length === 1 ? 'has a pending fix.' : 'have pending fixes.') : '')
     + (first ? ' “' + first.action + '” drafts one change for ' + (first.places!.length === 1 ? 'the one place.' : 'all ' + first.places!.length + ' places.') : '') + ' Nothing changes until you apply it.'
 }
@@ -118,20 +118,29 @@ export function appliedLine(finding: Finding, version: number) {
 
 /** D100: the line an applied import ends with. "Checked it: 4 contrast fails, all in Dark dimmed." The worst finding kind
  *  leads (contrast, then values written out instead of tokens, near-duplicates, the type scale, unused tokens); none: "nothing to fix". */
-export function checkedLine(findings: Finding[], modes: string[] = []) {
-  if (!findings.length) return 'Checked it: nothing to fix.'
+/** Contrast as D100 counts it, the same words in every reply (founder recheck 9ca4a63): failing pairs per mode, "29 contrast
+ *  fails, all in Dark dimmed". Findings stay findings. */
+export function contrastFails(findings: Finding[], modes: string[] = []) {
+  const of = findings.filter(f => f.kind === 'contrast')
+  const pairs = of.flatMap(f => f.pairs ?? [])
+  const inModes = [...new Set(pairs.map(p => p.mode).filter(Boolean))]
+  const n = pairs.length || of.length
+  return n.toLocaleString('en-US') + ' ' + (n === 1 ? 'contrast fail' : 'contrast fails') + (inModes.length === 1 && modes.length > 1 ? (n > 1 ? ', all' : '') + ' in ' + inModes[0] : '')
+}
+/** Once per reply, for a system that carries its own contrast pairs (design, 14 Dec 01:47) */
+export const oracleLine = (oracle?: { name: string; pairs: number }) => oracle ? 'Checked against ' + oracle.name + '’s own ' + oracle.pairs.toLocaleString('en-US') + ' contrast pairs.' : ''
+
+export function checkedLine(findings: Finding[], modes: string[] = [], oracle?: { name: string; pairs: number }) {
+  if (!findings.length) return 'Checked it: nothing to fix.' + (oracle ? ' ' + oracleLine(oracle) : '')
   const order: Finding['kind'][] = ['contrast', 'hard-coded', 'duplicate', 'type-scale', 'unused']
   const worst = order.find(kind => findings.some(f => f.kind === kind))!
   const of = findings.filter(f => f.kind === worst)
   const count = (n: number, one: string, many: string) => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
   let clause: string
-  if (worst === 'contrast') {
-    const pairs = of.flatMap(f => f.pairs ?? [])
-    const inModes = [...new Set(pairs.map(p => p.mode).filter(Boolean))]
-    clause = count(pairs.length || of.length, 'contrast fail', 'contrast fails') + (inModes.length === 1 && modes.length > 1 ? (pairs.length > 1 ? ', all' : '') + ' in ' + inModes[0] : '')
-  } else if (worst === 'hard-coded') clause = count(of.reduce((n, f) => n + (f.places?.length ?? 1), 0), 'value written out instead of a token', 'values written out instead of tokens')
+  if (worst === 'contrast') clause = contrastFails(findings, modes)
+  else if (worst === 'hard-coded') clause = count(of.reduce((n, f) => n + (f.places?.length ?? 1), 0), 'value written out instead of a token', 'values written out instead of tokens')
   else if (worst === 'duplicate') clause = count(of.length, 'set of near-duplicate tokens', 'sets of near-duplicate tokens')
   else if (worst === 'type-scale') clause = 'font sizes written out with no type scale'
   else clause = count(of.reduce((n, f) => n + (f.tokens?.length ?? 1), 0), 'unused token', 'unused tokens')
-  return 'Checked it: ' + (of.length === findings.length ? clause : count(findings.length, 'finding', 'findings') + ', the worst ' + clause) + '.'
+  return 'Checked it: ' + (of.length === findings.length ? clause : count(findings.length, 'finding', 'findings') + ', the worst ' + clause) + '.' + (oracle ? ' ' + oracleLine(oracle) : '')
 }

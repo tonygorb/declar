@@ -1,6 +1,6 @@
 // Outside agents (design flow "Outside agents"): the Connect dialog, Settings' list of connected agents, and a change an agent drafted.
 import { Prose } from './reply.tsx'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { cssValue, resolveToken, type Proposal, type Token } from '../../shared/system.ts'
 import { stageOf } from '../../shared/changes.ts'
 import { ChangeRows, CompareStage } from './changes.tsx'
@@ -159,7 +159,7 @@ export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }:
   const stale = pending && proposal.base !== workspace.revision && proposal.base !== 'empty'
   const acts = pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button><button className={cx('d-btn primary', stale && 'is-disabled')} aria-disabled={stale} onClick={() => { if (!stale) void decide('apply') }}>Apply change</button></>
   const tokens = proposal.changes.filter(c => c.kind === 'token').length
-  const stage = stageOf(workspace.system, proposal, proposal.status === 'applied')
+  const stage = useMemo(() => stageOf(workspace.system, proposal, proposal.status === 'applied'), [workspace.system, proposal])
   const status = <><span className={cx('d-status', !pending && proposal.status)}>{pending ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</span>
     <span className="dim">&nbsp;· from {agent}, {ago(proposal.created)}</span></>
   return <>

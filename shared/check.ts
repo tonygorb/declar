@@ -594,6 +594,10 @@ export function matchNote(system: System, draft: Draft, finding: Finding) {
   return same.length ? finding.token + ' will then match ' + same.join(' and ') + '.' : ''
 }
 /** The person's words when they pick a finding's fix: the next step they pressed */
+/** A contrast finding with no passing step on its scale goes to Declar in the conversation, the token attached (design thread,
+ *  14 Dec 02:09): the person's line names the finding with its real numbers */
+export const readableAsk = (finding: Finding) => 'Make ' + finding.token + ' readable: ' + finding.title + ', ' + finding.sub.replace(/^Contrast · /, '') + '. No step on its scale passes on every surface.'
+export const handsOff = (finding: Finding) => finding.kind === 'contrast' && !!finding.token && !finding.action
 export const chosenLabel = (finding: Finding, choice?: 'disabled' | 'readable') => choice === 'disabled' ? 'Disabled only' : choice === 'readable' ? 'Make it readable' : finding.action
 
 const words = (key: string) => key.split(/[.\-_/\s]+/).flatMap(part => part.split(/(?<=[a-z0-9])(?=[A-Z])/)).map(part => part.toLowerCase()).filter(Boolean)
