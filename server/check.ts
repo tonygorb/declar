@@ -5,6 +5,7 @@ import { codeTokensDraft, typeScaleDraft, type CodeArea } from '../shared/code-t
 import { chosenLabel, codeValues, fixFor, matchNote, type Area, type CheckResult, type CheckStep, type CodeValues } from '../shared/check.ts'
 import { appliedLine, checkedLine, checkReply, runCheckSteps as runSteps, draftedLine, retried, type CheckEvent, type CheckRun } from '../shared/check-run.ts'
 import { versionOf, type Repo, type Thread } from '../shared/workspace.ts'
+import { approveAll } from './review.ts'
 import { afterImportApplied, answerImport, importRun, sources } from './adopt.ts'
 import { draftProposal, getSettings, readData, readSystem, saveThread, threads, workspace, writeData } from './store.ts'
 
@@ -78,6 +79,8 @@ export function noteDecision(repo: Repo, id: string, decision: 'apply' | 'reject
   const typeScale = decision === 'apply' && imported?.proposal === id
   const threadId = finding ? run!.thread : imported?.proposal === id ? imported.thread : undefined
   const thread = threads(repo).find(t => t.id === threadId)
+  // D103: an applied import's captures are the first Approved baseline (Chromatic's first build)
+  if (typeScale && imported) try { approveAll(repo, imported.captures, getSettings().profile.name || undefined) } catch { /* a capture that can't be read stays without a state */ }
   if (!thread) { if (typeScale) afterImportApplied(repo); return }
   const ws = workspace(repo)
   // The same number the app shows and Publish names (versionOf): a first import into an empty system is version 1

@@ -23,6 +23,7 @@ import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus
 import { outsideTools } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { allRuns, limitsOf } from './usage.ts'
+import { reviewOf } from './review.ts'
 import { afterApply, answerLibrary, duplicateLibrary, keepLibraryToken, olderRelease, updateLibrary, updatePreview, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
 function json(res: ServerResponse, value: unknown, status = 200) {
@@ -165,7 +166,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'agents') return json(res, agentsStatus(repo, outsideTools.map(tool => tool.name), url.searchParams.get('app') || undefined))
         if (action === 'scan') return json(res, scan(repo))
         if (action === 'home') return json(res, await homeOf(repo))
-        if (action === 'import') return json(res, { run: importRun(repo), detail: importDetail(repo) })
+        if (action === 'import') { const run = importRun(repo); return json(res, { run, detail: importDetail(repo), review: run ? reviewOf(repo, run.captures) : undefined }) }
         if (action === 'check') return json(res, lastCheck(repo))
         if (action === 'code') return json(res, codeOf(repo))
         if (action === 'figma') return json(res, importFileDetail(repo, z.uuid().parse(url.searchParams.get('proposal'))))
@@ -224,7 +225,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         }
         if (action === 'figma-answer') { const input = z.object({ id: z.uuid(), ask: z.enum(['modes', 'hidden']), value: z.string().max(20) }).parse(payload); return json(res, answerUpload(repo, input.id, input.ask, input.value)) }
         if (action === 'import-retry') return json(res, retryCapture(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
-        if (action === 'import-again') return json(res, captureAgain(repo, z.object({ thread: z.uuid().optional() }).parse(payload ?? {}).thread))
+        if (action === 'import-again') { const input = z.object({ thread: z.uuid().optional(), behind: z.boolean().optional() }).parse(payload ?? {}); return json(res, captureAgain(repo, input.thread, input.behind)) }
         if (action === 'import-question') { const input = z.object({ id: z.string().max(200), answer: z.string().max(40) }).parse(payload); return json(res, answerQuestion(repo, input.id, input.answer)) }
         if (action === 'check') {
           // One line per step as it starts and ends (sc-check-working), then the run

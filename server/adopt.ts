@@ -21,7 +21,7 @@ import { inSystemNames } from '../shared/figma-names.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
-import { headCommit } from './review.ts'
+import { headCommit, reviewOf, sinceCapture } from './review.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
 
 // ---------- The repo's files
@@ -313,7 +313,8 @@ export type ImportRun = {
   /** The failed dev script's output, folded under "see what I did" */ output?: string
   /** Capture again (design answer, 13 Dec 18:46): only the screens again. The import's own conversation stays as it was
    *  (history); progress shows on Screens; the line at the end, and any question, go to the conversation open when it began. */
-  recapture?: { thread: string; started: string; history: Pick<ImportRun, 'steps' | 'status' | 'started' | 'finished' | 'captures'> & { ask?: ImportRun['ask']; error?: string; output?: string; install?: string }; before: Record<string, string>; line?: string }
+  recapture?: { thread: string; started: string; history: Pick<ImportRun, 'steps' | 'status' | 'started' | 'finished' | 'captures'> & { ask?: ImportRun['ask']; error?: string; output?: string; install?: string }; before: Record<string, string>; line?: string
+    /** Started from "Your app changed since the last capture" (sc-review-behind): the commits it was behind by */ behind?: number }
   /** A JavaScript tokens package to read once the install the card asks for has run (D097) */ pending?: string
   captures: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; questions: Question[]; changes: Change[]; summary: string; /** What the summary says, written out again when read */ facts?: SummaryFacts
   source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[]; /** Every file read, when there was more than one, and the file each token came from */ files?: string[]; from?: Record<string, string> }
@@ -648,7 +649,22 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
       const looks = run.captures.filter(c => { if (c.status !== 'done' || !c.file) return false; const was = run.recapture!.before[c.path + '\n' + c.mode]; return was !== undefined && was !== pixelsOf(join(dir, c.file)) }).length
       run.recapture.line = 'Captured ' + plural(done, 'screen') + ' again · ' + (looks ? looks + (looks === 1 ? ' looks' : ' look') + ' different' : 'none changed')
       const thread = threads(repo).find(item => item.id === run.recapture!.thread)
-      if (thread) { thread.messages.push({ role: 'assistant', text: run.recapture.line, proposals: [] }); saveThread(repo, thread) }
+      // Once screens have a review state (D103), "different" is against each screen's approved baseline, and a capture that
+      // began from "Your app changed" says so, with the first screen to review (sc-review-changed)
+      const review = reviewOf(repo, run.captures)
+      const changed = run.captures.filter(c => review.states[c.id] === 'in-review')
+      let message: ChatMessage = { role: 'assistant', text: run.recapture.line, proposals: [] }
+      if (Object.keys(review.states).length) {
+        const names = changed.map(c => c.name)
+        const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]
+        const different = changed.length ? changed.length + ' of ' + plural(done, 'screen') + (changed.length === 1 ? ' looks' : ' look') + ' different: ' + list + '. Review ' + (changed.length === 1 ? 'it' : 'them') + ' on Screens.' : 'None of ' + plural(done, 'screen') + ' looks different.'
+        run.recapture.line = (run.recapture.behind ? 'Your app changed since the last capture, so I captured it again. ' : 'I captured your app again. ') + different
+        const seconds = Math.max(1, Math.round((Date.now() - Date.parse(run.recapture.started)) / 1000))
+        message = { role: 'assistant', text: run.recapture.line, proposals: [], seconds, done: 'Captured ' + plural(done, 'screen'), at: new Date().toISOString(),
+          log: run.steps.map(step => ({ label: step.text, detail: step.value ?? '', ...(step.bad ? { bad: true } : {}) })),
+          ...(changed.length ? { next: [{ icon: 'eye', label: 'Review ' + changed[0].name, action: 'screen:' + changed[0].id }] } : {}) }
+      }
+      if (thread) { thread.messages.push(message); saveThread(repo, thread) }
     }
   } catch (error) {
     run = importRun(repo)!
@@ -712,13 +728,14 @@ export function retryCapture(repo: Repo, id: string) {
 }
 
 /** Capture again: every page, with the same answer as before. */
-export function captureAgain(repo: Repo, open?: string) {
+export function captureAgain(repo: Repo, open?: string, fromBehind?: boolean) {
   if (active.has(repo.id)) throw new Error('Declar is already capturing.')
   const run = importRun(repo)
   if (!run) throw new Error('Import from code first.')
   const started = run.steps.some(step => step.text.startsWith('Started '))
   // Try again from the import's own conversation (a capture failed there) stays in it, as that conversation's next step
-  if (open === run.thread) {
+  // Capture from "Your app changed" (sc-review-changed) adds its line to the conversation open, the import's own included
+  if (open === run.thread && !fromBehind) {
     delete run.recapture
     run.captures = []
     run.steps = run.steps.filter(step => !/^(Started|Captured|Couldn’t capture|Skipped|Stopped)/.test(step.text) && !step.bad)
@@ -740,7 +757,10 @@ export function captureAgain(repo: Repo, open?: string) {
   for (const item of run.captures) if (item.status === 'done' && item.file) { const pixels = pixelsOf(join(dir, item.file)); if (pixels) before[item.path + '\n' + item.mode] = pixels }
   const { steps, status, finished, captures, ask, error, output, install } = run
   const history = run.recapture?.history ?? { steps, status, started: run.started, finished, captures, ask, error, output, install }
-  run.recapture = { thread: thread.id, started: new Date().toISOString(), history, before }
+  // Behind the repo's HEAD when it began (sc-review-behind): its closing message says the app changed (sc-review-changed)
+  let behind: number | undefined
+  try { behind = sinceCapture(repo, run.captures)?.count } catch { behind = undefined }
+  run.recapture = { thread: thread.id, started: new Date().toISOString(), history, before, ...(behind ? { behind } : {}) }
   run.started = run.recapture.started
   delete run.finished
   run.captures = []

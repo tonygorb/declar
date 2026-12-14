@@ -116,3 +116,21 @@ export function sinceCapture(repo: Pick<Repo, 'path'>, captures: Captured[], lim
   const commits = log ? log.split('\n').map(line => { const [hash, ...subject] = line.split('\t'); return { commit: hash, short: hash.slice(0, 7), subject: subject.join('\t') } }) : []
   return { from: base, head, count, commits }
 }
+
+/** The first baseline (D103): an applied import's captures are Approved, as Chromatic's first build. Screens that already
+ *  have a review entry keep it. */
+export function approveAll(repo: Pick<Repo, 'id' | 'path'>, captures: Captured[], by?: string) {
+  const known = readReview(repo).screens
+  for (const capture of captures) if (capture.status === 'done' && capture.file && capture.pixels && !known.some(item => same(item, capture))) approveScreen(repo, capture, by)
+}
+
+/** What Screens reads: each capture's state, and the commits since the last capture (sc-review-behind) */
+export function reviewOf(repo: Pick<Repo, 'path'>, captures: (Captured & { id: string })[]) {
+  let review: Review
+  try { review = readReview(repo) } catch { return { states: {}, since: undefined } }
+  const states: Record<string, ReviewState> = {}
+  for (const capture of captures) { const state = reviewState(review, capture); if (state) states[capture.id] = state }
+  let since: ReturnType<typeof sinceCapture>
+  try { since = sinceCapture(repo, captures, 5) } catch { since = undefined }
+  return { states, since }
+}

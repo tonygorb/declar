@@ -3,11 +3,13 @@
 // captured page with its findings, one capture marked with what it uses) and the import's own proposal page.
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Capture, ImportRow, ImportRun } from '../../server/adopt.ts'
+import type { reviewOf, ReviewState } from '../../server/review.ts'
 import { applyChanges, type Proposal, type System } from '../../shared/system.ts'
 import { importCounts, list, modeValue } from '../../shared/changes.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import './adopt.css'
+import './review.css'
 import { ChangeCard } from './conversation.tsx'
 import { Icon } from './icons.tsx'
 import { css, plural, totalsAfter } from './model.ts'
@@ -22,13 +24,15 @@ export type ImportDetail = {
   areas: { area: string; rows: ImportRow[] }[]
 }
 const scope = (id: string) => '/api/workspace/' + id
+/** Each capture's review state and the commits since the last capture (D103, server/review.ts) */
+export type ReviewInfo = ReturnType<typeof reviewOf>
 export const importApi = {
-  get: (id: string) => request<{ run: ImportRun | null; detail?: ImportDetail }>(scope(id) + '/import'),
+  get: (id: string) => request<{ run: ImportRun | null; detail?: ImportDetail; review?: ReviewInfo }>(scope(id) + '/import'),
   start: (id: string) => request<ImportRun>(scope(id) + '/import-start', {}),
   answer: (id: string, input: { choice: 'run' | 'url' | 'skip' | 'install'; url?: string; remember?: boolean; script?: string }) => request<ImportRun>(scope(id) + '/import-answer', input),
   stop: (id: string) => request<ImportRun>(scope(id) + '/import-stop', {}),
   retry: (id: string, capture: string) => request<ImportRun>(scope(id) + '/import-retry', { id: capture }),
-  again: (id: string, thread?: string) => request<ImportRun>(scope(id) + '/import-again', thread ? { thread } : {}),
+  again: (id: string, thread?: string, behind?: boolean) => request<ImportRun>(scope(id) + '/import-again', { ...(thread ? { thread } : {}), ...(behind ? { behind } : {}) }),
   question: (id: string, question: string, answer: string) => request<ImportRun>(scope(id) + '/import-question', { id: question, answer }),
   scan: (id: string) => request<{ file?: string; tokens: number; colors: number; dev?: string }>(scope(id) + '/scan')
 }
@@ -40,13 +44,20 @@ export function useImport(workspace: Workspace | undefined, show: (thread: Threa
   const repo = workspace?.repo.id
   const [run, setRun] = useState<ImportRun | null>()
   const [detail, setDetail] = useState<ImportDetail>()
+  const [review, setReview] = useState<ReviewInfo>()
   const [error, setError] = useState('')
   const shown = useRef('')
   const load = useCallback(async () => {
     if (!repo || repo === 'example') return
-    try { const next = await importApi.get(repo); setRun(next.run); setDetail(next.detail) } catch (e) { setError((e as Error).message) }
+    try { const next = await importApi.get(repo); setRun(next.run); setDetail(next.detail); setReview(next.review) } catch (e) { setError((e as Error).message) }
   }, [repo])
-  useEffect(() => { setRun(undefined); setDetail(undefined); void load() }, [load])
+  useEffect(() => { setRun(undefined); setDetail(undefined); setReview(undefined); void load() }, [load])
+  // Commits made outside Declar are noticed when the project opens or the page regains focus (D103), not by a file watcher
+  useEffect(() => {
+    const again = () => { if (document.visibilityState === 'visible') void load() }
+    window.addEventListener('focus', again); document.addEventListener('visibilitychange', again)
+    return () => { window.removeEventListener('focus', again); document.removeEventListener('visibilitychange', again) }
+  }, [load])
   // A decision changes the run too (Apply closes an open screens question, design answer 13 Dec 23:17): a waiting run is read
   // again whenever the project's record changes, so no answered question stays drawn as open
   const revision = workspace?.revision
@@ -78,12 +89,12 @@ export function useImport(workspace: Workspace | undefined, show: (thread: Threa
   }, [line]) // eslint-disable-line react-hooks/exhaustive-deps
   const act = (promise: Promise<unknown>) => promise.then(() => { setError(''); return load() }, e => setError((e as Error).message))
   return {
-    run, detail, error, load,
+    run, detail, review, error, load,
     start: async () => { if (!repo) return; setError(''); try { const next = await importApi.start(repo); setRun(next); shown.current = ''; await open(next.thread); refresh(); await load() } catch (e) { setError((e as Error).message) } },
     answer: (input: Parameters<typeof importApi.answer>[1]) => repo && act(importApi.answer(repo, input)),
     stop: () => repo && act(importApi.stop(repo)),
     retry: (capture: string) => repo && act(importApi.retry(repo, capture)),
-    again: (thread?: string) => repo && act(importApi.again(repo, thread)),
+    again: (thread?: string, behind?: boolean) => repo && act(importApi.again(repo, thread, behind)),
     question: (id: string, answer: string) => repo && act(importApi.question(repo, id, answer).then(refresh)),
     open
   }
@@ -257,24 +268,43 @@ const captureLine = (run?: ImportRun | null) => {
 }
 const findingsLine = (n: number) => n ? plural(n, 'finding') : 'No findings'
 
-function Tile({ repo, run, item, to }: { repo: string; run: ImportRun; item: Capture; to?: string }) {
+const stateLabel: Record<ReviewState, [string, string]> = { 'in-review': ['rv', 'In review'], approved: ['ok', 'Approved'], rejected: ['no', 'Rejected'] }
+/** "8 screens · all approved", "8 screens · ● In review 1" (sc-review-behind, sc-review-changed) */
+function reviewLine(run: ImportRun | null, states: Record<string, ReviewState>) {
+  const done = run?.captures.filter(c => c.status === 'done') ?? []
+  const count = (state: ReviewState) => done.filter(c => states[c.id] === state).length
+  const open = (['in-review', 'rejected'] as const).filter(state => count(state))
+  return <>{plural(done.length, 'screen')} · {open.length ? open.map((state, i) => <Fragment key={state}>{i > 0 && ' · '}<span className={'d-status ' + stateLabel[state][0]}>{stateLabel[state][1]}</span> {count(state)}</Fragment>)
+    : count('approved') === done.length ? 'all approved' : plural(count('approved'), 'approved')}</>
+}
+
+function Tile({ repo, run, item, to, state }: { repo: string; run: ImportRun; item: Capture; to?: string; state?: ReviewState }) {
   const n = item.marks?.findings.length ?? 0
+  // With a review state (D103) a tile shows its badge, and its findings only when there are some (sc-review-behind)
   if (item.status === 'done' && item.file) return <a className="sitem" href={to}>
     <div className="tile"><img className="shot" src={captureSrc(repo, item, run)} alt={item.name} /></div>
-    <div className="meta"><b>{item.name}</b><span className={cx('f', n > 0 && 'has')}><Icon name={n ? 'warning' : 'check-circle'} size={14} />{findingsLine(n)}</span></div></a>
+    <div className="meta"><b>{item.name}</b>{state && <span className={'d-status ' + stateLabel[state][0]}>{stateLabel[state][1]}</span>}
+      {(!state || n > 0) && <span className={cx('f', n > 0 && 'has')}><Icon name={n ? 'warning' : 'check-circle'} size={14} />{findingsLine(n)}</span>}</div></a>
   return <div className="sitem"><div className="tile wait"><div className="ph">
     {item.status === 'failed' ? <span className="phx"><Icon name="x-circle" size={16} /><span>{item.error}</span></span> : item.status === 'capturing' ? 'Capturing' : ''}
   </div></div><div className="meta"><b>{item.name}</b>{item.status === 'failed' && <span className="f has">Not captured</span>}</div></div>
 }
 
-export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { workspace: Workspace; state: ImportState; checks?: string; onImport: () => void; onAgain: () => unknown }) {
+export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { workspace: Workspace; state: ImportState; checks?: string; onImport: () => void; onAgain: (behind?: boolean) => unknown }) {
   const { run } = state
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('All')
   const repo = workspace.repo.id
   if (run === undefined) return <div className="body" />
+  const states = state.review?.states ?? {}
+  const reviewed = Object.keys(states).length > 0
+  // D103: once screens carry review states, the filters are the states, and In review comes first (sc-review-changed)
+  const stateOf: Record<string, ReviewState> = { 'In review': 'in-review', Approved: 'approved', Rejected: 'rejected' }
+  const order = (c: Capture) => states[c.id] === 'in-review' ? 0 : states[c.id] === 'rejected' ? 1 : 2
   const items = (run?.captures ?? []).filter(c => !query || c.name.toLowerCase().includes(query.toLowerCase()))
-    .filter(c => filter === 'All' || (filter === 'With findings' ? (c.marks?.findings.length ?? 0) > 0 : c.status === 'failed'))
+    .filter(c => filter === 'All' || (filter === 'With findings' ? (c.marks?.findings.length ?? 0) > 0 : filter === 'Not captured' ? c.status === 'failed' : states[c.id] === stateOf[filter]))
+    .map((c, i) => [c, i] as const).sort((a, b) => reviewed ? order(a[0]) - order(b[0]) || a[1] - b[1] : 0).map(([c]) => c)
+  const since = state.review?.since
   const waiting = !run || run.status === 'asking' || run.status === 'wont-start' || run.status === 'starting' || (run.status === 'capturing' && !run.captures.length)
   const failed = run?.captures.some(c => c.status === 'failed')
   const total = run ? new Set(run.captures.flatMap(c => c.marks?.findings.map(f => f.id) ?? [])).size : 0
@@ -282,15 +312,19 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
     <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={query} placeholder="Search screens" aria-label="Search screens" onChange={e => setQuery(e.target.value)} /></label>
     <button className="d-btn" aria-label="Capture again" disabled={busy(run)} onClick={() => void onAgain()}><Icon name="arrow-counter-clockwise" size={14} /><span className="lt">Capture again</span></button></div>
   return <>
-    <PageHead title="Screens" line={captureLine(run)} tools={tools || undefined} />
+    <PageHead title="Screens" line={reviewed && !waiting ? reviewLine(run, states) : captureLine(run)} tools={tools || undefined} />
     <div className="body">
+      {/* sc-review-behind: commits made outside Declar since the last capture; Capture runs Capture again, which asks first (D029) */}
+      {since && !waiting && !busy(run) && <div className="behind"><Icon name="git-commit" size={16} /><span>Your app changed since the last capture</span>
+        <small>{plural(since.count, 'commit')}{since.commits[0] ? ' · ' + since.commits[0].short + ' ' + since.commits[0].subject : ''}</small><span className="sp" />
+        <button className="d-btn primary" onClick={() => void onAgain(true)}>Capture</button></div>}
       {!run ? <div className="d-empty"><Icon name="app-window" /><span>Declar captures your app’s pages when it imports from code.</span><span className="sp" /><button className="d-btn on-window" onClick={onImport}>Import from code</button></div>
         : waiting && !run.captures.length ? <div className="sgrid">{[0, 1, 2, 3].map(i => <div className="sitem" key={i}><div className="tile wait"><div className="ph" /></div><div className="meta"><b>&nbsp;</b></div></div>)}</div>
         : !run.captures.length ? <div className="d-empty"><Icon name="app-window" /><span>{run.steps.some(s => s.text === 'Skipped screens') ? 'Screens were skipped for this import.' : 'No pages were captured.'}</span><span className="sp" /><button className="d-btn on-window" onClick={() => void onAgain()}>Capture again</button></div>
-        : <div className="sgrid">{items.map(item => <Tile key={item.id} repo={repo} run={run} item={item} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}</div>}
+        : <div className="sgrid">{items.map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}</div>}
       {state.error && !waiting && <p className="d-err" style={{ marginTop: 16 }}>{state.error}</p>}
     </div>
-    <FloatBar seg={run && !waiting && run.captures.length ? ['All', 'With findings', ...(failed ? ['Not captured'] : [])] : undefined} on={filter} onSeg={setFilter} checks={checks ?? (run && !waiting && run.captures.length ? findingsLine(total) : undefined)} />
+    <FloatBar seg={run && !waiting && run.captures.length ? ['All', ...(reviewed ? ['In review', 'Approved', 'Rejected'] : ['With findings']), ...(failed ? ['Not captured'] : [])] : undefined} on={filter} onSeg={setFilter} checks={checks ?? (run && !waiting && run.captures.length ? findingsLine(total) : undefined)} />
   </>
 }
 

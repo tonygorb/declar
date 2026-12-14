@@ -458,6 +458,8 @@ function App() {
         else if (action === 'connect-app') setOverlay('connect-app')
         // A new conversation's next steps (D086): review a pending change, fix a finding, or run Check
         else if (action.startsWith('review:')) review(action.slice(7))
+        // Review Overview, Dark (sc-review-changed): the screen that changed, on Screens
+        else if (action.startsWith('screen:')) go({ page: 'project', id: workspace.repo.id, area: 'screens', view: action.slice(7) })
         // A finding that asks first (build questions, "Demo Check, contrast fix"): its options carry the answer
         else if (action.startsWith('finding-choice:')) { const [choice, ...rest] = action.slice(15).split(':'); const f = checker.run?.findings.find(item => item.id === rest.join(':')); if (f) void checker.fix(f.id, choice).then(change => review(change.id), e => alert((e as Error).message)) }
         else if (action.startsWith('finding-ask:')) { const f = checker.run?.findings.find(item => item.id === action.slice(12)); if (f) { setPhoneTab('conv'); void conversation.send(readableAsk(f), ['token:' + f.token], undefined, undefined, true) } }
@@ -522,9 +524,10 @@ function App() {
       else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onReview={review} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)}
-          onAgain={() => { setOverlay(o => o === 'code-import' ? '' : o); // The import's own conversation stays as it was: with it open, Capture again opens its own
+          onAgain={behind => { setOverlay(o => o === 'code-import' ? '' : o); // The import's own conversation stays as it was: with it open, Capture again opens its own
+            // Capture from "Your app changed" says so in the conversation open, the import's own too (sc-review-changed)
             const open = conversation.thread?.id
-            return imports.again(open && open !== imports.run?.thread ? open : undefined) }} />}</>
+            return imports.again(open && (behind || open !== imports.run?.thread) ? open : undefined, behind) }} />}</>
       else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)} /><FloatBar checks={checker.label} /></>
       else if (entry?.origin?.kind === 'agent') page = <>{bar}<AgentDraft workspace={workspace} proposal={entry} onDecide={decide(entry.id)} checks={checker.label} onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} /></>
       else if (entry && isCodeChange(entry)) page = <>{bar}<CodeChange key={entry.id} workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label} /></>

@@ -138,13 +138,13 @@ function Steps({ steps }: { steps: Step[] }) {
 // "Done in 7s · see what I did": the steps Declar took, each with what it found (more.run_log). The harness lets the agent
 // use Declar's tools only, so no command runs and no file is written; the log says so.
 const stepIcon = (label: string) => /^Searched/.test(label) ? 'magnifying-glass' : /^Read/.test(label) ? 'file-text' : /^(Measured|Tried)/.test(label) ? 'circle-half' : /^Drafted/.test(label) ? 'git-diff' : /^Exported/.test(label) ? 'export' : 'check'
-function RunLine({ seconds, steps, log }: { seconds: number; steps: Step[]; log?: TurnStep[] }) {
+function RunLine({ seconds, steps, log, done }: { seconds: number; steps: Step[]; log?: TurnStep[]; done?: string }) {
   const [open, setOpen] = useState(false)
-  if (!log?.length && !steps.length) return <div className="d-run"><b>Done in {seconds}s</b></div>
+  if (!log?.length && !steps.length) return <div className="d-run"><b>{done ?? 'Done'} in {seconds}s</b></div>
   return <>
-    <button className="d-run" onClick={() => setOpen(!open)} aria-expanded={open}><b>Done in {seconds}s</b><span>· {open ? 'hide steps' : 'see what I did'}</span><Icon name={open ? 'caret-up' : 'caret-down'} size={12} /></button>
+    <button className="d-run" onClick={() => setOpen(!open)} aria-expanded={open}><b>{done ?? 'Done'} in {seconds}s</b><span>· {open ? 'hide steps' : 'see what I did'}</span><Icon name={open ? 'caret-up' : 'caret-down'} size={12} /></button>
     {open && (log?.length ? <div className="tl">{log.map((step, i) => <div className="st" key={i}><Icon name={stepIcon(step.label)} size={14} /><span>{step.label}</span><span className="v">{step.bad ? <span className="bad">{step.detail}</span> : step.detail}</span></div>)}
-      <div className="nd">No commands run, no files written.</div></div> : <Steps steps={steps} />)}
+      {!done && <div className="nd">No commands run, no files written.</div>}</div> : <Steps steps={steps} />)}
   </>
 }
 
@@ -186,7 +186,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       {message.error && message.text === 'Stopped.' ? <div className="d-note dim">Stopped.</div>
         : message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>Declar couldn’t finish this answer.</span></div>
         : <div className="d-ans"><Reply text={message.text} system={system ?? workspace.system} onToken={onToken} /></div>}
-      {message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
+      {message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} done={message.done} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
       {extra?.(showsNext(messages, index, !!run) ? message : { ...message, next: undefined }, 'after')}
       {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
     </div>

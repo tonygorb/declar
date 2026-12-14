@@ -68,3 +68,13 @@ test('the commits since the last capture are counted and named, newest first', (
   assert.equal(review.sinceCapture(repo, [captured, { ...captured, commit: git('rev-parse', 'HEAD') }]), undefined)
   assert.equal(review.sinceCapture(repo, [{ ...captured, status: 'failed' }]), undefined)
 })
+
+test('an applied import approves every capture that has no state yet, and Screens reads each state by capture id', () => {
+  const home = { ...shot(30), id: 'p0-dark' }
+  const about = { id: 'p1-light', path: '/about', mode: 'Light', status: 'done', file: 'p1-light.png', commit: git('rev-parse', 'HEAD'), pixels: png('p1-light.png', 50) }
+  review.rejectScreen(repo, home, 'Too dark')
+  review.approveAll(repo, [home, about, { id: 'p2', path: '/x', mode: 'Light', status: 'failed' }])
+  const read = review.reviewOf(repo, [home, about])
+  assert.deepEqual(read.states, { 'p0-dark': 'rejected', 'p1-light': 'approved' })
+  assert.equal(review.readReview(repo).screens.length, 2)
+})
