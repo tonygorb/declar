@@ -71,18 +71,22 @@ export function ColorSections({ system, entries, mode, onEntry, onTokens }: {
 
   const ramps = (list: Entry[]) => {
     const parents = groupBy(list, ([key]) => placeOf(key).parent)
+    // Every ramp in a section keeps the widest one's columns, so steps line up across ramps (sc-library-color, sc-phone-library-color)
+    const stepsOf = (items: Entry[]) => new Set(items.map(([key]) => placeOf(key).step).filter(step => step !== undefined)).size
+    const width = Math.max(1, ...[...parents.values()].map(stepsOf))
     return [...parents].map(([parent, items]) => {
       const placed = items.map(([key]) => ({ key, ...placeOf(key) }))
       const steps = [...new Set(placed.filter(item => item.step !== undefined).map(item => item.step!))].sort((a, b) => a - b)
       const rows = groupBy(placed.filter(item => item.step !== undefined), item => item.name)
       const singles = placed.filter(item => item.step === undefined)
-      const n = Math.max(1, steps.length)
+      const n = width, pad = (key: string) => Array.from({ length: n - steps.length }, (_, i) => <span key={key + '-pad' + i} />)
       const swatch = (key: string) => <i key={key} style={{ background: fill(key) }} data-v={valueOf(key)} title={nameOf(key) + ' · ' + valueOf(key)} role="button" tabIndex={0}
         aria-label={'Add ' + nameOf(key) + ' to the message'} onClick={() => onEntry('token:' + key)} onKeyDown={event => { if (event.key === 'Enter') onEntry('token:' + key) }} />
-      const cells = [<span key="c" />, ...steps.map(step => <span className="hd" key={'h' + step}>{step}</span>)]
+      const cells = [<span key="c" />, ...steps.map(step => <span className="hd" key={'h' + step}>{step}</span>), ...pad('h')]
       for (const [name, row] of rows) {
         cells.push(<span className="nm" key={'n' + name}>{name}</span>)
         for (const step of steps) { const at = row.find(item => item.step === step); cells.push(at ? swatch(at.key) : <span key={name + step} />) }
+        cells.push(...pad('r' + name))
       }
       // A parent path's single colors: stacked under the ramps, one per row, one swatch under the first step
       for (const single of singles) {

@@ -3,7 +3,8 @@
 // and Skip screens first, then apply. Each after a reload too. Runs the built app (npm run build:local first) on a scratch
 // Mac with two repos that have CSS tokens and no dev script. Needs Google Chrome.  node scripts/e2e-import.mjs
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
@@ -38,6 +39,13 @@ for (const name of ['apply-first', 'skip-first', 'deep-files']) {
   const color = h => ({ type: 'color', value: { colorSpace: 'srgb', components: [1, 3, 5].map(i => Number((parseInt(h.slice(i, i + 2), 16) / 255).toFixed(4))) }, description: '' })
   writeFileSync(join(path, '.declar/system.json'), JSON.stringify({ version: 2, name: 'flat-import', description: '', components: {}, guidelines: {}, order: ['accent', 'bg', 'ink'],
     tokens: { accent: color('#304EE2'), bg: color('#FFFFFF'), ink: color('#0A0A0A') } }))
+}
+// A Primer duplicate: the Library's Primer system in a repo of its own (founder recheck of b0e9245 ran on one)
+{
+  const path = join(home, 'Projects', 'primer-dup')
+  mkdirSync(join(path, '.declar'), { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
+  writeFileSync(join(path, '.declar/system.json'), JSON.stringify(JSON.parse(gunzipSync(readFileSync(join(root, 'library/primer.json.gz'))).toString()).system))
 }
 // Token files as deep as Carbon's (packages/themes/tokens/themes/g10/…): long step rows in a 360px conversation
 for (const theme of ['white', 'g10', 'g90', 'g100']) for (const part of ['theme', 'button', 'notification', 'content-switcher']) {
@@ -286,6 +294,24 @@ try {
       }
       if (name === 'Tailwind CSS' && got.line !== '288 tokens · no modes') failures.push('Tailwind Color: the line is "' + got.line + '", not "288 tokens · no modes"')
       await narrow.close()
+    }
+    // A Primer duplicate on a phone (founder recheck of b0e9245): the Light / Dark picker in the head, every ramp in a section
+    // on the widest one's 14 columns (792px, as sc-phone-library-color), and no desktop layout while a page loads
+    {
+      const opened = await (await fetch(url + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: join(home, 'Projects', 'primer-dup') }) })).json()
+      const id = opened.repo?.id ?? opened.workspace?.repo?.id ?? opened.id
+      for (const size of [390, 360]) {
+        const pd = await browser.newPage({ viewport: { width: size, height: 844 } })
+        await pd.addInitScript(() => { window.__frames = []; addEventListener('DOMContentLoaded', () => new MutationObserver(() => { if (document.querySelector('.d-pbar') && !document.querySelector('.phone')) window.__frames.push('desktop') }).observe(document.documentElement, { subtree: true, childList: true, attributes: true })) })
+        await pd.goto(url + '/#/p/' + id + '/color/contrast'); await pd.locator('.phone .gh').first().waitFor({ timeout: 15000 }).catch(() => {})
+        if ((await pd.evaluate(() => window.__frames.length))) failures.push('Primer duplicate Contrast at ' + size + ': the desktop layout shows while the page loads')
+        await pd.goto(url + '/#/p/' + id + '/color'); await pd.reload(); await pd.locator('.rpw').first().waitFor({ timeout: 15000 }).catch(() => {})
+        const got = await pd.evaluate(() => { const pick = document.querySelector('.d-ph .acts button')
+          return { pick: pick && pick.getBoundingClientRect().width > 0 ? pick.textContent : '', ramps: [...document.querySelectorAll('.rpw')].map(e => e.scrollWidth) } })
+        if (got.pick !== 'Light') failures.push('Primer duplicate Color at ' + size + ': the Light / Dark picker is not in the head')
+        if (got.ramps.join(',') !== '792,792') failures.push('Primer duplicate Color at ' + size + ': the ramp scrollers are ' + got.ramps.join(', ') + 'px, not 792 each')
+        await pd.close()
+      }
     }
     // The Duplicate dialog takes sc-library-duplicate's own styles (hub/frames.css, f-library-duplicate): "Into" is label-strong
     {

@@ -452,7 +452,13 @@ function App() {
     const lib = workspace?.library ? library?.find(item => item.id === workspace.library) : undefined
     const color = lib?.strip[0] || project?.colors[0] || 'var(--ink-4)'
     const rail = <Rail on={workspace?.library ? 'library' : 'projects'} account={account} onSearch={() => setOverlay('search')} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onConversation={() => setConvOpen(o => !o)} news={news} />
-    if (!workspace || (pageHeld && !loadError)) screen = <ProjectShell rail={rail} left={null}>{loadError ? <><div className="d-pbar" /><CouldntOpen message={loadError} onRetry={() => location.reload()} /></> : <Loading id={route.id} area={route.area} view={route.view} bars={pageHeld} />}</ProjectShell>
+    if (!workspace || (pageHeld && !loadError)) {
+      const held = loadError ? <><div className="d-pbar" /><CouldntOpen message={loadError} onRetry={() => location.reload()} /></> : <Loading id={route.id} area={route.area} view={route.view} bars={pageHeld} />
+      // A phone opens in the phone shell from the first frame: no desktop layout flashes while the project loads
+      screen = compact
+        ? <PhoneShell tab={phoneTab} onTab={setPhoneTab} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={sideFor('', route.id)}>{phoneTab === 'conv' ? <div className="fill" /> : <div className="ppane">{held}</div>}</PhoneShell>
+        : <ProjectShell rail={rail} left={null}>{held}</ProjectShell>
+    }
     else {
       // The local app's example is read-only; in the browser demo it is live (D085)
       const sample = isExample(workspace.repo.id) && !isPublic
