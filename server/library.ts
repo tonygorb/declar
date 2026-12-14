@@ -75,6 +75,8 @@ export function libraryChange(id: string, themes: 'all' | 'default', release?: R
     ...(modes.length ? [{ kind: 'modes' as const, id: 'modes' as const, value: modes }] : []),
     // Where it comes from, so a later release of it opens Replaces (D072 section 4, "When Duplicate opens Replaces")
     { kind: 'library' as const, id: 'library' as const, value: { id, version: releaseOf(entry) } },
+    // Its own contrast pairs come with it (build questions, 14 Dec 01:10)
+    ...(system.contrastPairs ? [{ kind: 'contrast-pairs' as const, id: 'contrast-pairs' as const, value: system.contrastPairs }] : []),
     ...Object.entries(system.tokens).map(([key, value]) => ({ kind: 'token' as const, id: key, value })),
     // D072: what Declar can't read yet, the groups' own words and the source's order come in too
     ...Object.entries(system.unread ?? {}).map(([key, value]) => ({ kind: 'unread' as const, id: key, value })),
@@ -161,6 +163,7 @@ export function updateLibraryChange(current: System, incoming: System, skip: str
   }
   for (const [id, value] of Object.entries(incoming.groups ?? {})) changes.push({ kind: 'group', id, value } as Change)
   // Applying it records the new release
+  if (incoming.contrastPairs && JSON.stringify(incoming.contrastPairs) !== JSON.stringify(current.contrastPairs)) changes.push({ kind: 'contrast-pairs', id: 'contrast-pairs', value: incoming.contrastPairs })
   if (incoming.library) changes.push({ kind: 'library', id: 'library', value: incoming.library })
   return changes
 }

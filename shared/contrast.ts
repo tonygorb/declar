@@ -1,4 +1,3 @@
-import primerOracle from './oracles/primer-contrast.json' with { type: 'json' }
 // WCAG 2.2 contrast for a system's own colors: the ratio of two colors (1.4.3 text, 1.4.11 non-text), per mode.
 import { resolveToken, modesOf, type System, type Token } from './system.ts'
 
@@ -155,6 +154,7 @@ const transient = (key: string) => nameWords(key).some(word => word === 'hover' 
 // colorNeutralForeground1 on colorNeutralBackground*, tag text on tag fills. A family fill with no text of its family isn't
 // paired. A name with no role word (Declar's ink.*, shadcn's card) has no family and pairs as before.
 const familyRoles = new Set(['text', 'fg', 'foreground', 'bg', 'background', 'surface', 'layer', 'field'])
+const roleFirstGlobal = new Set(['default', 'muted', 'subtle', 'inset'])
 function familyFor(system: System) {
   const colorKeys = Object.keys(system.tokens).filter(key => system.tokens[key].type === 'color')
   const firstWord = (key: string) => nameWords(key)[0]
@@ -163,10 +163,18 @@ function familyFor(system: System) {
     // Declar's own roles (ink.*, action.text, feedback.*, surface.*) are global, as scopeOf has them
     if (['ink', 'action', 'feedback', 'surface'].includes(key.split('.')[0].toLowerCase())) return ''
     let all = nameWords(key)
-    if (shared && all[0] === shared) all = all.slice(1)
-    if (all[0] === 'color') all = all.slice(1)
+    let segments = key.split('.')
+    if (shared && all[0] === shared) { all = all.slice(1); if (words(segments[0]).slice(1).join(' ') === shared) segments = segments.slice(1) }
+    if (all[0] === 'color') { all = all.slice(1); if (segments[0]?.toLowerCase() === 'color') segments = segments.slice(1) }
     const at = all.findIndex(word => familyRoles.has(word))
-    return at < 0 ? undefined : all.slice(0, at).join(' ')
+    if (at < 0) return undefined
+    // Role first (14 Dec 01:10): fgColor.accent and bgColor.danger.muted are of the next segment's family (accent, danger), and
+    // default, muted, subtle and inset there mean the global family
+    if (at === 0 && segments.length > 1 && words(segments[0]).slice(1).some(word => familyRoles.has(word))) {
+      const next = segments[1].toLowerCase()
+      return roleFirstGlobal.has(next) ? '' : words(segments[1]).slice(1).join(' ')
+    }
+    return all.slice(0, at).join(' ')
   }
 }
 
@@ -316,12 +324,13 @@ export function contrastPairs(system: System): Pair[] {
       global ? !family(bg) && plainGlobal(bg) : family(bg) === family(fg) || !scoped.has(scope) && named(scope).includes(bg))
   }
   for (const [fg, role] of roles) if (role === 'on') for (const bg of fillsOf(system, onFill(fg)!)) add(fg, bg, 'text', true)
-  // A pair a shipped oracle lists is confirmed when this system has both tokens: Primer's own contrast config
-  const byDash = new Map(Object.keys(system.tokens).filter(key => system.tokens[key].type === 'color').map(key => [key.replace(/\./g, '-'), key]))
-  for (const pair of [...primerOracle.sets.base, ...primerOracle.sets.display, ...primerOracle.sets.dimmed]) {
-    const fg = byDash.get(pair.fg), bg = byDash.get(pair.bg)
+  // A system that carries its own contrast pairs (Library Primer and its Duplicates) has those as the confirmed set: every pair
+  // Declar's rules make is quiet unless the list has it too (build questions, 14 Dec 01:10)
+  const own = system.contrastPairs?.pairs.filter(pair => system.tokens[pair.fg]?.type === 'color' && system.tokens[pair.bg]?.type === 'color')
+  if (own?.length) {
+    for (const pair of pairs) pair.confirmed = false
     // Primer's config lists its focus outline as a border; it is the focus ring, the same 3 (4.5 in high contrast)
-    if (fg && bg) add(fg, bg, roleOf(fg, system.tokens[fg]) === 'ring' ? 'ring' : pair.kind === 'border' ? 'border' : 'text', true)
+    for (const pair of own) add(pair.fg, pair.bg, roleOf(pair.fg, system.tokens[pair.fg]) === 'ring' ? 'ring' : pair.kind, true)
   }
   return pairs
 }

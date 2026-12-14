@@ -215,6 +215,12 @@ export function convert(at = version) {
     const name = group || id.split('.')[0]
     ;(groups[name] ??= []).push(id)
   }
+  // Primer's own contrast pairs (its colorContrast.config.ts, which the npm package doesn't ship), stored with the system so a
+  // Duplicate carries them (build questions, 14 Dec 01:10). Only pairs whose tokens this release has.
+  const oracle = JSON.parse(readFileSync(new URL('./primer-contrast.json', import.meta.url), 'utf8')) as { source: string; sets: Record<string, { fg: string; bg: string; kind: 'text' | 'border' }[]> }
+  const byName = new Map(Object.entries(system.tokens).filter(([, token]) => token.type === 'color').map(([id]) => [id.split('.').join('-'), id]))
+  const pairs = Object.values(oracle.sets).flat().flatMap(pair => { const fg = byName.get(pair.fg), bg = byName.get(pair.bg); return fg && bg ? [{ fg, bg, kind: pair.kind }] : [] })
+  if (pairs.length) system.contrastPairs = { source: 'Primer’s contrast config (' + oracle.source.split(';')[0] + ')', pairs }
   return {
     license, source: 'https://www.npmjs.com/package/@primer/primitives/v/' + at, package: '@primer/primitives ' + at,
     system: system as System, groups,

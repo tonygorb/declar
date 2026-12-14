@@ -116,7 +116,9 @@ test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name
   // and on-X text whose X names fills goes only on them (family rule, 00:25): text-on-overlay on overlay, text-on-measurement on
   // measurement; 168 before
   // and on-X text also goes on its named fill's hover state (00:50, 5: a state fill pairs with its own text): 162 before
-  assert.equal(sdsPairs.length, 252)
+  // 252 before role-first names took the next segment as their family (01:10): color.text.danger.* goes on danger fills only
+  assert.equal(sdsPairs.length, 189)
+  assert.ok(!sdsPairs.some(pair => pair.fg === 'color.text.danger.default' && pair.bg === 'color.background.default.default'))
   assert.ok(sdsPairs.some(pair => pair.fg === 'color.text.danger.on-danger' && pair.bg === 'color.background.danger.hover'))
   // global text never goes on a hover, active or pressed fill
   assert.ok(!sdsPairs.some(pair => /^color\.text\.default\./.test(pair.fg) && /(^|[^a-z])(hover|active|pressed)/i.test(pair.bg)))
@@ -139,7 +141,8 @@ test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name
   // 508 before hover, active and pressed fills stopped carrying text (follow-ups (b), 14 Dec 00:15)
   // 455 before the family rule (00:25): card.bgColor and page.header.bgColor are family fills with no text of their family
   // 421 before Primer's own oracle (192 pairs, borders and focus outlines included) and state fills of a family (00:50)
-  assert.equal(primerPairs.length, 682)
+  // 682 before role-first names took the next segment as their family (01:10)
+  assert.equal(primerPairs.length, 379)
   // global text never goes on a hover, active or pressed fill
   assert.ok(!primerPairs.some(pair => /^fgColor\./.test(pair.fg) && /(^|[^a-z])(hover|active|pressed)/i.test(pair.bg)))
 })
@@ -241,13 +244,18 @@ test('Primer\'s own contrast config (192 pairs) is made, confirmed, and measured
   const { readFileSync } = await import('node:fs')
   process.env.DECLAR_LIBRARY_OFFLINE = '1'
   const primer = (await import('../scripts/library/primer.ts')).convert().system
-  const oracle = JSON.parse(readFileSync(new URL('../shared/oracles/primer-contrast.json', import.meta.url), 'utf8'))
+  const oracle = JSON.parse(readFileSync(new URL('../scripts/library/primer-contrast.json', import.meta.url), 'utf8'))
   const all = [...oracle.sets.base, ...oracle.sets.display, ...oracle.sets.dimmed]
   assert.equal(all.length, 192)
+  // the Library build stores them with the system (01:10), and they are the confirmed set: nothing else is
+  assert.equal(primer.contrastPairs!.pairs.length, 192)
   const byDash = new Map(Object.keys(primer.tokens).map(key => [key.replace(/\./g, '-'), key]))
   const pairs = contrastPairs(primer)
   const found = (fg: string, bg: string) => pairs.find(pair => pair.fg === byDash.get(fg) && pair.bg === byDash.get(bg))
   for (const pair of all) assert.ok(found(pair.fg, pair.bg)?.confirmed, pair.fg + ' on ' + pair.bg)
+  assert.equal(pairs.filter(pair => pair.confirmed).length, 192)
+  // without its own pairs, the same tokens are confirmed by Declar's rules
+  assert.ok(contrastPairs({ ...primer, contrastPairs: undefined }).filter(pair => pair.confirmed).length > 192)
   assert.equal(found('display-blue-borderColor-emphasis', 'bgColor-default')!.kind, 'border')
   assert.equal(found('focus-outlineColor', 'bgColor-inset')!.kind, 'ring')
   const muted = found('fgColor-muted', 'bgColor-default')!
@@ -268,4 +276,15 @@ test('Only confirmed pairs are findings; failing pairs Declar couldn\'t confirm 
   const run = check(system, [])
   assert.deepEqual(run.findings.filter(f => f.kind === 'contrast').flatMap(f => f.pairs!.map(p => p.bg)), ['background'])
   assert.deepEqual(run.unconfirmed!.map(q => q.fg + ' on ' + q.bg), ['text-primary on background-brand'])
+})
+
+test('Role-first names take the next segment as their family; default, muted, subtle and inset there are global (14 Dec 01:10)', () => {
+  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
+  const system = validateSystem({ ...emptySystem('Roles'), tokens: {
+    'fgColor.default': color('#111111'), 'fgColor.danger': color('#b00020'),
+    'bgColor.default': color('#ffffff'), 'bgColor.muted': color('#f4f4f4'), 'bgColor.danger.muted': color('#ffe5e5')
+  } })
+  const of = (fg: string) => contrastPairs(system).filter(pair => pair.fg === fg).map(pair => pair.bg).sort()
+  assert.deepEqual(of('fgColor.default'), ['bgColor.default', 'bgColor.muted'])
+  assert.deepEqual(of('fgColor.danger'), ['bgColor.danger.muted'])
 })

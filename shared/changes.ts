@@ -68,6 +68,7 @@ export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: 
     // A second setting (D075) rides unseen too, until a frame draws one (build questions, D072 lossless sources)
     if (change.kind === 'setting') return { icon: 'sliders-horizontal', name: change.id, what: '', kind: change.kind, index }
     // The Library release the system comes from rides unseen too (D072 section 4)
+    if (change.kind === 'contrast-pairs') return { icon: 'circle-half', name: 'Contrast pairs', what: change.value ? change.value.pairs.length + ' pairs' : 'none', kind: change.kind, index }
     if (change.kind === 'library') return { icon: 'books', name: 'Library', what: change.value ? change.value.id + ' ' + change.value.version : 'none', kind: change.kind, index }
     if (change.kind === 'modes') {
       const now = (before as string[] | null) ?? [], next = change.value ?? []
@@ -77,7 +78,7 @@ export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: 
     const lines = [...new Set(edits.map(edit => edit.line))].sort((a, b) => a - b)
     const what = lines.length === 1 ? 'line ' + lines[0] : lines.length ? 'lines ' + lines[0] + ' to ' + lines[lines.length - 1] + ' · ' + plural(lines.length, 'line') : 'no lines'
     return { icon: /\.(css|scss|less)$/.test(change.id) ? 'file-css' : 'file-code', name: change.id, what, kind: change.kind, index }
-  }).filter(row => row.kind !== 'order' && row.kind !== 'setting' && row.kind !== 'library')
+  }).filter(row => row.kind !== 'order' && row.kind !== 'setting' && row.kind !== 'library' && row.kind !== 'contrast-pairs')
 }
 const list = (items: string[]) => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0] ?? ''
 function valuesLine(system: Pick<System, 'modes' | 'settings'>, token: Token, id?: string) {
