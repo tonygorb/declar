@@ -25,12 +25,12 @@
 /* A note pinned to a spot (Vercel Comments) */
 .npin { position: absolute; width: 22px; height: 22px; border-radius: 50% 50% 50% 2px; transform: translate(-2px, -20px); background: var(--danger); box-shadow: 0 0 0 2px var(--page), 0 2px 6px var(--black-a8); }
 .npin.ink { background: var(--ink); }
-.note { position: absolute; z-index: 3; width: 272px; border-radius: var(--r-object); background: var(--object); box-shadow: var(--elev-dialog); padding: var(--space-3); display: grid; gap: var(--space-2-5); }
-.note .ta { min-height: 64px; border-radius: var(--r-inner); background: var(--window); padding: var(--space-2) var(--space-2-5); font: var(--type-body); }
-.note .hd { display: flex; align-items: center; gap: var(--space-2); font: var(--type-label-strong); } .note .hd small { font: var(--type-label); color: var(--ink-3); margin-left: auto; }
-.note .acts { display: flex; justify-content: flex-end; gap: var(--space-1-5); }
+.cmp .note { position: absolute; z-index: 3; width: 272px; border-radius: var(--r-object); background: var(--object); box-shadow: var(--elev-dialog); padding: var(--space-3); display: grid; gap: var(--space-2-5); }
+.cmp .note .ta { min-height: 64px; border-radius: var(--r-inner); background: var(--window); padding: var(--space-2) var(--space-2-5); font: var(--type-body); }
+.cmp .note .hd { display: flex; align-items: center; gap: var(--space-2); font: var(--type-label-strong); } .cmp .note .hd small { font: var(--type-label); color: var(--ink-3); margin-left: auto; }
+.cmp .note .acts { display: flex; justify-content: flex-end; gap: var(--space-1-5); }
 /* The frame draws the note's field as text with a caret: here it is the real field, with no border of its own */
-.note textarea.ta { display: block; width: 100%; box-sizing: border-box; border: 0; outline: 0; resize: none; color: var(--ink); }
+.cmp .note textarea.ta { display: block; width: 100%; box-sizing: border-box; border: 0; outline: 0; resize: none; color: var(--ink); }
 /* Before or After alone fills the stage (the floating bar's Side by side / Before / After) */
 .cmp.solo { grid-template-columns: minmax(0, 1fr); }
 .cmp .frame.picking { cursor: crosshair; }

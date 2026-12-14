@@ -25,6 +25,15 @@ export function changedModes(system: Pick<System, 'modes'>, before: Token | null
 export type Row = { icon: string; name: string; what: string; kind: Change['kind']; index: number }
 
 /** One line per change, as the change page's "What changes" and Publish list them. */
+/** The text fields that differ between two versions of an entry (a token's description, a component's source or example), with
+ *  their old and new text, for the change page's −/+ lines. Values and modes are shown by the value rows, not here. */
+export function textFields(now: unknown, next: unknown) { return textDiff(now, next).map(d => d.field === 'body' ? 'text' : d.field) }
+export function textDiff(now: unknown, next: unknown): { field: string; before: string; after: string }[] {
+  const a = (now ?? {}) as Record<string, unknown>, b = (next ?? {}) as Record<string, unknown>
+  return Object.keys({ ...a, ...b }).filter(key => !['value', 'modes', 'type', 'extensions'].includes(key) && (typeof (a[key] ?? b[key]) === 'string' || typeof (a[key] ?? b[key]) === 'boolean') && a[key] !== b[key])
+    .map(field => ({ field, before: a[field] === undefined ? '' : String(a[field]), after: b[field] === undefined ? '' : String(b[field]) }))
+}
+
 export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: Pick<Proposal, 'changes' | 'before'>): Row[] {
   // Values read in the modes and settings the change leaves (an import brings its own), so every value shows
   const modesChange = proposal.changes.find(change => change.kind === 'modes')
@@ -40,6 +49,9 @@ export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: 
       if (!now || !next) return { icon, name: change.id, what: 'Nothing changes', kind: change.kind, index }
       const modes = modesOf(system)
       const touched = changedModes(system, now, next)
+      // Only text changed, such as the description: say which field, as component rows do (recheck-271c2d1, 2)
+      const fields = textFields(now, next)
+      if (!touched.length && fields.length && JSON.stringify(now.value) === JSON.stringify(next.value)) return { icon, name: change.id, what: list(fields) + ' changed', kind: change.kind, index }
       if (!modes.length || touched.length === modes.length && modes.every(m => shown(now, m) === shown(now, modes[0]) && shown(next, m) === shown(next, modes[0])))
         return { icon, name: change.id, what: shown(now, modes[0]) + ' → ' + shown(next, modes[0]) + (modes.length > 1 ? ' · all modes' : ''), kind: change.kind, index }
       const same = modes.filter(m => !touched.includes(m))

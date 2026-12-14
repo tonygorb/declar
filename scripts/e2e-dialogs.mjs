@@ -22,6 +22,8 @@ for (let i = 0; i < 60; i++) {
   execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:tester/repo-' + i + '.git'], { cwd: path })
 }
 writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
+// repo-0 gets the starter system, so a project dialog (Add color token) opens too
+const seeded = execFileSync(process.execPath, ['--input-type=module', '-e', "const s = await import(process.argv[1]); const r = s.getRepo(process.argv[2]); s.initSystem(r, { mode: 'starter' }); console.log(r.id)", join(root, 'server/store.ts'), join(home, 'Projects', 'repo-0')], { env: { ...process.env, HOME: home, DECLAR_DATA_DIR: data } }).toString().trim()
 const port = 4390 + Math.floor(Math.random() * 50)
 const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, FAKE_GH_DIR: gh, PATH: join(root, 'tests/fixtures/bin') + ':' + process.env.PATH }
 const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: join(home, 'Projects', 'repo-0'), env, stdio: 'ignore' })
@@ -33,6 +35,11 @@ const dialogs = {
   'Clone from GitHub': async page => { await page.getByText('Start from GitHub').first().click(); await page.locator('.np-o').nth(40).waitFor({ timeout: 8000 }) },
   'New project': async page => { await page.getByRole('button', { name: /^New project/ }).first().click() },
   'Start blank': async page => { await page.getByText('Start blank').first().click() },
+  'Add color token': async page => { await page.goto(url + '/#/p/' + seeded + '/color/tokens'); await page.waitForTimeout(800)
+    // On phones a page has no toolbar (phone frames), so the dialog has no way in there
+    const add = page.locator('button', { has: page.locator('.lt', { hasText: 'Add token' }) }).first()
+    if (!await add.isVisible()) return 'skip'
+    await add.click() },
 }
 const failures = []
 const browser = await chromium.launch({ channel: 'chrome' })
@@ -40,18 +47,22 @@ try {
   for (const [width, height] of sizes) for (const [name, open] of Object.entries(dialogs)) {
     const page = await browser.newPage({ viewport: { width, height } })
     await page.goto(url + '/#/'); await page.waitForTimeout(800)
-    try { await open(page) } catch (error) { failures.push(`${width}x${height} ${name}: couldn't open (${error.message.split('\n')[0]})`); await page.close(); continue }
+    try { if (await open(page) === 'skip') { await page.close(); continue } } catch (error) { failures.push(`${width}x${height} ${name}: couldn't open (${error.message.split('\n')[0]})`); await page.close(); continue }
     await page.waitForTimeout(400)
     const box = await page.evaluate(() => {
       const dialog = document.querySelector('[role="dialog"]'), acts = dialog?.querySelector(':scope > .acts'), body = dialog?.querySelector(':scope > .dbody')
       if (!dialog) return undefined
       const d = dialog.getBoundingClientRect(), a = acts?.getBoundingClientRect()
-      return { top: d.top, bottom: d.bottom, acts: a ? a.bottom : undefined, scrolls: body ? body.scrollHeight > body.clientHeight + 1 : false, view: innerHeight }
+      // Nothing in the dialog sits over a field, its note or its buttons (recheck-271c2d1, 1: the note covered Group)
+      const parts = [...dialog.querySelectorAll('.fl2, .note, :scope > .acts, .d-err')].map(el => ({ el, r: el.getBoundingClientRect() })).filter(p => p.r.width && p.r.height)
+      const over = parts.flatMap((p, i) => parts.slice(i + 1).filter(q => !p.el.contains(q.el) && !q.el.contains(p.el) && p.r.left < q.r.right - 0.5 && q.r.left < p.r.right - 0.5 && p.r.top < q.r.bottom - 0.5 && q.r.top < p.r.bottom - 0.5).map(q => p.el.className + ' over ' + q.el.className))
+      return { top: d.top, bottom: d.bottom, acts: a ? a.bottom : undefined, scrolls: body ? body.scrollHeight > body.clientHeight + 1 : false, view: innerHeight, over }
     })
     if (!box) failures.push(`${width}x${height} ${name}: no dialog`)
     else {
       if (box.top < 0 || box.bottom > box.view + 0.5) failures.push(`${width}x${height} ${name}: runs past the window (${Math.round(box.top)}..${Math.round(box.bottom)} of ${box.view})`)
       if (box.acts === undefined || box.acts > box.view + 0.5) failures.push(`${width}x${height} ${name}: its buttons are out of view`)
+      if (box.over.length) failures.push(`${width}x${height} ${name}: overlaps: ${box.over.join('; ')}`)
       if (name === 'Clone from GitHub' && !box.scrolls) failures.push(`${width}x${height} ${name}: the 200 repos don't scroll in the body`)
     }
     await page.close()

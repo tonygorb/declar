@@ -47,6 +47,8 @@ export function docOf(text: string, filename: string, name: string): ComponentDo
   let variants: ComponentDoc['variants']
   if (union) variants = { prop: union[0], words: union[2]!, ...(union[1].defaultValue && union[2]!.includes(unquote(union[1].defaultValue.value)) ? { fallback: unquote(union[1].defaultValue.value) } : {}) }
   else if (doc.variants?.length) { const words = doc.variants; const at = entries.find(([, p]) => p.defaultValue && words.includes(unquote(p.defaultValue.value))); variants = { ...(at ? { prop: at[0], fallback: unquote(at[1].defaultValue!.value) } : {}), words } }
+  // A prop backed by a static variants array reads like a union (recheck-93877f4, 1)
+  if (variants?.prop && !union) { const prop = props.find(item => item.name === variants!.prop); if (prop && prop.type === '—') prop.type = variants.words.join(' · ') }
   return { props, ...(variants ? { variants } : {}) }
 }
 

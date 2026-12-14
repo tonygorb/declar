@@ -12,7 +12,7 @@ test('TypeScript: props with type and default, variants from the first string-li
 test('plain JS: a default parameter and a Button.variants array', () => {
   const doc = docOf("export function Button({ variant = 'primary', children }) { return <button className={'btn ' + variant}>{children}</button> }\nButton.variants = ['primary', 'secondary']\nexport function Card({ children }) { return <div>{children}</div> }", 'ui.jsx', 'Button')!
   assert.deepEqual(doc.variants, { prop: 'variant', words: ['primary', 'secondary'], fallback: 'primary' })
-  assert.deepEqual(doc.props.map(p => [p.name, p.default]), [['variant', 'primary']], 'plain JS: the props with a default')
+  assert.deepEqual(doc.props.map(p => [p.name, p.type, p.default]), [['variant', 'primary · secondary', 'primary']], 'plain JS: the props with a default, the array as its type')
   assert.deepEqual(docOf("export function Card({ children }) { return <div>{children}</div> }\nexport function X() { return null }", 'ui.jsx', 'Card')!.variants, undefined)
 })
 
@@ -21,4 +21,13 @@ test('PropTypes.oneOf is a variant prop; a file that does not parse or has no su
   assert.deepEqual(doc.variants, { prop: 'kind', words: ['info', 'warn'], fallback: 'info' })
   assert.equal(docOf('export function (', 'x.tsx', 'X'), undefined)
   assert.equal(docOf('export const a = 1', 'x.tsx', 'X'), undefined)
+})
+
+test('a change page names the text field that changed, with its old and new text (recheck-271c2d1, 2)', async () => {
+  const { textDiff, describe } = await import('../shared/changes.ts')
+  assert.deepEqual(textDiff({ name: 'Card', source: 'src/ui.jsx', example: '' }, { name: 'Card', source: 'src/ui.tsx', example: '' }), [{ field: 'source', before: 'src/ui.jsx', after: 'src/ui.tsx' }])
+  const token = { type: 'color', value: '#ffffff' }
+  assert.deepEqual(textDiff(token, { ...token, description: 'The page' }), [{ field: 'description', before: '', after: 'The page' }])
+  const [row] = describe({ modes: [], settings: {} } as never, { changes: [{ kind: 'token', id: 'color.page', value: { ...token, description: 'The page' } }], before: [token] } as never)
+  assert.equal(row.what, 'description changed')
 })

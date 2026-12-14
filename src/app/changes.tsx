@@ -4,7 +4,7 @@
 // Every number is measured from the system (shared/changes.ts); every value is the system's own.
 import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, touches, failsContrast, type Row, type Stage } from '../../shared/changes.ts'
+import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, touches, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { request } from '../api.ts'
@@ -113,20 +113,21 @@ function rowDetail(workspace: Workspace, proposal: Proposal, change: Change, row
     const context = (line: Line | undefined, key: string) => line && <div className="dl" key={key}><span className="no">{line.a}</span><span className="no">{line.b}</span><span className="mk" /><code>{line.text}</code></div>
     return <div className="dblk">{edits.flatMap((edit, i) => [context(around?.[i]?.above, 'a' + i), ...diffRows(edit), context(around?.[i]?.below, 'b' + i)])}</div>
   }
-  if (change.kind === 'guideline' || change.kind === 'component') {
-    const before = proposal.before[row.index] as { name: string; description?: string; body?: string } | null
-    const after = change.value as { name: string; description?: string; body?: string } | null
-    const text = (v: typeof before) => v ? v.body ?? v.description ?? '' : ''
-    return <div className="dblk">{before && <div className="dl del"><span className="no" /><span className="no" /><span className="mk">−</span><code>{text(before)}</code></div>}
-      {after && <div className="dl add"><span className="no" /><span className="no" /><span className="mk">+</span><code>{text(after)}</code></div>}</div>
+  // Each text field that changed, old then new, as the diff's −/+ lines (recheck-271c2d1, 2: a source or description edit showed
+  // empty lines); a new or removed entry shows its fields on one side only
+  if (change.kind === 'guideline' || change.kind === 'component' || change.kind === 'token') {
+    const diff = textDiff(proposal.before[row.index], change.value)
+    if (!diff.length) return undefined
+    const line = (kind: 'del' | 'add', field: string, text: string) => <div className={'dl ' + kind} key={kind + field}><span className="no" /><span className="no" /><span className="mk">{kind === 'del' ? '−' : '+'}</span><code>{(field === 'body' ? 'text' : field) + ': ' + text}</code></div>
+    return <div className="dblk">{diff.flatMap(d => [d.before !== '' && line('del', d.field, d.before), d.after !== '' && line('add', d.field, d.after)].filter(Boolean))}</div>
   }
   void workspace; void applied
   return undefined
 }
 
 // ---------- The change page: one page for every state (D042)
-export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, checks }: {
-  workspace: Workspace; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo: () => Promise<void>; onRevert: () => Promise<void>; onRedraft: () => void; checks?: string
+export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, checks, you }: {
+  workspace: Workspace; /** The person's own name (Settings): a change they made reads "by you", as change-applied draws it */ you?: string; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo: () => Promise<void>; onRevert: () => Promise<void>; onRedraft: () => void; checks?: string
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -141,7 +142,8 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
     : applied ? (proposal.published?.state === 'merged' ? undefined : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>)
     : <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
   const bar = compact && proposal.status !== 'rejected' && !!acts
-  const by = proposal.author === workspace.system.name ? 'you' : authorName(proposal.author)
+  // One rule (recheck-93877f4, 2): the person is "you", by their name in Settings; an agent is Declar; anyone else by name
+  const by = proposal.author === workspace.system.name || (!!you && proposal.author === you) ? 'you' : authorName(proposal.author)
   const when = applied && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)
   const line = stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), when, applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
