@@ -385,3 +385,6 @@ button.d-tk { border: 0; cursor: pointer; }
 .d-ctxlist .it .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .d-ctxlist .it .x { color: var(--ink-3); display: grid; place-items: center; visibility: hidden; } .d-ctxlist .it:is(:hover, :focus-within) .x { visibility: visible; }
 .d-ctxlist .dim { color: var(--ink-3); }
+/* A swatch's ring in Dark: the hairline, which is white there, so a dark swatch such as #242424 still shows its edge on a dark
+   chip (usability components-7871a2a, 3; the composer's chips ring their swatches the same way) */
+[data-theme="dark"] .d-alias .d-sw { box-shadow: inset 0 0 0 1px var(--line); }

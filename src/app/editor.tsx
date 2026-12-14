@@ -23,14 +23,16 @@ function swatchOf(system: System, text: string, mode?: string) {
   } catch { return undefined }
 }
 
-async function save(workspace: Workspace, draft: Draft | undefined, saved: () => Promise<void>, fail: (text: string) => void, busy: (on: boolean) => void) {
+// Save as change opens the change it made, as every other drafted change does (behavior/system: Save as change opens Change
+// detail; usability components-7871a2a, 4)
+async function save(workspace: Workspace, draft: Draft | undefined, saved: (change?: string) => Promise<void>, fail: (text: string) => void, busy: (on: boolean) => void) {
   if (!draft) return
   busy(true)
-  try { await api.draft(workspace.repo.id, draft); await saved() } catch (error) { fail((error as Error).message); busy(false) }
+  try { const change = await api.draft(workspace.repo.id, draft); await saved(change.id) } catch (error) { fail((error as Error).message); busy(false) }
 }
 
 // ---------- The panel
-export function Editor({ workspace, entry, close, saved, onReview }: { workspace: Workspace; entry: string; close: () => void; saved: () => Promise<void>; onReview: (id: string) => void }) {
+export function Editor({ workspace, entry, close, saved, onReview }: { workspace: Workspace; entry: string; close: () => void; saved: (change?: string) => Promise<void>; onReview: (id: string) => void }) {
   useEffect(() => {
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
     document.addEventListener('keydown', key)
@@ -52,7 +54,7 @@ function Shell({ title, small, close, menu, children, foot }: { title: string; s
   </div>
 }
 
-function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Workspace; id: string; close: () => void; saved: () => Promise<void>; onReview: (id: string) => void }) {
+function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Workspace; id: string; close: () => void; saved: (change?: string) => Promise<void>; onReview: (id: string) => void }) {
   const { system } = workspace
   const token = system.tokens[id]
   const modes = modesOf(system)
@@ -107,7 +109,7 @@ function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Wor
 }
 // A value kept as written (D072): the usual panel, each value a plain text field. Text stays text; a value the source wrote as
 // JSON (an object, a list, a number) is read back as JSON.
-function KeptEditor({ workspace, id, close, saved }: { workspace: Workspace; id: string; close: () => void; saved: () => Promise<void> }) {
+function KeptEditor({ workspace, id, close, saved }: { workspace: Workspace; id: string; close: () => void; saved: (change?: string) => Promise<void> }) {
   const kept = workspace.system.unread![id]
   const modes = modesOf(workspace.system)
   const columns = modes.length ? modes : ['']
@@ -170,7 +172,7 @@ function PairRow({ pair, columns }: { pair: ReturnType<typeof contrastPairs>[num
   </>
 }
 
-function ComponentEditor({ workspace, id, close, saved }: { workspace: Workspace; id: string; close: () => void; saved: () => Promise<void> }) {
+function ComponentEditor({ workspace, id, close, saved }: { workspace: Workspace; id: string; close: () => void; saved: (change?: string) => Promise<void> }) {
   const { system } = workspace
   const isNew = id === 'new'
   const before = isNew ? undefined : system.components[id]
@@ -192,7 +194,7 @@ function ComponentEditor({ workspace, id, close, saved }: { workspace: Workspace
   </Shell>
 }
 
-function GuidelineEditor({ workspace, id, close, saved }: { workspace: Workspace; id: string; close: () => void; saved: () => Promise<void> }) {
+function GuidelineEditor({ workspace, id, close, saved }: { workspace: Workspace; id: string; close: () => void; saved: (change?: string) => Promise<void> }) {
   const { system } = workspace
   const isNew = id === 'new'
   const before = isNew ? undefined : system.guidelines[id]
@@ -212,7 +214,7 @@ function GuidelineEditor({ workspace, id, close, saved }: { workspace: Workspace
 }
 
 // ---------- Add token (more.add_token): group, name, a value per mode
-export function AddTokenDialog({ workspace, area, close, saved }: { workspace: Workspace; area: Area; close: () => void; saved: () => Promise<void> }) {
+export function AddTokenDialog({ workspace, area, close, saved }: { workspace: Workspace; area: Area; close: () => void; saved: (change?: string) => Promise<void> }) {
   const { system } = workspace
   const modes = modesOf(system)
   const columns = modes.length ? modes : ['']
@@ -263,7 +265,7 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
 }
 
 // ---------- Add mode (more.add_mode): every token gets a value in the new mode, starting from another mode's
-export function AddModeDialog({ workspace, close, saved }: { workspace: Workspace; close: () => void; saved: () => Promise<void> }) {
+export function AddModeDialog({ workspace, close, saved }: { workspace: Workspace; close: () => void; saved: (change?: string) => Promise<void> }) {
   const { system } = workspace
   const modes = modesOf(system)
   const [name, setName] = useState('')

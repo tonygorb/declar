@@ -481,7 +481,7 @@ function ContrastPage(p: AreaProps) {
 // ---------- The docked editor and the dialogs (rendered inside the project shell)
 export function AreaOver({ workspace, route, ui, refresh, onReview, compact }: { workspace: Workspace; route: Route; ui: AreaUi; refresh: () => Promise<void>; onReview: (id: string) => void; compact: boolean }) {
   if (route.page !== 'project') return null
-  const done = async () => { await refresh(); ui.setEditing(''); ui.setDialog('') }
+  const done = async (change?: string) => { await refresh(); ui.setEditing(''); ui.setDialog(''); if (change) onReview(change) }
   const [dialogKind, dialogArg] = [ui.dialog.slice(0, ui.dialog.indexOf(':') < 0 ? undefined : ui.dialog.indexOf(':')), ui.dialog.includes(':') ? ui.dialog.slice(ui.dialog.indexOf(':') + 1) : '']
   return <>
     {ui.editing && <>{compact && <div className="dock-scrim" onPointerDown={() => ui.setEditing('')} />}

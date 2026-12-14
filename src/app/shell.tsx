@@ -130,11 +130,13 @@ export function FloatBar({ seg, on, onSeg, checks, change }: { seg?: string[]; o
 export const DraftHead = createContext<{ up: { text: string; to: string }; line: ReactNode } | null>(null)
 export function PageHead({ title, line, acts, up, tools }: { title: string; line?: ReactNode; acts?: ReactNode; up?: { text: string; to: string }; tools?: ReactNode }) {
   const draft = useContext(DraftHead)
+  // On phones the head has no actions, as every phone frame draws it (an empty .acts); a change's are in its bar
+  const compact = useCompact()
   // As drawn: the area's name, no search or filters, values only
   if (draft) { up = draft.up; line = draft.line; title = title.replace(/ tokens$/, ''); tools = undefined }
   return <>
     <div className="d-ph">{up && <a className="up" href={up.to}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />{up.text}</a>}
-      <div className="row"><h1>{title}</h1><div className="acts">{acts}</div></div>
+      <div className="row"><h1>{title}</h1><div className="acts">{compact ? null : acts}</div></div>
       {line && <p>{line}</p>}</div>
     {tools}
   </>
