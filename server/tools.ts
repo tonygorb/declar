@@ -10,7 +10,7 @@ import type { Repo, TurnStep } from '../shared/workspace.ts'
 import type { Change, Proposal } from '../shared/system.ts'
 import { revisionIssues, type RevisionAsk } from '../shared/revision.ts'
 import { agentNames, agentOf, recordCall } from './agents.ts'
-import { draftProposal, proposalsOf, readSystem, readVersion } from './store.ts'
+import { draftProposal, notePullRequest as noteOnChange, proposalsOf, readSystem, readVersion } from './store.ts'
 import { importRun, repoFiles } from './adopt.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
 import { isLibraryRepo } from './library.ts'
@@ -29,12 +29,20 @@ export const toolSpecs = [
   // A move into an app that has tokens (D077): the agent pairs tokens by use, and renames the uses only it can edit
   { name: 'propose_pairs', description: 'On the move-in change waiting in this project: pair tokens by use that the name and value passes left apart, such as two tokens that are both the page background. app is the app’s token id, incoming the moving system’s. Pair only when sure, with one short reason a person reads under the pair (“Both are the page background”). Unsure tokens stay unpaired. Only tokens still unpaired on both sides can pair.', input: z.object({ pairs: z.array(z.object({ app: z.string().max(160), incoming: z.string().max(160), reason: z.string().trim().min(3).max(120) })).min(1).max(200) }) },
   { name: 'read_rename_uses', description: 'On the move-in change: for one pair (its app token id), every line in the app’s code that names the old token in a way Declar can’t rename itself (a script path such as tokens.surface.canvas, a class such as bg-surface-canvas), with line numbers. Declar renames the CSS variable itself.', input: z.object({ pair: z.string().max(160) }) },
+  // sc-publish-update: "say so in the pull request" adds a line to the pull request's description; the code doesn't change
+  { name: 'note_pull_request', description: 'Add one line to the description of the pull request Declar publishes (the open one, or the next), when the person asks to say something in the pull request. It goes on the latest applied change; Publish adds it. One short line in plain words, such as "Font sizes: left for later, no tokens yet". Changes no code and no token.', input: z.object({ text: z.string().trim().min(1).max(200) }) },
   { name: 'propose_rename_edits', description: 'On the move-in change: the edits that rename one pair’s remaining uses to the new name. Each edit is { path, line, before, after }: before is the exact line as read_rename_uses returned it, after the whole line as it should read, with every rename on that line (the CSS variable too). Refused unless every use is renamed; then the pair is set to use the moving system’s token. Nothing is written until a person applies the change.', input: z.object({ pair: z.string().max(160), edits: z.array(z.object({ path: z.string().max(500), line: z.number().int().min(1), before: z.string().max(4000), after: z.string().max(4000) })).min(1).max(2000) }) }] as const
 
 // The move-in tools work on a change Declar itself drafted, so only Declar's own agent gets them; an outside agent's `declar mcp`
 // leaves them out (least privilege: outside agents search, read and propose)
-export const ownOnly = new Set(['propose_pairs', 'read_rename_uses', 'propose_rename_edits'])
+export const ownOnly = new Set(['propose_pairs', 'read_rename_uses', 'propose_rename_edits', 'note_pull_request'])
 export const outsideTools = toolSpecs.filter(tool => !ownOnly.has(tool.name))
+
+/** A line for the pull request's description, on the latest applied change (sc-publish-update) */
+function notePullRequest(repo: Repo, text: string) {
+  const latest = noteOnChange(repo, text.replace(/\s+/g, ' ').replace(/[.\s]+$/, ''))
+  return { noted: latest.prNotes!.at(-1), change: latest.title, pullRequest: latest.published?.state === 'open' ? latest.published.number : undefined }
+}
 
 /** A compact view of an entry so agents can choose without reading each one. */
 export function summarize(system: System, entry: ReturnType<typeof searchSystem>[number]) {
@@ -97,7 +105,8 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     case 'propose_change': return propose(data)
     case 'propose_pairs': return addRolePairs(repo, toolSpecs[8].input.parse(data).pairs)
     case 'read_rename_uses': return renameUses(repo, toolSpecs[9].input.parse(data).pair)
-    case 'propose_rename_edits': { const input = toolSpecs[10].input.parse(data); return proposeRenameEdits(repo, input.pair, input.edits) }
+    case 'note_pull_request': return notePullRequest(repo, toolSpecs.find(tool => tool.name === 'note_pull_request')!.input.parse(data).text as string)
+    case 'propose_rename_edits': { const input = toolSpecs.find(tool => tool.name === 'propose_rename_edits')!.input.parse(data); return proposeRenameEdits(repo, input.pair, input.edits) }
     case 'measure_contrast': return measureContrast(system, toolSpecs[4].input.parse(data))
     case 'read_source': {
       const input = toolSpecs[5].input.parse(data)
@@ -298,6 +307,7 @@ export function stepOf(name: string, input: any, result: any): TurnStep | undefi
   const n = (count: number, one: string) => count + ' ' + one + (count === 1 ? '' : 'es')
   if (!result || result.issues) return undefined
   switch (key) {
+    case 'note_pull_request': return { label: 'Noted for the pull request', detail: String(result.noted ?? '') }
     case 'search_system': return { label: input?.query ? 'Searched the system for “' + String(input.query).slice(0, 40) + '”' : 'Listed the system', detail: n(result.matches?.length ?? 0, 'match') }
     case 'read_entry': {
       const value = result.value

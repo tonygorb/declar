@@ -436,6 +436,17 @@ export function markPublished(repo: Repo, ids: string[], published: NonNullable<
     write(area(repo, 'proposals.json'), all)
   })
 }
+/** A line for the pull request's description on an applied change (sc-publish-update); the change itself stays as applied */
+export function notePullRequest(repo: Repo, line: string) {
+  return withLock(area(repo, 'system.lock'), () => {
+    const all = proposals(repo)
+    const latest = all.filter(item => item.status === 'applied').sort((a, b) => (b.decided ?? b.created).localeCompare(a.decided ?? a.created))[0]
+    if (!latest) throw new Error('There is no applied change for the pull request yet. Apply a change first.')
+    latest.prNotes = [...(latest.prNotes ?? []).filter(note => note !== line), line]
+    write(area(repo, 'proposals.json'), all)
+    return latest
+  })
+}
 export function setPublishedState(repo: Repo, number: number, state: NonNullable<Proposal['published']>['state']) {
   withLock(area(repo, 'system.lock'), () => {
     const all = proposals(repo)

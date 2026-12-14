@@ -23,6 +23,14 @@ function FileRow({ file }: { file: PublishFile }) {
       {file.diff.length > 400 && <div className="dl"><span className="no" /><span className="no" /><span className="mk" /><code className="dim">{plural(file.diff.length - 400, 'more line')}</code></div>}</div></div>}</div>
 }
 
+/** The pull request's description, as a row like a file's (sc-publish-update): "Description  + Font sizes: left for later…" */
+function NotesRow({ notes }: { notes: string[] }) {
+  const [open, setOpen] = useState(false)
+  return <div className="pfw"><button className="pf" aria-expanded={open} onClick={() => setOpen(!open)}><span className="pi"><Icon name="note-pencil" size={14} /></span><b>Description</b><small title={notes.join('\n')}>{notes.map(line => '+ ' + line).join(' ')}</small>
+    <span className="cv"><Icon name={open ? 'caret-up' : 'caret-down'} size={12} /></span></button>
+    {open && <div className="pfx"><div className="dblk">{notes.map(line => <div key={line} className="dl add"><span className="no" /><span className="no" /><span className="mk">+</span><code>{'- ' + line}</code></div>)}</div></div>}</div>
+}
+
 export function PublishDialog({ workspace, thread, close, done, onRedraft }: { workspace: Workspace; thread?: string; close: () => void; done: (result: { thread?: string }) => void; onRedraft: (text: string) => void }) {
   const repo = workspace.repo.id
   const [preview, setPreview] = useState<PublishPreview>()
@@ -59,8 +67,10 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
       : b.reason === 'no-gh' ? <a className="d-btn primary" href="https://cli.github.com" target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Get GitHub’s gh</a> : null
   } else if (update) {
     lead = <div className="repo"><span className="oi"><Icon name="git-pull-request" size={18} /></span><div><b>#{preview.open!.number} {preview.open!.title}</b><small>Open · {preview.slug} · into {preview.base}</small></div></div>
-    note = <div className="pnote">{files.length ? 'This updates the open pull request. It gains ' + plural(files.length, 'changed file') + '.' : 'The open pull request already has everything applied here.'}</div>
-    action = <button className="d-btn primary" disabled={busy || !files.length} aria-busy={busy || undefined} onClick={() => void go()}>{busy && <span className="spn" />}{'Update #' + preview.open!.number}</button>
+    // sc-publish-update: lines asked for in the pull request go into its description; the code may not change at all
+    const lines = preview.notes?.length ?? 0, gains = lines === 1 ? 'one line' : plural(lines, 'line')
+    note = <div className="pnote">{files.length ? 'This updates the open pull request. It gains ' + plural(files.length, 'changed file') + (lines ? ', and its description gains ' + gains : '') + '.' : lines ? 'This updates the open pull request. Its description gains ' + gains + '; the code doesn’t change.' : 'The open pull request already has everything applied here.'}</div>
+    action = <button className="d-btn primary" disabled={busy || (!files.length && !lines)} aria-busy={busy || undefined} onClick={() => void go()}>{busy && <span className="spn" />}{'Update #' + preview.open!.number}</button>
   } else {
     const behind = preview.behind > 0
     lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{preview.slug}</b><small>Draft pull request into {preview.base}{behind ? '' : ' · up to date'}</small></div>
@@ -73,8 +83,8 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
   return <Dialog title="Publish to GitHub" icon="git-pull-request" close={close} width={520}>
     {lead}{note}{banner}
     {preview && !update && files.length > 0 && <label className="pttl"><small>Title</small><input value={title} onChange={e => setTitle(e.target.value)} maxLength={200} aria-label="Pull request title" /></label>}
-    {preview && (files.length > 0
-      ? <><div className="dlab">{update ? 'What changes' : plural(files.length, 'file')}</div><div className="pfl">{files.map(file => <FileRow key={file.path} file={file} />)}</div></>
+    {preview && (files.length > 0 || (update && !!preview.notes?.length)
+      ? <><div className="dlab">{update ? 'What changes' : plural(files.length, 'file')}</div><div className="pfl">{update && !!preview.notes?.length && <NotesRow notes={preview.notes} />}{files.map(file => <FileRow key={file.path} file={file} />)}</div></>
       : !b && !update && <div className="pnote">There’s nothing to publish: apply a change first.</div>)}
     {error && !kind && <p className="d-err">{error}</p>}
     <div className="acts">{update && <button className="d-btn quiet" style={{ marginRight: 'auto' }} onClick={() => setFresh(true)}>Open a new one</button>}

@@ -110,3 +110,10 @@ test('Approve all keeps every In review and New capture as the baseline and drop
   assert.deepEqual(after.states, { 'p0-light': 'approved', 'p1-light': 'rejected', 'p2-light': 'approved' })
   assert.deepEqual(after.gone, [])
 })
+
+test('the redo answer ends with its two captions (design answer 14 Dec 13:25); none, and the captions are the mode alone', () => {
+  assert.deepEqual(redo.captionsOf('Fixing your rejection first. I drafted one line.\nBefore: the Surface card blends in · After: the Surface card stands apart.'),
+    { text: 'Fixing your rejection first. I drafted one line.', before: 'the Surface card blends in', after: 'the Surface card stands apart' })
+  assert.deepEqual(redo.captionsOf('Fixing your rejection first. I drafted one line.'), { text: 'Fixing your rejection first. I drafted one line.' })
+  assert.match(redo.redoBrief({ name: 'Home', path: '/', mode: 'Dark' } as never, 'Too dark.'), /Before: .* · After: /)
+})

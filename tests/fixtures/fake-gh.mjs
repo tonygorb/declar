@@ -36,6 +36,11 @@ else if (a === 'pr' && b === 'create') {
   const pr = state.prs.find(item => String(item.number) === args[2])
   if (!pr) fail('no pull requests found')
   console.log(JSON.stringify(pr))
+} else if (a === 'pr' && b === 'edit') {
+  const pr = state.prs.find(item => String(item.number) === args[2])
+  if (!pr) fail('no pull requests found')
+  if (args.includes('--body')) pr.body = flag('--body')
+  save(); console.log(pr.url)
 } else if (a === 'pr' && b === 'ready') {
   const pr = state.prs.find(item => String(item.number) === args[2])
   if (!pr) fail('no pull requests found')

@@ -23,10 +23,12 @@ const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('e
 export type DiffLine = { a?: number; b?: number; mark: ' ' | '+' | '-'; text: string }
 export type PublishFile = { path: string; what: string; added: number; removed: number; diff: DiffLine[] }
 export type Blocked = { reason: 'no-remote' | 'no-gh' | 'signed-out' | 'diverged' | 'no-base'; text: string }
-export type OpenPr = { number: number; url: string; title: string; branch: string }
+export type OpenPr = { number: number; url: string; title: string; branch: string; body?: string }
 export type PublishPreview = {
   slug?: string; base?: string; head?: string; upstream?: string; behind: number; touching: string[]; conflict: string[]
   title: string; files: PublishFile[]; proposals: string[]; open?: OpenPr; openFiles?: PublishFile[]; blocked?: Blocked; digest: string
+  /** Lines for the open pull request's description that its body doesn't have yet (prNotes, sc-publish-update) */
+  notes?: string[]
   /** D073: a system's own folder that isn't on GitHub yet. Publish creates the repo and pushes version 1. */
   newRepo?: { owner: string; name: string }
 }
@@ -170,9 +172,13 @@ export async function previewPublish(repo: Repo): Promise<PublishPreview> {
   }
   const pending = publicationState(repo)
   if (pending?.number && pending.repo === slug && !pending.merged) {
-    const pr = await gh(repo, ['pr', 'view', String(pending.number), '--repo', slug, '--json', 'number,state,title,url,headRefName']).then(JSON.parse).catch(() => undefined)
+    const pr = await gh(repo, ['pr', 'view', String(pending.number), '--repo', slug, '--json', 'number,state,title,url,headRefName,body']).then(JSON.parse).catch(() => undefined)
     if (pr?.state === 'OPEN') {
-      preview.open = { number: pr.number, url: pr.url, title: pr.title, branch: pr.headRefName }
+      preview.open = { number: pr.number, url: pr.url, title: pr.title, branch: pr.headRefName, body: pr.body ?? '' }
+      // The lines asked for in the pull request (prNotes) on its changes or the ones going out now, that its body lacks
+      const notes = [...new Set(workspace(repo).proposals.filter(item => item.status === 'applied' && (item.published?.number === pr.number || items.some(next => next.id === item.id))).flatMap(item => item.prNotes ?? []))]
+        .filter(line => !(pr.body ?? '').includes(line))
+      if (notes.length) { preview.notes = notes; preview.digest = digest(JSON.stringify([preview.digest, notes])) }
       // Update #N adds to that branch: what changes is measured against it, not against main
       const tip = await git(repo.path, 'fetch', '--no-tags', 'origin', 'refs/heads/' + pr.headRefName).then(() => git(repo.path, 'rev-parse', 'FETCH_HEAD'), () => '')
       if (tip) {
@@ -273,8 +279,10 @@ export async function updateFromMain(repo: Repo, threadId?: string, quiet = fals
 
 const branchName = (title: string) => 'declar/' + (title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'system') + '-' + randomUUID().slice(0, 6)
 
+const noteLines = (notes: string[]) => notes.map(line => '- ' + line)
 function body(items: Proposal[], files: PublishFile[]) {
-  return ['Drafted and reviewed in Declar.', '', ...items.map(item => '- **' + item.title + '**: ' + item.rationale.replace(/\s+/g, ' ')), '', ...files.map(file => '- `' + file.path + '`: ' + file.what)].join('\n')
+  const notes = [...new Set(items.flatMap(item => item.prNotes ?? []))]
+  return ['Drafted and reviewed in Declar.', '', ...items.map(item => '- **' + item.title + '**: ' + item.rationale.replace(/\s+/g, ' ')), '', ...files.map(file => '- `' + file.path + '`: ' + file.what), ...(notes.length ? ['', ...noteLines(notes)] : [])].join('\n')
 }
 
 /** Opens a draft pull request with every applied change, or adds them to Declar's open one (mode "update"). */
@@ -292,7 +300,8 @@ export async function publish(repo: Repo, input: { title: string; digest: string
     const update = input.mode === 'update' && preview.open
     // Update #N carries what differs from that pull request's branch; a new one carries what differs from main
     const files = update ? preview.openFiles ?? preview.files : preview.files
-    if (!files.length) throw new Error(update ? 'Pull request #' + preview.open!.number + ' already has these files as they are here.' : 'There’s nothing to publish: apply a change first.')
+    const notes = update ? preview.notes ?? [] : []
+    if (!files.length && !notes.length) throw new Error(update ? 'Pull request #' + preview.open!.number + ' already has these files as they are here.' : 'There’s nothing to publish: apply a change first.')
     const title = input.title.trim().slice(0, 200) || preview.title || 'Update design system'
     const temp = mkdtempSync(join(tmpdir(), 'declar-pr-'))
     const checkout = join(temp, 'checkout')
@@ -301,7 +310,8 @@ export async function publish(repo: Repo, input: { title: string; digest: string
     const retry = !update && last && !last.number && !last.merged && last.repo === preview.slug ? last.branch : undefined
     const branch = update ? preview.open!.branch : retry ?? branchName(title)
     let created = false
-    try {
+    // Only the description changes: no branch, no commit (sc-publish-update)
+    if (files.length) try {
       if (update) await git(repo.path, 'fetch', '--no-tags', 'origin', 'refs/heads/' + branch)
       await git(repo.path, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', checkout, update ? 'FETCH_HEAD' : preview.upstream!)
       created = true
@@ -323,7 +333,10 @@ export async function publish(repo: Repo, input: { title: string; digest: string
     }
     const items = workspace(repo).proposals.filter(item => preview.proposals.includes(item.id))
     let number: number, url: string
-    if (update) ({ number, url } = preview.open!)
+    if (update) {
+      ({ number, url } = preview.open!)
+      if (notes.length) await reach(() => gh(repo, ['pr', 'edit', String(number), '--repo', preview.slug!, '--body', [preview.open!.body ?? '', ...noteLines(notes)].join('\n').trim()], 45000))
+    }
     else {
       savePublication(repo, { branch, repo: preview.slug!, base: preview.base!, revision: readSystem(repo).revision, thread: input.thread })
       try { url = await gh(repo, ['pr', 'create', '--repo', preview.slug!, '--draft', '--base', preview.base!, '--head', branch, '--title', title, '--body', body(items, files)], 45000) }
@@ -333,7 +346,8 @@ export async function publish(repo: Repo, input: { title: string; digest: string
       if (!number) throw new Error('GitHub didn’t return the pull request’s number.')
     }
     markPublished(repo, preview.proposals, { number, url, state: 'open', branch })
-    const text = (update ? 'Updated pull request #' + number + ' with ' : 'Opened draft pull request #' + number + ' with ') + filesSentence(files) + '. Nothing changes on ' + preview.base + ' until you merge it.'
+    const text = update && !files.length ? 'Updated pull request #' + number + '’s description: ' + notes.join('; ') + '. The code doesn’t change.'
+      : (update ? 'Updated pull request #' + number + ' with ' : 'Opened draft pull request #' + number + ' with ') + filesSentence(files) + (notes.length ? ', and its description' : '') + '. Nothing changes on ' + preview.base + ' until you merge it.'
     const thread = say(repo, input.thread, [{ role: 'user', text: 'Publish it.' }, {
       role: 'assistant', text, next: [{ icon: 'arrow-square-out', label: 'Open on GitHub', action: 'url:' + url }, ...(update ? [] : [{ icon: 'git-pull-request', label: 'Ready for review', action: 'ready:' + number }])]
     }], title)

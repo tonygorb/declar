@@ -108,6 +108,19 @@ test('a second change while the pull request is open updates it instead of openi
   assert.deepEqual(git(remote, 'diff', '--name-only', 'main', back.open!.branch).split('\n'), ['.declar/system.json', 'src/styles.css'])
 })
 
+test('a line asked for in the pull request updates only its description (sc-publish-update): no commit, the body gains it', async () => {
+  const { systemTool } = await import('../server/tools.ts')
+  const branch = (await previewPublish(app)).open!.branch, tip = git(remote, 'rev-parse', branch)
+  systemTool(app, 'note_pull_request', { text: 'Font sizes: left for later, no tokens yet.' }, {})
+  const preview = await previewPublish(app)
+  assert.deepEqual(preview.notes, ['Font sizes: left for later, no tokens yet'])
+  assert.deepEqual(preview.openFiles, [])
+  await publish(app, { title: preview.title, digest: preview.digest, mode: 'update' })
+  assert.equal(git(remote, 'rev-parse', branch), tip)
+  const edit = calls().filter(args => args[1] === 'edit').at(-1)!
+  assert.match(edit[edit.indexOf('--body') + 1], /\n- Font sizes: left for later, no tokens yet$/)
+  assert.equal((await previewPublish(app)).notes, undefined)
+})
 test('when main moves, Publish brings it in first; a conflict stops it and changes nothing', async () => {
   // PR #1 merged; Declar says so in the conversation it was published from
   const state = JSON.parse(readFileSync(join(root, 'gh/state.json'), 'utf8'))

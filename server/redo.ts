@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { applyChanges, modesOf, type Proposal } from '../shared/system.ts'
 import type { ChatMessage, ComposerEvent, Repo } from '../shared/workspace.ts'
 import { browser, captureDir, devScript, shoot, startApp, viewport, type Running } from './capture.ts'
-import { crop, diffBox, readPng, readSaid, type Box, type ChangedFile, type Said } from './compare.ts'
+import { diffBox, readPng, type Box, type ChangedFile } from './compare.ts'
 import { formatLike } from './format.ts'
 import { importRun, pixelsOf, probeFor, update, type Capture, type ImportRun } from './adopt.ts'
 import { readReview } from './review.ts'
@@ -31,18 +31,17 @@ export function redoBrief(capture: Capture, note: string, spot?: { x: number; y:
   return [
     'The person rejected the screen ' + capture.name + ' (' + capture.path + ', ' + capture.mode + ') on Screens, with this note' + (spot ? ', pinned at ' + Math.round(spot.x * 100) + '% across and ' + Math.round(spot.y * 100) + '% down the screen' : '') + ': ' + JSON.stringify(note),
     'Fix the rejection first: draft one pending change that fixes what the note says, with the smallest edit to the app’s code or tokens that does it. Read the code to find where.',
-    'Begin your reply with "Fixing your rejection first." then say in one or two sentences what the draft changes and where. Declar captures the draft in a preview copy itself; never say you captured or tested it, and never send the person to Changes: they review it on the screen. Write nothing while you work: one short answer at the end.'
+    'Begin your reply with "Fixing your rejection first." then say in one or two sentences what the draft changes and where. Declar captures the draft in a preview copy itself; never say you captured or tested it, and never send the person to Changes: they review it on the screen. Write nothing while you work: one short answer at the end.',
+    'End your answer with one last line, exactly: Before: <a few words on what the note says is wrong on the screen> · After: <a few words on what the draft makes it look like>. Sentence case, no full stop.'
   ].join('\n')
 }
 
-/** What Declar's agent is asked about the draft's preview: the rejected screen and the draft, the changed area of each */
-export function redoPrompt(mode: string) {
-  return [
-    'Two pictures are attached: the same area of one screen of an app, in ' + mode + ': first as the person rejected it, then with a fix drafted for their note.',
-    'Describe only what you can see change between the two pictures.',
-    'Answer with one JSON object and nothing else: {"why": one short sentence on what looks different, "before": a few words on the first picture, "after": a few words on the second}.',
-    'Plain US English, no markdown, sentence case, no full stop at the end of before or after.'
-  ].join('\n\n')
+/** The two captions the redo's answer ends with (design answer 14 Dec 13:25): Before from the note, After from what the draft does.
+ *  The line comes off the reply; none, and both captions are the mode alone. */
+export function captionsOf(text: string) {
+  const m = /\n?[ \t]*Before:\s*(.+?)\s*[·|]\s*After:\s*(.+?)\s*$/i.exec(text.trimEnd())
+  const clean = (words: string) => words.trim().replace(/^["“]|["”]$/g, '').replace(/[.\s]+$/, '').slice(0, 60)
+  return m && clean(m[1]) && clean(m[2]) ? { text: text.trimEnd().slice(0, m.index).trimEnd(), before: clean(m[1]), after: clean(m[2]) } : { text }
 }
 
 const opening = 'Fixing your rejection first.'
@@ -140,8 +139,7 @@ export function failRedo(repo: Repo, id: string, answer: Pick<ChatMessage, 'text
 }
 
 /** After the agent's turn: its draft, captured in a preview copy, puts the screen back In review */
-export async function finishRedo(repo: Repo, id: string, answer: ChatMessage, emit: (event: ComposerEvent) => void, signal: AbortSignal,
-  /** Declar's agent's words on the two pictures, when it can see them (as compare does: design answer 14 Dec 08:30, B) */ describe?: (pictures: { name: string; png: Buffer }[]) => Promise<Said | undefined>) {
+export async function finishRedo(repo: Repo, id: string, answer: ChatMessage, emit: (event: ComposerEvent) => void, signal: AbortSignal) {
   const run = importRun(repo), capture = run?.captures.find(item => item.id === id)
   if (!run || !capture) return failRedo(repo, id, answer, 'This capture is gone. Capture again.')
   const proposal = proposalsOf(repo).find(item => item.id === answer.proposals?.at(-1) && item.status === 'pending')
@@ -150,8 +148,11 @@ export async function finishRedo(repo: Repo, id: string, answer: ChatMessage, em
   const redo: Redo = { at: new Date().toISOString(), proposal: proposal.id, files: draftFiles(repo, proposal),
     why: (note ? note.replace(/\s*$/, '').replace(/([^.!?])$/, '$1.') + ' ' : '') + 'Declar drafted a fix: ' + proposal.rationale.trim() + ' It was captured in a preview copy; Approve applies it to your app.',
     // The captions say the state each picture shows (sc-review-redo: "Dark · the Surface card blends in"), never a commit title
-    // Both described or neither: the mode alone when Declar's agent can't see the pictures (design answer 14 Dec 08:30, B)
+    // From the answer's last line, or both the mode alone (design answer 14 Dec 13:25)
     before: capture.mode, after: capture.mode }
+  const said = captionsOf(answer.text)
+  answer.text = said.text
+  if (said.before && said.after) Object.assign(redo, { before: capture.mode + ' · ' + said.before, after: capture.mode + ' · ' + said.after })
   emit({ type: 'activity', text: 'Capturing the draft in a preview' })
   try {
     const shot = await previewDraft(repo, run, capture, proposal, signal)
@@ -159,11 +160,6 @@ export async function finishRedo(repo: Repo, id: string, answer: ChatMessage, em
     const was = capture.file ? readPng(join(dir, capture.file)) : undefined, now = readPng(join(dir, shot.file))
     const box = was && now ? diffBox(was, now) : undefined
     Object.assign(redo, shot, box ? { box } : {})
-    if (box && was && now && describe) {
-      const said = await describe([{ name: capture.id + '-rejected', png: crop(was, box) }, { name: capture.id + '-draft', png: crop(now, box) }]).catch(() => undefined)
-      const clean = (words: string) => capture.mode + ' · ' + words.trim().replace(/[.\s]+$/, '')
-      if (said) Object.assign(redo, { before: clean(said.before), after: clean(said.after) })
-    }
     answer.preview = 'Captured in a preview · back In review'
     answer.text = redoReply(answer.text, true)
   } catch (error) {

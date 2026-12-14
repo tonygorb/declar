@@ -722,7 +722,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
 /** A mode as a file name part: lowercase letters, digits and single dashes only */
 export const modeSlug = (mode: string) => mode.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'mode'
 /** How long Declar's agent has to describe one changed screen before the page says the facts only */
-export const describeLimit = Number(process.env.DECLAR_DESCRIBE_MS) || 90_000
+const describeLimit = Number(process.env.DECLAR_DESCRIBE_MS) || 90_000
 
 /** Before and after for each screen In review (sc-review-compare): the changed area, what git says changed since the approved
  *  capture, and the words, from Declar's agent when it can see pictures and answers in time, else the facts alone */

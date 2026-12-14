@@ -1,6 +1,5 @@
-import { finishRedo, failRedo, redoBrief, redoPrompt } from './redo.ts'
-import { readSaid } from './compare.ts'
-import { describeLimit, importRun, update } from './adopt.ts'
+import { finishRedo, failRedo, redoBrief } from './redo.ts'
+import { importRun, update } from './adopt.ts'
 import { readReview } from './review.ts'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -652,9 +651,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     }
     // A redo answers once (usability redo-c7cc929, a): the words after its last tool call; what it wrote while working is dropped
     if (redoing && worked && answer.text.slice(worked).trim()) answer.text = answer.text.slice(worked).trim()
-    if (redoing && !signal.aborted) await finishRedo(repo, redoing.id, answer, emit, signal, seesImages(thread.provider)
-      ? async pictures => readSaid(await textTurn(repo, thread.provider, redoPrompt(redoing.mode), 'You describe what looks different on one screen of an app, for the person who approves it. Only what the pictures show.', pictures, describeLimit))
-      : undefined)
+    if (redoing && !signal.aborted) await finishRedo(repo, redoing.id, answer, emit, signal)
     if (answer.proposals.length && revised && !redoing) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }]
     else if (references && answer.proposals.length) answer.next = draftNexts
   } catch (error) {

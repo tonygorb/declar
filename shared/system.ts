@@ -133,6 +133,9 @@ export type Proposal = Draft & {
   decided?: string
   published?: { number: number; url: string; state: 'open' | 'merged' | 'closed'; branch?: string }
   revertOf?: string
+  /** Lines for the pull request's description, not the code (sc-publish-update): "Font sizes: left for later, no tokens yet".
+   *  The person asks Declar to say something in the pull request; Publish adds the lines its body doesn't have yet. */
+  prNotes?: string[]
   // A pending draft revised in the conversation (D066): the follow-up folded into the same change; `previous` is what Undo revision restores
   revised?: { at: string; previous: Pick<Proposal, 'title' | 'rationale' | 'changes' | 'before'> }
 }
