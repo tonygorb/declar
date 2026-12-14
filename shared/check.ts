@@ -7,7 +7,7 @@ import { contrast, distance, toRgb, type DtcgColor, type Rgb } from './color.ts'
 import { readColor } from './css-tokens.ts'
 import { cssName, modesOf, resolveToken, valueIn, type Draft, type System, type Token } from './system.ts'
 import { isAlias } from './tokens.ts'
-import { contrastPairs } from './contrast.ts'
+import { contrastPairs, highContrast } from './contrast.ts'
 
 export type Source = { path: string; text: string }
 export type Area = 'Contrast' | 'Color' | 'Typography' | 'Spacing' | 'Radius and borders' | 'Elevation' | 'Motion' | 'Other'
@@ -29,7 +29,9 @@ export type Finding = {
   /** A pending change that already fixes this finding (Check names it "Review fix" instead of drafting another) */
   fixedBy?: string
 }
-export type CheckResult = { findings: Finding[]; clean: Area[]; files: number; paths?: string[]; tokens: number; modes: string[] }
+/** A failing pair Declar couldn't confirm is used together (build questions, 14 Dec 00:52): no finding, no fix; one quiet line */
+export type QuietPair = { fg: string; bg: string; kind: 'text' | 'ring' | 'border'; ratios: { mode: string; ratio: number; needs: number }[] }
+export type CheckResult = { findings: Finding[]; clean: Area[]; files: number; paths?: string[]; tokens: number; modes: string[]; unconfirmed?: QuietPair[] }
 
 // ---------- Areas, as the project's areas split tokens (src/app/model.ts areaOf)
 /** A size token of the type scale (font.size.1, font-size-lg) */
@@ -184,7 +186,10 @@ export function joinSteps(system: System, sources: Source[], parts: CheckResult[
   findings.sort((a, b) => order(a) - order(b))
   const withFindings = new Set(findings.map(f => f.area))
   const first = parts[0]
-  return { findings, clean: checkAreas.filter(area => !notChecked.includes(area) && !withFindings.has(area) && !failed.includes(area)), files: first?.files ?? 0, paths: first?.paths ?? [], tokens: first?.tokens ?? 0, modes }
+  // The quiet pairs of each mode's step, one row per pair (00:52)
+  const quiet = new Map<string, QuietPair>()
+  for (const part of parts) for (const q of part.unconfirmed ?? []) { const was = quiet.get(q.fg + '|' + q.bg); if (was) was.ratios.push(...q.ratios); else quiet.set(q.fg + '|' + q.bg, { ...q, ratios: [...q.ratios] }) }
+  return { findings, clean: checkAreas.filter(area => !notChecked.includes(area) && !withFindings.has(area) && !failed.includes(area)), files: first?.files ?? 0, paths: first?.paths ?? [], tokens: first?.tokens ?? 0, modes, ...(quiet.size ? { unconfirmed: [...quiet.values()] } : {}) }
 }
 const order = (f: Finding) => checkAreas.indexOf(f.area) * 10 + ['contrast', 'hard-coded', 'type-scale', 'duplicate', 'unused'].indexOf(f.kind)
 const r1 = (n: number) => (Math.floor(n * 10 + 1e-9) / 10).toFixed(1)  // one decimal, as everywhere the app shows a ratio
@@ -335,14 +340,21 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   const failing = new Map<string, Pair[]>()
   // The pairs are the Contrast view's own (shared/contrast.ts contrastPairs: by role, build questions "Contrast pairs"), so Check,
   // the Contrast page and a references draft never disagree about what fails
+  // Only confirmed pairs are findings (build questions, 14 Dec 00:52); a failing pair Declar couldn't confirm goes on the quiet line
+  const unconfirmed: QuietPair[] = []
   for (const pair of wants('Contrast') ? contrastPairs(system) : []) {
+    const quiet: QuietPair['ratios'] = []
     for (const mode of (modes.length ? modes : ['']).filter(mode => options.only?.mode === undefined || mode === options.only.mode)) {
       const measured = pair.modes[mode]
       if (!measured) continue
       const ratio = Math.floor(measured.ratio * 100) / 100
-      const need = pair.kind === 'ring' ? 3 : needsText
-      if (ratio < need) failing.set(pair.fg, [...(failing.get(pair.fg) ?? []), { fg: pair.fg, bg: pair.bg, mode, ratio, needs: need }])
+      // A high-contrast mode needs 7 for text and 4.5 for a ring or border (00:50, 6)
+      const need = highContrast(mode) ? (pair.kind === 'text' ? 7 : 4.5) : pair.kind !== 'text' ? 3 : needsText
+      if (ratio >= need) continue
+      if (pair.confirmed) failing.set(pair.fg, [...(failing.get(pair.fg) ?? []), { fg: pair.fg, bg: pair.bg, mode, ratio, needs: need }])
+      else quiet.push({ mode, ratio, needs: need })
     }
+    if (quiet.length) unconfirmed.push({ fg: pair.fg, bg: pair.bg, kind: pair.kind, ratios: quiet })
   }
   findings.push(...contrastFindings(failing, modes, system))
 
@@ -391,7 +403,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
 
   findings.sort((a, b) => order(a) - order(b))
   const withFindings = new Set(findings.map(f => f.area))
-  return { findings, clean: checkAreas.filter(area => wants(area) && !notChecked.includes(area) && !withFindings.has(area)), files: sources.length, paths: sources.map(source => source.path), tokens: keys.length, modes }
+  return { findings, clean: checkAreas.filter(area => wants(area) && !notChecked.includes(area) && !withFindings.has(area)), files: sources.length, paths: sources.map(source => source.path), tokens: keys.length, modes, ...(unconfirmed.length ? { unconfirmed } : {}) }
 }
 
 /** The one change a finding's action drafts. Code edits for a hard-coded value; token changes for the rest. */
@@ -440,7 +452,7 @@ export function fixFor(system: System, finding: Finding, choice?: 'disabled' | '
  *  Only a token that points at a scale step has one; a value written out has none to offer. */
 export function contrastFix(system: System, fg: string, failing: Pair[]): Draft | undefined {
   const modes = modesOf(system)
-  const pairs = contrastPairs(system).filter(pair => pair.fg === fg)
+  const pairs = contrastPairs(system).filter(pair => pair.confirmed && pair.fg === fg)
   const token = system.tokens[fg]
   if (!token || !pairs.length) return undefined
   const picks: [string, string][] = []
@@ -453,7 +465,7 @@ export function contrastFix(system: System, fg: string, failing: Pair[]): Draft 
     const now = rgbOf(resolved(system, fg, own))
     const surfaces = [...new Set(pairs.map(pair => pair.bg))].map(bg => rgbOf(resolved(system, bg, own)))
     if (!now || surfaces.some(rgb => !rgb)) return undefined
-    const need = pairs[0].kind === 'ring' ? 3 : pairs[0].need
+    const need = pairs[0].need
     const step = Object.keys(system.tokens).filter(key => key.startsWith(scale) && key !== target && system.tokens[key].type === 'color' && !key.slice(scale.length).includes('.'))
       .map(key => ({ key, rgb: rgbOf(resolved(system, key, own)) }))
       .filter((item): item is { key: string; rgb: Rgb } => !!item.rgb && surfaces.every(bg => Math.floor(contrast(item.rgb!, bg!) * 100) / 100 >= need))

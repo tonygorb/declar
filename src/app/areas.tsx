@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { keptModesOf, modesOf, referenceLine, resolveToken, tokenValue, valueIn, type System, type Token } from '../../shared/system.ts'
 import { isAlias } from '../../shared/tokens.ts'
 import { contrastPairs, needed, ratioText, type Pair } from '../../shared/contrast.ts'
+import { QuietPairs } from './check.tsx'
 import { removeTokenDraft } from '../../shared/edits.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
@@ -423,7 +424,10 @@ function ContrastPage(p: AreaProps) {
   const modes = modesOf(system)
   const picked = useShownModes(modes)
   const columns = modes.length ? (p.compact ? modes : picked.shown) : ['']
-  const pairs = useMemo(() => contrastPairs(system), [system])
+  // Only confirmed pairs are listed and counted; failing pairs Declar couldn't confirm go on the quiet line (00:52)
+  const every = useMemo(() => contrastPairs(system), [system])
+  const pairs = useMemo(() => every.filter(pair => pair.confirmed), [every])
+  const quiet = every.filter(pair => !pair.confirmed).flatMap(pair => { const ratios = Object.entries(pair.modes).filter(([, m]) => m && !m.pass).map(([mode, m]) => ({ mode, ratio: m!.ratio, needs: 0 })); return ratios.length ? [{ fg: pair.fg, bg: pair.bg, kind: pair.kind, ratios }] : [] })
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('All')
   const level = system.contrast ?? 'AA'
@@ -444,7 +448,7 @@ function ContrastPage(p: AreaProps) {
     if (!m) return <span className="m">Not measured</span>
     const next = !m.pass ? afterIn(pair, mode) : undefined
     const bg = css(system, pair.bg, mode || undefined), fg = css(system, pair.fg, mode || undefined)
-    const swatch = pair.kind === 'ring' ? <span className="aa" style={{ background: bg, boxShadow: `inset 0 0 0 2px ${fg}` }} /> : <span className="aa" style={{ background: bg, color: fg }}>Aa</span>
+    const swatch = pair.kind !== 'text' ? <span className="aa" style={{ background: bg, boxShadow: `inset 0 0 0 2px ${fg}` }} /> : <span className="aa" style={{ background: bg, color: fg }}>Aa</span>
     return <span className="cr">{swatch}<span className="v">{m.ratio >= 21 ? '21' : (Math.floor(m.ratio * 10 + 1e-9) / 10).toFixed(1)}</span>
       {m.pass ? <span className="lv">{m.level}</span> : <span className="lv fail"><Icon name="x-circle" size={12} />Fails</span>}
       {next && <span className="lv" style={{ color: 'var(--ink-3)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }} title="After the pending change"><Icon name="arrow-right" size={12} />{ratioText(next.ratio)}</span>}</span>
@@ -461,7 +465,8 @@ function ContrastPage(p: AreaProps) {
         {fixed && <><span className="sp" style={{ flex: 1 }} /><button className="d-btn on-window" onClick={() => p.onReview(pending.list[0].id)}>Review fix</button></>}</div>}
       {pairs.length
         ? <SideScroll on={picked.all && !p.compact} n={columns.length}><Table cols={colsFor(columns.length, p.compact)} labels={p.compact ? ['Contrast'] : columns.map(m => m || 'Value')} groups={rows.length ? [{ name: 'Pairs', rows }] : []} empty="No pairs match." /></SideScroll>
-        : <div className="empty-note">No text, surface or focus-ring colors to compare. Declar finds them by name: ink, text or foreground on surface, canvas or background, and anything named focus.</div>}
+        : !quiet.length && <div className="empty-note">No text, surface or focus-ring colors to compare. Declar finds them by name: ink, text or foreground on surface, canvas or background, and anything named focus.</div>}
+      <QuietPairs pairs={quiet} />
     </div></Frame>
 }
 

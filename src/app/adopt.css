@@ -52,3 +52,14 @@ a.sitem { display: block; color: inherit; }
 
 /* D097: the install-only card, quiet Not now on the left, Install on the right */
 .qcard .acts { display: flex; justify-content: flex-end; gap: var(--space-2); }
+/* The quiet line of pairs Declar couldn't confirm (build questions, 14 Dec 00:52): label style, ink-3, after the findings */
+.ckq { margin-top: 12px; font: var(--type-label); color: var(--ink-3); }
+.ckq p { margin: 0; }
+.ckq .lnk { all: unset; cursor: pointer; color: var(--ink-3); text-decoration: underline; text-underline-offset: 2px; }
+.ckq .lnk:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: 2px; border-radius: 2px; }
+.ckq .ckqr { display: grid; margin-top: 8px; }
+.ckq .qrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 4px 16px; padding: 8px 0; border-top: 1px solid var(--line); }
+.ckq .qn, .ckq .qm { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.ckq .qf { color: var(--ink-2); }
+.ckq .qm { font-variant-numeric: tabular-nums; text-align: right; }
+@media (max-width: 599px) { .ckq .qrow { grid-template-columns: minmax(0, 1fr); } .ckq .qm { text-align: left; } }

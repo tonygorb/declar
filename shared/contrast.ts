@@ -1,3 +1,4 @@
+import primerOracle from './oracles/primer-contrast.json' with { type: 'json' }
 // WCAG 2.2 contrast for a system's own colors: the ratio of two colors (1.4.3 text, 1.4.11 non-text), per mode.
 import { resolveToken, modesOf, type System, type Token } from './system.ts'
 
@@ -101,7 +102,8 @@ export function roleOf(key: string, token: Token): Role | undefined {
   const segments = key.split('.'), parts = key.toLowerCase().split('.')
   const first = parts[0], last = parts[parts.length - 1]
   if (onFill(key)) return 'on'
-  if (last === 'focus' || last === 'ring' && parts.length > 1) return 'ring'
+  // Primer's focus.outline-color and focus.outlineColor are the focus ring (its contrast config checks them at 3)
+  if (last === 'focus' || last === 'ring' && parts.length > 1 || first === 'focus' && parts.length === 2 && /^outline-?color$/i.test(segments[1])) return 'ring'
   if (first === 'feedback') return /soft|subtle|bg|muted/.test(parts.slice(1).join('.')) ? undefined : 'text'
   // An action.* token is text when a name part says so (action.text, action.link, action.fg); the rest are fills that on-tokens
   // go on (build questions, "Contrast: action fills vs action text")
@@ -138,6 +140,13 @@ const fillLike = (key: string, token: Token) => token.type === 'color' && !nameW
 // doesn't win (background-brand is Carbon's blue brand fill). (b) A transient state fill (a name word hover, active or pressed) is
 // a momentary tint under an item whose rest state is checked: never paired with text, not counted. selected stays a surface.
 const plainFill = new Set(['layer', 'field', 'surface'])
+// On-color goes only on a bare colored role or a primary fill, never a secondary, tertiary, ghost, separator, highlight or
+// notification one, and an outline is never a fill (build questions, 14 Dec 00:50, 3)
+const notOnColor = new Set(['secondary', 'tertiary', 'ghost', 'separator', 'highlight', 'notification', 'outline', 'inverse', 'inverted'])
+const bareColored = (key: string) => {
+  const all = nameWords(key).filter(word => word !== 'color')
+  return !all.some(word => notOnColor.has(word)) && (all.includes('primary') || all.every(word => colored.has(word) || familyRoles.has(word)))
+}
 const transient = (key: string) => nameWords(key).some(word => word === 'hover' || word === 'active' || word === 'pressed')
 
 // The family rule (build questions, 14 Dec 00:25): a token's family is the part of its name before its role word, after a
@@ -171,7 +180,8 @@ const states = new Set(['rest', 'hover', 'active', 'selected', 'focus', 'pressed
 function scopeOf(key: string, role: 'text' | 'surface' | 'ring') {
   const segments = key.split('.')
   // A ring sits on the surfaces of what it belongs to: shadcn's sidebar.ring on sidebar, ring on the page
-  if (role === 'ring') return segments.length > 1 && !['ink', 'action', 'feedback', 'surface'].includes(segments[0].toLowerCase()) ? segments.slice(0, -1).join('.').toLowerCase() : ''
+  // (Primer's focus.outlineColor is the page's ring: focus names the role, not a scope)
+  if (role === 'ring') return segments.length > 1 && !['ink', 'action', 'feedback', 'surface', 'focus'].includes(segments[0].toLowerCase()) ? segments.slice(0, -1).join('.').toLowerCase() : ''
   // Declar's own roles (ink.*, action.text, feedback.*) are the page's text
   if (['ink', 'action', 'feedback', 'surface'].includes(segments[0].toLowerCase())) return ''
   const roleWords = role === 'text' ? new Set([...textWords]) : role === 'surface' ? new Set([...surfaceWords, 'bg', 'background']) : new Set<string>()
@@ -181,14 +191,23 @@ function scopeOf(key: string, role: 'text' | 'surface' | 'ring') {
 
 export type Level = 'AAA' | 'AA' | 'Fails'
 export type Measure = { ratio: number; level: Level; pass: boolean }
-export type Pair = { fg: string; bg: string; kind: 'text' | 'ring'; need: number; modes: Record<string, Measure | undefined> }
+/** confirmed: a pair Declar knows is used together (build questions, 14 Dec 00:52): global text on global plain fills, on-X on
+ *  its named fill, inverse on inverse, a family's text on its own fills in the same state (and rest text on its hover and
+ *  active fills), focus on global plain fills, or a pair a shipped oracle lists for tokens this system has. Only confirmed
+ *  pairs are findings; the rest are shown on one quiet line. */
+export type Pair = { fg: string; bg: string; kind: 'text' | 'ring' | 'border'; need: number; modes: Record<string, Measure | undefined>; confirmed: boolean }
 
 /** What a pair must reach: text 4.5 (AA) or 7 (AAA), a focus ring 3 (WCAG 1.4.11). */
-export const needed = (kind: 'text' | 'ring', level: 'AA' | 'AAA' = 'AA') => kind === 'ring' ? 3 : level === 'AAA' ? 7 : 4.5
+export const needed = (kind: 'text' | 'ring' | 'border', level: 'AA' | 'AAA' = 'AA') => kind !== 'text' ? 3 : level === 'AAA' ? 7 : 4.5
 
-export function measure(ratio: number, kind: 'text' | 'ring', level: 'AA' | 'AAA' = 'AA'): Measure {
-  const pass = ratio >= needed(kind, level)
-  return { ratio, pass, level: !pass ? 'Fails' : kind === 'ring' ? 'AA' : ratio >= 7 ? 'AAA' : 'AA' }
+/** High-contrast themes (high_contrast, HighContrast, HC) need 7 for text and 4.5 for a ring, as Primer's own config does
+ *  (build questions, 14 Dec 00:50, 6) */
+export const highContrast = (mode?: string) => !!mode && /high[\s_-]?contrast|\bhc\b/i.test(mode)
+
+export function measure(ratio: number, kind: 'text' | 'ring' | 'border', level: 'AA' | 'AAA' = 'AA', high = false): Measure {
+  const need = high ? (kind !== 'text' ? 4.5 : 7) : needed(kind, level)
+  const pass = ratio >= need
+  return { ratio, pass, level: !pass ? 'Fails' : kind !== 'text' ? 'AA' : ratio >= 7 ? 'AAA' : 'AA' }
 }
 
 function rgbaIn(system: System, key: string, mode?: string): Rgba | undefined {
@@ -213,6 +232,8 @@ export function contrastPairs(system: System): Pair[] {
   const surfaces = roles.filter(([key, role]) => role === 'surface' && !fills.has(key) && !overlay(key) && !isInverse(key)).map(([key]) => key)
   const inverseFills = Object.entries(system.tokens).filter(([key, token]) => isInverse(key) && fillLike(key, token)).map(([key]) => key)
   const coloredFills = Object.entries(system.tokens).filter(([key, token]) => fillLike(key, token) && nameWords(key).some(word => colored.has(word)) && !nameWords(key).some(word => plainFill.has(word))).map(([key]) => key)
+  // A state fill pairs only with its own family's text, never global on-color text (00:50, 5)
+  const onColorFills = coloredFills.filter(key => bareColored(key) && !transient(key))
   const modes = modesOf(system).length ? modesOf(system) : [undefined]
   const level = system.contrast ?? 'AA'
   const pairs: Pair[] = []
@@ -220,17 +241,20 @@ export function contrastPairs(system: System): Pair[] {
   // Dark, never white): the first opaque page-level surface, by its name page, canvas or default first
   const pages = surfaces.filter(key => scopeOf(key, 'surface') === '').sort((a, b) => Number(!/(^|\.)(page|canvas|default)$/i.test(a)) - Number(!/(^|\.)(page|canvas|default)$/i.test(b)))
   const ground = (mode?: string): Rgba => pages.map(key => rgbaIn(system, key, mode)).find(rgba => rgba && rgba[3] === 1) ?? [1, 1, 1, 1]
-  const add = (fg: string, bg: string, kind: 'text' | 'ring') => {
+  const made = new Map<string, Pair>()
+  const add = (fg: string, bg: string, kind: 'text' | 'ring' | 'border', confirmed = false) => {
+    const was = made.get(fg + '|' + bg)
+    if (was) { if (confirmed) was.confirmed = true; return }
     const measured: Pair['modes'] = {}
     let same = true
     for (const mode of modes) {
       const a = rgbaIn(system, fg, mode), raw = rgbaIn(system, bg, mode), b = raw && raw[3] < 1 ? over(raw, ground(mode)) : raw
       if (!a || !b || a.some((v, i) => Math.abs(v - b[i]) > 1e-6)) same = false
-      measured[mode ?? ''] = a && b ? measure(contrastRatio(a, b), kind, level) : undefined
+      measured[mode ?? ''] = a && b ? measure(contrastRatio(a, b), kind, level, highContrast(mode)) : undefined
     }
     // A disabled fill is part of an inactive component (WCAG 1.4.3), like disabled text: not paired
-    if (kind === 'text' && (transient(bg) || nameWords(bg).includes('disabled'))) return
-    if (!same && Object.values(measured).some(Boolean)) pairs.push({ fg, bg, kind, need: needed(kind, level), modes: measured })
+    if (kind === 'text' && nameWords(bg).includes('disabled')) return
+    if (!same && Object.values(measured).some(Boolean)) { const pair = { fg, bg, kind, need: needed(kind, level), modes: measured, confirmed }; made.set(fg + '|' + bg, pair); pairs.push(pair) }
   }
   // Text goes on the surfaces of its own scope; with none of its own, on the page's (no scope)
   const scoped = new Map<string, string[]>()
@@ -242,7 +266,7 @@ export function contrastPairs(system: System): Pair[] {
   const family = familyFor(system)
   const plainGlobal = (bg: string) => family(bg) !== '' ? family(bg) === undefined : !nameWords(bg).some(word => colored.has(word)) || nameWords(bg).some(word => plainFill.has(word))
   // The focus ring pairs only with global plain fills (00:25); a ring of a scope (shadcn's sidebar.ring) on its own surfaces
-  for (const [fg, role] of roles) if (role === 'ring') { const scope = scopeOf(fg, 'ring'); for (const bg of scoped.get(scope) ?? (scope ? named(scope) : [])) if (scope || plainGlobal(bg)) add(fg, bg, 'ring') }
+  for (const [fg, role] of roles) if (role === 'ring') { const scope = scopeOf(fg, 'ring'); for (const bg of scoped.get(scope) ?? (scope ? named(scope) : [])) if (scope || plainGlobal(bg) && !transient(bg)) add(fg, bg, 'ring', true) }
   // A colored fill an on-token covers belongs to it: plain text isn't paired with it (build questions, 14 Dec 00:18). With no
   // on-token covering a colored fill, plain text pairs with it as before, so the text that must sit there is still checked
   const covered = new Set<string>()
@@ -253,45 +277,64 @@ export function contrastPairs(system: System): Pair[] {
   }
   const colorFill = (key: string) => coloredFills.includes(key) || nameWords(key).some(word => colored.has(word)) && !nameWords(key).some(word => plainFill.has(word))
   for (const [fg, role] of roles) if (role === 'text') {
-    // Text in a transient state (hover, active, pressed) is the same momentary tint as its fill (follow-ups (b)): not paired
-    if (transient(fg)) continue
+    // State fills pair with their own family's text, rest text and text of the same state, never with global text
+    // (build questions, 14 Dec 00:50, 5, revising (b) of 00:15): control.fgColor.rest on control.bgColor.hover, as Primer checks it
+    const global = !family(fg)
+    if (transient(fg) && global) continue
+    // A static token keeps one color whatever the mode (Fluent's colorNeutralForeground1Static): not paired (00:50, 4)
+    if (nameWords(fg).includes('static')) continue
     // Inverse text keeps to its own family's inverse fills too (Fluent's colorNeutralForegroundInverted never on colorBrandBackgroundInverted)
-    if (isInverse(fg)) { for (const bg of inverseFills) if (family(fg) === undefined || family(bg) === undefined || family(bg) === family(fg)) add(fg, bg, 'text'); continue }
+    if (isInverse(fg)) { for (const bg of inverseFills) if (family(fg) === undefined || family(bg) === undefined || family(bg) === family(fg)) add(fg, bg, 'text', true); continue }
     // shadcn's X-foreground goes on X (sidebar.primary-foreground on sidebar.primary, card-foreground on card), now that a
     // foreground inside a name part is text (follow-ups (d))
     const base = fg.replace(/[-_]?foreground$/i, '')
-    if (base !== fg && !base.endsWith('.') && system.tokens[base]?.type === 'color') { add(fg, base, 'text'); continue }
+    if (base !== fg && !base.endsWith('.') && system.tokens[base]?.type === 'color') { add(fg, base, 'text', true); continue }
     const on = onWord(fg)
     // Only where X names no fill; text named after a fill keeps the pairs it had (SDS text-on-overlay, text-on-measurement)
-    if (on && !fillsOf(system, on).length) { for (const bg of coloredFills) add(fg, bg, 'text'); continue }
+    if (on && !fillsOf(system, on).length) { for (const bg of onColorFills) add(fg, bg, 'text', true); continue }
     // Where X names fills, on-X text goes only on them (Fluent's colorNeutralForegroundOnBrand on colorBrandBackground*, never on
     // colorNeutralBackground1; SDS text-on-overlay on background.utilities.overlay)
-    if (on) { for (const bg of fillsOf(system, on)) add(fg, bg, 'text'); continue }
+    if (on) { for (const bg of fillsOf(system, on)) add(fg, bg, 'text', true); continue }
     const scope = scopeOf(fg, 'text')
     // With no surfaces of its own scope, text named after a color goes on that color (shadcn card.foreground on card,
     // muted.foreground on muted, primary.foreground on primary);
     // other scoped text (a component's cursor) has no surface to measure against and is not paired
-    const own = scoped.get(scope) ?? (scope ? named(scope) : scoped.get('') ?? [])
+    // A family whose rest fill is clear in every mode (Primer's button.invisible.bgColor.rest) shows what is under it, so its text
+    // goes on the page's plain fills too
+    const clear = !global && Object.keys(system.tokens).some(key => family(key) === family(fg) && roleOf(key, system.tokens[key]) === 'surface' && state(key) === 'rest' && modes.every(mode => (rgbaIn(system, key, mode)?.[3] ?? 1) === 0))
+    const own = [...(scoped.get(scope) ?? (scope ? named(scope) : scoped.get('') ?? [])), ...(clear ? (scoped.get('') ?? []).filter(bg => plainGlobal(bg) && !transient(bg)) : [])]
     // Text named after a fill (SDS text-on-measurement) still goes on the fill it names
     const mine = on ? fillsOf(system, on) : []
     const mineFamily = family(fg)
-    const sameFamily = (bg: string) => mine.includes(bg) || mineFamily === undefined || family(bg) === undefined || family(bg) === mineFamily
+    const sameFamily = (bg: string) => mine.includes(bg) || mineFamily === undefined || family(bg) === undefined || family(bg) === mineFamily || clear && plainGlobal(bg)
     // Text in a state goes on a fill in the same state, page-level text too (Fluent's colorNeutralForeground1Selected on
     // colorNeutralBackground1Selected, not on colorNeutralBackground1); inside a scope a fill with no state takes any text.
-    for (const bg of own) if ((!state(fg) || state(bg) === state(fg) || !!scope && !state(bg)) && !(covered.has(bg) && colorFill(bg) && !mine.includes(bg)) && sameFamily(bg)) add(fg, bg, 'text')
+    const stateOk = (bg: string) => transient(bg) ? !global && family(bg) === family(fg) && (!state(fg) || state(fg) === 'rest' || state(fg) === state(bg))
+      : !state(fg) || state(bg) === state(fg) || !!scope && !state(bg) || state(fg) === 'rest' && !global && family(bg) === family(fg)
+    for (const bg of own) if (stateOk(bg) && !(covered.has(bg) && colorFill(bg) && !mine.includes(bg)) && sameFamily(bg)) add(fg, bg, 'text',
+      // global text on a global plain fill, a family's text on its own fills, or text named after the color it goes on
+      global ? !family(bg) && plainGlobal(bg) : family(bg) === family(fg) || !scoped.has(scope) && named(scope).includes(bg))
   }
-  for (const [fg, role] of roles) if (role === 'on') for (const bg of fillsOf(system, onFill(fg)!)) add(fg, bg, 'text')
+  for (const [fg, role] of roles) if (role === 'on') for (const bg of fillsOf(system, onFill(fg)!)) add(fg, bg, 'text', true)
+  // A pair a shipped oracle lists is confirmed when this system has both tokens: Primer's own contrast config
+  const byDash = new Map(Object.keys(system.tokens).filter(key => system.tokens[key].type === 'color').map(key => [key.replace(/\./g, '-'), key]))
+  for (const pair of [...primerOracle.sets.base, ...primerOracle.sets.display, ...primerOracle.sets.dimmed]) {
+    const fg = byDash.get(pair.fg), bg = byDash.get(pair.bg)
+    // Primer's config lists its focus outline as a border; it is the focus ring, the same 3 (4.5 in high contrast)
+    if (fg && bg) add(fg, bg, roleOf(fg, system.tokens[fg]) === 'ring' ? 'ring' : pair.kind === 'border' ? 'border' : 'text', true)
+  }
   return pairs
 }
 
 /** The sentence a draft's reply ends with when pairs fail (build questions, 13 Dec 11:55: drafts get the Contrast check, and the
  *  reply names it). The lowest ratios first, three at most; nothing when every pair passes. */
 export function contrastNote(system: System) {
-  const fails = contrastPairs(system).flatMap(pair => Object.entries(pair.modes).filter(([, m]) => m && !m.pass).map(([mode, m]) => ({ pair, mode, ratio: m!.ratio })))
+  // Only confirmed pairs (00:52)
+  const fails = contrastPairs(system).filter(pair => pair.confirmed).flatMap(pair => Object.entries(pair.modes).filter(([, m]) => m && !m.pass).map(([mode, m]) => ({ pair, mode, ratio: m!.ratio })))
     .sort((a, b) => a.ratio - b.ratio)
   if (!fails.length) return ''
   // "feedback.warning on surface.page is 3.9, below 4.5 for text." (build questions, Contrast pairs: rows and reply)
-  const named = fails.slice(0, 3).map(({ pair, mode, ratio }) => pair.fg + ' on ' + pair.bg + (mode ? ' in ' + mode : '') + ' is ' + ratioText(ratio) + ', below ' + pair.need + (pair.kind === 'ring' ? ' for a focus ring' : ' for text'))
+  const named = fails.slice(0, 3).map(({ pair, mode, ratio }) => pair.fg + ' on ' + pair.bg + (mode ? ' in ' + mode : '') + ' is ' + ratioText(ratio) + ', below ' + pair.need + (pair.kind === 'ring' ? ' for a focus ring' : pair.kind === 'border' ? ' for a border' : ' for text'))
   const pairs = new Set(fails.map(f => f.pair.fg + ' ' + f.pair.bg)).size
   return (pairs === 1 ? 'One pair fails contrast: ' : pairs + ' pairs fail contrast, for example ') + named.join('; ') + '. Apply stays on; Color › Contrast lists them.'
 }
@@ -300,13 +343,13 @@ export function contrastNote(system: System) {
  *  "This revision adds 6 contrast failures (11 now). The lowest: action.link on surface.raised in Dark is 2.9, below 4.5 for
  *  text." Ratios are cut, not rounded. Nothing when the revision adds none. */
 export function contrastChangeNote(before: System, after: System) {
-  const failing = (system: System) => contrastPairs(system).filter(pair => Object.values(pair.modes).some(m => m && !m.pass))
+  const failing = (system: System) => contrastPairs(system).filter(pair => pair.confirmed && Object.values(pair.modes).some(m => m && !m.pass))
   const was = new Set(failing(before).map(pair => pair.fg + ' ' + pair.bg))
   const now = failing(after)
   const added = now.filter(pair => !was.has(pair.fg + ' ' + pair.bg))
   if (!added.length) return ''
   const cut = (n: number) => (Math.floor(n * 10 + 1e-9) / 10).toFixed(1)
   const [lowest] = added.flatMap(pair => Object.entries(pair.modes).filter(([, m]) => m && !m.pass).map(([mode, m]) => ({ pair, mode, ratio: m!.ratio }))).sort((a, b) => a.ratio - b.ratio)
-  const named = lowest.pair.fg + ' on ' + lowest.pair.bg + (lowest.mode ? ' in ' + lowest.mode : '') + ' is ' + cut(lowest.ratio) + ', below ' + lowest.pair.need + (lowest.pair.kind === 'ring' ? ' for a focus ring.' : ' for text.')
+  const named = lowest.pair.fg + ' on ' + lowest.pair.bg + (lowest.mode ? ' in ' + lowest.mode : '') + ' is ' + cut(lowest.ratio) + ', below ' + lowest.pair.need + (lowest.pair.kind === 'ring' ? ' for a focus ring.' : lowest.pair.kind === 'border' ? ' for a border.' : ' for text.')
   return added.length === 1 ? 'This revision adds 1 contrast failure: ' + named : 'This revision adds ' + added.length + ' contrast failures (' + now.length + ' now). The lowest: ' + named
 }

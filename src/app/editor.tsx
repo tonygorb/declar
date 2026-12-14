@@ -98,7 +98,7 @@ function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Wor
         <small className="ro" style={{ font: 'var(--type-label)' }}>Declar edits this kind of value through the conversation. Ask it for the change.</small></div>}
     {pending.length > 0 && <div className="d-banner" style={{ margin: '8px 0 0' }}><Icon name="git-diff" size={14} /><span>Pending: {pendingText(system, pending[0], id) || pending[0].title}</span><span className="sp" style={{ flex: 1 }} />
       <button className="d-btn on-window" onClick={() => onReview(pending[0].id)}>Review</button></div>}
-    {pairs.length > 0 && <><div className="lbl">Contrast · {pairs[0].kind === 'ring' ? 'a ring needs 3' : 'text needs ' + pairs[0].need}</div>
+    {pairs.length > 0 && <><div className="lbl">Contrast · {pairs[0].kind !== 'text' ? 'a ' + pairs[0].kind + ' needs 3' : 'text needs ' + pairs[0].need}</div>
       <div className="ctr2 cols" style={{ '--n': columns.length } as React.CSSProperties}>
         <span className="h" />{columns.map(mode => <span className="h n" key={mode}>{mode}</span>)}
         {pairs.map(pair => <PairRow key={pair.bg} pair={pair} columns={columns} />)}</div></>}
@@ -252,7 +252,7 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
       <div className="in">{type === 'color' && <span className="esw" style={pick(mode) ? { background: pick(mode) } : undefined} />}
         <input value={values[mode] ?? ''} onChange={event => { setValues({ ...values, [mode]: event.target.value }); setError('') }} spellCheck={false} aria-label={mode || 'Value'}
           placeholder={mode && mode !== columns[0] ? 'Same as ' + columns[0] : holder} /></div></label>)}</div>
-    {pairs.length > 0 && <><div className="lbl" style={{ font: 'var(--type-label)', color: 'var(--ink-3)' }}>Contrast · {pairs[0].kind === 'ring' ? 'a ring needs 3' : 'text needs ' + pairs[0].need}</div>
+    {pairs.length > 0 && <><div className="lbl" style={{ font: 'var(--type-label)', color: 'var(--ink-3)' }}>Contrast · {pairs[0].kind !== 'text' ? 'a ' + pairs[0].kind + ' needs 3' : 'text needs ' + pairs[0].need}</div>
       <div className="ctr2 cols" style={{ '--n': columns.length } as React.CSSProperties}><span className="h" />{columns.map(mode => <span className="h n" key={mode}>{mode}</span>)}
         {pairs.map(pair => <PairRow key={pair.bg} pair={pair} columns={columns} />)}</div></>}
     <p className="note">{area === 'color' ? 'Contrast on each surface shows once a value is in. ' : ''}Saving makes a change you review.</p>

@@ -4,7 +4,7 @@
 import { Prose } from './reply.tsx'
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { CheckEvent, CheckRun } from '../../server/check.ts'
-import { checkAreas, checkSteps, type Area, type Finding, type Place } from '../../shared/check.ts'
+import { checkAreas, checkSteps, type Area, type Finding, type Place, type QuietPair } from '../../shared/check.ts'
 import { modesOf, type Proposal } from '../../shared/system.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
 import { api, isPublic, request, stream } from '../api.ts'
@@ -96,6 +96,20 @@ function under(text: string, literal: string): ReactNode {
   return parts.map((part, i) => i % 2 ? <u key={i}>{part}</u> : part)
 }
 
+/** The failing pairs Declar couldn't confirm are used together: one quiet line at the end of the Contrast findings, label style in
+ *  ink-3, and Show opens the same rows (name over "on fill", the ratio per mode) with no fix and no badge (build questions,
+ *  14 Dec 00:52; no design frame draws it yet, docs/overnight-decisions.md). Left out when there are none. */
+export function QuietPairs({ pairs }: { pairs: QuietPair[] }) {
+  const [open, setOpen] = useState(false)
+  if (!pairs.length) return null
+  return <div className="ckq">
+    <p>{plural(pairs.length, 'more pair')} Declar couldn’t confirm {pairs.length === 1 ? 'is' : 'are'} used together · <button className="lnk" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button></p>
+    {open && <div className="ckqr">{pairs.map(pair => <div className="qrow" key={pair.fg + '|' + pair.bg}>
+      <span className="qn"><span className="qf">{pair.fg}</span><span>on {pair.bg}</span></span>
+      <span className="qm">{pair.ratios.map(r => <span key={r.mode}>{(r.mode ? r.mode + ' ' : '') + r.ratio.toFixed(2)}</span>)}</span></div>)}</div>}
+  </div>
+}
+
 export function CheckPage({ workspace, state, onReview }: { workspace: Workspace; state: CheckState; onReview: (id: string) => void }) {
   const { run } = state
   const [area, setArea] = useState('All')
@@ -149,6 +163,7 @@ export function CheckPage({ workspace, state, onReview }: { workspace: Workspace
           <button className="cv cvb" aria-label={open === f.id ? 'Hide where' : 'Show where'} aria-expanded={open === f.id} onClick={() => setOpen(open === f.id ? '' : f.id)}><Icon name={open === f.id ? 'caret-up' : 'caret-down'} size={12} /></button></div>
           {open === f.id && <div className="pfx"><Evidence finding={f} /></div>}</div>
       })}</div>}
+      {(area === 'All' || area === 'Contrast') && <QuietPairs pairs={run.unconfirmed ?? []} />}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
     <FloatBar checks={state.label} />

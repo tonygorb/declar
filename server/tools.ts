@@ -263,7 +263,7 @@ function nonText(system: System, id: string): Pair[] {
   const rgba = (key: string, mode?: string) => { try { const token = resolveToken(system.tokens, key, mode); return token.type === 'color' ? toRgba(token.value as Parameters<typeof toRgba>[0]) : undefined } catch { return undefined } }
   return surfaces.flatMap(bg => {
     const modesMeasured = Object.fromEntries(modes.map(mode => { const a = rgba(id, mode), b = rgba(bg, mode); return [mode ?? '', a && b ? measure(contrastRatio(a, b), 'ring') : undefined] }))
-    return Object.values(modesMeasured).some(Boolean) ? [{ fg: id, bg, kind: 'ring' as const, need: needed('ring'), modes: modesMeasured }] : []
+    return Object.values(modesMeasured).some(Boolean) ? [{ fg: id, bg, kind: 'ring' as const, need: needed('ring'), modes: modesMeasured, confirmed: true }] : []
   })
 }
 

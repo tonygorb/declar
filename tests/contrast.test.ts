@@ -115,11 +115,14 @@ test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name
   // and hover, active and pressed fills carry no text (follow-ups (b), 14 Dec 00:15): 318 pairs before that rule
   // and on-X text whose X names fills goes only on them (family rule, 00:25): text-on-overlay on overlay, text-on-measurement on
   // measurement; 168 before
-  assert.equal(sdsPairs.length, 162)
-  assert.ok(!sdsPairs.some(pair => pair.kind === 'text' && /(^|[^a-z])(hover|active|pressed)/i.test(pair.bg)))
+  // and on-X text also goes on its named fill's hover state (00:50, 5: a state fill pairs with its own text): 162 before
+  assert.equal(sdsPairs.length, 252)
+  assert.ok(sdsPairs.some(pair => pair.fg === 'color.text.danger.on-danger' && pair.bg === 'color.background.danger.hover'))
+  // global text never goes on a hover, active or pressed fill
+  assert.ok(!sdsPairs.some(pair => /^color\.text\.default\./.test(pair.fg) && /(^|[^a-z])(hover|active|pressed)/i.test(pair.bg)))
   assert.ok(!sdsPairs.some(pair => /scrim|blanket|overlay/.test(pair.bg) && !/text-on-overlay/.test(pair.fg)))
   assert.deepEqual(sdsPairs.filter(pair => /text-on-(overlay|measurement)/.test(pair.fg)).map(pair => pair.bg), ['color.background.utilities.overlay', 'color.background.utilities.measurement'])
-  assert.deepEqual([...new Set(sdsPairs.filter(pair => pair.fg === 'color.text.brand.on-brand').map(pair => pair.bg))], ['color.background.brand.default', 'color.background.brand.secondary', 'color.background.brand.tertiary'])
+  assert.deepEqual([...new Set(sdsPairs.filter(pair => pair.fg === 'color.text.brand.on-brand').map(pair => pair.bg))], ['color.background.brand.default', 'color.background.brand.hover', 'color.background.brand.secondary', 'color.background.brand.secondary-hover', 'color.background.brand.tertiary', 'color.background.brand.tertiary-hover'])
   assert.ok(!sdsPairs.some(pair => pair.fg === 'color.text.default.default' && pair.bg.startsWith('color.background.brand.')))
   // Primer: the frame's pairs, measured as drawn (fgColor/muted on bgColor/default: 6.1 Light, 5.1 Dark dimmed); onEmphasis
   // on the emphasis fills only; a component's text on its own background in the same state
@@ -130,12 +133,15 @@ test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name
   assert.deepEqual([ratioText(muted.modes.Light!.ratio), ratioText(muted.modes['Dark dimmed']!.ratio)], ['6.1', '5.1'])
   assert.ok(primerPairs.filter(pair => pair.fg === 'fgColor.onEmphasis').every(pair => /(^|\.)bgColor(\.\w+)?\.emphasis$/.test(pair.bg)))
   assert.ok(primerPairs.some(pair => pair.fg === 'button.danger.fgColor.rest' && pair.bg === 'button.danger.bgColor.rest'))
-  assert.ok(!primerPairs.some(pair => pair.fg === 'button.danger.fgColor.rest' && pair.bg === 'button.danger.bgColor.hover'))
+  // rest text goes on its own family's hover fill too (00:50, 5, as Primer's config checks control-fgColor-rest on control-bgColor-hover)
+  assert.ok(primerPairs.some(pair => pair.fg === 'button.danger.fgColor.rest' && pair.bg === 'button.danger.bgColor.hover'))
   assert.ok(!primerPairs.some(pair => /disabled/.test(pair.fg)), 'disabled text is exempt')
   // 508 before hover, active and pressed fills stopped carrying text (follow-ups (b), 14 Dec 00:15)
   // 455 before the family rule (00:25): card.bgColor and page.header.bgColor are family fills with no text of their family
-  assert.equal(primerPairs.length, 421)
-  assert.ok(!primerPairs.some(pair => pair.kind === 'text' && /(^|[^a-z])(hover|active|pressed)/i.test(pair.bg)))
+  // 421 before Primer's own oracle (192 pairs, borders and focus outlines included) and state fills of a family (00:50)
+  assert.equal(primerPairs.length, 682)
+  // global text never goes on a hover, active or pressed fill
+  assert.ok(!primerPairs.some(pair => /^fgColor\./.test(pair.fg) && /(^|[^a-z])(hover|active|pressed)/i.test(pair.bg)))
 })
 
 test('a description that says disabled or decorative exempts a token; nothing else does', () => {
@@ -207,10 +213,11 @@ test('The family rule (14 Dec 00:25): text pairs only with fills of its own fami
   const pairs = contrastPairs(fluent).map(pair => pair.fg + ' on ' + pair.bg)
   const of = (fg: string) => pairs.filter(pair => pair.startsWith(fg + ' on ')).map(pair => pair.slice(fg.length + 4)).sort()
   // the prefix "color" every token shares drops; Neutral text on Neutral fills, never on Brand, PaletteRed or a disabled fill
-  assert.deepEqual(of('colorNeutralForeground1'), ['colorNeutralBackground1', 'colorNeutralBackground1Selected'])
-  // text in a state goes on a fill in that state; text in a transient state isn't paired
+  // a family's rest text also goes on its own hover fill (00:50, 5, revising (b))
+  assert.deepEqual(of('colorNeutralForeground1'), ['colorNeutralBackground1', 'colorNeutralBackground1Hover', 'colorNeutralBackground1Selected'])
+  // a family's text in a state goes on its fill in that state, hover too (00:50, 5)
   assert.deepEqual(of('colorNeutralForeground1Selected'), ['colorNeutralBackground1Selected'])
-  assert.deepEqual(of('colorNeutralForeground1Hover'), [])
+  assert.deepEqual(of('colorNeutralForeground1Hover'), ['colorNeutralBackground1Hover'])
   assert.deepEqual(of('colorPaletteRedForeground1'), ['colorPaletteRedBackground1'])
   // Fluent spells inverse "inverted", and inverse text keeps to its family; on-X goes only on the fills X names
   assert.deepEqual(of('colorNeutralForegroundInverted'), ['colorNeutralBackgroundInverted'])
@@ -228,4 +235,37 @@ test('The family rule (14 Dec 00:25): text pairs only with fills of its own fami
   assert.ok(!cpairs.some(pair => pair.endsWith(' on tag-background-red')))
   // the focus ring pairs only with global plain fills
   assert.deepEqual(cof('focus'), ['background', 'layer-01'])
+})
+
+test('Primer\'s own contrast config (192 pairs) is made, confirmed, and measured at 7 and 4.5 in high-contrast themes (14 Dec 00:50)', async () => {
+  const { readFileSync } = await import('node:fs')
+  process.env.DECLAR_LIBRARY_OFFLINE = '1'
+  const primer = (await import('../scripts/library/primer.ts')).convert().system
+  const oracle = JSON.parse(readFileSync(new URL('../shared/oracles/primer-contrast.json', import.meta.url), 'utf8'))
+  const all = [...oracle.sets.base, ...oracle.sets.display, ...oracle.sets.dimmed]
+  assert.equal(all.length, 192)
+  const byDash = new Map(Object.keys(primer.tokens).map(key => [key.replace(/\./g, '-'), key]))
+  const pairs = contrastPairs(primer)
+  const found = (fg: string, bg: string) => pairs.find(pair => pair.fg === byDash.get(fg) && pair.bg === byDash.get(bg))
+  for (const pair of all) assert.ok(found(pair.fg, pair.bg)?.confirmed, pair.fg + ' on ' + pair.bg)
+  assert.equal(found('display-blue-borderColor-emphasis', 'bgColor-default')!.kind, 'border')
+  assert.equal(found('focus-outlineColor', 'bgColor-inset')!.kind, 'ring')
+  const muted = found('fgColor-muted', 'bgColor-default')!
+  assert.equal(muted.need, 4.5)
+  assert.equal(muted.modes['Light high contrast']!.pass, muted.modes['Light high contrast']!.ratio >= 7)
+})
+
+test('Only confirmed pairs are findings; failing pairs Declar couldn\'t confirm go on one quiet line (14 Dec 00:52)', async () => {
+  const { check } = await import('../shared/check.ts')
+  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
+  const system = validateSystem({ ...emptySystem('Quiet'), contrast: 'AA', tokens: {
+    'background': color('#ffffff'), 'background-brand': color('#a0b4ff'), 'text-primary': color('#999999')
+  } })
+  const pairs = contrastPairs(system)
+  // global text on a global plain fill is confirmed; on an uncovered colored fill it is not
+  assert.ok(pairs.find(pair => pair.bg === 'background')!.confirmed)
+  assert.ok(!pairs.find(pair => pair.bg === 'background-brand')!.confirmed)
+  const run = check(system, [])
+  assert.deepEqual(run.findings.filter(f => f.kind === 'contrast').flatMap(f => f.pairs!.map(p => p.bg)), ['background'])
+  assert.deepEqual(run.unconfirmed!.map(q => q.fg + ' on ' + q.bg), ['text-primary on background-brand'])
 })
