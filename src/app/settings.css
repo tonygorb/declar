@@ -48,9 +48,10 @@
 .sl .pc { width: 72px; text-align: right; font: var(--type-label-strong); font-variant-numeric: tabular-nums; color: var(--ink-2); flex: none; }
 .heat { margin: 8px 0 20px; } .hm { position: relative; height: 16px; } .hm small { position: absolute; top: 0; font: var(--type-label); color: var(--ink-3); }
 .hg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; } .hg span { display: grid; gap: 3px; } .hg i { aspect-ratio: 1; }
-.heat i { display: block; width: auto; border-radius: 3px; background: var(--inset); } .hl i { width: 11px; height: 11px; }
+.heat i { display: block; width: auto; border-radius: 3px; background: var(--inset); } .heat .hl i { width: 11px; height: 11px; }
 .heat i.l1 { background: color-mix(in srgb, var(--ink) 35%, var(--inset)); } .heat i.l2 { background: color-mix(in srgb, var(--ink) 60%, var(--inset)); } .heat i.l3 { background: var(--ink); } .heat i.fut { background: transparent; }
-.hl { display: flex; align-items: center; gap: 4px; margin-top: 8px; } .hl small { font: var(--type-label); color: var(--ink-3); } .hl .sp { flex: 1; }
+/* The heat map's legend only: a bare .hl is every table header's column label (areas-parts Table, sc-library-contrast) */
+.heat .hl { display: flex; align-items: center; gap: 4px; margin-top: 8px; } .heat .hl small { font: var(--type-label); color: var(--ink-3); } .heat .hl .sp { flex: 1; }
 .utab { display: grid; }
 .ut { display: grid; grid-template-columns: 1fr 132px 48px 88px 16px; gap: 12px; align-items: center; min-height: 52px; border-top: 1px solid var(--line); text-align: left; color: inherit; }
 button.ut { width: 100%; padding: 0; background: none; } button.ut:hover { background: color-mix(in srgb, var(--hover) 60%, transparent); }

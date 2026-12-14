@@ -8,8 +8,8 @@ import './figma.css'
 
 export const shownAtOnce = 3
 
-export function useShownModes(modes: string[]) {
-  const [picked, setPicked] = useState<string[]>()
+export function useShownModes(modes: string[], first?: string[]) {
+  const [picked, setPicked] = useState<string[] | undefined>(first)
   const [all, setAll] = useState(false)
   const many = modes.length > shownAtOnce
   const chosen = (picked ?? modes.slice(0, shownAtOnce)).filter(mode => modes.includes(mode))
@@ -25,13 +25,14 @@ export function useShownModes(modes: string[]) {
 export type ShownModes = ReturnType<typeof useShownModes>
 
 /** "Modes · 3 of 9" (Tokens) or "Show modes · 3 of 9" (Contrast); `note` writes the right side of each row (fails per mode). */
-export function ModesShown({ state, label, note, wide }: { state: ShownModes; label: string; note?: (mode: string) => ReactNode; wide?: boolean }) {
+// filled: sc-library-contrast and sc-figma-contrast draw "Show modes" on the window color, with no caret
+export function ModesShown({ state, label, note, wide, filled }: { state: ShownModes; label: string; note?: (mode: string) => ReactNode; wide?: boolean; filled?: boolean }) {
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
   if (!state.many) return null
   const count = `${state.shown.length} of ${state.modes.length}`
   return <span style={{ position: 'relative', display: 'inline-flex' }}>
-    <button className={cx('d-btn', open && 'is-pressed')} aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="circle-half" size={14} /><span className="lt">{label} · {count}</span><Icon name="caret-down" size={12} /></button>
+    <button className={cx('d-btn', open && 'is-pressed')} style={filled && !open ? { background: 'var(--window)' } : undefined} aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="circle-half" size={14} /><span className="lt">{label} · {count}</span>{!filled && <Icon name="caret-down" size={12} />}</button>
     {open && <div className="mpop"><Popover className="d-menu mmenu" style={{ width: wide ? 340 : 280 }} close={close}>
       <div className="hd">{label === 'Modes' ? 'Modes shown' : label} · {count}</div>
       {state.modes.map(mode => {

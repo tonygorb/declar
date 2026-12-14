@@ -245,3 +245,9 @@ a.ctile:hover { background: var(--inset); }
   .ol .dl { white-space: normal; }
 }
 .phone .nz { padding-top: 28px; }
+/* sc-library-contrast, sc-figma-contrast: the pairs Declar couldn't confirm, one line and the same rows under it, quieter */
+.qline { display: flex; align-items: center; gap: var(--space-1-5); margin-top: var(--space-8); padding-top: var(--space-4); border-top: 1px solid var(--line); font: var(--type-label); color: var(--ink-3); }
+.qline button { border: 0; background: none; padding: 0; font: var(--type-label-strong); color: var(--ink-2); cursor: pointer; }
+.qrows { margin-top: var(--space-2); }
+.qrows .lv.fail { color: var(--ink-3); }
+.qrows .lv.fail svg { display: none; }

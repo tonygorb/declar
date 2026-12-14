@@ -276,6 +276,37 @@ try {
       if (weight !== '500') failures.push('Duplicate dialog: "Into" is weight ' + weight + ', not 500 as sc-library-duplicate draws it')
       await dup.close()
     }
+    // Library Primer's Contrast page as sc-library-contrast draws it (Failing): whose pairs and where they fail, no banner,
+    // Text pairs and Borders under Light, Dark and Dark dimmed on a 1.3fr grid, a translucent fill on the mode's own page,
+    // table labels with no stray legend style, and the unconfirmed pairs as one line that opens the same rows
+    {
+      const cp = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+      await cp.goto(url + '/#/library'); await cp.getByLabel('Open Primer').click(); await cp.waitForTimeout(1500)
+      await cp.locator('main').getByText('Color', { exact: true }).first().click(); await cp.waitForTimeout(1000)
+      await cp.getByText('Contrast', { exact: true }).first().click(); await cp.locator('.gh').first().waitFor({ timeout: 15000 }).catch(() => {})
+      await cp.getByText('Failing', { exact: true }).first().click(); await cp.waitForTimeout(800)
+      const got = await cp.evaluate(() => {
+        const heads = [...document.querySelectorAll('.gh')], first = heads[0], row = [...document.querySelectorAll('.tr')].find(r => /sponsors\.muted/.test(r.innerText))
+        return { line: document.querySelector('.d-ph p')?.textContent ?? '', banner: !!document.querySelector('.d-banner'),
+          groups: heads.map(h => h.firstElementChild?.firstChild?.textContent ?? ''), labels: first ? [...first.querySelectorAll('.hl')].map(e => e.textContent) : [],
+          name: first ? Math.round(first.firstElementChild.getBoundingClientRect().width) : 0, lift: first ? Math.round(first.firstElementChild.getBoundingClientRect().top - first.getBoundingClientRect().top) : -1,
+          dark: row ? getComputedStyle(row.querySelectorAll('.aa')[1]).backgroundColor : '', quiet: document.querySelector('.qline')?.textContent ?? '' } })
+      if (got.line !== '192 pairs from Primer’s own list · 14 themes · 29 fail, all in Dark dimmed') failures.push('Library Primer Contrast: the line is "' + got.line + '"')
+      if (got.banner) failures.push('Library Primer Contrast: a banner sits above the pairs; sc-library-contrast draws none')
+      if (got.groups.join('|') !== 'Text pairs|Borders') failures.push('Library Primer Contrast: groups are ' + got.groups.join(', '))
+      if (got.labels.join('|') !== 'Light|Dark|Dark dimmed') failures.push('Library Primer Contrast: the modes shown are ' + got.labels.join(', '))
+      if (Math.abs(got.name - 227) > 1) failures.push('Library Primer Contrast: the name column is ' + got.name + 'px, not 227')
+      if (got.lift !== 4) failures.push('Library Primer Contrast: the group heading sits ' + got.lift + 'px under its row top, not 4')
+      if (got.dark !== 'rgb(13, 17, 23)') failures.push('Library Primer Contrast: a translucent fill in Dark sits on ' + got.dark + ', not the Dark page')
+      if (!/^\d+ more pairs Declar couldn’t confirm are used together·Show$/.test(got.quiet)) failures.push('Library Primer Contrast: the quiet line is "' + got.quiet + '"')
+      await cp.locator('.qline button').click().catch(() => {})
+      if (!await cp.locator('.qrows .tr').count()) failures.push('Library Primer Contrast: Show opens no rows')
+      await cp.close()
+      const own = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+      await own.goto(url + '/#/p/example/color/contrast'); await own.locator('.gh').first().waitFor({ timeout: 10000 }).catch(() => {})
+      if (!/^Text needs 4\.5, focus rings 3/.test(await own.locator('.d-ph p').innerText().catch(() => ''))) failures.push('Declar Starter Contrast: not sc-color-contrast\'s line')
+      await own.close()
+    }
     const flat = await browser.newPage({ viewport: { width: 1440, height: 900 } })
     const opened = await (await fetch(url + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: join(home, 'Projects', 'flat-import') }) })).json()
     await flat.goto(url + '/#/p/' + opened.repo.id + '/color'); await flat.locator('.nz, .cgr').first().waitFor({ timeout: 10000 }).catch(() => {})
