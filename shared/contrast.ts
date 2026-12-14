@@ -203,11 +203,7 @@ export type Measure = { ratio: number; level: Level; pass: boolean }
  *  its named fill, inverse on inverse, a family's text on its own fills in the same state (and rest text on its hover and
  *  active fills), focus on global plain fills, or a pair a shipped oracle lists for tokens this system has. Only confirmed
  *  pairs are findings; the rest are shown on one quiet line. */
-export type Pair = { fg: string; bg: string; kind: 'text' | 'ring' | 'border'; need: number; modes: Record<string, Measure | undefined>; confirmed: boolean
-  /** An oracle confirms a pair per theme (01:22, a): when set, the pair is confirmed only in these modes, and quiet in the rest */
-  confirmedModes?: string[] }
-/** Whether a pair is confirmed in a mode */
-export const confirmedIn = (pair: Pair, mode: string) => pair.confirmed && (!pair.confirmedModes || pair.confirmedModes.includes(mode))
+export type Pair = { fg: string; bg: string; kind: 'text' | 'ring' | 'border'; need: number; modes: Record<string, Measure | undefined>; confirmed: boolean }
 
 /** What a pair must reach: text 4.5 (AA) or 7 (AAA), a focus ring 3 (WCAG 1.4.11). */
 export const needed = (kind: 'text' | 'ring' | 'border', level: 'AA' | 'AAA' = 'AA') => kind !== 'text' ? 3 : level === 'AAA' ? 7 : 4.5
@@ -339,12 +335,9 @@ export function contrastPairs(system: System): Pair[] {
   if (own?.length) {
     for (const pair of pairs) pair.confirmed = false
     // Primer's config lists its focus outline as a border; it is the focus ring, the same 3 (4.5 in high contrast)
-    for (const pair of own) {
-      add(pair.fg, pair.bg, roleOf(pair.fg, system.tokens[pair.fg]) === 'ring' ? 'ring' : pair.kind, true)
-      // Confirmed only in the themes the oracle checks it in (01:22, a)
-      const made = pairs.find(item => item.fg === pair.fg && item.bg === pair.bg)
-      if (made && pair.modes) made.confirmedModes = pair.modes
-    }
+    // An oracle says which pairs are confirmed, not which themes are exempt: a confirmed pair is measured in every mode
+    // (build questions, 01:35, revising 01:22 (a)); the themes it lists are kept with it but hide nothing
+    for (const pair of own) add(pair.fg, pair.bg, roleOf(pair.fg, system.tokens[pair.fg]) === 'ring' ? 'ring' : pair.kind, true)
   }
   return pairs
 }
@@ -353,7 +346,7 @@ export function contrastPairs(system: System): Pair[] {
  *  reply names it). The lowest ratios first, three at most; nothing when every pair passes. */
 export function contrastNote(system: System) {
   // Only confirmed pairs (00:52)
-  const fails = contrastPairs(system).filter(pair => pair.confirmed).flatMap(pair => Object.entries(pair.modes).filter(([mode, m]) => m && !m.pass && confirmedIn(pair, mode)).map(([mode, m]) => ({ pair, mode, ratio: m!.ratio })))
+  const fails = contrastPairs(system).filter(pair => pair.confirmed).flatMap(pair => Object.entries(pair.modes).filter(([, m]) => m && !m.pass).map(([mode, m]) => ({ pair, mode, ratio: m!.ratio })))
     .sort((a, b) => a.ratio - b.ratio)
   if (!fails.length) return ''
   // "feedback.warning on surface.page is 3.9, below 4.5 for text." (build questions, Contrast pairs: rows and reply)
@@ -366,7 +359,7 @@ export function contrastNote(system: System) {
  *  "This revision adds 6 contrast failures (11 now). The lowest: action.link on surface.raised in Dark is 2.9, below 4.5 for
  *  text." Ratios are cut, not rounded. Nothing when the revision adds none. */
 export function contrastChangeNote(before: System, after: System) {
-  const failing = (system: System) => contrastPairs(system).filter(pair => pair.confirmed && Object.entries(pair.modes).some(([mode, m]) => m && !m.pass && confirmedIn(pair, mode)))
+  const failing = (system: System) => contrastPairs(system).filter(pair => pair.confirmed && Object.values(pair.modes).some(m => m && !m.pass))
   const was = new Set(failing(before).map(pair => pair.fg + ' ' + pair.bg))
   const now = failing(after)
   const added = now.filter(pair => !was.has(pair.fg + ' ' + pair.bg))

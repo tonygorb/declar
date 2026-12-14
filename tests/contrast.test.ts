@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { confirmedIn, contrastPairs, contrastRatio, measure, ratioText, roleOf, toRgba } from '../shared/contrast.ts'
+import { contrastPairs, contrastRatio, measure, ratioText, roleOf, toRgba } from '../shared/contrast.ts'
 import { hexColor, validateSystem, emptySystem } from '../shared/system.ts'
 
 const rgba = (hex: string) => toRgba(hexColor(hex))!
@@ -291,17 +291,17 @@ test('Role-first names take the next segment as their family; default, muted, su
   assert.deepEqual(of('fgColor.danger'), ['bgColor.danger.muted'])
 })
 
-test('An oracle confirms a pair per theme, as written: a theme it doesn\'t list for the pair is quiet (14 Dec 01:22, a)', async () => {
+test('An oracle says which pairs are confirmed, not which themes are exempt: every mode is measured (14 Dec 01:35)', async () => {
   const { check } = await import('../shared/check.ts')
   process.env.DECLAR_LIBRARY_OFFLINE = '1'
   const primer = (await import('../scripts/library/primer.ts')).convert().system
   const muted = contrastPairs(primer).find(pair => pair.fg === 'fgColor.muted' && pair.bg === 'bgColor.default')!
-  assert.deepEqual(muted.confirmedModes, ['Light', 'Dark', 'Light colorblind', 'Dark colorblind', 'Light tritanopia', 'Dark tritanopia', 'Light high contrast', 'Dark high contrast'])
-  assert.ok(confirmedIn(muted, 'Light') && !confirmedIn(muted, 'Dark dimmed'))
-  // Primer's own pairs pass every theme its config checks them in, so the Library Primer has no confirmed contrast finding
+  assert.ok(muted.confirmed)
+  assert.equal(ratioText(muted.modes['Dark dimmed']!.ratio), '5.1')
+  // the stored pair keeps the themes Primer's config checks it in, and they hide nothing
+  assert.ok(!primer.contrastPairs!.pairs.find(pair => pair.fg === 'fgColor.muted' && pair.bg === 'bgColor.default')!.modes!.includes('Dark dimmed'))
   const run = check(primer, [])
-  assert.equal(run.findings.filter(f => f.kind === 'contrast').length, 0)
-  assert.ok(run.unconfirmed!.some(q => q.ratios.some(r => r.mode === 'Dark dimmed')))
+  assert.ok(run.findings.filter(f => f.kind === 'contrast').flatMap(f => f.pairs!).some(p => p.mode === 'Dark dimmed'))
 })
 
 test('Rest text goes on its family\'s state fill only when the family has no text in that state (14 Dec 01:22, b)', () => {

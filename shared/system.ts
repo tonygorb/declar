@@ -52,7 +52,8 @@ export const guidelineSchema = z.object({ name: title, body: text })
 // so reading and writing a version 1 file changes nothing.
 // A system's own contrast pairs, from its source (Primer's colorContrast config): when present, these are the pairs Check
 // reports, and every other pair goes on the quiet line (build questions, 14 Dec 01:10). Token ids, as this system names them;
-// modes, when given, are the themes the source checks the pair in, and it is confirmed only there (01:22, a).
+// modes, when given, are the themes the source checks the pair in: kept as written, but a confirmed pair is measured in
+// every mode (01:35).
 export const contrastPairsSchema = z.object({ source: text, pairs: z.array(z.object({ fg: id, bg: id, kind: z.enum(['text', 'border']), modes: z.array(modeName).max(20).optional() })).max(5000) })
 const librarySource = z.object({ id: z.string().regex(/^[a-z0-9-]+$/).max(80), version: z.string().min(1).max(40) })
 export const systemSchema = z.object({
