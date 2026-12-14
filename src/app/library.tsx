@@ -159,9 +159,15 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
   }, [data, tokens, ids, proposal])
   const status = proposal.status === 'pending' ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'
   const waiting = !!origin && !origin.themes && proposal.status === 'pending'
+  // Apply while the themes question is open goes to the question, on the page (phones) or in the conversation (founder recheck aab2974)
+  const askFirst = () => {
+    const card = document.querySelector<HTMLElement>('#lib-question .qcard') ?? document.querySelector<HTMLElement>('.d-thread .qcard')
+    card?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    card?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true })
+  }
   const name = origin ? (data?.entry.name || proposal.title.replace(/^Duplicate /, '')) : proposal.title
   const decide = proposal.status === 'pending' && <><button className="d-btn danger" onClick={onReject}>Reject</button>
-    <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? 'Answer the question first' : undefined} onClick={() => { if (!waiting) onApply(); else document.getElementById('lib-question')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }}>Apply change</button></>
+    <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? 'Answer the question first' : undefined} onClick={() => { if (!waiting) onApply(); else askFirst() }}>Apply change</button></>
   return <>
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
       <div className="row"><h1>{origin?.update ? proposal.title : 'Duplicate ' + name}</h1><div className="acts">{decide}</div></div>
