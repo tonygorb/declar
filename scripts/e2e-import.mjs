@@ -251,6 +251,17 @@ try {
     if ((await flat.locator('.nz-h').allInnerTexts()).map(text => text.replace(/\s+/g, ' ')).join('|') !== 'Other 3' || await flat.locator('.nz-h2').count() || await flat.locator('.ctb .ctr').count() !== 3)
       failures.push('An imported system with flat names: its Color Overview is not one "Other 3" table')
     await flat.close()
+    // Duplicate's change: "What comes in" opens the page with no rule above it (sc-library-proposal)
+    {
+      const into = join(home, 'Projects', 'dup-into'); mkdirSync(into, { recursive: true }); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: into })
+      const repo = (await (await fetch(url + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: into }) })).json()).repo.id
+      const made = await (await fetch(url + '/api/workspace/' + repo + '/library', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'primer' }) })).json()
+      const change = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+      await change.goto(url + '/#/p/' + repo + '/changes/all/' + made.proposal.id); await change.getByRole('heading', { name: 'What comes in' }).waitFor({ timeout: 15000 }).catch(() => {})
+      const rule = await change.locator('.sec').first().evaluate(e => getComputedStyle(e).borderTopWidth).catch(() => '')
+      if (rule !== '0px') failures.push('Duplicate Primer: a rule (' + rule + ') sits above "What comes in"; sc-library-proposal draws none')
+      await change.close()
+    }
     const example = await browser.newPage({ viewport: { width: 1440, height: 900 } })
     await example.goto(url + '/#/p/example/color'); await example.locator('.cgr .csw, .nz').first().waitFor({ timeout: 10000 }).catch(() => {})
     if (!await example.locator('.cgr .csw').count() || await example.locator('.nz').count()) failures.push('Declar Starter Color: not sc-color\'s cards')

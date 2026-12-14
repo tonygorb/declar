@@ -182,7 +182,7 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
       <div className="row"><h1>{origin?.update ? proposal.title : 'Duplicate ' + name}</h1><div className="acts">{decide}</div></div>
       <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {origin?.update ? updateLine(origin.update) : count(ids.length + Object.keys(keptOf(proposal)).length, 'token') + (modes.length > 1 ? ' · ' + modes.length + ' themes' : '')}</p></div>
     {origin?.update ? <div className="body">{question}<LibraryUpdateBody system={workspace.system} update={origin.update} pending={proposal.status === 'pending'} onKeep={onKeep ?? (() => undefined)} /></div> :
-    <div className="body"><div id="lib-question">{question}</div><div className="sec"><div className="sh"><h2>What comes in</h2><small>{data ? 'all of ' + name + ' ' + data.entry.package.split(' ').pop() + ', under its own names' : plural(groups.length, 'group') + ', all new'}</small></div>
+    <div className="body">{question && <div id="lib-question">{question}</div>}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{data ? 'all of ' + name + ' ' + data.entry.package.split(' ').pop() + ', under its own names' : plural(groups.length, 'group') + ', all new'}</small></div>
       {data ? <Receipt workspace={workspace} proposal={proposal} entry={data.entry} />
         : <GroupList groups={groups} tokens={tokens as Record<string, Token>} kept={keptOf(proposal)} strip={group => group === 'semantic' || group === 'colors'} />}</div></div>}
     {compact && decide && <ChangeBar>{decide}</ChangeBar>}
