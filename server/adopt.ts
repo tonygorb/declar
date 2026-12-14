@@ -22,7 +22,10 @@ import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
 import { aliasChains, withAliases } from './capture.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
-import { headCommit, reviewOf, sinceCapture } from './review.ts'
+import { baselineFile, baselineFindings, headCommit, readReview, reviewOf, sinceCapture } from './review.ts'
+import { changePrompt, changesSince, changeText, crop, diffBox, readPng, readSaid, type Compare, type Said } from './compare.ts'
+import { textTurn } from './composer.ts'
+import { seesImages, type Provider } from '../shared/workspace.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
 
 // ---------- The repo's files
@@ -302,7 +305,8 @@ export type Step = { text: string; value: string; bad?: boolean }
 export type Capture = { id: string; name: string; path: string; mode: string; status: 'waiting' | 'capturing' | 'done' | 'failed'; error?: string; file?: string; marks?: Marks
   /** The capture record the review loop reads (design, D103; server/review.ts): the repo's HEAD when
    *  the screen was captured, when, and its pixels' fingerprint (pixelsOf) */
-  commit?: string; at?: string; pixels?: string }
+  commit?: string; at?: string; pixels?: string
+  /** A screen In review: before and after, kept with the capture (sc-review-compare) */ compare?: Compare }
 export type Question = { id: string; kind: 'mode' | 'fontsize' | 'type'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string; values?: number; where?: string; /** kind type: the token the import brings, held until the answer */ token?: Token }
 export type ImportRun = {
   thread: string; started: string; finished?: string
@@ -631,7 +635,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
     for (const item of importRun(repo)!.captures) {
       if (signal.aborted) break
       if (only ? item.id !== only : item.status !== 'waiting') continue
-      update(repo, item.id, { status: 'capturing', error: undefined })
+      update(repo, item.id, { status: 'capturing', error: undefined, compare: undefined })
       try {
         const file = item.id + '.png'
         const marks = await shoot(context, new URL(item.path, run.url!).href, join(dir, file), item.mode !== first, probe)
@@ -654,11 +658,16 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
       // began from "Your app changed" says so, with the first screen to review (sc-review-changed)
       const review = reviewOf(repo, run.captures)
       const changed = run.captures.filter(c => review.states[c.id] === 'in-review')
+      // Each changed screen's before and after, written once and kept with the capture; its why goes in this reply too
+      // (recheck-7654ad5, 4)
+      await compareScreens(repo, changed, thread?.provider ?? getSettings().profile.provider)
+      run.captures = importRun(repo)!.captures
       let message: ChatMessage = { role: 'assistant', text: run.recapture.line, proposals: [] }
       if (Object.keys(review.states).length) {
         const names = changed.map(c => c.name)
         const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]
-        const different = changed.length ? changed.length + ' of ' + plural(done, 'screen') + (changed.length === 1 ? ' looks' : ' look') + ' different: ' + list + '. Review ' + (changed.length === 1 ? 'it' : 'them') + ' on Screens.' : 'None of ' + plural(done, 'screen') + ' looks different.'
+        const whys = changed.length === 1 ? run.captures.find(c => c.id === changed[0].id)?.compare?.why : undefined
+        const different = changed.length ? changed.length + ' of ' + plural(done, 'screen') + (changed.length === 1 ? ' looks' : ' look') + ' different: ' + list + '. ' + (whys ? whys + ' ' : '') + 'Review ' + (changed.length === 1 ? 'it' : 'them') + ' on Screens.' : 'None of ' + plural(done, 'screen') + ' looks different.'
         run.recapture.line = (run.recapture.behind ? 'Your app changed since the last capture, so I captured it again. ' : 'I captured your app again. ') + different
         const seconds = Math.max(1, Math.round((Date.now() - Date.parse(run.recapture.started)) / 1000))
         message = { role: 'assistant', text: run.recapture.line, proposals: [], seconds, done: 'Captured ' + plural(done, 'screen'), at: new Date().toISOString(),
@@ -688,6 +697,38 @@ const nameOf = (path: string) => {
   const last = path.replace(/^#?\//, '').split(/[/#?]/).filter(Boolean).pop()
   return last ? last.replace(/[-_]+/g, ' ').replace(/^\w/, c => c.toUpperCase()) : 'Home'
 }
+/** How long Declar's agent has to describe one changed screen before the page says the facts only */
+const describeLimit = Number(process.env.DECLAR_DESCRIBE_MS) || 90_000
+
+/** Before and after for each screen In review (sc-review-compare): the changed area, what git says changed since the approved
+ *  capture, and the words, from Declar's agent when it can see pictures and answers in time, else the facts alone */
+async function compareScreens(repo: Repo, changed: Capture[], provider: Provider) {
+  const review = readReview(repo)
+  const dir = captureDir(dataPath, repo)
+  for (const capture of changed) {
+    if (!capture.file) continue
+    const entry = review.screens.find(item => item.path === capture.path && item.mode === capture.mode)
+    const before = readPng(baselineFile(repo, capture)), after = readPng(join(dir, capture.file))
+    const box = before && after ? diffBox(before, after) : undefined
+    let git: ReturnType<typeof changesSince> = { commits: [], files: [] }
+    try { if (entry?.approved?.commit) git = changesSince(repo, entry.approved.commit) } catch { /* not a commit this repo has: no git facts */ }
+    const was = baselineFindings(repo, capture), now = (capture.marks?.findings ?? []).map(f => f.label)
+    const facts = { mode: capture.mode, ...git, gone: was ? was.filter(label => !now.includes(label)) : [], added: was ? now.filter(label => !was.includes(label)) : [] }
+    let said: Said | undefined
+    if (box && before && after && seesImages(provider)) {
+      try {
+        const answer = await textTurn(repo, provider, changePrompt(facts), 'You describe what looks different on one screen of an app, for the person who approves it. Only what the pictures show.',
+          [{ name: capture.id + '-before', png: crop(before, box) }, { name: capture.id + '-after', png: crop(after, box) }], describeLimit)
+        said = readSaid(answer)
+      } catch { /* no agent, a failed turn or no answer in time: the facts alone */ }
+    }
+    const text = changeText(facts, said)
+    const [latest] = git.commits
+    const compare: Compare = { ...(box ? { box } : {}), ...(latest ? { commit: latest } : {}), commits: git.commits.length, files: text.files, why: text.why, before: text.before, after: text.after, by: text.by }
+    update(repo, capture.id, { compare })
+  }
+}
+
 function update(repo: Repo, id: string, patch: Partial<Capture>) {
   const run = importRun(repo)!
   const item = run.captures.find(c => c.id === id)

@@ -463,6 +463,22 @@ function opencode(turn: Turn): Promise<void> {
 
 const adapters: Record<Provider, (turn: Turn) => Promise<void>> = { claude, codex, opencode, grok }
 
+/** One turn with no tools and no conversation, for text Declar keeps (the review loop's why, design answer 14 Dec 08:30):
+ *  the agent's whole answer, or an error when it fails or runs past `ms` */
+export async function textTurn(repo: Repo, provider: Provider, text: string, instructions: string, pictures: { name: string; png: Buffer }[], ms: number) {
+  const cwd = join(dataPath, 'runtime', 'review-' + provider)
+  mkdirSync(join(cwd, 'images'), { recursive: true })
+  const images = pictures.map(picture => {
+    const path = join(cwd, 'images', picture.name.replace(/[^\w.-]+/g, '_') + '.png')
+    writeFileSync(path, picture.png)
+    return { path, data: picture.png.toString('base64'), media: 'image/png' }
+  })
+  let said = ''
+  await adapters[provider]({ repo, cwd, text, base: '', useSystem: false, instructions, signal: AbortSignal.timeout(ms), images,
+    emit: event => { if (event.type === 'delta') said += event.text } })
+  return said
+}
+
 export function stopRun(repo: Repo, thread: string) { runs.get(repo.id + ':' + thread)?.abort() }
 /** Remove from Declar (D065): a running answer in that project stops and leaves nothing behind */
 export function stopRuns(repoId: string) { for (const [key, run] of runs) if (key.startsWith(repoId + ':')) run.abort('removed') }

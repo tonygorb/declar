@@ -23,7 +23,7 @@ import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus
 import { outsideTools } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { allRuns, limitsOf } from './usage.ts'
-import { approveAll, reviewFile, reviewOf } from './review.ts'
+import { approveAll, approveScreen, baselineFile, rejectScreen, reviewFile, reviewOf } from './review.ts'
 import { afterApply, answerLibrary, duplicateLibrary, keepLibraryToken, olderRelease, updateLibrary, updatePreview, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
 function json(res: ServerResponse, value: unknown, status = 200) {
@@ -185,6 +185,15 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' })
           return createReadStream(path).pipe(res)
         }
+        if (action === 'baseline') {
+          // A screen's approved image, the Before of a screen In review (sc-review-compare)
+          const id = z.string().regex(/^[a-z0-9-]+$/).parse(url.searchParams.get('id'))
+          const capture = importRun(repo)?.captures.find(item => item.id === id)
+          const path = capture && baselineFile(repo, capture)
+          try { if (!path || !statSync(path).isFile()) return res.writeHead(404).end() } catch { return res.writeHead(404).end() }
+          res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' })
+          return createReadStream(path).pipe(res)
+        }
         if (action === 'publish') return json(res, await previewPublish(repo))
         if (action === 'export') {
           const format = z.enum(['json', 'resolver', 'css', 'md']).parse(url.searchParams.get('format')) as ExportFormat
@@ -233,6 +242,16 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'figma-answer') { const input = z.object({ id: z.uuid(), ask: z.enum(['modes', 'hidden']), value: z.string().max(20) }).parse(payload); return json(res, answerUpload(repo, input.id, input.ask, input.value)) }
         if (action === 'import-retry') return json(res, retryCapture(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
         if (action === 'import-again') { const input = z.object({ thread: z.uuid().optional(), behind: z.boolean().optional() }).parse(payload ?? {}); return json(res, captureAgain(repo, input.thread, input.behind)) }
+        if (action === 'screen-approve' || action === 'screen-reject') {
+          // A person approves or rejects a screen In review (sc-review-compare, sc-review-reject)
+          const input = z.object({ id: z.string().regex(/^[a-z0-9-]+$/), note: z.string().max(2000).optional(), spot: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional() }).parse(payload)
+          const run = importRun(repo), capture = run?.captures.find(item => item.id === input.id)
+          if (!run || !capture) throw new Error('This capture is gone. Capture again.')
+          const by = getSettings().profile.name || undefined
+          if (action === 'screen-approve') approveScreen(repo, capture, by)
+          else rejectScreen(repo, capture, input.note ?? '', input.spot, by)
+          return json(res, { review: reviewOf(repo, run.captures) })
+        }
         if (action === 'import-question') { const input = z.object({ id: z.string().max(200), answer: z.string().max(40) }).parse(payload); return json(res, answerQuestion(repo, input.id, input.answer)) }
         if (action === 'check') {
           // One line per step as it starts and ends (sc-check-working), then the run

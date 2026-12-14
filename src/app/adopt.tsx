@@ -14,7 +14,7 @@ import { ChangeCard } from './conversation.tsx'
 import { Icon } from './icons.tsx'
 import { css, plural, totalsAfter } from './model.ts'
 import { href } from './route.ts'
-import { FloatBar, Mark, PageHead, cx } from './shell.tsx'
+import { ChangeBar, FloatBar, Mark, PageHead, cx } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
 import { TokenName } from './areas-parts.tsx'
 import { Empty } from './states.tsx'
@@ -342,6 +342,8 @@ export function ScreenPage({ workspace, state, id, checks, onFix }: { workspace:
   const item = run?.captures.find(c => c.id === id)
   if (!run || !item) return <><PageHead title="Screens" up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={run === undefined ? '' : 'This capture is gone. Capture again.'} /><div className="body" /></>
   const marks = item.marks ?? { title: '', tokens: [], components: [], findings: [] }
+  // In review with its before and after: the compare page (sc-review-compare)
+  if (state.review?.states[item.id] === 'in-review' && item.compare && item.file) return <ScreenCompare repo={repo} run={run} item={item} compare={item.compare} checks={checks} onDone={state.load} />
   const pending = workspace.proposals.find(p => p.id === run.proposal && p.status === 'pending')
   const system: System = pending ? safeApply(workspace.system, pending) : workspace.system
   const siblings = run.captures.filter(c => c.path === item.path && c.status === 'done')
@@ -349,10 +351,12 @@ export function ScreenPage({ workspace, state, id, checks, onFix }: { workspace:
   const canFix = workspace.initialized && !pending
   const fix = async () => { setDrafting(true); setError(''); try { await onFix(marks.findings.map(f => f.id)) } catch (e) { setError((e as Error).message) } finally { setDrafting(false) } }
   const acts = marks.findings.length > 0 && <button className="d-btn primary" disabled={!canFix || drafting} title={canFix ? undefined : 'Apply the import first'} onClick={() => void fix()}>Draft {plural(marks.findings.length, 'fix', 'fixes')}</button>
+  // sc-app-screen (Approved): the screen's review state leads the line, "Approved · Light · 3 findings"
+  const reviewed = state.review?.states[item.id]
   // sc-app-screen (Approved) lists every token the screen reads under "Tokens N", with no "N more" row (recheck-3378320 a)
   const top = marks.tokens
   return <>
-    <PageHead title={item.name} up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={item.mode + ' · ' + findingsLine(marks.findings.length)} acts={acts || undefined} />
+    <PageHead title={item.name} up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={reviewed ? <><span className={cx('d-status', { approved: 'ok', 'in-review': 'rv', rejected: 'no' }[reviewed])}>{{ approved: 'Approved', 'in-review': 'In review', rejected: 'Rejected' }[reviewed]}</span><span className="dim">&nbsp;· {item.mode} · {findingsLine(marks.findings.length)}</span></> : item.mode + ' · ' + findingsLine(marks.findings.length)} acts={acts || undefined} />
     <div className="body">
       {item.status !== 'done' || !item.file ? <div className="tile wait"><div className="ph">{item.error || 'Capturing'}</div></div> : <div className="one">
         <div className="tile"><div className="frame"><img className="shot" src={captureSrc(repo, item, run)} alt={item.name} />
@@ -374,6 +378,65 @@ export function ScreenPage({ workspace, state, id, checks, onFix }: { workspace:
     <FloatBar seg={siblings.length > 1 ? siblings.map(c => c.mode) : undefined} on={item.mode} onSeg={mode => { const next = siblings.find(c => c.mode === mode); if (next) location.hash = href({ page: 'project', id: repo, area: 'screens', view: next.id }) }} checks={checks} />
   </>
 }
+const reviewApi = {
+  approve: (repo: string, id: string) => request<{ review: ReviewInfo }>(scope(repo) + '/screen-approve', { id }),
+  reject: (repo: string, id: string, note: string, spot?: { x: number; y: number }) => request<{ review: ReviewInfo }>(scope(repo) + '/screen-reject', { id, note, ...(spot ? { spot } : {}) })
+}
+
+/** One file of "What changed", open by default as the frame draws it: its lines from git, with Declar's few words (sc-review-compare) */
+function ChangedFileRow({ file, first }: { file: NonNullable<Capture['compare']>['files'][number]; first: boolean }) {
+  const [open, setOpen] = useState(first)
+  const icon = /\.(css|scss|less)$/.test(file.path) ? 'file-css' : file.path.endsWith('.json') ? 'file-text' : 'file-code'
+  return <div className="pfw"><button className="pf" aria-expanded={open} onClick={() => setOpen(!open)}><span className="pi"><Icon name={icon} size={14} /></span><b>{file.path}</b><small title={file.note}>{file.note}</small>
+    <span className="cv"><Icon name={open ? 'caret-up' : 'caret-down'} size={12} /></span></button>
+    {open && <div className="pfx"><div className="dblk"><div className="dh"><Icon name={icon} size={14} /><b>{file.path}</b><span className="sp" /><span className="st"><i className="p">+{file.added}</i> <i className="m">−{file.removed}</i></span></div>
+      {file.lines.map((line, i) => <div key={i} className={cx('dl', line.mark === '+' && 'add', line.mark === '-' && 'del')}><span className="no">{line.a ?? ''}</span><span className="no">{line.b ?? ''}</span><span className="mk">{line.mark === '-' ? '−' : line.mark.trim()}</span><code>{line.text}</code></div>)}</div></div>}</div>
+}
+
+/** A screen In review: Before (Approved) and After side by side, the changed area outlined, why, and what changed; Approve makes
+ *  After the baseline, Reject pins a note to a spot (sc-review-compare, sc-review-reject) */
+function ScreenCompare({ repo, run, item, compare, checks, onDone }: { repo: string; run: ImportRun; item: Capture; compare: NonNullable<Capture['compare']>; checks?: string; onDone: () => Promise<void> }) {
+  const [view, setView] = useState('Side by side')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  // Reject: the pin starts at the middle of the changed area and moves to wherever the person clicks on After (Vercel Comments)
+  const box = compare.box
+  const [spot, setSpot] = useState<{ x: number; y: number }>()
+  const [note, setNote] = useState('')
+  const act = async (promise: Promise<unknown>) => { setBusy(true); setError(''); try { await promise; setSpot(undefined); setNote(''); await onDone() } catch (e) { setError((e as Error).message) } finally { setBusy(false) } }
+  const rejecting = !!spot
+  const startReject = () => { setView(view === 'Before' ? 'Side by side' : view); setSpot(box ? { x: box.x + box.w / 2, y: box.y + box.h / 2 } : { x: 50, y: 50 }) }
+  const place = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!rejecting || (event.target as HTMLElement).closest('.note')) return
+    const r = event.currentTarget.getBoundingClientRect()
+    setSpot({ x: Math.round((event.clientX - r.left) / r.width * 10000) / 100, y: Math.round((event.clientY - r.top) / r.height * 10000) / 100 })
+  }
+  const chg = box && <span className="chg" style={{ left: box.x + '%', top: box.y + '%', width: box.w + '%', height: box.h + '%' }} />
+  const lines = compare.files.reduce((n, f) => n + f.added + f.removed, 0)
+  const acts = <><button className="d-btn quiet" disabled={busy || rejecting} onClick={startReject}>Reject</button><button className="d-btn primary" disabled={busy || rejecting} onClick={() => void act(reviewApi.approve(repo, item.id))}>Approve</button></>
+  const line = <><span className="d-status rv">In review</span><span className="dim">&nbsp;· {compare.commit ? 'changed by ' + compare.commit.short + ', not made in Declar' : 'changed outside Declar, not committed yet'}</span></>
+  const before = <div className="cc"><div className="cl"><b>Before</b><small>Approved</small></div><div className="cv2"><div className="frame"><img className="shot" src={scope(repo) + '/baseline?id=' + item.id + '&v=' + encodeURIComponent(run.finished || run.started)} alt={item.name + ', approved'} />{chg}</div></div><div className="cf">{compare.before}</div></div>
+  const after = <div className="cc"><div className="cl"><b>After</b><small>{compare.commit?.short ?? 'Not committed'}</small></div><div className="cv2"><div className={cx('frame', rejecting && 'picking')} onClick={place}><img className="shot" src={captureSrc(repo, item, run)} alt={item.name} />{chg}
+    {spot && <><span className="npin" style={{ left: spot.x + '%', top: spot.y + '%' }} />
+      <div className="note" style={{ left: 'clamp(0px, calc(' + spot.x + '% - 136px), calc(100% - 272px))', top: 'calc(' + spot.y + '% + 14px)' }}><div className="hd">Why reject it?</div>
+        <textarea className="ta" autoFocus value={note} maxLength={2000} placeholder="What should change" aria-label="Why reject it?" onChange={e => setNote(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setSpot(undefined) }} />
+        <div className="acts"><button className="d-btn" disabled={busy} onClick={() => { setSpot(undefined); setNote('') }}>Cancel</button><button className="d-btn primary" disabled={busy || !note.trim()} onClick={() => void act(reviewApi.reject(repo, item.id, note, { x: spot.x / 100, y: spot.y / 100 }))}>Reject</button></div></div></>}
+  </div></div><div className="cf">{compare.after}</div></div>
+  return <>
+    <PageHead title={item.name} up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={line} acts={acts} />
+    <div className="body">
+      <div className={cx('cmp', view !== 'Side by side' && 'solo')}>{view !== 'After' && before}{view !== 'Before' && after}</div>
+      {error && <p className="d-err">{error}</p>}
+      <div className="blk"><div className="why">{compare.why}</div></div>
+      {compare.files.length > 0 && <div className="blk"><h2 className="s">What changed<small>{plural(compare.files.length, 'file')}, {plural(lines, 'line')}</small></h2>
+        <div className="pfl">{compare.files.map((file, i) => <ChangedFileRow key={file.path} file={file} first={i === 0} />)}</div></div>}
+    </div>
+    {/* On a phone Reject and Approve sit in the change bar (sc-phone-change), the view switch just above it */}
+    <ChangeBar>{acts}</ChangeBar>
+    <FloatBar seg={['Side by side', 'Before', 'After']} on={view} onSeg={setView} checks={checks} />
+  </>
+}
+
 function safeApply(system: System, proposal: Proposal) { try { return applyChanges(system, proposal.changes) } catch { return system } }
 
 // ---------- The import's proposal: one change, grouped by area; questions only where Declar can't decide

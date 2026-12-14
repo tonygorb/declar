@@ -18,3 +18,24 @@
 /* Phones: Screens' four filters and the findings count share the bar; the filters scroll sideways rather than run under it */
 .phone .fb .seg { min-width: 0; max-width: calc(100% - 132px); overflow-x: auto; scrollbar-width: none; } .phone .fb .seg::-webkit-scrollbar { display: none; }
 .phone .fb .seg > * { flex: none; } .phone .fb .fr { flex: none; }
+/* Before and after: the change page's compare stage (.cmp, approved), holding the two captures (Chromatic, Percy) */
+.cmp .cv2:has(.shot) { height: auto; display: block; } .cmp .frame { position: relative; }
+.chg { position: absolute; border-radius: 4px; box-shadow: 0 0 0 2px var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.cmp .cc:first-child .chg { box-shadow: 0 0 0 1.5px var(--ink-4); background: none; }
+/* A note pinned to a spot (Vercel Comments) */
+.npin { position: absolute; width: 22px; height: 22px; border-radius: 50% 50% 50% 2px; transform: translate(-2px, -20px); background: var(--danger); box-shadow: 0 0 0 2px var(--page), 0 2px 6px var(--black-a8); }
+.npin.ink { background: var(--ink); }
+.note { position: absolute; z-index: 3; width: 272px; border-radius: var(--r-object); background: var(--object); box-shadow: var(--elev-dialog); padding: var(--space-3); display: grid; gap: var(--space-2-5); }
+.note .ta { min-height: 64px; border-radius: var(--r-inner); background: var(--window); padding: var(--space-2) var(--space-2-5); font: var(--type-body); }
+.note .hd { display: flex; align-items: center; gap: var(--space-2); font: var(--type-label-strong); } .note .hd small { font: var(--type-label); color: var(--ink-3); margin-left: auto; }
+.note .acts { display: flex; justify-content: flex-end; gap: var(--space-1-5); }
+/* The frame draws the note's field as text with a caret: here it is the real field, with no border of its own */
+.note textarea.ta { display: block; width: 100%; box-sizing: border-box; border: 0; outline: 0; resize: none; color: var(--ink); }
+/* Before or After alone fills the stage (the floating bar's Side by side / Before / After) */
+.cmp.solo { grid-template-columns: minmax(0, 1fr); }
+.cmp .frame.picking { cursor: crosshair; }
+/* Phones (the frames draw desktop only): Reject and Approve in the change bar (sc-phone-change), the floating bar above it, and
+   while a note is open After alone, so the note fits beside the spot */
+.phone:has(.d-cbar) .fb { bottom: calc(68px + env(safe-area-inset-bottom)); }
+.phone:has(.d-cbar):has(.fb) .body { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+.phone .cmp:has(.note) { grid-template-columns: minmax(0, 1fr); } .phone .cmp:has(.note) .cc:first-child:not(:only-child) { display: none; }

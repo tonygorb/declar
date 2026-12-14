@@ -26,7 +26,7 @@ export type Review = z.infer<typeof reviewSchema>
 export type ScreenReview = z.infer<typeof screen>
 export type ReviewState = 'approved' | 'in-review' | 'rejected'
 /** What a capture record carries for the review (server/adopt.ts Capture) */
-export type Captured = { path: string; mode: string; status: string; file?: string; commit?: string; pixels?: string }
+export type Captured = { path: string; mode: string; status: string; file?: string; commit?: string; pixels?: string; marks?: { findings: { label: string }[] } }
 
 /** The repo's HEAD, or undefined in a repo with no commit yet */
 export function headCommit(repo: Pick<Repo, 'path'>) {
@@ -67,6 +67,11 @@ export function baselineFile(repo: Pick<Repo, 'id'>, capture: Pick<Captured, 'pa
   return join(captureDir(dataPath, repo as Repo), 'baselines', slug + '.png')
 }
 
+/** Check's findings on a screen's approved capture, as labels; none known for a baseline approved before they were kept */
+export function baselineFindings(repo: Pick<Repo, 'id'>, capture: Pick<Captured, 'path' | 'mode'>): string[] | undefined {
+  try { return z.object({ findings: z.array(z.string()) }).parse(JSON.parse(readFileSync(baselineFile(repo, capture).replace(/\.png$/, '.json'), 'utf8'))).findings } catch { return undefined }
+}
+
 function done(capture: Captured): asserts capture is Captured & { pixels: string; file: string } {
   if (capture.status !== 'done' || !capture.file || !capture.pixels) throw new Error('That screen has no capture to review. Capture it first.')
 }
@@ -77,6 +82,8 @@ export function approveScreen(repo: Pick<Repo, 'id' | 'path'>, capture: Captured
   const file = baselineFile(repo, capture)
   mkdirSync(join(file, '..'), { recursive: true })
   copyFileSync(join(captureDir(dataPath, repo as Repo), capture.file), file)
+  // Check's findings on the approved capture, so a later capture can say which went away and which are new (sc-review-compare)
+  writeFileSync(file.replace(/\.png$/, '.json'), JSON.stringify({ findings: (capture.marks?.findings ?? []).map(f => f.label) }) + '\n')
   const review = readReview(repo)
   const approved = { ...(capture.commit ? { commit: capture.commit } : {}), pixels: capture.pixels, at: new Date().toISOString(), ...(by ? { by } : {}) }
   const others = review.screens.filter(item => !same(item, capture))
