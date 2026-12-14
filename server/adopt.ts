@@ -20,7 +20,7 @@ import { importCounts, summaryText, type SummaryFacts } from '../shared/changes.
 import { inSystemNames } from '../shared/figma-names.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
-import { withAliases } from './capture.ts'
+import { aliasChains, withAliases } from './capture.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { headCommit, reviewOf, sinceCapture } from './review.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
@@ -602,7 +602,7 @@ function probeFor(repo: Repo, run: ImportRun): { probe: Probe; findings: Finding
   const findings = check(after, sources(repo)).findings.filter(f => f.kind === 'hard-coded')
   return {
     findings,
-    probe: { vars, components, findings: findings.map(f => ({ id: f.id, label: f.title, why: f.places![0].file + ':' + f.places![0].line + ' · ' + f.action, selectors: [...new Set(f.places!.map(p => p.selector))].slice(0, 20) })) }
+    probe: { vars, through: aliasChains(after.tokens), components, findings: findings.map(f => ({ id: f.id, label: f.title, why: f.places![0].file + ':' + f.places![0].line + ' · ' + f.action, selectors: [...new Set(f.places!.map(p => p.selector))].slice(0, 20) })) }
   }
 }
 

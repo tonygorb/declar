@@ -349,7 +349,8 @@ export function ScreenPage({ workspace, state, id, checks, onFix }: { workspace:
   const canFix = workspace.initialized && !pending
   const fix = async () => { setDrafting(true); setError(''); try { await onFix(marks.findings.map(f => f.id)) } catch (e) { setError((e as Error).message) } finally { setDrafting(false) } }
   const acts = marks.findings.length > 0 && <button className="d-btn primary" disabled={!canFix || drafting} title={canFix ? undefined : 'Apply the import first'} onClick={() => void fix()}>Draft {plural(marks.findings.length, 'fix', 'fixes')}</button>
-  const top = marks.tokens.slice(0, 5)
+  // sc-app-screen (Approved) lists every token the screen reads under "Tokens N", with no "N more" row (recheck-3378320 a)
+  const top = marks.tokens
   return <>
     <PageHead title={item.name} up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={item.mode + ' · ' + findingsLine(marks.findings.length)} acts={acts || undefined} />
     <div className="body">
@@ -363,8 +364,7 @@ export function ScreenPage({ workspace, state, id, checks, onFix }: { workspace:
             <div className="u" key={c.name} onMouseEnter={() => setOn('c' + i)} onMouseLeave={() => setOn('')}><span className="pin">{i + 1}</span><span>{c.name}</span><span className="n">{c.count}</span></div>)}</section>}
           <section><h4>Tokens<small>{marks.tokens.length}</small></h4>{top.map(t =>
             <div className="u" key={t.key}>{system.tokens[t.key]?.type === 'color' ? <span className="hx2"><i style={{ background: css(system, t.key) }} /></span> : <span className="hx2"><i className="nc" /></span>}<span>{t.key}</span><span className="n">{t.count}</span></div>)}
-            {marks.tokens.length > top.length && <div className="u more"><span className="dim">{plural(marks.tokens.length - top.length, 'more token')}</span></div>}
-            {!marks.tokens.length && <div className="u"><span className="dim">No rule on this page reads a token</span></div>}</section>
+                        {!marks.tokens.length && <div className="u"><span className="dim">No rule on this page reads a token</span></div>}</section>
           {marks.findings.length > 0 && <section><h4>Findings<small>{marks.findings.length}</small></h4>{marks.findings.map((f, i) =>
             <div className="u" key={f.id} onMouseEnter={() => setOn('f' + i)} onMouseLeave={() => setOn('')}><span className="pin warn">{letter(i)}</span><div className="tx">{f.label}<em className="wy">{f.why}</em></div></div>)}</section>}
           {error && <p className="d-err">{error}</p>}

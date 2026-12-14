@@ -23,3 +23,9 @@ test('an app variable that reads a token variable, through any chain, counts as 
   assert.equal(out['--mix'], undefined)
   assert.equal(out['--loop-a'], undefined)
 })
+
+test('a token that points at another (color.action → color.brand) passes its uses on, through its chain', async () => {
+  const { aliasChains } = await import('../server/capture.ts')
+  assert.deepEqual(aliasChains({ 'color.action': { value: '{color.brand}' }, 'color.brand': { value: '#c50f1f' }, 'color.link': { value: '{color.action}' }, 'a': { value: '{b}' }, 'b': { value: '{a}' } }),
+    { 'color.action': ['color.brand'], 'color.link': ['color.action', 'color.brand'], a: ['b'], b: ['a'] })
+})

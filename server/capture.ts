@@ -181,7 +181,8 @@ export type Marks = {
   components: { name: string; count: number; at?: Box }[]
   findings: { id: string; label: string; why: string; at?: Box }[]
 }
-export type Probe = { vars: Record<string, string>; components: { name: string; selector: string }[]; findings: { id: string; label: string; why: string; selectors: string[] }[] }
+export type Probe = { vars: Record<string, string>
+  /** A token that points at others (color.action → color.brand): an element reading it uses those too (usability recheck-3378320) */ through?: Record<string, string[]>; components: { name: string; selector: string }[]; findings: { id: string; label: string; why: string; selectors: string[] }[] }
 
 export const viewport = { width: 1440, height: 900 }
 
@@ -203,6 +204,18 @@ export function withAliases(vars: Record<string, string>, css: string[]) {
     let at = name
     for (let i = 0; i < 12 && alias.has(at) && !Object.hasOwn(vars, at); i++) at = alias.get(at)!
     if (Object.hasOwn(vars, at)) out[name] = vars[at]
+  }
+  return out
+}
+
+/** Each alias token's chain of targets in a system's tokens ({color.brand} → color.brand, and on), for Probe.through */
+export function aliasChains(tokens: Record<string, { value?: unknown }>) {
+  const ref = (value: unknown) => typeof value === 'string' && /^\{[^}]+\}$/.test(value) ? value.slice(1, -1) : undefined
+  const out: Record<string, string[]> = {}
+  for (const key of Object.keys(tokens)) {
+    const chain: string[] = []
+    for (let at = ref(tokens[key].value); at && Object.hasOwn(tokens, at) && !chain.includes(at) && at !== key && chain.length < 12; at = ref(tokens[at].value)) chain.push(at)
+    if (chain.length) out[key] = chain
   }
   return out
 }
@@ -255,9 +268,11 @@ function mark(probe: Probe): Marks {
     const names = [...text.matchAll(/var\(\s*(--[\w-]+)/g)].map(m => m[1]).filter(name => probe.vars[name])
     if (!names.length || /^\s*(:root|html|\*)\s*$/.test(rule.selectorText)) continue
     const elements = all(rule.selectorText)
-    for (const name of names) { const set = counts.get(name) ?? new Set(); elements.forEach(el => set.add(el)); counts.set(name, set) }
+    // Counted per token, not per variable: an app alias (--color-action: var(--color-brand)) and the token's own variable add
+    // up to one count for the token, each element once (usability recheck-3378320)
+    for (const name of names) for (const key of [probe.vars[name], ...(probe.through?.[probe.vars[name]] ?? [])]) { const set = counts.get(key) ?? new Set(); elements.forEach(el => set.add(el)); counts.set(key, set) }
   }
-  const tokens = [...counts].map(([name, set]) => ({ key: probe.vars[name], count: set.size })).filter(t => t.count).sort((a, b) => b.count - a.count)
+  const tokens = [...counts].map(([key, set]) => ({ key, count: set.size })).filter(t => t.count).sort((a, b) => b.count - a.count)
   const components = probe.components.map(c => { const els = all(c.selector); return { name: c.name, count: els.length, ...(els[0] ? { at: at(els[0]) } : {}) } }).filter(c => c.count)
   const findings = probe.findings.map(f => { const el = f.selectors.flatMap(all)[0]; return el ? { id: f.id, label: f.label, why: f.why, at: at(el) } : undefined }).filter((f): f is NonNullable<typeof f> => !!f)
   return { title: document.title, tokens, components, findings }
