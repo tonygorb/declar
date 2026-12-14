@@ -300,6 +300,7 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('All')
   const [adding, setAdding] = useState(false)
+  const [approving, setApproving] = useState(false)
   const repo = workspace.repo.id
   if (run === undefined) return <div className="body" />
   const states = state.review?.states ?? {}
@@ -313,6 +314,8 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
     .filter(c => filter === 'All' || (filter === 'With findings' ? (c.marks?.findings.length ?? 0) > 0 : filter === 'Not captured' ? c.status === 'failed' : states[c.id] === stateOf[filter]))
     .map((c, i) => [c, i] as const).sort((a, b) => reviewed ? order(a[0]) - order(b[0]) || a[1] - b[1] : 0).map(([c]) => c)
   const since = state.review?.since
+  const goneCount = state.review?.gone.length ?? 0
+  const waits = Object.values(states).filter(v => v === 'in-review' || v === 'new').length + goneCount
   const waiting = !run || run.status === 'asking' || run.status === 'wont-start' || run.status === 'starting' || (run.status === 'capturing' && !run.captures.length)
   const failed = run?.captures.some(c => c.status === 'failed')
   const total = run ? new Set(run.captures.flatMap(c => c.marks?.findings.map(f => f.id) ?? [])).size : 0
@@ -327,6 +330,10 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
       {since && !waiting && !busy(run) && <div className="behind"><Icon name="git-commit" size={16} /><span>Your app changed since the last capture</span>
         <small title={since.commits[0] ? since.commits[0].short + ' ' + since.commits[0].subject : undefined}>{plural(since.count, 'commit')}{since.commits[0] ? ' · ' + since.commits[0].short + ' ' + since.commits[0].subject : ''}</small><span className="sp" />
         <button className="d-btn primary" onClick={() => void onAgain(true)}>Capture</button></div>}
+      {/* sc-review-big (D104): more than one screen waits, so one row approves them all; no percentage threshold */}
+      {waits > 1 && !waiting && !busy(run) && <div className="behind many"><Icon name="stack" size={16} /><div className="tx"><b>Most of your app changed</b>
+        <small>Approve all keeps the new captures as the baseline{goneCount ? ' and removes the ' + goneCount + ' not found' : ''}.</small></div><span className="sp" />
+        <button className="d-btn primary" disabled={approving} onClick={() => { setApproving(true); void reviewApi.approveAll(repo).then(() => state.load()).finally(() => setApproving(false)) }}>Approve all</button></div>}
       {!run ? <div className="d-empty"><Icon name="app-window" /><span>Declar captures your app’s pages when it imports from code.</span><span className="sp" /><button className="d-btn on-window" onClick={onImport}>Import from code</button></div>
         : waiting && !run.captures.length ? <div className="sgrid">{[0, 1, 2, 3].map(i => <div className="sitem" key={i}><div className="tile wait"><div className="ph" /></div><div className="meta"><b>&nbsp;</b></div></div>)}</div>
         : !run.captures.length ? <div className="d-empty"><Icon name="app-window" /><span>{run.steps.some(s => s.text === 'Skipped screens') ? 'Screens were skipped for this import.' : 'No pages were captured.'}</span><span className="sp" /><button className="d-btn on-window" onClick={() => void onAgain()}>Capture again</button></div>
@@ -399,7 +406,8 @@ export function ScreenPage({ workspace, state, id, checks, onFix, onRedo, redoin
 const reviewApi = {
   approve: (repo: string, id: string) => request<{ review: ReviewInfo }>(scope(repo) + '/screen-approve', { id }),
   reject: (repo: string, id: string, note: string, spot?: { x: number; y: number }) => request<{ review: ReviewInfo }>(scope(repo) + '/screen-reject', { id, note, ...(spot ? { spot } : {}) }),
-  apply: (repo: string, id: string) => request<{ review: ReviewInfo }>(scope(repo) + '/screen-apply', { id })
+  apply: (repo: string, id: string) => request<{ review: ReviewInfo }>(scope(repo) + '/screen-apply', { id }),
+  approveAll: (repo: string) => request<{ review: ReviewInfo }>(scope(repo) + '/screens-approve-all', {})
 }
 
 /** One file of "What changed", open by default as the frame draws it: its lines from git, with Declar's few words (sc-review-compare) */

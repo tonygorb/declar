@@ -95,3 +95,5 @@ button.d-prop.go { width: 100%; border: 0; margin: 0; font: inherit; color: inhe
 .d-status.nw::before { background: var(--warn); } .d-status.nf::before { background: var(--ink-4); }
 .sitem .meta .d-status.nw { color: var(--ink); font: var(--type-label-strong); }
 .sitem.gone .tile img { opacity: .32; filter: grayscale(1); }
+/* More than one screen waits (sc-review-big): the row's two lines, and Approve all */
+.behind.many { align-items: center; } .behind.many .tx { display: grid; gap: 2px; min-width: 0; } .behind.many .tx b { font: var(--type-body-strong); }

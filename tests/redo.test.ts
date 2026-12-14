@@ -97,3 +97,16 @@ test('D104: a page with no baseline is New; an approved page the capture did not
   assert.deepEqual(info.gone, [{ path: '/old-page', mode: 'Light', name: 'Old page' }, { path: '/old-page', mode: 'Dark', name: 'Old page, Dark' }])
   assert.deepEqual(review.reviewOf({ path }, [...captures, { id: 'p2-light', path: '/x', mode: 'Light', status: 'waiting' }]).gone, [])
 })
+
+test('Approve all keeps every In review and New capture as the baseline and drops the Not found screens; Rejected stays', () => {
+  const pixels = 'a'.repeat(64)
+  writeFileSync(join(path, '.declar', 'review.json'), JSON.stringify({ version: 1, screens: [
+    { path: '/', mode: 'Light', approved: { pixels: 'b'.repeat(64), at: '2026-12-14T00:00:00Z' } },
+    { path: '/about', mode: 'Light', rejected: { pixels, at: '2026-12-14T00:00:00Z', note: 'Too small.' } },
+    { path: '/old-page', mode: 'Light', approved: { pixels, at: '2026-12-14T00:00:00Z' } }] }))
+  const captures = [{ ...capture, pixels }, { ...capture, id: 'p1-light', path: '/about', pixels }, { ...capture, id: 'p2-light', path: '/new', pixels }]
+  review.approveWaiting(repo, captures)
+  const after = review.reviewOf(repo, captures)
+  assert.deepEqual(after.states, { 'p0-light': 'approved', 'p1-light': 'rejected', 'p2-light': 'approved' })
+  assert.deepEqual(after.gone, [])
+})

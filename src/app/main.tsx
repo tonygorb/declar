@@ -483,6 +483,8 @@ function App() {
         else if (action === 'check') { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }
         // Add tokens on a blank system: Color › Tokens with Add token open (sc-add-token), since there are no rows yet
         else if (action === 'add-token:color') { go({ page: 'project', id: workspace.repo.id, area: 'color', view: 'tokens' }); areaUi.setDialog('add-token:color') }
+        // sc-review-big: the app's styles changed since the last capture, so the system may be behind its code (D091: merges)
+        else if (action === 'import-code') openCode(workspace.repo)
         else if (action.startsWith('open:')) go({ page: 'project', id: workspace.repo.id, area: action.slice(5) as Area })
         else if (action === 'apply') { const draft = draftOf(workspace); if (draft) void applyDraft(draft.id, 'Apply') }
         // D066: the draft goes back to before the last follow-up; still one change

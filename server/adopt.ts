@@ -322,7 +322,8 @@ export type ImportRun = {
   /** Capture again (design answer, 13 Dec 18:46): only the screens again. The import's own conversation stays as it was
    *  (history); progress shows on Screens; the line at the end, and any question, go to the conversation open when it began. */
   recapture?: { thread: string; started: string; history: Pick<ImportRun, 'steps' | 'status' | 'started' | 'finished' | 'captures'> & { ask?: ImportRun['ask']; error?: string; output?: string; install?: string }; before: Record<string, string>; line?: string
-    /** Started from "Your app changed since the last capture" (sc-review-behind): the commits it was behind by */ behind?: number }
+    /** Started from "Your app changed since the last capture" (sc-review-behind): the commits it was behind by, from this one */ behind?: number; from?: string }
+  /** Pages added by address (Add screen, D104): kept in the list, so Capture again captures them too, as Percy's list of pages */ added?: { path: string; name: string }[]
   /** A JavaScript tokens package to read once the install the card asks for has run (D097) */ pending?: string
   captures: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; questions: Question[]; changes: Change[]; summary: string; /** What the summary says, written out again when read */ facts?: SummaryFacts
   source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[]; /** Every file read, when there was more than one, and the file each token came from */ files?: string[]; from?: Record<string, string> }
@@ -637,6 +638,8 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
       run = importRun(repo)!
       // Capture ids name their files: a safe slug of the mode ("sds_light", "SDS Light" → sds-light), as the file route allows
       run.captures = found.map((route, index) => ({ id: 'p' + index + '-' + modeSlug(first), name: route.title || nameOf(route.path), path: route.path, mode: first, status: 'waiting' as const }))
+      // Pages added by address that no link reaches stay on Screens (D104)
+      for (const page of run.added ?? []) if (!run.captures.some(c => c.path === page.path)) run.captures.push({ id: 'p' + run.captures.length + '-' + modeSlug(first), name: page.name, path: page.path, mode: first, status: 'waiting' })
       if (dark && found[0]) run.captures.push({ id: 'p0-' + modeSlug(dark), name: (found[0].title || nameOf(found[0].path)) + ', ' + dark, path: found[0].path, mode: dark, status: 'waiting' })
       save(repo, run)
     }
@@ -677,10 +680,27 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
         // The result only, with "Review <screen>": the commits and the why stay on the compare page (design answer 14 Dec 09:20, a)
         const different = changed.length ? changed.length + ' of ' + plural(done, 'screen') + (changed.length === 1 ? ' looks' : ' look') + ' different: ' + list + '.' : 'None of ' + plural(done, 'screen') + ' looks different.'
         run.recapture.line = 'I captured your app again. ' + different
+        // More than one screen waits (sc-review-big): what changed in a few words, the style files that changed, and Import from
+        // code when they did (D091: it merges, never removes)
+        const fresh = run.captures.filter(c => review.states[c.id] === 'new'), gone = review.gone
+        const big = changed.length + fresh.length + gone.length > 1
+        let styles = ''
+        if (big && run.recapture.from) try {
+          const named = gitSync(repo.path, 'diff', '--name-status', run.recapture.from, 'HEAD', '--', '.', ':(exclude).declar').split('\n').map(line => line.split('\t')).filter(([, path]) => path && /\.(css|scss|sass|less|pcss)$/.test(path))
+          const edited = named.filter(([state]) => state !== 'A').map(([, path]) => path), added = named.filter(([state]) => state === 'A').length
+          const parts = [...edited.slice(0, 2), ...(edited.length > 2 ? [plural(edited.length - 2, 'other CSS file')] : []), ...(added ? [plural(added, 'new CSS file')] : [])]
+          if (parts.length) styles = ' Your styles changed too: ' + (parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts.at(-1) : parts[0]) + ', so your system may be behind your code.'
+        } catch { /* not a commit this repo has: no style line */ }
+        if (big) {
+          const said = [changed.length && plural(changed.length, 'screen') + (changed.length === 1 ? ' looks' : ' look') + ' different', fresh.length && 'I found ' + plural(fresh.length, 'new page'), gone.length && plural(gone.length, 'page') + (gone.length === 1 ? ' wasn’t' : ' weren’t') + ' found'].filter(Boolean) as string[]
+          run.recapture.line = (run.recapture.behind ? 'Your app changed a lot since the last capture: ' + plural(run.recapture.behind, 'commit') + '. I captured it again. ' : 'I captured your app again. ')
+            + (said.length > 1 ? said.slice(0, -1).join(', ') + ', and ' + said.at(-1) : said[0]).replace(/^\w/, c => c.toUpperCase()) + '.' + styles
+        }
         const seconds = Math.max(1, Math.round((Date.now() - Date.parse(run.recapture.started)) / 1000))
         message = { role: 'assistant', text: run.recapture.line, proposals: [], seconds, done: 'Captured ' + plural(done, 'screen'), at: new Date().toISOString(),
           log: run.steps.map(step => ({ label: step.text, detail: step.value ?? '', ...(step.bad ? { bad: true } : {}) })),
-          ...(changed.length ? { next: [{ icon: 'eye', label: 'Review ' + changed[0].name, action: 'screen:' + changed[0].id }] } : {}) }
+          ...(big ? { next: [...(styles ? [{ icon: 'file-code', label: 'Import from code', action: 'import-code' }] : []), { icon: 'eye', label: 'Review screens', action: 'open:screens' }] }
+            : changed.length ? { next: [{ icon: 'eye', label: 'Review ' + changed[0].name, action: 'screen:' + changed[0].id }] } : {}) }
       }
       if (thread) { thread.messages.push(message); saveThread(repo, thread) }
     }
@@ -788,7 +808,8 @@ export function addScreen(repo: Repo, address: string, name?: string) {
   let n = run.captures.length
   while (run.captures.some(c => c.id === 'p' + n + '-' + modeSlug(mode))) n++
   const id = 'p' + n + '-' + modeSlug(mode)
-  save(repo, { ...run, captures: [...run.captures, { id, name: name?.trim() || nameOf(path), path, mode, status: 'waiting' }] })
+  const page = { path, name: name?.trim() || nameOf(path) }
+  save(repo, { ...run, added: [...(run.added ?? []).filter(item => item.path !== path), page], captures: [...run.captures, { id, ...page, mode, status: 'waiting' }] })
   return retryCapture(repo, id)
 }
 
@@ -823,9 +844,9 @@ export function captureAgain(repo: Repo, open?: string, fromBehind?: boolean) {
   const { steps, status, finished, captures, ask, error, output, install } = run
   const history = run.recapture?.history ?? { steps, status, started: run.started, finished, captures, ask, error, output, install }
   // Behind the repo's HEAD when it began (sc-review-behind): its closing message says the app changed (sc-review-changed)
-  let behind: number | undefined
-  try { behind = sinceCapture(repo, run.captures)?.count } catch { behind = undefined }
-  run.recapture = { thread: thread.id, started: new Date().toISOString(), history, before, ...(behind ? { behind } : {}) }
+  let since: ReturnType<typeof sinceCapture>
+  try { since = sinceCapture(repo, run.captures) } catch { since = undefined }
+  run.recapture = { thread: thread.id, started: new Date().toISOString(), history, before, ...(since?.count ? { behind: since.count, from: since.from } : {}) }
   run.started = run.recapture.started
   delete run.finished
   run.captures = []

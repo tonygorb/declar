@@ -25,7 +25,7 @@ import { outsideTools, usageOf } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { allRuns, limitsOf } from './usage.ts'
 import { crop, readPng } from './compare.ts'
-import { approveAll, approveScreen, baselineFile, clearRejected, headCommit, readReview, rejectScreen, reviewFile, reviewOf } from './review.ts'
+import { approveAll, approveScreen, approveWaiting, baselineFile, clearRejected, headCommit, readReview, rejectScreen, reviewFile, reviewOf } from './review.ts'
 const pendingIds = (repo: Repo) => proposalsOf(repo).filter(item => item.status === 'pending').map(item => item.id)
 import { afterApply, answerLibrary, duplicateLibrary, keepLibraryToken, olderRelease, updateLibrary, updatePreview, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
@@ -284,6 +284,12 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           setCapture(repo, id, { redo: undefined })
           try { retryCapture(repo, id) } catch { /* already capturing: that capture takes it */ }
           return json(res, { review: reviewOf(repo, importRun(repo)!.captures, pendingIds(repo)), workspace: workspace(repo) })
+        }
+        if (action === 'screens-approve-all') {
+          const run = importRun(repo)
+          if (!run) throw new Error('There are no screens yet.')
+          approveWaiting(repo, run.captures, getSettings().profile.name || undefined)
+          return json(res, { review: reviewOf(repo, run.captures, pendingIds(repo)) })
         }
         if (action === 'screen-approve' || action === 'screen-reject') {
           // A person approves or rejects a screen In review (sc-review-compare, sc-review-reject)

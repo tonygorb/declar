@@ -140,6 +140,14 @@ export function approveAll(repo: Pick<Repo, 'id' | 'path'>, captures: (Captured 
   for (const capture of captures) if (capture.status === 'done' && capture.file && capture.pixels && !known.some(item => same(item, capture))) approveScreen(repo, capture, by)
 }
 
+/** Approve all (D104, sc-review-big; Chromatic accepts a whole build in one click): every screen In review or New keeps its new
+ *  capture as the baseline, and the Not found ones leave the review. Rejected screens stay as they are: their note waits. */
+export function approveWaiting(repo: Pick<Repo, 'id' | 'path'>, captures: (Captured & { id: string })[], by?: string) {
+  const { states, gone } = reviewOf(repo, captures)
+  for (const capture of captures) if (states[capture.id] === 'in-review' || states[capture.id] === 'new') approveScreen(repo, capture, by)
+  if (gone.length) { const review = readReview(repo); writeReview(repo, { version: 1, screens: review.screens.filter(item => !gone.some(g => g.path === item.path && g.mode === item.mode)) }) }
+}
+
 /** Approve and apply on a redo whose preview couldn't run (design answer 14 Dec 09:20, 1): the draft is applied and the screen
  *  captured in the app, so the rejection no longer stands; the next capture is In review against the approved baseline */
 export function clearRejected(repo: Pick<Repo, 'path'>, capture: Pick<Captured, 'path' | 'mode'>) {
