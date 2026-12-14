@@ -23,7 +23,7 @@ import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus
 import { outsideTools } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { allRuns, limitsOf } from './usage.ts'
-import { afterApply, answerLibrary, duplicateLibrary, keepLibraryToken, olderRelease, updateLibrary, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
+import { afterApply, answerLibrary, duplicateLibrary, keepLibraryToken, olderRelease, updateLibrary, updatePreview, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
 function json(res: ServerResponse, value: unknown, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
@@ -100,6 +100,9 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'GET' && url.pathname === '/api/library') return json(res, libraryIndex().map(entry => ({ ...entry, workspace: libraryWorkspaceId(entry.id) })))
       const library = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)$/)
       if (req.method === 'GET' && library) return json(res, { entry: libraryEntry(library[1]), ...librarySystem(library[1]) })
+      // Duplicate into a folder: does it already hold an older release (sc-library-duplicate-update)? Read only; opens nothing
+      const preview = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)\/update$/)
+      if (req.method === 'GET' && preview) { const path = z.string().min(1).max(4096).parse(url.searchParams.get('path')); return json(res, { update: updatePreview(getRepo(path), preview[1]) ?? null }) }
       // Dropped token files travel as base64 and can be large (a Figma export of nine modes is a few MB)
       const payload = req.method === 'POST' ? await body(req, /^\/api\/(tokens-read|workspace\/[a-f0-9]{24}\/figma)$/.test(url.pathname) ? 81 * 1024 * 1024 : /^\/api\/workspace\/[a-f0-9]{24}\/compose$/.test(url.pathname) ? 40 * 1024 * 1024 : undefined) : undefined
       if (req.method === 'POST' && url.pathname === '/api/choose-folder') return json(res, { path: await chooseFolder(z.object({ prompt: z.enum(['repo', 'system', 'app']).optional() }).parse(payload ?? {}).prompt) })

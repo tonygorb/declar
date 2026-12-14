@@ -49,14 +49,15 @@ export type RepoChoice = ReturnType<typeof useRepoChoice>
 /** The folder row: the repo, its path and what it holds; Change opens this Mac's repos, Choose a folder… and Clone from GitHub… */
 /** `plain`: the folder only, never "Git" or a branch (D056: Start blank and references never say repo or Git) */
 /** `app`: nothing picked reads as D068's "Choose your app’s folder" (Connect to an app) */
-export function SourceRow({ choice, plain, app }: { choice: RepoChoice; plain?: boolean; app?: boolean }) {
+export function SourceRow({ choice, plain, app, release }: { choice: RepoChoice; plain?: boolean; app?: boolean
+  /** The Library release the repo already holds (sc-library-duplicate-update: "~/Projects/ui · Git · main · Primer 11.0.0") */ release?: string }) {
   const { repo, place } = choice
   const folder = (path: string) => path.split('/').filter(Boolean).pop() ?? path
   const [menu, setMenu] = useState(false)
   const close = () => setMenu(false)
   const mac = (choice.list() ?? []).slice(0, 6)
   return <div className="repo" style={{ position: 'relative' }}><span className="oi"><RepoTile /></span>
-    <div><b>{repo ? repo.name : place ? folder(place) : app ? 'Choose your app’s folder' : 'No repo yet'}</b><small>{!repo && place ? 'Saved in ' + home(place) + ' · no app needed yet' : repo ? home(repo.path) + (repo.held ? ' · Has a system · version ' + repo.held : plain ? '' : ' · Git · ' + repo.branch) : app ? '' : 'Any folder with a Git repo'}</small></div>
+    <div><b>{repo ? repo.name : place ? folder(place) : app ? 'Choose your app’s folder' : 'No repo yet'}</b><small>{!repo && place ? 'Saved in ' + home(place) + ' · no app needed yet' : repo ? home(repo.path) + (release ? ' · Git · ' + repo.branch + ' · ' + release : repo.held ? ' · Has a system · version ' + repo.held : plain ? '' : ' · Git · ' + repo.branch) : app ? '' : 'Any folder with a Git repo'}</small></div>
     <button className={cx('d-btn on-window', menu && 'is-press')} aria-expanded={menu} onClick={() => setMenu(!menu)}>{repo || place ? 'Change' : 'Choose'}</button>
     {menu && <Popover className="d-menu srcm" style={{ width: 288 }} close={close}>
       {!!mac.length && <><div className="hd">On this Mac</div>

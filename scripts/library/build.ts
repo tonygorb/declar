@@ -46,7 +46,7 @@ for (const entry of converters) {
     mark: { path, hex: '#' + brand.hex, slug: converted.mark, license: 'Simple Icons ' + iconsVersion + ' (CC0-1.0); the mark belongs to its owner' },
     strip: converted.strip.map(hex).filter(Boolean),
     font: fontToken ? [fontToken[1].value].flat().join(', ') : undefined,
-    counts: { tokens: tokens.length + Object.keys(system.unread ?? {}).length, color: all('color'), typography: all('typography'), spacing: all('spacing'), radius: all('radius') },
+    counts: { tokens: tokens.length + Object.keys(system.unread ?? {}).length, color: all('color'), typography: all('typography'), spacing: all('spacing'), radius: all('radius'), elevation: all('elevation'), motion: all('motion'), other: all('other') },
     modes: system.modes ?? [], aliases: aliasCount(system), roundTrip, bytes: data.length,
     description: system.description
   })

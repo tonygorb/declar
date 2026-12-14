@@ -16,7 +16,7 @@ export type LibraryEntry = {
   id: string; name: string; org: string; kind: string; package: string; license: string; source: string
   mark: { path: string; hex: string; slug: string; license: string }
   strip: string[]; font?: string
-  counts: { tokens: number; color: number; typography: number; spacing: number; radius: number }
+  counts: { tokens: number; color: number; typography: number; spacing: number; radius: number; elevation?: number; motion?: number; other?: number }
   modes: string[]; /** Values kept as aliases (shared/changes.ts aliasCount) */ aliases: number; bytes: number; description: string
   /** The source's values, and how many differ in Declar's export of what it read (the receipt, D072 PRD section 4) */ roundTrip: { values: number; differences: number }
 }
@@ -184,6 +184,16 @@ export function updateLibrary(repo: Repo, id: string, from: string, provider: Pr
   ]
   saveThread(repo, thread)
   return { proposal, thread }
+}
+
+/** What Duplicate would do to a folder that holds an older release of this system (sc-library-duplicate-update): the counts its
+ *  dialog says before anything is made. Undefined for any other folder. */
+export function updatePreview(repo: Repo, id: string) {
+  const from = olderRelease(repo, id)
+  if (!from) return undefined
+  const entry = libraryEntry(id), to = releaseOf(entry)
+  const plan = updatePlan(readSystem(repo).system, { ...librarySystem(id).system, library: { id, version: to } })
+  return { from, to, changes: plan.replaces.length, added: plan.added.length, unchanged: plan.unchanged.length }
 }
 
 /** "Keep current" on a Replaces row, and its Undo: the token's change leaves the pending change, or comes back */

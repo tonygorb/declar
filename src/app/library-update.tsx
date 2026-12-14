@@ -60,8 +60,10 @@ export function LibraryUpdateBody({ system, update, pending, onKeep }: { system:
     return row.before + ' → ' + row.after
   }
   const total = update.replaces.length
+  // The lead is live: what Apply change will update, one fewer for each kept row, as the pending line (PRD D072 section 4)
+  const live = total - update.skip.length
   return <div className="lupd">
-    <p className="lead"><b>{plural(total, 'token')} {total === 1 ? 'changes' : 'change'}</b> and <b>{n(update.added)} {update.added === 1 ? 'is' : 'are'} new</b>.{update.kept ? ` Your own ${n(update.kept)} stay as they are.` : ''}</p>
+    <p className="lead"><b>{plural(live, 'token')} {live === 1 ? 'changes' : 'change'}</b> and <b>{n(update.added)} {update.added === 1 ? 'is' : 'are'} new</b>.{update.kept ? ` Your own ${n(update.kept)} stay as they are.` : ''}</p>
     {modes.length > 1 && <div className="ubar"><div className="d-tabs" role="tablist">
       <button role="tab" aria-selected={scope === 'pair'} className={cx(scope === 'pair' && 'on')} onClick={() => setScope('pair')}>{pair.join(' and ')}<small>{inPair.length}</small></button>
       <button role="tab" aria-selected={scope === 'all'} className={cx(scope === 'all' && 'on')} onClick={() => setScope('all')}>All themes<small>{total}</small></button>

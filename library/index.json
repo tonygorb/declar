@@ -25,7 +25,10 @@
    "color": 1205,
    "typography": 60,
    "spacing": 50,
-   "radius": 46
+   "radius": 46,
+   "elevation": 13,
+   "motion": 30,
+   "other": 84
   },
   "modes": [
    "Light",
@@ -77,7 +80,10 @@
    "color": 288,
    "typography": 38,
    "spacing": 1,
-   "radius": 9
+   "radius": 9,
+   "elevation": 24,
+   "motion": 11,
+   "other": 48
   },
   "modes": [],
   "aliases": 0,

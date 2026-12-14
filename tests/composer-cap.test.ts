@@ -40,3 +40,11 @@ test('a surfaces line counts the failing part of one list', () => {
   assert.equal(surfacesLine(4, 0, 4.5), '4 surfaces, 4.5 or more')
   assert.equal(surfacesLine(1, 1, 3), '1 surface, below 3')
 })
+
+// PRD D072 section 4: the first-time Duplicate summary lists every area with tokens, from the review's own count
+import { firstSummary } from '../src/app/model.ts'
+test('the first-time Duplicate summary names every area that has tokens', () => {
+  assert.equal(firstSummary({ color: 1205, typography: 60, spacing: 50, radius: 46, elevation: 13, motion: 30, other: 84 }, ' in 14 themes'),
+    '1,205 colors in 14 themes; 60 typography, 50 spacing, 46 radius and border, 13 elevation, 30 motion and 84 other values.')
+  assert.equal(firstSummary({ color: 3, typography: 0, spacing: 2, radius: 0 }, ''), '3 colors; 2 spacing values.')
+})

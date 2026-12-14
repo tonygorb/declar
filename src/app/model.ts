@@ -233,3 +233,15 @@ export function addWhatFits<T extends Attachment>(items: T[], more: T[]) {
   return { items: [...items, ...fresh.slice(0, room)], refused: fresh.length > room }
 }
 
+
+/** The first-time Duplicate summary (PRD D072 section 4, sc-library-duplicate): every area that has tokens, in area order, from the
+ *  review's own count, an area with 0 left out. Primer: "1,205 colors in 14 themes; 60 typography, 50 spacing, 46 radius and
+ *  border, 13 elevation, 30 motion and 84 other values." (1,488 in all) */
+export function firstSummary(counts: { color: number; typography: number; spacing: number; radius: number; elevation?: number; motion?: number; other?: number }, themes: string) {
+  const n = (value: number) => value.toLocaleString('en-US')
+  const rest = ([[counts.typography, 'typography'], [counts.spacing, 'spacing'], [counts.radius, 'radius and border'], [counts.elevation ?? 0, 'elevation'], [counts.motion ?? 0, 'motion'], [counts.other ?? 0, 'other']] as const)
+    .filter(([value]) => value > 0).map(([value, name]) => n(value) + ' ' + name)
+  const list = rest.length > 1 ? rest.slice(0, -1).join(', ') + ' and ' + rest.at(-1) : rest[0]
+  return (counts.color ? n(counts.color) + (counts.color === 1 ? ' color' : ' colors') + themes : '') + (counts.color && list ? '; ' : '') + (list ? list + ' values' : '') + '.'
+}
+

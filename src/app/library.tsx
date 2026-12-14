@@ -11,7 +11,7 @@ import { api } from '../api.ts'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import './library.css'
 import { Icon, RepoTile, Tile, tileColor } from './icons.tsx'
-import { areaOf, counts, keptText, plural, type Kept } from './model.ts'
+import { areaOf, counts, firstSummary, keptText, plural, type Kept } from './model.ts'
 import type { Area } from './route.ts'
 import { Overview } from './pages.tsx'
 import { ChangeBar, Dialog, Popover, cx, useCompact, useEdgeCut } from './shell.tsx'
@@ -73,6 +73,17 @@ export function DuplicateDialog({ entry, initial, close, onDuplicated }: { entry
   const [busy, setBusy] = useState(false)
   const { counts } = entry
   const themes = entry.modes.length > 1 ? ' in ' + entry.modes.length + ' themes' : ''
+  // A folder that already holds an older release of this system gets the update dialog (sc-library-duplicate-update, approved
+  // 13 Dec 22:00): Update Primer in ui, what changes, Review update
+  const [update, setUpdate] = useState<{ path: string; from: string; to: string; changes: number; added: number; unchanged: number }>()
+  const path = choice.repo?.path
+  useEffect(() => {
+    if (!path) return
+    let live = true
+    api.libraryUpdate(entry.id, path).then(found => { if (live) setUpdate(found.update ? { path, ...found.update } : undefined) }).catch(() => { if (live) setUpdate(undefined) })
+    return () => { live = false }
+  }, [entry.id, path])
+  const up = update && update.path === path ? update : undefined
   const run = async () => {
     if (!choice.repo) return
     setBusy(true); choice.setError('')
@@ -85,18 +96,21 @@ export function DuplicateDialog({ entry, initial, close, onDuplicated }: { entry
   // Open with the folder row final: wait for the repos read at start (readRepos), never "Looking for repos…" swapping in
   if (!choice.searched) return null
   if (choice.cloning) return <CloneDialog close={() => choice.setCloning(false)} onDone={choice.cloned} />
-  return <Dialog title={'Duplicate ' + entry.name} icon="copy" close={close}
+  const title = up && choice.repo ? 'Update ' + entry.name + ' in ' + choice.repo.name : 'Duplicate ' + entry.name
+  return <Dialog title={title} icon="copy" close={close}
     head={<>
       <button className="dx" onClick={close} aria-label="Close"><Icon name="x" size={14} /></button>
       <span className="dtile"><Mark entry={entry} size={22} /></span>
-      <div><h3>Duplicate {entry.name}</h3><p>{entry.name} becomes a new project in your repo. Change anything after; {entry.org}’s copy stays as it is.</p></div>
+      <div><h3>{title}</h3><p>{up && choice.repo ? `${choice.repo.name} already has ${entry.name} ${up.from}. This brings it to ${up.to}. Your own tokens stay as they are.`
+        : `${entry.name} becomes a new project in your repo. Change anything after; ${entry.org}’s copy stays as it is.`}</p></div>
     </>}>
     <div className="dlab">Into</div>
-    <SourceRow choice={choice} />
-    <p className="dupsum">{plural(counts.color, 'color')}{themes}, {plural(counts.typography, 'type token')}, {counts.spacing} spacing and {counts.radius} radius values. Only the tokens come along, not components.</p>
-    <p className="dupnote">Next, you review every token. Nothing is saved until you apply.</p>
+    <SourceRow choice={choice} release={up ? entry.name + ' ' + up.from : undefined} />
+    {up ? <p className="dupsum">{plural(up.changes, 'token')} {up.changes === 1 ? 'changes' : 'change'} and {up.added.toLocaleString('en-US')} {up.added === 1 ? 'is' : 'are'} new. {up.unchanged.toLocaleString('en-US')} stay the same.</p>
+      : <p className="dupsum">{firstSummary(counts, themes)} Only the tokens come along, not components.</p>}
+    <p className="dupnote">{up ? 'Next, you review each change and can keep any token as it is. Nothing is saved until you apply.' : 'Next, you review every token. Nothing is saved until you apply.'}</p>
     {choice.error && <p className="d-err">{choice.error}</p>}
-    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn primary" disabled={!choice.repo || busy} onClick={() => void run()}>Duplicate</button></div>
+    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn primary" disabled={!choice.repo || busy} onClick={() => void run()}>{up ? 'Review update' : 'Duplicate'}</button></div>
   </Dialog>
 }
 
