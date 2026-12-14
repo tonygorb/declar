@@ -12,7 +12,7 @@ export type ProjectRoute = Extract<Route, { page: 'project' }>
 export type AreaUi = { editing: string; setEditing: (value: string) => void; dialog: string; setDialog: (value: string) => void }
 export type AreaProps = {
   workspace: Workspace; route: ProjectRoute; bar: ReactNode; compact: boolean; ui: AreaUi
-  onEntry: (key: string) => void; onExport: () => void; onReview: (id: string) => void; onRefresh: () => Promise<void>
+  onEntry: (key: string) => void; /** Adds a picture to the composer as a chip, as a dropped screenshot (D101) */ onPicture?: (file: File) => void; onExport: () => void; onReview: (id: string) => void; onRefresh: () => Promise<void>
   /** A draft's area, before Apply (sc-references-draft-color): values only, no way to add or edit */
   readOnly?: boolean
   /** The last Check, as the footer says it: "Checked · 4 findings" (D100, sc-figma-tokens) */

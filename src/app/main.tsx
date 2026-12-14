@@ -16,7 +16,7 @@ import { ImportEmpty, ImportProposal, ImportThread, ScreenPage, ScreensPage, imp
 import { CodeImportDialog } from './code-import.tsx'
 import { CheckPage, CodeChange, FindingRows, isCodeChange, useCheck } from './check.tsx'
 import { readableAsk } from '../../shared/check.ts'
-import { addWhatFits, type Attached } from './composer-parts.tsx'
+import { addWhatFits, readImage, type Attached } from './composer-parts.tsx'
 import { ChangePage, allMerged, ChangesPage, changesApi, isPlainChange, useMergedCheck } from './changes.tsx'
 import { PublishDialog } from './publish.tsx'
 import { FileImportProposal, ImportDialog, ImportRunThread, ImportWorking, fileImportApi, useFileImport } from './figma.tsx'
@@ -343,6 +343,12 @@ function App() {
     setAttached(items => { const next = addWhatFits(items, [{ key, name: name || id, ...(thumb ? { thumb } : {}) }]); setCapped(next.refused); return next.items })
     setFocus(f => f + 1)
   }, [workspace, conversation])
+  // A picture into the composer, as a dropped screenshot (D101): a screen from a component page's "Ask Declar about this"
+  const onPicture = useCallback(async (file: File) => {
+    const item = await readImage(file)
+    setAttached(items => { const next = addWhatFits(items, [item]); setCapped(next.refused); return next.items })
+    setFocus(f => f + 1)
+  }, [])
   // Start from references: open the repo, then Declar drafts from the references in a new conversation (D045)
   const draftFrom = async (repo: Repo, references: Reference[]) => {
     const opened = await api.open(repo.path)
@@ -567,7 +573,7 @@ function App() {
         page = <DraftHead.Provider value={{ up: { text: 'The draft', to: href({ page: 'project', id: workspace.repo.id, area: 'overview' }) }, line: draftStatus(modesOf(concept.system), draft.revised?.at) }}>
           <AreaPage readOnly workspace={concept} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh} /></DraftHead.Provider>
       }
-      else if (isAreaPage(area)) page = <AreaPage workspace={workspace} run={imports.run} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh}
+      else if (isAreaPage(area)) page = <AreaPage workspace={workspace} run={imports.run} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onPicture={file => void onPicture(file)} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh}
         checks={checker.run ? (checker.run.findings.length ? 'Checked · ' + checker.label : 'No findings') : undefined} />
       else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar checks={checker.label} /></>
       if (watch.problem) page = <><div className="d-pbar" /><CouldntOpen message={watch.problem} onRetry={() => { watch.retry(); void refresh() }} /></>

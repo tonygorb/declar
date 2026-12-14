@@ -35,7 +35,7 @@ const set = (name: string) => `guides/${name}.webp 1x, guides/${name}@2x.webp 2x
 const Picture = ({ shot }: { shot: string }) => <><img className="l" src={`guides/${shot}.webp`} srcSet={set(shot)} alt="" loading="lazy" /><img className="k" src={`guides/${shot}.dark.webp`} srcSet={set(shot + '.dark')} alt="" loading="lazy" /></>
 /** A picture, opened (sc-guide-picture): Esc, a click outside it or the close button shuts it. Also opens a captured screen
  *  from a component page's Used on (the same 1440 x 900 picture) */
-export function Lightbox({ label, caption, close, children }: { label: string; caption: ReactNode; close: () => void; children: ReactNode }) {
+export function Lightbox({ label, caption, close, children, ask }: { label: string; caption: ReactNode; close: () => void; children: ReactNode; ask?: ReactNode }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close() } }
     addEventListener('keydown', key, true)
@@ -44,7 +44,7 @@ export function Lightbox({ label, caption, close, children }: { label: string; c
   return <div className="lbx" role="dialog" aria-modal="true" aria-label={label} onClick={e => { if (!(e.target as HTMLElement).closest('.pic')) close() }}>
     <button className="cl" title="Close" aria-label="Close" autoFocus><Icon name="x" /></button>
     <div className="pic">{children}</div>
-    <div className="cap">{caption}</div></div>
+    {ask ? <div className="row"><div className="cap">{caption}</div>{ask}</div> : <div className="cap">{caption}</div>}</div>
 }
 
 export function GuidesPage({ guide }: { guide?: string }) {

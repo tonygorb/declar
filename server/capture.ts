@@ -184,6 +184,7 @@ export type Marks = {
   components: { name: string; count: number; at?: Box; crop?: Crop; bg?: string
     /** Each variant found on the screen: how many, and its first instance (sc-component "Variants in your app") */ variants?: { word: string; count: number; crop: Crop; bg: string }[]
     /** The tokens the rules that style it read, aliases resolved (sc-component "Tokens") */ tokens?: string[]
+    /** Every instance on the screen (up to 50) and its variant, so a screen opened from Used on rings each one (sc-component-used-on) */ boxes?: { crop: Crop; word?: string }[]
     /** Every variant word the source names, found here or not */ words?: string[] }[]
   findings: { id: string; label: string; why: string; at?: Box }[]
 }
@@ -296,8 +297,8 @@ function mark(probe: Probe): Marks {
     let total = [0, 0, 0]
     for (let i = 0; i < selector.length;) {
       const c = selector[i]
-      if (c === '#') { total = add(total, [1, 0, 0]); i++; while (i < selector.length && /[\w-]/.test(selector[i])) i++ }
-      else if (c === '.') { total = add(total, [0, 1, 0]); i++; while (i < selector.length && /[\w-]/.test(selector[i])) i++ }
+      if (c === '#') { total = add(total, [1, 0, 0]); i++; while (i < selector.length && /[\w\u0080-\uffff-]/.test(selector[i])) i++ }
+      else if (c === '.') { total = add(total, [0, 1, 0]); i++; while (i < selector.length && /[\w\u0080-\uffff-]/.test(selector[i])) i++ }
       else if (c === '[') { total = add(total, [0, 1, 0]); let depth = 0; for (; i < selector.length; i++) { if (selector[i] === '[') depth++; else if (selector[i] === ']' && !--depth) { i++; break } } }
       else if (c === ':') {
         const element = selector[i + 1] === ':'; i += element ? 2 : 1
@@ -310,7 +311,8 @@ function mark(probe: Probe): Marks {
         else if (/^nth-(last-)?child$/.test(name) && / of /.test(args)) total = add(add(total, [0, 1, 0]), split(args.split(/ of /)[1]).map(specificity).reduce((a, b) => more(a, b) >= 0 ? a : b, [0, 0, 0]))
         else total = add(total, [0, 1, 0])
       }
-      else if (/[a-zA-Z_-]/.test(c) || c.charCodeAt(0) > 127) { total = add(total, [0, 0, 1]); while (i < selector.length && /[\w-]/.test(selector[i])) i++; if (selector[i] === '|') i++ }
+      // A type: always moves past its first character, so a name in any script can't stall the loop
+      else if (/[a-zA-Z_-]/.test(c) || c.charCodeAt(0) > 127) { total = add(total, [0, 0, 1]); i++; while (i < selector.length && /[\w\u0080-\uffff-]/.test(selector[i])) i++; if (selector[i] === '|') i++ }
       else i++
     }
     return total
@@ -378,7 +380,8 @@ function mark(probe: Probe): Marks {
       const seen = variants.find(v => v.word === word)
       if (seen) seen.count++; else variants.push({ word, count: 1, crop: box(el), bg: surface(el) })
     }
-    return { name: c.name, count: els.length, at: at(els[0]), crop: box(els[0]), bg: surface(els[0]), ...(c.variants ? { words: c.variants.words } : {}), ...(variants.length ? { variants } : {}), ...(compTokens[i].size ? { tokens: [...compTokens[i]] } : {}) }
+    const boxes = els.slice(0, 50).map(el => { const word = c.variants ? variantOf(el, c.variants.words, c.variants.fallback) : undefined; return { crop: box(el), ...(word ? { word } : {}) } })
+    return { name: c.name, count: els.length, boxes, at: at(els[0]), crop: box(els[0]), bg: surface(els[0]), ...(c.variants ? { words: c.variants.words } : {}), ...(variants.length ? { variants } : {}), ...(compTokens[i].size ? { tokens: [...compTokens[i]] } : {}) }
   }).filter(c => c.count)
   const findings = probe.findings.map(f => { const el = f.selectors.flatMap(all)[0]; return el ? { id: f.id, label: f.label, why: f.why, at: at(el) } : undefined }).filter((f): f is NonNullable<typeof f> => !!f)
   return { title: document.title, tokens, components, findings }

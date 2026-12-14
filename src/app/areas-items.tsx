@@ -14,7 +14,7 @@ import { PageHead as PageHeadShim, cx } from './shell.tsx'
 // shown, where Declar's probe found them; the drawn specimen only for one no screen uses yet
 type Crop = { x: number; y: number; w: number; h: number }
 type Spot = { id: string; crop: Crop; bg: string }
-type Usage = { count: number; total: number; screens: { id: string; name: string; count: number; src: string }[]; first?: Spot & { screen: string }
+type Usage = { count: number; total: number; screens: { id: string; name: string; count: number; src: string; boxes: Ring[] }[]; first?: Spot & { screen: string }
   variants: Map<string, { count: number; first: Spot & { screen: string } }>; words?: string[]; tokens: string[] }
 const cropSrc = (repo: string, spot: Spot) => '/api/workspace/' + repo + '/crop?id=' + spot.id + '&x=' + spot.crop.x + '&y=' + spot.crop.y + '&w=' + spot.crop.w + '&h=' + spot.crop.h
 function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
@@ -28,7 +28,9 @@ function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
     const mark = capture.marks!.components.find(c => c.name === name)
     if (!mark?.count) continue
     usage.count += mark.count
-    usage.screens.push({ id: capture.id, name: capture.name, count: mark.count, src: '/api/workspace/' + p.workspace.repo.id + '/capture?file=' + capture.file + '&v=' + encodeURIComponent(p.run!.finished || p.run!.started) })
+    // Every instance on it, ringed and labeled when it opens; a capture from before boxes were marked has its first instance
+    const boxes = mark.boxes ?? (mark.crop ? [{ crop: mark.crop }] : [])
+    usage.screens.push({ id: capture.id, name: capture.name, count: mark.count, boxes: boxes.map(b => ({ crop: b.crop, label: name + (b.word ? ' · ' + word(b.word) : '') })), src: '/api/workspace/' + p.workspace.repo.id + '/capture?file=' + capture.file + '&v=' + encodeURIComponent(p.run!.finished || p.run!.started) })
     if (!usage.first && mark.crop) usage.first = { id: capture.id, crop: mark.crop, bg: mark.bg ?? '#ffffff', screen: capture.name }
     usage.words ??= mark.words
     for (const v of mark.variants ?? []) { const seen = usage.variants.get(v.word); if (seen) seen.count += v.count; else usage.variants.set(v.word, { count: v.count, first: { id: capture.id, crop: v.crop, bg: v.bg, screen: capture.name } }) }
@@ -42,7 +44,10 @@ function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
 const usedLine = (usage?: Usage) => !usage?.count ? 'Not on a screen yet' : usage.count + ' on ' + (usage.screens.length === 1 ? usage.screens[0].name : usage.screens.length + ' screens')
 const word = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
 /** What the lightbox shows: a capture (1440 x 900, captured at that viewport) and, for a crop, the instance's box on it */
-type Opened = { src: string; screen: string; what: string; ring?: Crop }
+type Ring = { crop: Crop; label: string }
+type Opened = { src: string; screen: string; what: string; rings: Ring[] }
+/** A box on a 1440 x 900 capture, in percent of the picture, 4px outside the element at any size */
+const place = (c: Crop): CSSProperties => ({ x: `calc(${c.x / 14.4}% - 4px)`, y: `calc(${c.y / 9}% - 4px)`, left: `calc(${c.x / 14.4}% - 4px)`, top: `calc(${c.y / 9}% - 4px)`, width: `calc(${c.w / 14.4}% + 8px)`, height: `calc(${c.h / 9}% + 8px)` } as CSSProperties)
 /** "Primary button" for Button; a name with more than one capital (IconButton) stays as written */
 const named = (name: string) => /^[A-Z][a-z]*$/.test(name) ? name.toLowerCase() : name
 const realStage = (repo: string, spot: Spot, lg?: boolean, open?: () => void) => <div className={cx('stage', open && 'zoom')} style={{ background: spot.bg, boxShadow: 'inset 0 0 0 1px var(--black-a8)' }}
@@ -117,6 +122,13 @@ export function ComponentPage(p: AreaProps & { id: string }) {
   const pending = pendingOf(workspace)
   // A screen opened full size in the guides' lightbox (sc-guide-picture: the same 1440 x 900 picture), from Used on or a crop
   const [opened, setOpened] = useState<Opened>()
+  // Ask Declar about this: the component and the screen go into the composer as chips, the screen as a picture (D101)
+  const ask = async (shown: Opened) => {
+    p.onEntry('component:' + id)
+    const blob = await (await fetch(shown.src)).blob()
+    p.onPicture?.(new File([blob], shown.screen + '.png', { type: 'image/png' }))
+    setOpened(undefined)
+  }
   const up = { text: 'Components', to: href({ ...p.route, view: undefined, entry: undefined }) }
   if (!item) return <Frame p={p}>{p.bar}<PageHeadShim title="Not found" line="This component is not in the system." up={up} /><div className="body" /></Frame>
   const edit = () => p.ui.setEditing('component:' + id)
@@ -124,7 +136,7 @@ export function ComponentPage(p: AreaProps & { id: string }) {
   // A crop opens the screen it was cut from with the instance outlined, the hero and each variant (design 14 Dec 10:35)
   const crop = (spot: Spot & { screen: string }, variant?: string) => {
     const shot = usage?.screens.find(s => s.id === spot.id)
-    return shot && (() => setOpened({ src: shot.src, screen: spot.screen, what: variant ? word(variant) + ' ' + named(item.name) : item.name, ring: spot.crop }))
+    return shot && (() => setOpened({ src: shot.src, screen: spot.screen, what: variant ? word(variant) + ' ' + named(item.name) : item.name, rings: [{ crop: spot.crop, label: item.name + (variant ? ' · ' + word(variant) : '') }] }))
   }
   const firstWord = usage?.first && usage.words ? [...usage.variants.entries()].find(([, v]) => v.first.id === usage.first!.id && v.first.crop.x === usage.first!.crop.x && v.first.crop.y === usage.first!.crop.y)?.[0] : undefined
   const body = <>
@@ -139,9 +151,12 @@ export function ComponentPage(p: AreaProps & { id: string }) {
       <div className="inst3">{usage.words.map(w => { const v = usage.variants.get(w); return <div className="canvas" key={w}><div className="bar"><span className="t">{word(w)}</span><span className="sp" style={{ flex: 1 }} /><small>{v ? plural(v.count, 'time') : 'not on a screen'}</small></div>
         {v ? realStage(workspace.repo.id, v.first, false, crop(v.first, w)) : <div className="stage none" style={usage.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(w)} /></div>}</div> })}</div></section>}
     {usage && usage.screens.length > 0 && <section className="sec"><div className="sh"><h2>Used on</h2><small>{usage.screens.length}</small></div>
-      <div className="used">{usage.screens.map(s => <div key={s.id}><button className="zoom" aria-label={'Open ' + s.name} onClick={() => setOpened({ src: s.src, screen: s.name, what: item.name + ' ' + plural(s.count, 'time') })}><img className="shot" src={s.src} alt="" /></button>{s.name}<small>{plural(s.count, 'time')}</small></div>)}</div></section>}
-    {opened && <Lightbox label={opened.screen + ', ' + opened.what} caption={<><b>{opened.screen}</b> · {opened.what}</>} close={() => setOpened(undefined)}><img src={opened.src} alt="" />
-      {opened.ring && <span className="ring" style={{ left: `calc(${opened.ring.x / 14.4}% - 4px)`, top: `calc(${opened.ring.y / 9}% - 4px)`, width: `calc(${opened.ring.w / 14.4}% + 8px)`, height: `calc(${opened.ring.h / 9}% + 8px)` }} />}</Lightbox>}
+      <div className="used">{usage.screens.map(s => <div key={s.id}><button className="zoom" aria-label={'Open ' + s.name} onClick={() => setOpened({ src: s.src, screen: s.name, what: item.name + ', ' + plural(s.count, 'time'), rings: s.boxes })}><img className="shot" src={s.src} alt="" /></button>{s.name}<small>{plural(s.count, 'time')}</small></div>)}</div></section>}
+    {opened && <Lightbox label={opened.screen + ', ' + opened.what} caption={<><b>{opened.screen}</b> · {opened.what}</>} close={() => setOpened(undefined)}
+      ask={p.onPicture && <button className="ask" onClick={() => void ask(opened)}><Icon name="sparkle" size={14} />Ask Declar about this</button>}><img src={opened.src} alt="" />
+      {/* The rest of the screen dims to 45% black; each instance is ringed in white 4px outside its box, its name above (sc-component-crop) */}
+      <svg className="dim" aria-hidden="true"><defs><mask id="dim-holes"><rect width="100%" height="100%" fill="#fff" />{opened.rings.map((r, i) => <rect key={i} rx="4" fill="#000" style={place(r.crop)} />)}</mask></defs><rect width="100%" height="100%" mask="url(#dim-holes)" /></svg>
+      {opened.rings.map((r, i) => <span key={i} className="ring" style={place(r.crop)}><b>{r.label}</b></span>)}</Lightbox>}
     {props.length > 0 && <section className="sec"><div className="sh"><h2>Props</h2><small>{props.length}</small></div>
       <div className="pt props" style={{ ["--cols" as string]: "140px minmax(0,1fr) 140px" }}><div className="th"><span>Name</span><span>Type</span><span>Default</span></div>
         {props.map(prop => <div className="tr" key={prop.name}><span className="k">{prop.name}</span><span className="m">{prop.type}</span><span>{prop.default ?? '—'}</span></div>)}</div></section>}

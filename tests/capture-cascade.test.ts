@@ -17,10 +17,10 @@ test('a capture counts a token only where its declaration wins the cascade', asy
     .loud { background: var(--color-page) !important }
     #hero button { background: var(--color-action) }
     @media (max-width: 10px) { button { background: var(--color-page) } }
-    @layer base { .card { background: var(--color-page) } }
+    é.état, b.état { color: var(--color-ink) } @layer base { .card { background: var(--color-page) } }
     .card { background: var(--color-brand); padding: 8px }
   </style>
-  <button>Buy</button><button class="secondary">Save</button><button class="secondary" style="background: red">Inline</button>
+  <button>Buy</button><b class="état">é</b><button class="secondary">Save</button><button class="secondary" style="background: red">Inline</button>
   <div id="hero"><button class="secondary">Hero</button><button class="loud">Loud</button></div><div class="card">Card</div>`)
   let b
   try { b = await browser({ path: dir } as never) } catch { t.skip('no Chrome, Edge or Playwright browser here'); return }
@@ -35,6 +35,6 @@ test('a capture counts a token only where its declaration wins the cascade', asy
     assert.equal(count['color.brand'], 3)
     // page: the secondary and Loud; the inline red one and the card count for nothing; the @media rule doesn't apply
     assert.equal(count['color.page'], 2)
-    assert.equal(count['color.ink'], 5)
+    assert.equal(count['color.ink'], 6)  // the five buttons and the b with a non-ASCII class (a selector in any script can't stall the reader)
   } finally { await b.close() }
 })

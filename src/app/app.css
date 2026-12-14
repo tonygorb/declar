@@ -132,6 +132,10 @@ html, body { margin: 0; background: var(--page); }
 .d-side .nv + .acct { margin-top: 4px; }
 .d-side .acct .d-av { flex: none; }
 .d-av { border-radius: var(--radius-8); }
+/* A 1px translucent ring outside every avatar, so a dark picture doesn't melt into the page (design components.css, 10:51;
+   Primer's avatar ring). The About page's app icon is a picture, not an avatar (sc-settings-about draws it bare). */
+.d-av, .av:not(.app) { box-shadow: 0 0 0 1px var(--black-a12); }
+[data-theme="dark"] :is(.d-av, .av:not(.app)) { box-shadow: 0 0 0 1px var(--white-a12); }
 /* A disabled control doesn't answer the pointer: its hover keeps its resting fill */
 .d .d-btn:is(:disabled, .is-disabled, [aria-disabled="true"]):hover { background: var(--window); }
 .d .d-btn.primary:is(:disabled, .is-disabled, [aria-disabled="true"]):hover { background: var(--primary-fill); }

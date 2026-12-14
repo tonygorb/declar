@@ -59,4 +59,14 @@
 /* A crop opens its screen with the instance outlined: the compare stage's box (.chg: 4px radius, 2px ring, 4px outside the
    element) in --ink, since nothing changed (design 14 Dec 10:35) */
 .stage.zoom { cursor: zoom-in; }
-.lbx .pic { position: relative; } .lbx .ring { position: absolute; border-radius: 4px; box-shadow: 0 0 0 2px var(--ink); pointer-events: none; }
+.lbx .pic { position: relative; }
+/* sc-component-crop, redrawn (10:51): the rest of the capture dims to 45% black; each instance gets a 2px white ring 4px
+   outside it, radius 4, with a white label above; the caption and "Ask Declar about this" share a row; a glass close button
+   (also the guides' lightbox, sc-guide-picture) */
+.lbx .dim { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } .lbx .dim > rect { fill: rgba(0, 0, 0, .45); }
+.lbx .ring { position: absolute; border-radius: 4px; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+.lbx .ring b { position: absolute; left: -2px; bottom: calc(100% + 6px); height: 22px; padding: 0 8px; border-radius: 6px; background: #fff; color: #000; font: 500 12px/22px var(--font); white-space: nowrap; box-shadow: 0 2px 8px rgba(0, 0, 0, .24); }
+.lbx .row { display: flex; align-items: center; gap: var(--space-4); }
+.lbx .ask { display: inline-flex; align-items: center; gap: var(--space-1-5); height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: #fff; color: #000; font: 500 13px/1 var(--font); cursor: pointer; }
+.lbx .cl.cl { background: rgba(255, 255, 255, .16); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .28); color: #fff; }
+@media (max-width: 599px) { .lbx .row { flex-direction: column; gap: var(--space-3); } }
