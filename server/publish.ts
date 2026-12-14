@@ -250,6 +250,7 @@ export const reach = async <T>(work: () => Promise<T>): Promise<T> => { try { re
 
 /** Update from main (D037): bring main's new commits in, keeping the applied changes. Stops, changing nothing, on a conflict. */
 export async function updateFromMain(repo: Repo, threadId?: string, quiet = false) {
+  const started = Date.now()
   const preview = await previewPublish(repo)
   if (preview.blocked) throw new Error(preview.blocked.text)
   if (!preview.behind) return { pulled: 0, preview, thread: threadId }
@@ -261,7 +262,9 @@ export async function updateFromMain(repo: Repo, threadId?: string, quiet = fals
   if (ours.length) await git(repo.path, 'stash', 'push', '--include-untracked', '-m', 'declar: applied changes', '--', ...ours)
   try { await git(repo.path, 'merge', '--ff-only', preview.upstream!) }
   catch (error) { if (ours.length) await git(repo.path, 'stash', 'pop'); throw new Error('Declar couldn’t move to the latest ' + preview.base + ': ' + (error as Error).message.split('\n')[0]) }
-  for (const [path, text] of keep) writeFileSync(join(repo.path, path), texts.find(item => item.path === path)?.text ?? text)
+  // An applied change that was never committed (an import's .declar/system.json) went into the stash with its folder: make the
+  // folder again before writing it back
+  for (const [path, text] of keep) { mkdirSync(dirname(join(repo.path, path)), { recursive: true }); writeFileSync(join(repo.path, path), texts.find(item => item.path === path)?.text ?? text) }
   if (ours.length) await git(repo.path, 'stash', 'drop')
   const n = preview.behind
   let thread = threadId
@@ -270,7 +273,8 @@ export async function updateFromMain(repo: Repo, threadId?: string, quiet = fals
     const where = touched.length ? (n === 1 ? 'It edits ' : 'They edit ') + touched.join(' and ') + ' elsewhere, so your change still applies as reviewed.' : ours.length ? (n === 1 ? 'It doesn’t' : 'They don’t') + ' touch the files your change edits.' : ''
     const compare = 'https://github.com/' + preview.slug + '/compare/' + preview.head!.slice(0, 12) + '...' + preview.upstream!.slice(0, 12)
     thread = say(repo, threadId, [{ role: 'user', text: 'Update from main.' }, {
-      role: 'assistant', text: ['Pulled ' + plural(n, 'commit') + ' from ' + preview.base + '.', where, preview.files.length ? 'Ready to publish.' : ''].filter(Boolean).join(' '),
+      // How long the update took, as a run's (sc-updated-from-main: "4s")
+      role: 'assistant', seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), text: ['Pulled ' + plural(n, 'commit') + ' from ' + preview.base + '.', where, preview.files.length ? 'Ready to publish.' : ''].filter(Boolean).join(' '),
       next: [...(preview.files.length ? [{ icon: 'git-pull-request', label: 'Publish', action: 'publish' }] : []), { icon: 'git-commit', label: 'See the ' + plural(n, 'commit'), action: 'url:' + compare }]
     }], 'Update from main')
   }
@@ -289,6 +293,7 @@ function body(items: Proposal[], files: PublishFile[]) {
 export async function publish(repo: Repo, input: { title: string; digest: string; mode: 'new' | 'update'; update?: boolean; thread?: string }) {
   if (active.has(repo.id)) throw new Error('Publish is already running for this project.')
   active.add(repo.id)
+  const started = Date.now()
   try {
     let preview = await previewPublish(repo)
     if (preview.digest !== input.digest) throw new Error('Something changed since you opened this. The files are updated; review them, then publish.')
@@ -349,7 +354,8 @@ export async function publish(repo: Repo, input: { title: string; digest: string
     const text = update && !files.length ? 'Updated pull request #' + number + '’s description: ' + notes.join('; ') + '. The code doesn’t change.'
       : (update ? 'Updated pull request #' + number + ' with ' : 'Opened draft pull request #' + number + ' with ') + filesSentence(files) + (notes.length ? ', and its description' : '') + '. Nothing changes on ' + preview.base + ' until you merge it.'
     const thread = say(repo, input.thread, [{ role: 'user', text: 'Publish it.' }, {
-      role: 'assistant', text, next: [{ icon: 'arrow-square-out', label: 'Open on GitHub', action: 'url:' + url }, ...(update ? [] : [{ icon: 'git-pull-request', label: 'Ready for review', action: 'ready:' + number }])]
+      // How long Publish took, beside Declar's name like a run's (sc-publish-focus-done: "9s")
+      role: 'assistant', text, seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), next: [{ icon: 'arrow-square-out', label: 'Open on GitHub', action: 'url:' + url }, ...(update ? [] : [{ icon: 'git-pull-request', label: 'Ready for review', action: 'ready:' + number }])]
     }], title)
     savePublication(repo, { branch, repo: preview.slug!, base: preview.base!, revision: readSystem(repo).revision, number, url, thread })
     return { number, url, updated: !!update, thread }
@@ -380,7 +386,7 @@ export async function pullRequestState(repo: Repo) {
     const behind = preview?.behind ?? 0
     const touch = preview?.touching.length ? ', and ' + (behind === 1 ? 'it touches ' : 'they touch ') + preview.touching.join(' and ') : ''
     const text = 'PR #' + pending.number + ' was merged.' + (behind ? ' ' + pending.base + ' has ' + plural(behind, 'new commit') + touch + '. Bring ' + (behind === 1 ? 'it' : 'them') + ' in before you publish again?' : '')
-    say(repo, pending.thread, [{ role: 'assistant', text, ...(behind ? { next: [{ icon: 'arrows-clockwise', label: 'Update from main', action: 'update-main' }, { icon: 'git-commit', label: 'See the ' + plural(behind, 'commit'), action: 'url:https://github.com/' + slug + '/compare/' + preview!.head!.slice(0, 12) + '...' + preview!.upstream!.slice(0, 12) }] } : {}) }], 'Pull request #' + pending.number)
+    say(repo, pending.thread, [{ role: 'assistant', text, at: new Date().toISOString(), ...(behind ? { next: [{ icon: 'arrows-clockwise', label: 'Update from main', action: 'update-main' }, { icon: 'git-commit', label: 'See the ' + plural(behind, 'commit'), action: 'url:https://github.com/' + slug + '/compare/' + preview!.head!.slice(0, 12) + '...' + preview!.upstream!.slice(0, 12) }] } : {}) }], 'Pull request #' + pending.number)
   }
   return { state }
 }

@@ -329,7 +329,7 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   const cards = shown ?? (['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', ...(n.other ? ['other'] : []), 'components', 'guidelines'] as Area[])
   return <>
     {(!!pending.length || !!findings) && <><h2 className="ovs">Needs you</h2><div className="pfl ovn">{pending.map(item =>
-      <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{item.title}</b><small>Pending change · by {authorName(item.author)}, {ago(item.created)}</small>
+      <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{item.title}</b><small>Pending change · by {authorName(item)}, {ago(item.created)}</small>
         <button className="d-btn on-window" onClick={() => onReview(item.id)}>Review</button></div></div>)}{findings}</div></>}
     {heading !== null && <h2 className="ovs">{heading}</h2>}
     <div className="ovg2">{cards.map(area => <a className="ovk" key={area} href={to ? to(area) || undefined : href({ page: 'project', id: repo.id, area })}>

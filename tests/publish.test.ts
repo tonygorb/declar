@@ -73,6 +73,7 @@ test('Publish opens one draft pull request with the system file and the code the
   assert.deepEqual(store.workspace(app).proposals[0].published, { number: 1, url: 'https://github.com/declar-fixture/app/pull/1', state: 'open', branch })
   const said = store.threads(app).find(item => item.id === result.thread)!.messages.at(-1)!
   assert.match(said.text, /^Opened draft pull request #1 with 2 files: \.declar\/system\.json and src\/styles\.css, line 51\./)
+  assert.ok((said.seconds ?? 0) >= 1)
   assert.deepEqual(said.next?.map(n => n.action), ['url:https://github.com/declar-fixture/app/pull/1', 'ready:1'])
   await markReady(app, 1)
   assert.deepEqual(calls().at(-1), ['pr', 'ready', '1', '--repo', 'declar-fixture/app'])
@@ -134,6 +135,8 @@ test('when main moves, Publish brings it in first; a conflict stops it and chang
   const merged = store.threads(app).flatMap(t => t.messages).find(m => /^PR #1 was merged\./.test(m.text))!
   assert.match(merged.text, /main has 1 new commit, and it touches src\/styles\.css\. Bring it in before you publish again\?/)
   assert.equal(merged.next?.[0].action, 'update-main')
+  // A note Declar posts on its own shows when it came (sc-after-pr: "just now"); a publish shows how long it took ("9s")
+  assert.ok(merged.at && merged.seconds === undefined)
 
   // A new change, then main moves under it on another line of the same file: one tap updates and publishes
   const edit = store.draftProposal(app, { title: 'Rule 10 spacing', rationale: 'Use the token.', changes: [{ kind: 'code', id: 'src/styles.css', value: { edits: [{ line: 10, before: '.rule-10 { margin: 0; }', after: '.rule-10 { margin: var(--space-1); }' }] } }] }, 'Declar')

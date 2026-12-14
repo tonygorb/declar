@@ -190,7 +190,7 @@ export async function moveState(repo: Repo): Promise<{ state?: 'open' | 'merged'
   const theirs = readData<unknown[]>(app, 'threads.json', [])
   const name = readSystem(repo).system.name || repo.name
   const carried = talks.map(thread => thread.id === moving.thread
-    ? { ...thread, messages: [...thread.messages.map(m => m.next ? { ...m, next: undefined } : m), { role: 'assistant' as const, text: 'PR #' + moving.number + ' was merged. ' + name + ' now lives in ' + app.name + ', next to its code.' }] }
+    ? { ...thread, messages: [...thread.messages.map(m => m.next ? { ...m, next: undefined } : m), { role: 'assistant' as const, at: new Date().toISOString(), text: 'PR #' + moving.number + ' was merged. ' + name + ' now lives in ' + app.name + ', next to its code.' }] }
     : thread)
   writeData(app, 'threads.json', [...carried, ...theirs])
   rememberRepo(app)

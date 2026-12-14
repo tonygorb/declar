@@ -169,7 +169,7 @@ export function DraftOverview({ workspace, proposal, onApply, applying }: { work
   const concept = useMemo<Workspace>(() => ({ ...workspace, system, proposals: [] }), [workspace, system])
   return <>
     <h2 className="ovs">Needs you</h2>
-    <div className="pfl ovn"><div className="pfw"><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{proposal.title}</b><small>Pending change · by {authorName(proposal.author)}, just now</small>
+    <div className="pfl ovn"><div className="pfw"><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{proposal.title}</b><small>Pending change · by {authorName(proposal)}, just now</small>
       <button className="d-btn primary" disabled={applying} onClick={onApply}>Apply</button></div></div></div>
     <Overview workspace={concept} onReview={() => undefined} shown={draftAreasOf(system)} heading="The draft"
       to={area => href({ page: 'project', id: workspace.repo.id, area, ...(area === 'color' || area === 'typography' ? { view: 'tokens' } : {}) })} />

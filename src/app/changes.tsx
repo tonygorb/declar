@@ -144,7 +144,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
     : <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
   const bar = compact && proposal.status !== 'rejected' && !!acts
   // One rule (recheck-93877f4, 2): the person is "you", by their name in Settings; an agent is Declar; anyone else by name
-  const by = proposal.author === workspace.system.name || (!!you && proposal.author === you) ? 'you' : authorName(proposal.author)
+  const by = proposal.author === workspace.system.name || (!!you && proposal.author === you) ? 'you' : authorName(proposal)
   const when = applied && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)
   const line = stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), when, applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
@@ -199,7 +199,7 @@ export function ChangesPage({ workspace, checks }: { workspace: Workspace; check
     const sub = rows.length === 1 || rows.every(r => r.kind === rows[0].kind) && rows.length <= 2 ? rows.map(r => r.kind === 'token' ? r.name + ' · ' + shortWhat(r.what) : r.name).join(', ') : touches(item)
     return <a className="li chl" key={item.id} href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: item.id })}>
       <div className="nm"><b>{item.title}</b><small title={sub}>{sub}</small></div>
-      <span className="c">{authorName(item.author)} · {when(item.decided ?? item.created)}</span>
+      <span className="c">{authorName(item)} · {when(item.decided ?? item.created)}</span>
       <span className="r"><span className="cst2"><Icon name={st.icon} size={14} />{st.label}</span></span></a>
   }
   const pending = list.filter(item => item.status === 'pending'), earlier = list.filter(item => item.status !== 'pending')

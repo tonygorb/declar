@@ -12,6 +12,7 @@ import { ChangeCard as Card } from './changes.tsx'
 import { importLine } from '../../shared/changes.ts'
 import { api, isExample, isPublic } from '../api.ts'
 import { duration, sendsOnPick, showsNext, type RunEnd } from './model.ts'
+import { ago } from './pages.tsx'
 import { Icon } from './icons.tsx'
 import { EnginePicker, Mark, Popover, cx } from './shell.tsx'
 import { openSettings } from './settings.tsx'
@@ -198,7 +199,8 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     const showRun = last && last.thread === thread?.id && index === lastAssistant && !run
     const seconds = message.seconds ?? (showRun ? last.seconds : undefined)
     return <div className="d-turn" key={index}>
-      <div className="d-meta"><Mark /><b>Declar</b>{seconds !== undefined && <span className="dim">{duration(seconds)}</span>}</div>
+      {/* A run shows how long it took; a note Declar posts on its own, such as a merge, shows when (sc-after-pr: "just now") */}
+      <div className="d-meta"><Mark /><b>Declar</b>{seconds !== undefined ? <span className="dim">{duration(seconds)}</span> : message.at && <span className="dim">{ago(message.at)}</span>}</div>
       {extra?.(message, 'before')}
       {message.error && message.text === 'Stopped.' ? <div className="d-note dim">Stopped.</div>
         : message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>Declar couldn’t finish this answer.</span></div>

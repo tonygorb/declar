@@ -10,7 +10,7 @@
 .spg .spane { padding: 0; overflow: visible; }
 .spg .lede { margin: -20px 0 24px; font: var(--type-body); color: var(--ink-3); text-wrap: pretty; }
 /* Connect an outside agent, in place (sc-connect-agent): the lede, the repo, the agents, What agents can do */
-.cdpage { display: grid; gap: 20px; } /* the lede keeps its 24px under it, as every Settings page (sc-settings-agents) */
+.cdpage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; } /* a long command scrolls in its block, never widens the page; the lede keeps its 24px under it, as every Settings page (sc-settings-agents) */
 .cdpage > .repo { padding: 10px 12px; } .cdpage > .repo > div { flex: 1; }
 /* A connect that could not write the agent's settings (sc-connect-agent-cases): the reason, after a danger mark */
 .arow .afail { display: inline-flex; align-items: baseline; gap: 6px; } .arow .afail svg { color: var(--danger); flex: none; transform: translateY(2px); }
