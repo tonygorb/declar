@@ -19,6 +19,17 @@ for (const name of ['apply-first', 'skip-first', 'deep-files']) {
   writeFileSync(join(path, 'package.json'), JSON.stringify({ name }))
   writeFileSync(join(path, 'app.css'), ':root { --page: #ffffff; --ink: #111111; --ink-faint: #cccccc; }\n.a { color: var(--ink); background: var(--page); }\n.b { color: var(--ink-faint); background: var(--page); }\n')
 }
+// The Fix story's system (tests/fix.test.ts): action.focus follows action.primary, too dark on the Dark surfaces
+{
+  const path = join(home, 'Projects', 'fix-pending')
+  mkdirSync(join(path, '.declar'), { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
+  const hex = h => ({ colorSpace: 'srgb', components: [1, 3, 5].map(i => Number((parseInt(h.slice(i, i + 2), 16) / 255).toFixed(4))) })
+  const color = (light, dark) => ({ type: 'color', value: hex(light), modes: { Dark: hex(dark) }, description: '' })
+  writeFileSync(join(path, '.declar/system.json'), JSON.stringify({ version: 2, name: 'fix-pending', description: '', modes: ['Light', 'Dark'], components: {}, guidelines: {}, tokens: {
+    'surface.canvas': color('#F8F7F4', '#1B1E1C'), 'surface.panel': color('#FFFFFF', '#232824'), 'ink.primary': color('#1D211F', '#F2F3EC'),
+    'action.primary': color('#304EE2', '#3452E2'), 'action.text': color('#2D47BD', '#AEBDFF'), 'action.focus': { type: 'color', value: '{action.primary}', description: '' } } }))
+}
 // Token files as deep as Carbon's (packages/themes/tokens/themes/g10/…): long step rows in a 360px conversation
 for (const theme of ['white', 'g10', 'g90', 'g100']) for (const part of ['theme', 'button', 'notification', 'content-switcher']) {
   const dir = join(home, 'Projects', 'deep-files', 'packages', 'themes', 'tokens', 'themes', theme)
@@ -70,6 +81,36 @@ try {
   await importRepo(page, 'apply-first')
   await apply(page)
   await expectReply(page, 'Applied with the question open')
+  // Show pending on Color tokens shows the pending group with its note and hides the group bar (sc-color-proposed)
+  {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const opened = await (await fetch(url + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: join(home, 'Projects', 'fix-pending') }) })).json()
+    await page.goto(url + '/#/p/' + opened.repo.id + '/color/tokens'); await page.waitForTimeout(1200)
+    await page.getByLabel('Message Declar').fill('Focus rings are hard to see in dark mode. Fix it.')
+    await page.getByRole('button', { name: 'Send' }).click(); await page.waitForTimeout(500)
+    // A first message may open the agent picker; choosing Claude Code sends it
+    const pick = page.getByRole('menuitemradio', { name: /Claude Code/ }).or(page.getByRole('menuitem', { name: /Claude Code/ }))
+    if (await pick.count()) { await pick.first().click(); await page.waitForTimeout(400); const send = page.getByRole('button', { name: 'Send' }); if (await send.isEnabled()) await send.click() }
+    // The fix opens its change; the pending change is then on Color tokens
+    await page.getByRole('heading', { name: 'Focus ring in dark' }).waitFor({ timeout: 20000 })
+    await page.goto(url + '/#/p/' + opened.repo.id + '/color/tokens'); await page.waitForTimeout(1200)
+    if (!(await page.locator('.seg').count())) failures.push('Color tokens: no group bar before Show pending')
+    await page.getByRole('button', { name: /Show pending/ }).click(); await page.waitForTimeout(500)
+    if (!(await page.locator('.pendnote').count())) failures.push('Show pending: no note saying which group is shown')
+    if (await page.locator('.seg').count()) failures.push('Show pending: the group bar still shows under the pending group')
+    await page.getByRole('button', { name: /Showing/ }).click(); await page.waitForTimeout(500)
+    if (!(await page.locator('.seg').count())) failures.push('Show pending off: the group bar did not come back')
+    // Apply it, then Revert: the drafted revert's card names Now and Reverted with no line under them, and warns (sc-revert-drafted)
+    await page.goto(url + '/#/p/' + opened.repo.id + '/changes/all'); await page.waitForTimeout(1200)
+    await page.locator('main').getByText('Focus ring in dark').first().click(); await page.waitForTimeout(1200)
+    await page.getByRole('button', { name: 'Apply change' }).first().click(); await page.waitForTimeout(2000)
+    await page.getByRole('button', { name: 'Revert' }).click(); await page.waitForTimeout(2000)
+    const card = page.locator('.d-thread .d-change').last()
+    if (!(await card.getByText('Reverted').count())) failures.push('Revert: no Reverted card in the conversation')
+    if (await card.locator('.vline').count()) failures.push('Revert card: a value line under Now and Reverted')
+    if (!(await card.locator('.cf svg.i-warning').count())) failures.push('Revert card: "Below 3 again" without its warning icon')
+    await page.close()
+  }
   // Apply closed the question (design answer 13 Dec 23:17): nothing open above the Applied reply, and Capture screens is offered
   if (await page.getByRole('button', { name: 'Skip screens' }).count()) failures.push('Applied with the question open: "Before I capture your screens" is still open')
   if (!(await page.getByRole('button', { name: 'Capture screens' }).count())) failures.push('Applied with the question open: no Capture screens next step')

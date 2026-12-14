@@ -304,7 +304,9 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
   const keptNames = [...new Set(keptAll.map(([key]) => keptGroup(key)))].filter(name => !allGroups.some(g => g.name === name))
   const rowMenu = (key: string, close: () => void) => system.tokens[key] ? menu(key, close) : keptMenu(p, system.unread![key], key, close)
   const line = [plural(base.length + keptAll.length, 'token'), paged ? 'showing ' + limit : area === 'color' ? (columns.many && !compact ? modes.length + ' modes, ' + columns.shown.length + ' shown' : modesLine(system)) : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
-  const seg = compact ? (modes.length > 1 ? modes : undefined) : allGroups.length + keptNames.length > 1 ? ['All', ...allGroups.map(g => g.name), ...keptNames] : undefined
+  const pendingGroup = showing && !compact && filter !== 'All' && groups.some(g => g.name === filter && g.rows.some(([key]) => pending.tokens.has(key)))
+  // Showing the pending change hides the group bar: the note under the table says what is shown (sc-color-proposed)
+  const seg = compact ? (modes.length > 1 ? modes : undefined) : !pendingGroup && allGroups.length + keptNames.length > 1 ? ['All', ...allGroups.map(g => g.name), ...keptNames] : undefined
   return <Frame p={p} seg={seg} on={compact ? phoneMode : filter} onSeg={compact ? setPhoneMode : setFilter}>{p.bar}
     <PageHead title={title} line={line} tools={<Toolbar placeholder={'Search ' + area} q={q} setQ={setQ} more={<>{!compact && <ModesShown state={columns} label="Modes" />}<More onExport={p.onExport} /></>} onAdd={(p.readOnly || p.workspace.library) ? undefined : () => p.ui.setDialog('add-token:' + area)} add="Add token">
       {pending.tokens.size > 0 && <button className={cx('d-btn', showing && 'is-on')} aria-pressed={showing} onClick={() => { const g = allGroups.find(group => group.rows.some(([key]) => pending.tokens.has(key))); if (!showing && g && !compact) setFilter(g.name); setShowing(!showing) }}><Icon name="eye" size={14} /><span className="lt">{showing ? 'Showing ' + pending.tokens.size + ' pending' : 'Show pending'}</span></button>}</Toolbar>} />
@@ -312,7 +314,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
       <SideScroll on={columns.all && !compact} n={shown.length}><Table cols={colsFor(shown.length, compact)} labels={shown.map(m => m || 'Value')} empty={q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:' + area)} />}
         groups={tableGroups} selected={route.entry} onSelect={onSelect} {...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu: rowMenu })} /></SideScroll>
       {paged && <div className="more50"><button className="d-btn quiet" onClick={() => setMore(Math.ceil(limit / 50) + 1)}>Show 50 more</button></div>}
-      {showing && !compact && filter !== 'All' && groups.some(g => g.name === filter && g.rows.some(([key]) => pending.tokens.has(key))) && <p className="pendnote">Showing the group with the pending change. The other {plural(base.length - (groups.find(g => g.name === filter)?.rows.length ?? 0), 'token is', 'tokens are')} unchanged.</p>}
+      {pendingGroup && <p className="pendnote">Showing the group with the pending change. The other {plural(base.length - (groups.find(g => g.name === filter)?.rows.length ?? 0), 'token is', 'tokens are')} unchanged.</p>}
     </div></Frame>
 }
 
