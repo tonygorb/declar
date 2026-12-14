@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readValue } from '../shared/css-tokens.ts'
+import { valueText } from '../shared/tokens.ts'
+import { cssValue, modesOf, sourceParts, type System, type Token } from '../shared/system.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const plural = (n: number, one: string) => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : one + 's')
@@ -62,7 +64,7 @@ export function jsTokenPackages(repoPath: string) {
 }
 
 export type JsRead = { name: string; installed: false } | { name: string; installed: true; file: string; error: string }
-  | { name: string; installed: true; file: string; version?: string; document: unknown; modes: string[]; count: number; partial: number; issues: string[]; /** The themes the app's own code imports, in its order */ used: string[]; /** Keys in the themes */ themeTokens: number }
+  | { name: string; installed: true; file: string; version?: string; document: unknown; /** What the package exported, and its CSS variable maps, for the round trip */ exported: Exported; maps: string[]; modes: string[]; count: number; partial: number; issues: string[]; /** The themes the app's own code imports, in its order */ used: string[]; /** Keys in the themes */ themeTokens: number }
 
 /** Reads one JS tokens package of the app: each theme object (exports with the same keys) is a mode named by its export;
  *  every other export's leaves are tokens named by their path. Types as CSS variables have them; the rest is kept as written. */
@@ -115,12 +117,17 @@ export function jsDocument(given: Exported, name: string, used: string[] = []) {
   const themeKeys = new Set(themes.flatMap(theme => Object.keys(exported[theme])))
   const byVariable = new Map([...themeKeys].map(key => [variable.get(key) ?? '--' + key, key]))
   const typeOfKey = (key: string) => { for (const theme of themes) { const value = exported[theme][key]; if (value !== undefined) { const found = typeof value === 'number' ? { type: 'number' } : readValue(value); return 'issue' in found ? '' : found.type } } return '' }
+  const differs = (text: string | number, found: { type: string; value: unknown }) => typeof text === 'string' && valueText(found.type as never, found.value as never, key => 'var(--' + key + ')', true) !== text.trim()
+  const withSource = (code: { $extensions?: Record<string, unknown> }, text: string | number, found: { type: string; value: unknown }) =>
+    differs(text, found) ? { $extensions: { ...code.$extensions, 'org.declar.source': { $value: String(text).trim(), read: found.value } } } : code
   const node = (text: string | number, key?: string) => {
     const pointed = varOf(text) && byVariable.get(varOf(text)!)
     if (pointed && typeOfKey(pointed)) return { $type: typeOfKey(pointed), $value: '{' + pointed + '}' }
     const code = key && variable.has(key) ? { $extensions: { 'org.declar.code': { variable: variable.get(key) } } } : {}
     const found = typeof text === 'number' ? { type: 'number', value: text } : readValue(text)
-    if (!('issue' in found) && found.type) return { $type: found.type, $value: found.value, ...code }
+    // Exact means exact (D072): where Declar would write the value differently (rgba() as hex, a font stack's quotes, a curve's
+    // spaces), the package's string is kept under org.declar.source, and export and the round trip write it back
+    if (!('issue' in found) && found.type) return { $type: found.type, $value: found.value, ...withSource(code, text, found) }
     // A value no CSS rule reads is kept as written (D072), with no type
     return { $value: String(text), ...code }
   }
@@ -151,8 +158,10 @@ export function jsDocument(given: Exported, name: string, used: string[] = []) {
       const resolved = (value: string | number) => { const key = varOf(value) && byVariable.get(varOf(value)!); return key ? firstValue(key) : value }
       const size = px(resolved(given.fontSize)), line = given.lineHeight === undefined ? undefined : resolved(given.lineHeight)
       const lineHeight = line === undefined ? 1 : typeof line === 'number' ? line : px(line) && size ? Number((Number(px(line)) / Number(size)).toFixed(4)) : Number(line)
-      put(base, exportName + '.' + style, { $type: 'typography', $value: { fontFamily: part(given.fontFamily), fontSize: part(given.fontSize), fontWeight: given.fontWeight === undefined ? 400 : part(given.fontWeight),
-        letterSpacing: given.letterSpacing === undefined ? { value: 0, unit: 'px' } : part(given.letterSpacing), lineHeight }, $extensions: { 'org.declar.source': { $value: given } } })
+      const value = { fontFamily: part(given.fontFamily), fontSize: part(given.fontSize), fontWeight: given.fontWeight === undefined ? 400 : part(given.fontWeight),
+        letterSpacing: given.letterSpacing === undefined ? { value: 0, unit: 'px' } : part(given.letterSpacing), lineHeight }
+      // `read`: the value the parts were read as, so an export writes the parts back only while the token still is that value
+      put(base, exportName + '.' + style, { $type: 'typography', $value: value, $extensions: { 'org.declar.source': { $value: given, read: value } } })
       composites++
     }
     for (const [path, value] of leaves) {
@@ -175,7 +184,16 @@ export function jsDocument(given: Exported, name: string, used: string[] = []) {
   let document: unknown
   if (themes.length > 1) {
     const [first, ...rest] = themes
-    const sources = [base, tree(first)].filter(item => Object.keys(item).length)
+    const firstTree = tree(first)
+    // Another theme's value Declar would write differently keeps its string too, per mode (org.declar.source.modes)
+    for (const theme of rest) for (const [key, value] of Object.entries(exported[theme])) {
+      if (varOf(value) || typeof value !== 'string' || key.includes('.')) continue
+      const found = readValue(value), at = firstTree[key]
+      if ('issue' in found || !found.type || !differs(value, found) || !at || typeof at !== 'object') continue
+      const ext = (at.$extensions ??= {}), src = (ext['org.declar.source'] ??= {})
+      ;(src.modes ??= {})[theme] = { $value: value.trim(), read: found.value }
+    }
+    const sources = [base, firstTree].filter(item => Object.keys(item).length)
     document = { version: '2025.10', name, sets: { tokens: { sources } }, modifiers: { mode: { contexts: Object.fromEntries([[first, []], ...rest.map(theme => [theme, [tree(theme)]])]), default: first } }, resolutionOrder: [{ $ref: '#/sets/tokens' }, { $ref: '#/modifiers/mode' }] }
   } else {
     const all = { ...base }
@@ -184,5 +202,34 @@ export function jsDocument(given: Exported, name: string, used: string[] = []) {
   }
   if (maps.length) issues.push(maps.join(' and ') + ' name' + (maps.length === 1 ? 's' : '') + ' the CSS variable of ' + plural(variable.size, 'token') + '; ' + (maps.length === 1 ? 'it isn’t' : 'they aren’t') + ' a theme.')
   // One count, the tokens that come in: every theme key once, each text style once, each fallback, every other value
-  return { document, modes: themes.length > 1 ? themes : [], count: countLeaves(base) + keys.length, partial, issues, used: used.filter(item => themes.includes(item)), themeTokens: keys.length }
+  return { exported, maps, document, modes: themes.length > 1 ? themes : [], count: countLeaves(base) + keys.length, partial, issues, used: used.filter(item => themes.includes(item)), themeTokens: keys.length }
+}
+
+/** The round trip for a JavaScript import (D072 PRD section 2): every leaf the package exported, written back from what the
+ *  system holds as the package writes it (a theme's value in its mode, a text style's parts from org.declar.source, a CSS
+ *  variable map's var(--x[, fallback])), compared value by value after normalizing units. Returns the count and what differs. */
+export function jsRoundTrip(read: { exported: Exported; maps: string[]; modes: string[] }, system: System) {
+  const base = modesOf(system)[0]
+  const variable = (token: Token) => (token.extensions?.['org.declar.code'] as { variable?: string } | undefined)?.variable
+  const writeBack = (exportName: string, path: string): string | undefined => {
+    if (read.maps.includes(exportName)) {
+      const token = system.tokens[path], name = token && variable(token)
+      if (!token || !name) return
+      return read.modes.some(theme => path in read.exported[theme]) ? 'var(' + name + ')' : 'var(' + name + ', ' + cssValue(token) + ')'
+    }
+    if (read.modes.includes(exportName)) { const token = system.tokens[path]; return token && cssValue(token, exportName === base ? undefined : exportName) }
+    const direct = system.tokens[exportName + '.' + path]
+    if (direct) return cssValue(direct)
+    const at = path.lastIndexOf('.'), style = at > 0 ? system.tokens[exportName + '.' + path.slice(0, at)] : undefined
+    return style?.type === 'typography' ? sourceParts(style)?.[path.slice(at + 1)] : undefined
+  }
+  const norm = (value: string | number) => String(value).trim().replace(/\s+/g, ' ').replace(/(^|[\s(,])0(px|rem|em)\b/g, '$10').toLowerCase()
+  const differing: string[] = []
+  let values = 0
+  for (const [exportName, leaves] of Object.entries(read.exported)) for (const [path, value] of Object.entries(leaves)) {
+    values++
+    const back = writeBack(exportName, path)
+    if (back === undefined || norm(back) !== norm(value)) differing.push(exportName + '.' + path)
+  }
+  return { values, differences: differing.length, differing }
 }

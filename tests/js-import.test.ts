@@ -102,6 +102,16 @@ test('Fluent (@fluentui/tokens 1.0.0-alpha.25, trimmed): 7 themes x 459 tokens, 
   assert.equal(Object.values(system.tokens).filter(token => token.type === 'typography').length, 17)
   assert.equal((system.tokens['typographyStyles.body1'].value as { fontSize: string }).fontSize, '{fontSizeBase300}')
   assert.deepEqual(system.tokens.colorBrandBackground.extensions?.['org.declar.code'], { variable: '--colorBrandBackground' })
+  // The round trip (D072 PRD section 2): every leaf the package exported, written back from the system, as the package wrote it
+  const { jsRoundTrip } = await import('../server/js-tokens.ts')
+  const trip = jsRoundTrip(read, system)
+  assert.deepEqual({ differences: trip.differences, differing: trip.differing.slice(0, 5) }, { differences: 0, differing: [] })
+  assert.ok(trip.values > 484, String(trip.values))
+  // A text style's CSS writes its parts as the source did: the line height as its variable, no letter spacing added
+  const { writeCss } = await import('../shared/system.ts')
+  const css = writeCss(system)
+  assert.match(css, /--typographyStyles-body1-line-height: var\(--lineHeightBase300\);/)
+  assert.doesNotMatch(css, /--typographyStyles-body1-letter-spacing/)
 })
 
 test('Screens skipped before the install: nothing came in, with Install it; Install it installs (a stand-in npm) and drafts the import', async () => {

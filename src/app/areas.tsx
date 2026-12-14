@@ -3,7 +3,7 @@
 // Components and Guidelines are in areas-items.tsx. Everything reads the repo's own system file.
 import { ModesShown, SideScroll, useShownModes } from './modes.tsx'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { keptModesOf, modesOf, referenceLine, resolveToken, tokenValue, valueIn, type System, type Token } from '../../shared/system.ts'
+import { keptModesOf, modesOf, referenceLine, resolveToken, sourceParts, tokenValue, valueIn, type System, type Token } from '../../shared/system.ts'
 import { isAlias } from '../../shared/tokens.ts'
 import { contrastPairs, needed, ratioText, type Pair } from '../../shared/contrast.ts'
 import { QuietPairs } from './check.tsx'
@@ -78,6 +78,14 @@ const cssWeight = (weight: unknown) => typeof weight === 'number' ? weight : ({ 
 const Alias = ({ name, color }: { name: string; color?: string }) =>
   <span className="d-alias">{color ? <span className="d-sw" style={{ background: color }} /> : <Icon name="link-simple" size={12} />}{name}</span>
 
+// A text style read from parts says where its line height ratio came from (D072 PRD section 2): "line height 20px
+// (lineHeightBase300)" for Fluent's var(--lineHeightBase300)
+function lineFrom(system: System, token: Token, mode?: string) {
+  const name = /^var\(--([\w-]+)\)$/.exec(sourceParts(token, mode)?.lineHeight?.trim() ?? '')?.[1]
+  const key = name && Object.keys(system.tokens).find(id => id === name || (system.tokens[id].extensions?.['org.declar.code'] as { variable?: string } | undefined)?.variable === '--' + name)
+  return key ? 'line height ' + tokenValue(system.tokens[key], mode) + ' (' + name + ')' : ''
+}
+
 // One cell: a token's value in a mode
 function Value({ system, tokenKey, token, mode, first, plain }: { system: System; tokenKey: string; token: Token; mode?: string; first?: string; plain?: boolean }) {
   // A mode kept as written on this token (D091 edge): its text verbatim, no preview
@@ -97,7 +105,7 @@ function Value({ system, tokenKey, token, mode, first, plain }: { system: System
   if (token.type === 'typography') {
     const spec = typeSpec(system, tokenKey, mode)
     return <span className="vfam"><span className="pill" style={spec ? { fontFamily: spec.family, fontWeight: cssWeight(spec.weight) } : undefined}>Ag</span>
-      {spec ? <span className="m">{weightText(spec.weight)} · {spec.size}px</span> : <span className="m">{tokenValue(token, mode)}</span>}</span>
+      {spec ? <span className="m">{weightText(spec.weight)} · {spec.size}px{lineFrom(system, token, mode) && <span className="lh">{lineFrom(system, token, mode)}</span>}</span> : <span className="m">{tokenValue(token, mode)}</span>}</span>
   }
   return alias ? <Alias name={alias} /> : <span className="m">{tokenValue(token, mode)}</span>
 }

@@ -764,10 +764,15 @@ export function writeResolver(system: System) {
 /** A kept source string is written into CSS only as one plain value: nothing that could end the declaration or start a rule,
  *  no url(), comments or escapes, and balanced parentheses (a file is untrusted input) */
 function safeValue(text: string) {
-  if (text.length > 400 || /[;{}<>@\\\n\r"'`!]|url\(|\/\*/i.test(text)) return false
-  let depth = 0
-  for (const char of text) { depth += char === '(' ? 1 : char === ')' ? -1 : 0; if (depth < 0) return false }
-  return depth === 0
+  if (text.length > 400 || /[;{}<>@\\\n\r`!]|url\(|\/\*/i.test(text)) return false
+  // Quotes only as a font name's ("Segoe UI", 'Courier New'): every quote closes, and nothing else happens inside one
+  let depth = 0, quote = ''
+  for (const char of text) {
+    if (quote) { if (char === quote) quote = ''; continue }
+    if (char === '"' || char === "'") { quote = char; continue }
+    depth += char === '(' ? 1 : char === ')' ? -1 : 0; if (depth < 0) return false
+  }
+  return depth === 0 && !quote
 }
 
 /** A CSS value; references become var(). */
@@ -779,13 +784,25 @@ export function cssValue(token: Token, mode?: string) {
   return valueText(token.type, valueIn(token, mode), key => 'var(' + cssName(key) + ')', true)
 }
 
+/** A text style's parts as its source wrote them (org.declar.source), while the token still is the value they were read as */
+export function sourceParts(token: Token, mode?: string) {
+  const src = token.extensions?.['org.declar.source'] as { $value?: unknown; read?: unknown } | undefined
+  if (!src || !src.$value || typeof src.$value !== 'object' || Array.isArray(src.$value) || !('read' in src) || JSON.stringify(src.read) !== JSON.stringify(valueIn(token, mode))) return
+  const parts = Object.entries(src.$value as Record<string, unknown>).filter(([, value]) => typeof value === 'number' || (typeof value === 'string' && safeValue(value)))
+  return Object.fromEntries(parts.map(([part, value]) => [part, String(value)])) as Record<string, string>
+}
+
 function declarations(system: System, mode?: string, every = false) {
   // In the source's order where the system keeps one (D072), else by name
   return inOrder(system, Object.entries(system.tokens)).flatMap(([key, token]) => {
     if (mode && !every && !(token.modes && Object.hasOwn(token.modes, mode))) return []
     const lines = [cssName(key) + ': ' + cssValue(token, mode)]
     const value = valueIn(token, mode)
-    if (token.type === 'typography') for (const [suffix, type, part] of typographyParts) {
+    // A text style read from its parts (Fluent's typographyStyles, D097) writes those parts back as the source wrote them:
+    // line height as var(--lineHeightBase300), and no letter spacing the source didn't have (PRD section 2)
+    const parts = token.type === 'typography' ? sourceParts(token, mode) : undefined
+    if (parts) for (const [suffix, , part] of typographyParts) { if (part in parts) lines.push(cssName(key) + '-' + suffix + ': ' + parts[part]) }
+    else if (token.type === 'typography') for (const [suffix, type, part] of typographyParts) {
       lines.push(cssName(key) + '-' + suffix + ': ' + (isAlias(value) ? 'var(' + cssName(value.slice(1, -1)) + '-' + suffix + ')' : valueText(type, (value as Record<string, unknown>)[part], target => 'var(' + cssName(target) + ')', true)))
     }
     return lines
