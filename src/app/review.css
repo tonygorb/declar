@@ -44,3 +44,8 @@
 /* Narrow windows (the frames draw desktop only): the variants two to a row, then one */
 @media (max-width: 899px) { .inst3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 479px) { .inst3 { grid-template-columns: minmax(0, 1fr); } }
+/* Props on phones: the app's phone tables are name and value (areas.css), so a prop's type goes on a line under its name,
+   and its default stays on the right */
+.phone .pt.props .th, .phone .pt.props .tr { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; }
+.phone .pt.props .th span:nth-child(2) { display: none; }
+.phone .pt.props .tr { padding-top: 8px; padding-bottom: 8px; } .phone .pt.props .tr .m { grid-row: 2; grid-column: 1 / -1; font: var(--type-label); }

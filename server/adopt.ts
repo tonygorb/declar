@@ -20,8 +20,8 @@ import { importCounts, summaryText, type SummaryFacts } from '../shared/changes.
 import { inSystemNames } from '../shared/figma-names.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
-import { aliasChains, variantsIn, withAliases } from './capture.ts'
-import { readSource } from './tools.ts'
+import { aliasChains, withAliases } from './capture.ts'
+import { componentDoc } from './props.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { baselineFile, baselineFindings, headCommit, readReview, reviewOf, sinceCapture } from './review.ts'
 import { changePrompt, changesSince, changeText, crop, diffBox, readPng, readSaid, type Compare, type Said } from './compare.ts'
@@ -599,7 +599,7 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
 /** Probes for a capture: the system's variables (as it will be after the import), its components, Check's findings. */
 /** The component's variant words from its source file, when it names one Declar may read (sc-component) */
 function variantProbe(repo: Repo, component: { source: string; name: string }) {
-  try { const found = variantsIn(readSource(repo, component.source, component.name).text); return found ? { variants: { words: found.words, fallback: found.fallback } } : {} } catch { return {} }
+  try { const found = componentDoc(repo, component.source, component.name)?.variants; return found ? { variants: { words: found.words, fallback: found.fallback } } : {} } catch { return {} }
 }
 
 function probeFor(repo: Repo, run: ImportRun): { probe: Probe; findings: Finding[] } {

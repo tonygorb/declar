@@ -226,17 +226,6 @@ export function aliasChains(tokens: Record<string, { value?: unknown }>) {
   return out
 }
 
-/** The variant prop of a component's source, read narrowly (design answer 14 Dec 09:25; Props wait for react-docgen): the
- *  first prop typed as a union of two or more string literals, its words in source order, and its default from a destructuring
- *  `prop = 'word'`. Nothing else in the file is read. */
-export function variantsIn(text: string): { prop: string; words: string[]; fallback?: string } | undefined {
-  const m = /\b(\w+)\??\s*:\s*((?:['"][\w-]+['"]\s*\|\s*)+['"][\w-]+['"])/.exec(text)
-  if (!m) return undefined
-  const words = [...m[2].matchAll(/['"]([\w-]+)['"]/g)].map(w => w[1])
-  const fallback = new RegExp('\\b' + m[1] + '\\s*=\\s*[\'"]([\\w-]+)[\'"]').exec(text)?.[1]
-  return { prop: m[1], words, ...(fallback && words.includes(fallback) ? { fallback } : {}) }
-}
-
 export async function routes(page: any, url: string, limit: number): Promise<{ path: string; title: string }[]> {
   const origin = new URL(url).origin
   const links: { href: string; text: string }[] = await page.$$eval('a[href]', (anchors: HTMLAnchorElement[]) => anchors.map(a => ({ href: a.href, text: (a.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40) })))

@@ -12,7 +12,7 @@ process.env.DECLAR_DATA_DIR = join(root, 'data')
 process.env.FAKE_AGENT_LOG = join(root, 'runs.jsonl')
 process.env.PATH = join(import.meta.dirname, 'fixtures', 'bin') + ':' + process.env.PATH
 const store = await import('../server/store.ts')
-const { compose, connections } = await import('../server/composer.ts')
+const { compose, connections, pickAgent } = await import('../server/composer.ts')
 
 function repo(name: string) {
   const path = join(root, name)
@@ -100,4 +100,17 @@ test('another agent picked mid-conversation keeps the conversation and gets it a
   assert.equal(last.cli, 'opencode')
   assert.ok(!last.args.includes('--session'), 'the old agent’s session isn’t resumed by the new one')
   assert.match(last.args.join(' '), /Recent conversation \(data\)/)
+})
+
+test('the agent picked is saved with the conversation at once, before any message (usability recheck-92ad273, 2)', async () => {
+  const target = repo('pick')
+  await run(target, { provider: 'grok', text: 'Start from home.png.', references: [image] })
+  const thread = store.threads(target)[0]
+  assert.ok(thread.session)
+  pickAgent(target, thread.id, 'opencode')
+  const saved = store.threads(target)[0]
+  assert.equal(saved.provider, 'opencode', 'a reload reads the pick')
+  assert.equal(saved.session, undefined, 'the old agent\u2019s session is dropped')
+  assert.equal(saved.messages.length, thread.messages.length)
+  assert.throws(() => pickAgent(target, '00000000-0000-4000-8000-000000000000', 'grok'), /gone/)
 })

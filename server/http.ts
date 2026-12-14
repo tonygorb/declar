@@ -1,4 +1,5 @@
 import { homeOf, homeState, moveIn, updateApp } from './home.ts'
+import { componentDoc, type Prop } from './props.ts'
 import { appTokens, draftMoveIn, incomingOf, pickMoveIn, runRenames, runRolePass } from './merge.ts'
 import { spawn } from 'node:child_process'
 import { chooseFolder, folderInfo, localRepos } from './folders.ts'
@@ -15,7 +16,7 @@ import { z } from 'zod'
 import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import { providers, signInCommands, type Repo } from '../shared/workspace.ts'
-import { compose, connections, stopRun, stopRuns } from './composer.ts'
+import { compose, connections, pickAgent, stopRun, stopRuns } from './composer.ts'
 import { codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMain } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
@@ -176,6 +177,13 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           return json(res, { run, detail: importDetail(repo), review: run ? reviewOf(repo, run.captures) : undefined })
         }
         if (action === 'check') return json(res, lastCheck(repo))
+        if (action === 'props') {
+          // A component's props, read from its source file with react-docgen (sc-component Props); nothing when it reads none
+          const component = readSystem(repo).system.components[z.string().min(1).max(200).parse(url.searchParams.get('component'))]
+          let props: Prop[] = []
+          try { if (component?.source) props = componentDoc(repo, component.source, component.name)?.props ?? [] } catch { /* a source Declar can't read has no props to show */ }
+          return json(res, { props })
+        }
         if (action === 'code') return json(res, codeOf(repo))
         if (action === 'figma') return json(res, importFileDetail(repo, z.uuid().parse(url.searchParams.get('proposal'))))
         if (action === 'capture') {
@@ -330,6 +338,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'undo') return json(res, undoReject(repo, z.object({ id: z.uuid() }).parse(payload).id))
         if (action === 'undo-revision') return json(res, undoRevision(repo, z.object({ id: z.uuid() }).parse(payload).id))
         if (action === 'revert') return json(res, draftRevert(repo, z.object({ id: z.uuid() }).parse(payload).id, 'Declar'))
+        if (action === 'pick-agent') {
+          const input = z.object({ thread: z.uuid(), provider: z.enum(providers) }).parse(payload)
+          return json(res, pickAgent(repo, input.thread, input.provider))
+        }
         if (action === 'stop') {
           stopRun(repo, z.object({ thread: z.uuid() }).parse(payload).thread)
           return json(res, { stopped: true })

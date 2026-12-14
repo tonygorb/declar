@@ -1,5 +1,5 @@
 // Components (Storybook's docs pattern, D024) and Guidelines (a reading page), read from system.components and system.guidelines.
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import { modesOf, type System } from '../../shared/system.ts'
 import { Icon } from './icons.tsx'
@@ -100,6 +100,13 @@ export function ComponentPage(p: AreaProps & { id: string }) {
   const { system } = workspace
   const item = system.components[id]
   const modes = modesOf(system)
+  // Props, read from the source file with react-docgen on the server (sc-component); none read, no section
+  const [props, setProps] = useState<{ name: string; type: string; default?: string }[]>([])
+  useEffect(() => {
+    let live = true; setProps([])
+    if (item?.source) void fetch('/api/workspace/' + workspace.repo.id + '/props?component=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : { props: [] }).then((r: { props: typeof props }) => { if (live) setProps(r.props) }).catch(() => undefined)
+    return () => { live = false }
+  }, [workspace.repo.id, id, item?.source, workspace.revision])
   const [mode, setMode] = useState(modes[0] ?? '')
   const pending = pendingOf(workspace)
   const up = { text: 'Components', to: href({ ...p.route, view: undefined, entry: undefined }) }
@@ -120,6 +127,9 @@ export function ComponentPage(p: AreaProps & { id: string }) {
         {v ? realStage(workspace.repo.id, v.first) : <div className="stage none"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(w)} /></div>}</div> })}</div></section>}
     {usage && usage.screens.length > 0 && <section className="sec"><div className="sh"><h2>Used on</h2><small>{usage.screens.length}</small></div>
       <div className="used">{usage.screens.map(s => <div key={s.id}><img className="shot" src={s.src} alt="" />{s.name}<small>{s.count}</small></div>)}</div></section>}
+    {props.length > 0 && <section className="sec"><div className="sh"><h2>Props</h2><small>{props.length}</small></div>
+      <div className="pt props" style={{ ["--cols" as string]: "140px minmax(0,1fr) 140px" }}><div className="th"><span>Name</span><span>Type</span><span>Default</span></div>
+        {props.map(prop => <div className="tr" key={prop.name}><span className="k">{prop.name}</span><span className="m">{prop.type}</span><span>{prop.default ?? '—'}</span></div>)}</div></section>}
     {usage && usage.tokens.length > 0 && <section className="sec"><div className="sh"><h2>Tokens</h2><small>{usage.tokens.length}</small></div>
       <div className="tchips">{usage.tokens.map(key => <span className="d-alias" key={key}>{system.tokens[key]?.type === 'color' ? <span className="d-sw" style={{ background: css(system, key, mode || undefined) }} /> : <Icon name="link-simple" size={12} />}{key}</span>)}</div></section>}
   </>

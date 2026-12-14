@@ -484,6 +484,21 @@ export function stopRun(repo: Repo, thread: string) { runs.get(repo.id + ':' + t
 export function stopRuns(repoId: string) { for (const [key, run] of runs) if (key.startsWith(repoId + ':')) run.abort('removed') }
 
 /** `brief`: data Declar gives the agent for a turn it starts itself (a move-in's pass by use), not shown as the person's words */
+/** Another agent picked for a conversation: it keeps the conversation and drops the old agent's session, so the new agent gets the
+ *  recent conversation as data (usability review-2ac90be, 5) */
+function switchAgent(thread: Thread, provider: Provider) { if (thread.provider !== provider) { thread.provider = provider; delete thread.session } }
+
+/** The agent picked in the composer is saved with the conversation when it's picked, not on the next send, so a reload shows the
+ *  pick (usability recheck-92ad273, 2) */
+export function pickAgent(repo: Repo, id: string, provider: Provider) {
+  const thread = threads(repo).find(item => item.id === id)
+  if (!thread) throw new Error('This conversation is gone. Start a new one.')
+  if (runs.has(repo.id + ':' + id)) throw new Error('This thread already has a running turn.')
+  switchAgent(thread, provider)
+  saveThread(repo, thread)
+  return thread
+}
+
 export async function compose(repo: Repo, body: unknown, emit: Emit, disconnected: AbortSignal, brief?: string) {
   const input = inputSchema.parse(body)
   const source = readSystem(repo)
@@ -495,7 +510,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   if (input.thread && !existing) throw new Error('This conversation is gone. Start a new one.')
   // Another agent picked mid-conversation keeps the conversation (usability review-2ac90be, 5: switching hid the history): the
   // thread takes the new agent and drops the old one's session, so the new agent gets the recent conversation as data
-  if (existing && existing.provider !== input.provider) { existing.provider = input.provider; delete existing.session }
+  if (existing) switchAgent(existing, input.provider)
   const thread: Thread = existing || { id: randomUUID(), title: input.text.slice(0, 54), provider: input.provider, created: new Date().toISOString(), messages: [], ...(input.references ? { kind: 'references' as const, references: input.references } : {}) }
   const id = repo.id + ':' + thread.id
   if (runs.has(id)) throw new Error('This thread already has a running turn.')

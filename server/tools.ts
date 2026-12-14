@@ -11,7 +11,7 @@ import type { Change, Proposal } from '../shared/system.ts'
 import { revisionIssues, type RevisionAsk } from '../shared/revision.ts'
 import { agentNames, agentOf, recordCall } from './agents.ts'
 import { draftProposal, proposalsOf, readSystem, readVersion } from './store.ts'
-import { repoFiles } from './adopt.ts'
+import { importRun, repoFiles } from './adopt.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
 import { isLibraryRepo } from './library.ts'
 
@@ -19,7 +19,7 @@ const kind = z.enum(['token', 'component', 'guideline'])
 const format = z.enum(['json', 'resolver', 'css', 'md'])
 export const toolSpecs = [
   { name: 'search_system', description: 'Search the repo’s approved tokens, components and guidelines by name or role, such as “text field”, “primary action” or “border width”. Results are ranked and include the import name, source, CSS variable and value. An empty query lists every entry of the kind. When nothing matches, the result lists every component and dimension token: check them before reporting a gap.', input: z.object({ query: z.string().max(500), kind: kind.optional() }) },
-  { name: 'read_entry', description: 'Read an approved entry by its kind and identifier.', input: z.object({ id: z.string().max(160), kind }) },
+  { name: 'read_entry', description: 'Read an approved entry by its kind and identifier. A token or component also returns usage when the app has been captured: the screens it appears on with how many times, out of how many screens, and the capture\u2019s time and commit.', input: z.object({ id: z.string().max(160), kind }) },
   { name: 'export_system', description: 'Return the approved system as text: json is one DTCG file in the first mode, resolver is a DTCG 2025.10 resolver document with every mode, css is CSS variables per mode, md is DESIGN.md.', input: z.object({ format }) },
   { name: 'propose_change', description: 'Store a design-system draft for a human to review in Declar. Does not apply or publish. A token is { type, value, description, modes? } with DTCG 2025.10 types and value shapes; value is the first mode\u2019s value and modes maps each other mode to its value. To add, rename or remove a mode, include { kind: "modes", id: "modes", value: [every mode, first is the default] }. To change how a component looks, put the stylesheet edit in the same draft: { kind: "code", id: "<the file read_styles returned>", value: { edits: [{ line, before, after }] } }, where before is the exact text of that line (or lines, joined with \\n) as read_styles returned it; only a CSS, SCSS or Less file in the repo. Nothing is written until a person applies the draft.', input: proposalInput },
   { name: 'measure_contrast', description: 'Measure a color token against every surface token, in each mode, with WCAG 2.2 ratios: text needs 4.5; a focus ring, border, divider or icon needs 3 (non-text). Give candidate (an alias such as "{ink.primary}" or a hex color) to measure what the token would read with that value, in one mode or all. Read-only.', input: z.object({ id: z.string().max(160), candidate: z.string().max(200).optional(), mode: z.string().max(40).optional() }) },
@@ -90,7 +90,8 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       const entry = searchSystem(system, '', input.kind as EntryKind).find(item => item.id === input.id)
       if (!entry) throw new Error('That entry does not exist in the approved system.')
       context.onSource?.(entry.kind + ':' + entry.id)
-      return { ...entry, revision }
+      const usage = entry.kind === 'token' || entry.kind === 'component' ? usageOf(repo, entry.kind, entry.kind === 'component' ? system.components[entry.id]?.name ?? entry.id : entry.id) : undefined
+      return { ...entry, revision, ...(usage ? { usage } : {}) }
     }
     case 'export_system': return { revision, contents: exportSystem[toolSpecs[2].input.parse(data).format](system) }
     case 'propose_change': return propose(data)
@@ -143,6 +144,21 @@ export function readSource(repo: Repo, source: string, name: string) {
   const at = Math.max(0, text.search(new RegExp('(function|const|class)\\s+' + name.replace(/[^\w]/g, '') + '\\b')))
   const start = Math.max(0, at - 2000)
   return { file, text: text.slice(start, start + sourceLimit), truncated: true, from: text.slice(0, start).split('\n').length }
+}
+
+// ---------- Where a token or component is used in the app, as the pages show it (usability recheck-92ad273, 1: an agent asked
+// "which screens use Card?" couldn't tell): the latest capture's screens in its first mode, each with its count, and when and at
+// which commit the screens were captured. Undefined when the app was never captured.
+export function usageOf(repo: Repo, kind: 'token' | 'component', id: string) {
+  let run
+  try { run = importRun(repo) } catch { return undefined }
+  const done = (run?.captures ?? []).filter(c => c.status === 'done' && c.marks)
+  if (!done.length) return undefined
+  const shown = done.filter(c => c.mode === done[0].mode)
+  const screens = shown.map(c => ({ screen: c.name, path: c.path, count: (kind === 'token' ? c.marks!.tokens.find(t => t.key === id) : c.marks!.components.find(m => m.name === id))?.count ?? 0 }))
+    .filter(s => s.count > 0).sort((a, b) => b.count - a.count)
+  const latest = shown.reduce((a, b) => (b.at ?? '') > (a.at ?? '') ? b : a)
+  return { screens, of: shown.length, mode: done[0].mode, captured: { ...(latest.at ? { at: latest.at } : {}), ...(latest.commit ? { commit: latest.commit } : {}) } }
 }
 
 // ---------- The rules that style a component, in the repo's own stylesheets (D069 fix, 13 Dec 09:38): so an agent asked to

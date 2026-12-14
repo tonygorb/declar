@@ -101,7 +101,13 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   const open = useCallback((id: string) => { const item = list.find(t => t.id === id); if (item && !active.current) { setThread(item); setEngine(item.provider); setLast(undefined) } }, [list])
   // A thread Declar started itself (Import from code, Check) comes in from the server and opens
   const show = useCallback((item: Thread) => { if (active.current) return; setThread(item); setList(items => [item, ...items.filter(t => t.id !== item.id)]); setLast(undefined) }, [])
-  return { list, thread, run, last, engine, setEngine, send, stop, fresh, open, show, reload, loaded: loaded === repo, busy: !!run }
+  // The agent picked is saved with the conversation at once, so a reload shows the pick (usability recheck-92ad273, 2)
+  const pick = useCallback((provider: Provider) => {
+    setEngine(provider)
+    if (!repo || !thread || active.current || thread.provider === provider) return
+    void api.pickAgent(repo, thread.id, provider).then(saved => { setThread(saved); setList(items => items.map(item => item.id === saved.id ? saved : item)) }).catch(() => undefined)
+  }, [repo, thread])
+  return { list, thread, run, last, engine, setEngine, pick, send, stop, fresh, open, show, reload, loaded: loaded === repo, busy: !!run }
 }
 export type ConversationState = ReturnType<typeof useConversation>
 
@@ -269,7 +275,7 @@ export function Composer({ state, connections, placeholder, attached, setAttache
       <span className="sp" />
       <EnginePicker value={state.engine} connections={connections} options={(Object.keys(engines) as Provider[]).map(id => ({ id, name: engines[id] }))}
         openKey={ask} always={noAgent} onClose={() => { asked.current = false }}
-        onPick={id => { state.setEngine(id); onAgent?.(id); if (sendsOnPick(asked.current, connections?.[id])) submit(id); asked.current = false }} />
+        onPick={id => { state.pick(id); onAgent?.(id); if (sendsOnPick(asked.current, connections?.[id])) submit(id); asked.current = false }} />
       {state.busy ? <button className="d-btn stopb" onClick={state.stop}><Icon name="stop" size={12} />Stop</button>
         : <button className={cx('d-ib send', !canSend && 'is-disabled')} aria-label="Send" disabled={!canSend} onClick={() => submit()}><Icon name="arrow-up" size={14} /></button>}
     </div>

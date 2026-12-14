@@ -147,6 +147,7 @@ export const api = {
   agentConnect: (repo: string, agent: AgentId, app?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-connect', { agent, app }),
   agentDisconnect: (repo: string, agent: AgentId, app?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-disconnect', { agent, app }),
   stop: (repo: string, thread: string) => request(scope(repo) + '/stop', { thread }),
+  pickAgent: (repo: string, thread: string, provider: Provider): Promise<Thread> => local(repo) ? Promise.reject(new Error('local')) : request(scope(repo) + '/pick-agent', { thread, provider }),
   compose: (repo: string, payload: unknown, apply: (event: ComposerEvent) => void, signal: AbortSignal) => stream(scope(repo) + '/compose', payload, apply, signal, 'Could not start the agent.')
 }
 

@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { docOf } from '../server/props.ts'
+
+// react-docgen reads a component's props and variants (sc-component Props; usability components-7871a2a, 1)
+test('TypeScript: props with type and default, variants from the first string-literal union', () => {
+  const doc = docOf("type Props = { size?: number; tone?: 'primary' | 'secondary' | 'quiet' | \"danger\"; children: React.ReactNode; disabled?: boolean }\nexport function Button({ tone = 'secondary', children, disabled = false }: Props) { return <button className={tone}>{children}</button> }", 'Button.tsx', 'Button')!
+  assert.deepEqual(doc.props.map(p => [p.name, p.type, p.default ?? '', p.required]), [['size', 'number', '', false], ['tone', 'primary · secondary · quiet · danger', 'secondary', false], ['children', 'React.ReactNode', '', true], ['disabled', 'boolean', 'false', false]])
+  assert.deepEqual(doc.variants, { prop: 'tone', words: ['primary', 'secondary', 'quiet', 'danger'], fallback: 'secondary' })
+})
+
+test('plain JS: a default parameter and a Button.variants array', () => {
+  const doc = docOf("export function Button({ variant = 'primary', children }) { return <button className={'btn ' + variant}>{children}</button> }\nButton.variants = ['primary', 'secondary']\nexport function Card({ children }) { return <div>{children}</div> }", 'ui.jsx', 'Button')!
+  assert.deepEqual(doc.variants, { prop: 'variant', words: ['primary', 'secondary'], fallback: 'primary' })
+  assert.deepEqual(doc.props.map(p => [p.name, p.default]), [['variant', 'primary']], 'plain JS: the props with a default')
+  assert.deepEqual(docOf("export function Card({ children }) { return <div>{children}</div> }\nexport function X() { return null }", 'ui.jsx', 'Card')!.variants, undefined)
+})
+
+test('PropTypes.oneOf is a variant prop; a file that does not parse or has no such component gives nothing', () => {
+  const doc = docOf("import PropTypes from 'prop-types'\nexport default function Chip({ kind = 'info' }) { return <span className={kind} /> }\nChip.propTypes = { kind: PropTypes.oneOf(['info', 'warn']) }", 'Chip.jsx', 'Chip')!
+  assert.deepEqual(doc.variants, { prop: 'kind', words: ['info', 'warn'], fallback: 'info' })
+  assert.equal(docOf('export function (', 'x.tsx', 'X'), undefined)
+  assert.equal(docOf('export const a = 1', 'x.tsx', 'X'), undefined)
+})
