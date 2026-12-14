@@ -346,7 +346,9 @@ function App() {
     const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)]
     const name = kind === 'token' ? id : kind === 'component' ? workspace.system.components[id]?.name : workspace.system.guidelines[id]?.name
     // A color token's chip shows its swatch (D101); past 15, nothing is dropped and the tray says so
-    const thumb = kind === 'token' && workspace.system.tokens[id]?.type === 'color' ? css(workspace.system, id) : undefined
+    // A draft's tokens aren't in the system until it is applied: its chips take the draft's swatches (sc-references-draft-pick)
+    const draft = draftOf(workspace), system = draft ? draftWorkspace(workspace, draft).system : workspace.system
+    const thumb = kind === 'token' && system.tokens[id]?.type === 'color' ? css(system, id) : undefined
     setAttached(items => { const next = addWhatFits(items, [{ key, name: name || id, ...(thumb ? { thumb } : {}) }]); setCapped(next.refused); return next.items })
     setFocus(f => f + 1)
   }, [workspace, conversation])

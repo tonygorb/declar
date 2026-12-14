@@ -176,6 +176,26 @@ try {
     await outside(view, 'After Apply')
     await view.close()
   }
+  // A draft from references: a token picked from the draft's Color page shows its swatch in the composer, though the draft
+  // isn't applied (sc-references-draft-pick)
+  {
+    const shot = join(temp, 'settings-dark.png')
+    writeFileSync(shot, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'))
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await page.goto(url + '/#/'); await page.waitForTimeout(1200)
+    await page.getByRole('button', { name: /New project/ }).first().click(); await page.waitForTimeout(600)
+    await page.getByRole('dialog').getByText('Start from references').click()
+    const go = page.getByRole('dialog').getByRole('button', { name: 'Continue' }); if (await go.count()) await go.click()
+    await page.getByRole('dialog').locator('input[type=file]').setInputFiles(shot); await page.waitForTimeout(600)
+    await page.getByRole('button', { name: 'Draft a system' }).click()
+    await page.getByText('The draft', { exact: true }).waitFor({ timeout: 20000 })
+    await page.locator('main').getByText('Color', { exact: true }).first().click()
+    await page.getByText('Draft', { exact: true }).first().waitFor()
+    const row = page.locator('main [data-entry], main .tok').first()
+    await (await row.count() ? row : page.locator('main').getByText(/^color\./).first()).click(); await page.waitForTimeout(500)
+    if (!await page.locator('.th.sw').count()) failures.push('A token picked from a draft from references: its chip in the composer shows no swatch')
+    await page.close()
+  }
 } finally {
   await browser.close()
   server.kill()
