@@ -160,22 +160,28 @@ const transient = (key: string) => nameWords(key).some(word => word === 'hover' 
 const familyRoles = new Set(['text', 'fg', 'foreground', 'bg', 'background', 'surface', 'layer', 'field'])
 // primary to quaternary right after a role word are levels of text, so the global family too (build questions 14 Dec 15:30,
 // Lightspark's text.primary on surface.*)
-const roleFirstGlobal = new Set(['default', 'muted', 'subtle', 'inset', 'primary', 'secondary', 'tertiary', 'quaternary'])
+const roleFirstGlobal = new Set(['default', 'muted', 'subtle', 'inset', 'primary', 'secondary', 'tertiary', 'quaternary', 'base', 'canvas', 'page', 'raised', 'sunken'])
 function familyFor(system: System) {
   const colorKeys = Object.keys(system.tokens).filter(key => system.tokens[key].type === 'color')
   const firstWord = (key: string) => nameWords(key)[0]
   const shared = colorKeys.length > 1 && colorKeys.every(key => firstWord(key) === firstWord(colorKeys[0])) ? firstWord(colorKeys[0]) : undefined
-  // Safety net (14 Dec 15:30): a role-first family with no fill of its own family in the system is global, or it would never pair
-  let fillFamilies: Set<string | undefined> | undefined
+  // Safety net, both ways (14 Dec 15:30, 16:08): a role-first text family with no fill of its own family is global, and a role-first
+  // fill family with no text of its own family is global too (surface.panel, surface.handle), or neither would ever pair
+  let sides: { fill: Set<string | undefined>; text: Set<string | undefined> } | undefined
   const family = (key: string): string | undefined => {
     const found = raw(key)
     if (!found?.roleFirst || !found.family) return found?.family
-    fillFamilies ??= new Set(colorKeys.filter(other => roleOf(other, system.tokens[other]) === 'surface').map(other => raw(other)?.family))
-    return fillFamilies.has(found.family) ? found.family : ''
+    sides ??= {
+      fill: new Set(colorKeys.filter(other => roleOf(other, system.tokens[other]) === 'surface').map(other => raw(other)?.family)),
+      text: new Set(colorKeys.filter(other => roleOf(other, system.tokens[other]) === 'text').map(other => raw(other)?.family))
+    }
+    const fill = roleOf(key, system.tokens[key]) === 'surface'
+    return (fill ? sides.text : sides.fill).has(found.family) ? found.family : ''
   }
   const raw = (key: string): { family: string; roleFirst?: boolean } | undefined => {
-    // Declar's own roles (ink.*, action.text, feedback.*, surface.*) are global, as scopeOf has them
-    if (['ink', 'action', 'feedback', 'surface'].includes(key.split('.')[0].toLowerCase())) return { family: '' }
+    // Declar's own roles (ink.*, action.text, feedback.*) are global, as scopeOf has them; surface.* reads by the role-first rule
+    // like any fill, so surface.purple is of the family purple (build questions 14 Dec 16:05, 1)
+    if (['ink', 'action', 'feedback'].includes(key.split('.')[0].toLowerCase())) return { family: '' }
     let all = nameWords(key)
     let segments = key.split('.')
     if (shared && all[0] === shared) { all = all.slice(1); if (words(segments[0]).slice(1).join(' ') === shared) segments = segments.slice(1) }
@@ -185,8 +191,11 @@ function familyFor(system: System) {
     // Role first (14 Dec 01:10): fgColor.accent and bgColor.danger.muted are of the next segment's family (accent, danger), and
     // default, muted, subtle and inset there mean the global family
     if (at === 0 && segments.length > 1 && words(segments[0]).slice(1).some(word => familyRoles.has(word))) {
-      const next = segments[1].toLowerCase()
-      return { family: roleFirstGlobal.has(next) ? '' : words(segments[1]).slice(1).join(' '), roleFirst: true }
+      // One rule for text and fills: the family is the next segment's first part, so surface.purple-strong is of purple, as
+      // text.purple is (14 Dec 16:05, 1)
+      const part = segments[1].split(/[-_]/)[0]
+      const next = part.toLowerCase()
+      return { family: roleFirstGlobal.has(next) ? '' : words(part).slice(1).join(' '), roleFirst: true }
     }
     return { family: all.slice(0, at).join(' ') }
   }
@@ -243,7 +252,32 @@ function rgbaIn(system: System, key: string, mode?: string): Rgba | undefined {
 /** The pairs Contrast checks, the same for the Contrast view, Check and the references draft: every text token on every surface
  *  (4.5), every on-token on the fills it names (4.5), every focus ring on every surface (3), measured in each mode. A pair whose
  *  two colors are the same in every mode is never made, so a 1.0 can't appear. */
+// The leading segment the importer recorded as the token's collection (org.declar.figma.collection, written as its slug and a
+// dot, shared/figma.ts) is not part of its name: origin.text.primary reads as text.primary. Only that recorded segment is dropped,
+// and only where no other token already has the shorter name (build questions 14 Dec 16:05, 2)
+const collectionSlug = (part: string) => part.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || '_'
+function withoutCollections(system: System): { system: System; back: Map<string, string> } | undefined {
+  const rename = new Map<string, string>()
+  for (const [key, token] of Object.entries(system.tokens)) {
+    const recorded = (token.extensions?.['org.declar.figma'] as { collection?: unknown } | undefined)?.collection
+    const prefix = typeof recorded === 'string' ? collectionSlug(recorded) + '.' : ''
+    if (prefix && key.startsWith(prefix) && key.length > prefix.length) rename.set(key, key.slice(prefix.length))
+  }
+  const taken = new Map<string, number>()
+  for (const key of Object.keys(system.tokens)) { const name = rename.get(key) ?? key; taken.set(name, (taken.get(name) ?? 0) + 1) }
+  for (const [key, name] of rename) if (taken.get(name)! > 1) rename.delete(key)
+  if (!rename.size) return undefined
+  const alias = (value: unknown): unknown => typeof value === 'string' ? value.replace(/\{([^{}]+)\}/g, (all, ref) => rename.has(ref) ? '{' + rename.get(ref) + '}' : all)
+    : Array.isArray(value) ? value.map(alias) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, alias(v)])) : value
+  const tokens = Object.fromEntries(Object.entries(system.tokens).map(([key, token]) => [rename.get(key) ?? key, alias(token) as Token]))
+  return { system: { ...system, tokens }, back: new Map([...rename].map(([key, name]) => [name, key])) }
+}
 export function contrastPairs(system: System): Pair[] {
+  const plain = withoutCollections(system)
+  if (!plain) return pairsOf(system)
+  return pairsOf(plain.system).map(pair => ({ ...pair, fg: plain.back.get(pair.fg) ?? pair.fg, bg: plain.back.get(pair.bg) ?? pair.bg }))
+}
+function pairsOf(system: System): Pair[] {
   // Exempt only when a name part is "disabled" or the description says it is for disabled or decorative use (WCAG 2.2, 1.4.3:
   // "part of an inactive user interface component", "pure decoration"; build questions "Contrast pairs, follow-ups", 13 Dec 20:15)
   const exempt = (key: string, token: Token) => key.split('.').flatMap(words).includes('disabled') || /\b(disabled|decorative)\b/i.test(token.description ?? '')

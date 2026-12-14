@@ -147,8 +147,10 @@ test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name
   // 379 before rest text stayed off state fills its family has text for (01:22, b)
   // 328 before a role-first family with no fill of its own went global (14 Dec 15:30): fgColor.link, with no link fill, now goes
   // on the page's plain fills as quiet pairs (link text on bgColor.default, .muted, .inset)
-  assert.equal(primerPairs.length, 331)
-  assert.deepEqual(primerPairs.filter(pair => pair.fg === 'fgColor.link').map(pair => pair.bg + (pair.confirmed ? '' : ' (quiet)')).sort(), ['bgColor.default (quiet)', 'bgColor.inset (quiet)', 'bgColor.muted (quiet)'])
+  // 331 before the net worked both ways (14 Dec 16:08): bgColor.transparent, a fill with no text of its own family, is global,
+  // so the global text, focus outlines and invisible buttons go on it as quiet pairs
+  assert.equal(primerPairs.length, 339)
+  assert.deepEqual(primerPairs.filter(pair => pair.fg === 'fgColor.link').map(pair => pair.bg + (pair.confirmed ? '' : ' (quiet)')).sort(), ['bgColor.default (quiet)', 'bgColor.inset (quiet)', 'bgColor.muted (quiet)', 'bgColor.transparent (quiet)'])
   // global text never goes on a hover, active or pressed fill
   assert.ok(!primerPairs.some(pair => /^fgColor\./.test(pair.fg) && /(^|[^a-z])(hover|active|pressed)/i.test(pair.bg)))
 })
@@ -394,19 +396,32 @@ test('Contrast is counted the same way in Check’s reply and the after-Apply li
   assert.equal(checkedLine(findings, modes), 'Checked it: 3 findings, the worst 3 contrast fails, all in Dark dimmed.')
 })
 
-test('Text levels after a role word are global (14 Dec 15:30): Lightspark’s Figma export pairs text.primary with its surfaces', async () => {
+test('Text levels after a role word are global, fills read by the same rule, and a recorded collection is not part of a name (14 Dec 15:30, 16:05): Lightspark’s Figma export', async () => {
   const { readFigma } = await import('../shared/figma.ts')
-  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
   const { applyChanges } = await import('../shared/system.ts')
+  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
   const file = (path: string) => readFileSync(new URL('./fixtures/figma/lightspark-origin/' + path, import.meta.url), 'utf8')
-  // Dropped as loose files, as the app takes them: text.primary, surface.base
-  const read = readFigma([{ name: 'Light.tokens.json', text: file('origin/Light.tokens.json') }, { name: 'Dark.tokens.json', text: file('origin/Dark.tokens.json') },
-    { name: 'Value.tokens.json', text: file('primitives/Value.tokens.json') }] as never)
-  const system = applyChanges(emptySystem('Lightspark'), [{ kind: 'modes', id: 'modes', value: read.modes }, ...Object.entries(read.tokens).map(([id, value]) => ({ kind: 'token', id, value }))] as never)
-  const pairs = contrastPairs(system)
-  // 0 before: text.primary read as the family "primary", which has no fill
-  assert.equal(pairs.length, 352)
-  for (const fg of ['text.primary', 'text.secondary', 'text.tertiary']) assert.ok(pairs.some(pair => pair.fg === fg && pair.bg === 'surface.primary' && pair.confirmed), fg)
+  const system = (folders: boolean) => {
+    // Dropped as loose files (text.primary) or as its folders (origin/, primitives/: origin.text.primary)
+    const read = readFigma([{ name: 'Light.tokens.json', text: file('origin/Light.tokens.json'), ...(folders ? { collection: 'origin' } : {}) },
+      { name: 'Dark.tokens.json', text: file('origin/Dark.tokens.json'), ...(folders ? { collection: 'origin' } : {}) },
+      { name: 'Value.tokens.json', text: file('primitives/Value.tokens.json'), ...(folders ? { collection: 'primitives' } : {}) }] as never)
+    return applyChanges(emptySystem('Lightspark'), [{ kind: 'modes', id: 'modes', value: read.modes }, ...Object.entries(read.tokens).map(([id, value]) => ({ kind: 'token', id, value }))] as never)
+  }
+  const loose = contrastPairs(system(false)), folders = contrastPairs(system(true))
+  const named = (pairs: typeof loose) => pairs.map(pair => pair.fg + ' on ' + pair.bg + (pair.confirmed ? '' : ' (quiet)')).sort()
+  // 0 before the text levels (text.primary read as the family "primary"); 352 before fills read by the same rule (16:05); a fill
+  // family with no text of its own (handle, panel, control, track, neutral, alpha) is global (16:08)
+  assert.equal(loose.length, 90)
+  // Both routes give the same pairs: origin. is the recorded collection, and the pairs keep each token's own key
+  assert.deepEqual(named(folders).map(pair => pair.replaceAll('origin.', '')), named(loose))
+  assert.ok(folders.some(pair => pair.fg === 'origin.text.primary' && pair.bg === 'origin.surface.primary'))
+  for (const fg of ['text.primary', 'text.secondary', 'text.tertiary']) assert.ok(loose.some(pair => pair.fg === fg && pair.bg === 'surface.primary' && pair.confirmed), fg)
+  // A color's text goes only on that color's fills; a fill with no text of its own family (surface.handle) is global, so only global
+  // text goes on it
+  assert.deepEqual(loose.filter(pair => pair.fg === 'text.purple').map(pair => pair.bg).sort(), ['surface.purple', 'surface.purple-strong'])
+  assert.deepEqual(loose.filter(pair => pair.bg === 'surface.handle').map(pair => pair.fg).sort(), ['text.critical', 'text.link', 'text.primary', 'text.secondary', 'text.tertiary'])
+  assert.ok(!loose.some(pair => pair.fg === 'text.primary' && /purple|red/.test(pair.bg)))
   // The role-first rule only applies when the role word comes first: a component's text keeps its family
   const button = validateSystem({ ...emptySystem('Buttons'), contrast: 'AA', tokens: {
     'bgColor.default': color('#ffffff'), 'button.primary.bgColor.rest': color('#1f883d'), 'button.primary.fgColor.rest': color('#ffffff'), 'fgColor.primary': color('#1f2328')
@@ -414,4 +429,17 @@ test('Text levels after a role word are global (14 Dec 15:30): Lightspark’s Fi
   const of = (fg: string) => contrastPairs(button).filter(pair => pair.fg === fg).map(pair => pair.bg)
   assert.deepEqual(of('button.primary.fgColor.rest'), ['button.primary.bgColor.rest'])
   assert.deepEqual(of('fgColor.primary'), ['bgColor.default'])
+  // A segment the importer didn't record as a collection is never dropped
+  const plain = validateSystem({ ...emptySystem('Plain'), contrast: 'AA', tokens: { 'origin.text.primary': color('#111111'), 'origin.surface.base': color('#ffffff') } })
+  assert.deepEqual(contrastPairs(plain).map(pair => pair.fg + ' on ' + pair.bg), [])
+})
+
+test('The safety net works both ways (14 Dec 16:08): Declar’s own surfaces with no text of their own family keep their pairs', () => {
+  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
+  const system = validateSystem({ ...emptySystem('Fix'), contrast: 'AA', tokens: {
+    'surface.canvas': color('#ffffff'), 'surface.raised': color('#fafafa'), 'surface.sunken': color('#f2f2f2'), 'surface.panel': color('#f7f7f7'),
+    'surface.quiet': color('#efefef'), 'ink.primary': color('#111111')
+  } })
+  assert.deepEqual(contrastPairs(system).filter(pair => pair.fg === 'ink.primary').map(pair => pair.bg).sort(),
+    ['surface.canvas', 'surface.panel', 'surface.quiet', 'surface.raised', 'surface.sunken'])
 })
