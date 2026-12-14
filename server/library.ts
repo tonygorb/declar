@@ -132,8 +132,9 @@ export function duplicateLibrary(repo: Repo, id: string, provider: Provider, aut
       role: 'assistant',
       steps: [
         { label: entry.modes.length ? 'Read the themes' : 'Read the tokens', detail: entry.modes.length ? `${plural(counts.color, 'color')} in ${entry.modes.length} themes` : plural(counts.color, 'color') },
-        { label: 'Read type, spacing and radius', detail: `${counts.typography}, ${counts.spacing} and ${counts.radius}` },
-        { label: 'Followed aliases', detail: `${entry.aliases} kept as aliases` }
+        // sc-library-proposal: everything that isn't a color, as one count ("Read type, size, shadows and motion · 290 values")
+        { label: 'Read type, size, shadows and motion', detail: plural(counts.tokens - counts.color, 'value') },
+        { label: 'Followed aliases', detail: `${entry.aliases.toLocaleString('en-US')} kept as aliases` }
       ],
       text: `${entry.name} is one change on the right, with aliases kept as aliases. ${asked ? 'One thing is yours to decide.' : 'Review it, then apply.'}`,
       ...(asked ? { question: themesQuestion(entry, proposal.id) } : {})

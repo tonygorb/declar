@@ -58,6 +58,12 @@ test('Duplicate makes one pending change with one question, and cannot be applie
   assert.equal(all[0].origin?.kind, 'library')
   assert.equal(all[0].changes[0].kind, 'modes')
   assert.equal(thread.messages[1].question?.options.length, 2)
+  // sc-library-proposal's steps: everything that isn't a color as one count, numbers with separators
+  const entry = library.libraryEntry('primer')
+  assert.deepEqual(thread.messages[1].steps?.slice(1).map(step => step.label + ' · ' + step.detail), [
+    'Read type, size, shadows and motion · ' + (entry.counts.tokens - entry.counts.color).toLocaleString('en-US') + ' values',
+    'Followed aliases · ' + entry.aliases.toLocaleString('en-US') + ' kept as aliases'])
+  assert.match(thread.messages[1].steps![2].detail!, /^\d{1,3}(,\d{3})+ kept/)
   assert.match(thread.messages[1].question!.text, /14 themes/)
   assert.throws(() => store.decideProposal(target, proposal.id, 'apply'), /Answer the question first/)
   library.answerLibrary(target, proposal.id, 'default')
