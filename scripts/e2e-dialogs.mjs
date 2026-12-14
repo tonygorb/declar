@@ -86,8 +86,10 @@ try {
   if (await showing()) failures.push('Toast: still there 5.2 s after focus left it')
   await page.close()
   // Nothing moves between the open sidebar (Home) and the rail (in a project), 11:11: the logo, Search, Home, Projects,
-  // Library and the avatar keep their x center and top, to 0.5px, at a short and a tall window
-  for (const height of [900, 1200]) {
+  // Library and the avatar keep their x center and top, to 0.5px. With 12 projects (the most Declar keeps), a 500-high window is shorter than the list:
+  // the list scrolls between the top items and Library
+  for (let i = 1; i <= 11; i++) { const r = await fetch(url + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json', origin: url }, body: JSON.stringify({ path: join(home, 'Projects', 'repo-' + i) }) }); if (!r.ok) failures.push('Open repo-' + i + ': ' + await r.text()) }
+  for (const height of [500, 900, 1200]) {
     const nav = await browser.newPage({ viewport: { width: 1440, height } })
     const spots = async () => nav.evaluate(() => {
       const bar = document.querySelector('nav.d-side, nav.d-rail'), out = {}
@@ -100,6 +102,8 @@ try {
       return out
     })
     await nav.goto(url + '/#/'); await nav.waitForTimeout(800); const open = await spots()
+    if (height === 500 && await nav.locator('.d-side .pj').count() < 12) failures.push('Rail and sidebar: fewer than 12 projects in the sidebar')
+    if (height === 500 && (await nav.locator('.d-side .pj').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height))).some(h => Math.abs(h - 32) > .5)) failures.push('Rail and sidebar: a project row is not 32 high when the list scrolls')
     await nav.goto(url + '/#/p/' + seeded + '/components'); await nav.waitForTimeout(800); const rail = await spots()
     for (const key of ['logo', 'i-magnifying-glass', 'i-house', 'i-squares-four', 'i-books', 'avatar']) {
       const [a, b] = [open[key], rail[key]]

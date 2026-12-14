@@ -397,3 +397,7 @@ button.d-tk { border: 0; cursor: pointer; }
    its 28px avatar, so Library sits 8px above the avatar there; the rail keeps the same 8px, so Library is at one height in both
    (the design's two frames differed by 4px, home.html 816 against overview.html 820; asked design to match the rail) */
 .d-rail > .d-av { margin-top: var(--space-1); }
+.app:has(> nav.d-side) { grid-template-rows: minmax(0, 1fr); } .d-side { min-height: 0; }
+.d-side > :not(.pjs) { flex-shrink: 0; }
+.d-side .pjs { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.d-side .pjs > .pj { flex-shrink: 0; } .d-side .pjs::-webkit-scrollbar { display: none; }

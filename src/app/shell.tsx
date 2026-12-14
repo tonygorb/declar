@@ -31,14 +31,15 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
     {nv('home', 'house', 'Home', href({ page: 'home' }))}
     {nv('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
     {!!projects.length && <span className="lbl">Projects</span>}
-    {projects.map(project => <a key={project.id} className={cx('pj', project.id === current && 'on', project.id === context && 'is-ctx')} href={href({ page: 'project', id: project.id, area: 'overview' })}
+    {/* A long list scrolls between the fixed top and Library, so nothing below it moves (11:11, a window shorter than the list) */}
+    <div className="pjs">{projects.map(project => <a key={project.id} className={cx('pj', project.id === current && 'on', project.id === context && 'is-ctx')} href={href({ page: 'project', id: project.id, area: 'overview' })}
       aria-haspopup={onContext ? 'menu' : undefined} aria-expanded={onContext ? project.id === context : undefined}
       onContextMenu={onContext && (event => { event.preventDefault(); onContext(project, { x: event.clientX, y: event.clientY }, event.currentTarget) })}
       onClick={onContext && (event => { if (event.ctrlKey && !event.metaKey) { event.preventDefault(); onContext(project, { x: event.clientX, y: event.clientY }, event.currentTarget) } })}
       onKeyDown={onContext && (event => { if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onContext(project, { x: r.left, y: r.bottom + 6 }, event.currentTarget) } })}>
       <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} /><span className="pjt">{project.title}{folders.has(project.id) && <span className="pjf">{' · ' + folders.get(project.id)}</span>}</span>
       {/* D095: the count of changes waiting, in the rail badge's pill */}
-      {project.pending > 0 && <span className="badge" role="status" aria-label={project.pending + (project.pending === 1 ? ' pending change' : ' pending changes')} title={project.pending + ' pending'}>{project.pending}</span>}</a>)}
+      {project.pending > 0 && <span className="badge" role="status" aria-label={project.pending + (project.pending === 1 ? ' pending change' : ' pending changes')} title={project.pending + ' pending'}>{project.pending}</span>}</a>)}</div>
     <span className="sp" style={{ flex: 1 }} />
     {nv('library', 'books', 'Library', href({ page: 'library' }))}
     {/* The name; with none, the GitHub login; with neither, Add your name, which opens Profile (build-questions, 12 Dec 23:15) */}
