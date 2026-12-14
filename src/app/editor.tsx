@@ -135,10 +135,11 @@ function UsedOn({ usage, workspace, id, onSpot }: { usage: TokenUsage | null; wo
   const { system } = workspace, token = system.tokens[id], mode = modesOf(system)[0]
   const swatch = token?.type === 'color' ? swatchOf(system, valueToText(token, mode), mode) : undefined
   const area = areaOf(id, token)
-  const open = (s: TokenUsage['screens'][number]) => s.file && s.boxes?.length ? () => setShown({
+  // A capture from before places were marked opens as the plain screen; the next Capture adds its spotlights
+  const open = (s: TokenUsage['screens'][number]) => s.file ? () => setShown({
     src: '/api/workspace/' + workspace.repo.id + '/capture?file=' + encodeURIComponent(s.file!), screen: s.screen,
-    what: id + ', ' + (s.boxes!.length < s.count ? s.boxes!.length + ' of ' + plural(s.count, 'place') + ' shown' : plural(s.count, 'place')),
-    spots: s.boxes!.map(b => ({ crop: b.crop, name: b.el, detail: b.prop })) }) : undefined
+    what: id + ', ' + (s.boxes && s.boxes.length < s.count ? s.boxes.length + ' of ' + plural(s.count, 'place') + ' shown' : plural(s.count, 'place')),
+    spots: (s.boxes ?? []).map(b => ({ crop: b.crop, name: b.el, detail: b.prop })) }) : undefined
   const ask = async (on: Shown) => {
     const blob = await (await fetch(on.src)).blob()
     onSpot?.('token:' + id, new File([blob], on.screen, { type: 'image/png' }))

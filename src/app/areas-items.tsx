@@ -136,10 +136,8 @@ export function ComponentPage(p: AreaProps & { id: string }) {
   const crop = (spot: Spot & { screen: string }, variant?: string) => {
     const shot = usage?.screens.find(s => s.id === spot.id)
     if (!shot) return undefined
-    // Every instance on the screen stays a spotlight; the one cut out is lit, with its tag (sc-component-crop)
-    const at = shot.boxes.findIndex(b => b.crop.x === spot.crop.x && b.crop.y === spot.crop.y)
-    const spots = at < 0 ? [{ crop: spot.crop, name: item.name, ...(variant ? { detail: word(variant) } : {}) }, ...shot.boxes] : shot.boxes
-    return () => setOpened({ src: shot.src, screen: spot.screen, what: variant ? word(variant) + ' ' + named(item.name) : item.name, spots, lit: at < 0 ? 0 : at })
+    // Only the instance that was cut out, lit with its tag (sc-component-crop rings the opened one alone)
+    return () => setOpened({ src: shot.src, screen: spot.screen, what: variant ? word(variant) + ' ' + named(item.name) : item.name, spots: [{ crop: spot.crop, name: item.name, ...(variant ? { detail: word(variant) } : {}) }], lit: 0 })
   }
   const firstWord = usage?.first && usage.words ? [...usage.variants.entries()].find(([, v]) => v.first.id === usage.first!.id && v.first.crop.x === usage.first!.crop.x && v.first.crop.y === usage.first!.crop.y)?.[0] : undefined
   // A source file that's gone: Check's finding, on the page as its row (design answer, 14 Dec 09:45)
