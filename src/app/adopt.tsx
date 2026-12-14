@@ -15,7 +15,7 @@ import { ChangeCard } from './conversation.tsx'
 import { Icon } from './icons.tsx'
 import { css, plural, totalsAfter } from './model.ts'
 import { href } from './route.ts'
-import { ChangeBar, FloatBar, Mark, PageHead, cx, useCompact } from './shell.tsx'
+import { ChangeBar, Dialog, FloatBar, Mark, PageHead, cx, useCompact } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
 import { TokenName } from './areas-parts.tsx'
 import { Empty } from './states.tsx'
@@ -33,6 +33,7 @@ export const importApi = {
   start: (id: string) => request<ImportRun>(scope(id) + '/import-start', {}),
   answer: (id: string, input: { choice: 'run' | 'url' | 'skip' | 'install'; url?: string; remember?: boolean; script?: string }) => request<ImportRun>(scope(id) + '/import-answer', input),
   stop: (id: string) => request<ImportRun>(scope(id) + '/import-stop', {}),
+  add: (id: string, url: string, name: string) => request<ImportRun>(scope(id) + '/screen-add', { url, ...(name.trim() ? { name } : {}) }),
   retry: (id: string, capture: string) => request<ImportRun>(scope(id) + '/import-retry', { id: capture }),
   again: (id: string, thread?: string, behind?: boolean) => request<ImportRun>(scope(id) + '/import-again', { ...(thread ? { thread } : {}), ...(behind ? { behind } : {}) }),
   question: (id: string, question: string, answer: string) => request<ImportRun>(scope(id) + '/import-question', { id: question, answer }),
@@ -280,7 +281,7 @@ function reviewLine(run: ImportRun | null, states: Record<string, ReviewState>) 
     : count('approved') === done.length ? 'all approved' : plural(count('approved'), 'approved')}</>
 }
 
-function Tile({ repo, run, item, to, state }: { repo: string; run: ImportRun; item: Capture; to?: string; state?: ReviewState }) {
+function Tile({ repo, run, item, to, state, onRetry }: { repo: string; run: ImportRun; item: Capture; to?: string; state?: ReviewState; onRetry?: () => void }) {
   const n = item.marks?.findings.length ?? 0
   // With a review state (D103) a tile shows its badge, and its findings only when there are some (sc-review-behind)
   if (item.status === 'done' && item.file) return <a className="sitem" href={to}>
@@ -288,7 +289,9 @@ function Tile({ repo, run, item, to, state }: { repo: string; run: ImportRun; it
     <div className="meta"><b>{item.name}</b>{state && <span className={'d-status ' + stateLabel[state][0]}>{stateLabel[state][1]}</span>}
       {(!state || n > 0) && <span className={cx('f', n > 0 && 'has')}><Icon name={n ? 'warning' : 'check-circle'} size={14} />{findingsLine(n)}</span>}</div></a>
   return <div className="sitem"><div className="tile wait"><div className="ph">
-    {item.status === 'failed' ? <span className="phx"><Icon name="x-circle" size={16} /><span>{item.error}</span></span> : item.status === 'capturing' ? 'Capturing' : ''}
+    {item.status === 'failed' ? <span className="phx"><Icon name="x-circle" size={16} /><span>{item.error}</span>
+      {/* sc-adopt-capture-failed: the one page again, the rest stay as they are */}
+      {onRetry && <button className="d-btn" disabled={busy(run)} onClick={onRetry}><Icon name="arrow-counter-clockwise" size={14} />Try again</button>}</span> : item.status === 'capturing' ? 'Capturing' : ''}
   </div></div><div className="meta"><b>{item.name}</b>{item.status === 'failed' && <span className="f has">Not captured</span>}</div></div>
 }
 
@@ -296,6 +299,7 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
   const { run } = state
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('All')
+  const [adding, setAdding] = useState(false)
   const repo = workspace.repo.id
   if (run === undefined) return <div className="body" />
   const states = state.review?.states ?? {}
@@ -312,6 +316,7 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
   const total = run ? new Set(run.captures.flatMap(c => c.marks?.findings.map(f => f.id) ?? [])).size : 0
   const tools = run && !waiting && run.captures.length > 0 && <div className="d-tbar">
     <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={query} placeholder="Search screens" aria-label="Search screens" onChange={e => setQuery(e.target.value)} /></label>
+    <button className="d-btn" aria-label="Add screen" disabled={busy(run)} onClick={() => setAdding(true)}><Icon name="plus" size={14} /><span className="lt">Add screen</span></button>
     <button className="d-btn" aria-label="Capture again" disabled={busy(run)} onClick={() => void onAgain()}><Icon name="arrow-counter-clockwise" size={14} /><span className="lt">Capture again</span></button></div>
   return <>
     <PageHead title="Screens" line={reviewed && !waiting && !busy(run) ? reviewLine(run, states) : captureLine(run)} tools={tools || undefined} />
@@ -326,9 +331,10 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
         // Nothing to show under a search or a filter: the app's Empty, as Tokens and Components (design answer 14 Dec 08:50)
         : !items.length && query ? <Empty icon="magnifying-glass" text={'No screens match “' + query + '”.'} action="Clear" onAction={() => setQuery('')} />
         : !items.length && stateOf[filter] ? <Empty icon="app-window" text={{ 'In review': 'No screens in review.', Approved: 'No approved screens.', Rejected: 'No rejected screens.' }[filter]!} action="Show all" onAction={() => setFilter('All')} />
-        : <div className="sgrid">{items.map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}</div>}
+        : <div className="sgrid">{items.map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} onRetry={() => void state.retry(item.id)} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}</div>}
       {state.error && !waiting && <p className="d-err" style={{ marginTop: 16 }}>{state.error}</p>}
     </div>
+    {adding && run && <AddScreen repo={repo} run={run} close={() => setAdding(false)} onAdded={state.load} />}
     <FloatBar seg={run && !waiting && run.captures.length ? ['All', ...(reviewed ? ['In review', 'Approved', 'Rejected'] : ['With findings']), ...(failed ? ['Not captured'] : [])] : undefined} on={filter} onSeg={setFilter} checks={checks ?? (run && !waiting && run.captures.length ? findingsLine(total) : undefined)} />
   </>
 }
@@ -467,6 +473,19 @@ function ScreenCompare({ repo, run, item, compare: compared, checks, onDone, onR
 }
 
 function safeApply(system: System, proposal: Proposal) { try { return applyChanges(system, proposal.changes) } catch { return system } }
+
+/** Add a screen (sc-review-add): a page Declar's link-following can't reach, captured at once */
+function AddScreen({ repo, run, close, onAdded }: { repo: string; run: ImportRun; close: () => void; onAdded: () => Promise<void> }) {
+  const [url, setUrl] = useState(''), [name, setName] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const example = run.url ? new URL('/settings', run.url).href : 'http://localhost:3000/settings'
+  const add = async () => { setBusy(true); setError(''); try { await importApi.add(repo, url, name); await onAdded(); close() } catch (e) { setError((e as Error).message) } finally { setBusy(false) } }
+  return <Dialog title="Add a screen" icon="app-window" width={460} close={close} lede="Declar finds pages by following links from your first page. Add the ones it can’t reach, like a page behind a menu.">
+    <label className="fl2"><small>Address</small><div className="in"><input value={url} placeholder={example} aria-label="Address" onChange={e => { setUrl(e.target.value); setError('') }} onKeyDown={e => { if (e.key === 'Enter' && url.trim()) void add() }} /></div></label>
+    <label className="fl2"><small>Name</small><div className="in"><input value={name} placeholder="Settings" aria-label="Name" maxLength={120} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && url.trim()) void add() }} /></div></label>
+    {error && <p className="d-err">{error}</p>}
+    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn primary" disabled={busy || !url.trim()} onClick={() => void add()}>Add and capture</button></div>
+  </Dialog>
+}
 
 // ---------- The import's proposal: one change, grouped by area; questions only where Declar can't decide
 export function ImportProposal({ workspace, state, proposal, onDecide }: { workspace: Workspace; state: ImportState; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void> }) {

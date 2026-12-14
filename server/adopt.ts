@@ -20,7 +20,7 @@ import { importCounts, summaryText, type SummaryFacts } from '../shared/changes.
 import { inSystemNames } from '../shared/figma-names.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
-import { aliasChains, withAliases } from './capture.ts'
+import { aliasChains, pagePath, withAliases } from './capture.ts'
 import { componentDoc } from './props.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { baselineFile, baselineFindings, headCommit, readReview, reviewOf, sinceCapture } from './review.ts'
@@ -775,6 +775,25 @@ export function retryCapture(repo: Repo, id: string) {
   }, error => { update(repo, id, { status: 'failed', error: (error as Error).message }); finish(repo, importRun(repo)!, 'done') })
   else void capture(repo, abort.signal, id)
   return importRun(repo)
+}
+
+/** Add a screen (sc-review-add): a page link-following can't reach (one behind a menu) joins the captures, in the first mode,
+ *  and is captured at once. Its address is kept as a path, so it follows the app to whatever port it runs on next. */
+export function addScreen(repo: Repo, address: string, name?: string) {
+  const run = importRun(repo)
+  if (!run?.url) throw new Error('Import from code first.')
+  let target: URL
+  try { target = new URL(address.trim(), run.url) } catch { throw new Error('Enter the page’s address, like ' + new URL('/settings', run.url).href + '.') }
+  if (!/^https?:$/.test(target.protocol)) throw new Error('Enter the page’s address, like ' + new URL('/settings', run.url).href + '.')
+  const path = pagePath(target)
+  const modes = run.source.modes.length > 1 ? run.source.modes : modesOf(readSystem(repo).system)
+  const mode = modes[0] || 'Light'
+  if (run.captures.some(c => c.path === path && c.mode === mode)) throw new Error('This screen is already on Screens.')
+  let n = run.captures.length
+  while (run.captures.some(c => c.id === 'p' + n + '-' + modeSlug(mode))) n++
+  const id = 'p' + n + '-' + modeSlug(mode)
+  save(repo, { ...run, captures: [...run.captures, { id, name: name?.trim() || nameOf(path), path, mode, status: 'waiting' }] })
+  return retryCapture(repo, id)
 }
 
 /** Capture again: every page, with the same answer as before. */

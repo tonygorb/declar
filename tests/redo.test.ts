@@ -71,3 +71,10 @@ test('a pending redo puts a rejected screen back In review; a failed one keeps i
     { b: 2, mark: '+', text: '.card { width: 400px; height: 200px; background: #304ee2 }' }] })
   update(repo, shot.id, { redo: undefined })
 })
+
+test('Add screen keeps the page as a path and refuses one already on Screens or an address that is not a page', async () => {
+  const { addScreen } = await import('../server/adopt.ts')
+  store.writeData(repo, 'import.json', { ...importRun(repo)!, url: 'http://localhost:4370/' })
+  assert.throws(() => addScreen(repo, 'http://localhost:9999/'), /already on Screens/)  // "/" in Light: Home, whatever the port
+  assert.throws(() => addScreen(repo, 'mailto:someone'), /Enter the page’s address, like http:\/\/localhost:4370\/settings/)
+})
