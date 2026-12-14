@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { chooseFolder, folderInfo, localRepos } from './folders.ts'
 import { blankPlace, createBlank, createFolder } from './blank.ts'
 import { clonePlace, cloneRepo, githubOwnerRepos, githubOwners, githubRepos, githubRepo } from './github.ts'
-import { addScreen, adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, retryCapture, scan, startImport, stopImport, update as setCapture } from './adopt.ts'
+import { addScreen, adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, removeScreen, restoreScreen, retryCapture, scan, startImport, stopImport, update as setCapture } from './adopt.ts'
 import { checkAfterImport, codeOf, draftCodeTokens, fixFinding, lastCheck, noteDecision, runCheckLive } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
@@ -270,6 +270,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         }
         if (action === 'figma-answer') { const input = z.object({ id: z.uuid(), ask: z.enum(['modes', 'hidden']), value: z.string().max(20) }).parse(payload); return json(res, answerUpload(repo, input.id, input.ask, input.value)) }
         if (action === 'screen-add') { const input = z.object({ url: z.string().trim().min(1).max(2048), name: z.string().trim().max(120).optional() }).parse(payload); return json(res, addScreen(repo, input.url, input.name)) }
+        if (action === 'screen-remove') return json(res, removeScreen(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
+        if (action === 'screen-restore') return json(res, restoreScreen(repo, z.object({ path: z.string().min(1).max(2048) }).parse(payload).path))
         if (action === 'import-retry') return json(res, retryCapture(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
         if (action === 'import-again') { const input = z.object({ thread: z.uuid().optional(), behind: z.boolean().optional() }).parse(payload ?? {}); return json(res, captureAgain(repo, input.thread, input.behind)) }
         if (action === 'screen-apply') {

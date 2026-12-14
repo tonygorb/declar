@@ -324,6 +324,7 @@ export type ImportRun = {
   recapture?: { thread: string; started: string; history: Pick<ImportRun, 'steps' | 'status' | 'started' | 'finished' | 'captures'> & { ask?: ImportRun['ask']; error?: string; output?: string; install?: string }; before: Record<string, string>; line?: string
     /** Started from "Your app changed since the last capture" (sc-review-behind): the commits it was behind by, from this one */ behind?: number; from?: string }
   /** Pages added by address (Add screen, D104): kept in the list, so Capture again captures them too, as Percy's list of pages */ added?: { path: string; name: string }[]
+  /** Pages taken off Screens (sc-app-screen-menu): Capture again leaves them out; Undo puts their captures back */ removed?: { path: string; captures: Capture[]; added?: { path: string; name: string } }[]
   /** A JavaScript tokens package to read once the install the card asks for has run (D097) */ pending?: string
   captures: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; questions: Question[]; changes: Change[]; summary: string; /** What the summary says, written out again when read */ facts?: SummaryFacts
   source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[]; /** Every file read, when there was more than one, and the file each token came from */ files?: string[]; from?: Record<string, string> }
@@ -637,10 +638,11 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
       await page.close()
       run = importRun(repo)!
       // Capture ids name their files: a safe slug of the mode ("sds_light", "SDS Light" → sds-light), as the file route allows
-      run.captures = found.map((route, index) => ({ id: 'p' + index + '-' + modeSlug(first), name: route.title || nameOf(route.path), path: route.path, mode: first, status: 'waiting' as const }))
+      const off = new Set((run.removed ?? []).map(item => item.path))
+      run.captures = found.filter(route => !off.has(route.path)).map((route, index) => ({ id: 'p' + index + '-' + modeSlug(first), name: route.title || nameOf(route.path), path: route.path, mode: first, status: 'waiting' as const }))
       // Pages added by address that no link reaches stay on Screens (D104)
       for (const page of run.added ?? []) if (!run.captures.some(c => c.path === page.path)) run.captures.push({ id: 'p' + run.captures.length + '-' + modeSlug(first), name: page.name, path: page.path, mode: first, status: 'waiting' })
-      if (dark && found[0]) run.captures.push({ id: 'p0-' + modeSlug(dark), name: (found[0].title || nameOf(found[0].path)) + ', ' + dark, path: found[0].path, mode: dark, status: 'waiting' })
+      if (dark && found[0] && !off.has(found[0].path)) run.captures.push({ id: 'p0-' + modeSlug(dark), name: (found[0].title || nameOf(found[0].path)) + ', ' + dark, path: found[0].path, mode: dark, status: 'waiting' })
       save(repo, run)
     }
     for (const item of importRun(repo)!.captures) {
@@ -791,6 +793,27 @@ export function retryCapture(repo: Repo, id: string) {
   }, error => { update(repo, id, { status: 'failed', error: (error as Error).message }); finish(repo, importRun(repo)!, 'done') })
   else void capture(repo, abort.signal, id)
   return importRun(repo)
+}
+
+/** Remove from Screens (sc-app-screen-menu): the page's captures leave Screens in every mode, with no confirm; Capture again
+ *  leaves the page out, and the app's code is untouched. Undo (the toast) puts it back as it was (D099). */
+export function removeScreen(repo: Repo, id: string) {
+  if (active.has(repo.id)) throw new Error('Declar is capturing. Remove it when the capture ends.')
+  const run = importRun(repo)
+  const item = run?.captures.find(c => c.id === id)
+  if (!run || !item) throw new Error('That capture is gone. Capture again.')
+  const captures = run.captures.filter(c => c.path === item.path), added = run.added?.find(page => page.path === item.path)
+  save(repo, { ...run, captures: run.captures.filter(c => c.path !== item.path), added: (run.added ?? []).filter(page => page.path !== item.path),
+    removed: [...(run.removed ?? []).filter(page => page.path !== item.path), { path: item.path, captures, ...(added ? { added } : {}) }] })
+  return { run: importRun(repo)!, name: captures[0].name, path: item.path }
+}
+export function restoreScreen(repo: Repo, path: string) {
+  const run = importRun(repo)
+  const page = run?.removed?.find(item => item.path === path)
+  if (!run || !page) throw new Error('That screen is already back.')
+  save(repo, { ...run, captures: [...run.captures.filter(c => c.path !== path), ...page.captures], added: page.added ? [...(run.added ?? []), page.added] : run.added,
+    removed: run.removed!.filter(item => item.path !== path) })
+  return importRun(repo)!
 }
 
 /** Add a screen (sc-review-add): a page link-following can't reach (one behind a menu) joins the captures, in the first mode,

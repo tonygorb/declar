@@ -16,7 +16,7 @@ import { ChangeCard } from './conversation.tsx'
 import { Icon } from './icons.tsx'
 import { css, duration, plural, totalsAfter } from './model.ts'
 import { href } from './route.ts'
-import { ChangeBar, Dialog, FloatBar, Mark, PageHead, cx, useCompact } from './shell.tsx'
+import { ChangeBar, Dialog, FloatBar, Mark, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
 import { TokenName } from './areas-parts.tsx'
 import { Empty } from './states.tsx'
@@ -36,6 +36,8 @@ export const importApi = {
   stop: (id: string) => request<ImportRun>(scope(id) + '/import-stop', {}),
   add: (id: string, url: string, name: string) => request<ImportRun>(scope(id) + '/screen-add', { url, ...(name.trim() ? { name } : {}) }),
   retry: (id: string, capture: string) => request<ImportRun>(scope(id) + '/import-retry', { id: capture }),
+  remove: (id: string, capture: string) => request<{ run: ImportRun; name: string; path: string }>(scope(id) + '/screen-remove', { id: capture }),
+  restore: (id: string, path: string) => request<ImportRun>(scope(id) + '/screen-restore', { path }),
   again: (id: string, thread?: string, behind?: boolean) => request<ImportRun>(scope(id) + '/import-again', { ...(thread ? { thread } : {}), ...(behind ? { behind } : {}) }),
   question: (id: string, question: string, answer: string) => request<ImportRun>(scope(id) + '/import-question', { id: question, answer }),
   scan: (id: string) => request<{ file?: string; tokens: number; colors: number; dev?: string }>(scope(id) + '/scan')
@@ -358,6 +360,7 @@ export function ScreenPage({ workspace, state, id, checks, onFix, onRedo, redoin
   const [on, setOn] = useState('')
   const [drafting, setDrafting] = useState(false)
   const [error, setError] = useState('')
+  const [menu, setMenu] = useState(false)
   const repo = workspace.repo.id
   const item = run?.captures.find(c => c.id === id)
   if (!run || !item) return <><PageHead title="Screens" up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={run === undefined ? '' : 'This capture is gone. Capture again.'} /><div className="body" /></>
@@ -375,7 +378,27 @@ export function ScreenPage({ workspace, state, id, checks, onFix, onRedo, redoin
   const letter = (i: number) => String.fromCharCode(65 + i)
   const canFix = workspace.initialized && !pending
   const fix = async () => { setDrafting(true); setError(''); try { await onFix(marks.findings.map(f => f.id)) } catch (e) { setError((e as Error).message) } finally { setDrafting(false) } }
-  const acts = marks.findings.length > 0 && <button className="d-btn primary" disabled={!canFix || drafting} title={canFix ? undefined : 'Apply the import first'} onClick={() => void fix()}>Draft {plural(marks.findings.length, 'fix', 'fixes')}</button>
+  // sc-app-screen-menu (Approved): "…" after Draft N fixes opens Capture again, Open in browser and Remove from Screens
+  const remove = async () => {
+    setMenu(false)
+    try {
+      const { name, path } = await importApi.remove(repo, item.id)
+      location.hash = href({ page: 'project', id: repo, area: 'screens' })
+      void state.load()
+      // D099: no confirm; the toast's Undo puts it back, and the app's code is untouched
+      toast(<>Removed <b>{name}</b> from Screens.</>, { label: 'Undo', run: () => void importApi.restore(repo, path).then(() => state.load(), e => toast((e as Error).message)) })
+    } catch (e) { setError((e as Error).message) }
+  }
+  const acts = <>{marks.findings.length > 0 && <button className="d-btn primary" disabled={!canFix || drafting} title={canFix ? undefined : 'Apply the import first'} onClick={() => void fix()}>Draft {plural(marks.findings.length, 'fix', 'fixes')}</button>}
+    <span style={{ position: 'relative', display: 'inline-flex' }}>
+      <button className="d-ib" aria-label={'More for ' + item.name} aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="dots-three" /></button>
+      {menu && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', width: 220, zIndex: 5, textAlign: 'left' }} close={() => setMenu(false)}>
+        <button className="it" disabled={busy(run)} onClick={() => { setMenu(false); void state.retry(item.id) }}><Icon name="arrow-counter-clockwise" /><span>Capture again</span></button>
+        {run.url && <a className="it" href={new URL(item.path, run.url).href} target="_blank" rel="noreferrer" onClick={() => setMenu(false)}><Icon name="arrow-square-out" /><span>Open in browser</span></a>}
+        <div className="sep" />
+        <button className="it danger" onClick={() => void remove()}><Icon name="trash" /><span>Remove from Screens</span></button>
+      </Popover>}
+    </span></>
   // sc-app-screen (Approved): the screen's review state leads the line, "Approved · Light · 3 findings"
   const reviewed = state.review?.states[item.id]
   // sc-app-screen (Approved) lists every token the screen reads under "Tokens N", with no "N more" row (recheck-3378320 a)

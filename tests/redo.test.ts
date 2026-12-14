@@ -117,3 +117,17 @@ test('the redo answer ends with its two captions (design answer 14 Dec 13:25); n
   assert.deepEqual(redo.captionsOf('Fixing your rejection first. I drafted one line.'), { text: 'Fixing your rejection first. I drafted one line.' })
   assert.match(redo.redoBrief({ name: 'Home', path: '/', mode: 'Dark' } as never, 'Too dark.'), /Before: .* · After: /)
 })
+
+test('Remove from Screens takes the page off in every mode with no confirm; Undo puts it back as it was (sc-app-screen-menu)', async () => {
+  const { removeScreen, restoreScreen } = await import('../server/adopt.ts')
+  const before = importRun(repo)!
+  const first = before.captures[0]
+  store.writeData(repo, 'import.json', { ...before, captures: [...before.captures, { ...first, id: 'p0-dark', name: first.name + ', Dark', mode: 'Dark' }] })
+  const { name, path: page, run } = removeScreen(repo, 'p0-dark')
+  assert.equal(name, first.name)
+  assert.ok(!run.captures.some(c => c.path === page))
+  assert.equal(run.removed?.[0].captures.length, 2)
+  assert.equal(restoreScreen(repo, page).captures.filter(c => c.path === page).length, 2)
+  assert.equal(importRun(repo)!.removed?.length, 0)
+  store.writeData(repo, 'import.json', before)
+})
