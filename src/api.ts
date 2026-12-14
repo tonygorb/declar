@@ -60,7 +60,7 @@ export const api = {
   workspace: (repo: string): Promise<Workspace> => local(repo) ? Promise.resolve(example()) : request(scope(repo)),
   open: (path: string) => request<Workspace>('/api/workspace/open', { path }),
   /** sc-library-duplicate-update: what Duplicate would update in a folder that holds an older release, or null */
-  libraryUpdate: (id: string, path: string) => request<{ update: { from: string; to: string; changes: number; added: number; unchanged: number } | null }>('/api/library/' + id + '/update?path=' + encodeURIComponent(path)),
+  libraryUpdate: (id: string, path: string) => request<{ update: { from: string; to: string; changes: number; added: number; unchanged: number } | null }>('/api/library/' + id + '/update', { path }),
   /** A folder's repo, its system's version and what an import would find; adds no project */
   folder: (path: string) => request<Repo & { held?: number; scan: { file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[]; kind?: string; js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string } } }>('/api/folder', { path }),
   // With no project yet (the first run's repo step skipped, D068), Declar Starter is the one to look around in, read-only

@@ -4,7 +4,7 @@
 // Every number is measured from the system (shared/changes.ts); every value is the system's own.
 import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { changesLine, describe, rangeText, stageOf, surfacesLine, statusOf, touches, failsContrast, type Row, type Stage } from '../../shared/changes.ts'
+import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, touches, failsContrast, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { request } from '../api.ts'
@@ -69,7 +69,7 @@ const fact = (stage: Stage, side: 'now' | 'after', same = false): ReactNode => {
   if (!m) return [stage.label, v.value].filter(Boolean).join(' · ')
   // The range on the failing surfaces only, then the shared surfaces line, so a passing surface is never counted as below
   const fails = failsContrast(m)
-  const text = [stage.label, rangeText(fails && m.failed ? { ...m, ...m.failed } : m) + ' · ' + (same && !fails ? 'the same ' + m.surfaces + ' surfaces' : surfacesLine(m.surfaces, m.failing, m.need))].filter(Boolean).join(' · ')
+  const text = [stage.label, failRange(m) + ' · ' + (same && !fails ? 'the same ' + m.surfaces + ' surfaces' : surfacesLine(m.surfaces, m.failing, m.need))].filter(Boolean).join(' · ')
   // A failing ratio (under 4.5 for text, under 3 for a ring or other non-text) carries the D038 error icon, and its
   // number and words read in ink. The change is still drafted and Apply stays on: you decide (design questions, 13 Dec)
   return fails ? <span className="fails"><Icon name="x-circle" size={12} />{text}</span> : text
@@ -240,11 +240,11 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
   return <div className="d-change enter">
     <div className="ch"><b>{stage ? stage.key : proposal.title}</b>{stage?.label && <span className="dim" style={{ marginLeft: 6 }}>{stage.label}</span>}<span className="sp" /></div>
     {stage?.role === 'ring' && !reverted && stage.now && stage.after ? <div className={cx('prev', !dark(stage.surface) && 'lt')} style={{ background: stage.surface }}>
-      <div className="pv"><Specimen stage={stage} side="now" small /><small><b>{l1}</b> {stage.now.measured ? rangeText(stage.now.measured) : ''}</small></div><Icon name="arrow-right" size={14} />
-      <div className="pv"><Specimen stage={stage} side="after" small /><small><b>{l2}</b> {stage.after.measured ? rangeText(stage.after.measured) : ''}</small></div></div>
+      <div className="pv"><Specimen stage={stage} side="now" small /><small><b>{l1}</b> {stage.now.measured ? failRange(stage.now.measured) : ''}</small></div><Icon name="arrow-right" size={14} />
+      <div className="pv"><Specimen stage={stage} side="after" small /><small><b>{l2}</b> {stage.after.measured ? failRange(stage.after.measured) : ''}</small></div></div>
     : stage?.kind === 'color' && stage.now?.css && stage.after?.css ? <><div className="split"><span style={{ background: stage.now.css }} /><span style={{ background: stage.after.css }} /></div>
-      <div className="vals"><div><small>{l1}</small><span>{stage.now.value}</span> <span className="dim">{stage.now.measured ? rangeText(stage.now.measured) : ''}</span></div>
-        <div><small>{l2}</small><span>{stage.after.value}</span> <span className="dim">{stage.after.measured ? rangeText(stage.after.measured) : ''}</span></div></div></> : null}
+      <div className="vals"><div><small>{l1}</small><span>{stage.now.value}</span> <span className="dim">{stage.now.measured ? failRange(stage.now.measured) : ''}</span></div>
+        <div><small>{l2}</small><span>{stage.after.value}</span> <span className="dim">{stage.after.measured ? failRange(stage.after.measured) : ''}</span></div></div></> : null}
     <div className="vline">{stage?.now && stage.after ? <>{stage.key} <s>{stage.now.value}</s> → {stage.after.value}</> : token ? token.name + ' · ' + token.what : proposal.title + ' · ' + touches(proposal)}</div>
     <div className="cf">
       {measured ? <><Icon name={ok ? 'check' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : <span>{touches(proposal)}</span>}

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
-import { surfacesLine } from '../shared/changes.ts'
+import { failRange, surfacesLine } from '../shared/changes.ts'
 import { resolve, sep } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -285,9 +285,11 @@ export function stepOf(name: string, input: any, result: any): TurnStep | undefi
       const all = Object.entries(result.modes as Record<string, { surfaces: { surface: string; pass: boolean }[]; lowest: number; highest: number }>).filter(([, m]) => m.surfaces.length)
       if (!all.length) return undefined
       const [mode, m] = all.length === 1 ? all[0] : [undefined, { surfaces: all[0][1].surfaces, lowest: Math.min(...all.map(([, x]) => x.lowest)), highest: Math.max(...all.map(([, x]) => x.highest)) }]
-      const range = m.lowest === m.highest ? m.lowest.toFixed(1) : m.lowest.toFixed(1) + ' to ' + m.highest.toFixed(1)
       // A surface counts as below when it is below in any mode measured
-      const below = new Set(all.flatMap(([, x]) => (x.surfaces as { surface: string; pass: boolean }[]).filter(item => !item.pass).map(item => item.surface))).size
+      const low = all.flatMap(([, x]) => (x.surfaces as { surface: string; pass: boolean; ratio: number }[]).filter(item => !item.pass))
+      const below = new Set(low.map(item => item.surface)).size
+      // The range covers the failing surfaces only when any fail, as the change page (shared/changes.ts failRange)
+      const range = failRange({ lo: m.lowest, hi: m.highest, ...(low.length ? { failed: { lo: Math.min(...low.map(item => item.ratio)), hi: Math.max(...low.map(item => item.ratio)) } } : {}) })
       // The shared line (shared/changes.ts surfacesLine): "3 of 4 Dark dimmed surfaces below 4.5", as the finding and the change page
       const where = surfacesLine(m.surfaces.length, below, result.need, mode && mode !== 'default' ? mode : '')
       return input.candidate

@@ -8,7 +8,7 @@ import { areaOf, type Area } from '../../shared/check.ts'
 import { roleOf } from '../../shared/contrast.ts'
 import { cssName, modesOf, type LibraryUpdate, type System } from '../../shared/system.ts'
 import { cssFlat } from './model.ts'
-import { previewOf } from '../../shared/preview.ts'
+import { keptPreview, previewOf } from '../../shared/preview.ts'
 import { cx } from './shell.tsx'
 
 const order: Area[] = ['Color', 'Typography', 'Spacing', 'Radius and borders', 'Elevation', 'Motion', 'Other']
@@ -89,14 +89,14 @@ export function LibraryUpdateBody({ system, update, pending, onKeep }: { system:
       {/* "Show your 7" (sc-library-replaces): the frame draws the control, not the list; the list is the same rows, each its own
           value now, with nothing to decide (overnight decision 58) */}
       {yours && update.yours?.map(id => {
-        // A kept value can be one Declar keeps as written (an alias to a size): read it as the token it would be
-        const own = system.tokens[id] ?? (system.unread?.[id] as unknown as System['tokens'][string] | undefined)
-        const view = own ? previewOf({ ...system.tokens, [id]: own }, id) : { kind: 'plain' as const, text: '' }
+        // A kept value can be one Declar keeps as written (an alias to a size, Primer's layered shadow): follow it to what it
+        // lands on, as the import rows draw values (recheck 7bdfd29, 3)
+        const view = keptPreview(system, id)
         const value = view.css ?? view.text
         const pv = view.kind === 'color' ? <i className="tl c" style={{ '--c': value, '--bg': (canvas && cssFlat(system, canvas)) || 'var(--page)' } as CSSProperties} />
           : view.kind === 'shadow' ? <i className="tl s" style={{ '--s': value } as CSSProperties} /> : <i className="tl t n">{view.text && view.text.length < 6 ? view.text : '—'}</i>
         return <div className="ur yours" key={id}><span className="pv">{pv}</span>
-          <span className="nm"><b>{cssName(id).replace(/^--/, '')}</b><small>Stays as it is</small></span><span className="vl">{view.kind === 'color' ? hex(view.text) : view.text || (typeof own?.value === 'string' && /^\{[^}]+\}$/.test(own.value) ? 'points to ' + own.value.slice(1, -1) : '')}</span><span /></div> })}
+          <span className="nm"><b>{cssName(id).replace(/^--/, '')}</b><small>Stays as it is</small></span><span className="vl">{[view.kind === 'color' ? hex(view.text) : view.text, view.alias ? 'points to ' + view.alias : ''].filter(Boolean).join(' · ')}</span><span /></div> })}
       {!!update.yours?.length && <button className="mo" onClick={() => setYours(!yours)}>{yours ? 'Hide your ' + n(update.yours.length) : 'Show your ' + n(update.yours.length)}</button>}</section>
   </div>
 }

@@ -186,7 +186,7 @@ export function FindingRows({ state, onReview }: { state: CheckState; onReview: 
     try { onReview((await state.fix(f.id)).id) } catch (e) { setError((e as Error).message) }
   }
   return <>{shown.map(f => <div className="pfw" key={f.id}><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b><TokenName text={f.title} /></b><small>Finding · {f.sub.replace(/^[A-Z][a-z]+ · /, '')}</small>
-    <button className="d-btn on-window" onClick={() => void act(f)}>{state.pendingFix(f) ? 'Review' : f.action}</button></div></div>)}
+    <button className="d-btn on-window" onClick={() => void act(f)}>{state.pendingFix(f) ? 'Review' : <TokenName text={f.action ?? ''} />}</button></div></div>)}
     {error && <p className="d-err">{error}</p>}</>
 }
 

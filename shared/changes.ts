@@ -136,7 +136,10 @@ export function surfacesLine(surfaces: number, failing: number, need: number, mo
   const where = surfaces + ' ' + (mode ? mode + ' ' : '') + (surfaces === 1 ? 'surface' : 'surfaces')
   return !failing ? where + ', ' + need + ' or more' : failing === surfaces ? where + (surfaces === 1 ? ', below ' : ', all below ') + need : failing + ' of ' + where + ' below ' + need
 }
-export const rangeText = (m: Measured) => m.lo === m.hi || ratioText(m.lo) === ratioText(m.hi) ? ratioText(m.lo) : ratioText(m.lo) + ' to ' + ratioText(m.hi)
+export const rangeText = (m: Pick<Measured, 'lo' | 'hi'>) => m.lo === m.hi || ratioText(m.lo) === ratioText(m.hi) ? ratioText(m.lo) : ratioText(m.lo) + ' to ' + ratioText(m.hi)
+/** The range beside the surfaces line: the failing surfaces only when any fail, so a passing surface never widens it (recheck
+ *  7bdfd29, 2): "3.6 to 4.0" with "3 of 4 surfaces below 4.5", where the four read 3.6 to 4.6 */
+export const failRange = (m: Pick<Measured, 'lo' | 'hi' | 'failed'>) => rangeText(m.failed ?? m)
 
 const cssColor = (system: System, key: string, mode?: string) => {
   try { const token = resolveToken(system.tokens, key, mode); return token.type === 'color' ? tokenValue(token, mode) : undefined } catch { return undefined }

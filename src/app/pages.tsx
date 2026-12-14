@@ -186,7 +186,7 @@ export function Search({ close, projects, workspace, threads, onEntry }: {
     const out: { title: string; rows: { key: string; icon: string; text: string; kind: string; to: () => void }[] }[] = []
     if (workspace) {
       const entries = searchSystem(workspace.system, query).slice(0, 8)
-      if (entries.length) out.push({ title: 'Entries', rows: entries.map(entry => ({ key: entry.kind + ':' + entry.id, icon: entry.kind === 'token' ? 'palette' : entry.kind === 'component' ? 'cube' : 'book-open', text: entry.name, kind: entry.kind === 'token' ? 'Token' : entry.kind === 'component' ? 'Component' : 'Guideline', to: () => onEntry(entry.kind + ':' + entry.id) })) })
+      if (entries.length) out.push({ title: 'Entries', rows: entries.map(entry => ({ key: entry.kind + ':' + entry.id, icon: entry.kind === 'token' ? 'palette' : entry.kind === 'component' ? 'cube' : 'book-open', text: entry.kind === 'token' ? entry.id : entry.name, kind: entry.kind === 'token' ? 'Token' : entry.kind === 'component' ? 'Component' : 'Guideline', to: () => onEntry(entry.kind + ':' + entry.id) })) })
       const changes = workspace.proposals.filter(item => !q || item.title.toLowerCase().includes(q)).slice(0, 4)
       if (changes.length) out.push({ title: 'Changes', rows: changes.map(item => ({ key: 'change:' + item.id, icon: 'git-pull-request', text: item.title, kind: item.status === 'pending' ? 'Pending' : item.status === 'applied' ? 'Applied' : 'Rejected', to: () => go({ page: 'project', id: workspace.repo.id, area: 'changes', view: 'all', entry: item.id }) })) })
       const talks = threads.filter(item => !q || item.title.toLowerCase().includes(q)).slice(0, 4)

@@ -35,6 +35,10 @@ test('measure_contrast measures a border color as non-text (3 to 1) on every sur
   assert.ok(result.modes.Light.surfaces.length > 0)
   assert.ok(result.modes.Light.surfaces.every(item => item.pass === item.ratio >= 3))
   assert.match(stepOf('measure_contrast', { id: 'line' }, result)!.label, /^Measured line: \d+ /)
+
+  // Recheck 7bdfd29 (2): the step's range covers the failing surfaces only, as the change page
+  const fake = { need: 4.5, modes: { 'Dark dimmed': { surfaces: [{ surface: 'a', ratio: 3.6, pass: false }, { surface: 'b', ratio: 4.0, pass: false }, { surface: 'c', ratio: 3.8, pass: false }, { surface: 'd', ratio: 4.6, pass: true }], lowest: 3.6, highest: 4.6 } } }
+  assert.deepEqual(stepOf('measure_contrast', { id: 'fg' }, fake), { label: 'Measured fg: 3 of 4 Dark dimmed surfaces below 4.5', detail: '3.6 to 4.0', bad: true })
 })
 
 test('measure_contrast still measures text at 4.5, and refuses a surface or a value that is not a color', () => {
