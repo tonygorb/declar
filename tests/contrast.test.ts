@@ -110,9 +110,11 @@ test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name
   const sds = applyChanges(emptySystem('SDS'), [{ kind: 'modes', id: 'modes', value: read.modes }, ...Object.entries(read.tokens).map(([id, value]) => ({ kind: 'token', id, value }))] as never)
   const sdsPairs = contrastPairs(sds)
   // Overlays (Background.Utilities.Scrim, Blanket, Overlay) are not surfaces text is read on (follow-ups, 13 Dec 20:15)
-  assert.equal(sdsPairs.length, 318)
+  // and hover, active and pressed fills carry no text (follow-ups (b), 14 Dec 00:15): 318 pairs before that rule
+  assert.equal(sdsPairs.length, 168)
+  assert.ok(!sdsPairs.some(pair => pair.kind === 'text' && /(^|[^a-z])(hover|active|pressed)/i.test(pair.bg)))
   assert.ok(!sdsPairs.some(pair => /scrim|blanket|overlay/.test(pair.bg)))
-  assert.deepEqual([...new Set(sdsPairs.filter(pair => pair.fg === 'color.text.brand.on-brand').map(pair => pair.bg))], ['color.background.brand.default', 'color.background.brand.hover', 'color.background.brand.secondary', 'color.background.brand.secondary-hover', 'color.background.brand.tertiary', 'color.background.brand.tertiary-hover'])
+  assert.deepEqual([...new Set(sdsPairs.filter(pair => pair.fg === 'color.text.brand.on-brand').map(pair => pair.bg))], ['color.background.brand.default', 'color.background.brand.secondary', 'color.background.brand.tertiary'])
   assert.ok(!sdsPairs.some(pair => pair.fg === 'color.text.default.default' && pair.bg.startsWith('color.background.brand.')))
   // Primer: the frame's pairs, measured as drawn (fgColor/muted on bgColor/default: 6.1 Light, 5.1 Dark dimmed); onEmphasis
   // on the emphasis fills only; a component's text on its own background in the same state
@@ -125,7 +127,9 @@ test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name
   assert.ok(primerPairs.some(pair => pair.fg === 'button.danger.fgColor.rest' && pair.bg === 'button.danger.bgColor.rest'))
   assert.ok(!primerPairs.some(pair => pair.fg === 'button.danger.fgColor.rest' && pair.bg === 'button.danger.bgColor.hover'))
   assert.ok(!primerPairs.some(pair => /disabled/.test(pair.fg)), 'disabled text is exempt')
-  assert.equal(primerPairs.length, 508)
+  // 508 before hover, active and pressed fills stopped carrying text (follow-ups (b), 14 Dec 00:15)
+  assert.equal(primerPairs.length, 455)
+  assert.ok(!primerPairs.some(pair => pair.kind === 'text' && /(^|[^a-z])(hover|active|pressed)/i.test(pair.bg)))
 })
 
 test('a description that says disabled or decorative exempts a token; nothing else does', () => {
@@ -152,4 +156,34 @@ test('Inverse text goes only on inverse fills, and on-color text only on colored
   assert.deepEqual(of('text-on-color'), ['background-brand', 'button-primary', 'support-error'])
   // An on-X whose X names a fill keeps the pairs it had: rule 2 is only for an X that names no fill
   assert.ok(of('text-on-brand').includes('background-brand') && !of('text-on-brand').includes('button-primary'))
+})
+
+test('Contrast follow-ups (14 Dec 00:15): layer, field and surface beat a colored word; hover, active and pressed fills carry no text; trailing numbers drop', () => {
+  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
+  const system = validateSystem({ ...emptySystem('Carbon-like'), contrast: 'AA', tokens: {
+    'background': color('#ffffff'), 'background-brand': color('#0f62fe'), 'layer-accent-01': color('#e0e0e0'), 'field-brand': color('#0f62fe'),
+    'background-hover': color('#e8e8e8'), 'background-active': color('#c6c6c6'), 'button-primary-pressed': color('#002d9c'), 'background-selected': color('#e0e0e0'),
+    'text-primary': color('#161616'), 'text-on-color': color('#ffffff'), 'text-placeholder': color('#a8a8a8')
+  } })
+  const pairs = contrastPairs(system).map(pair => pair.fg + ' on ' + pair.bg)
+  const of = (fg: string) => pairs.filter(pair => pair.startsWith(fg + ' on ')).map(pair => pair.slice(fg.length + 4)).sort()
+  // (a) layer-accent-01 and field-brand are plain; background-brand stays colored
+  assert.deepEqual(of('text-on-color'), ['background-brand'])
+  // (b) transient fills are never paired with text; selected stays a surface
+  // (background-brand belongs to text-on-color, 14 Dec 00:18)
+  assert.deepEqual(of('text-primary'), ['background', 'background-selected', 'field-brand', 'layer-accent-01'])
+  // (c) a placeholder is a real finding
+  assert.ok(of('text-placeholder').includes('background'))
+  // (d) a trailing number drops before a role word is matched
+  assert.equal(roleOf('colorNeutralBackground2', color('#ffffff')), 'surface')
+  assert.equal(roleOf('Color.Background.Default2', color('#ffffff')), 'surface')
+})
+
+test('A colored fill an on-token covers belongs to it: plain text pairs with it only when no on-token covers it (14 Dec 00:18)', () => {
+  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
+  const tokens = { 'background': color('#ffffff'), 'background-brand': color('#0f62fe'), 'text-primary': color('#161616') }
+  const pairs = (extra: Record<string, unknown>) => contrastPairs(validateSystem({ ...emptySystem('C'), contrast: 'AA', tokens: { ...tokens, ...extra } })).map(pair => pair.fg + ' on ' + pair.bg)
+  assert.ok(!pairs({ 'text-on-color': color('#ffffff') }).includes('text-primary on background-brand'))
+  assert.ok(pairs({ 'text-on-color': color('#ffffff') }).includes('text-on-color on background-brand'))
+  assert.ok(pairs({}).includes('text-primary on background-brand'))
 })

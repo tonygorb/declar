@@ -85,7 +85,9 @@ export const ratioText = (ratio: number) => (Math.floor(ratio * 10 + 1e-9) / 10)
 const surfaceWords = new Set(['surface', 'bg', 'background', 'canvas', 'page', 'window', 'object', 'inset', 'panel', 'card', 'popover', 'sidebar'])
 const textWords = new Set(['ink', 'text', 'fg', 'foreground'])
 export type Role = 'surface' | 'text' | 'ring' | 'on'
-const words = (segment: string) => [segment.toLowerCase(), ...segment.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[ _-]+/)]
+// Role words are matched after splitting camelCase and dropping a trailing number: Foreground1, Background2 and Stroke3 read as
+// foreground, background and stroke (build questions, contrast follow-ups (d), 14 Dec 00:15)
+const words = (segment: string) => [segment.toLowerCase(), ...segment.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[ _-]+/).map(word => word.replace(/(?<=[a-z])\d+$/, '')).filter(Boolean)]
 /** The fill an on-token names: "action" for ink.onAction, "brand" for On-Brand-Secondary, "emphasis" for fgColor.onEmphasis */
 export function onFill(key: string) {
   const last = key.split('.').pop()!
@@ -108,7 +110,8 @@ export function roleOf(key: string, token: Token): Role | undefined {
   if (textWords.has(first) || last === 'foreground' || last === 'text' || last === 'ink' || all.some(word => word === 'fg' || word === 'text')) return 'text'
   // A surface word alone is a surface (Starter's page, window; shadcn's card, sidebar); inside a longer name it is a scope, so
   // shadcn's sidebar.primary is the sidebar's fill, not a surface
-  if (first === 'surface' || parts.length === 1 && surfaceWords.has(first) || all.some(word => word === 'bg' || word === 'background')) return 'surface'
+  // layer and field name plain fills text sits on (build questions, 14 Dec 00:18: plain text on background, layer-*, field-*, surface)
+  if (first === 'surface' || parts.length === 1 && surfaceWords.has(first) || all.some(word => word === 'bg' || word === 'background' || word === 'layer' || word === 'field')) return 'surface'
   return undefined
 }
 // Inverse and on-color text (build questions, "Contrast: on-color and inverse text", answered 13 Dec 23:58, Carbon's own token
@@ -128,6 +131,11 @@ function onWord(key: string) {
   return at >= 0 && at < all.length - 1 ? all[at + 1] : undefined
 }
 const fillLike = (key: string, token: Token) => token.type === 'color' && !nameWords(key).some(word => notFill.has(word))
+// (a) layer, field and surface name a plain fill and win over a colored word (Carbon's layer-accent-01 is a gray layer); background
+// doesn't win (background-brand is Carbon's blue brand fill). (b) A transient state fill (a name word hover, active or pressed) is
+// a momentary tint under an item whose rest state is checked: never paired with text, not counted. selected stays a surface.
+const plainFill = new Set(['layer', 'field', 'surface'])
+const transient = (key: string) => nameWords(key).some(word => word === 'hover' || word === 'active' || word === 'pressed')
 
 /** The fills an on-token goes on: backgrounds (or Declar's action.* fills) with the word it names in their path */
 function fillsOf(system: System, word: string) {
@@ -180,7 +188,7 @@ export function contrastPairs(system: System): Pair[] {
   // Plain text never goes on an inverse fill (rule 1)
   const surfaces = roles.filter(([key, role]) => role === 'surface' && !fills.has(key) && !overlay(key) && !isInverse(key)).map(([key]) => key)
   const inverseFills = Object.entries(system.tokens).filter(([key, token]) => isInverse(key) && fillLike(key, token)).map(([key]) => key)
-  const coloredFills = Object.entries(system.tokens).filter(([key, token]) => fillLike(key, token) && nameWords(key).some(word => colored.has(word))).map(([key]) => key)
+  const coloredFills = Object.entries(system.tokens).filter(([key, token]) => fillLike(key, token) && nameWords(key).some(word => colored.has(word)) && !nameWords(key).some(word => plainFill.has(word))).map(([key]) => key)
   const modes = modesOf(system).length ? modesOf(system) : [undefined]
   const level = system.contrast ?? 'AA'
   const pairs: Pair[] = []
@@ -196,6 +204,7 @@ export function contrastPairs(system: System): Pair[] {
       if (!a || !b || a.some((v, i) => Math.abs(v - b[i]) > 1e-6)) same = false
       measured[mode ?? ''] = a && b ? measure(contrastRatio(a, b), kind, level) : undefined
     }
+    if (kind === 'text' && transient(bg)) return
     if (!same && Object.values(measured).some(Boolean)) pairs.push({ fg, bg, kind, need: needed(kind, level), modes: measured })
   }
   // Text goes on the surfaces of its own scope; with none of its own, on the page's (no scope)
@@ -206,6 +215,15 @@ export function contrastPairs(system: System): Pair[] {
   const state = (key: string) => key.split('.').flatMap(words).findLast(word => states.has(word))
   const named = (scope: string) => Object.keys(system.tokens).filter(bg => bg.toLowerCase() === scope && system.tokens[bg].type === 'color')
   for (const [fg, role] of roles) if (role === 'ring') { const scope = scopeOf(fg, 'ring'); for (const bg of scoped.get(scope) ?? (scope ? named(scope) : [])) add(fg, bg, 'ring') }
+  // A colored fill an on-token covers belongs to it: plain text isn't paired with it (build questions, 14 Dec 00:18). With no
+  // on-token covering a colored fill, plain text pairs with it as before, so the text that must sit there is still checked
+  const covered = new Set<string>()
+  for (const [fg, role] of roles) {
+    if (role === 'on') for (const bg of fillsOf(system, onFill(fg)!)) covered.add(bg)
+    const on = role === 'text' && !isInverse(fg) ? onWord(fg) : undefined
+    if (on) for (const bg of fillsOf(system, on).length ? fillsOf(system, on) : coloredFills) covered.add(bg)
+  }
+  const colorFill = (key: string) => coloredFills.includes(key) || nameWords(key).some(word => colored.has(word)) && !nameWords(key).some(word => plainFill.has(word))
   for (const [fg, role] of roles) if (role === 'text') {
     if (isInverse(fg)) { for (const bg of inverseFills) add(fg, bg, 'text'); continue }
     const on = onWord(fg)
@@ -216,7 +234,9 @@ export function contrastPairs(system: System): Pair[] {
     // muted.foreground on muted, primary.foreground on primary);
     // other scoped text (a component's cursor) has no surface to measure against and is not paired
     const own = scoped.get(scope) ?? (scope ? named(scope) : scoped.get('') ?? [])
-    for (const bg of own) if (!scope || !state(fg) || !state(bg) || state(fg) === state(bg)) add(fg, bg, 'text')
+    // Text named after a fill (SDS text-on-measurement) still goes on the fill it names
+    const mine = on ? fillsOf(system, on) : []
+    for (const bg of own) if ((!scope || !state(fg) || !state(bg) || state(fg) === state(bg)) && !(covered.has(bg) && colorFill(bg) && !mine.includes(bg))) add(fg, bg, 'text')
   }
   for (const [fg, role] of roles) if (role === 'on') for (const bg of fillsOf(system, onFill(fg)!)) add(fg, bg, 'text')
   return pairs
