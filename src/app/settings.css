@@ -21,7 +21,7 @@
 .sl .tx { display: grid; gap: 2px; min-width: 0; } .sl .tx b { font: var(--type-body-strong); } .sl .tx small { font: var(--type-label); color: var(--ink-3); }
 .sl .sp { flex: 1; } .sl .st { display: inline-flex; align-items: center; gap: 6px; font: var(--type-label-strong); color: var(--ink); white-space: nowrap; }
 .sl .st.mu { color: var(--ink-3); } .sl .st .i { color: var(--positive); } .sl .st.w .i { color: var(--warn); }
-.spane .d-btn { padding: 0 16px; } .spane .d-btn.quiet { padding: 0 10px; }
+.spane .d-btn, .spane .d-btn.quiet { padding: 0 16px; }
 .spane .note { margin: 16px 0 0; font: var(--type-label); color: var(--ink-3); text-wrap: pretty; }
 .spane .d-field.nm { width: 240px; border: 0; outline: none; }
 .spane .d-field.nm:focus-visible { box-shadow: var(--focus); }
@@ -62,7 +62,8 @@ button.ut { width: 100%; padding: 0; background: none; } button.ut:hover { backg
 .gup2 { display: inline-flex; align-items: center; gap: 6px; font: var(--type-label); color: var(--ink-3); margin-bottom: 12px; padding: 0; background: none; } .gup2:hover { color: var(--ink); }
 .rh b { display: block; font: var(--type-heading); } .rh small { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font: var(--type-label); color: var(--ink-3); }
 .spane .qt { margin: 8px 0 0; font: var(--type-body); color: var(--ink); }
-.ut.st3 { grid-template-columns: 1fr auto; min-height: 40px; } .ut.st3 > span:first-child { display: inline-flex; align-items: center; gap: 8px; font: var(--type-body); }
+/* Guides' numbered steps are .st3 too: a run's step rows keep the .ut row, as sc-settings-usage-run draws it */
+.ut.st3 { grid-template-columns: 1fr auto; min-height: 40px; position: static; gap: 12px; padding-bottom: 0; } .ut.st3::after { content: none; } .ut.st3 > span:first-child { display: inline-flex; align-items: center; gap: 8px; font: var(--type-body); }
 .ut.st3 .i { color: var(--positive); } .ut.st3.bad .i { color: var(--warn); }
 /* Keyboard shortcuts (sc-shortcuts, more.shortcut_cols): its own dialog, two columns, keycaps, no cards and no lines */
 .d-dialog.kdlg { width: 680px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow: auto; outline: none; }

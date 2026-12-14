@@ -120,6 +120,22 @@ try {
   if (await homePage.locator('[role="dialog"]').count()) failures.push('⌘⇧P opened a dialog on Home, where there is no Publish')
   await homePage.close()
 } finally {
+  // Settings › Usage, as sc-settings-usage-run and sc-settings-usage-runs draw it: a run's steps are 40px rows with no
+  // Guides timeline line, and Refresh keeps Settings' 16px button sides
+  {
+    const usage = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const run = { id: 't:1', project: { id: 'p', title: 'repo-0' }, title: 'Focus ring in dark', kind: 'Fix', provider: 'claude', seconds: 7, at: new Date().toISOString(), asked: 'Focus rings are hard to see in dark mode. Fix it.',
+      steps: [{ label: 'Read .declar/system.json', detail: 'version 2' }, { label: 'Measured the ring on 5 dark surfaces', detail: '2.1 to 2.7' }, { label: 'Drafted 1 change', detail: 'pending' }], made: [] }
+    await usage.route('**/api/runs', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify([run]) }))
+    await usage.route('**/api/usage/claude', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ provider: 'claude', updated: new Date().toISOString(), meters: [{ label: 'Current session', pct: 12, reset: 'Resets 3:00 AM' }] }) }))
+    await usage.goto(url + '/#/settings/usage'); await usage.locator('button.ut').first().click({ timeout: 10000 })
+    const steps = await usage.locator('.ut.st3').evaluateAll(rows => rows.map(row => [Math.round(row.getBoundingClientRect().height), getComputedStyle(row, '::after').content]))
+    if (steps.length !== 3 || steps.some(([h, after]) => h !== 40 || after !== 'none')) failures.push('Usage run: steps are ' + JSON.stringify(steps) + ', not three 40px rows without a line')
+    await usage.getByRole('button', { name: 'Runs' }).click(); await usage.getByRole('tab', { name: 'Claude Code' }).click()
+    const refresh = await usage.getByRole('button', { name: 'Refresh' }).evaluate(button => getComputedStyle(button).paddingLeft).catch(() => 'missing')
+    if (refresh !== '16px') failures.push('Usage › Claude Code: Refresh has ' + refresh + ' sides, not 16px')
+    await usage.close()
+  }
   await browser.close()
   server.kill()
   rmSync(temp, { recursive: true, force: true })
