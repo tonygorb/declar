@@ -21,6 +21,7 @@ import { inSystemNames } from '../shared/figma-names.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
+import { headCommit } from './review.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
 
 // ---------- The repo's files
@@ -297,7 +298,10 @@ export function adopt(repo: Repo, author: string) {
 
 // ---------- The import run
 export type Step = { text: string; value: string; bad?: boolean }
-export type Capture = { id: string; name: string; path: string; mode: string; status: 'waiting' | 'capturing' | 'done' | 'failed'; error?: string; file?: string; marks?: Marks }
+export type Capture = { id: string; name: string; path: string; mode: string; status: 'waiting' | 'capturing' | 'done' | 'failed'; error?: string; file?: string; marks?: Marks
+  /** The capture record the review loop reads (design, D103; server/review.ts): the repo's HEAD when
+   *  the screen was captured, when, and its pixels' fingerprint (pixelsOf) */
+  commit?: string; at?: string; pixels?: string }
 export type Question = { id: string; kind: 'mode' | 'fontsize' | 'type'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string; values?: number; where?: string; /** kind type: the token the import brings, held until the answer */ token?: Token }
 export type ImportRun = {
   thread: string; started: string; finished?: string
@@ -629,7 +633,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
       try {
         const file = item.id + '.png'
         const marks = await shoot(context, new URL(item.path, run.url!).href, join(dir, file), item.mode !== first, probe)
-        update(repo, item.id, { status: 'done', file, marks })
+        update(repo, item.id, { status: 'done', file, marks, commit: headCommit(repo), at: new Date().toISOString(), pixels: pixelsOf(join(dir, file)) })
       } catch (error) {
         const message = (error as Error).message
         update(repo, item.id, { status: 'failed', error: /Timeout/i.test(message) ? 'Still loading after 30s' : message.split('\n')[0].slice(0, 120) })
