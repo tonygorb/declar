@@ -348,6 +348,26 @@ try {
       await cp.locator('.qline button').click().catch(() => {})
       if (!await cp.locator('.qrows .tr').count()) failures.push('Library Primer Contrast: Show opens no rows')
       await cp.close()
+      // sc-phone-library-contrast (Approved 14 Dec): one mode on a phone, Dark dimmed first, picked with "Show modes · 1 of 14";
+      // one ratio cell per row, names that ellipsize, the body clear of the bottom bar, the quiet line closed
+      for (const size of [390, 360]) {
+        const ph = await browser.newPage({ viewport: { width: size, height: size === 360 ? 740 : 844 } })
+        await ph.goto(url + '/#/library'); await ph.getByLabel('Open Primer').click(); await ph.waitForTimeout(1500)
+        await ph.getByText('Color', { exact: true }).first().click(); await ph.waitForTimeout(1000)
+        await ph.getByText('Contrast', { exact: true }).first().click(); await ph.locator('.gh').first().waitFor({ timeout: 15000 }).catch(() => {})
+        await ph.getByText('Failing', { exact: true }).first().click(); await ph.waitForTimeout(800)
+        const got = await ph.evaluate(() => { const btn = [...document.querySelectorAll('.d-tbar .d-btn')].find(b => /Show modes/.test(b.textContent)), body = document.querySelector('.phone .body'), pane = body
+          return { btn: btn && btn.getBoundingClientRect().width > 100 ? btn.textContent.trim() : '', heads: [...document.querySelectorAll('.pt .gh .hl')].map(e => e.textContent),
+            cells: [...document.querySelectorAll('.pt:not(.qrows) .tr')].map(r => r.querySelectorAll('.cr').length), stacked: document.querySelectorAll('.pt .tr .blk + .blk').length,
+            pad: body ? getComputedStyle(body).paddingBottom : '', pan: pane ? pane.scrollWidth - pane.clientWidth : -1, quiet: document.querySelector('.qline')?.textContent ?? '' } })
+        if (got.btn !== 'Show modes · 1 of 14') failures.push('Library Primer Contrast at ' + size + ': the toolbar shows "' + got.btn + '", not "Show modes · 1 of 14"')
+        if (!got.heads.length || got.heads.some(h => h !== 'Dark dimmed')) failures.push('Library Primer Contrast at ' + size + ': the mode shown is ' + got.heads.join(', ') + ', not Dark dimmed alone')
+        if (got.cells.length !== 29 || got.cells.some(n => n !== 1) || got.stacked) failures.push('Library Primer Contrast at ' + size + ': rows show ' + [...new Set(got.cells)].join('/') + ' ratio cells (' + got.cells.length + ' rows), ' + got.stacked + ' stacked mode lists')
+        if (got.pad !== '88px') failures.push('Library Primer Contrast at ' + size + ': the body clears the bar by ' + got.pad + ', not 88px')
+        if (got.pan > 0) failures.push('Library Primer Contrast at ' + size + ': the page scrolls sideways')
+        if (!/^108 more pairs Declar couldn’t confirm are used together·Show$/.test(got.quiet)) failures.push('Library Primer Contrast at ' + size + ': the quiet line is "' + got.quiet + '"')
+        await ph.close()
+      }
       const own = await browser.newPage({ viewport: { width: 1440, height: 900 } })
       await own.goto(url + '/#/p/example/color/contrast'); await own.locator('.gh').first().waitFor({ timeout: 10000 }).catch(() => {})
       if (!/^Text needs 4\.5, focus rings 3/.test(await own.locator('.d-ph p').innerText().catch(() => ''))) failures.push('Declar Starter Contrast: not sc-color-contrast\'s line')

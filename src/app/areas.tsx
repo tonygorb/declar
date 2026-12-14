@@ -451,8 +451,11 @@ function ContrastPage(p: AreaProps) {
   // banner, pairs by kind, and the modes shown at first are the first two and the first one where a pair fails
   const source = imported(system)
   const firstFail = modes.find(mode => pairs.some(pair => pair.modes[mode] && !pair.modes[mode]!.pass))
-  const picked = useShownModes(modes, source && firstFail && !modes.slice(0, 2).includes(firstFail) ? [...modes.slice(0, 2), firstFail] : undefined)
-  const columns = modes.length ? (p.compact ? modes : picked.shown) : ['']
+  // sc-phone-library-contrast: on a phone an imported system shows ONE mode at a time, the one the line names (the first with
+  // a fail, else the first), picked with the same Show modes control
+  const one = source && p.compact && modes.length > 1
+  const picked = useShownModes(modes, one ? [firstFail ?? modes[0]] : source && firstFail && !modes.slice(0, 2).includes(firstFail) ? [...modes.slice(0, 2), firstFail] : undefined)
+  const columns = modes.length ? (p.compact && !one ? modes : picked.shown) : ['']
   const quiet = every.filter(pair => !pair.confirmed).flatMap(pair => { const ratios = Object.entries(pair.modes).filter(([, m]) => m && !m.pass).map(([mode, m]) => ({ mode, ratio: m!.ratio, needs: 0 })); return ratios.length ? [{ fg: pair.fg, bg: pair.bg, kind: pair.kind, ratios }] : [] })
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('All')
@@ -484,7 +487,7 @@ function ContrastPage(p: AreaProps) {
   }
   const rowFor = (pair: Pair) => ({ key: pair.fg + '|' + pair.bg, cells: [
     <span className="blk" key="n"><span className="k" style={{ display: 'block' }}><TokenName text={pair.fg} /></span><span className="m" style={{ font: 'var(--type-label)' }}>on {pair.bg}</span></span>,
-    ...(p.compact ? [<span className="blk" key="m">{columns.map(mode => <span key={mode} style={{ display: 'block', font: 'var(--type-label)' }}><span className="m">{mode ? mode + ' ' : ''}</span>{pair.modes[mode] ? ((Math.floor(pair.modes[mode]!.ratio * 10 + 1e-9) / 10).toFixed(1)) + ' ' : ''}
+    ...(p.compact && !one ? [<span className="blk" key="m">{columns.map(mode => <span key={mode} style={{ display: 'block', font: 'var(--type-label)' }}><span className="m">{mode ? mode + ' ' : ''}</span>{pair.modes[mode] ? ((Math.floor(pair.modes[mode]!.ratio * 10 + 1e-9) / 10).toFixed(1)) + ' ' : ''}
       {pair.modes[mode] && (pair.modes[mode]!.pass ? pair.modes[mode]!.level : 'Fails')}</span>)}</span>] : columns.map(mode => <span key={mode}>{cell(pair, mode)}</span>))] })
   const rows = shown.map(rowFor)
   const quietRows = every.filter(pair => !pair.confirmed && Object.values(pair.modes).some(m => m && !m.pass) && matches(q, pair.fg, pair.bg)).map(rowFor)
@@ -495,17 +498,17 @@ function ContrastPage(p: AreaProps) {
   const kinds = ([['text', 'Text pairs'], ['ring', 'Focus rings'], ['border', 'Borders']] as const).map(([kind, name]) => ({ name, rows: rows.filter((_, i) => shown[i].kind === kind) })).filter(group => group.rows.length)
   const line = source && pairs.length ? sourceLine : pairs.length ? [`Text needs ${needed('text', level)}, focus rings 3`, failing.length ? (sameFail ? failing.length + ' fail, all ' + failing[0].fg + ' in ' + failModes[0] : plural(failing.length, 'pair') + ' fail') : 'every pair passes', pendingLine(pending.list.length) + (fixed ? ' fixes them' : '')].filter(Boolean).join(' · ') : ''
   return <Frame p={p} seg={['All', 'Failing', 'Passing']} on={filter} onSeg={setFilter}>{p.bar}
-    <PageHead title="Color contrast" line={line} tools={<Toolbar placeholder="Search pairs" q={q} setQ={setQ}>{!p.compact && <ModesShown state={picked} label="Show modes" filled={source} wide note={mode => failIn(mode) ? failIn(mode) + ' fail' : 'All pass'} />}</Toolbar>} />
-    <div className="body">
+    <PageHead title="Color contrast" line={line} tools={<Toolbar placeholder="Search pairs" q={q} setQ={setQ}>{(!p.compact || one) && <ModesShown state={picked} label="Show modes" filled={source} wide note={mode => failIn(mode) ? failIn(mode) + ' fail' : 'All pass'} />}</Toolbar>} />
+    <div className={one ? 'body ct1' : 'body'}>
       {!!failing.length && !source && <div className="d-banner"><Icon name="warning" size={14} /><span>{plural(failing.length, 'pair')} fail{failing.length === 1 ? 's' : ''}{failModes.length ? ' in ' + failModes.join(' and ') : ''}.{fixed ? ' One pending change, ' + pending.list[0].title + ', fixes all of them.' : ''}</span>
         {fixed && <><span className="sp" style={{ flex: 1 }} /><button className="d-btn on-window" onClick={() => p.onReview(pending.list[0].id)}>Review fix</button></>}</div>}
       {pairs.length
-        ? <SideScroll on={picked.all && !p.compact} n={columns.length}><Table cols={source && !p.compact ? `minmax(0,1.3fr) repeat(${columns.length}, minmax(0,1fr))` : colsFor(columns.length, p.compact)} labels={p.compact ? ['Contrast'] : columns.map(m => m || 'Value')} groups={!rows.length ? [] : source ? kinds : [{ name: 'Pairs', rows }]} empty="No pairs match." /></SideScroll>
+        ? <SideScroll on={picked.all && !p.compact} n={columns.length}><Table cols={one ? 'minmax(0,1fr) auto' : source && !p.compact ? `minmax(0,1.3fr) repeat(${columns.length}, minmax(0,1fr))` : colsFor(columns.length, p.compact)} labels={p.compact && !one ? ['Contrast'] : columns.map(m => m || 'Value')} groups={!rows.length ? [] : source ? kinds : [{ name: 'Pairs', rows }]} empty="No pairs match." /></SideScroll>
         : !quiet.length && <div className="empty-note">No text, surface or focus-ring colors to compare. Declar finds them by name: ink, text or foreground on surface, canvas or background, and anything named focus.</div>}
       {/* sc-library-contrast: the pairs Declar couldn't confirm are one line, and open as the same rows under it */}
       {source ? !!quietRows.length && <><div className="qline">{plural(quietRows.length, 'more pair')} Declar couldn’t confirm {quietRows.length === 1 ? 'is' : 'are'} used together<span>·</span>
         <button aria-expanded={quietOpen} onClick={() => setQuietOpen(!quietOpen)}>{quietOpen ? 'Hide' : 'Show'}</button></div>
-        {quietOpen && <div className="pt qrows" style={{ '--cols': p.compact ? colsFor(1, true) : `minmax(0,1.3fr) repeat(${columns.length}, minmax(0,1fr))` } as CSSProperties}>{quietRows.map(row => <div className="tr" key={row.key}>{row.cells}</div>)}</div>}</>
+        {quietOpen && <div className="pt qrows" style={{ '--cols': one ? 'minmax(0,1fr) auto' : p.compact ? colsFor(1, true) : `minmax(0,1.3fr) repeat(${columns.length}, minmax(0,1fr))` } as CSSProperties}>{quietRows.map(row => <div className="tr" key={row.key}>{row.cells}</div>)}</div>}</>
         : <QuietPairs pairs={quiet} />}
     </div></Frame>
 }

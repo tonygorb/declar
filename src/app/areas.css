@@ -271,3 +271,16 @@ a.ctile:hover { background: var(--inset); }
 .phone .oln .cx { display: block; grid-area: x; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone .dl { white-space: normal; }
 .phone section.nz-sec:first-of-type { margin-top: var(--space-6); }
+/* sc-phone-library-contrast (Approved 14 Dec): one mode at a time; Search and "Show modes · 1 of 14" share the toolbar, the
+   table bleeds 14px as on the desktop, and the body clears the bottom bar. Rules as the frame writes them. */
+.phone .d-tbar:has(+ .body.ct1) { padding: var(--space-3) var(--space-5) 0; gap: var(--space-2); }
+.phone .d-tbar:has(+ .body.ct1) .d-find { flex: 1; min-width: 0; }
+.phone .d-tbar:has(+ .body.ct1) .d-btn { width: auto; padding: 0 var(--space-4); }
+.phone .d-tbar:has(+ .body.ct1) .d-btn .lt { display: inline; }
+.phone .body.ct1 { padding-bottom: 88px; }
+.phone .ct1 .pt { margin: 0 calc(var(--space-3-5) * -1); }
+.phone .ct1 .pt .tr, .phone .ct1 .pt .gh { gap: var(--space-4); padding-left: var(--space-3-5); padding-right: var(--space-3-5); }
+.phone .ct1 .pt .gh { padding-top: var(--space-1); }
+.phone .ct1 .pt .tr { background-position: var(--space-3-5) 0; background-size: calc(100% - 28px) 1px; }
+.phone .ct1 .pt .k, .phone .ct1 .pt .m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone .ct1 .qline { flex-wrap: wrap; }
