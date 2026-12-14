@@ -71,7 +71,8 @@ function summary(key: string, before: Token, after: Token, system: System) {
     const a = valueToText(before, mode || undefined), b = valueToText(after, mode || undefined)
     if (a !== b) lines.push(key + (mode ? ' ' + mode : '') + ': ' + a + ' to ' + b)
   }
-  if (before.description !== after.description) lines.push(key + ': description')
+  // The new text leads, so the summary says what the description now is (recheck-11290dc)
+  if (before.description !== after.description) lines.push(key + ' description: ' + (after.description || 'removed'))
   return lines.join('\n')
 }
 

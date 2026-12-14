@@ -31,3 +31,13 @@ test('a change page names the text field that changed, with its old and new text
   const [row] = describe({ modes: [], settings: {} } as never, { changes: [{ kind: 'token', id: 'color.page', value: { ...token, description: 'The page' } }], before: [token] } as never)
   assert.equal(row.what, 'description changed')
 })
+
+test('a description-only token change has no Now/After stage, and its summary leads with the new text (recheck-11290dc)', async () => {
+  const { stageOf } = await import('../shared/changes.ts')
+  const { editTokenDraft } = await import('../shared/edits.ts')
+  const token = { type: 'color', value: { colorSpace: 'srgb', components: [1, 1, 1], hex: '#ffffff' } }
+  const system = { version: 1, name: 'x', description: '', tokens: { 'color.page': token }, components: {}, guidelines: {}, order: [], modes: [], settings: {} } as never
+  assert.equal(stageOf(system, { changes: [{ kind: 'token', id: 'color.page', value: { ...token, description: 'Page background' } }], before: [token] } as never), undefined)
+  const draft = editTokenDraft(system, 'color.page', { description: 'Page background', values: { '': '#ffffff' } })!
+  assert.match(draft.rationale + ' ' + draft.title, /color\.page description: Page background/)
+})

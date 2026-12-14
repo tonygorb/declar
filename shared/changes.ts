@@ -182,6 +182,8 @@ export function stageOf(system: System, proposal: Pick<Proposal, 'changes' | 'be
     else { before = system; after = applyChanges(system, proposal.changes) }
   } catch { return undefined }
   const now = before.tokens[change.id], next = after.tokens[change.id]
+  // No Now/After stage when only text changed: the frames draw it for value changes (recheck-11290dc)
+  if (now && next && JSON.stringify([now.value, now.modes]) === JSON.stringify([next.value, next.modes])) return undefined
   const token = next ?? now
   if (!token) return undefined
   const modes = modesOf(system)

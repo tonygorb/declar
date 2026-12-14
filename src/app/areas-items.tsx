@@ -1,4 +1,5 @@
 // Components (Storybook's docs pattern, D024) and Guidelines (a reading page), read from system.components and system.guidelines.
+import { Lightbox } from './guides.tsx'
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import { modesOf, type System } from '../../shared/system.ts'
@@ -113,10 +114,12 @@ export function ComponentPage(p: AreaProps & { id: string }) {
   if (!item) return <Frame p={p}>{p.bar}<PageHeadShim title="Not found" line="This component is not in the system." up={up} /><div className="body" /></Frame>
   const edit = () => p.ui.setEditing('component:' + id)
   const usage = usageOf(p, item.name, mode)
+  // A screen in Used on opens full size in the guides' lightbox (sc-guide-picture: the same 1440 x 900 picture)
+  const [opened, setOpened] = useState<Usage['screens'][number]>()
   const firstWord = usage?.first && usage.words ? [...usage.variants.entries()].find(([, v]) => v.first.id === usage.first!.id && v.first.crop.x === usage.first!.crop.x && v.first.crop.y === usage.first!.crop.y)?.[0] : undefined
   const body = <>
     {item.description && <section className="sec"><div className="prose"><p>{item.description}</p></div></section>}
-    <section className="sec"><div className="sh"><h2>Preview</h2></div>
+    <section className="sec lead"><div className="sh"><h2>Preview</h2></div>
       <div className="canvas"><div className="bar"><span className="t">{usage?.first ? (firstWord ? word(firstWord) : item.name) + ' · ' + usage.first.screen : item.name}</span><span className="sp" style={{ flex: 1 }} />
         {modes.length > 1 && <span className="minitab">{modes.map(m => <button key={m} className={cx(m === mode && 'on')} onClick={() => setMode(m)}>{m}</button>)}</span>}
         {item.example && <button className="d-btn" onClick={() => copy(item.example)}><Icon name="copy" size={14} />Copy code</button>}</div>
@@ -124,9 +127,10 @@ export function ComponentPage(p: AreaProps & { id: string }) {
         {item.example && <div className="code">{item.example}</div>}</div></section>
     {usage?.words && usage.words.length > 0 && <section className="sec"><div className="sh"><h2>Variants in your app</h2><small>{usage.words.length}</small></div>
       <div className="inst3">{usage.words.map(w => { const v = usage.variants.get(w); return <div className="canvas" key={w}><div className="bar"><span className="t">{word(w)}</span><span className="sp" style={{ flex: 1 }} /><small>{v ? plural(v.count, 'time') : 'not on a screen'}</small></div>
-        {v ? realStage(workspace.repo.id, v.first) : <div className="stage none"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(w)} /></div>}</div> })}</div></section>}
+        {v ? realStage(workspace.repo.id, v.first) : <div className="stage none" style={usage.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(w)} /></div>}</div> })}</div></section>}
     {usage && usage.screens.length > 0 && <section className="sec"><div className="sh"><h2>Used on</h2><small>{usage.screens.length}</small></div>
-      <div className="used">{usage.screens.map(s => <div key={s.id}><img className="shot" src={s.src} alt="" />{s.name}<small>{s.count}</small></div>)}</div></section>}
+      <div className="used">{usage.screens.map(s => <div key={s.id}><button className="zoom" aria-label={'Open ' + s.name} onClick={() => setOpened(s)}><img className="shot" src={s.src} alt="" /></button>{s.name}<small>{plural(s.count, 'time')}</small></div>)}</div></section>}
+    {opened && <Lightbox label={opened.name} caption={<><b>{opened.name}</b> · {item.name} {plural(opened.count, 'time')}</>} close={() => setOpened(undefined)}><img src={opened.src} alt="" /></Lightbox>}
     {props.length > 0 && <section className="sec"><div className="sh"><h2>Props</h2><small>{props.length}</small></div>
       <div className="pt props" style={{ ["--cols" as string]: "140px minmax(0,1fr) 140px" }}><div className="th"><span>Name</span><span>Type</span><span>Default</span></div>
         {props.map(prop => <div className="tr" key={prop.name}><span className="k">{prop.name}</span><span className="m">{prop.type}</span><span>{prop.default ?? '—'}</span></div>)}</div></section>}
