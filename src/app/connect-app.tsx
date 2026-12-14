@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { HomeApp, HomeState } from '../../server/home.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
-import { AgentMark, Icon, RepoTile, type AgentName } from './icons.tsx'
+import { AgentMark, Icon, RepoTile, Tile, tileColor, type AgentName } from './icons.tsx'
 import { plural } from './model.ts'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import { Dialog, cx } from './shell.tsx'
@@ -83,9 +83,9 @@ export function ConnectApp({ workspace, thread, close, onSeparate, onMoved, onEx
       <SourceRow choice={choice} app />
       <div className="np" role="radiogroup">
         <button role="radio" aria-checked={how === 'move'} disabled={!!state?.moveOff} className={cx('np-o', how === 'move' && 'on')} onClick={() => setHow('move')}>
-          <span className="oi"><RepoTile /></span><div><b>Move it into {appName}</b><small>{state?.moveOff ?? 'Only ' + appName + ' uses it; it joins ' + appName + '’s repo'}</small></div><span className="rd" /></button>
+          <span className="oi"><Tile icon="arrow-square-in" color={tileColor.repo} /></span><div><b>Move it into {appName}</b><small>{state?.moveOff ?? 'Only ' + appName + ' uses it; it joins ' + appName + '’s repo'}</small></div><span className="rd" /></button>
         <button role="radio" aria-checked={how === 'separate'} className={cx('np-o', how === 'separate' && 'on')} onClick={() => setHow('separate')}>
-          <span className="oi"><RepoTile /></span><div><b>Keep it separate</b><small>Several apps share it from {home(workspace.repo.path)}</small></div><span className="rd" /></button>
+          <span className="oi"><Tile icon="squares-four" color={tileColor.repo} /></span><div><b>Keep it separate</b><small>Several apps share it from {home(workspace.repo.path)}</small></div><span className="rd" /></button>
       </div>
       {how === 'move' && <p className="pnote2">Declar opens a pull request in {appName} that adds .declar/system.json. After it merges, this project is {appName}’s.</p>}
       {how === 'separate' && <div className="d-banner"><Icon name="export" size={14} /><span>Prefer a file? Export {name} as CSS variables or DTCG JSON.</span><span className="sp" /><button className="d-btn on-window" onClick={onExport}>Export</button></div>}

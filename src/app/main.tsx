@@ -619,16 +619,15 @@ function App() {
     // Guides and Settings have no New project button (sc-guides, sc-guide, sc-settings)
     const top = route.page === 'guides' || route.page === 'settings' || (route.page === 'trash' && compact) ? undefined : <NewProjectButton onClick={() => openNew()} />
     let body: ReactNode
-    // Outside agents is the agents list itself (D082): the repo row, each agent with Connect, What agents can do. Only an app
-    // kept separate (Connect an app › Keep it separate, D074) still opens under its own way back.
+    // Outside agents is the agents list itself (D082): the repo row, each agent with Connect, What agents can do. An app kept
+    // separate (Connect an app › Keep it separate, D074) is the same page with the app as its row (sc-connect-app-done).
     const outsideRepo = connecting && projects.some(p => p.id === connecting) ? connecting : projects[0]?.id
     const outside = outsideRepo ? <ConnectDialog key={outsideRepo} projects={projects} initial={outsideRepo} close={() => undefined}
       onDrafted={(id, proposal) => { void refresh(); go({ page: 'project', id, area: 'changes', view: 'all', entry: proposal }) }} />
       : <p className="note">Open a project first. An agent’s config goes in a project’s repo.</p>
     if (route.page === 'settings' && route.tab === 'outside-agents' && route.sub === 'connect' && connectingApp) {
-      // Connect an outside agent opens in place, under a way back to the list (sc-connect-agent): no dialog on top
       const repo = connecting && projects.some(p => p.id === connecting) ? connecting : projects[0]?.id
-      body = <SettingsPane title="Connect an outside agent" back={{ label: 'Outside agents', to: href({ page: 'settings', tab: 'outside-agents' }) }}>
+      body = <SettingsPane title="Outside agents">
         {repo ? <ConnectDialog key={repo + connectingApp} app={connectingApp || undefined} projects={projects} initial={repo} close={() => go({ page: 'settings', tab: 'outside-agents' })}
           onDrafted={(id, proposal) => { void refresh(); go({ page: 'project', id, area: 'changes', view: 'all', entry: proposal }) }} />
           : <p className="note">Open a project first. An agent’s config goes in a project’s repo.</p>}</SettingsPane>

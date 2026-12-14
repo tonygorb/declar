@@ -9,7 +9,7 @@ import type { Workspace } from '../../shared/workspace.ts'
 import type { AgentId, AgentStatus, AgentsStatus } from '../../server/agents.ts'
 import { api } from '../api.ts'
 import type { Project } from '../../shared/workspace.ts'
-import { AgentMark, Icon, RepoTile, type AgentName } from './icons.tsx'
+import { AgentMark, Icon, RepoTile, Tile, tileColor, type AgentName } from './icons.tsx'
 import { plural } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
@@ -115,8 +115,8 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
       <span className="no"><Icon name="x" size={12} />Apply or publish</span></div></div>}</div>
   // Keep it separate (connect-app-done, D074): the same page with the app as its row; the agent's settings go in the app's folder
   // and read this system, pinned to its version (D080). Connected apps are listed in Connect to an app.
-  if (forApp) return <div className="cdpage"><p className="lede">Let an agent you already use work with a project’s system. Its drafts wait in Changes for you.</p>
-    <div className="repo"><span className="oi"><RepoTile /></span>
+  if (forApp) return <div className="cdpage"><p className="lede">Agents you already code with can use your system. Their drafts wait in Changes for you.</p>
+    <div className="repo"><span className="oi">{status?.app ? <Tile icon="app-window" color={tileColor.repo} /> : <RepoTile />}</span>
       {status?.app ? <div><b>{status.app.name}</b><small>{status.app.shown} · its agent’s settings go here and read {systemName}</small></div> : <div><b>Your app’s folder</b><small>Its agent’s settings go here and read {systemName}</small></div>}
       <button className="d-btn on-window" onClick={() => void pickApp()}>{app ? 'Change' : 'Choose folder'}</button></div>
     {status?.app?.ownSystem && anyway !== app && <div className="d-banner"><Icon name="warning" size={14} /><span>{appName} has its own system. Its agent will use {systemName} instead.</span><span className="sp" />

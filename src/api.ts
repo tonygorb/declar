@@ -53,8 +53,8 @@ export const example = () => readBrowser(exampleKey, sampleState())
 export const isExample = (repo: string) => repo === sampleRepo.id
 // The local app's read-only example (no project yet); in the browser demo the same repo is live, served by src/demo
 const local = (repo: string) => isExample(repo) && !isPublic
-// It reads "Example · read-only" with its swatches and no pending count, as sc-projects draws it
-const exampleProject = (): Project => ({ ...sampleRepo, title: example().system.name, initialized: true, colors: cardColors(example().system), pending: 0 })
+// Locally it reads "Example · read-only" with its swatches and no pending count (sc-projects); in the browser demo it is live (D085)
+const exampleProject = (): Project => ({ ...sampleRepo, title: example().system.name, initialized: true, colors: cardColors(example().system), pending: isPublic ? example().proposals.filter(item => item.status === 'pending').length : 0 })
 
 export const api = {
   boot: (): Promise<Boot> => request('/api/boot'),

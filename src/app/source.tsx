@@ -4,7 +4,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import type { Repo } from '../../shared/workspace.ts'
 import { api, knownRepos, readRepos, type FoundRepo } from '../api.ts'
-import { Brand, Icon, RepoTile } from './icons.tsx'
+import { Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { useSkeleton } from './skeleton.ts'
 import { Dialog, Popover, cx } from './shell.tsx'
 
@@ -56,7 +56,8 @@ export function SourceRow({ choice, plain, app, release }: { choice: RepoChoice;
   const [menu, setMenu] = useState(false)
   const close = () => setMenu(false)
   const mac = (choice.list() ?? []).slice(0, 6)
-  return <div className="repo" style={{ position: 'relative' }}><span className="oi"><RepoTile /></span>
+  // The app picked in Connect to an app reads as an app (sc-connect-app: app-window); every other repo row is a folder
+  return <div className="repo" style={{ position: 'relative' }}><span className="oi">{app && repo ? <Tile icon="app-window" color={tileColor.repo} /> : <RepoTile />}</span>
     <div><b>{repo ? repo.name : place ? folder(place) : app ? 'Choose your app’s folder' : 'No repo yet'}</b><small>{!repo && place ? 'Saved in ' + home(place) + ' · no app needed yet' : repo ? home(repo.path) + (release ? ' · Git · ' + repo.branch + ' · ' + release : repo.held ? ' · Has a system · version ' + repo.held : plain ? '' : ' · Git · ' + repo.branch) : app ? '' : 'Any folder with a Git repo'}</small></div>
     <button className={cx('d-btn on-window', menu && 'is-press')} aria-expanded={menu} onClick={() => setMenu(!menu)}>{repo || place ? 'Change' : 'Choose'}</button>
     {menu && <Popover className="d-menu srcm" style={{ width: 288 }} close={close}>

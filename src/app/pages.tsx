@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { searchSystem, writeCss, writeDtcg, type ExportFormat } from '../../shared/system.ts'
 import { noStartLine, versionOf, type Connections, type Profile, type Project, type Repo, type Thread, type Workspace } from '../../shared/workspace.ts'
-import { api, isExample, knownRepos, readRepos, type FoundRepo } from '../api.ts'
+import { api, isExample, isPublic, knownRepos, readRepos, type FoundRepo } from '../api.ts'
 import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { authorName, counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
 import { go, href, areas, type Area } from './route.ts'
@@ -114,7 +114,7 @@ export function Projects({ projects, trash = 0, onNew, context, onContext }: { p
       </a>
       <button className="d-ib more" aria-label={'More for ' + project.title} aria-haspopup="menu" aria-expanded={context === project.id}
         onClick={event => onContext(project, undefined, event.currentTarget)}><Icon name="dots-three" /></button>
-      <b>{project.title}</b><small>{isExample(project.id) ? 'Example · read-only' : <>{project.pending > 0 && <><span className="d-status">{project.pending} pending</span>{' · '}</>}{home(project.path)}{project.opened ? ' · ' + ago(project.opened) : ''}</>}</small>
+      <b>{project.title}</b><small>{isExample(project.id) && !isPublic ? 'Example · read-only' : <>{project.pending > 0 && <><span className="d-status">{project.pending} pending</span>{' · '}</>}{home(project.path)}{project.opened ? ' · ' + ago(project.opened) : ''}</>}</small>
     </div>)}
   </div></div>
 }
