@@ -540,6 +540,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   emit({ type: 'thread', thread })
   let cwd: string | undefined
   let revised = false
+  let worked = 0
   let guard: string | undefined, ask: RevisionAsk = { merge: false }
   try {
     mkdirSync(join(dataPath, 'runtime'), { recursive: true })
@@ -594,6 +595,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         return
       }
       if (event.type === 'delta') answer.text += event.text
+      // Where the agent's last words began: what it wrote before its last tool call was working text, not the answer
+      if ((event.type === 'activity' || event.type === 'step') && answer.text.trim()) worked = answer.text.length
       if (event.type === 'proposal' && !answer.proposals.includes(event.id)) {
         // A new take replaces the earlier draft from this conversation, so the project holds one draft (D045).
         // A follow-up on the pending draft folds into it: still one change (D066)
@@ -647,6 +650,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       const owned = ownFontsIn(draft?.changes ?? [], facts ?? [])
       if (owned.length) answer.text = answer.text.trimEnd() + '\n\n' + owned.map(item => item.font + ' is ' + item.host + '’s own font, so you can’t use it in your app.').join(' ') + ' Ask me to use an open font instead.'
     }
+    // A redo answers once (usability redo-c7cc929, a): the words after its last tool call; what it wrote while working is dropped
+    if (redoing && worked && answer.text.slice(worked).trim()) answer.text = answer.text.slice(worked).trim()
     if (redoing && !signal.aborted) await finishRedo(repo, redoing.id, answer, emit, signal, seesImages(thread.provider)
       ? async pictures => readSaid(await textTurn(repo, thread.provider, redoPrompt(redoing.mode), 'You describe what looks different on one screen of an app, for the person who approves it. Only what the pictures show.', pictures, describeLimit))
       : undefined)

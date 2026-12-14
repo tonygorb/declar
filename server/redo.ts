@@ -31,7 +31,7 @@ export function redoBrief(capture: Capture, note: string, spot?: { x: number; y:
   return [
     'The person rejected the screen ' + capture.name + ' (' + capture.path + ', ' + capture.mode + ') on Screens, with this note' + (spot ? ', pinned at ' + Math.round(spot.x * 100) + '% across and ' + Math.round(spot.y * 100) + '% down the screen' : '') + ': ' + JSON.stringify(note),
     'Fix the rejection first: draft one pending change that fixes what the note says, with the smallest edit to the app’s code or tokens that does it. Read the code to find where.',
-    'Begin your reply with "Fixing your rejection first." then say in one or two sentences what the draft changes and where. Declar captures the draft in a preview copy itself; never say you captured or tested it, and never send the person to Changes: they review it on the screen.'
+    'Begin your reply with "Fixing your rejection first." then say in one or two sentences what the draft changes and where. Declar captures the draft in a preview copy itself; never say you captured or tested it, and never send the person to Changes: they review it on the screen. Write nothing while you work: one short answer at the end.'
   ].join('\n')
 }
 
@@ -150,7 +150,8 @@ export async function finishRedo(repo: Repo, id: string, answer: ChatMessage, em
   const redo: Redo = { at: new Date().toISOString(), proposal: proposal.id, files: draftFiles(repo, proposal),
     why: (note ? note.replace(/\s*$/, '').replace(/([^.!?])$/, '$1.') + ' ' : '') + 'Declar drafted a fix: ' + proposal.rationale.trim() + ' It was captured in a preview copy; Approve applies it to your app.',
     // The captions say the state each picture shows (sc-review-redo: "Dark · the Surface card blends in"), never a commit title
-    before: capture.compare?.by === 'agent' ? capture.compare.after : capture.mode, after: capture.mode }
+    // Both described or neither: the mode alone when Declar's agent can't see the pictures (design answer 14 Dec 08:30, B)
+    before: capture.mode, after: capture.mode }
   emit({ type: 'activity', text: 'Capturing the draft in a preview' })
   try {
     const shot = await previewDraft(repo, run, capture, proposal, signal)

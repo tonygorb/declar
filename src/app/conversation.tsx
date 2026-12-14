@@ -92,7 +92,8 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
       ended.current?.({ repo, thread: threadId, drafted: current.drafted, stopped: current.stopped, error: current.error, ...(redo ? { redo } : {}) })
       // A redo stopped here ends on the server, which writes its reply ("I couldn't redo Home: Stopped." with Try again): the
       // conversation shows that reply as soon as it is there, the same as after a reload (usability redo-c035192, 7)
-      if (redo && current.stopped && threadId) void (async () => {
+      // Awaited, so the screen's state loads after the server wrote it too ("not redone: Stopped", usability redo-c7cc929, c)
+      if (redo && current.stopped && threadId) await (async () => {
         for (let i = 0; i < 20; i++) {
           const items = await api.threads(repo).catch(() => [])
           const saved = items.find(item => item.id === threadId)
