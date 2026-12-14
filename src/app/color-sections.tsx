@@ -64,7 +64,8 @@ export function ColorSections({ system, entries, mode, onEntry, onTokens }: {
   const live = entries.filter(([, token]) => !token.deprecated)
   const deprecated = entries.length - live.length
   const labeled = live.some(([, token]) => labelOf(token))
-  const sections = groupBy(live, ([key, token]) => labelOf(token) || key.split('.')[0])
+  // A key with no group (no dot) is under Other, as on every area page
+  const sections = groupBy(live, ([key, token]) => labelOf(token) || (key.includes('.') ? key.split('.')[0] : 'Other'))
   // A group's sub-groups: the first id segment after the section's own prefix (bgColor, ansi, button)
   const subOf = (section: string, key: string) => { const segments = key.split('.'); return segments[0] === section && segments.length > 2 ? segments[1] : segments[0] }
 
@@ -127,9 +128,9 @@ export function ColorSections({ system, entries, mode, onEntry, onTokens }: {
         {parents.length > 1 ? parents.map(part => <div className="nz-g" key={part.parent}><div className="nz-h2">{part.parent.split('.').join('-')}<small>{part.count}</small></div>{part.grid}</div>)
           : parents.map(part => part.grid)}</section>)
     } else if (section === 'semantic' || !labeled) {
-      const subs = groupBy(list, ([key]) => subOf(section, key))
+      const subs = section === 'Other' ? new Map([['Other', list]]) : groupBy(list, ([key]) => subOf(section, key))
       blocks.push(<section className="nz-sec" key={section}><div className="nz-h">{section}<small>{list.length.toLocaleString('en-US')}</small></div>
-        {[...subs].map(([sub, items]) => <div className="nz-g" key={sub}><div className="nz-h2">{sub}<small>{items.length}</small></div>{table(items)}</div>)}</section>)
+        {[...subs].map(([sub, items]) => <div className="nz-g" key={sub}>{(subs.size > 1 || sub !== section) && <div className="nz-h2">{sub}<small>{items.length}</small></div>}{table(items)}</div>)}</section>)
     } else {
       const subs = [...groupBy(list, ([key]) => key.split('.')[0]).keys()]
       const named = subs.length > 4 ? subs.slice(0, 4).join(', ') + ' and ' + (subs.length - 4) + ' more' : subs.join(', ')

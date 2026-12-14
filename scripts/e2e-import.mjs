@@ -30,6 +30,15 @@ for (const name of ['apply-first', 'skip-first', 'deep-files']) {
     'surface.canvas': color('#F8F7F4', '#1B1E1C'), 'surface.panel': color('#FFFFFF', '#232824'), 'ink.primary': color('#1D211F', '#F2F3EC'),
     'action.primary': color('#304EE2', '#3452E2'), 'action.text': color('#2D47BD', '#AEBDFF'), 'action.focus': { type: 'color', value: '{action.primary}', description: '' } } }))
 }
+// An imported system with flat names (no groups; it keeps the source's order): one "Other" table on the Color Overview
+{
+  const path = join(home, 'Projects', 'flat-import')
+  mkdirSync(join(path, '.declar'), { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
+  const color = h => ({ type: 'color', value: { colorSpace: 'srgb', components: [1, 3, 5].map(i => Number((parseInt(h.slice(i, i + 2), 16) / 255).toFixed(4))) }, description: '' })
+  writeFileSync(join(path, '.declar/system.json'), JSON.stringify({ version: 2, name: 'flat-import', description: '', components: {}, guidelines: {}, order: ['accent', 'bg', 'ink'],
+    tokens: { accent: color('#304EE2'), bg: color('#FFFFFF'), ink: color('#0A0A0A') } }))
+}
 // Token files as deep as Carbon's (packages/themes/tokens/themes/g10/…): long step rows in a 360px conversation
 for (const theme of ['white', 'g10', 'g90', 'g100']) for (const part of ['theme', 'button', 'notification', 'content-switcher']) {
   const dir = join(home, 'Projects', 'deep-files', 'packages', 'themes', 'tokens', 'themes', theme)
@@ -236,6 +245,12 @@ try {
     if ((await page.locator('.rp .hd').allInnerTexts()).join(' ') !== '50 100 200 300 400 500 600 700 800 900 950') failures.push('Tailwind Color: steps are not 50 to 950')
     if ((await page.locator('.rp .nm').allInnerTexts()).slice(-2).join(' ') !== 'black white') failures.push('Tailwind Color: black and white are not the last rows')
     // Declar Starter is the example project (#/p/example)
+    const flat = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const opened = await (await fetch(url + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: join(home, 'Projects', 'flat-import') }) })).json()
+    await flat.goto(url + '/#/p/' + opened.repo.id + '/color'); await flat.locator('.nz, .cgr').first().waitFor({ timeout: 10000 }).catch(() => {})
+    if ((await flat.locator('.nz-h').allInnerTexts()).map(text => text.replace(/\s+/g, ' ')).join('|') !== 'Other 3' || await flat.locator('.nz-h2').count() || await flat.locator('.ctb .ctr').count() !== 3)
+      failures.push('An imported system with flat names: its Color Overview is not one "Other 3" table')
+    await flat.close()
     const example = await browser.newPage({ viewport: { width: 1440, height: 900 } })
     await example.goto(url + '/#/p/example/color'); await example.locator('.cgr .csw, .nz').first().waitFor({ timeout: 10000 }).catch(() => {})
     if (!await example.locator('.cgr .csw').count() || await example.locator('.nz').count()) failures.push('Declar Starter Color: not sc-color\'s cards')
@@ -245,7 +260,8 @@ try {
 } finally {
   await browser.close()
   server.kill()
-  rmSync(temp, { recursive: true, force: true })
+  // The server can still be writing as it stops: retry instead of failing the run on ENOTEMPTY
+  rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }
 if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
 console.log('The import’s conversation shows Apply’s reply and its Check line: Apply closes an open screens question and offers Capture screens; Skip screens, then apply; each after a reload. Nothing in the conversation passes its edge at 5 sizes; after Apply the left pane shows the conversation the change came from')
