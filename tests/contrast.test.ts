@@ -135,3 +135,21 @@ test('a description that says disabled or decorative exempts a token; nothing el
   } })
   assert.deepEqual(contrastPairs(system).map(pair => pair.fg), ['ink.faint'])
 })
+
+test('Inverse text goes only on inverse fills, and on-color text only on colored fills (build questions, "Contrast: on-color and inverse text")', () => {
+  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
+  const system = validateSystem({ ...emptySystem('Carbon-like'), contrast: 'AA', tokens: {
+    'background': color('#ffffff'), 'background-inverse': color('#393939'), 'layer-selected-inverse': color('#161616'), 'background-brand': color('#0f62fe'),
+    'button-primary': color('#0f62fe'), 'support-error': color('#da1e28'), 'field-01': color('#f4f4f4'), 'border-interactive': color('#0f62fe'), 'icon-on-color': color('#ffffff'),
+    'text-primary': color('#161616'), 'text-inverse': color('#ffffff'), 'text-on-color': color('#ffffff'), 'text-on-brand': color('#ffffff')
+  } })
+  const pairs = contrastPairs(system).map(pair => pair.fg + ' on ' + pair.bg)
+  const of = (fg: string) => pairs.filter(pair => pair.startsWith(fg + ' on ')).map(pair => pair.slice(fg.length + 4)).sort()
+  // 1. Inverse text only on fills named inverse; plain text never on them
+  assert.deepEqual(of('text-inverse'), ['background-inverse', 'layer-selected-inverse'])
+  assert.ok(!of('text-primary').some(bg => /inverse/.test(bg)))
+  // 2. on-color names no fill: only colored fills, never background, layer, field, text, icon or border tokens
+  assert.deepEqual(of('text-on-color'), ['background-brand', 'button-primary', 'support-error'])
+  // An on-X whose X names a fill keeps the pairs it had: rule 2 is only for an X that names no fill
+  assert.ok(of('text-on-brand').includes('background-brand') && !of('text-on-brand').includes('button-primary'))
+})

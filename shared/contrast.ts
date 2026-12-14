@@ -111,6 +111,24 @@ export function roleOf(key: string, token: Token): Role | undefined {
   if (first === 'surface' || parts.length === 1 && surfaceWords.has(first) || all.some(word => word === 'bg' || word === 'background')) return 'surface'
   return undefined
 }
+// Inverse and on-color text (build questions, "Contrast: on-color and inverse text", answered 13 Dec 23:58, Carbon's own token
+// descriptions: text-on-color is text on interactive and button colors, text-inverse goes on background-inverse):
+// 1. text with a name word "inverse" goes only on fills named inverse (background-inverse, layer-selected-inverse); plain text
+//    never goes on them;
+// 2. text named on-X, where X names no fill in the system (Carbon's text-on-color), goes only on fills with a colored role
+//    word, never on plain background, layer, surface or field fills, and never on text, icon, border or focus tokens.
+// A pair these rules don't make is not counted, as a pass or a fail.
+const nameWords = (key: string) => key.split('.').flatMap(segment => words(segment).slice(1))
+const isInverse = (key: string) => nameWords(key).includes('inverse')
+const colored = new Set(['brand', 'accent', 'interactive', 'button', 'emphasis', 'danger', 'error', 'success', 'warning', 'info', 'highlight', 'support'])
+const notFill = new Set(['text', 'icon', 'border', 'focus', 'ring', 'fg', 'foreground', 'ink', 'link'])
+/** The X of a text token named on-X inside its name (text-on-color: "color"); onFill covers a last part that starts with on */
+function onWord(key: string) {
+  const all = nameWords(key), at = all.indexOf('on')
+  return at >= 0 && at < all.length - 1 ? all[at + 1] : undefined
+}
+const fillLike = (key: string, token: Token) => token.type === 'color' && !nameWords(key).some(word => notFill.has(word))
+
 /** The fills an on-token goes on: backgrounds (or Declar's action.* fills) with the word it names in their path */
 function fillsOf(system: System, word: string) {
   return Object.entries(system.tokens).filter(([key, token]) => token.type === 'color' && key.split('.').flatMap(words).includes(word) && (roleOf(key, token) === 'surface' || key.split('.')[0].toLowerCase() === 'action' && !roleOf(key, token))).map(([key]) => key)
@@ -159,7 +177,10 @@ export function contrastPairs(system: System): Pair[] {
   const fills = new Set(roles.filter(([, role]) => role === 'on').flatMap(([key]) => fillsOf(system, onFill(key)!)))
   // An overlay (a name part overlay, scrim, blanket or backdrop) dims what is under it; text isn't read on it (follow-ups, 20:15)
   const overlay = (key: string) => key.split('.').flatMap(words).some(word => ['overlay', 'scrim', 'blanket', 'backdrop'].includes(word))
-  const surfaces = roles.filter(([key, role]) => role === 'surface' && !fills.has(key) && !overlay(key)).map(([key]) => key)
+  // Plain text never goes on an inverse fill (rule 1)
+  const surfaces = roles.filter(([key, role]) => role === 'surface' && !fills.has(key) && !overlay(key) && !isInverse(key)).map(([key]) => key)
+  const inverseFills = Object.entries(system.tokens).filter(([key, token]) => isInverse(key) && fillLike(key, token)).map(([key]) => key)
+  const coloredFills = Object.entries(system.tokens).filter(([key, token]) => fillLike(key, token) && nameWords(key).some(word => colored.has(word))).map(([key]) => key)
   const modes = modesOf(system).length ? modesOf(system) : [undefined]
   const level = system.contrast ?? 'AA'
   const pairs: Pair[] = []
@@ -186,6 +207,10 @@ export function contrastPairs(system: System): Pair[] {
   const named = (scope: string) => Object.keys(system.tokens).filter(bg => bg.toLowerCase() === scope && system.tokens[bg].type === 'color')
   for (const [fg, role] of roles) if (role === 'ring') { const scope = scopeOf(fg, 'ring'); for (const bg of scoped.get(scope) ?? (scope ? named(scope) : [])) add(fg, bg, 'ring') }
   for (const [fg, role] of roles) if (role === 'text') {
+    if (isInverse(fg)) { for (const bg of inverseFills) add(fg, bg, 'text'); continue }
+    const on = onWord(fg)
+    // Only where X names no fill; text named after a fill keeps the pairs it had (SDS text-on-overlay, text-on-measurement)
+    if (on && !fillsOf(system, on).length) { for (const bg of coloredFills) add(fg, bg, 'text'); continue }
     const scope = scopeOf(fg, 'text')
     // With no surfaces of its own scope, text named after a color goes on that color (shadcn card.foreground on card,
     // muted.foreground on muted, primary.foreground on primary);
