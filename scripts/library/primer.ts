@@ -217,9 +217,21 @@ export function convert(at = version) {
   }
   // Primer's own contrast pairs (its colorContrast.config.ts, which the npm package doesn't ship), stored with the system so a
   // Duplicate carries them (build questions, 14 Dec 01:10). Only pairs whose tokens this release has.
-  const oracle = JSON.parse(readFileSync(new URL('./primer-contrast.json', import.meta.url), 'utf8')) as { source: string; sets: Record<string, { fg: string; bg: string; kind: 'text' | 'border' }[]> }
+  // Each set is checked in the themes the config names (base and display in 8 themes, dimmed in Dark dimmed only); its
+  // protanopia_deuteranopia themes are the colorblind ones
+  const oracle = JSON.parse(readFileSync(new URL('./primer-contrast.json', import.meta.url), 'utf8')) as { source: string; sets: Record<string, { fg: string; bg: string; kind: 'text' | 'border' }[]>; themes: Record<string, string[]> }
   const byName = new Map(Object.entries(system.tokens).filter(([, token]) => token.type === 'color').map(([id]) => [id.split('.').join('-'), id]))
-  const pairs = Object.values(oracle.sets).flat().flatMap(pair => { const fg = byName.get(pair.fg), bg = byName.get(pair.bg); return fg && bg ? [{ fg, bg, kind: pair.kind }] : [] })
+  const themesOf = (set: string) => Object.entries(oracle.themes).filter(([, sets]) => sets.includes(set)).map(([theme]) => modeNames[theme.replace('protanopia_deuteranopia', 'colorblind').replace(/_/g, '-')]!)
+  const merged = new Map<string, { fg: string; bg: string; kind: 'text' | 'border'; modes: string[] }>()
+  for (const [set, list] of Object.entries(oracle.sets)) for (const pair of list) {
+    const fg = byName.get(pair.fg), bg = byName.get(pair.bg)
+    if (!fg || !bg) continue
+    const was = merged.get(fg + '|' + bg)
+    if (was) was.modes = [...new Set([...was.modes, ...themesOf(set)])]
+    else merged.set(fg + '|' + bg, { fg, bg, kind: pair.kind, modes: themesOf(set) })
+  }
+  const order = Object.values(modeNames)
+  const pairs = [...merged.values()].map(pair => ({ ...pair, modes: order.filter(mode => pair.modes.includes(mode)) }))
   if (pairs.length) system.contrastPairs = { source: 'Primer’s contrast config (' + oracle.source.split(';')[0] + ')', pairs }
   return {
     license, source: 'https://www.npmjs.com/package/@primer/primitives/v/' + at, package: '@primer/primitives ' + at,

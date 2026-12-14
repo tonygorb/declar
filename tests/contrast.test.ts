@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { contrastPairs, contrastRatio, measure, ratioText, roleOf, toRgba } from '../shared/contrast.ts'
+import { confirmedIn, contrastPairs, contrastRatio, measure, ratioText, roleOf, toRgba } from '../shared/contrast.ts'
 import { hexColor, validateSystem, emptySystem } from '../shared/system.ts'
 
 const rgba = (hex: string) => toRgba(hexColor(hex))!
@@ -135,14 +135,16 @@ test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name
   assert.deepEqual([ratioText(muted.modes.Light!.ratio), ratioText(muted.modes['Dark dimmed']!.ratio)], ['6.1', '5.1'])
   assert.ok(primerPairs.filter(pair => pair.fg === 'fgColor.onEmphasis').every(pair => /(^|\.)bgColor(\.\w+)?\.emphasis$/.test(pair.bg)))
   assert.ok(primerPairs.some(pair => pair.fg === 'button.danger.fgColor.rest' && pair.bg === 'button.danger.bgColor.rest'))
-  // rest text goes on its own family's hover fill too (00:50, 5, as Primer's config checks control-fgColor-rest on control-bgColor-hover)
-  assert.ok(primerPairs.some(pair => pair.fg === 'button.danger.fgColor.rest' && pair.bg === 'button.danger.bgColor.hover'))
+  // rest text goes on its family's hover fill only when the family has no hover text (01:22, b): control has none, button.danger has
+  assert.ok(primerPairs.some(pair => pair.fg === 'control.fgColor.rest' && pair.bg === 'control.bgColor.hover'))
+  assert.ok(!primerPairs.some(pair => pair.fg === 'button.danger.fgColor.rest' && /^button\.danger\.bgColor\.(hover|active)$/.test(pair.bg)))
   assert.ok(!primerPairs.some(pair => /disabled/.test(pair.fg)), 'disabled text is exempt')
   // 508 before hover, active and pressed fills stopped carrying text (follow-ups (b), 14 Dec 00:15)
   // 455 before the family rule (00:25): card.bgColor and page.header.bgColor are family fills with no text of their family
   // 421 before Primer's own oracle (192 pairs, borders and focus outlines included) and state fills of a family (00:50)
   // 682 before role-first names took the next segment as their family (01:10)
-  assert.equal(primerPairs.length, 379)
+  // 379 before rest text stayed off state fills its family has text for (01:22, b)
+  assert.equal(primerPairs.length, 328)
   // global text never goes on a hover, active or pressed fill
   assert.ok(!primerPairs.some(pair => /^fgColor\./.test(pair.fg) && /(^|[^a-z])(hover|active|pressed)/i.test(pair.bg)))
 })
@@ -287,4 +289,29 @@ test('Role-first names take the next segment as their family; default, muted, su
   const of = (fg: string) => contrastPairs(system).filter(pair => pair.fg === fg).map(pair => pair.bg).sort()
   assert.deepEqual(of('fgColor.default'), ['bgColor.default', 'bgColor.muted'])
   assert.deepEqual(of('fgColor.danger'), ['bgColor.danger.muted'])
+})
+
+test('An oracle confirms a pair per theme, as written: a theme it doesn\'t list for the pair is quiet (14 Dec 01:22, a)', async () => {
+  const { check } = await import('../shared/check.ts')
+  process.env.DECLAR_LIBRARY_OFFLINE = '1'
+  const primer = (await import('../scripts/library/primer.ts')).convert().system
+  const muted = contrastPairs(primer).find(pair => pair.fg === 'fgColor.muted' && pair.bg === 'bgColor.default')!
+  assert.deepEqual(muted.confirmedModes, ['Light', 'Dark', 'Light colorblind', 'Dark colorblind', 'Light tritanopia', 'Dark tritanopia', 'Light high contrast', 'Dark high contrast'])
+  assert.ok(confirmedIn(muted, 'Light') && !confirmedIn(muted, 'Dark dimmed'))
+  // Primer's own pairs pass every theme its config checks them in, so the Library Primer has no confirmed contrast finding
+  const run = check(primer, [])
+  assert.equal(run.findings.filter(f => f.kind === 'contrast').length, 0)
+  assert.ok(run.unconfirmed!.some(q => q.ratios.some(r => r.mode === 'Dark dimmed')))
+})
+
+test('Rest text goes on its family\'s state fill only when the family has no text in that state (14 Dec 01:22, b)', () => {
+  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
+  const system = validateSystem({ ...emptySystem('States'), tokens: {
+    'control.fgColor.rest': color('#111111'), 'control.bgColor.rest': color('#ffffff'), 'control.bgColor.hover': color('#eeeeee'),
+    'danger.fgColor.rest': color('#b00020'), 'danger.fgColor.hover': color('#ffffff'), 'danger.bgColor.rest': color('#ffffff'), 'danger.bgColor.hover': color('#b00020')
+  } })
+  const of = (fg: string) => contrastPairs(system).filter(pair => pair.fg === fg).map(pair => pair.bg).sort()
+  assert.deepEqual(of('control.fgColor.rest'), ['control.bgColor.hover', 'control.bgColor.rest'])
+  assert.deepEqual(of('danger.fgColor.rest'), ['danger.bgColor.rest'])
+  assert.deepEqual(of('danger.fgColor.hover'), ['danger.bgColor.hover'])
 })

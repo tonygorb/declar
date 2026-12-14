@@ -7,7 +7,7 @@ import { contrast, distance, toRgb, type DtcgColor, type Rgb } from './color.ts'
 import { readColor } from './css-tokens.ts'
 import { cssName, modesOf, resolveToken, valueIn, type Draft, type System, type Token } from './system.ts'
 import { isAlias } from './tokens.ts'
-import { contrastPairs, highContrast } from './contrast.ts'
+import { confirmedIn, contrastPairs, highContrast } from './contrast.ts'
 
 export type Source = { path: string; text: string }
 export type Area = 'Contrast' | 'Color' | 'Typography' | 'Spacing' | 'Radius and borders' | 'Elevation' | 'Motion' | 'Other'
@@ -351,7 +351,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
       // A high-contrast mode needs 7 for text and 4.5 for a ring or border (00:50, 6)
       const need = highContrast(mode) ? (pair.kind === 'text' ? 7 : 4.5) : pair.kind !== 'text' ? 3 : needsText
       if (ratio >= need) continue
-      if (pair.confirmed) failing.set(pair.fg, [...(failing.get(pair.fg) ?? []), { fg: pair.fg, bg: pair.bg, mode, ratio, needs: need }])
+      if (confirmedIn(pair, mode)) failing.set(pair.fg, [...(failing.get(pair.fg) ?? []), { fg: pair.fg, bg: pair.bg, mode, ratio, needs: need }])
       else quiet.push({ mode, ratio, needs: need })
     }
     if (quiet.length) unconfirmed.push({ fg: pair.fg, bg: pair.bg, kind: pair.kind, ratios: quiet })

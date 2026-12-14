@@ -5,7 +5,7 @@ import { ModesShown, SideScroll, useShownModes } from './modes.tsx'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { keptModesOf, modesOf, referenceLine, resolveToken, tokenValue, valueIn, type System, type Token } from '../../shared/system.ts'
 import { isAlias } from '../../shared/tokens.ts'
-import { contrastPairs, needed, ratioText, type Pair } from '../../shared/contrast.ts'
+import { confirmedIn, contrastPairs, needed, ratioText, type Pair } from '../../shared/contrast.ts'
 import { QuietPairs } from './check.tsx'
 import { removeTokenDraft } from '../../shared/edits.ts'
 import type { Workspace } from '../../shared/workspace.ts'
@@ -426,8 +426,9 @@ function ContrastPage(p: AreaProps) {
   const columns = modes.length ? (p.compact ? modes : picked.shown) : ['']
   // Only confirmed pairs are listed and counted; failing pairs Declar couldn't confirm go on the quiet line (00:52)
   const every = useMemo(() => contrastPairs(system), [system])
-  const pairs = useMemo(() => every.filter(pair => pair.confirmed), [every])
-  const quiet = every.filter(pair => !pair.confirmed).flatMap(pair => { const ratios = Object.entries(pair.modes).filter(([, m]) => m && !m.pass).map(([mode, m]) => ({ mode, ratio: m!.ratio, needs: 0 })); return ratios.length ? [{ fg: pair.fg, bg: pair.bg, kind: pair.kind, ratios }] : [] })
+  // A pair an oracle confirms in some themes shows those; its other themes' fails are quiet (01:22, a)
+  const pairs = useMemo(() => every.filter(pair => pair.confirmed).map(pair => pair.confirmedModes ? { ...pair, modes: Object.fromEntries(Object.entries(pair.modes).filter(([mode]) => confirmedIn(pair, mode))) } : pair), [every])
+  const quiet = every.filter(pair => !pair.confirmed || pair.confirmedModes).flatMap(pair => { const ratios = Object.entries(pair.modes).filter(([mode, m]) => m && !m.pass && !confirmedIn(pair, mode)).map(([mode, m]) => ({ mode, ratio: m!.ratio, needs: 0 })); return ratios.length ? [{ fg: pair.fg, bg: pair.bg, kind: pair.kind, ratios }] : [] })
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('All')
   const level = system.contrast ?? 'AA'

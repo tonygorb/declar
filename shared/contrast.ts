@@ -203,7 +203,11 @@ export type Measure = { ratio: number; level: Level; pass: boolean }
  *  its named fill, inverse on inverse, a family's text on its own fills in the same state (and rest text on its hover and
  *  active fills), focus on global plain fills, or a pair a shipped oracle lists for tokens this system has. Only confirmed
  *  pairs are findings; the rest are shown on one quiet line. */
-export type Pair = { fg: string; bg: string; kind: 'text' | 'ring' | 'border'; need: number; modes: Record<string, Measure | undefined>; confirmed: boolean }
+export type Pair = { fg: string; bg: string; kind: 'text' | 'ring' | 'border'; need: number; modes: Record<string, Measure | undefined>; confirmed: boolean
+  /** An oracle confirms a pair per theme (01:22, a): when set, the pair is confirmed only in these modes, and quiet in the rest */
+  confirmedModes?: string[] }
+/** Whether a pair is confirmed in a mode */
+export const confirmedIn = (pair: Pair, mode: string) => pair.confirmed && (!pair.confirmedModes || pair.confirmedModes.includes(mode))
 
 /** What a pair must reach: text 4.5 (AA) or 7 (AAA), a focus ring 3 (WCAG 1.4.11). */
 export const needed = (kind: 'text' | 'ring' | 'border', level: 'AA' | 'AAA' = 'AA') => kind !== 'text' ? 3 : level === 'AAA' ? 7 : 4.5
@@ -272,6 +276,8 @@ export function contrastPairs(system: System): Pair[] {
   const state = (key: string) => key.split('.').flatMap(words).findLast(word => states.has(word))
   const named = (scope: string) => Object.keys(system.tokens).filter(bg => bg.toLowerCase() === scope && system.tokens[bg].type === 'color')
   const family = familyFor(system)
+  // Which states each family has text for (01:22, b)
+  const textStates = new Set(Object.keys(system.tokens).filter(key => roleOf(key, system.tokens[key]) === 'text').map(key => family(key) + '|' + state(key)))
   const plainGlobal = (bg: string) => family(bg) !== '' ? family(bg) === undefined : !nameWords(bg).some(word => colored.has(word)) || nameWords(bg).some(word => plainFill.has(word))
   // The focus ring pairs only with global plain fills (00:25); a ring of a scope (shadcn's sidebar.ring) on its own surfaces
   for (const [fg, role] of roles) if (role === 'ring') { const scope = scopeOf(fg, 'ring'); for (const bg of scoped.get(scope) ?? (scope ? named(scope) : [])) if (scope || plainGlobal(bg) && !transient(bg)) add(fg, bg, 'ring', true) }
@@ -317,8 +323,11 @@ export function contrastPairs(system: System): Pair[] {
     const sameFamily = (bg: string) => mine.includes(bg) || mineFamily === undefined || family(bg) === undefined || family(bg) === mineFamily || clear && plainGlobal(bg)
     // Text in a state goes on a fill in the same state, page-level text too (Fluent's colorNeutralForeground1Selected on
     // colorNeutralBackground1Selected, not on colorNeutralBackground1); inside a scope a fill with no state takes any text.
-    const stateOk = (bg: string) => transient(bg) ? !global && family(bg) === family(fg) && (!state(fg) || state(fg) === 'rest' || state(fg) === state(bg))
-      : !state(fg) || state(bg) === state(fg) || !!scope && !state(bg) || state(fg) === 'rest' && !global && family(bg) === family(fg)
+    // Rest text goes on its family's fill in a state only when the family has no text of that state (01:22, b): control's
+    // fgColor.rest on control.bgColor.hover, but never button.danger's fgColor.rest on its hover fill, since it has fgColor.hover
+    const restOn = (bg: string) => state(fg) === 'rest' && !textStates.has(family(fg) + '|' + state(bg))
+    const stateOk = (bg: string) => transient(bg) ? !global && family(bg) === family(fg) && (!state(fg) || restOn(bg) || state(fg) === state(bg))
+      : !state(fg) || state(bg) === state(fg) || !!scope && !state(bg) || restOn(bg) && !global && family(bg) === family(fg)
     for (const bg of own) if (stateOk(bg) && !(covered.has(bg) && colorFill(bg) && !mine.includes(bg)) && sameFamily(bg)) add(fg, bg, 'text',
       // global text on a global plain fill, a family's text on its own fills, or text named after the color it goes on
       global ? !family(bg) && plainGlobal(bg) : family(bg) === family(fg) || !scoped.has(scope) && named(scope).includes(bg))
@@ -330,7 +339,12 @@ export function contrastPairs(system: System): Pair[] {
   if (own?.length) {
     for (const pair of pairs) pair.confirmed = false
     // Primer's config lists its focus outline as a border; it is the focus ring, the same 3 (4.5 in high contrast)
-    for (const pair of own) add(pair.fg, pair.bg, roleOf(pair.fg, system.tokens[pair.fg]) === 'ring' ? 'ring' : pair.kind, true)
+    for (const pair of own) {
+      add(pair.fg, pair.bg, roleOf(pair.fg, system.tokens[pair.fg]) === 'ring' ? 'ring' : pair.kind, true)
+      // Confirmed only in the themes the oracle checks it in (01:22, a)
+      const made = pairs.find(item => item.fg === pair.fg && item.bg === pair.bg)
+      if (made && pair.modes) made.confirmedModes = pair.modes
+    }
   }
   return pairs
 }
@@ -339,7 +353,7 @@ export function contrastPairs(system: System): Pair[] {
  *  reply names it). The lowest ratios first, three at most; nothing when every pair passes. */
 export function contrastNote(system: System) {
   // Only confirmed pairs (00:52)
-  const fails = contrastPairs(system).filter(pair => pair.confirmed).flatMap(pair => Object.entries(pair.modes).filter(([, m]) => m && !m.pass).map(([mode, m]) => ({ pair, mode, ratio: m!.ratio })))
+  const fails = contrastPairs(system).filter(pair => pair.confirmed).flatMap(pair => Object.entries(pair.modes).filter(([mode, m]) => m && !m.pass && confirmedIn(pair, mode)).map(([mode, m]) => ({ pair, mode, ratio: m!.ratio })))
     .sort((a, b) => a.ratio - b.ratio)
   if (!fails.length) return ''
   // "feedback.warning on surface.page is 3.9, below 4.5 for text." (build questions, Contrast pairs: rows and reply)
@@ -352,7 +366,7 @@ export function contrastNote(system: System) {
  *  "This revision adds 6 contrast failures (11 now). The lowest: action.link on surface.raised in Dark is 2.9, below 4.5 for
  *  text." Ratios are cut, not rounded. Nothing when the revision adds none. */
 export function contrastChangeNote(before: System, after: System) {
-  const failing = (system: System) => contrastPairs(system).filter(pair => pair.confirmed && Object.values(pair.modes).some(m => m && !m.pass))
+  const failing = (system: System) => contrastPairs(system).filter(pair => pair.confirmed && Object.entries(pair.modes).some(([mode, m]) => m && !m.pass && confirmedIn(pair, mode)))
   const was = new Set(failing(before).map(pair => pair.fg + ' ' + pair.bg))
   const now = failing(after)
   const added = now.filter(pair => !was.has(pair.fg + ' ' + pair.bg))
