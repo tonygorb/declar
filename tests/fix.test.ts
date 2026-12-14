@@ -39,7 +39,7 @@ test('a fix request runs the agent, logs each step with what it found, and draft
   const labels = answer.log!.map(step => step.label)
   assert.equal(labels[0], 'Searched the system for “focus”')
   assert.deepEqual(answer.log![1], { label: 'Read action.focus', detail: 'points to action.primary' })
-  assert.match(labels[2], /^Measured action\.focus on \d+ surfaces$/)
+  assert.match(labels[2], /^Measured action\.focus: (\d+ of )?\d+ surfaces(,)? (all )?below 3$/)
   assert.equal(answer.log![2].bad, true)
   assert.match(labels[3], /^Tried [\w.]+ on the same \d+$/)
   assert.equal(answer.log![3].bad, false)

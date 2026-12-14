@@ -4,7 +4,7 @@
 // Every number is measured from the system (shared/changes.ts); every value is the system's own.
 import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { changesLine, describe, rangeText, stageOf, statusOf, touches, failsContrast, type Row, type Stage } from '../../shared/changes.ts'
+import { changesLine, describe, rangeText, stageOf, surfacesLine, statusOf, touches, failsContrast, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { request } from '../api.ts'
@@ -67,10 +67,12 @@ const fact = (stage: Stage, side: 'now' | 'after', same = false): ReactNode => {
   if (!v) return stage.label || 'Not in the system'
   const m = v.measured
   if (!m) return [stage.label, v.value].filter(Boolean).join(' · ')
-  const text = [stage.label, rangeText(m) + (same ? ' on the same ' + m.surfaces : ' on ' + plural(m.surfaces, 'surface'))].filter(Boolean).join(' · ')
+  // The range on the failing surfaces only, then the shared surfaces line, so a passing surface is never counted as below
+  const fails = failsContrast(m)
+  const text = [stage.label, rangeText(fails && m.failed ? { ...m, ...m.failed } : m) + ' · ' + (same && !fails ? 'the same ' + m.surfaces + ' surfaces' : surfacesLine(m.surfaces, m.failing, m.need))].filter(Boolean).join(' · ')
   // A failing ratio (under 4.5 for text, under 3 for a ring or other non-text) carries the D038 error icon, and its
   // number and words read in ink. The change is still drafted and Apply stays on: you decide (design questions, 13 Dec)
-  return failsContrast(m) ? <span className="fails"><Icon name="x-circle" size={12} />{text + ', below ' + m.need}</span> : text
+  return fails ? <span className="fails"><Icon name="x-circle" size={12} />{text}</span> : text
 }
 const dark = (css?: string) => { const m = css?.match(/^#([0-9a-f]{6})/i); if (!m) return false; const n = parseInt(m[1], 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 128 }
 
@@ -245,7 +247,7 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
         <div><small>{l2}</small><span>{stage.after.value}</span> <span className="dim">{stage.after.measured ? rangeText(stage.after.measured) : ''}</span></div></div></> : null}
     <div className="vline">{stage?.now && stage.after ? <>{stage.key} <s>{stage.now.value}</s> → {stage.after.value}</> : token ? token.name + ' · ' + token.what : proposal.title + ' · ' + touches(proposal)}</div>
     <div className="cf">
-      {measured ? <><Icon name={ok ? 'check' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : 'Below ' + measured.need + ' on ' + plural(measured.failing, 'surface')}</span></> : <span>{touches(proposal)}</span>}
+      {measured ? <><Icon name={ok ? 'check' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : <span>{touches(proposal)}</span>}
       <span className="sp" />
       {proposal.status === 'pending' && !shown ? <><button className="d-btn quiet" onClick={onReject}>Reject</button><button className="d-btn primary" onClick={onReview}>Review</button></>
         : proposal.status === 'pending' ? <span className={cx('d-status', st.cls)}>{st.label}</span> : <button className={cx('d-status', st.cls)} onClick={onReview} style={{ background: 'none' }}>{st.label}</button>}

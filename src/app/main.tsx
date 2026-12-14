@@ -429,7 +429,7 @@ function App() {
     onDone={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }) }}
     noAgent={profile.noAgent} onSkipAgent={() => saveProfile({ ...profile, noAgent: true })}
     onSkipRepo={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }); await loadProjects(); go({ page: 'home' }) }}
-    onFiles={found => files.open(found)}
+    onFiles={found => files.open(found)} onMention={() => setOverlay('search')}
     onOpen={(repo, start) => void (start === 'code' ? openDrafted(repo) : create(repo, start === 'starter' ? 'starter' : start as Way))} />
   else if (route.page === 'project') {
     const project = projects.find(p => p.id === route.id)
@@ -618,7 +618,7 @@ function App() {
     else if (route.page === 'trash') body = <Trash items={trash} compact={compact} onRestore={p => void restoreFromTrash(p)} onDelete={p => setDeleting(p)} onDeleteAll={() => setDeleting('all')} />
     else if (route.page === 'guides') body = <GuidesPage guide={route.guide} />
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
-    else body = boot?.openError && route.page === 'home' ? <CouldntOpen message={boot.openError} onRetry={() => void api.boot().then(setBoot)} /> : <Home engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={(_, images) => { setSeed(images); openNew('references') }} onFiles={found => files.open(found)} />
+    else body = boot?.openError && route.page === 'home' ? <CouldntOpen message={boot.openError} onRetry={() => void api.boot().then(setBoot)} /> : <Home engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={(_, images) => { setSeed(images); openNew('references') }} onFiles={found => files.open(found)} onMention={() => setOverlay('search')} />
     screen = compact
       ? <PhoneShell title={route.page === 'trash' ? 'Trash' : undefined} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
           <main className="apage">{top && <div className="d-top">{top}</div>}{body}</main></PhoneShell>

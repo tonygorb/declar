@@ -34,7 +34,7 @@ test('measure_contrast measures a border color as non-text (3 to 1) on every sur
   assert.deepEqual(Object.keys(result.modes), ['Light', 'Dark'])
   assert.ok(result.modes.Light.surfaces.length > 0)
   assert.ok(result.modes.Light.surfaces.every(item => item.pass === item.ratio >= 3))
-  assert.match(stepOf('measure_contrast', { id: 'line' }, result)!.label, /^Measured line on /)
+  assert.match(stepOf('measure_contrast', { id: 'line' }, result)!.label, /^Measured line: \d+ /)
 })
 
 test('measure_contrast still measures text at 4.5, and refuses a surface or a value that is not a color', () => {

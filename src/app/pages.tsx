@@ -54,7 +54,8 @@ export function PendingPill({ projects }: { projects: Project[] }) {
     <Icon name="arrow-right" size={12} /></a>
 }
 
-export function Home({ engine, projects = [], onWay, onPrompt, onFiles }: { engine: ReactNode; projects?: Project[]; onWay: (way: Way) => void
+export function Home({ engine, projects = [], onWay, onPrompt, onFiles, onMention }: { engine: ReactNode; projects?: Project[]; onWay: (way: Way) => void
+  /** Mention: the @ entry picker, as in the chat (D101: the + menu is the same on Home, chat and first run) */ onMention?: () => void
   /** Send: Start from references, with the screenshots attached here */ onPrompt: (text: string, images: File[]) => void; onFiles?: (files: { file: File; path: string }[]) => void }) {
   const [text, setText] = useState('')
   const [over, setOver] = useState(false)
@@ -83,8 +84,9 @@ export function Home({ engine, projects = [], onWay, onPrompt, onFiles }: { engi
       onDrop={event => { if (!hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && take(found)) }}>
       <Chips items={items.map(item => item.chip)} onRemove={key => { setItems(items.filter(item => item.chip.key !== key)); setCapped(false) }} onClear={() => { setItems([]); setCapped(false) }} />
       <div className="ta"><textarea rows={1} value={text} onChange={e => setText(e.target.value)} placeholder="Describe your app’s look, or drop a .fig or tokens file" aria-label="Describe your app’s look"
-        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }} /></div>
-      <div className="bar"><PlusMenu onFiles={pick} />
+        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() }
+          if (e.key === '@' && onMention && !e.nativeEvent.isComposing) { const at = e.currentTarget.selectionStart; if (at === 0 || /\s/.test(text[at - 1] ?? '')) { e.preventDefault(); onMention() } } }} /></div>
+      <div className="bar"><PlusMenu onFiles={pick} onMention={onMention} />
         <input ref={picker} type="file" multiple hidden accept={pickAccept} onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) void take(list.map(file => ({ file, path: file.name }))) }} /><span className="sp" />{engine}
         <button className={cx('d-ib send', !canSend && 'is-disabled')} disabled={!canSend} aria-label="Send" onClick={send}><Icon name="arrow-up" size={14} /></button></div>
     </div></Tray>

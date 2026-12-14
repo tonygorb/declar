@@ -109,7 +109,7 @@ export function touches(proposal: Pick<Proposal, 'changes'>) {
 }
 
 // ---------- The Now/After stage: the first color token the change touches, measured where it matters
-export type Measured = { lo: number; hi: number; surfaces: number; need: number; failing: number; worst: string }
+export type Measured = { lo: number; hi: number; surfaces: number; need: number; failing: number; worst: string; /** The range on the failing surfaces only */ failed?: { lo: number; hi: number } }
 /** What one side of the stage draws: the value in words, a color or shadow as CSS, and for a duration, easing or size the resolved value itself (D056: the area's own specimen) */
 export type Side = { value: string; css?: string; measured?: Measured; resolved?: unknown }
 export type Stage = {
@@ -125,10 +125,17 @@ function measured(pairs: Pair[], key: string, mode: string): Measured | undefine
   if (!mine.length) return undefined
   const ratios = mine.map(item => item.m!.ratio)
   const worst = mine.reduce((a, b) => a.m!.ratio <= b.m!.ratio ? a : b).pair.bg
-  return { lo: Math.min(...ratios), hi: Math.max(...ratios), surfaces: mine.length, need: mine[0].pair.need, failing: mine.filter(item => !item.m!.pass).length, worst }
+  const low = mine.filter(item => !item.m!.pass).map(item => item.m!.ratio)
+  return { lo: Math.min(...ratios), hi: Math.max(...ratios), surfaces: mine.length, need: mine[0].pair.need, failing: low.length, worst, ...(low.length ? { failed: { lo: Math.min(...low), hi: Math.max(...low) } } : {}) }
 }
 /** A measured ratio under what it needs: 4.5 for text, 3 for a ring or other non-text (AAA raises text to 7) */
 export const failsContrast = (m: Measured) => m.failing > 0 || m.lo < m.need
+/** How many surfaces a color was measured on and how many fall short, one wording for Declar's step, the finding and the change
+ *  page (recheck 713a29b, 2): "3 of 4 Dark dimmed surfaces below 4.5", "4 surfaces, all below 4.5", "4 surfaces, 4.5 or more" */
+export function surfacesLine(surfaces: number, failing: number, need: number, mode = '') {
+  const where = surfaces + ' ' + (mode ? mode + ' ' : '') + (surfaces === 1 ? 'surface' : 'surfaces')
+  return !failing ? where + ', ' + need + ' or more' : failing === surfaces ? where + (surfaces === 1 ? ', below ' : ', all below ') + need : failing + ' of ' + where + ' below ' + need
+}
 export const rangeText = (m: Measured) => m.lo === m.hi || ratioText(m.lo) === ratioText(m.hi) ? ratioText(m.lo) : ratioText(m.lo) + ' to ' + ratioText(m.hi)
 
 const cssColor = (system: System, key: string, mode?: string) => {
