@@ -32,13 +32,15 @@ async function save(workspace: Workspace, draft: Draft | undefined, saved: (chan
 }
 
 // ---------- The panel
-export function Editor({ workspace, entry, close, saved, onReview }: { workspace: Workspace; entry: string; close: () => void; saved: (change?: string) => Promise<void>; onReview: (id: string) => void }) {
+export function Editor({ workspace, entry, close, saved, onReview, onAsk }: { workspace: Workspace; entry: string; close: () => void; saved: (change?: string) => Promise<void>; onReview: (id: string) => void
+  /** On a phone a token opens read-only, with this as its one action (sc-phone-token) */ onAsk?: (entry: string) => void }) {
   useEffect(() => {
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
   }, [close])
   const [kind, id] = [entry.slice(0, entry.indexOf(':')), entry.slice(entry.indexOf(':') + 1)]
+  if (kind === 'token' && workspace.system.tokens[id] && onAsk) return <TokenSheet workspace={workspace} id={id} close={close} onAsk={() => { onAsk(entry); close() }} />
   if (kind === 'token' && workspace.system.tokens[id]) return <TokenEditor workspace={workspace} id={id} close={close} saved={saved} onReview={onReview} />
   if (kind === 'token' && workspace.system.unread?.[id] && !workspace.system.tokens[id]) return <KeptEditor workspace={workspace} id={id} close={close} saved={saved} />
   if (kind === 'component') return <ComponentEditor workspace={workspace} id={id} close={close} saved={saved} />
@@ -74,13 +76,7 @@ function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Wor
   const pending = workspace.proposals.filter(item => item.status === 'pending' && item.changes.some(change => change.kind === 'token' && change.id === id))
   const area = areaOf(id, token)
   const label = (mode: string) => mode || 'Value'
-  // Where the app uses it, from the latest capture (sc-color-usage): the screens in order, each with its count; none, no section
-  const [usage, setUsage] = useState<{ screens: { screen: string; path: string; count: number }[] } | null>(null)
-  useEffect(() => {
-    let live = true; setUsage(null)
-    void fetch('/api/workspace/' + workspace.repo.id + '/usage?token=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(u => { if (live) setUsage(u) }).catch(() => undefined)
-    return () => { live = false }
-  }, [workspace.repo.id, id])
+  const usage = useUsage(workspace.repo.id, id)
   return <Shell title={id} small={area ? kinds[area] : token.type} close={close}
     menu={<span style={{ position: 'relative', display: 'inline-flex' }}><button className="d-ib" aria-label="More" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="dots-three" /></button>
       {menu && <div style={{ position: 'absolute', right: 0, top: 'calc(100% + 4px)', zIndex: 6 }}><Popover className="d-menu" style={{ width: 200 }} close={() => setMenu(false)}>
@@ -111,10 +107,51 @@ function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Wor
       <div className="ctr2 cols" style={{ '--n': columns.length } as React.CSSProperties}>
         <span className="h" />{columns.map(mode => <span className="h n" key={mode}>{mode}</span>)}
         {pairs.map(pair => <PairRow key={pair.bg} pair={pair} columns={columns} />)}</div></>}
-    {usage && usage.screens.length > 0 && <><div className="lbl">Used on {plural(usage.screens.length, 'screen')} · {plural(usage.screens.reduce((n, s) => n + s.count, 0), 'place')}</div>
-      <div className="d-props c1">{usage.screens.map(s => <div className="d-prop" key={s.path}>{s.screen}<span className="u">{plural(s.count, 'place')}</span></div>)}</div></>}
+    <UsedOn usage={usage} />
     <div className="lbl">Code</div><div className="d-props c1"><div className="d-prop"><small>CSS</small>var({cssName(id)})</div></div>
   </Shell>
+}
+type TokenUsage = { screens: { screen: string; path: string; count: number }[] }
+/** Where the app uses a token, from the latest capture (sc-color-usage): the screens in order, each with its count */
+function useUsage(repo: string, id: string) {
+  const [usage, setUsage] = useState<TokenUsage | null>(null)
+  useEffect(() => {
+    let live = true; setUsage(null)
+    void fetch('/api/workspace/' + repo + '/usage?token=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(u => { if (live) setUsage(u) }).catch(() => undefined)
+    return () => { live = false }
+  }, [repo, id])
+  return usage
+}
+/** None, no section */
+const UsedOn = ({ usage }: { usage: TokenUsage | null }) => usage && usage.screens.length > 0 ? <><div className="lbl">Used on {plural(usage.screens.length, 'screen')} · {plural(usage.screens.reduce((n, s) => n + s.count, 0), 'place')}</div>
+  <div className="d-props c1">{usage.screens.map(s => <div className="d-prop" key={s.path}>{s.screen}<span className="u">{plural(s.count, 'place')}</span></div>)}</div></> : null
+/**
+ * A token on a phone (sc-phone-token): the panel's content read-only, as a bottom sheet (the Publish sheet). Phones read and
+ * review; editing stays on larger windows. Its one action, "Ask Declar about this", puts the token in the composer and opens
+ * the conversation.
+ */
+function TokenSheet({ workspace, id, close, onAsk }: { workspace: Workspace; id: string; close: () => void; onAsk: () => void }) {
+  const { system } = workspace
+  const token = system.tokens[id]
+  const modes = modesOf(system)
+  const columns = modes.length ? modes : ['']
+  const usage = useUsage(workspace.repo.id, id)
+  const area = areaOf(id, token)
+  return <><div className="scrim" onPointerDown={close} />
+    <div className="d-dialog d-editor tp" role="dialog" aria-label={id}>
+      <div className="top"><b title={id}>{id}</b><small>{area ? kinds[area] : token.type}</small><button className="d-ib" aria-label="Close" onClick={close}><Icon name="x" /></button></div>
+      <div className="body">
+        {token.description && <><div className="lbl">Description</div><div className="d-field">{token.description}</div></>}
+        <div className="lbl">Value</div>
+        <div className="d-props c1">{columns.map(mode => {
+          const text = valueToText(token, mode || undefined), swatch = token.type === 'color' ? swatchOf(system, text, mode || undefined) : undefined
+          return <div className="d-prop" key={mode}>{modes.length > 0 && <small>{mode}</small>}<span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', minWidth: 0 }}>{swatch && <span className="d-sw" style={{ background: swatch }} />}<span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</span></span></div>
+        })}</div>
+        <UsedOn usage={usage} />
+        <div className="lbl">Code</div><div className="d-props c1"><div className="d-prop"><small>CSS</small>var({cssName(id)})</div></div>
+      </div>
+      <div className="acts" style={{ gridTemplateColumns: '1fr' }}><button className="d-btn primary" onClick={onAsk}><Icon name="sparkle" size={14} />Ask Declar about this</button></div>
+    </div></>
 }
 // A value kept as written (D072): the usual panel, each value a plain text field. Text stays text; a value the source wrote as
 // JSON (an object, a list, a number) is read back as JSON.

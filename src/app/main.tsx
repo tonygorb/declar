@@ -589,7 +589,7 @@ function App() {
         {overlay === 'export' && <Export workspace={workspace} close={close} />}
         {overlay === 'publish' && <PublishDialog workspace={workspace} thread={conversation.thread?.id} close={close} onRedraft={text => void conversation.send(text, [])} done={result => { close(); void refresh(); void conversation.reload(result.thread) }} />}
         {overlay === 'history' && <History threads={conversation.list} current={conversation.thread?.id} close={close} open={conversation.open} />}
-        <AreaOver workspace={workspace} route={route} ui={areaUi} refresh={refresh} onReview={review} compact={compact} />
+        <AreaOver workspace={workspace} route={route} ui={areaUi} refresh={refresh} onReview={review} compact={compact} onAsk={entry => { onEntry(entry); setPhoneTab('conv') }} />
         {global}
       </>
       screen = compact

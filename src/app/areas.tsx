@@ -184,7 +184,8 @@ function OtherPage(p: AreaProps) {
     <button className="it" onClick={() => { close(); p.ui.setEditing('token:' + key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
     <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key])) }}><Icon name="copy" /><span>Copy value</span></button>
     <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></> : keptMenu(p, system.unread![key], key, close)
-  const onSelect = (key: string) => { if (p.route.entry !== key) go({ ...p.route, entry: key }); p.onEntry('token:' + key) }
+  // On a phone a tap opens the token's sheet; its action adds it to the composer (sc-phone-token)
+  const onSelect = (key: string) => { if (p.route.entry !== key) go({ ...p.route, entry: key }); if (p.compact && p.workspace.system.tokens[key]) p.ui.setEditing('token:' + key); else p.onEntry('token:' + key) }
   const editable = !(p.readOnly || p.workspace.library)
   return <Frame p={p}>{p.bar}
     <PageHead title="Other" line={[plural(tokens.length + all.length, 'token'), settingLine(variesBy(system, tokens.map(([key]) => key)))].filter(Boolean).join(' · ')} tools={<Toolbar placeholder="Search other" q={q} setQ={setQ} more={<>{!p.compact && <ModesShown state={columns} label="Modes" />}<More onExport={p.onExport} /></>} />} />
@@ -262,7 +263,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
   const allGroups = groupRows([...base, ...added], grouper.by, grouper.label)
   const shown = compact && modes.length > 1 ? [phoneMode] : modes.length ? columns.shown : ['']
   const first = modes[0]
-  const onSelect = (key: string) => { if (route.entry !== key) go({ ...route, entry: key }); p.onEntry('token:' + key) }
+  const onSelect = (key: string) => { if (route.entry !== key) go({ ...route, entry: key }); if (p.compact && p.workspace.system.tokens[key]) p.ui.setEditing('token:' + key); else p.onEntry('token:' + key) }
   const changedIn = (key: string, mode?: string) => !!system.tokens[key] && !!pending.view.tokens[key] && JSON.stringify(valueIn(system.tokens[key], mode)) !== JSON.stringify(valueIn(pending.view.tokens[key], mode))
   const cell = ([key, token]: Entry, mode: string) => {
     const now = system.tokens[key]
@@ -329,7 +330,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const shown = entries.filter(([key, token]) => matches(q, key, token.name ?? key, tokenValue(token)))
   const corners = shown.filter(([key]) => isCorner(key))
   const groups = groupRows(shown, ([key]) => head(key), nameOf)
-  const onSelect = (key: string) => { if (route.entry !== key) go({ ...route, entry: key }); p.onEntry('token:' + key) }
+  const onSelect = (key: string) => { if (route.entry !== key) go({ ...route, entry: key }); if (p.compact && p.workspace.system.tokens[key]) p.ui.setEditing('token:' + key); else p.onEntry('token:' + key) }
   const set = (key: string) => p.ui.setEditing('token:' + key)
   const preview = (key: string) => {
     const token = system.tokens[key]
@@ -479,12 +480,15 @@ function ContrastPage(p: AreaProps) {
 }
 
 // ---------- The docked editor and the dialogs (rendered inside the project shell)
-export function AreaOver({ workspace, route, ui, refresh, onReview, compact }: { workspace: Workspace; route: Route; ui: AreaUi; refresh: () => Promise<void>; onReview: (id: string) => void; compact: boolean }) {
+export function AreaOver({ workspace, route, ui, refresh, onReview, compact, onAsk }: { workspace: Workspace; route: Route; ui: AreaUi; refresh: () => Promise<void>; onReview: (id: string) => void; compact: boolean
+  /** A phone's token sheet: puts the token in the composer and opens the conversation (sc-phone-token) */ onAsk?: (entry: string) => void }) {
   if (route.page !== 'project') return null
   const done = async (change?: string) => { await refresh(); ui.setEditing(''); ui.setDialog(''); if (change) onReview(change) }
   const [dialogKind, dialogArg] = [ui.dialog.slice(0, ui.dialog.indexOf(':') < 0 ? undefined : ui.dialog.indexOf(':')), ui.dialog.includes(':') ? ui.dialog.slice(ui.dialog.indexOf(':') + 1) : '']
   return <>
-    {ui.editing && <>{compact && <div className="dock-scrim" onPointerDown={() => ui.setEditing('')} />}
+    {ui.editing && compact && ui.editing.startsWith('token:') && workspace.system.tokens[ui.editing.slice(6)] && onAsk
+      ? <Editor key={ui.editing} workspace={workspace} entry={ui.editing} close={() => ui.setEditing('')} saved={done} onReview={onReview} onAsk={onAsk} />
+      : ui.editing && <>{compact && <div className="dock-scrim" onPointerDown={() => ui.setEditing('')} />}
       <div className="dock"><Editor key={ui.editing} workspace={workspace} entry={ui.editing} close={() => ui.setEditing('')} saved={done} onReview={onReview} /></div></>}
     {dialogKind === 'add-token' && <AddTokenDialog workspace={workspace} area={dialogArg as Area} close={() => ui.setDialog('')} saved={done} />}
     {dialogKind === 'add-mode' && <AddModeDialog workspace={workspace} close={() => ui.setDialog('')} saved={done} />}

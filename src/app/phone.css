@@ -120,3 +120,13 @@
 }
 /* The import legend wraps on a phone: a fourth part (a new mode's values, usability modeclash-6304973) never clips */
 .phone .lg39 { flex-wrap: wrap; gap: 8px 16px; } .phone .lg39 .sp { display: none; }
+/* A token, opened on a phone (sc-phone-token): the panel read-only as a bottom sheet, at most 86% high; its head and action
+   stay, the body scrolls */
+.phone .d-dialog.d-editor { display: flex; flex-direction: column; max-height: 86%; overflow: hidden; padding: var(--space-2) 0 calc(var(--space-6) + env(safe-area-inset-bottom)); }
+.phone .d-dialog.d-editor::before { flex: none; margin-bottom: var(--space-3); }
+.phone .d-dialog.d-editor .top { flex: none; height: auto; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3) var(--space-4) var(--space-5); border: 0; }
+.phone .d-dialog.d-editor .top b { flex: none; font: var(--type-heading); }
+.phone .d-dialog.d-editor .top small { flex: 1; color: var(--ink-3); }
+.phone .d-dialog.d-editor .body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-5) !important; }
+.phone .d-dialog.d-editor .lbl:first-child { margin-top: 0; }
+.phone .d-dialog.d-editor .acts { flex: none; margin: 0; padding: var(--space-4) var(--space-5) 0; }
