@@ -136,6 +136,14 @@ try {
     if (refresh !== '16px') failures.push('Usage › Claude Code: Refresh has ' + refresh + ' sides, not 16px')
     await usage.close()
   }
+  // Guides' list, as sc-guides draws it: 58px rows 6px apart, titles in ink (design frames.css has another .gl)
+  {
+    const guides = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await guides.goto(url + '/#/guides'); await guides.locator('.gr').first().waitFor({ timeout: 10000 })
+    const list = await guides.evaluate(() => { const row = document.querySelector('.gr'); return [getComputedStyle(row.parentElement).rowGap, Math.round(row.getBoundingClientRect().height), getComputedStyle(row.querySelector('b')).color] })
+    if (list.join() !== '6px,58,rgb(10, 10, 10)') failures.push('Guides: the list is ' + list.join(' · ') + ', not 6px · 58 · rgb(10, 10, 10)')
+    await guides.close()
+  }
   await browser.close()
   server.kill()
   rmSync(temp, { recursive: true, force: true })
