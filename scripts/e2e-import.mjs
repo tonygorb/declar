@@ -211,6 +211,37 @@ try {
     if (!await page.getByRole('button', { name: /New project/ }).count()) failures.push('Projects has no New project button')
     await page.close()
   }
+  // Color Overview by layout (build questions 14 Dec 17:00): Primer and Tailwind as sc-library-color and
+  // sc-library-color-tailwind draw them (sections, ramps under step numbers, semantic tables, one line per other group);
+  // Declar Starter as sc-color's cards
+  {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const colorOf = async name => {
+      await page.goto(url + '/#/library'); await page.getByLabel('Open ' + name).click()
+      await page.locator('main').getByText('Color', { exact: true }).first().click(); await page.locator('.nz, .cgr').first().waitFor({ timeout: 10000 }).catch(() => {})
+      await page.waitForTimeout(500)
+    }
+    await colorOf('Primer')
+    const heads = await page.locator('.nz-h').allInnerTexts(), subs = await page.locator('.nz-h2').allInnerTexts()
+    if (heads.map(text => text.replace(/\s+/g, ' ')).join('|') !== 'base 290|semantic 83') failures.push('Primer Color: sections are ' + heads.join(', ') + ', not base 290 and semantic 83')
+    if (subs.map(text => text.replace(/\s+/g, ' ')).join('|') !== 'base-color 98|base-display-color 192|bgColor 33|borderColor 30|fgColor 20') failures.push('Primer Color: groups are ' + subs.join(', '))
+    if (await page.locator('.rp').first().locator('.hd').count() !== 14) failures.push('Primer Color: base-color has no 14 step columns')
+    if (await page.locator('.ctb').count() !== 3) failures.push('Primer Color: semantic has no 3 Sample | Name | Value tables')
+    const lines = (await page.locator('.oln b').allInnerTexts()).join('|')
+    if (lines !== 'syntax|component (internal)|button|component') failures.push('Primer Color: the other groups are ' + lines)
+    if (!(await page.locator('.ol .dl').innerText({ timeout: 2000 }).catch(() => '')).startsWith('60 deprecated, not shown')) failures.push('Primer Color: no "60 deprecated, not shown" line')
+    if (!/^#[0-9A-F]{6}$/.test(await page.locator('.ctb .hx span').first().innerText({ timeout: 2000 }).catch(() => ''))) failures.push('Primer Color: a table value is not hex')
+    await colorOf('Tailwind CSS')
+    if ((await page.locator('.nz-h').allInnerTexts()).map(text => text.replace(/\s+/g, ' ')).join('|') !== 'color 288') failures.push('Tailwind Color: not one section "color 288"')
+    if ((await page.locator('.rp .hd').allInnerTexts()).join(' ') !== '50 100 200 300 400 500 600 700 800 900 950') failures.push('Tailwind Color: steps are not 50 to 950')
+    if ((await page.locator('.rp .nm').allInnerTexts()).slice(-2).join(' ') !== 'black white') failures.push('Tailwind Color: black and white are not the last rows')
+    // Declar Starter is the example project (#/p/example)
+    const example = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await example.goto(url + '/#/p/example/color'); await example.locator('.cgr .csw, .nz').first().waitFor({ timeout: 10000 }).catch(() => {})
+    if (!await example.locator('.cgr .csw').count() || await example.locator('.nz').count()) failures.push('Declar Starter Color: not sc-color\'s cards')
+    await example.close()
+    await page.close()
+  }
 } finally {
   await browser.close()
   server.kill()

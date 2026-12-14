@@ -431,3 +431,12 @@ export function contrastChangeNote(before: System, after: System) {
   const named = lowest.pair.fg + ' on ' + lowest.pair.bg + (lowest.mode ? ' in ' + lowest.mode : '') + ' is ' + cut(lowest.ratio) + ', below ' + lowest.pair.need + (lowest.pair.kind === 'ring' ? ' for a focus ring.' : lowest.pair.kind === 'border' ? ' for a border.' : ' for text.')
   return added.length === 1 ? 'This revision adds 1 contrast failure: ' + named : 'This revision adds ' + added.length + ' contrast failures (' + now.length + ' now). The lowest: ' + named
 }
+
+/** The system's own page color in a mode, as Contrast blends translucent fills over it: the first opaque page-level surface,
+ *  by its name page, canvas or default first; white when it has none. The Color Overview draws translucent swatches over it. */
+export function pageGround(system: System, mode?: string): Rgba {
+  const overlay = (key: string) => key.split('.').flatMap(words).some(word => ['overlay', 'scrim', 'blanket', 'backdrop'].includes(word))
+  const surfaces = Object.entries(system.tokens).filter(([key, token]) => token.type === 'color' && roleOf(key, token) === 'surface' && !overlay(key) && !isInverse(key) && scopeOf(key, 'surface') === '').map(([key]) => key)
+  const pages = surfaces.sort((a, b) => Number(!/(^|\.)(page|canvas|default)$/i.test(a)) - Number(!/(^|\.)(page|canvas|default)$/i.test(b)))
+  return pages.map(key => rgbaIn(system, key, mode)).find(rgba => rgba && rgba[3] === 1) ?? [1, 1, 1, 1]
+}

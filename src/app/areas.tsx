@@ -21,6 +21,7 @@ import { BorderTiles, EmptyRow, MotionTiles, ShadowTiles, bordersEmpty, elevatio
 import { useCode, whereOf } from './code.ts'
 import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, isCorner, msOf } from './specimens.tsx'
 import { Frame, ModePick, More, Table, TokenName, Toolbar, colsFor, useNarrow, copy, matches, pendingLine, pendingOf, type AreaProps, type AreaUi, type ProjectRoute } from './areas-parts.tsx'
+import { ColorSections, imported } from './color-sections.tsx'
 import './areas.css'
 
 export type { AreaProps, AreaUi, ProjectRoute }
@@ -209,7 +210,8 @@ function Page(p: AreaProps) {
   if (area === 'components') return view ? <ComponentPage {...p} id={view} /> : <Components {...p} />
   return view ? <GuidelinePage {...p} id={view} /> : <Guidelines {...p} />
 }
-// ---------- Color, Overview: swatches by group, one mode at a time (the picker; 2 or 12 modes read the same)
+// ---------- Color, Overview: swatches by group, one mode at a time (the picker; 2 or 12 modes read the same). A system on
+// Declar's own roles is sc-color's cards; any other (imported, Library) is the sections layout (color-sections.tsx)
 function ColorOverview(p: AreaProps) {
   const { system } = p.workspace
   const modes = modesOf(system)
@@ -236,7 +238,9 @@ function ColorOverview(p: AreaProps) {
   const line = [plural(entries.length, 'token'), modes.length > 1 ? plural(modes.length, 'mode') : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   return <Frame p={p}>{p.bar}
     <PageHead title="Color" line={line} acts={<ModePick modes={modes} mode={mode} setMode={setMode} />} />
-    <div className="body">{groups.length ? groups.map(group => <div key={group.id || 'other'}><h3 className="cgh">{group.name}<small>{group.rows.length}</small></h3><div className="cgr">{group.rows.map(swatch)}</div></div>)
+    <div className="body">{entries.length && imported(system)
+      ? <ColorSections system={system} entries={entries} mode={mode || undefined} onEntry={p.onEntry} onTokens={() => go({ ...p.route, view: 'tokens' })} />
+      : groups.length ? groups.map(group => <div key={group.id || 'other'}><h3 className="cgh">{group.name}<small>{group.rows.length}</small></h3><div className="cgr">{group.rows.map(swatch)}</div></div>)
       : <Empty icon="palette" text="No color tokens yet." action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:color')} />}</div></Frame>
 }
 
