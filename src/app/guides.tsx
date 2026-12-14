@@ -2,6 +2,7 @@
 // opened from the account menu. guides-data.json is the design's GROUPS and G exported word for word (tools/guides.py), so the
 // rows, steps and commands never drift from the design. Each step shows the real screen it happens on: the design draws it as a live
 // frame; the app ships a capture of that same frame, Light and Dark (public/guides, research/build-questions.md).
+import { CodeBlock } from './code-block.tsx'
 import { useEffect, useState, type ReactNode } from 'react'
 import data from './guides-data.json'
 import { Brand, Icon, Tile } from './icons.tsx'
@@ -23,12 +24,8 @@ function GuideRow({ item }: { item: Row }) {
   return <a className="gr" href={href({ page: 'guides', guide: slug(item.title) })}><Mark icon={item.icon} color={item.color} />
     <div><b>{item.title}</b><small>{item.line}</small></div><span className="cv"><Icon name="caret-right" size={14} /></span></a>
 }
-function Snip({ command }: { command: string }) {
-  const [copied, setCopied] = useState(false)
-  // The run step is one line: the snip breaks it over two for reading, as the design's Connect dialog does
-  const copy = () => void navigator.clipboard.writeText(command.replace(/ \\\n\s*/g, ' ')).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400) })
-  return <div className="snip">{command}<button className="d-ib" aria-label={copied ? 'Copied' : 'Copy'} title={copied ? 'Copied' : 'Copy'} onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={14} /></button></div>
-}
+// The run step is one line: the snip breaks it over two for reading, as the design's Connect dialog does; Copy joins it again
+const Snip = ({ command }: { command: string }) => <CodeBlock className="snip" text={command} lang="shell" copy={command.replace(/ \\\n\s*/g, ' ')} />
 
 // Captured at deviceScaleFactor 2 (scripts/guide-shots.mjs) and served 1x and 2x, so they stay sharp on retina and wide screens (D066)
 const set = (name: string) => `guides/${name}.webp 1x, guides/${name}@2x.webp 2x`

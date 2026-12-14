@@ -1,4 +1,5 @@
 import Markdown from 'react-markdown'
+import { CodeBlock } from './code-block.tsx'
 import type { ReactNode } from 'react'
 import type { System } from '../../shared/system.ts'
 import { css } from './model.ts'
@@ -38,6 +39,13 @@ export function Reply({ text, system, onToken }: { text: string; system?: System
       const inner = <>{swatch && <span className="d-sw" style={{ background: swatch }} />}{pieces(shown)}</>
       return token && onToken ? <button type="button" className="d-tk" title={'Add ' + name + ' to the message'} onClick={() => onToken('token:' + name)}>{inner}</button>
         : <span className="d-tk">{inner}</span>
+    },
+    // A fenced block is the one code block (D105): the code font, its syntax colors and Copy
+    pre: ({ node }) => {
+      const code = node?.children[0]
+      const text = (function flat(n: unknown): string { const x = n as { type?: string; value?: string; children?: unknown[] }; return x.type === 'text' ? x.value ?? '' : (x.children ?? []).map(flat).join('') })(code).replace(/\n$/, '')
+      const lang = code && code.type === 'element' ? String((code.properties?.className as string[] | undefined)?.find(c => c.startsWith('language-'))?.slice(9) ?? '') : ''
+      return <CodeBlock text={text} lang={lang} />
     },
     // Every link opens outside Declar, in a new tab, and gives the page no hold on Declar's window; only web addresses link
     a: ({ node: _node, children, href }) => <WebLink href={typeof href === 'string' ? href : ''}>{children}</WebLink>,

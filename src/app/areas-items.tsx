@@ -1,4 +1,5 @@
 // Components (Storybook's docs pattern, D024) and Guidelines (a reading page), read from system.components and system.guidelines.
+import { CodeBlock } from './code-block.tsx'
 import { Lightbox } from './guides.tsx'
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
@@ -126,7 +127,7 @@ export function ComponentPage(p: AreaProps & { id: string }) {
   const ask = async (shown: Opened) => {
     p.onEntry('component:' + id)
     const blob = await (await fetch(shown.src)).blob()
-    p.onPicture?.(new File([blob], shown.screen + '.png', { type: 'image/png' }))
+    p.onPicture?.(new File([blob], shown.screen, { type: 'image/png' }))  // the chip reads as the screen, like its Used on row
     setOpened(undefined)
   }
   const up = { text: 'Components', to: href({ ...p.route, view: undefined, entry: undefined }) }
@@ -144,9 +145,9 @@ export function ComponentPage(p: AreaProps & { id: string }) {
     <section className="sec lead"><div className="sh"><h2>Preview</h2></div>
       <div className="canvas"><div className="bar"><span className="t">{usage?.first ? (firstWord ? word(firstWord) : item.name) + ' · ' + usage.first.screen : item.name}</span><span className="sp" style={{ flex: 1 }} />
         {modes.length > 1 && <span className="minitab">{modes.map(m => <button key={m} className={cx(m === mode && 'on')} onClick={() => setMode(m)}>{m}</button>)}</span>}
-        {item.example && <button className="d-btn" onClick={() => copy(item.example)}><Icon name="copy" size={14} />Copy code</button>}</div>
+</div>
         {usage?.first ? realStage(workspace.repo.id, usage.first, true, crop(usage.first, firstWord)) : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} example={item.example} /></div>}
-        {item.example && <div className="code">{item.example}</div>}</div></section>
+        {item.example && <CodeBlock className="code" text={item.example} />}</div></section>
     {usage?.words && usage.words.length > 0 && <section className="sec"><div className="sh"><h2>Variants in your app</h2><small>{usage.words.length}</small></div>
       <div className="inst3">{usage.words.map(w => { const v = usage.variants.get(w); return <div className="canvas" key={w}><div className="bar"><span className="t">{word(w)}</span><span className="sp" style={{ flex: 1 }} /><small>{v ? plural(v.count, 'time') : 'not on a screen'}</small></div>
         {v ? realStage(workspace.repo.id, v.first, false, crop(v.first, w)) : <div className="stage none" style={usage.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(w)} /></div>}</div> })}</div></section>}

@@ -1,4 +1,5 @@
 // Outside agents (design flow "Outside agents"): the Connect dialog, Settings' list of connected agents, and a change an agent drafted.
+import { CodeBlock } from './code-block.tsx'
 import { Prose } from './reply.tsx'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { cssValue, resolveToken, type Proposal, type Token } from '../../shared/system.ts'
@@ -54,7 +55,6 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
       if (key.startsWith('on:') && text.startsWith('Couldn’t add Declar')) { setFailed({ id: key.slice(3) as AgentId, text }); setOpen(undefined) } else setError(text)
     } finally { setWorking('') }
   }
-  const copy = (key: string, text: string) => { void navigator.clipboard?.writeText(text).then(() => { setCopied(key); setTimeout(() => setCopied(c => c === key ? '' : c), 1600) }, () => undefined) }
 
   const systemName = project?.title || project?.name || ''
   const place = forApp ? 'your app’s folder' : 'the repo', folder = forApp ? 'your app’s folder' : 'the repo’s folder'
@@ -94,14 +94,14 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
       {mode === 'hand' && <div className="xbody">
         {/* Codex's entry is global (D083): it runs from anywhere */}
         <small>{agent.id === 'codex' ? 'Or run this once, from any folder' : 'Or run this in ' + folder}</small>
-        <div className="snip sc">{agent.manual}<button className="d-ib cp" title={copied === agent.id ? 'Copied' : 'Copy'} aria-label="Copy" onClick={() => copy(agent.id, agent.manual)}><Icon name={copied === agent.id ? 'check' : 'copy'} size={14} /></button></div>
+        {/* One line, as sc-connect-codex draws it, so Copy pastes a command that runs */}<CodeBlock className="snip sc" text={agent.manual.replace(/ \\\n\s*/g, ' ')} lang="shell" />
         {agent.state !== 'off' && <div className="xacts"><button className="d-btn quiet" disabled={!!working} onClick={() => setOpen({ id: agent.id, mode: 'off' })}>Disconnect</button></div>}</div>}
       {mode === 'confirm' && <div className="xbody">
         {agent.steps.map((step, i) => <div key={i} style={{ display: 'grid', gap: 6 }}>
           <small>{step.kind === 'install' ? 'Declar installs the declar command at ' + step.file + ', which runs it with your Node'
             : step.kind === 'write' ? 'Declar writes ' + step.file + ' in ' + place + ', as ' + agent.name + ' would'
             : 'Declar runs this in ' + folder + '. ' + agent.name + ' writes ' + step.file}</small>
-          <div className="snip sc">{step.kind === 'run' ? step.command : step.text.trimEnd()}</div></div>)}
+          <CodeBlock className="snip sc" text={step.kind === 'run' ? step.command : step.text.trimEnd()} lang={step.kind === 'run' ? 'shell' : undefined} /></div>)}
         <div className="xacts"><button className="d-btn quiet" onClick={() => setOpen(undefined)}>Cancel</button>
           <button className="d-btn primary" disabled={!!working} onClick={() => void act('on:' + agent.id, () => api.agentConnect(repoId, agent.id, forApp ? app : undefined))}>{working === 'on:' + agent.id && <span className="spn" />}{agent.steps.length > 1 ? 'Install and connect' : 'Connect'}</button></div></div>}
     </div>
