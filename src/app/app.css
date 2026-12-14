@@ -354,7 +354,10 @@ button.d-tk { border: 0; cursor: pointer; }
    one column can shrink, a step's text wraps anywhere (a long token file path) while its value stays on the right, and a
    question card's text wraps beside its Recommended tag */
 .d-turn { grid-template-columns: minmax(0, 1fr); }
-.d-steps li { grid-template-columns: 16px minmax(0, 1fr) auto; }
+/* A long value (npm run dev's error, sc-adopt-wont-start) takes at most half the row, on one line, cut with an ellipsis; the
+   label stays whole and the full value is its tooltip */
+.d-steps li { grid-template-columns: 16px minmax(0, 1fr) fit-content(50%); }
+.d-steps li > .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .d-steps li > span:not(.v) { overflow-wrap: break-word; min-width: 0; }
 .qcard { min-width: 0; } .qcard .q { overflow-wrap: anywhere; }
 /* ---------- D101 Composer tray, chips and + menu (approved c-composer, 13 Dec 22:50), from the design

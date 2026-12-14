@@ -410,6 +410,8 @@ echo "> sds@0.1.0 app:dev"; echo "sh: vite: command not found" >&2; exit 127
     // The same ask-before-running card names the install first, even for a project that said don't ask again
     const asked = adopt.startImport(repo)
     assert.equal(asked.status, 'asking')
+    // The time beside Declar's name stops where it stopped to ask, not while the person decides (sc-adopt-permission: "9s")
+    assert.ok(asked.finished)
     assert.equal(asked.install, 'pnpm install')
     assert.equal(asked.command, 'pnpm run app:dev')
     // The install fails: the run line is the install and its last error line
@@ -426,6 +428,7 @@ echo "> sds@0.1.0 app:dev"; echo "sh: vite: command not found" >&2; exit 127
     assert.deepEqual(run.steps.slice(-2), [{ text: 'Installed the app’s packages', value: 'pnpm install' }, { text: 'pnpm run app:dev', value: 'sh: vite: command not found', bad: true }])
     assert.equal(run.install, undefined)
     assert.match(run.output!, /> sds@0\.1\.0 app:dev\nsh: vite: command not found/)
+    assert.ok(run.finished && Date.parse(run.finished) >= Date.parse(run.started))  // sc-adopt-wont-start: "22s", fixed
     adopt.answerImport(repo, { choice: 'skip' })
   } finally { process.env.PATH = path }
 })

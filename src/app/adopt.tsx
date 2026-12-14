@@ -115,7 +115,7 @@ function useTick(on: boolean) {
 /** A path breaks after its slashes, never inside a file name (a long token file path in a 360px conversation) */
 const breakable = (text: string) => text.split('/').flatMap((part, i, all) => i < all.length - 1 ? [part + '/', <wbr key={i} />] : [part])
 const Steps = ({ steps }: { steps: ImportRun['steps'] }) => <ul className="d-steps">{steps.map((step, i) =>
-  <li key={i} className={step.bad ? 'bad' : undefined}><Icon name={step.bad ? 'x' : 'check'} size={12} /><span title={step.text}>{breakable(step.text)}</span><span className="v">{step.value}</span></li>)}</ul>
+  <li key={i} className={step.bad ? 'bad' : undefined}><Icon name={step.bad ? 'x' : 'check'} size={12} /><span title={step.text}>{breakable(step.text)}</span><span className="v" title={step.value}>{step.value}</span></li>)}</ul>
 
 // ---------- The import thread, in the conversation
 export function ImportThread({ state, workspace, shown, onReview, onReject, again, tail }: { state: ImportState; workspace: Workspace; shown?: string; onReview: (id: string) => void; onReject: (id: string) => void; again?: boolean

@@ -425,7 +425,7 @@ export function startImport(repo: Repo) {
   const prepared: ReturnType<typeof prepare> = pending ? { steps: [], questions: [], changes: [], proposal: undefined as unknown as string, summary: '', facts: undefined as unknown as SummaryFacts,
     source: { file: 'node_modules/' + pending, kind: 'js', tokens: 0, colors: 0, modes: [] } } : prepare(repo)
   const run: ImportRun = {
-    thread: thread.id, started: thread.created, status: 'asking', folder: home(repo.path), captures: [], ...prepared, ...(pending ? { pending, proposal: undefined, facts: undefined } : {}),
+    thread: thread.id, started: thread.created, finished: new Date().toISOString(), status: 'asking', folder: home(repo.path), captures: [], ...prepared, ...(pending ? { pending, proposal: undefined, facts: undefined } : {}),
     command: dev?.command, script: dev?.script, ...(listed ? { scripts: listed } : {}), ask: dev ? 'run' : 'url', trusted: previous?.trusted,
     ...(dev && notInstalled(repo) ? { install: dev.manager + ' install' } : {}), ...(pending ? { install: installer, ask: 'run' as const } : {})
   }
@@ -504,7 +504,7 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
         return save(repo, current)
       }
       // No dev script: the screens are the next question, as they are for any repo without one
-      current.status = 'asking'; current.ask = 'url'
+      current.status = 'asking'; current.ask = 'url'; current.finished = new Date().toISOString()
       save(repo, current)
     }, (error: Error) => {
       const current = importRun(repo)
@@ -534,7 +534,7 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
   // straight to running), Declar asks first and installs nothing (usability capture-9879839)
   const missing = input.choice === 'run' && dev && notInstalled(repo) ? dev.manager + ' install' : undefined
   if (missing && run.install !== missing) {
-    run.install = missing; run.status = 'asking'; run.ask = 'run'; delete run.error; delete run.output
+    run.install = missing; run.status = 'asking'; run.ask = 'run'; run.finished = new Date().toISOString(); delete run.error; delete run.output
     return save(repo, run)
   }
   const install = missing
@@ -566,7 +566,8 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
     if (!current || abort.signal.aborted) return
     active.delete(repo.id)
     current.steps.push({ text: command, value: error.message, bad: true })
-    current.status = 'wont-start'; current.ask = 'url'; current.error = error.message
+    // The time beside Declar's name stops where it stopped to ask (sc-adopt-wont-start: "22s"), not while you decide
+    current.status = 'wont-start'; current.ask = 'url'; current.error = error.message; current.finished = new Date().toISOString()
     if (error.output) current.output = error.output.trim().split('\n').slice(-60).join('\n')
     if (dev && notInstalled(repo)) current.install = dev.manager + ' install'; else delete current.install
     save(repo, current)

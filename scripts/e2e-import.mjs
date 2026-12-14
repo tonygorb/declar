@@ -96,6 +96,13 @@ try {
       if (!thread || !thread.getClientRects().length) return ['no conversation on screen']
       const box = thread.getBoundingClientRect(), style = getComputedStyle(thread)
       const left = box.left + parseFloat(style.paddingLeft) - 0.5, right = box.right - parseFloat(style.paddingRight) + 0.5
+      // A step whose value is long (npm run dev's error, sc-adopt-wont-start) keeps its label whole and its value inside the edge
+      const probe = document.createElement('ul'); probe.className = 'd-steps'
+      probe.innerHTML = '<li><svg width="12" height="12"></svg><span>npm run dev</span><span class="v">Error: Cannot find module ' + '/private/tmp/folder'.repeat(8) + '</span></li>'
+      thread.appendChild(probe)
+      const label = probe.querySelector('span').getBoundingClientRect(), value = probe.querySelector('.v').getBoundingClientRect()
+      probe.remove()
+      if (label.height > 24 || value.right > right) return ['a step with a long value: its label is ' + Math.round(label.width) + 'x' + Math.round(label.height) + 'px, its value ends at ' + Math.round(value.right) + ' of ' + Math.round(right)]
       return [...thread.querySelectorAll('*')].filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden').flatMap(el => {
         const r = el.getBoundingClientRect()
         return r.width && (r.right > right || r.left < left) ? [el.tagName.toLowerCase() + '.' + [...el.classList].join('.') + ' "' + (el.textContent || '').trim().slice(0, 40) + '" ' + Math.round(r.left) + '..' + Math.round(r.right) + ' of ' + Math.round(left) + '..' + Math.round(right)] : []
