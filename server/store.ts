@@ -4,10 +4,9 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { applyChanges, emptySystem, type Change, makeProposal, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
+import { applyChanges, cardColors, emptySystem, type Change, makeProposal, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, initialOf, providers, versionOf, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
-const cssColor = (token: ReturnType<typeof resolveToken>) => cssValue(token as Token)
 import { formatLike } from './format.ts'
 import { describe, revertDraft, summaryText } from '../shared/changes.ts'
 
@@ -465,7 +464,6 @@ function updateProposalAny(repo: Repo, id: string, revise: (item: Proposal) => P
 }
 
 // Every project Declar knows, with what its card shows: the system's name, four of its colors and its font.
-const cardRoles = ['action.primary', 'ink.primary', 'ink.muted', 'surface.quiet']
 // A git worktree of a repo is the same project, not a second one: projects sharing one Git common dir show once, the checkout
 // Declar was started in if it is one of them, else the main checkout (whose own .git is the common dir). Settings keep both.
 const commons = new Map<string, string>()
@@ -486,9 +484,7 @@ function card(repo: Repo & { opened?: string }): Project {
   try {
     const current = getRepo(repo.path)
     const { system, initialized } = readSystem(current)
-    const colors = Object.entries(system.tokens).filter(([, token]) => token.type === 'color')
-    const pick = cardRoles.map(role => colors.find(([key]) => key === role)).filter(Boolean) as typeof colors
-    const shown = (pick.length === 4 ? pick : colors.slice(0, 4)).map(([key]) => { try { return cssColor(resolveToken(system.tokens, key)) } catch { return '' } }).filter(Boolean)
+    const shown = cardColors(system)
     const family = Object.entries(system.tokens).find(([, token]) => token.type === 'fontFamily')
     const font = family ? [family[1].value].flat()[0] as string : undefined
     const waiting = proposals(current).filter(item => item.status === 'pending')

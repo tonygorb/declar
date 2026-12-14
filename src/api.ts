@@ -1,5 +1,5 @@
 import type { HomeState } from '../server/home.ts'
-import { applyChanges, exportSystem, importTokens, modesOf, makeProposal, validateSystem, type Draft, type ExportFormat, type System } from '../shared/system.ts'
+import { applyChanges, cardColors, exportSystem, importTokens, modesOf, makeProposal, validateSystem, type Draft, type ExportFormat, type System } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, type Boot, type ComposerEvent, type Connections, type Profile, type Project, type Provider, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import type { LibraryData, LibraryEntry } from '../server/library.ts'
@@ -53,7 +53,8 @@ export const example = () => readBrowser(exampleKey, sampleState())
 export const isExample = (repo: string) => repo === sampleRepo.id
 // The local app's read-only example (no project yet); in the browser demo the same repo is live, served by src/demo
 const local = (repo: string) => isExample(repo) && !isPublic
-const exampleProject = (): Project => ({ ...sampleRepo, title: example().system.name, initialized: true, colors: [], pending: example().proposals.filter(item => item.status === 'pending').length })
+// It reads "Example · read-only" with its swatches and no pending count, as sc-projects draws it
+const exampleProject = (): Project => ({ ...sampleRepo, title: example().system.name, initialized: true, colors: cardColors(example().system), pending: 0 })
 
 export const api = {
   boot: (): Promise<Boot> => request('/api/boot'),
@@ -64,7 +65,8 @@ export const api = {
   /** A folder's repo, its system's version and what an import would find; adds no project */
   folder: (path: string) => request<Repo & { held?: number; scan: { file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[]; kind?: string; js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string } } }>('/api/folder', { path }),
   // With no project yet (the first run's repo step skipped, D068), Declar Starter is the one to look around in, read-only
-  projects: (): Promise<Project[]> => request<Project[]>('/api/projects').then(list => list.length ? list : [exampleProject()]),
+  // Declar Starter, the bundled example, sits last in the sidebar and on Projects, with or without projects of your own (sc-home, sc-projects)
+  projects: (): Promise<Project[]> => request<Project[]>('/api/projects').then(list => [...list.filter(item => !isExample(item.id)), exampleProject()]),
   repos: (): Promise<(Repo & { modified: number; held?: number; stack?: string })[]> => request('/api/repos'),
   chooseFolder: (prompt?: 'repo' | 'system' | 'app') => request<{ path?: string }>('/api/choose-folder', { prompt }),
   // Clone from GitHub (frame clone-github)

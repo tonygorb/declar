@@ -956,3 +956,11 @@ export function referenceLine(token: Pick<Token, 'extensions'>) {
   const others = Object.entries(source.modes ?? {}).filter(([, item]) => from(item) && from(item) !== from(source)).map(([mode, item]) => mode + ' from ' + from(item))
   return [head, ...others].join(' · ')
 }
+
+/** A project card's four swatches (sc-projects): the primary action, ink, muted ink and a quiet surface, else its first four colors */
+export function cardColors(system: System) {
+  const roles = ['action.primary', 'ink.primary', 'ink.muted', 'surface.quiet']
+  const colors = Object.entries(system.tokens).filter(([, token]) => token.type === 'color')
+  const pick = roles.map(role => colors.find(([key]) => key === role)).filter(Boolean) as typeof colors
+  return (pick.length === 4 ? pick : colors.slice(0, 4)).map(([key]) => { try { return cssValue(resolveToken(system.tokens, key) as Token) } catch { return '' } }).filter(Boolean)
+}

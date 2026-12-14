@@ -214,6 +214,8 @@ function App() {
   // Real time: when Declar's record of the open project changes underneath the page (an agent's draft over MCP, an import's
   // step, a change applied in another tab), the page and its conversation take it in on the next pulse, with no reload
   const stamp = useRef('')
+  // ⌘⇧P (the Shortcuts sheet): Publish wherever the header's Publish button is, and nothing where it isn't
+  const canPublish = useRef(false)
   useEffect(() => {
     const next = watch.stamp ? projectId + ':' + watch.stamp : ''
     if (next && stamp.current && stamp.current !== next && stamp.current.startsWith(projectId + ':') && !conversation.busy) { void refresh(); void conversation.reload() }
@@ -227,7 +229,8 @@ function App() {
     const key = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return
       const k = e.key.toLowerCase()
-      if (k === 'k') { e.preventDefault(); setOverlay(o => o === 'search' ? '' : 'search') }
+      if (k === 'p' && e.shiftKey) { if (canPublish.current) { e.preventDefault(); setOverlay('publish') } }
+      else if (k === 'k') { e.preventDefault(); setOverlay(o => o === 'search' ? '' : 'search') }
       else if (k === '/') { e.preventDefault(); setOverlay(o => o === 'shortcuts' ? '' : 'shortcuts') }
       else if (k === ',') { e.preventDefault(); openSettings('Profile') }
       // ⌘\ opens the open project's settings, so ⌘, stays Settings (D062)
@@ -382,6 +385,7 @@ function App() {
   const reject = async (id: string) => { if (!workspace) return; setWorkspace(await api.decision(workspace.repo.id, id, 'reject')) }
   const undo = async (id: string) => { if (!workspace) return; setWorkspace(await changesApi.undo(workspace.repo.id, id)); void loadProjects() }
 
+  canPublish.current = false
   if (loadError && !boot) return <Center><p>Couldn’t open Declar.</p><p className="dim">{loadError}</p><button className="d-btn" onClick={() => location.reload()}>Try again</button></Center>
 
   const accountMenu = overlay === 'account' && <AccountMenu github={github} close={close} onSettings={() => { close(); openSettings('Profile') }} onShortcuts={() => setOverlay('shortcuts')} inRail={route.page === 'project'} onConnect={() => void api.signIn('github').then(() => loadConnections())} />
@@ -531,6 +535,7 @@ function App() {
       const draftArea = !!draft && isAreaPage(area)
       const publish = draftArea ? <button className="d-btn primary" onClick={() => void applyDraft(draft.id, 'Apply')}>Apply draft</button> : lib ? <button className="d-btn primary" onClick={() => { setDuplicating(lib); setOverlay('duplicate') }}><Icon name="copy" size={14} />Duplicate</button>
         : workspace.initialized ? <button className="d-btn primary" disabled={sample || allMerged(workspace)} onClick={() => setOverlay('publish')}>Publish</button> : null
+      canPublish.current = !draftArea && !lib && workspace.initialized && !sample && !allMerged(workspace)
       const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={compact ? null : publish} />
       let page: ReactNode
       const refsRun = conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references')

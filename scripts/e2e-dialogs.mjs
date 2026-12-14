@@ -40,6 +40,8 @@ const dialogs = {
     const add = page.locator('button', { has: page.locator('.lt', { hasText: 'Add token' }) }).first()
     if (!await add.isVisible()) return 'skip'
     await add.click() },
+  // ⌘⇧P opens Publish where the header's Publish button is (the Shortcuts sheet)
+  'Publish (⌘⇧P)': async page => { await page.goto(url + '/#/p/' + seeded + '/overview'); await page.waitForTimeout(800); await page.keyboard.press('ControlOrMeta+Shift+P') },
 }
 const failures = []
 const browser = await chromium.launch({ channel: 'chrome' })
@@ -112,10 +114,16 @@ try {
     }
     await nav.close()
   }
+  // Where there's no Publish button (Home), ⌘⇧P opens nothing
+  const homePage = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  await homePage.goto(url + '/#/'); await homePage.waitForTimeout(800); await homePage.keyboard.press('ControlOrMeta+Shift+P'); await homePage.waitForTimeout(400)
+  if (await homePage.locator('[role="dialog"]').count()) failures.push('⌘⇧P opened a dialog on Home, where there is no Publish')
+  await homePage.close()
 } finally {
   await browser.close()
   server.kill()
   rmSync(temp, { recursive: true, force: true })
 }
+if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
 if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
 console.log(`Every dialog fits: ${Object.keys(dialogs).length} dialogs at ${sizes.length} window sizes; a toast holds while hovered or focused; nothing moves between the rail and the sidebar`)
