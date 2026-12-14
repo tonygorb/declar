@@ -92,6 +92,9 @@ export const api = {
   onboarded: () => request('/api/onboarded', {}),
   saveSettings: (repo: string, input: { name: string; description: string; contrast: 'AA' | 'AAA' }) => request<Workspace>(scope(repo) + '/settings', input),
   reveal: (repo: string) => request(scope(repo) + '/reveal', {}),
+  /** Export into Downloads, and show it there (sc-export-done); not in the browser demo */
+  saveExport: (name: string, text: string) => request<{ name: string; path: string }>('/api/export/save', { name, text }),
+  revealExport: (name: string) => request('/api/export/reveal', { name }),
   init: (repo: string, mode: 'blank' | 'starter', name: string) => request<Workspace>(scope(repo) + '/init', { mode, name }),
   connections: (): Promise<Connections> => request('/api/connections'),
   profile: (profile: Profile): Promise<Profile> => request('/api/profile', profile),

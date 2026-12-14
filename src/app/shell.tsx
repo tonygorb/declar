@@ -444,7 +444,10 @@ export function Toasts() {
     for (const [name, fn] of pairs) el.addEventListener(name, fn)
     return () => { for (const [name, fn] of pairs) el.removeEventListener(name, fn) }
   }, [shown])
-  return shown ? <div className="tw" role="status"><span className="d-toast" ref={box}><span>{shown.text}</span>
+  // It centers on the page, right of the sidebar or the conversation, as sc-export-done and sc-project-removed draw it
+  const pane = shown ? document.querySelector('main.page, main.apage, .ppane')?.getBoundingClientRect() : undefined
+  const place = pane ? { left: Math.round(pane.left), right: Math.round(window.innerWidth - pane.right) } : undefined
+  return shown ? <div className="tw" role="status" style={place}><span className="d-toast" ref={box}><span>{shown.text}</span>
     {shown.action && <button className="d-btn" onClick={() => { shown.action!.run(); clearTimeout(clock.current.timer); setShown(null) }}>{shown.action.label}</button>}</span></div> : null
 }
 

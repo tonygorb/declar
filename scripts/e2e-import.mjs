@@ -3,7 +3,7 @@
 // and Skip screens first, then apply. Each after a reload too. Runs the built app (npm run build:local first) on a scratch
 // Mac with two repos that have CSS tokens and no dev script. Needs Google Chrome.  node scripts/e2e-import.mjs
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -312,6 +312,21 @@ try {
         if (got.ramps.join(',') !== '792,792') failures.push('Primer duplicate Color at ' + size + ': the ramp scrollers are ' + got.ramps.join(', ') + 'px, not 792 each')
         await pd.close()
       }
+    }
+    // Export saves into Downloads (the test's own HOME) and the toast says so with Show in Finder, as sc-export-done draws it
+    {
+      const opened = await (await fetch(url + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: join(home, 'Projects', 'primer-dup') }) })).json()
+      const id = opened.repo?.id ?? opened.workspace?.repo?.id ?? opened.id
+      const ex = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+      await ex.goto(url + '/#/p/' + id + '/overview'); await ex.waitForTimeout(1500)
+      await ex.getByRole('button', { name: /project menu|More/i }).first().click().catch(() => {}); await ex.getByText('Export', { exact: false }).first().click().catch(() => {})
+      await ex.locator('.d-dialog .d-btn.primary').click({ timeout: 10000 }).catch(() => {}); await ex.locator('.d-toast').waitFor({ timeout: 10000 }).catch(() => {})
+      const said = await ex.locator('.d-toast').innerText().catch(() => '')
+      if (!/^Exported primer\.resolver\.json to Downloads\s*Show in Finder$/.test(said.trim())) failures.push('Export: the toast reads "' + said.replace(/\s+/g, ' ') + '", not "Exported primer.resolver.json to Downloads · Show in Finder"')
+      if (!existsSync(join(home, 'Downloads', 'primer.resolver.json'))) failures.push('Export: primer.resolver.json is not in Downloads')
+      const mid = await ex.evaluate(() => { const t = document.querySelector('.d-toast')?.getBoundingClientRect(), page = document.querySelector('main.page')?.getBoundingClientRect(); return t && page ? Math.round(t.x + t.width / 2 - (page.x + page.width / 2)) : null })
+      if (mid === null || Math.abs(mid) > 1) failures.push('Export: the toast sits ' + mid + 'px off the page’s center; sc-export-done centers it on the page')
+      await ex.close()
     }
     // The Duplicate dialog takes sc-library-duplicate's own styles (hub/frames.css, f-library-duplicate): "Into" is label-strong
     {

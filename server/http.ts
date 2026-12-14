@@ -25,6 +25,7 @@ import { outsideTools, usageOf } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { allRuns, limitsOf } from './usage.ts'
 import { crop, readPng } from './compare.ts'
+import { revealDownload, saveDownload } from './downloads.ts'
 import { approveAll, approveScreen, approveWaiting, baselineFile, clearRejected, headCommit, readReview, rejectScreen, reviewFile, reviewOf } from './review.ts'
 const pendingIds = (repo: Repo) => proposalsOf(repo).filter(item => item.status === 'pending').map(item => item.id)
 import { afterApply, answerLibrary, duplicateLibrary, keepLibraryToken, olderRelease, updateLibrary, updatePreview, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
@@ -105,7 +106,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       const library = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)$/)
       if (req.method === 'GET' && library) return json(res, { entry: libraryEntry(library[1]), ...librarySystem(library[1]) })
       // Dropped token files travel as base64 and can be large (a Figma export of nine modes is a few MB)
-      const payload = req.method === 'POST' ? await body(req, /^\/api\/(tokens-read|workspace\/[a-f0-9]{24}\/figma)$/.test(url.pathname) ? 81 * 1024 * 1024 : /^\/api\/workspace\/[a-f0-9]{24}\/compose$/.test(url.pathname) ? 40 * 1024 * 1024 : undefined) : undefined
+      const payload = req.method === 'POST' ? await body(req, /^\/api\/(tokens-read|export\/save|workspace\/[a-f0-9]{24}\/figma)$/.test(url.pathname) ? 81 * 1024 * 1024 : /^\/api\/workspace\/[a-f0-9]{24}\/compose$/.test(url.pathname) ? 40 * 1024 * 1024 : undefined) : undefined
       // Duplicate into a folder: does it already hold an older release (sc-library-duplicate-update)? Read only; opens nothing.
       // A POST with a JSON body, never a GET with the path in it, so another site's page cannot make Declar read a folder
       const preview = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)\/update$/)
@@ -123,6 +124,9 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       }
       if (req.method === 'POST' && url.pathname === '/api/tokens-read') return json(res, readUpload(uploads.parse(payload).files))
       if (req.method === 'POST' && url.pathname === '/api/onboarded') { setOnboarded(); return json(res, { onboarded: true }) }
+      // Export saves into Downloads, and Show in Finder shows that file (sc-export-done)
+      if (req.method === 'POST' && url.pathname === '/api/export/save') { const input = z.object({ name: z.string().min(1).max(255), text: z.string().max(50_000_000) }).parse(payload); return json(res, saveDownload(input.name, input.text)) }
+      if (req.method === 'POST' && url.pathname === '/api/export/reveal') { const input = z.object({ name: z.string().min(1).max(255) }).parse(payload); return json(res, revealDownload(input.name)) }
       // Trash (D099): Remove moves a project here; Restore takes it back; Delete now and Delete all forget Declar's data for it
       if (req.method === 'GET' && url.pathname === '/api/trash') return json(res, trashed())
       if (req.method === 'POST' && url.pathname === '/api/trash') { const { id } = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).parse(payload); stopRuns(id); trashRepo(id); return json(res, { ok: true }) }
