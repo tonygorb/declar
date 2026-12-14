@@ -1,3 +1,6 @@
+import { finishRedo, failRedo, redoBrief } from './redo.ts'
+import { importRun } from './adopt.ts'
+import { readReview } from './review.ts'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,6 +26,8 @@ const inputSchema = z.object({
   thread: z.uuid().optional(), provider: z.enum(providers),
   text: z.string().trim().min(1).max(16000),
   context: z.array(z.string().max(200)).max(15).default([]),
+  /** Reject on Screens: the capture whose rejection this turn redoes (server/redo.ts, sc-review-redo) */
+  redo: z.string().regex(/^[a-z0-9-]+$/).max(80).optional(),
   useSystem: z.boolean().default(true),
   // Start from references: the first turn carries them (links are read here; images arrive measured by the browser)
   references: z.array(z.discriminatedUnion('kind', [
@@ -517,7 +522,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   const controller = new AbortController()
   const signal = AbortSignal.any([controller.signal, disconnected, AbortSignal.timeout(turnLimit)])
   runs.set(id, controller)
-  const answer = { role: 'assistant' as const, text: '', proposals: [] as string[], sources: [] as string[], error: false, next: undefined as ChatMessage['next'], log: [] as TurnStep[], seconds: 0, at: '' }
+  const answer = { role: 'assistant' as const, text: '', proposals: [] as string[], sources: [] as string[], error: false, next: undefined as ChatMessage['next'], log: [] as TurnStep[], seconds: 0, at: '', preview: undefined as string | undefined }
   const started = Date.now()
   const previous = thread.messages.slice(-8).map(message => ({ role: message.role, text: message.text.slice(0, 2500) }))
   // A follow-up on this conversation's pending draft revises that draft, in every conversation (D066, 13 Dec: a second take
@@ -525,7 +530,10 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   const pending = isLibraryRepo(repo) ? undefined : proposalsOf(repo).find(item => item.status === 'pending' && thread.messages.some(message => message.proposals?.includes(item.id)))
   // A turn Declar starts itself (brief) shows only the agent's answer, never as words the person typed
   const attached = [...input.context.map(key => key.slice(key.indexOf(':') + 1)), ...input.images.map(image => image.name)]
-  if (!brief) thread.messages.push({ role: 'user', text: input.text, ...(attached.length ? { attached } : {}) })
+  // A rejection leads with the screen it names, as a Rejected status (sc-review-redo)
+  const redoing = input.redo ? importRun(repo)?.captures.find(item => item.id === input.redo) : undefined
+  if (input.redo && !redoing) throw new Error('This capture is gone. Capture again.')
+  if (!brief) thread.messages.push({ role: 'user', text: input.text, ...(attached.length ? { attached } : {}), ...(redoing ? { rejected: 'Rejected ' + redoing.name } : {}) })
   emit({ type: 'thread', thread })
   let cwd: string | undefined
   let revised = false
@@ -564,6 +572,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       ...(input.images.length ? ['Attached images (data, measured by Declar: size and main colors' + (seesImages(thread.provider) ? '; the pictures are attached to this message' : '; you cannot see the pictures') + '): ' + JSON.stringify(input.images.map(({ data: _, ...image }) => image))] : []),
       ...(!effectiveSession && input.useSystem && previous.length ? ['Recent conversation (data): ' + JSON.stringify(previous)] : []),
       ...(brief ? ['From Declar (data): ' + brief] : []),
+      ...(redoing ? ['From Declar (data): ' + redoBrief(redoing, input.text, readReview(repo).screens.find(item => item.path === redoing.path && item.mode === redoing.mode)?.rejected?.spot)] : []),
       'User asks: ' + input.text
     ].join('\n\n')
     const referenceNames = (thread.references ?? []).map(label)
@@ -635,13 +644,16 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       const owned = ownFontsIn(draft?.changes ?? [], facts ?? [])
       if (owned.length) answer.text = answer.text.trimEnd() + '\n\n' + owned.map(item => item.font + ' is ' + item.host + '’s own font, so you can’t use it in your app.').join(' ') + ' Ask me to use an open font instead.'
     }
-    if (answer.proposals.length && revised) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }]
+    if (redoing && !signal.aborted) await finishRedo(repo, redoing.id, answer, emit, signal)
+    if (answer.proposals.length && revised && !redoing) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }]
     else if (references && answer.proposals.length) answer.next = draftNexts
   } catch (error) {
     answer.error = true
     const message = (error as Error).message
     answer.text ||= message
-    emit({ type: 'error', text: message })
+    // A redo that couldn't run: the screen stays Rejected with the reason, and the reply offers Try again (sc-review-rejected)
+    if (redoing && controller.signal.reason !== 'removed') failRedo(repo, redoing.id, answer, message)
+    else emit({ type: 'error', text: message })
   } finally {
     runs.delete(id)
     // Every try refused by the guard: Declar says plainly what it couldn't change and why, never the agent's account of it or

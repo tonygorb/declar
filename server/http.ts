@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { chooseFolder, folderInfo, localRepos } from './folders.ts'
 import { blankPlace, createBlank, createFolder } from './blank.ts'
 import { clonePlace, cloneRepo, githubOwnerRepos, githubOwners, githubRepos, githubRepo } from './github.ts'
-import { adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, retryCapture, scan, startImport, stopImport } from './adopt.ts'
+import { adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, retryCapture, scan, startImport, stopImport, update as setCapture } from './adopt.ts'
 import { checkAfterImport, codeOf, draftCodeTokens, fixFinding, lastCheck, noteDecision, runCheckLive } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
@@ -17,7 +17,7 @@ import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import { providers, signInCommands, type Repo } from '../shared/workspace.ts'
 import { compose, connections, pickAgent, stopRun, stopRuns } from './composer.ts'
-import { codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMain } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
@@ -25,7 +25,8 @@ import { outsideTools, usageOf } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { allRuns, limitsOf } from './usage.ts'
 import { crop, readPng } from './compare.ts'
-import { approveAll, approveScreen, baselineFile, rejectScreen, reviewFile, reviewOf } from './review.ts'
+import { approveAll, approveScreen, baselineFile, clearRejected, headCommit, rejectScreen, reviewFile, reviewOf } from './review.ts'
+const pendingIds = (repo: Repo) => proposalsOf(repo).filter(item => item.status === 'pending').map(item => item.id)
 import { afterApply, answerLibrary, duplicateLibrary, keepLibraryToken, olderRelease, updateLibrary, updatePreview, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
 function json(res: ServerResponse, value: unknown, status = 200) {
@@ -174,7 +175,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           // 14 Dec 08:50, option A): the captures already there are approved, and review.json is written then
           if (run?.status === 'done' && workspace(repo).proposals.some(item => item.id === run.proposal && item.status === 'applied') && !existsSync(join(repo.path, reviewFile)))
             try { approveAll(repo, run.captures, getSettings().profile.name || undefined) } catch { /* a capture that can't be read stays without a state */ }
-          return json(res, { run, detail: importDetail(repo), review: run ? reviewOf(repo, run.captures) : undefined })
+          return json(res, { run, detail: importDetail(repo), review: run ? reviewOf(repo, run.captures, pendingIds(repo)) : undefined })
         }
         if (action === 'check') return json(res, lastCheck(repo))
         if (action === 'usage') {
@@ -268,6 +269,19 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'figma-answer') { const input = z.object({ id: z.uuid(), ask: z.enum(['modes', 'hidden']), value: z.string().max(20) }).parse(payload); return json(res, answerUpload(repo, input.id, input.ask, input.value)) }
         if (action === 'import-retry') return json(res, retryCapture(repo, z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload).id))
         if (action === 'import-again') { const input = z.object({ thread: z.uuid().optional(), behind: z.boolean().optional() }).parse(payload ?? {}); return json(res, captureAgain(repo, input.thread, input.behind)) }
+        if (action === 'screen-apply') {
+          // Approve and apply on a redo (sc-review-redo): the draft is applied, its preview capture becomes the baseline, and the
+          // screen is captured again in the app (design answer 14 Dec 09:20)
+          const { id } = z.object({ id: z.string().regex(/^[a-z0-9-]+$/) }).parse(payload)
+          const run = importRun(repo), capture = run?.captures.find(item => item.id === id)
+          if (!run || !capture?.redo?.proposal) throw new Error('This redo is gone. Capture again.')
+          decideProposal(repo, capture.redo.proposal, 'apply')
+          if (capture.redo.file && capture.redo.pixels) approveScreen(repo, { ...capture, file: capture.redo.file, pixels: capture.redo.pixels, commit: headCommit(repo) }, getSettings().profile.name || undefined)
+          else clearRejected(repo, capture)
+          setCapture(repo, id, { redo: undefined })
+          try { retryCapture(repo, id) } catch { /* already capturing: that capture takes it */ }
+          return json(res, { review: reviewOf(repo, importRun(repo)!.captures, pendingIds(repo)), workspace: workspace(repo) })
+        }
         if (action === 'screen-approve' || action === 'screen-reject') {
           // A person approves or rejects a screen In review (sc-review-compare, sc-review-reject)
           const input = z.object({ id: z.string().regex(/^[a-z0-9-]+$/), note: z.string().max(2000).optional(), spot: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional() }).parse(payload)
@@ -276,7 +290,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           const by = getSettings().profile.name || undefined
           if (action === 'screen-approve') approveScreen(repo, capture, by)
           else rejectScreen(repo, capture, input.note ?? '', input.spot, by)
-          return json(res, { review: reviewOf(repo, run.captures) })
+          return json(res, { review: reviewOf(repo, run.captures, pendingIds(repo)) })
         }
         if (action === 'import-question') { const input = z.object({ id: z.string().max(200), answer: z.string().max(40) }).parse(payload); return json(res, answerQuestion(repo, input.id, input.answer)) }
         if (action === 'check') {

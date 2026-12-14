@@ -27,6 +27,8 @@ export type Reference = { kind: 'link'; url: string } | { kind: 'image'; name: s
 export type ChatMessage = { role: 'user' | 'assistant'; text: string; attached?: string[]; proposals?: string[]; sources?: string[]; error?: boolean; steps?: TurnStep[]; question?: TurnQuestion; next?: TurnNext[]
   // An agent run's record: the steps it took ("see what I did") and how long it ran
   log?: TurnStep[]; seconds?: number; at?: string
+  /** A rejection sent to Declar (sc-review-redo): the screen it names leads the message as a Rejected status */ rejected?: string
+  /** A redo's draft, captured in a preview copy: its card's footer (sc-review-redo) */ preview?: string
   /** The run line's verb when it isn't "Done": "Captured 8 screens in 38s" (sc-review-changed); its steps ran the app */ done?: string
   /** Declar's message about an import, written out again from these when read (shared/changes.ts summaryText) */ facts?: SummaryFacts }
 export type Thread = { id: string; title: string; provider: Provider; session?: string; messages: ChatMessage[]; created: string; kind?: 'references' | 'library' | 'figma' | 'move-in'; references?: Reference[]; facts?: unknown[] }

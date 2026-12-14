@@ -65,9 +65,9 @@ export type Running = { url: string; child: ChildProcess; stop: () => void }
 const ansi = /\u001b\[[0-9;]*[A-Za-z]/g
 
 /** Starts the dev script and resolves with the address it prints, once it answers. Rejects with the reason it stopped. */
-export function startApp(repo: Repo, dev: DevScript, signal: AbortSignal, timeout = 60000): Promise<Running> {
+export function startApp(repo: Repo, dev: DevScript, signal: AbortSignal, timeout = 60000, env: Record<string, string> = {}): Promise<Running> {
   return new Promise((resolve, reject) => {
-    const child = spawn(dev.manager, ['run', dev.script], { cwd: repo.path, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: 'none', FORCE_COLOR: '0', CI: '1' } })
+    const child = spawn(dev.manager, ['run', dev.script], { cwd: repo.path, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: 'none', FORCE_COLOR: '0', CI: '1', ...env } })
     let output = '', settled = false
     const stop = () => { try { if (child.pid) process.kill(-child.pid, 'SIGTERM') } catch { child.kill('SIGTERM') } }
     // The error carries the output, which the conversation folds under "see what I did" (build questions, 13 Dec 17:32)

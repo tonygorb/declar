@@ -26,6 +26,7 @@ import { browser, captureDir, devScript, devScripts, heldPort, installPackages, 
 import { baselineFile, baselineFindings, headCommit, readReview, reviewOf, sinceCapture } from './review.ts'
 import { changePrompt, changesSince, changeText, crop, diffBox, readPng, readSaid, type Compare, type Said } from './compare.ts'
 import { textTurn } from './composer.ts'
+import type { Redo } from './redo.ts'
 import { seesImages, type Provider } from '../shared/workspace.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
 
@@ -307,7 +308,8 @@ export type Capture = { id: string; name: string; path: string; mode: string; st
   /** The capture record the review loop reads (design, D103; server/review.ts): the repo's HEAD when
    *  the screen was captured, when, and its pixels' fingerprint (pixelsOf) */
   commit?: string; at?: string; pixels?: string
-  /** A screen In review: before and after, kept with the capture (sc-review-compare) */ compare?: Compare }
+  /** A screen In review: before and after, kept with the capture (sc-review-compare) */ compare?: Compare
+  /** Declar's redo of a rejection (sc-review-redo, sc-review-rejected; server/redo.ts) */ redo?: Redo }
 export type Question = { id: string; kind: 'mode' | 'fontsize' | 'type'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string; values?: number; where?: string; /** kind type: the token the import brings, held until the answer */ token?: Token }
 export type ImportRun = {
   thread: string; started: string; finished?: string
@@ -602,7 +604,7 @@ function variantProbe(repo: Repo, component: { source: string; name: string }) {
   try { const found = componentDoc(repo, component.source, component.name)?.variants; return found ? { variants: { words: found.words, fallback: found.fallback } } : {} } catch { return {} }
 }
 
-function probeFor(repo: Repo, run: ImportRun): { probe: Probe; findings: Finding[] } {
+export function probeFor(repo: Repo, run: ImportRun): { probe: Probe; findings: Finding[] } {
   const { system } = readSystem(repo)
   let after = system
   try { const item = workspace(repo).proposals.find(p => p.id === run.proposal); if (item?.status === 'pending') after = applyChanges(system, item.changes) } catch { /* the system as it is */ }
@@ -735,7 +737,7 @@ async function compareScreens(repo: Repo, changed: Capture[], provider: Provider
   }
 }
 
-function update(repo: Repo, id: string, patch: Partial<Capture>) {
+export function update(repo: Repo, id: string, patch: Partial<Capture>) {
   const run = importRun(repo)!
   const item = run.captures.find(c => c.id === id)
   if (!item) return

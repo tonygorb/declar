@@ -62,7 +62,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   // provider: the agent just picked for this message (D068), before the picked one reaches state
   // apart: a conversation of its own, so its draft is never folded into another's (a Check finding handed to Declar)
   // images: screenshots attached in the composer, as Declar measured them (D101)
-  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider, apart?: boolean, images?: (Extract<Reference, { kind: 'image' }> & { data?: string })[]) => {
+  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider, apart?: boolean, images?: (Extract<Reference, { kind: 'image' }> & { data?: string })[], redo?: string) => {
     if (!repo || !text.trim() || active.current || (isExample(repo) && !isPublic)) return
     const controller = new AbortController()
     active.current = controller
@@ -82,7 +82,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
       if (event.type === 'proposal') { if (!current.drafted.includes(event.id)) current = { ...current, drafted: [...current.drafted, event.id] }; refresh() }
       setRun(current)
     }
-    try { await api.compose(repo, { thread: fresh ? undefined : thread?.id, provider: provider ?? engine, text, useSystem: true, context, ...(references ? { references } : {}), ...(images?.length ? { images } : {}) }, update, controller.signal) }
+    try { await api.compose(repo, { thread: fresh ? undefined : thread?.id, provider: provider ?? engine, text, useSystem: true, context, ...(references ? { references } : {}), ...(images?.length ? { images } : {}), ...(redo ? { redo } : {}) }, update, controller.signal) }
     catch (issue) { current = controller.signal.aborted ? { ...current, stopped: true } : { ...current, error: (issue as Error).message } }
     finally {
       active.current = null
@@ -183,7 +183,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
   const lastAssistant = messages.map(m => m.role).lastIndexOf('assistant')
   const turns: ReactNode[] = messages.map((message, index) => {
     // A sent message keeps the tokens it carried, as chips that can't be removed (sc-references-draft-revised)
-    if (message.role === 'user') return <div className="d-you" key={index}>{!!message.attached?.length && <div className="yc">{message.attached.map(name => <span className="d-chip" key={name}>{name}</span>)}</div>}<Linked text={message.text} links={referenceLinks(thread?.references)} /></div>
+    if (message.role === 'user') return <div className="d-you" key={index}>{!!message.attached?.length && <div className="yc">{message.attached.map(name => <span className="d-chip" key={name}>{name}</span>)}</div>}{message.rejected && <><span className="d-status no" style={{ font: 'inherit' }}>{message.rejected}</span>: </>}<Linked text={message.text} links={referenceLinks(thread?.references)} /></div>
     const showRun = last && last.thread === thread?.id && index === lastAssistant && !run
     const seconds = message.seconds ?? (showRun ? last.seconds : undefined)
     return <div className="d-turn" key={index}>
@@ -194,7 +194,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
         : <div className="d-ans"><Reply text={message.text} system={system ?? workspace.system} onToken={onToken} /></div>}
       {message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} done={message.done} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
       {extra?.(showsNext(messages, index, !!run) ? message : { ...message, next: undefined }, 'after')}
-      {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
+      {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} preview={message.preview} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
     </div>
   })
   if (run) {

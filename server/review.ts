@@ -26,7 +26,8 @@ export type Review = z.infer<typeof reviewSchema>
 export type ScreenReview = z.infer<typeof screen>
 export type ReviewState = 'approved' | 'in-review' | 'rejected'
 /** What a capture record carries for the review (server/adopt.ts Capture) */
-export type Captured = { path: string; mode: string; status: string; file?: string; commit?: string; pixels?: string; marks?: { findings: { label: string }[] } }
+export type Captured = { path: string; mode: string; status: string; file?: string; commit?: string; pixels?: string; marks?: { findings: { label: string }[] }
+  /** Declar's redo of a rejection (server/redo.ts): its pending draft puts the screen back In review */ redo?: { proposal?: string; failed?: string } }
 
 /** The repo's HEAD, or undefined in a repo with no commit yet */
 export function headCommit(repo: Pick<Repo, 'path'>) {
@@ -131,14 +132,31 @@ export function approveAll(repo: Pick<Repo, 'id' | 'path'>, captures: (Captured 
   for (const capture of captures) if (capture.status === 'done' && capture.file && capture.pixels && !known.some(item => same(item, capture))) approveScreen(repo, capture, by)
 }
 
-/** What Screens reads: each capture's state, and the commits since the last capture (sc-review-behind) */
-export function reviewOf(repo: Pick<Repo, 'path'>, captures: (Captured & { id: string })[]) {
+/** Approve and apply on a redo whose preview couldn't run (design answer 14 Dec 09:20, 1): the draft is applied and the screen
+ *  captured in the app, so the rejection no longer stands; the next capture is In review against the approved baseline */
+export function clearRejected(repo: Pick<Repo, 'path'>, capture: Pick<Captured, 'path' | 'mode'>) {
+  const review = readReview(repo)
+  writeReview(repo, { version: 1, screens: review.screens.map(item => same(item, capture) ? { path: item.path, mode: item.mode, ...(item.approved ? { approved: item.approved } : {}) } : item) })
+}
+
+/** What Screens reads: each capture's state, and the commits since the last capture (sc-review-behind). A rejected screen whose
+ *  redo drafted a change still pending is back In review (sc-review-redo); one whose redo couldn't run stays Rejected with its
+ *  reason (sc-review-rejected). notes: each rejected screen's note, spot and time, pinned on After. */
+export function reviewOf(repo: Pick<Repo, 'path'>, captures: (Captured & { id: string })[], pending: string[] = []) {
   let review: Review
-  try { review = readReview(repo) } catch { return { states: {}, since: undefined, known: false } }
+  try { review = readReview(repo) } catch { return { states: {}, notes: {}, since: undefined, known: false } }
   const states: Record<string, ReviewState> = {}
-  for (const capture of captures) { const state = reviewState(review, capture); if (state) states[capture.id] = state }
+  const notes: Record<string, { note: string; at: string; spot?: { x: number; y: number } }> = {}
+  for (const capture of captures) {
+    const state = reviewState(review, capture)
+    if (!state) continue
+    const redone = state === 'rejected' && !!capture.redo?.proposal && !capture.redo.failed && pending.includes(capture.redo.proposal)
+    states[capture.id] = redone ? 'in-review' : state
+    const rejected = state === 'rejected' && review.screens.find(item => same(item, capture))?.rejected
+    if (rejected) notes[capture.id] = { note: rejected.note, at: rejected.at, ...(rejected.spot ? { spot: rejected.spot } : {}) }
+  }
   let since: ReturnType<typeof sinceCapture>
   try { since = sinceCapture(repo, captures, 5) } catch { since = undefined }
   // The project has review states at all: Screens keeps its review filters while a capture runs (usability review-7654ad5)
-  return { states, since, known: review.screens.length > 0 }
+  return { states, notes, since, known: review.screens.length > 0 }
 }

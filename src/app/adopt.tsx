@@ -1,6 +1,7 @@
 // Import from code (build step 6), from the design: the import thread in the conversation (steps, the ask
 // before Declar runs anything, a labeled Stop, questions only where Declar can't decide), the project's Screens (every
 // captured page with its findings, one capture marked with what it uses) and the import's own proposal page.
+import { ago } from './pages.tsx'
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Capture, ImportRow, ImportRun } from '../../server/adopt.ts'
 import type { reviewOf, ReviewState } from '../../server/review.ts'
@@ -333,7 +334,8 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
 }
 
 // ---------- One capture, marked with what it uses: components numbered, findings lettered (D031)
-export function ScreenPage({ workspace, state, id, checks, onFix }: { workspace: Workspace; state: ImportState; id: string; checks?: string; onFix: (ids: string[]) => Promise<void> }) {
+export function ScreenPage({ workspace, state, id, checks, onFix, onRedo }: { workspace: Workspace; state: ImportState; id: string; checks?: string; onFix: (ids: string[]) => Promise<void>
+  /** Reject starts Declar's redo at once, in the conversation open (design answer 14 Dec 09:20, 3) */ onRedo: (id: string, note: string) => void }) {
   const { run } = state
   const [on, setOn] = useState('')
   const [drafting, setDrafting] = useState(false)
@@ -343,7 +345,12 @@ export function ScreenPage({ workspace, state, id, checks, onFix }: { workspace:
   if (!run || !item) return <><PageHead title="Screens" up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={run === undefined ? '' : 'This capture is gone. Capture again.'} /><div className="body" /></>
   const marks = item.marks ?? { title: '', tokens: [], components: [], findings: [] }
   // In review with its before and after: the compare page (sc-review-compare)
-  if (state.review?.states[item.id] === 'in-review' && item.compare && item.file) return <ScreenCompare repo={repo} run={run} item={item} compare={item.compare} checks={checks} onDone={state.load} />
+  const shared = { repo, run, item, checks, onDone: state.load, onRedo: (note: string) => onRedo(item.id, note) }
+  // Redone by Declar from the note, not applied yet (sc-review-redo); rejected and not redone (sc-review-rejected)
+  const redone = item.redo?.proposal && workspace.proposals.some(p => p.id === item.redo!.proposal && p.status === 'pending') ? item.redo : undefined
+  if (state.review?.states[item.id] === 'in-review' && redone && item.file) return <ScreenCompare {...shared} compare={item.compare} redo={redone} onApplied={state.load} />
+  if (state.review?.states[item.id] === 'in-review' && item.compare && item.file) return <ScreenCompare {...shared} compare={item.compare} />
+  if (state.review?.states[item.id] === 'rejected' && item.compare && item.file) return <ScreenCompare {...shared} compare={item.compare} rejected={state.review.notes[item.id]} />
   const pending = workspace.proposals.find(p => p.id === run.proposal && p.status === 'pending')
   const system: System = pending ? safeApply(workspace.system, pending) : workspace.system
   const siblings = run.captures.filter(c => c.path === item.path && c.status === 'done')
@@ -380,7 +387,8 @@ export function ScreenPage({ workspace, state, id, checks, onFix }: { workspace:
 }
 const reviewApi = {
   approve: (repo: string, id: string) => request<{ review: ReviewInfo }>(scope(repo) + '/screen-approve', { id }),
-  reject: (repo: string, id: string, note: string, spot?: { x: number; y: number }) => request<{ review: ReviewInfo }>(scope(repo) + '/screen-reject', { id, note, ...(spot ? { spot } : {}) })
+  reject: (repo: string, id: string, note: string, spot?: { x: number; y: number }) => request<{ review: ReviewInfo }>(scope(repo) + '/screen-reject', { id, note, ...(spot ? { spot } : {}) }),
+  apply: (repo: string, id: string) => request<{ review: ReviewInfo }>(scope(repo) + '/screen-apply', { id })
 }
 
 /** One file of "What changed", open by default as the frame draws it: its lines from git, with Declar's few words (sc-review-compare) */
@@ -395,7 +403,11 @@ function ChangedFileRow({ file, first }: { file: NonNullable<Capture['compare']>
 
 /** A screen In review: Before (Approved) and After side by side, the changed area outlined, why, and what changed; Approve makes
  *  After the baseline, Reject pins a note to a spot (sc-review-compare, sc-review-reject) */
-function ScreenCompare({ repo, run, item, compare, checks, onDone }: { repo: string; run: ImportRun; item: Capture; compare: NonNullable<Capture['compare']>; checks?: string; onDone: () => Promise<void> }) {
+function ScreenCompare({ repo, run, item, compare: compared, checks, onDone, onRedo, redo, onApplied, rejected }: { repo: string; run: ImportRun; item: Capture; compare?: Capture['compare']; checks?: string; onDone: () => Promise<void>
+  onRedo: (note: string) => void
+  /** Redone by Declar (sc-review-redo): Before is the rejected capture, After Declar's draft in a preview, Approve and apply */ redo?: NonNullable<Capture['redo']>; onApplied?: () => Promise<void>
+  /** Rejected and not redone (sc-review-rejected): the note stays pinned on After, Approve stays */ rejected?: ReviewInfo['notes'][string] }) {
+  const compare = redo ? { box: redo.box, commit: undefined, commits: 0, files: redo.files ?? [], why: redo.why ?? '', before: redo.before ?? item.mode, after: redo.after ?? item.mode, by: 'facts' as const } : compared!
   const [view, setView] = useState('Side by side')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -412,23 +424,36 @@ function ScreenCompare({ repo, run, item, compare, checks, onDone }: { repo: str
     setSpot({ x: Math.round((event.clientX - r.left) / r.width * 10000) / 100, y: Math.round((event.clientY - r.top) / r.height * 10000) / 100 })
   }
   const chg = box && <span className="chg" style={{ left: box.x + '%', top: box.y + '%', width: box.w + '%', height: box.h + '%' }} />
-  const lines = compare.files.reduce((n, f) => n + f.added + f.removed, 0)
-  const acts = <><button className="d-btn quiet" disabled={busy || rejecting} onClick={startReject}>Reject</button><button className="d-btn primary" disabled={busy || rejecting} onClick={() => void act(reviewApi.approve(repo, item.id))}>Approve</button></>
-  const line = <><span className="d-status rv">In review</span><span className="dim">&nbsp;· {compare.commit ? 'changed by ' + compare.commit.short + ', not made in Declar' : 'changed outside Declar, not committed yet'}</span></>
-  const before = <div className="cc"><div className="cl"><b>Before</b><small>Approved</small></div><div className="cv2"><div className="frame"><img className="shot" src={scope(repo) + '/baseline?id=' + item.id + '&v=' + encodeURIComponent(run.finished || run.started)} alt={item.name + ', approved'} />{chg}</div></div><div className="cf">{compare.before}</div></div>
-  const after = <div className="cc"><div className="cl"><b>After</b><small>{compare.commit?.short ?? 'Not committed'}</small></div><div className="cv2"><div className={cx('frame', rejecting && 'picking')} onClick={place}><img className="shot" src={captureSrc(repo, item, run)} alt={item.name} />{chg}
+  // A redo's lines are the lines it writes: one line replaced is "1 line" (sc-review-redo)
+  const lines = compare.files.reduce((n, f) => n + (redo ? f.added : f.added + f.removed), 0)
+  // Reject sends the note to Declar at once, in the conversation open (sc-review-redo): the screen is Rejected until the redo lands
+  const reject = (note: string, at: { x: number; y: number }) => act(reviewApi.reject(repo, item.id, note, at).then(() => onRedo(note.trim())))
+  const acts = <>{!rejected && <button className="d-btn quiet" disabled={busy || rejecting} onClick={startReject}>Reject</button>}
+    <button className="d-btn primary" disabled={busy || rejecting} onClick={() => void act(redo ? reviewApi.apply(repo, item.id).then(() => onApplied?.()) : reviewApi.approve(repo, item.id))}>{redo ? 'Approve and apply' : 'Approve'}</button></>
+  const line = redo ? <><span className="d-status rv">In review</span><span className="dim">&nbsp;· redone by Declar from your note · not applied yet</span></>
+    : rejected ? <><span className="d-status no">Rejected</span>{item.redo?.failed && <span className="dim">&nbsp;· not redone: {item.redo.failed}</span>}</>
+    : <><span className="d-status rv">In review</span><span className="dim">&nbsp;· {compare.commit ? 'changed by ' + compare.commit.short + ', not made in Declar' : 'changed outside Declar, not committed yet'}</span></>
+  const v = encodeURIComponent(run.finished || run.started)
+  const before = redo ? <div className="cc"><div className="cl"><b>Before</b><small>Rejected</small></div><div className="cv2"><div className="frame"><img className="shot" src={captureSrc(repo, item, run)} alt={item.name + ', rejected'} />{chg}</div></div><div className="cf">{compare.before}</div></div>
+    : <div className="cc"><div className="cl"><b>Before</b><small>Approved</small></div><div className="cv2"><div className="frame"><img className="shot" src={scope(repo) + '/baseline?id=' + item.id + '&v=' + v} alt={item.name + ', approved'} />{chg}</div></div><div className="cf">{compare.before}</div></div>
+  // A redo's After is Declar's draft, as the preview copy captured it, or why it couldn't (design answer 14 Dec 09:20, 1)
+  const shot = redo ? (redo.file ? <img className="shot" src={scope(repo) + '/capture?file=' + redo.file + '&v=' + encodeURIComponent(redo.at)} alt={item.name + ', Declar’s draft'} /> : <div className="tile wait"><div className="ph">Couldn’t preview this draft: {redo.unpreviewed}</div></div>)
+    : <img className="shot" src={captureSrc(repo, item, run)} alt={item.name} />
+  const after = <div className="cc"><div className="cl"><b>After</b><small>{redo ? 'Declar’s draft' : compare.commit?.short ?? 'Not committed'}</small></div><div className="cv2"><div className={cx('frame', rejecting && 'picking')} onClick={place}>{shot}{chg}
+    {rejected?.spot && !spot && <><span className="npin" style={{ left: rejected.spot.x * 100 + '%', top: rejected.spot.y * 100 + '%' }} />
+      <div className="note" style={{ left: 'clamp(0px, calc(' + rejected.spot.x * 100 + '% - 136px), calc(100% - 272px))', top: 'calc(' + rejected.spot.y * 100 + '% + 14px)' }}><div className="hd">Your note<small>{ago(rejected.at)}</small></div><div style={{ font: 'var(--type-body)' }}>{rejected.note}</div></div></>}
     {spot && <><span className="npin" style={{ left: spot.x + '%', top: spot.y + '%' }} />
       <div className="note" style={{ left: 'clamp(0px, calc(' + spot.x + '% - 136px), calc(100% - 272px))', top: 'calc(' + spot.y + '% + 14px)' }}><div className="hd">Why reject it?</div>
         <textarea className="ta" autoFocus value={note} maxLength={2000} placeholder="What should change" aria-label="Why reject it?" onChange={e => setNote(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setSpot(undefined) }} />
-        <div className="acts"><button className="d-btn" disabled={busy} onClick={() => { setSpot(undefined); setNote('') }}>Cancel</button><button className="d-btn primary" disabled={busy || !note.trim()} onClick={() => void act(reviewApi.reject(repo, item.id, note, { x: spot.x / 100, y: spot.y / 100 }))}>Reject</button></div></div></>}
+        <div className="acts"><button className="d-btn" disabled={busy} onClick={() => { setSpot(undefined); setNote('') }}>Cancel</button><button className="d-btn primary" disabled={busy || !note.trim()} onClick={() => void reject(note, { x: spot.x / 100, y: spot.y / 100 })}>Reject</button></div></div></>}
   </div></div><div className="cf">{compare.after}</div></div>
   return <>
     <PageHead title={item.name} up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={line} acts={acts} />
     <div className="body">
       <div className={cx('cmp', view !== 'Side by side' && 'solo')}>{view !== 'After' && before}{view !== 'Before' && after}</div>
       {error && <p className="d-err">{error}</p>}
-      <div className="blk"><div className="why">{compare.why}</div></div>
-      {compare.files.length > 0 && <div className="blk"><h2 className="s">What changed<small>{plural(compare.files.length, 'file')}, {plural(lines, 'line')}</small></h2>
+      <div className="blk"><div className="why">{redo && <small>Your note</small>}{compare.why}</div></div>
+      {compare.files.length > 0 && <div className="blk"><h2 className="s">{redo ? 'What changes' : 'What changed'}<small>{plural(compare.files.length, 'file')}, {plural(lines, 'line')}</small></h2>
         <div className="pfl">{compare.files.map((file, i) => <ChangedFileRow key={file.path} file={file} first={i === 0} />)}</div></div>}
     </div>
     {/* On a phone Reject and Approve sit in the change bar (sc-phone-change), the view switch just above it */}

@@ -225,7 +225,8 @@ function when(iso: string) {
 }
 
 // ---------- The card under Declar's reply (change_card): the change itself, then one line of values and what it reaches
-export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, shown }: { workspace: Workspace; proposal: Proposal; onReview: () => void; onReject: () => void; onUndo: () => void; shown?: boolean }) {
+export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, shown, preview }: { workspace: Workspace; proposal: Proposal; onReview: () => void; onReject: () => void; onUndo: () => void; shown?: boolean
+  /** A redo's draft (sc-review-redo): "Captured in a preview · back In review", reviewed on its screen, so the card says Pending */ preview?: string }) {
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" size={16} /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div>
     <span className="sp" /><button className="d-btn on-window" onClick={onUndo}>Undo</button></div>
   const applied = proposal.status === 'applied'
@@ -249,9 +250,9 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
         <div><small>{l2}</small><span>{stage.after.value}</span> <span className="dim">{stage.after.measured ? failRange(stage.after.measured) : ''}</span></div></div></> : null}
     <div className="vline">{stage?.now && stage.after ? <>{stage.key} <s>{stage.now.value}</s> → {stage.after.value}</> : token ? token.name + ' · ' + token.what : proposal.title + ' · ' + touches(proposal)}</div>
     <div className="cf">
-      {measured ? <><Icon name={ok ? 'check' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : <span>{touches(proposal)}</span>}
+      {preview && proposal.status === 'pending' ? <><Icon name="check" size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{preview}</span></> : measured ? <><Icon name={ok ? 'check' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : <span>{touches(proposal)}</span>}
       <span className="sp" />
-      {proposal.status === 'pending' && !shown ? <><button className="d-btn quiet" onClick={onReject}>Reject</button><button className="d-btn primary" onClick={onReview}>Review</button></>
+      {proposal.status === 'pending' && !shown && !preview ? <><button className="d-btn quiet" onClick={onReject}>Reject</button><button className="d-btn primary" onClick={onReview}>Review</button></>
         : proposal.status === 'pending' ? <span className={cx('d-status', st.cls)}>{st.label}</span> : <button className={cx('d-status', st.cls)} onClick={onReview} style={{ background: 'none' }}>{st.label}</button>}
     </div>
   </div>

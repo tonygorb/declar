@@ -169,7 +169,7 @@ export function resolveRepo(id: string) {
   return current
 }
 
-function readSource(repo: Repo) {
+export function readSource(repo: Repo) {
   const path = join(repo.path, systemFile)
   try {
     const raw = readFileSync(path, 'utf8')
@@ -263,7 +263,7 @@ export const dataDir = (repo: Repo) => join(dataPath, 'workspaces', repo.id)
 
 // The files a proposal's code changes edit, with their new text. Throws, before anything is written, when a line no longer
 // reads as it did when the change was drafted, or the path leaves the repo.
-function codeEdits(repo: Repo, changes: Change[]) {
+export function codeEdits(repo: Repo, changes: Change[]) {
   const out = new Map<string, string>()
   for (const change of changes) {
     if (change.kind !== 'code' || !change.value) continue

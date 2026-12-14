@@ -203,6 +203,8 @@ function App() {
   const conversation = useConversation(workspace, profile.provider, refresh, useCallback((end: RunEnd) => runEnded.current?.(end), []))
   const imports = useImport(workspace, conversation.show, refresh, conversation.thread?.id)
   const checker = useCheck(workspace, conversation.show, refresh)
+  // Reject on Screens starts Declar's redo at once, in the conversation open (design answer 14 Dec 09:20, 3; sc-review-redo)
+  const redo = (id: string, note: string) => { setPhoneTab('conv'); void conversation.send(note, [], undefined, undefined, false, undefined, id).then(() => imports.load()) }
   useMergedCheck(workspace, () => { void refresh(); void conversation.reload() })
   const files = useFileImport()
   // The open project's system file, the service and any agent at work are watched while the page is open (states.tsx)
@@ -465,6 +467,8 @@ function App() {
         // A new conversation's next steps (D086): review a pending change, fix a finding, or run Check
         else if (action.startsWith('review:')) review(action.slice(7))
         // Review Overview, Dark (sc-review-changed): the screen that changed, on Screens
+        // Try again on a redo that couldn't run (sc-review-rejected): the same note, sent again
+        else if (action.startsWith('redo:')) { const note = imports.review?.notes[action.slice(5)]?.note; if (note) redo(action.slice(5), note) }
         else if (action.startsWith('screen:')) go({ page: 'project', id: workspace.repo.id, area: 'screens', view: action.slice(7) })
         // A finding that asks first (build questions, "Demo Check, contrast fix"): its options carry the answer
         else if (action.startsWith('finding-choice:')) { const [choice, ...rest] = action.slice(15).split(':'); const f = checker.run?.findings.find(item => item.id === rest.join(':')); if (f) void checker.fix(f.id, choice).then(change => review(change.id), e => alert((e as Error).message)) }
@@ -528,7 +532,7 @@ function App() {
       const refsRun = conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references')
       if (fileRun) page = <>{bar}<div className="body"><ImportWorking run={fileRun} /></div></>
       else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onReview={review} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} /></>
-      else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label}
+      else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label} onRedo={redo}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)}
           onAgain={behind => { setOverlay(o => o === 'code-import' ? '' : o); // The import's own conversation stays as it was: with it open, Capture again opens its own
             // Capture from "Your app changed" says so in the conversation open, the import's own too (sc-review-changed)
