@@ -20,6 +20,7 @@ import { importCounts, summaryText, type SummaryFacts } from '../shared/changes.
 import { inSystemNames } from '../shared/figma-names.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
+import { withAliases } from './capture.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { headCommit, reviewOf, sinceCapture } from './review.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
@@ -595,7 +596,7 @@ function probeFor(repo: Repo, run: ImportRun): { probe: Probe; findings: Finding
   const { system } = readSystem(repo)
   let after = system
   try { const item = workspace(repo).proposals.find(p => p.id === run.proposal); if (item?.status === 'pending') after = applyChanges(system, item.changes) } catch { /* the system as it is */ }
-  const vars = Object.fromEntries(Object.keys(after.tokens).map(key => [cssName(key), key]))
+  const vars = withAliases(Object.fromEntries(Object.keys(after.tokens).map(key => [cssName(key), key])), sources(repo).filter(file => /\.(css|scss|less)$/i.test(file.path)).map(file => file.text))
   const builtIn: Record<string, string> = { button: 'button, [role="button"], .btn, .button', input: 'input:not([type="hidden"]), textarea', select: 'select, [role="combobox"]', card: '[class*="card"]', badge: '[class*="badge"], [class*="tag"], [class*="chip"]', toggle: '[role="switch"], input[type="checkbox"]' }
   const components = Object.values(after.components).map(c => ({ name: c.name, selector: builtIn[c.specimen ?? c.name.toLowerCase()] ?? '[class*="' + c.name.toLowerCase().replace(/[^a-z0-9-]/g, '') + '"]' }))
   const findings = check(after, sources(repo)).findings.filter(f => f.kind === 'hard-coded')

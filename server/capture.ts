@@ -186,15 +186,36 @@ export type Probe = { vars: Record<string, string>; components: { name: string; 
 export const viewport = { width: 1440, height: 900 }
 
 /** Pages linked from the first one, same origin, the first one first. Hash routes count as pages. */
+/** A page's path as capture keys it: a hash route is part of it ("/#/settings"), but "#/" alone is the page itself, so "/"
+ *  and "/#/" are one page (design questions, 14 Dec 09:00, D104) */
+export function pagePath(target: URL) {
+  return target.pathname + (target.hash.startsWith('#/') && target.hash !== '#/' ? target.hash : '')
+}
+
+/** The app's own custom properties that read a token's variable (`--blue: var(--action-primary)`) use that token too: they join
+ *  the probe's variables, through any chain of them, so a rule reading --blue counts for action.primary (design questions,
+ *  14 Dec 09:00, D104). Only a value that is one var() (a fallback allowed) is an alias. */
+export function withAliases(vars: Record<string, string>, css: string[]) {
+  const out = { ...vars }
+  const alias = new Map<string, string>()
+  for (const text of css) for (const m of text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(--[\w-]+)\s*:\s*var\(\s*(--[\w-]+)\s*(?:,[^;{}]*)?\)\s*(?:!important\s*)?(?=[;}])/g)) if (!Object.hasOwn(vars, m[1])) alias.set(m[1], m[2])
+  for (const name of alias.keys()) {
+    let at = name
+    for (let i = 0; i < 12 && alias.has(at) && !Object.hasOwn(vars, at); i++) at = alias.get(at)!
+    if (Object.hasOwn(vars, at)) out[name] = vars[at]
+  }
+  return out
+}
+
 export async function routes(page: any, url: string, limit: number): Promise<{ path: string; title: string }[]> {
   const origin = new URL(url).origin
   const links: { href: string; text: string }[] = await page.$$eval('a[href]', (anchors: HTMLAnchorElement[]) => anchors.map(a => ({ href: a.href, text: (a.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40) })))
-  const out = [{ path: new URL(url).pathname + new URL(url).hash, title: '' }]
+  const out = [{ path: pagePath(new URL(url)), title: '' }]
   for (const link of links) {
     let target: URL
     try { target = new URL(link.href) } catch { continue }
     if (target.origin !== origin || /\.(png|jpe?g|svg|pdf|zip|css|js|json|xml|txt|ico)$/i.test(target.pathname)) continue
-    const path = target.pathname + (target.hash.startsWith('#/') ? target.hash : '')
+    const path = pagePath(target)
     if (out.some(item => item.path === path)) continue
     out.push({ path, title: link.text })
     if (out.length >= limit) break

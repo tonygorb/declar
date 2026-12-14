@@ -17,6 +17,7 @@ import { href } from './route.ts'
 import { FloatBar, Mark, PageHead, cx } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
 import { TokenName } from './areas-parts.tsx'
+import { Empty } from './states.tsx'
 
 export type ImportDetail = {
   proposal: string; status: Proposal['status']; modes: string[]; newModes: string[]; source: ImportRun['source']
@@ -297,7 +298,7 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
   const repo = workspace.repo.id
   if (run === undefined) return <div className="body" />
   const states = state.review?.states ?? {}
-  const reviewed = Object.keys(states).length > 0
+  const reviewed = Object.keys(states).length > 0 || !!state.review?.known
   // D103: once screens carry review states, the filters are the states, and In review comes first (sc-review-changed)
   const stateOf: Record<string, ReviewState> = { 'In review': 'in-review', Approved: 'approved', Rejected: 'rejected' }
   const order = (c: Capture) => states[c.id] === 'in-review' ? 0 : states[c.id] === 'rejected' ? 1 : 2
@@ -312,15 +313,18 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
     <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={query} placeholder="Search screens" aria-label="Search screens" onChange={e => setQuery(e.target.value)} /></label>
     <button className="d-btn" aria-label="Capture again" disabled={busy(run)} onClick={() => void onAgain()}><Icon name="arrow-counter-clockwise" size={14} /><span className="lt">Capture again</span></button></div>
   return <>
-    <PageHead title="Screens" line={reviewed && !waiting ? reviewLine(run, states) : captureLine(run)} tools={tools || undefined} />
+    <PageHead title="Screens" line={reviewed && !waiting && !busy(run) ? reviewLine(run, states) : captureLine(run)} tools={tools || undefined} />
     <div className="body">
       {/* sc-review-behind: commits made outside Declar since the last capture; Capture runs Capture again, which asks first (D029) */}
       {since && !waiting && !busy(run) && <div className="behind"><Icon name="git-commit" size={16} /><span>Your app changed since the last capture</span>
-        <small>{plural(since.count, 'commit')}{since.commits[0] ? ' · ' + since.commits[0].short + ' ' + since.commits[0].subject : ''}</small><span className="sp" />
+        <small title={since.commits[0] ? since.commits[0].short + ' ' + since.commits[0].subject : undefined}>{plural(since.count, 'commit')}{since.commits[0] ? ' · ' + since.commits[0].short + ' ' + since.commits[0].subject : ''}</small><span className="sp" />
         <button className="d-btn primary" onClick={() => void onAgain(true)}>Capture</button></div>}
       {!run ? <div className="d-empty"><Icon name="app-window" /><span>Declar captures your app’s pages when it imports from code.</span><span className="sp" /><button className="d-btn on-window" onClick={onImport}>Import from code</button></div>
         : waiting && !run.captures.length ? <div className="sgrid">{[0, 1, 2, 3].map(i => <div className="sitem" key={i}><div className="tile wait"><div className="ph" /></div><div className="meta"><b>&nbsp;</b></div></div>)}</div>
         : !run.captures.length ? <div className="d-empty"><Icon name="app-window" /><span>{run.steps.some(s => s.text === 'Skipped screens') ? 'Screens were skipped for this import.' : 'No pages were captured.'}</span><span className="sp" /><button className="d-btn on-window" onClick={() => void onAgain()}>Capture again</button></div>
+        // Nothing to show under a search or a filter: the app's Empty, as Tokens and Components (design answer 14 Dec 08:50)
+        : !items.length && query ? <Empty icon="magnifying-glass" text={'No screens match “' + query + '”.'} action="Clear" onAction={() => setQuery('')} />
+        : !items.length && stateOf[filter] ? <Empty icon="app-window" text={{ 'In review': 'No screens in review.', Approved: 'No approved screens.', Rejected: 'No rejected screens.' }[filter]!} action="Show all" onAction={() => setFilter('All')} />
         : <div className="sgrid">{items.map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}</div>}
       {state.error && !waiting && <p className="d-err" style={{ marginTop: 16 }}>{state.error}</p>}
     </div>

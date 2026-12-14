@@ -127,10 +127,11 @@ export function approveAll(repo: Pick<Repo, 'id' | 'path'>, captures: (Captured 
 /** What Screens reads: each capture's state, and the commits since the last capture (sc-review-behind) */
 export function reviewOf(repo: Pick<Repo, 'path'>, captures: (Captured & { id: string })[]) {
   let review: Review
-  try { review = readReview(repo) } catch { return { states: {}, since: undefined } }
+  try { review = readReview(repo) } catch { return { states: {}, since: undefined, known: false } }
   const states: Record<string, ReviewState> = {}
   for (const capture of captures) { const state = reviewState(review, capture); if (state) states[capture.id] = state }
   let since: ReturnType<typeof sinceCapture>
   try { since = sinceCapture(repo, captures, 5) } catch { since = undefined }
-  return { states, since }
+  // The project has review states at all: Screens keeps its review filters while a capture runs (usability review-7654ad5)
+  return { states, since, known: review.screens.length > 0 }
 }

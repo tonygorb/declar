@@ -7,7 +7,7 @@ import { clonePlace, cloneRepo, githubOwnerRepos, githubOwners, githubRepos, git
 import { adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, retryCapture, scan, startImport, stopImport } from './adopt.ts'
 import { checkAfterImport, codeOf, draftCodeTokens, fixFinding, lastCheck, noteDecision, runCheckLive } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { createReadStream, readdirSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
 import { captureDir } from './capture.ts'
 import { basename, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,7 +23,7 @@ import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus
 import { outsideTools } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { allRuns, limitsOf } from './usage.ts'
-import { reviewOf } from './review.ts'
+import { approveAll, reviewFile, reviewOf } from './review.ts'
 import { afterApply, answerLibrary, duplicateLibrary, keepLibraryToken, olderRelease, updateLibrary, updatePreview, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
 function json(res: ServerResponse, value: unknown, status = 200) {
@@ -166,7 +166,14 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'agents') return json(res, agentsStatus(repo, outsideTools.map(tool => tool.name), url.searchParams.get('app') || undefined))
         if (action === 'scan') return json(res, scan(repo))
         if (action === 'home') return json(res, await homeOf(repo))
-        if (action === 'import') { const run = importRun(repo); return json(res, { run, detail: importDetail(repo), review: run ? reviewOf(repo, run.captures) : undefined }) }
+        if (action === 'import') {
+          const run = importRun(repo)
+          // An import applied before reviews existed gets its first baseline the first time Screens reads it (design answer
+          // 14 Dec 08:50, option A): the captures already there are approved, and review.json is written then
+          if (run?.status === 'done' && workspace(repo).proposals.some(item => item.id === run.proposal && item.status === 'applied') && !existsSync(join(repo.path, reviewFile)))
+            try { approveAll(repo, run.captures, getSettings().profile.name || undefined) } catch { /* a capture that can't be read stays without a state */ }
+          return json(res, { run, detail: importDetail(repo), review: run ? reviewOf(repo, run.captures) : undefined })
+        }
         if (action === 'check') return json(res, lastCheck(repo))
         if (action === 'code') return json(res, codeOf(repo))
         if (action === 'figma') return json(res, importFileDetail(repo, z.uuid().parse(url.searchParams.get('proposal'))))
