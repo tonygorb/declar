@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { hasRef, mergeDocuments, resolvePointers } from './pointers.ts'
 import { howChanged, mergeToken } from './reimport.ts'
 import { alias, color, isAlias, referencesIn, tokenTypes, typographyParts, valueSchemas, valueText, type TokenType } from './tokens.ts'
 
@@ -332,7 +333,8 @@ const flags = (node: { deprecated?: unknown; extensions?: unknown }) => ({
 })
 
 // Flattens a DTCG token tree into dot-path keys, keeping inherited $type.
-function collect(input: unknown, issues: string[], label = '', groups?: Map<string, Group>) {
+/** `root` is the document a value's JSON pointers read from ($ref, DTCG 2025.10): the file itself, or a resolver's sources together */
+function collect(input: unknown, issues: string[], label = '', groups?: Map<string, Group>, root: unknown = input) {
   const found = new Map<string, Raw>()
   if (!isObject(input)) { issues.push((label || 'The file') + ' is not a DTCG JSON object.'); return found }
   function walk(node: Record<string, unknown>, path: string[], inherited: unknown) {
@@ -340,7 +342,16 @@ function collect(input: unknown, issues: string[], label = '', groups?: Map<stri
     if (Object.hasOwn(node, '$value')) {
       const key = path.join('.')
       if (!id.safeParse(key).success || found.has(key)) issues.push((key || 'Root') + ' has an invalid or duplicate token name.')
-      else found.set(key, { type, value: node.$value, description: node.$description, deprecated: node.$deprecated, extensions: node.$extensions })
+      else {
+        // A value with JSON pointers is read through them; the pointers are kept as its source form, written back on export
+        let value = node.$value, extensions = node.$extensions
+        if (hasRef(value)) {
+          const read = resolvePointers(value, root)
+          if ('value' in read) { extensions = { ...(isObject(extensions) ? extensions : {}), 'org.declar.source': { $value: node.$value, read: read.value } }; value = read.value }
+          else issues.push(key + ': ' + read.error + '. It comes in as written.')
+        }
+        found.set(key, { type, value, description: node.$description, deprecated: node.$deprecated, extensions })
+      }
       return
     }
     // A group's own words and flags (D072), kept by its path
@@ -494,13 +505,21 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
   let modes = current
   const given: Record<string, string[]> = {}
   // Sources are inline token trees; a $ref to another file cannot be read from one dropped file.
+  // A value's JSON pointers read from every set's sources and this context's, as one document
+  const inline = (sources: unknown): unknown[] => (Array.isArray(sources) ? sources : []).flatMap(source => {
+    if (!isObject(source)) return []
+    const local = typeof source.$ref === 'string' ? /^#\/sets\/(.+)$/.exec(source.$ref) : null
+    return local ? (isObject(sets[local[1]]) ? inline((sets[local[1]] as Record<string, unknown>).sources) : []) : typeof source.$ref === 'string' ? [] : [source]
+  })
+  const everySet = Object.values(sets).flatMap(set => isObject(set) ? inline(set.sources) : [])
   const read = (sources: unknown, into: Map<string, Raw>, label: string) => {
+    const root = mergeDocuments([...everySet, ...inline(sources)])
     for (const source of Array.isArray(sources) ? sources : []) {
       if (isObject(source) && typeof source.$ref === 'string') {
         const local = /^#\/sets\/(.+)$/.exec(source.$ref)
         if (local && isObject(sets[local[1]])) read((sets[local[1]] as Record<string, unknown>).sources, into, label)
         else issues.push(label + ' points to ' + source.$ref + '. Export the tokens inline, or drop that file on its own.')
-      } else for (const [key, raw] of collect(source, issues, label, groups)) into.set(key, raw)
+      } else for (const [key, raw] of collect(source, issues, label, groups, root)) into.set(key, raw)
     }
   }
   const settings: Record<string, z.infer<typeof settingSchema>> = {}
@@ -543,6 +562,16 @@ function importResolver(doc: Record<string, unknown>, existing: System['tokens']
       if (name === first) { const found = new Map<string, Raw>(); read(sources, found, name); given[name] = [...found.keys()]; for (const [key, raw] of found) base.set(key, raw) }
       else { read(sources, perMode[name] = new Map(), name); given[name] = [...perMode[name].keys()] }
     }
+  }
+  // A mode's value read through JSON pointers keeps its source form on the token, under that mode
+  for (const [mode, map] of Object.entries(perMode)) for (const [key, raw] of map) {
+    const src = isObject(raw.extensions) ? raw.extensions['org.declar.source'] : undefined
+    const at = base.get(key)
+    if (!isObject(src) || !at) continue
+    const { 'org.declar.source': _, ...rest } = raw.extensions as Record<string, unknown>
+    map.set(key, { ...raw, extensions: Object.keys(rest).length ? rest : undefined })
+    const mine = isObject(at.extensions) && isObject(at.extensions['org.declar.source']) ? at.extensions['org.declar.source'] as Record<string, unknown> : {}
+    base.set(key, { ...at, extensions: { ...(isObject(at.extensions) ? at.extensions : {}), 'org.declar.source': { ...mine, modes: { ...(isObject(mine.modes) ? mine.modes : {}), [mode]: { $value: src.$value, read: src.read } } } } })
   }
   const tokens = build(base, perMode, existing, modes, issues, unread)
   const order = [...new Set([...base.keys(), ...Object.values(perMode).flatMap(map => [...map.keys()])])]
@@ -656,10 +685,21 @@ function entries(system: System, mode?: string, only?: (modes?: Record<string, u
     // A token's mode kept as written (D091 edge) is written as written in that mode, in the token's own entry
     ...Object.entries(system.tokens).filter(([key, token]) => !only || only({ ...token.modes, ...keptModesOf(system, key)?.modes })).map(([key, token]): Entry => {
       const part = keptModesOf(system, key)?.modes
-      return [key, token.type, mode && part && Object.hasOwn(part, mode) ? part[mode] : valueIn(token, mode), token.description, more(token)]
+      return [key, token.type, mode && part && Object.hasOwn(part, mode) ? part[mode] : pointerForm(token, mode) ?? valueIn(token, mode), token.description, more(token)]
     }),
     ...Object.entries(keptWhole(system)).filter(([, item]) => !only || only(item.modes)).map(([key, item]): Entry => [key, item.type, mode && item.modes && Object.hasOwn(item.modes, mode) ? item.modes[mode] : item.value, item.description, more(item)])
   ])
+}
+
+/** A value read through JSON pointers, written back as its source wrote it ($ref form, org.declar.source) while the token
+ *  still is the value it was read as (D096 follow-up) */
+function pointerForm(token: Token, mode?: string) {
+  const src = token.extensions?.['org.declar.source'] as { $value?: unknown; read?: unknown; modes?: Record<string, { $value?: unknown; read?: unknown }> } | undefined
+  if (!src) return undefined
+  const own = mode && token.modes && Object.hasOwn(token.modes, mode)
+  const at = own ? src.modes?.[mode!] : src
+  if (!at || !hasRef(at.$value) || !('read' in at)) return undefined
+  return JSON.stringify(normalize(token.type, at.read)) === JSON.stringify(valueIn(token, mode)) ? at.$value : undefined
 }
 
 /** One plain DTCG file with every token's value in `mode` (the first mode when not given). */

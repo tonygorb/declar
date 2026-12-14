@@ -358,8 +358,10 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
     <div className="lg39">{kept > 0 && <span><i className="a" /><b>{kept}</b> already tokens</span>}{c.newColors > 0 && <span><i className="b" /><b>{c.newColors}</b> become new tokens</span>}{c.changedColors > 0 && <span><i className="c" /><b>{c.changedColors}</b> change value</span>}{c.modeColors > 0 && <span><b>{c.modeColors}</b> {c.modeColors === 1 ? 'gets' : 'get'} {(detail.newModes.length === 1 ? 'a ' + detail.newModes[0] : detail.newModes.join(' and ')) + ' value'}</span>}
       <span className="sp" /><span className="dim">{detail.source.kind === 'css' ? plural(c.distinctColors, 'distinct color') + ' in ' + detail.source.file : detail.source.file}</span></div></div>
   const cols = 'minmax(0,1fr) ' + (modes.length > 1 ? modes.map(() => 'minmax(0,170px)').join(' ') : 'minmax(0,170px)') + ' minmax(0,0.8fr) 64px'
-  // A mode the system doesn't have yet is "if added" until the change is applied (sc-adopt-proposal-ready)
-  const head = (modes.length ? modes : ['Value']).map((m, i) => i > 0 && pending && !workspace.system.modes?.includes(m) ? m + ', if added' : m)
+  // A mode the system doesn't have yet is "if added" until the change is applied (sc-adopt-proposal-ready). In a first import
+  // every mode is new: the source's own mode names, in its order, no qualifier (build questions, 14 Dec 00:01)
+  const first = !Object.keys(workspace.system.tokens).length && !Object.keys(workspace.system.unread ?? {}).length
+  const head = (modes.length ? modes : ['Value']).map((m, i) => i > 0 && pending && !first && !workspace.system.modes?.includes(m) ? m + ', if added' : m)
   return <>
     <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} acts={acts || undefined} />
     <div className="body">

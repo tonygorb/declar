@@ -79,6 +79,19 @@
         "hex": "#262626"
       },
       "$description": "gray 90"
+    },
+    "50": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.552941,
+          0.552941,
+          0.552941
+        ],
+        "hex": "#8d8d8d"
+      },
+      "$description": "gray 50"
     }
   },
   "white": {
