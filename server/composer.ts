@@ -34,7 +34,7 @@ const inputSchema = z.object({
 })
 
 // D067: how a reply reads in the conversation (rendered by src/app/reply.tsx)
-const writing = 'Write in US English, for a narrow chat: lead with the answer and keep the whole reply under about 120 words unless the person asks for detail; keep paragraphs short, keep lists to one level, and put token, file and variable names in backticks. Never print the system file or raw JSON, and never name Declar’s tools: say what you did (searched, measured, drafted). When you end with a choice, give 2 or 3 short options on the last line as Options: first | second | third, the one you recommend first, and do not repeat them as prose.'
+const writing = 'Write in US English, for a narrow chat: lead with the answer and keep the whole reply under about 120 words unless the person asks for detail; keep paragraphs short, keep lists to one level, and put token, file and variable names in backticks. Never print the system file or raw JSON, and never name Declar’s tools: say what you did (searched, measured, drafted). When you end with a choice, give 2 or 3 short options on the last line as Options: first | second | third, the one you recommend first, and do not repeat them as prose. Never use Markdown tables: the conversation shows them as raw pipes. Give measurements as a short list or one sentence.'
 /** D067: the reply's last line "Options: a | b | c" as next-step buttons, the first recommended; the line leaves the text */
 export function closingChoice(text: string): { text: string; next: NonNullable<ChatMessage['next']> } | undefined {
   const choice = /\n*Options:[ \t]*([^\n]+?)\s*$/.exec(text)

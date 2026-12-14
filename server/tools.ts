@@ -245,7 +245,8 @@ function measureContrast(system: System, input: { id: string; candidate?: string
   if (measured.tokens[input.id].type !== 'color') throw new Error(input.id + ' is not a color, so Declar has nothing to measure.')
   if (role === 'surface') throw new Error(input.id + ' is a surface. Measure a text, line, icon or focus color on it instead.')
   // A line, border, icon or other color that isn't text: measured like a focus ring, against WCAG 1.4.11's 3 to 1 (non-text)
-  const pairs = role ? contrastPairs(measured).filter(pair => pair.fg === input.id) : nonText(measured, input.id)
+  // The same pairs Check counts (confirmed only, 14 Dec 00:52), so a step's surfaces and a finding's are one list (recheck 96b6286, 2)
+  const pairs = role ? contrastPairs(measured).filter(pair => pair.fg === input.id && pair.confirmed) : nonText(measured, input.id)
   const shown = (input.mode ? [input.mode] : modes.length ? modes : [''])
   return {
     id: input.id, candidate: input.candidate, need: pairs[0]?.need,
@@ -280,11 +281,13 @@ export function stepOf(name: string, input: any, result: any): TurnStep | undefi
       return { label: 'Read ' + input.id, detail }
     }
     case 'measure_contrast': {
-      const all = Object.entries(result.modes as Record<string, { surfaces: unknown[]; lowest: number; highest: number }>).filter(([, m]) => m.surfaces.length)
+      const all = Object.entries(result.modes as Record<string, { surfaces: { pass: boolean }[]; lowest: number; highest: number }>).filter(([, m]) => m.surfaces.length)
       if (!all.length) return undefined
       const [mode, m] = all.length === 1 ? all[0] : [undefined, { surfaces: all[0][1].surfaces, lowest: Math.min(...all.map(([, x]) => x.lowest)), highest: Math.max(...all.map(([, x]) => x.highest)) }]
       const range = m.lowest === m.highest ? m.lowest.toFixed(1) : m.lowest.toFixed(1) + ' to ' + m.highest.toFixed(1)
-      const where = m.surfaces.length + ' ' + (mode && mode !== 'default' ? mode + ' ' : '') + 'surface' + (m.surfaces.length === 1 ? '' : 's')
+      const below = all.length === 1 ? m.surfaces.filter(item => !item.pass).length : 0
+      // "4 Dark dimmed surfaces, 3 below 4.5": the finding's 3 are the failing part of the same list
+      const where = m.surfaces.length + ' ' + (mode && mode !== 'default' ? mode + ' ' : '') + 'surface' + (m.surfaces.length === 1 ? '' : 's') + (below && below < m.surfaces.length ? ', ' + below + ' below ' + result.need : '')
       return input.candidate
         ? { label: 'Tried ' + String(input.candidate).replace(/^\{|\}$/g, '') + ' on the same ' + m.surfaces.length, detail: range, bad: m.lowest < result.need }
         : { label: 'Measured ' + input.id + ' on ' + where, detail: range, bad: m.lowest < result.need }

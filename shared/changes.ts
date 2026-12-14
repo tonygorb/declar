@@ -80,7 +80,9 @@ export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: 
     return { icon: /\.(css|scss|less)$/.test(change.id) ? 'file-css' : 'file-code', name: change.id, what, kind: change.kind, index }
   }).filter(row => row.kind !== 'order' && row.kind !== 'setting' && row.kind !== 'library' && row.kind !== 'contrast-pairs')
 }
-const list = (items: string[]) => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0] ?? ''
+export const list = (items: string[]) => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0] ?? ''
+/** What a token gets in modes new to the system: "a brand_b_light value", or a plain list "a value in white, g10, g90 and g100" (recheck 96b6286, 4) */
+export const modeValue = (newModes: string[]) => newModes.length === 1 ? 'a ' + newModes[0] + ' value' : newModes.length ? 'a value in ' + list(newModes) : 'a new mode value'
 function valuesLine(system: Pick<System, 'modes' | 'settings'>, token: Token, id?: string) {
   const modes = modesOf(system)
   const one = modes.length < 2 || modes.every(m => shown(token, m) === shown(token, modes[0]))
@@ -250,12 +252,12 @@ export type SummaryFacts = { kind: string; /** D096: another version of the syst
 export function summaryText(f: SummaryFacts) {
   const known = f.replaced + f.moded + f.matching + f.clashes
   const lead = (f.kind === 'css' ? 'Your CSS defines ' : f.kind === 'js' ? (f.source ?? 'The package') + ' holds ' : 'Your tokens file holds ') + plural(f.colors, 'color') + (f.other ? ' and ' + plural(f.other, 'other token') : '') + (f.modes.length > 1 ? (f.kind === 'js' ? ', in ' + f.modes.length + ' themes' + (f.used?.length ? ', ' + f.used.length + ' used by your app (' + f.used.join(', ') + ')' : '') : ', in ' + f.modes.join(' and ')) : '') + '.'
-  const newModes = f.newModes.length === 1 ? 'a ' + f.newModes[0] : f.newModes.length ? f.newModes.join(' and ') : 'a new mode'
   // Same name, other value: said outright, never "updates the rest" (bug 2). Design's words (design questions, 02fd62c
   // labels): "326 of them are already tokens: 191 match, 6 get new values, 129 get a brand_b_light value. It adds 26."
   const parts = [f.matching && f.matching + (f.matching === 1 ? ' matches' : ' match'),
     f.replaced && (f.replaced === 1 ? '1 gets a new value' : f.replaced + ' get new values'),
-    f.moded && f.moded + (f.moded === 1 ? ' gets ' : ' get ') + newModes + ' value' + (f.newModes.length > 1 ? 's' : '')].filter(Boolean)
+    // Several new modes read as a plain list (recheck 96b6286, 4): "270 get a value in white, g10, g90 and g100"
+    f.moded && f.moded + (f.moded === 1 ? ' gets ' : ' get ') + modeValue(f.newModes)].filter(Boolean)
   const clash = f.clashes ? ' ' + plural(f.clashes, 'is', 'are') + ' another type, so I’ll ask before replacing ' + (f.clashes === 1 ? 'it.' : 'them.') : ''
   const plan = known ? ' ' + plural(known, 'is', 'are').replace(/^(\d+) /, '$1 of them ') + ' already tokens' + (parts.length ? ': ' + parts.join(', ') : '') + '.' + clash + (f.added ? ' It adds ' + f.added + '.' : '') : ' I’d bring them in as ' + plural(f.tokens, 'token') + '.'
   const kept = f.kept ? ' ' + plural(f.kept, 'value') + ' Declar can’t read yet ' + (f.kept === 1 ? 'comes' : 'come') + ' in as written.' : ''

@@ -4,7 +4,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Capture, ImportRow, ImportRun } from '../../server/adopt.ts'
 import { applyChanges, type Proposal, type System } from '../../shared/system.ts'
-import { importCounts } from '../../shared/changes.ts'
+import { importCounts, list, modeValue } from '../../shared/changes.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import './adopt.css'
@@ -346,6 +346,8 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
   if (!run || !detail) return <div className="body" />
   const open = run.questions.filter(q => !q.answer)
   const c = detail.counts
+  // A re-import's big number is the colors this change brings, the sum its line under it names and the header counts (recheck
+  // 96b6286, 3: Carbon said 576 over "22 new, 20 changed, 270 get modes"); a first import's is every color after it
   const totals = totalsAfter(workspace.system, proposal)
   const modes = detail.modes
   const pending = proposal.status === 'pending'
@@ -357,7 +359,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
   const kept = c.keptColors
   const bar = c.colors + kept > 0 && <div className="flow39">
     <div className="bar39">{kept > 0 && <i className="a" style={{ flex: kept }} />}{c.newColors > 0 && <i className="b" style={{ flex: c.newColors }} />}{c.changedColors > 0 && <i className="c" style={{ flex: c.changedColors }} />}</div>
-    <div className="lg39">{kept > 0 && <span><i className="a" /><b>{kept}</b> already tokens</span>}{c.newColors > 0 && <span><i className="b" /><b>{c.newColors}</b> become new tokens</span>}{c.changedColors > 0 && <span><i className="c" /><b>{c.changedColors}</b> change value</span>}{c.modeColors > 0 && <span><b>{c.modeColors}</b> {c.modeColors === 1 ? 'gets' : 'get'} {(detail.newModes.length === 1 ? 'a ' + detail.newModes[0] : detail.newModes.join(' and ')) + ' value'}</span>}
+    <div className="lg39">{kept > 0 && <span><i className="a" /><b>{kept}</b> already tokens</span>}{c.newColors > 0 && <span><i className="b" /><b>{c.newColors}</b> become new tokens</span>}{c.changedColors > 0 && <span><i className="c" /><b>{c.changedColors}</b> change value</span>}{c.modeColors > 0 && <span><b>{c.modeColors}</b> {c.modeColors === 1 ? 'gets' : 'get'} {modeValue(detail.newModes)}</span>}
       <span className="sp" /><span className="dim">{detail.source.kind === 'css' ? plural(c.distinctColors, 'distinct color') + ' in ' + detail.source.file : detail.source.file}</span></div></div>
   const cols = 'minmax(0,1fr) ' + (modes.length > 1 ? modes.map(() => 'minmax(0,170px)').join(' ') : 'minmax(0,170px)') + ' minmax(0,0.8fr) 64px'
   // A mode the system doesn't have yet is "if added" until the change is applied (sc-adopt-proposal-ready). In a first import
@@ -368,7 +370,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
     <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} acts={acts || undefined} />
     <div className="body">
       <div className="sum">
-        <div><b>{totals.colors}{detail.source.kind === 'css' && c.distinctColors > 0 && <s>{c.distinctColors} distinct</s>}</b><small>{c.changedColors || c.modeColors ? [plural(c.newColors, 'new color'), c.changedColors ? c.changedColors + ' changed' : '', c.modeColors ? c.modeColors + ' ' + (c.modeColors === 1 ? 'gets ' : 'get ') + (detail.newModes.length === 1 ? 'a ' + detail.newModes[0] : detail.newModes.join(' and ')) + ' value' : ''].filter(Boolean).join(', ') : 'color tokens'}</small></div>
+        <div><b>{c.changedColors || c.modeColors ? c.newColors + c.changedColors + c.modeColors : totals.colors}{detail.source.kind === 'css' && c.distinctColors > 0 && <s>{c.distinctColors} distinct</s>}</b><small>{c.changedColors || c.modeColors ? [plural(c.newColors, 'new color'), c.changedColors ? c.changedColors + ' changed' : '', c.modeColors ? c.modeColors + ' ' + (c.modeColors === 1 ? 'gets ' : 'get ') + modeValue(detail.newModes) : ''].filter(Boolean).join(', ') : 'color tokens'}</small></div>
         <div><b>{Math.max(1, modes.length)}{modes.length > 1 && <s>{modes.length < 3 ? modes.join(' and ') : modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1]}</s>}</b><small>{modes.length > 1 ? 'modes' : 'mode'}</small></div>
         <div><b>{totals.typography}{c.fontSizes > 0 && <s>{plural(c.fontSizes, 'size')} in the code</s>}</b><small>type tokens</small></div>
         <div><b>{totals.radius}{c.radii > 0 && <s>{c.radii} in the code</s>}</b><small>radius tokens</small></div>
@@ -381,7 +383,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
         <div className="pt imp" style={{ ['--wide' as string]: cols, ['--n' as string]: Math.max(1, modes.length) }}>
           {detail.areas.map(({ area, rows }) => <Fragment key={area}>
             <div className="gh"><span style={{ gridColumn: 'span 1' }}>{area}<small>{rows.length}</small></span>{head.map(h => <span className="hl" key={h}>{h}</span>)}<span className="hl wide">Now in the code</span><span className="hl r wide">Used</span></div>
-            {rows.map(row => <div className="tr" key={row.key}><span className="k"><TokenName text={row.key} />{row.status === 'changed' && <small className="dim"> · changes</small>}{row.status === 'mode' && <small className="dim"> · adds {detail.newModes.join(' and ')}</small>}</span>
+            {rows.map(row => <div className="tr" key={row.key}><span className="k"><TokenName text={row.key} />{row.status === 'changed' && <small className="dim"> · changes</small>}{row.status === 'mode' && <small className="dim"> · adds {list(detail.newModes)}</small>}</span>
               {(modes.length > 1 ? modes : ['']).map((m, i) => <span key={m || i} className={cx('cell', i > 0 && 'dimhx')} title={row.values[i]}>{row.values[i] || (row.previews?.[i] && row.previews[i]!.kind !== 'plain') ? row.swatches[i] ? <span className="hx2"><i style={{ background: row.swatches[i] }} />{row.values[i]}</span>
                 : row.previews?.[i] && row.previews[i]!.kind !== 'plain' && row.previews[i]!.kind !== 'color' ? <span className="hx2 pv"><PreviewTile preview={row.previews[i]!} />{row.values[i]}</span> : row.values[i] : <span className="dim">Same</span>}</span>)}
               <span className="code2 cell wide">{row.variable}{row.file && <small className="dim"> · {row.file}</small>}</span><span className="m r wide">{row.used}</span></div>)}

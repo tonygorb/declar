@@ -24,3 +24,10 @@ test('an item already attached is not added twice, and a full message refuses no
   assert.equal(two.items.length, 2)
   assert.equal(two.refused, false)
 })
+
+// Recheck 96b6286 (4): several new modes read as a plain list
+import { modeValue } from '../shared/changes.ts'
+test('a value in several new modes reads as a plain list', () => {
+  assert.equal(modeValue(['brand_b_light']), 'a brand_b_light value')
+  assert.equal(modeValue(['white', 'g10', 'g90', 'g100']), 'a value in white, g10, g90 and g100')
+})
