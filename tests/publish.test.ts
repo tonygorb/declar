@@ -12,7 +12,7 @@ process.env.DECLAR_DATA_DIR = join(root, 'data')
 process.env.FAKE_GH_DIR = join(root, 'gh')
 process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
 const store = await import('../server/store.ts')
-const { previewPublish, publish, updateFromMain, pullRequestState, markReady } = await import('../server/publish.ts')
+const { previewPublish, publish, updateFromMain, updateFromMainInThread, pullRequestState, markReady } = await import('../server/publish.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -162,6 +162,30 @@ test('when main moves, Publish brings it in first; a conflict stops it and chang
   const head = git(app.path, 'rev-parse', 'HEAD'), before = readFileSync(join(app.path, 'src/styles.css'), 'utf8')
   assert.deepEqual((await previewPublish(app)).conflict, ['src/styles.css'])
   await assert.rejects(updateFromMain(app), /main changed src\/styles\.css on the same lines\. Nothing was merged\./)
+  assert.equal(git(app.path, 'rev-parse', 'HEAD'), head)
+  assert.equal(readFileSync(join(app.path, 'src/styles.css'), 'utf8'), before)
+
+  // Asked for in the conversation, a failed update says why in Declar's error line with its next step, never an alert, and
+  // changes nothing (build questions, 14 Dec 14:47): the conflict, GitHub out of reach, anything else
+  const said = async () => { const r = await updateFromMainInThread(app); const m = store.threads(app).find(t => t.id === r.thread)!.messages.at(-1)!; return { r, m } }
+  const conflict = await said()
+  assert.equal(conflict.m.text, 'main changed the same lines as your change in src/styles.css, so nothing was merged.')
+  assert.ok(conflict.m.error && conflict.m.failed)
+  assert.deepEqual(conflict.m.next?.map(n => n.label), ['Open on GitHub'])
+  assert.match(conflict.m.next![0].action, /^url:https:\/\/github\.com\/declar-fixture\/app\/compare\//)
+  git(app.path, 'config', '--unset', 'url.' + remote + '.insteadOf')
+  try {
+    git(app.path, 'config', 'url.http://127.0.0.1:1/app.git.insteadOf', origin)
+    const offline = await said()
+    assert.equal(offline.m.text, 'Couldn’t reach GitHub, so nothing was updated.')
+    assert.deepEqual(offline.m.next?.map(n => n.action), ['update-main'])
+    git(app.path, 'config', '--unset', 'url.http://127.0.0.1:1/app.git.insteadOf')
+    git(app.path, 'config', 'url.' + join(root, 'nowhere.git') + '.insteadOf', origin)
+    const other = await said()
+    assert.ok(other.m.failed && other.m.text.length > 0 && !other.m.text.includes('\n') && other.m.text !== offline.m.text)
+    assert.deepEqual(other.m.next?.map(n => n.label), ['Try again'])
+    git(app.path, 'config', '--unset', 'url.' + join(root, 'nowhere.git') + '.insteadOf')
+  } finally { git(app.path, 'config', 'url.' + remote + '.insteadOf', origin) }
   assert.equal(git(app.path, 'rev-parse', 'HEAD'), head)
   assert.equal(readFileSync(join(app.path, 'src/styles.css'), 'utf8'), before)
 })

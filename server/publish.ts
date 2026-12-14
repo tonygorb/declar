@@ -254,7 +254,7 @@ export async function updateFromMain(repo: Repo, threadId?: string, quiet = fals
   const preview = await previewPublish(repo)
   if (preview.blocked) throw new Error(preview.blocked.text)
   if (!preview.behind) return { pulled: 0, preview, thread: threadId }
-  if (preview.conflict.length) throw new Error(conflictText(preview))
+  if (preview.conflict.length) throw Object.assign(new Error(conflictText(preview)), { preview })
   const ours = await declarDirty(repo)
   const texts = await merged(repo, preview.touching, preview.head!, preview.upstream!)
   const keep = new Map(ours.map(path => [path, readFileSync(join(repo.path, path), 'utf8')]))
@@ -279,6 +279,23 @@ export async function updateFromMain(repo: Repo, threadId?: string, quiet = fals
     }], 'Update from main')
   }
   return { pulled: n, preview: await previewPublish(repo), thread }
+}
+
+/** Update from main asked for in the conversation (build questions, 14 Dec 14:47): when it fails, nothing changes and Declar says
+ *  why in its error line, with the next step as its button. Never a browser alert. */
+export async function updateFromMainInThread(repo: Repo, threadId?: string) {
+  try { return await updateFromMain(repo, threadId) }
+  catch (error) {
+    const preview = (error as { preview?: PublishPreview }).preview
+    const message = (error as Error).message
+    const again = { icon: 'arrow-counter-clockwise', label: 'Try again', action: 'update-main' }
+    const [text, next] = unreachable(error) || /^Couldn’t reach GitHub/.test(message) ? ['Couldn’t reach GitHub, so nothing was updated.', [again]]
+      : preview?.conflict.length ? [(preview.base ?? 'main') + ' changed the same lines as your change in ' + preview.conflict.join(' and ') + ', so nothing was merged.',
+        [{ icon: 'arrow-square-out', label: 'Open on GitHub', action: 'url:https://github.com/' + preview.slug + '/compare/' + preview.head!.slice(0, 12) + '...' + preview.upstream!.slice(0, 12) }]]
+      : [message.split('\n')[0], [again]]
+    const thread = say(repo, threadId, [{ role: 'user', text: 'Update from main.' }, { role: 'assistant', text, error: true, failed: true, at: new Date().toISOString(), next }], 'Update from main')
+    return { pulled: 0, failed: text, thread }
+  }
 }
 
 const branchName = (title: string) => 'declar/' + (title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'system') + '-' + randomUUID().slice(0, 6)

@@ -477,9 +477,9 @@ function App() {
         else if (action.startsWith('redo:')) { const note = imports.review?.notes[action.slice(5)]?.note; if (note) redo(action.slice(5), note) }
         else if (action.startsWith('screen:')) go({ page: 'project', id: workspace.repo.id, area: 'screens', view: action.slice(7) })
         // A finding that asks first (build questions, "Demo Check, contrast fix"): its options carry the answer
-        else if (action.startsWith('finding-choice:')) { const [choice, ...rest] = action.slice(15).split(':'); const f = checker.run?.findings.find(item => item.id === rest.join(':')); if (f) void checker.fix(f.id, choice).then(change => review(change.id), e => alert((e as Error).message)) }
+        else if (action.startsWith('finding-choice:')) { const [choice, ...rest] = action.slice(15).split(':'); const f = checker.run?.findings.find(item => item.id === rest.join(':')); if (f) void checker.fix(f.id, choice).then(change => review(change.id), e => toast((e as Error).message)) }
         else if (action.startsWith('finding-ask:')) { const f = checker.run?.findings.find(item => item.id === action.slice(12)); if (f) { setPhoneTab('conv'); void conversation.send(readableAsk(f), ['token:' + f.token], undefined, undefined, true) } }
-        else if (action.startsWith('finding:')) { const f = checker.run?.findings.find(item => item.id === action.slice(8)); if (f) void checker.fix(f.id).then(change => review(change.id), e => alert((e as Error).message)) }
+        else if (action.startsWith('finding:')) { const f = checker.run?.findings.find(item => item.id === action.slice(8)); if (f) void checker.fix(f.id).then(change => review(change.id), e => toast((e as Error).message)) }
         // D100: See findings opens the Check that ran after the import, it doesn't run another
         // Capture screens (design answer 13 Dec 23:17): the import's screens, later, with the same steps; it asks first
         else if (action === 'capture') { go({ page: 'project', id: workspace.repo.id, area: 'screens' }); void imports.again(undefined) }
@@ -492,16 +492,16 @@ function App() {
         else if (action.startsWith('open:')) go({ page: 'project', id: workspace.repo.id, area: action.slice(5) as Area })
         else if (action === 'apply') { const draft = draftOf(workspace); if (draft) void applyDraft(draft.id, 'Apply') }
         // D066: the draft goes back to before the last follow-up; still one change
-        else if (action === 'undo-revision') { const draft = draftOf(workspace); if (draft) void changesApi.undoRevision(workspace.repo.id, draft.id).then(setWorkspace).then(() => conversation.reload(), e => alert((e as Error).message)) }
+        else if (action === 'undo-revision') { const draft = draftOf(workspace); if (draft) void changesApi.undoRevision(workspace.repo.id, draft.id).then(setWorkspace).then(() => conversation.reload(), e => toast((e as Error).message)) }
         // Check's Try again: re-runs only the areas that couldn't be checked, and Declar answers in the same conversation
         else if (action === 'check-retry') void checker.start(false, true).then(() => conversation.reload())
         else if (action.startsWith('ask:')) void conversation.send(action.slice(4), [])
         else if (action.startsWith('url:')) open(action.slice(4), '_blank', 'noopener')
         // D097: a JavaScript tokens package that wasn't installed when screens were skipped
-        else if (action === 'install-js') void importApi.answer(workspace.repo.id, { choice: 'install' }).then(() => conversation.reload(), e => alert((e as Error).message))
+        else if (action === 'install-js') void importApi.answer(workspace.repo.id, { choice: 'install' }).then(() => conversation.reload(), e => toast((e as Error).message))
         else if (action === 'publish') setOverlay('publish')
         else if (action.startsWith('ready:')) void changesApi.ready(workspace.repo.id, Number(action.slice(6))).then(() => conversation.reload())
-        else if (action === 'update-main') void changesApi.updateMain(workspace.repo.id, conversation.thread?.id).then(r => { void refresh(); void conversation.reload(r.thread) }, e => alert((e as Error).message))
+        else if (action === 'update-main') void changesApi.updateMain(workspace.repo.id, conversation.thread?.id).then(r => { void refresh(); void conversation.reload(r.thread) }, e => toast((e as Error).message))
       }
       const fromFile = (id: string) => workspace.proposals.find(item => item.id === id)?.origin?.kind === 'figma'
       const answerQuestion = (id: string, value: string) => void (fromFile(id) ? fileImportApi.answer(workspace.repo.id, id, value === 'keep' || value === 'leave' ? 'hidden' : 'modes', value) : api.answerLibrary(workspace.repo.id, id, value as 'all' | 'default')).then(() => { void refresh(); void conversation.reload() })

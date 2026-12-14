@@ -24,7 +24,7 @@ export type TurnQuestion = { proposal: string; text: string; options: { value: s
 export type TurnNext = { icon: string; label: string; action: string }
 // A reference the person gave to start from: a link, or an image read in the browser (its size and measured palette; the picture is not kept).
 export type Reference = { kind: 'link'; url: string } | { kind: 'image'; name: string; width: number; height: number; palette: { hex: string; share: number }[] }
-export type ChatMessage = { role: 'user' | 'assistant'; text: string; attached?: string[]; proposals?: string[]; sources?: string[]; error?: boolean; steps?: TurnStep[]; question?: TurnQuestion; next?: TurnNext[]
+export type ChatMessage = { role: 'user' | 'assistant'; text: string; attached?: string[]; proposals?: string[]; sources?: string[]; error?: boolean; /** An error Declar can name: the text is its error line (Update from main) */ failed?: boolean; steps?: TurnStep[]; question?: TurnQuestion; next?: TurnNext[]
   // An agent run's record: the steps it took ("see what I did") and how long it ran
   log?: TurnStep[]; seconds?: number; at?: string
   /** A rejection sent to Declar (sc-review-redo): the screen it names leads the message as a Rejected status */ rejected?: string

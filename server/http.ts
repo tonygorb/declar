@@ -18,7 +18,7 @@ import { exportSystem, importTokens, modesOf, type ExportFormat } from '../share
 import { providers, signInCommands, type Repo } from '../shared/workspace.ts'
 import { compose, connections, pickAgent, stopRun, stopRuns } from './composer.ts'
 import { proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
-import { markReady, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMain } from './publish.ts'
+import { markReady, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMainInThread } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
 import { outsideTools, usageOf } from './tools.ts'
@@ -360,7 +360,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           const input = z.object({ owner: z.string().max(100), name: z.string().max(100), visibility: z.enum(['private', 'public']), digest: z.string().max(64), thread: z.uuid().optional() }).parse(payload)
           return json(res, await publishNewRepo(repo, input))
         }
-        if (action === 'update-main') return json(res, await updateFromMain(repo, z.object({ thread: z.uuid().optional() }).parse(payload).thread))
+        if (action === 'update-main') return json(res, await updateFromMainInThread(repo, z.object({ thread: z.uuid().optional() }).parse(payload).thread))
         if (action === 'pr-ready') return json(res, await markReady(repo, z.object({ number: z.number().int().min(1) }).parse(payload).number))
         if (action === 'pr-state') return json(res, await pullRequestState(repo))
         if (action === 'code-context') return json(res, codeContext(repo, z.object({ id: z.uuid() }).parse(payload).id))
