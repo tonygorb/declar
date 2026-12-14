@@ -409,12 +409,19 @@ test('Text levels after a role word are global, fills read by the same rule, and
     return applyChanges(emptySystem('Lightspark'), [{ kind: 'modes', id: 'modes', value: read.modes }, ...Object.entries(read.tokens).map(([id, value]) => ({ kind: 'token', id, value }))] as never)
   }
   const loose = contrastPairs(system(false)), folders = contrastPairs(system(true))
+  // Dropped as Figma's zip (Export modes: origin.zip holds Light and Dark; server/figma.ts names the collection from the zip)
+  const { decodeUploads } = await import('../server/figma.ts')
+  const zip = (path: string) => ({ name: path.split('/').pop()!, path, data: readFileSync(new URL('./fixtures/figma/lightspark-origin/' + path, import.meta.url)).toString('base64') })
+  const zipped = readFigma([...decodeUploads([zip('origin.zip')]).files, { name: 'Value.tokens.json', text: file('primitives/Value.tokens.json'), collection: 'primitives' }] as never)
+  const fromZip = contrastPairs(applyChanges(emptySystem('Lightspark'), [{ kind: 'modes', id: 'modes', value: zipped.modes }, ...Object.entries(zipped.tokens).map(([id, value]) => ({ kind: 'token', id, value }))] as never))
   const named = (pairs: typeof loose) => pairs.map(pair => pair.fg + ' on ' + pair.bg + (pair.confirmed ? '' : ' (quiet)')).sort()
   // 0 before the text levels (text.primary read as the family "primary"); 352 before fills read by the same rule (16:05); a fill
   // family with no text of its own (handle, panel, control, track, neutral, alpha) is global (16:08)
   assert.equal(loose.length, 90)
   // Both routes give the same pairs: origin. is the recorded collection, and the pairs keep each token's own key
   assert.deepEqual(named(folders).map(pair => pair.replaceAll('origin.', '')), named(loose))
+  assert.deepEqual(named(fromZip).map(pair => pair.replaceAll('origin.', '')), named(loose))
+  assert.ok(fromZip.some(pair => pair.fg === 'origin.text.primary'))
   assert.ok(folders.some(pair => pair.fg === 'origin.text.primary' && pair.bg === 'origin.surface.primary'))
   for (const fg of ['text.primary', 'text.secondary', 'text.tertiary']) assert.ok(loose.some(pair => pair.fg === fg && pair.bg === 'surface.primary' && pair.confirmed), fg)
   // A color's text goes only on that color's fills; a fill with no text of its own family (surface.handle) is global, so only global
