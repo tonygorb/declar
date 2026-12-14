@@ -11,7 +11,7 @@ type Entry = [string, Token]
 export function areaOf(key: string, token: Token): Area | undefined {
   return areaIds[sharedAreaOf(key, token)]
 }
-const areaIds: Record<ReturnType<typeof sharedAreaOf>, Area | undefined> = { Color: 'color', Typography: 'typography', Spacing: 'spacing', 'Radius and borders': 'radius', Elevation: 'elevation', Motion: 'motion', Contrast: undefined, Other: undefined }
+const areaIds: Record<ReturnType<typeof sharedAreaOf>, Area | undefined> = { Color: 'color', Typography: 'typography', Spacing: 'spacing', 'Radius and borders': 'radius', Elevation: 'elevation', Motion: 'motion', Contrast: undefined, Other: undefined, Components: 'components' }
 // A value kept as written (D072) sits in its own group, in the area that group's other tokens are in; a group no area takes is Other.
 // The nearest enclosing group with tokens decides, by the area most of them are in.
 export type Kept = NonNullable<System['unread']>[string]

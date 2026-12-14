@@ -1,5 +1,6 @@
 // Components (Storybook's docs pattern, D024) and Guidelines (a reading page), read from system.components and system.guidelines.
 import { CodeBlock } from './code-block.tsx'
+import { FindIt } from './check.tsx'
 import { Spotlight, type Shown, type Spot as SpotOn } from './spotlight.tsx'
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
@@ -43,6 +44,8 @@ function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
 }
 /** "12 on 6 screens", "2 on Settings", "Not on a screen yet" (sc-components) */
 const usedLine = (usage?: Usage) => !usage?.count ? 'Not on a screen yet' : usage.count + ' on ' + (usage.screens.length === 1 ? usage.screens[0].name : usage.screens.length + ' screens')
+/** Check's finding for a component whose source file is gone */
+const missingOf = (p: AreaProps, id: string) => p.check?.run?.findings.find(f => f.kind === 'missing-source' && f.component === id)
 const word = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
 /** "Primary button" for Button; a name with more than one capital (IconButton) stays as written */
 const named = (name: string) => /^[A-Z][a-z]*$/.test(name) ? name.toLowerCase() : name
@@ -98,7 +101,7 @@ export function Components(p: AreaProps) {
     <div className="body">{shown.length
       ? <div className="ctiles">{shown.map(([id, item]) => <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
         {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} example={item.example} /></div>}
-        <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{onScreens !== undefined ? <small className="un">{usedLine(usages.get(id))}</small> : <small>{item.source}</small>}</div></a>)}</div>
+        <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <small className="w"><Icon name="warning" size={14} />Source file missing</small> : onScreens !== undefined ? <small className="un">{usedLine(usages.get(id))}</small> : <small>{item.source}</small>}</div></a>)}</div>
       : q ? <Empty icon="magnifying-glass" text={'No components match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="cube" text="No components yet." action="Add component" onAction={() => p.ui.setEditing('component:new')} />}</div></Frame>
 }
 
@@ -139,7 +142,12 @@ export function ComponentPage(p: AreaProps & { id: string }) {
     return () => setOpened({ src: shot.src, screen: spot.screen, what: variant ? word(variant) + ' ' + named(item.name) : item.name, spots, lit: at < 0 ? 0 : at })
   }
   const firstWord = usage?.first && usage.words ? [...usage.variants.entries()].find(([, v]) => v.first.id === usage.first!.id && v.first.crop.x === usage.first!.crop.x && v.first.crop.y === usage.first!.crop.y)?.[0] : undefined
+  // A source file that's gone: Check's finding, on the page as its row (design answer, 14 Dec 09:45)
+  const missing = missingOf(p, id)
   const body = <>
+    {missing && <div className="pfw fr miss"><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b title={missing.title}>{missing.title}</b><small>Finding · {missing.sub.replace(/^[A-Z][a-z]+ · /, '')}</small>
+      <button className="d-btn on-window" onClick={() => { const pending = p.check!.pendingFix(missing); if (pending) p.onReview(pending); else void p.check!.fix(missing.id).then(proposal => p.onReview(proposal.id), () => undefined) }}>{p.check!.pendingFix(missing) ? 'Review fix' : missing.action}</button>
+      {p.onAsk && <FindIt finding={missing} workspace={workspace} onAsk={p.onAsk} />}</div></div>}
     {item.description && <section className="sec"><div className="prose"><p>{item.description}</p></div></section>}
     <section className="sec lead"><div className="sh"><h2>Preview</h2></div>
       <div className="canvas"><div className="bar"><span className="t">{usage?.first ? (firstWord ? word(firstWord) : item.name) + ' · ' + usage.first.screen : item.name}</span><span className="sp" style={{ flex: 1 }} />

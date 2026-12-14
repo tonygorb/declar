@@ -1,8 +1,10 @@
 // Check on a repo: runs the audit (shared/check.ts) on the system and the repo's code, remembers the last run, turns a
 // finding into one pending change, and keeps the conversation that asked for it.
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { resolve, sep } from 'node:path'
 import { codeTokensDraft, typeScaleDraft, type CodeArea } from '../shared/code-tokens.ts'
-import { chosenLabel, codeValues, fixFor, matchNote, type Area, type CheckResult, type CheckStep, type CodeValues } from '../shared/check.ts'
+import { chosenLabel, codeValues, fixFor, matchNote, missingSources, type Area, type CheckResult, type CheckStep, type CodeValues } from '../shared/check.ts'
 import { appliedLine, checkedLine, checkReply, runCheckSteps as runSteps, draftedLine, retried, type CheckEvent, type CheckRun } from '../shared/check-run.ts'
 import { versionOf, type Repo, type Thread } from '../shared/workspace.ts'
 import { approveAll } from './review.ts'
@@ -27,6 +29,8 @@ function* steps(repo: Repo, options: CheckOptions): Generator<CheckEvent, CheckR
   const previous = lastCheck(repo)
   const ws = workspace(repo)
   const run = yield* runSteps({ system, code: sources(repo), revision, version: versionOf(ws.proposals), proposals: ws.proposals, previous }, options)
+  // A component whose source file is gone is a finding too (design answer, 14 Dec 09:45); a path outside the repo counts as gone
+  run.findings.push(...missingSources(system, path => { const at = resolve(repo.path, path); return at.startsWith(resolve(repo.path) + sep) && existsSync(at) }))
   const reply = checkReply(run)
   const asked = retried(previous, revision, options.retry) && run.thread ? threads(repo).find(t => t.id === run.thread) : undefined
   if (asked) saveThread(repo, { ...asked, messages: [...asked.messages, { role: 'user', text: 'Try again.' }, reply] })

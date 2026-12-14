@@ -10,14 +10,15 @@ import { isAlias } from './tokens.ts'
 import { contrastPairs, highContrast } from './contrast.ts'
 
 export type Source = { path: string; text: string }
-export type Area = 'Contrast' | 'Color' | 'Typography' | 'Spacing' | 'Radius and borders' | 'Elevation' | 'Motion' | 'Other'
+export type Area = 'Contrast' | 'Color' | 'Typography' | 'Spacing' | 'Radius and borders' | 'Elevation' | 'Motion' | 'Other' | 'Components'
 export const checkAreas: Area[] = ['Contrast', 'Color', 'Typography', 'Spacing', 'Radius and borders', 'Elevation', 'Motion', 'Other']
 // Check reads values from the code for these areas; Elevation and Motion have no check of their own yet, so they are never reported clean
 const notChecked: Area[] = ['Other', 'Elevation', 'Motion']
 export type Place = { file: string; line: number; selector: string; property: string; value: string; before: string; after: string }
 export type Pair = { fg: string; bg: string; mode: string; ratio: number; needs: number }
 export type Finding = {
-  id: string; kind: 'hard-coded' | 'type-scale' | 'contrast' | 'unused' | 'duplicate'; area: Area; title: string; sub: string
+  id: string; kind: 'hard-coded' | 'type-scale' | 'contrast' | 'unused' | 'duplicate' | 'missing-source'; area: Area; title: string; sub: string
+  /** A component whose source file is gone (missing-source) */ component?: string
   token?: string; literal?: string; places?: Place[]; pairs?: Pair[]; tokens?: string[]
   /** What the one action does, named for it (D031): "Use spacing.3", "Remove 3 tokens", "Point space.3 at spacing.3" */
   action?: string
@@ -426,7 +427,20 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
 /** The one change a finding's action drafts. Code edits for a hard-coded value; token changes for the rest. */
 /** The description that marks a token disabled and decorative only, which the contrast rule exempts */
 export const disabledOnly = 'Disabled and decorative only. Not for text people read.'
+/** A component whose source file is no longer in the repo (design answer, 14 Dec 09:45): a Check finding, not a new state. Its
+ *  fixes are Remove component (a pending change) and Find it (handed to Declar). Captures and Used on keep the last capture. */
+export function missingSources(system: System, exists: (path: string) => boolean): Finding[] {
+  return Object.entries(system.components).filter(([, c]) => c.source && !exists(c.source)).map(([id, c]) => ({
+    id: 'missing-source|' + id, kind: 'missing-source' as const, area: 'Components' as const, component: id,
+    title: c.source + ' is no longer in your repo', sub: 'Components · ' + c.name, action: 'Remove component' }))
+}
+/** What Find it asks Declar: look for the moved or renamed file and draft the new source path as a change */
+export const findSourceAsk = (finding: Finding, name: string) => name + '’s source file, ' + finding.title.replace(/ is no longer in your repo$/, '') + ', is no longer in the repo. Find where it moved or was renamed, and draft the new source path as a change.'
+
 export function fixFor(system: System, finding: Finding, choice?: 'disabled' | 'readable'): Draft | undefined {
+  if (finding.kind === 'missing-source' && finding.component && system.components[finding.component]) {
+    return { title: 'Remove ' + system.components[finding.component].name, rationale: finding.title + '. Removing it takes ' + system.components[finding.component].name + ' out of the system; the code is not touched.', changes: [{ kind: 'component' as const, id: finding.component, value: null }] }
+  }
   if (finding.kind === 'contrast' && finding.token && choice === 'disabled' && finding.asks && system.tokens[finding.token]) return {
     // Short noun phrases, as other change titles (design questions, "Check asks first, build calls" 2)
     title: finding.token + ' for disabled text only',

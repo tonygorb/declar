@@ -4,7 +4,7 @@
 import { Prose } from './reply.tsx'
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { CheckEvent, CheckRun } from '../../server/check.ts'
-import { checkAreas, checkSteps, handsOff, readableAsk, type Area, type Finding, type Place, type QuietPair } from '../../shared/check.ts'
+import { checkAreas, checkSteps, findSourceAsk, handsOff, readableAsk, type Area, type Finding, type Place, type QuietPair } from '../../shared/check.ts'
 import { modesOf, type Proposal } from '../../shared/system.ts'
 import { ratioText } from '../../shared/contrast.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
@@ -117,6 +117,8 @@ export function QuietPairs({ pairs }: { pairs: QuietPair[] }) {
 export function CheckPage({ workspace, state, onReview, onAsk }: { workspace: Workspace; state: CheckState; onReview: (id: string) => void
   /** A finding Declar drafts in the conversation, with its token attached (design thread, 14 Dec 02:09) */ onAsk: (text: string, context: string[]) => void }) {
   const { run } = state
+  // Components (a source file that's gone) comes after the areas Check reads from the code
+  const at = (a: Area) => (i => i < 0 ? checkAreas.length : i)(checkAreas.indexOf(a))
   const [area, setArea] = useState('All')
   const [open, setOpen] = useState('')
   const [busy, setBusy] = useState('')
@@ -137,7 +139,7 @@ export function CheckPage({ workspace, state, onReview, onAsk }: { workspace: Wo
   if (!run) return <><PageHead title="Check" up={up} line={state.running ? 'Checking…' : state.error || 'Not checked yet'} acts={again} /><div className="body" /><FloatBar /></>
   // An area that couldn't be checked keeps its filter and shows one row (never a finding, never clean)
   const failed = run.failed ?? []
-  const areas = [...new Set([...run.findings.map(f => f.area), ...failed.flatMap(f => f.areas)])].sort((a, b) => checkAreas.indexOf(a) - checkAreas.indexOf(b))
+  const areas = [...new Set([...run.findings.map(f => f.area), ...failed.flatMap(f => f.areas)])].sort((a, b) => at(a) - at(b))
   const shown = run.findings.filter(f => area === 'All' || f.area === area)
   const notChecked = failed.filter(f => area === 'All' || f.areas.includes(area as Area))
   const clean = run.clean
@@ -165,7 +167,8 @@ export function CheckPage({ workspace, state, onReview, onAsk }: { workspace: Wo
           {f.kind === 'contrast' && !pending ? <><button className="d-btn on-window" disabled={busy === f.id} onClick={() => handsOff(f) ? onAsk(readableAsk(f), ['token:' + f.token]) : void act(f, 'readable')}>Make it readable</button>
             {f.asks && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f, 'disabled')}>Disabled only</button>}</>
             : label && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f)}>{label}</button>}
-          <button className="cv cvb" aria-label={open === f.id ? 'Hide where' : 'Show where'} aria-expanded={open === f.id} onClick={() => setOpen(open === f.id ? '' : f.id)}><Icon name={open === f.id ? 'caret-up' : 'caret-down'} size={12} /></button></div>
+          {f.kind === 'missing-source' && <FindIt finding={f} workspace={workspace} onAsk={onAsk} />}
+          {f.kind !== 'missing-source' && <button className="cv cvb" aria-label={open === f.id ? 'Hide where' : 'Show where'} aria-expanded={open === f.id} onClick={() => setOpen(open === f.id ? '' : f.id)}><Icon name={open === f.id ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
           {open === f.id && <div className="pfx"><Evidence finding={f} /></div>}</div>
       })}</div>}
       {(area === 'All' || area === 'Contrast') && <QuietPairs pairs={run.unconfirmed ?? []} />}
@@ -174,6 +177,10 @@ export function CheckPage({ workspace, state, onReview, onAsk }: { workspace: Wo
     <FloatBar checks={state.label} />
   </>
 }
+
+/** Find it: hands a missing source file to Declar, which looks for where it moved and drafts the new path (design, 14 Dec 09:45) */
+export const FindIt = ({ finding, workspace, onAsk }: { finding: Finding; workspace: Workspace; onAsk: (text: string, context: string[]) => void }) =>
+  <button className="d-btn on-window" onClick={() => onAsk(findSourceAsk(finding, workspace.system.components[finding.component!]?.name ?? finding.component!), ['component:' + finding.component])}>Find it</button>
 
 // ---------- Needs you, on the Overview: findings after the pending changes, each with its one action
 export function FindingRows({ state, onReview }: { state: CheckState; onReview: (id: string) => void }) {

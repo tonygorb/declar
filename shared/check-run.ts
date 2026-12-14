@@ -91,7 +91,8 @@ function found(run: CheckRun) {
     [run.findings.filter(f => f.kind === 'hard-coded').length, 'value written out where a token fits', 'values written out where a token fits'],
     [run.findings.filter(f => f.kind === 'type-scale').length, 'type scale to make', 'type scales to make'],
     [run.findings.filter(f => f.kind === 'duplicate').length, 'duplicate'],
-    [run.findings.filter(f => f.kind === 'unused').length, 'group of unused tokens', 'groups of unused tokens']
+    [run.findings.filter(f => f.kind === 'unused').length, 'group of unused tokens', 'groups of unused tokens'],
+    [run.findings.filter(f => f.kind === 'missing-source').length, 'component whose source file is missing', 'components whose source files are missing']
   ].filter(([n]) => n) as [number, string, string?][]
   const first = run.findings.find(f => f.kind === 'hard-coded' && f.places)
   const fixed = run.findings.filter(f => f.fixedBy)

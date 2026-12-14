@@ -7,6 +7,7 @@ import { Icon } from './icons.tsx'
 import type { Route } from './route.ts'
 import { FloatBar, Popover, cx } from './shell.tsx'
 import { plural } from './model.ts'
+import type { CheckState } from './check.tsx'
 
 export type ProjectRoute = Extract<Route, { page: 'project' }>
 export type AreaUi = { editing: string; setEditing: (value: string) => void; dialog: string; setDialog: (value: string) => void }
@@ -19,6 +20,10 @@ export type AreaProps = {
   checks?: string
   /** The app's captures, for components as they really appear (sc-components, sc-component) */
   run?: ImportRun | null
+  /** The last Check, for a component whose source file is gone (its finding on the tile and the page) */
+  check?: CheckState
+  /** A finding handed to Declar in the conversation (Find it) */
+  onAsk?: (text: string, context: string[]) => void
 }
 
 // ---------- Pending changes: the system with every pending proposal applied, and what differs
