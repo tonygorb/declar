@@ -9,7 +9,7 @@ import { valueText } from '../../shared/tokens.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Icon } from './icons.tsx'
-import { areaOf, css, tokensIn } from './model.ts'
+import { areaOf, css, plural, tokensIn } from './model.ts'
 import type { Area } from './route.ts'
 import { Dialog, Popover, Select, cx } from './shell.tsx'
 
@@ -74,6 +74,13 @@ function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Wor
   const pending = workspace.proposals.filter(item => item.status === 'pending' && item.changes.some(change => change.kind === 'token' && change.id === id))
   const area = areaOf(id, token)
   const label = (mode: string) => mode || 'Value'
+  // Where the app uses it, from the latest capture (sc-color-usage): the screens in order, each with its count; none, no section
+  const [usage, setUsage] = useState<{ screens: { screen: string; path: string; count: number }[] } | null>(null)
+  useEffect(() => {
+    let live = true; setUsage(null)
+    void fetch('/api/workspace/' + workspace.repo.id + '/usage?token=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(u => { if (live) setUsage(u) }).catch(() => undefined)
+    return () => { live = false }
+  }, [workspace.repo.id, id])
   return <Shell title={id} small={area ? kinds[area] : token.type} close={close}
     menu={<span style={{ position: 'relative', display: 'inline-flex' }}><button className="d-ib" aria-label="More" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="dots-three" /></button>
       {menu && <div style={{ position: 'absolute', right: 0, top: 'calc(100% + 4px)', zIndex: 6 }}><Popover className="d-menu" style={{ width: 200 }} close={() => setMenu(false)}>
@@ -104,6 +111,8 @@ function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Wor
       <div className="ctr2 cols" style={{ '--n': columns.length } as React.CSSProperties}>
         <span className="h" />{columns.map(mode => <span className="h n" key={mode}>{mode}</span>)}
         {pairs.map(pair => <PairRow key={pair.bg} pair={pair} columns={columns} />)}</div></>}
+    {usage && usage.screens.length > 0 && <><div className="lbl">Used on {plural(usage.screens.length, 'screen')} · {plural(usage.screens.reduce((n, s) => n + s.count, 0), 'place')}</div>
+      <div className="d-props c1">{usage.screens.map(s => <div className="d-prop" key={s.path}>{s.screen}<span className="u">{plural(s.count, 'place')}</span></div>)}</div></>}
     <div className="lbl">Code</div><div className="d-props c1"><div className="d-prop"><small>CSS</small>var({cssName(id)})</div></div>
   </Shell>
 }

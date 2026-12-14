@@ -21,7 +21,7 @@ import { codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash,
 import { markReady, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMain } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
-import { outsideTools } from './tools.ts'
+import { outsideTools, usageOf } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { allRuns, limitsOf } from './usage.ts'
 import { crop, readPng } from './compare.ts'
@@ -177,6 +177,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           return json(res, { run, detail: importDetail(repo), review: run ? reviewOf(repo, run.captures) : undefined })
         }
         if (action === 'check') return json(res, lastCheck(repo))
+        if (action === 'usage') {
+          // Where a token is used, for the token panel's Used on (sc-color-usage): the same answer agents get from read_entry
+          return json(res, usageOf(repo, 'token', z.string().min(1).max(200).parse(url.searchParams.get('token'))) ?? null)
+        }
         if (action === 'props') {
           // A component's props, read from its source file with react-docgen (sc-component Props); nothing when it reads none
           const component = readSystem(repo).system.components[z.string().min(1).max(200).parse(url.searchParams.get('component'))]

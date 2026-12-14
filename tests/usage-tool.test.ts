@@ -26,7 +26,7 @@ test('read_entry says which screens use a component or token, and from which cap
   store.writeData(repo, 'import.json', { thread: 't', started: '2026-12-14T09:00:00.000Z', status: 'done', folder: path, questions: [], changes: [], summary: '', captures: [
     { id: 'p0-light', name: 'Home', path: '/', mode: 'Light', status: 'done', file: 'a.png', marks: marks(4, 2), commit: 'abc1234', at: '2026-12-14T09:01:00.000Z' },
     { id: 'p1-light', name: 'Settings', path: '/settings', mode: 'Light', status: 'done', file: 'b.png', marks: marks(1, 1), commit: 'abc1234', at: '2026-12-14T09:02:00.000Z' },
-    { id: 'p2-light', name: 'About', path: '/about', mode: 'Light', status: 'done', file: 'c.png', marks: marks(0, 0), commit: 'abc1234', at: '2026-12-14T09:01:30.000Z' },
+    { id: 'p2-light', name: 'About', path: '/about', mode: 'Light', status: 'done', file: 'c.png', marks: marks(6, 0), commit: 'abc1234', at: '2026-12-14T09:01:30.000Z' },
     { id: 'p0-dark', name: 'Home', path: '/', mode: 'Dark', status: 'done', file: 'd.png', marks: marks(9, 9), commit: 'abc1234', at: '2026-12-14T09:03:00.000Z' }] })
   const client = new Client({ name: 'stand-in-agent', version: '0.1.0' })
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [resolve('server/cli.ts'), 'mcp', '--repo', path], env: { DECLAR_DATA_DIR: process.env.DECLAR_DATA_DIR! } }))
@@ -34,6 +34,6 @@ test('read_entry says which screens use a component or token, and from which cap
     const read = async (kind: string, id: string) => JSON.parse(((await client.callTool({ name: 'read_entry', arguments: { kind, id } })).content as { text: string }[])[0].text)
     const card = await read('component', componentId)
     assert.deepEqual(card.usage, { screens: [{ screen: 'Home', path: '/', count: 2 }, { screen: 'Settings', path: '/settings', count: 1 }], of: 3, mode: 'Light', captured: { at: '2026-12-14T09:02:00.000Z', commit: 'abc1234' } })
-    assert.deepEqual((await read('token', token)).usage.screens.map((s: { screen: string; count: number }) => [s.screen, s.count]), [['Home', 4], ['Settings', 1]])
+    assert.deepEqual((await read('token', token)).usage.screens.map((s: { screen: string; count: number }) => [s.screen, s.count]), [['Home', 4], ['Settings', 1], ['About', 6]])  // the app's screen order, not by count (sc-color-usage)
   } finally { await client.close() }
 })

@@ -148,7 +148,8 @@ export function readSource(repo: Repo, source: string, name: string) {
 
 // ---------- Where a token or component is used in the app, as the pages show it (usability recheck-92ad273, 1: an agent asked
 // "which screens use Card?" couldn't tell): the latest capture's screens in its first mode, each with its count, and when and at
-// which commit the screens were captured. Undefined when the app was never captured.
+// which commit the screens were captured. Undefined when the app was never captured. The token panel's Used on reads it too
+// (sc-color-usage).
 export function usageOf(repo: Repo, kind: 'token' | 'component', id: string) {
   let run
   try { run = importRun(repo) } catch { return undefined }
@@ -156,7 +157,7 @@ export function usageOf(repo: Repo, kind: 'token' | 'component', id: string) {
   if (!done.length) return undefined
   const shown = done.filter(c => c.mode === done[0].mode)
   const screens = shown.map(c => ({ screen: c.name, path: c.path, count: (kind === 'token' ? c.marks!.tokens.find(t => t.key === id) : c.marks!.components.find(m => m.name === id))?.count ?? 0 }))
-    .filter(s => s.count > 0).sort((a, b) => b.count - a.count)
+    .filter(s => s.count > 0)  // in the app's screen order, as sc-color-usage lists them
   const latest = shown.reduce((a, b) => (b.at ?? '') > (a.at ?? '') ? b : a)
   return { screens, of: shown.length, mode: done[0].mode, captured: { ...(latest.at ? { at: latest.at } : {}), ...(latest.commit ? { commit: latest.commit } : {}) } }
 }
