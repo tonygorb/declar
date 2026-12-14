@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { contrastPairs, contrastRatio, measure, ratioText, roleOf, toRgba } from '../shared/contrast.ts'
 import { hexColor, validateSystem, emptySystem } from '../shared/system.ts'
@@ -144,7 +145,10 @@ test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name
   // 421 before Primer's own oracle (192 pairs, borders and focus outlines included) and state fills of a family (00:50)
   // 682 before role-first names took the next segment as their family (01:10)
   // 379 before rest text stayed off state fills its family has text for (01:22, b)
-  assert.equal(primerPairs.length, 328)
+  // 328 before a role-first family with no fill of its own went global (14 Dec 15:30): fgColor.link, with no link fill, now goes
+  // on the page's plain fills as quiet pairs (link text on bgColor.default, .muted, .inset)
+  assert.equal(primerPairs.length, 331)
+  assert.deepEqual(primerPairs.filter(pair => pair.fg === 'fgColor.link').map(pair => pair.bg + (pair.confirmed ? '' : ' (quiet)')).sort(), ['bgColor.default (quiet)', 'bgColor.inset (quiet)', 'bgColor.muted (quiet)'])
   // global text never goes on a hover, active or pressed fill
   assert.ok(!primerPairs.some(pair => /^fgColor\./.test(pair.fg) && /(^|[^a-z])(hover|active|pressed)/i.test(pair.bg)))
 })
@@ -388,4 +392,26 @@ test('Contrast is counted the same way in Check’s reply and the after-Apply li
   const applied = checkedLine(findings, modes, oracle)
   assert.equal(applied, 'Checked it: 3 findings, the worst 3 contrast fails, all in Dark dimmed. Checked against Primer’s own 192 contrast pairs.')
   assert.equal(checkedLine(findings, modes), 'Checked it: 3 findings, the worst 3 contrast fails, all in Dark dimmed.')
+})
+
+test('Text levels after a role word are global (14 Dec 15:30): Lightspark’s Figma export pairs text.primary with its surfaces', async () => {
+  const { readFigma } = await import('../shared/figma.ts')
+  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
+  const { applyChanges } = await import('../shared/system.ts')
+  const file = (path: string) => readFileSync(new URL('./fixtures/figma/lightspark-origin/' + path, import.meta.url), 'utf8')
+  // Dropped as loose files, as the app takes them: text.primary, surface.base
+  const read = readFigma([{ name: 'Light.tokens.json', text: file('origin/Light.tokens.json') }, { name: 'Dark.tokens.json', text: file('origin/Dark.tokens.json') },
+    { name: 'Value.tokens.json', text: file('primitives/Value.tokens.json') }] as never)
+  const system = applyChanges(emptySystem('Lightspark'), [{ kind: 'modes', id: 'modes', value: read.modes }, ...Object.entries(read.tokens).map(([id, value]) => ({ kind: 'token', id, value }))] as never)
+  const pairs = contrastPairs(system)
+  // 0 before: text.primary read as the family "primary", which has no fill
+  assert.equal(pairs.length, 352)
+  for (const fg of ['text.primary', 'text.secondary', 'text.tertiary']) assert.ok(pairs.some(pair => pair.fg === fg && pair.bg === 'surface.primary' && pair.confirmed), fg)
+  // The role-first rule only applies when the role word comes first: a component's text keeps its family
+  const button = validateSystem({ ...emptySystem('Buttons'), contrast: 'AA', tokens: {
+    'bgColor.default': color('#ffffff'), 'button.primary.bgColor.rest': color('#1f883d'), 'button.primary.fgColor.rest': color('#ffffff'), 'fgColor.primary': color('#1f2328')
+  } })
+  const of = (fg: string) => contrastPairs(button).filter(pair => pair.fg === fg).map(pair => pair.bg)
+  assert.deepEqual(of('button.primary.fgColor.rest'), ['button.primary.bgColor.rest'])
+  assert.deepEqual(of('fgColor.primary'), ['bgColor.default'])
 })

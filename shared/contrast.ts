@@ -158,14 +158,24 @@ const transient = (key: string) => nameWords(key).some(word => word === 'hover' 
 // colorNeutralForeground1 on colorNeutralBackground*, tag text on tag fills. A family fill with no text of its family isn't
 // paired. A name with no role word (Declar's ink.*, shadcn's card) has no family and pairs as before.
 const familyRoles = new Set(['text', 'fg', 'foreground', 'bg', 'background', 'surface', 'layer', 'field'])
-const roleFirstGlobal = new Set(['default', 'muted', 'subtle', 'inset'])
+// primary to quaternary right after a role word are levels of text, so the global family too (build questions 14 Dec 15:30,
+// Lightspark's text.primary on surface.*)
+const roleFirstGlobal = new Set(['default', 'muted', 'subtle', 'inset', 'primary', 'secondary', 'tertiary', 'quaternary'])
 function familyFor(system: System) {
   const colorKeys = Object.keys(system.tokens).filter(key => system.tokens[key].type === 'color')
   const firstWord = (key: string) => nameWords(key)[0]
   const shared = colorKeys.length > 1 && colorKeys.every(key => firstWord(key) === firstWord(colorKeys[0])) ? firstWord(colorKeys[0]) : undefined
-  return (key: string): string | undefined => {
+  // Safety net (14 Dec 15:30): a role-first family with no fill of its own family in the system is global, or it would never pair
+  let fillFamilies: Set<string | undefined> | undefined
+  const family = (key: string): string | undefined => {
+    const found = raw(key)
+    if (!found?.roleFirst || !found.family) return found?.family
+    fillFamilies ??= new Set(colorKeys.filter(other => roleOf(other, system.tokens[other]) === 'surface').map(other => raw(other)?.family))
+    return fillFamilies.has(found.family) ? found.family : ''
+  }
+  const raw = (key: string): { family: string; roleFirst?: boolean } | undefined => {
     // Declar's own roles (ink.*, action.text, feedback.*, surface.*) are global, as scopeOf has them
-    if (['ink', 'action', 'feedback', 'surface'].includes(key.split('.')[0].toLowerCase())) return ''
+    if (['ink', 'action', 'feedback', 'surface'].includes(key.split('.')[0].toLowerCase())) return { family: '' }
     let all = nameWords(key)
     let segments = key.split('.')
     if (shared && all[0] === shared) { all = all.slice(1); if (words(segments[0]).slice(1).join(' ') === shared) segments = segments.slice(1) }
@@ -176,10 +186,11 @@ function familyFor(system: System) {
     // default, muted, subtle and inset there mean the global family
     if (at === 0 && segments.length > 1 && words(segments[0]).slice(1).some(word => familyRoles.has(word))) {
       const next = segments[1].toLowerCase()
-      return roleFirstGlobal.has(next) ? '' : words(segments[1]).slice(1).join(' ')
+      return { family: roleFirstGlobal.has(next) ? '' : words(segments[1]).slice(1).join(' '), roleFirst: true }
     }
-    return all.slice(0, at).join(' ')
+    return { family: all.slice(0, at).join(' ') }
   }
+  return family
 }
 
 /** The fills an on-token goes on: backgrounds (or Declar's action.* fills) with the word it names in their path */
