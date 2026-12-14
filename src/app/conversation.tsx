@@ -11,7 +11,7 @@ import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thre
 import { ChangeCard as Card } from './changes.tsx'
 import { importLine } from '../../shared/changes.ts'
 import { api, isExample, isPublic } from '../api.ts'
-import { sendsOnPick, showsNext, type RunEnd } from './model.ts'
+import { duration, sendsOnPick, showsNext, type RunEnd } from './model.ts'
 import { Icon } from './icons.tsx'
 import { EnginePicker, Mark, Popover, cx } from './shell.tsx'
 import { openSettings } from './settings.tsx'
@@ -89,7 +89,17 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
       setLast({ seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), steps: current.steps, thread: threadId, error: current.error, stopped: current.stopped, text: current.text, live: current.live })
       setRun(undefined)
       refresh()
-      ended.current?.({ repo, thread: threadId, drafted: current.drafted, stopped: current.stopped, error: current.error })
+      ended.current?.({ repo, thread: threadId, drafted: current.drafted, stopped: current.stopped, error: current.error, ...(redo ? { redo } : {}) })
+      // A redo stopped here ends on the server, which writes its reply ("I couldn't redo Home: Stopped." with Try again): the
+      // conversation shows that reply as soon as it is there, the same as after a reload (usability redo-c035192, 7)
+      if (redo && current.stopped && threadId) void (async () => {
+        for (let i = 0; i < 20; i++) {
+          const items = await api.threads(repo).catch(() => [])
+          const saved = items.find(item => item.id === threadId)
+          if (saved?.messages.at(-1)?.role === 'assistant') { if (!active.current) { setList(items); setThread(saved); setLast(undefined) } return }
+          await new Promise(done => setTimeout(done, 250))
+        }
+      })()
     }
   }, [repo, thread, engine, refresh])
 
@@ -134,7 +144,7 @@ function statusLine(activity?: string) {
 function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer) }, [])
-  return <span className="dim live">{Math.max(0, Math.round((now - since) / 1000))}s</span>
+  return <span className="dim live">{duration(Math.max(0, Math.round((now - since) / 1000)))}</span>
 }
 
 function Steps({ steps }: { steps: Step[] }) {
@@ -146,9 +156,9 @@ function Steps({ steps }: { steps: Step[] }) {
 const stepIcon = (label: string) => /^Searched/.test(label) ? 'magnifying-glass' : /^Read/.test(label) ? 'file-text' : /^(Measured|Tried)/.test(label) ? 'circle-half' : /^Drafted/.test(label) ? 'git-diff' : /^Exported/.test(label) ? 'export' : 'check'
 function RunLine({ seconds, steps, log, done }: { seconds: number; steps: Step[]; log?: TurnStep[]; done?: string }) {
   const [open, setOpen] = useState(false)
-  if (!log?.length && !steps.length) return <div className="d-run"><b>{done ?? 'Done'} in {seconds}s</b></div>
+  if (!log?.length && !steps.length) return <div className="d-run"><b>{done ?? 'Done'} in {duration(seconds)}</b></div>
   return <>
-    <button className="d-run" onClick={() => setOpen(!open)} aria-expanded={open}><b>{done ?? 'Done'} in {seconds}s</b><span>· {open ? 'hide steps' : 'see what I did'}</span><Icon name={open ? 'caret-up' : 'caret-down'} size={12} /></button>
+    <button className="d-run" onClick={() => setOpen(!open)} aria-expanded={open}><b>{done ?? 'Done'} in {duration(seconds)}</b><span>· {open ? 'hide steps' : 'see what I did'}</span><Icon name={open ? 'caret-up' : 'caret-down'} size={12} /></button>
     {open && (log?.length ? <div className="tl">{log.map((step, i) => <div className="st" key={i}><Icon name={stepIcon(step.label)} size={14} /><span>{step.label}</span><span className="v">{step.bad ? <span className="bad">{step.detail}</span> : step.detail}</span></div>)}
       {!done && <div className="nd">No commands run, no files written.</div>}</div> : <Steps steps={steps} />)}
   </>
@@ -187,7 +197,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     const showRun = last && last.thread === thread?.id && index === lastAssistant && !run
     const seconds = message.seconds ?? (showRun ? last.seconds : undefined)
     return <div className="d-turn" key={index}>
-      <div className="d-meta"><Mark /><b>Declar</b>{seconds !== undefined && <span className="dim">{seconds}s</span>}</div>
+      <div className="d-meta"><Mark /><b>Declar</b>{seconds !== undefined && <span className="dim">{duration(seconds)}</span>}</div>
       {extra?.(message, 'before')}
       {message.error && message.text === 'Stopped.' ? <div className="d-note dim">Stopped.</div>
         : message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>Declar couldn’t finish this answer.</span></div>

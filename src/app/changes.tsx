@@ -119,7 +119,7 @@ function rowDetail(workspace: Workspace, proposal: Proposal, change: Change, row
   if (change.kind === 'guideline' || change.kind === 'component' || change.kind === 'token') {
     const diff = textDiff(proposal.before[row.index], change.value)
     if (!diff.length) return undefined
-    const line = (kind: 'del' | 'add', field: string, text: string) => <div className={'dl ' + kind} key={kind + field}><span className="no" /><span className="no" /><span className="mk">{kind === 'del' ? '−' : '+'}</span><code>{(field === 'body' ? 'text' : field) + ': ' + text}</code></div>
+    const line = (kind: 'del' | 'add', field: string, text: string) => <div className={'dl ' + kind} key={kind + field}><span className="no" /><span className="no" /><span className="mk">{kind === 'del' ? '-' : '+'}</span><code>{(field === 'body' ? 'text' : field) + ': ' + text}</code></div>
     return <div className="dblk">{diff.flatMap(d => [d.before !== '' && line('del', d.field, d.before), d.after !== '' && line('add', d.field, d.after)].filter(Boolean))}</div>
   }
   void workspace; void applied
@@ -226,6 +226,18 @@ function when(iso: string) {
 }
 
 // ---------- The card under Declar's reply (change_card): the change itself, then one line of values and what it reaches
+/** A redo's code draft as sc-review-redo's card says it: the file, then the rule and what it sets, "src/styles.css · .back-card
+ *  background: var(--blue-soft) → color-mix(…)"; the file and line when the line isn't a CSS declaration */
+export function codeRule(proposal: Proposal) {
+  const change = proposal.changes.find(c => c.kind === 'code')
+  const edit = change?.kind === 'code' ? change.value?.edits[0] : undefined
+  if (!change || !edit) return undefined
+  const decls = (line: string) => new Map([...line.replace(/^[^{]*\{/, '').matchAll(/([\w-]+)\s*:\s*([^;}]+)/g)].map(m => [m[1], m[2].trim()]))
+  const was = decls(edit.before), now = decls(edit.after)
+  const prop = [...now.keys()].find(key => was.get(key) !== now.get(key))
+  const selector = /^\s*([^{]+?)\s*\{/.exec(edit.after)?.[1]
+  return change.id + ' · ' + (prop ? (selector ? selector + ' ' : '') + prop + ': ' + (was.has(prop) ? was.get(prop) + ' → ' : '') + now.get(prop) : 'line ' + edit.line)
+}
 export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, shown, preview }: { workspace: Workspace; proposal: Proposal; onReview: () => void; onReject: () => void; onUndo: () => void; shown?: boolean
   /** A redo's draft (sc-review-redo): "Captured in a preview · back In review", reviewed on its screen, so the card says Pending */ preview?: string }) {
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" size={16} /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div>
@@ -249,7 +261,7 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
     : stage?.kind === 'color' && stage.now?.css && stage.after?.css ? <><div className="split"><span style={{ background: stage.now.css }} /><span style={{ background: stage.after.css }} /></div>
       <div className="vals"><div><small>{l1}</small><span>{stage.now.value}</span> <span className="dim">{stage.now.measured ? failRange(stage.now.measured) : ''}</span></div>
         <div><small>{l2}</small><span>{stage.after.value}</span> <span className="dim">{stage.after.measured ? failRange(stage.after.measured) : ''}</span></div></div></> : null}
-    <div className="vline">{stage?.now && stage.after ? <>{stage.key} <s>{stage.now.value}</s> → {stage.after.value}</> : token ? token.name + ' · ' + token.what : proposal.title + ' · ' + touches(proposal)}</div>
+    <div className="vline">{stage?.now && stage.after ? <>{stage.key} <s>{stage.now.value}</s> → {stage.after.value}</> : token ? token.name + ' · ' + token.what : preview && codeRule(proposal) || proposal.title + ' · ' + touches(proposal)}</div>
     <div className="cf">
       {preview && proposal.status === 'pending' ? <><Icon name="check" size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{preview}</span></> : measured ? <><Icon name={ok ? 'check' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : <span>{touches(proposal)}</span>}
       <span className="sp" />

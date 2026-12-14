@@ -91,3 +91,7 @@ button.d-prop.go { width: 100%; border: 0; margin: 0; font: inherit; color: inhe
 .vsw .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--window); }
 .vsw .seg button { height: 32px; padding: 0 var(--space-4); display: inline-flex; align-items: center; border: 0; border-radius: 999px; background: none; font: var(--type-label-strong); color: var(--ink-2); cursor: pointer; }
 .vsw .seg button.on { background: var(--object); color: var(--ink); box-shadow: 0 1px 2px var(--black-a8); }
+/* New and Not found (D104, sc-review-big; Chromatic: a new story has no baseline yet, a missing one is marked removed) */
+.d-status.nw::before { background: var(--warn); } .d-status.nf::before { background: var(--ink-4); }
+.sitem .meta .d-status.nw { color: var(--ink); font: var(--type-label-strong); }
+.sitem.gone .tile img { opacity: .32; filter: grayscale(1); }

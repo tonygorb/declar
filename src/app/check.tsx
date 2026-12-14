@@ -255,6 +255,6 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, che
 }
 /** The lines of one code edit as diff rows: each line it reads now, then each it reads after (an edit may turn one line into several) */
 export const diffRows = (e: { line: number; before: string; after: string }, path = '') => [
-  ...e.before.split('\n').map((text, i) => <div className="dl del" key={e.line + '-' + i}><span className="no">{e.line + i}</span><span className="no" /><span className="mk">−</span><DiffCode text={text} path={path} /></div>),
+  ...e.before.split('\n').map((text, i) => <div className="dl del" key={e.line + '-' + i}><span className="no">{e.line + i}</span><span className="no" /><span className="mk">-</span><DiffCode text={text} path={path} /></div>),
   ...e.after.split('\n').map((text, i) => <div className="dl add" key={e.line + '+' + i}><span className="no" /><span className="no">{e.line + i}</span><span className="mk">+</span><DiffCode text={text} path={path} /></div>)]
 export const isCodeChange = (proposal: Proposal) => proposal.changes.length > 0 && proposal.changes.every(c => c.kind === 'code')

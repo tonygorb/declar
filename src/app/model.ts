@@ -192,14 +192,17 @@ export function cssEditCells(edit: { before: string; after: string }) {
 }
 
 /** How a run in the conversation ended, for the page to decide whether it follows (D069). */
-export type RunEnd = { repo: string; thread: string; drafted: string[]; stopped?: boolean; error?: string }
+/** redo: the run redid a rejected screen (sc-review-redo); the page stays on that screen, where its draft is reviewed */
+export type RunEnd = { repo: string; thread: string; drafted: string[]; stopped?: boolean; error?: string; redo?: string }
+/** A run's length as the app writes it: "41s", "1m 48s" (sc-review-redo) */
+export const duration = (seconds: number) => seconds < 60 ? seconds + 's' : Math.floor(seconds / 60) + 'm ' + (seconds % 60) + 's'
 /** D069, The page and Declar's work: when a run you sent in this conversation ends having drafted a change, and you didn't
  *  move the page while it worked, the page opens that change, once. It stays where it is when you moved the page (changed
  *  area, opened the editor, typed in search) or a dialog is open, when the run only revised a draft that was already
  *  there, when it stopped or failed, when another conversation or project finished, and on a phone, where Conversation
  *  and Page are two tabs. Several changes: the first. Returns the change to open, or nothing. */
 export function followTo(end: RunEnd, now: { repo?: string; thread?: string; before: string[]; touched: boolean; dialog: boolean; compact: boolean; on?: string }) {
-  if (end.stopped || end.error || now.touched || now.dialog || now.compact) return undefined
+  if (end.redo || end.stopped || end.error || now.touched || now.dialog || now.compact) return undefined
   if (!end.repo || end.repo !== now.repo || !end.thread || end.thread !== now.thread) return undefined
   const first = end.drafted.find(id => !now.before.includes(id))
   return first && first !== now.on ? first : undefined

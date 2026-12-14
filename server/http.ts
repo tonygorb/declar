@@ -25,7 +25,7 @@ import { outsideTools, usageOf } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { allRuns, limitsOf } from './usage.ts'
 import { crop, readPng } from './compare.ts'
-import { approveAll, approveScreen, baselineFile, clearRejected, headCommit, rejectScreen, reviewFile, reviewOf } from './review.ts'
+import { approveAll, approveScreen, baselineFile, clearRejected, headCommit, readReview, rejectScreen, reviewFile, reviewOf } from './review.ts'
 const pendingIds = (repo: Repo) => proposalsOf(repo).filter(item => item.status === 'pending').map(item => item.id)
 import { afterApply, answerLibrary, duplicateLibrary, keepLibraryToken, olderRelease, updateLibrary, updatePreview, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
@@ -214,8 +214,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         }
         if (action === 'baseline') {
           // A screen's approved image, the Before of a screen In review (sc-review-compare)
-          const id = z.string().regex(/^[a-z0-9-]+$/).parse(url.searchParams.get('id'))
-          const capture = importRun(repo)?.captures.find(item => item.id === id)
+          // or, by path and mode, the baseline of a page the last capture didn't reach (Not found, D104)
+          const id = url.searchParams.get('id')
+          const capture = id ? importRun(repo)?.captures.find(item => item.id === z.string().regex(/^[a-z0-9-]+$/).parse(id))
+            : readReview(repo).screens.find(item => item.path === url.searchParams.get('path') && item.mode === url.searchParams.get('mode') && item.approved)
           const path = capture && baselineFile(repo, capture)
           try { if (!path || !statSync(path).isFile()) return res.writeHead(404).end() } catch { return res.writeHead(404).end() }
           res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' })

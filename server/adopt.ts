@@ -23,7 +23,7 @@ import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
 import { aliasChains, pagePath, withAliases } from './capture.ts'
 import { componentDoc } from './props.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
-import { baselineFile, baselineFindings, headCommit, readReview, reviewOf, sinceCapture } from './review.ts'
+import { baselineFile, baselineFindings, headCommit, nameOf, readReview, reviewOf, sinceCapture } from './review.ts'
 import { changePrompt, changesSince, changeText, crop, diffBox, readPng, readSaid, type Compare, type Said } from './compare.ts'
 import { textTurn } from './composer.ts'
 import type { Redo } from './redo.ts'
@@ -701,12 +701,8 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
 
 /** A mode as a file name part: lowercase letters, digits and single dashes only */
 export const modeSlug = (mode: string) => mode.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'mode'
-const nameOf = (path: string) => {
-  const last = path.replace(/^#?\//, '').split(/[/#?]/).filter(Boolean).pop()
-  return last ? last.replace(/[-_]+/g, ' ').replace(/^\w/, c => c.toUpperCase()) : 'Home'
-}
 /** How long Declar's agent has to describe one changed screen before the page says the facts only */
-const describeLimit = Number(process.env.DECLAR_DESCRIBE_MS) || 90_000
+export const describeLimit = Number(process.env.DECLAR_DESCRIBE_MS) || 90_000
 
 /** Before and after for each screen In review (sc-review-compare): the changed area, what git says changed since the approved
  *  capture, and the words, from Declar's agent when it can see pictures and answers in time, else the facts alone */

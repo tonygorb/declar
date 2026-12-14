@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { applyChanges, modesOf, type Proposal } from '../shared/system.ts'
 import type { ChatMessage, ComposerEvent, Repo } from '../shared/workspace.ts'
 import { browser, captureDir, devScript, shoot, startApp, viewport, type Running } from './capture.ts'
-import { diffBox, readPng, type Box, type ChangedFile } from './compare.ts'
+import { crop, diffBox, readPng, readSaid, type Box, type ChangedFile, type Said } from './compare.ts'
 import { formatLike } from './format.ts'
 import { importRun, pixelsOf, probeFor, update, type Capture, type ImportRun } from './adopt.ts'
 import { readReview } from './review.ts'
@@ -31,8 +31,28 @@ export function redoBrief(capture: Capture, note: string, spot?: { x: number; y:
   return [
     'The person rejected the screen ' + capture.name + ' (' + capture.path + ', ' + capture.mode + ') on Screens, with this note' + (spot ? ', pinned at ' + Math.round(spot.x * 100) + '% across and ' + Math.round(spot.y * 100) + '% down the screen' : '') + ': ' + JSON.stringify(note),
     'Fix the rejection first: draft one pending change that fixes what the note says, with the smallest edit to the app’s code or tokens that does it. Read the code to find where.',
-    'Begin your reply with "Fixing your rejection first." then say in one or two sentences what the draft changes and where. Declar captures the draft in a preview copy itself; never say you captured or tested it.'
+    'Begin your reply with "Fixing your rejection first." then say in one or two sentences what the draft changes and where. Declar captures the draft in a preview copy itself; never say you captured or tested it, and never send the person to Changes: they review it on the screen.'
   ].join('\n')
+}
+
+/** What Declar's agent is asked about the draft's preview: the rejected screen and the draft, the changed area of each */
+export function redoPrompt(mode: string) {
+  return [
+    'Two pictures are attached: the same area of one screen of an app, in ' + mode + ': first as the person rejected it, then with a fix drafted for their note.',
+    'Describe only what you can see change between the two pictures.',
+    'Answer with one JSON object and nothing else: {"why": one short sentence on what looks different, "before": a few words on the first picture, "after": a few words on the second}.',
+    'Plain US English, no markdown, sentence case, no full stop at the end of before or after.'
+  ].join('\n\n')
+}
+
+const opening = 'Fixing your rejection first.'
+/** The redo's reply as sc-review-redo words it: "Fixing your rejection first." once, never "Review it in Changes" (the person
+ *  reviews it on the screen), and, once the preview is captured, that the app is unchanged until they approve */
+export function redoReply(text: string, previewed: boolean) {
+  const at = text.indexOf(opening)
+  let reply = at < 0 ? text : text.slice(0, at + opening.length) + text.slice(at + opening.length).split(opening).join('')
+  reply = reply.replace(/[^.!?\n]*\b[Rr]eview (it|the (draft|change)) (in|on) (the )?Changes( page)?\b[^.!?\n]*[.!?]?/g, '').replace(/[ \t]{2,}/g, ' ').trim()
+  return previewed ? reply.replace(/([^.!?])$/, '$1.') + ' I captured it in a preview copy, so your app is unchanged until you approve.' : reply
 }
 
 const freePort = () => new Promise<number>((done, fail) => {
@@ -120,7 +140,8 @@ export function failRedo(repo: Repo, id: string, answer: Pick<ChatMessage, 'text
 }
 
 /** After the agent's turn: its draft, captured in a preview copy, puts the screen back In review */
-export async function finishRedo(repo: Repo, id: string, answer: ChatMessage, emit: (event: ComposerEvent) => void, signal: AbortSignal) {
+export async function finishRedo(repo: Repo, id: string, answer: ChatMessage, emit: (event: ComposerEvent) => void, signal: AbortSignal,
+  /** Declar's agent's words on the two pictures, when it can see them (as compare does: design answer 14 Dec 08:30, B) */ describe?: (pictures: { name: string; png: Buffer }[]) => Promise<Said | undefined>) {
   const run = importRun(repo), capture = run?.captures.find(item => item.id === id)
   if (!run || !capture) return failRedo(repo, id, answer, 'This capture is gone. Capture again.')
   const proposal = proposalsOf(repo).find(item => item.id === answer.proposals?.at(-1) && item.status === 'pending')
@@ -128,7 +149,8 @@ export async function finishRedo(repo: Repo, id: string, answer: ChatMessage, em
   const note = readReview(repo).screens.find(item => item.path === capture.path && item.mode === capture.mode)?.rejected?.note ?? ''
   const redo: Redo = { at: new Date().toISOString(), proposal: proposal.id, files: draftFiles(repo, proposal),
     why: (note ? note.replace(/\s*$/, '').replace(/([^.!?])$/, '$1.') + ' ' : '') + 'Declar drafted a fix: ' + proposal.rationale.trim() + ' It was captured in a preview copy; Approve applies it to your app.',
-    before: capture.compare?.after ?? capture.mode, after: capture.mode + ' · ' + proposal.title }
+    // The captions say the state each picture shows (sc-review-redo: "Dark · the Surface card blends in"), never a commit title
+    before: capture.compare?.by === 'agent' ? capture.compare.after : capture.mode, after: capture.mode }
   emit({ type: 'activity', text: 'Capturing the draft in a preview' })
   try {
     const shot = await previewDraft(repo, run, capture, proposal, signal)
@@ -136,10 +158,17 @@ export async function finishRedo(repo: Repo, id: string, answer: ChatMessage, em
     const was = capture.file ? readPng(join(dir, capture.file)) : undefined, now = readPng(join(dir, shot.file))
     const box = was && now ? diffBox(was, now) : undefined
     Object.assign(redo, shot, box ? { box } : {})
+    if (box && was && now && describe) {
+      const said = await describe([{ name: capture.id + '-rejected', png: crop(was, box) }, { name: capture.id + '-draft', png: crop(now, box) }]).catch(() => undefined)
+      const clean = (words: string) => capture.mode + ' · ' + words.trim().replace(/[.\s]+$/, '')
+      if (said) Object.assign(redo, { before: clean(said.before), after: clean(said.after) })
+    }
     answer.preview = 'Captured in a preview · back In review'
+    answer.text = redoReply(answer.text, true)
   } catch (error) {
     redo.unpreviewed = reasonOf((error as Error).message)
     answer.preview = 'Couldn’t preview this draft · back In review'
+    answer.text = redoReply(answer.text, false)
   }
   update(repo, id, { redo })
 }

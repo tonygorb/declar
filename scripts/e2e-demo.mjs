@@ -45,6 +45,16 @@ try {
       expect(await bar.getByText('Your changes stay in this browser.').isVisible() === !compact, at + 'the sentence shows above 600 only')
       expect(await bar.getByRole('button', { name: compact ? 'Run on your Mac' : 'Run it on your Mac' }).isVisible(), at + 'the pill reads as drawn')
       const right = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+      // Every diff (D105): below 600, one 32px number column (the new line's, or the old one for a deleted line), a 16px mark,
+      // then the code, as GitHub's mobile diff (sc-phone-change-diff); two 44px columns and a 20px mark above it (sc-change)
+      const diff = await page.evaluate(() => {
+        const box = document.createElement('div'); box.className = 'dblk'
+        box.innerHTML = '<div class="dl add"><span class="no"></span><span class="no">7</span><span class="mk">+</span><code>a { b: c }</code></div><div class="dl del"><span class="no">6</span><span class="no"></span><span class="mk">-</span><code>a { b: d }</code></div>'
+        document.querySelector('.d').appendChild(box)
+        const cols = [...box.children].map(row => [...row.children].filter(c => getComputedStyle(c).display !== 'none').map(c => Math.round(c.getBoundingClientRect().width) + ':' + c.textContent))
+        box.remove(); return JSON.stringify(cols)
+      })
+      expect(compact ? /^\[\["32:7","16:\+","\d+:a \{ b: c \}"\],\["32:6","16:-",/.test(diff) : /^\[\["44:","44:7","20:\+",/.test(diff), at + 'a diff has its line numbers as drawn (' + diff + ')')
       expect(right, at + 'nothing runs past the window')
       // Every menu sits at the control that opened it (13 Dec 21:07; sc-project-menu-page): 6px under it (or above it,
       // when it opens upward), aligned to one of its edges, inside the window

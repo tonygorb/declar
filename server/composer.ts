@@ -1,5 +1,6 @@
-import { finishRedo, failRedo, redoBrief } from './redo.ts'
-import { importRun } from './adopt.ts'
+import { finishRedo, failRedo, redoBrief, redoPrompt } from './redo.ts'
+import { readSaid } from './compare.ts'
+import { describeLimit, importRun, update } from './adopt.ts'
 import { readReview } from './review.ts'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -533,6 +534,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   // A rejection leads with the screen it names, as a Rejected status (sc-review-redo)
   const redoing = input.redo ? importRun(repo)?.captures.find(item => item.id === input.redo) : undefined
   if (input.redo && !redoing) throw new Error('This capture is gone. Capture again.')
+  // Try again after a redo that didn't run: the screen reads Rejected while Declar works, as on the first try, not "not redone"
+  if (redoing?.redo) update(repo, redoing.id, { redo: undefined })
   if (!brief) thread.messages.push({ role: 'user', text: input.text, ...(attached.length ? { attached } : {}), ...(redoing ? { rejected: 'Rejected ' + redoing.name } : {}) })
   emit({ type: 'thread', thread })
   let cwd: string | undefined
@@ -644,7 +647,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       const owned = ownFontsIn(draft?.changes ?? [], facts ?? [])
       if (owned.length) answer.text = answer.text.trimEnd() + '\n\n' + owned.map(item => item.font + ' is ' + item.host + '’s own font, so you can’t use it in your app.').join(' ') + ' Ask me to use an open font instead.'
     }
-    if (redoing && !signal.aborted) await finishRedo(repo, redoing.id, answer, emit, signal)
+    if (redoing && !signal.aborted) await finishRedo(repo, redoing.id, answer, emit, signal, seesImages(thread.provider)
+      ? async pictures => readSaid(await textTurn(repo, thread.provider, redoPrompt(redoing.mode), 'You describe what looks different on one screen of an app, for the person who approves it. Only what the pictures show.', pictures, describeLimit))
+      : undefined)
     if (answer.proposals.length && revised && !redoing) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }]
     else if (references && answer.proposals.length) answer.next = draftNexts
   } catch (error) {

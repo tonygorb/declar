@@ -25,6 +25,14 @@ const reviewSchema = z.object({ version: z.literal(1), screens: z.array(screen) 
 export type Review = z.infer<typeof reviewSchema>
 export type ScreenReview = z.infer<typeof screen>
 export type ReviewState = 'approved' | 'in-review' | 'rejected'
+/** A screen's state on Screens: its review state, or New, a page captured that has no baseline yet (D104, sc-review-big) */
+export type ScreenState = ReviewState | 'new'
+
+/** A page's name from its path when it has no title: its last part, "Home" for the root */
+export const nameOf = (path: string) => {
+  const last = path.replace(/^#?\//, '').split(/[/#?]/).filter(Boolean).pop()
+  return last ? last.replace(/[-_]+/g, ' ').replace(/^\w/, c => c.toUpperCase()) : 'Home'
+}
 /** What a capture record carries for the review (server/adopt.ts Capture) */
 export type Captured = { path: string; mode: string; status: string; file?: string; commit?: string; pixels?: string; marks?: { findings: { label: string }[] }
   /** Declar's redo of a rejection (server/redo.ts): its pending draft puts the screen back In review */ redo?: { proposal?: string; failed?: string } }
@@ -144,12 +152,13 @@ export function clearRejected(repo: Pick<Repo, 'path'>, capture: Pick<Captured, 
  *  reason (sc-review-rejected). notes: each rejected screen's note, spot and time, pinned on After. */
 export function reviewOf(repo: Pick<Repo, 'path'>, captures: (Captured & { id: string })[], pending: string[] = []) {
   let review: Review
-  try { review = readReview(repo) } catch { return { states: {}, notes: {}, since: undefined, known: false } }
-  const states: Record<string, ReviewState> = {}
+  try { review = readReview(repo) } catch { return { states: {} as Record<string, ScreenState>, notes: {}, since: undefined, gone: [], known: false } }
+  const states: Record<string, ScreenState> = {}
   const notes: Record<string, { note: string; at: string; spot?: { x: number; y: number } }> = {}
   for (const capture of captures) {
     const state = reviewState(review, capture)
-    if (!state) continue
+    // D104 (Chromatic: a new story has no baseline yet): a page captured in a project that reviews, with no baseline, is New
+    if (!state) { if (review.screens.length && capture.status === 'done' && capture.pixels && !review.screens.some(item => same(item, capture))) states[capture.id] = 'new'; continue }
     const redone = state === 'rejected' && !!capture.redo?.proposal && !capture.redo.failed && pending.includes(capture.redo.proposal)
     states[capture.id] = redone ? 'in-review' : state
     const rejected = state === 'rejected' && review.screens.find(item => same(item, capture))?.rejected
@@ -157,6 +166,12 @@ export function reviewOf(repo: Pick<Repo, 'path'>, captures: (Captured & { id: s
   }
   let since: ReturnType<typeof sinceCapture>
   try { since = sinceCapture(repo, captures, 5) } catch { since = undefined }
+  // D104 (Chromatic: a removed story): an approved page the last capture didn't reach is Not found, shown with its baseline.
+  // Only once every page is captured, so a capture that is still finding pages doesn't count the rest as gone.
+  const first = captures[0]?.mode
+  const gone = captures.some(c => c.status === 'waiting' || c.status === 'capturing') ? [] : review.screens
+    .filter(item => item.approved && !captures.some(capture => same(item, capture)))
+    .map(item => ({ path: item.path, mode: item.mode, name: nameOf(item.path) + (first && item.mode !== first ? ', ' + item.mode : '') }))
   // The project has review states at all: Screens keeps its review filters while a capture runs (usability review-7654ad5)
-  return { states, notes, since, known: review.screens.length > 0 }
+  return { states, notes, since, gone, known: review.screens.length > 0 }
 }

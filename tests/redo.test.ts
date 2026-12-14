@@ -78,3 +78,22 @@ test('Add screen keeps the page as a path and refuses one already on Screens or 
   assert.throws(() => addScreen(repo, 'http://localhost:9999/'), /already on Screens/)  // "/" in Light: Home, whatever the port
   assert.throws(() => addScreen(repo, 'mailto:someone'), /Enter the page’s address, like http:\/\/localhost:4370\/settings/)
 })
+
+test('the redo reply says "Fixing your rejection first." once, never sends the person to Changes, and says the app is unchanged', () => {
+  assert.equal(redo.redoReply('Fixing your rejection first. Fixing your rejection first. I drafted one line in app.css. Review it in Changes.', true),
+    'Fixing your rejection first. I drafted one line in app.css. I captured it in a preview copy, so your app is unchanged until you approve.')
+  assert.equal(redo.redoReply('Fixing your rejection first. I drafted one line.', false), 'Fixing your rejection first. I drafted one line.')
+})
+
+test('D104: a page with no baseline is New; an approved page the capture did not reach is Not found, once every page is captured', () => {
+  const pixels = 'a'.repeat(64)
+  writeFileSync(join(path, '.declar', 'review.json'), JSON.stringify({ version: 1, screens: [
+    { path: '/', mode: 'Light', approved: { pixels, at: '2026-12-14T00:00:00Z' } },
+    { path: '/old-page', mode: 'Light', approved: { pixels, at: '2026-12-14T00:00:00Z' } },
+    { path: '/old-page', mode: 'Dark', approved: { pixels, at: '2026-12-14T00:00:00Z' } }] }))
+  const captures = [{ id: 'p0-light', path: '/', mode: 'Light', status: 'done', pixels }, { id: 'p1-light', path: '/new', mode: 'Light', status: 'done', pixels: 'b'.repeat(64) }]
+  const info = review.reviewOf({ path }, captures)
+  assert.deepEqual(info.states, { 'p0-light': 'approved', 'p1-light': 'new' })
+  assert.deepEqual(info.gone, [{ path: '/old-page', mode: 'Light', name: 'Old page' }, { path: '/old-page', mode: 'Dark', name: 'Old page, Dark' }])
+  assert.deepEqual(review.reviewOf({ path }, [...captures, { id: 'p2-light', path: '/x', mode: 'Light', status: 'waiting' }]).gone, [])
+})

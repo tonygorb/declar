@@ -204,7 +204,9 @@ function App() {
   const imports = useImport(workspace, conversation.show, refresh, conversation.thread?.id)
   const checker = useCheck(workspace, conversation.show, refresh)
   // Reject on Screens starts Declar's redo at once, in the conversation open (design answer 14 Dec 09:20, 3; sc-review-redo)
-  const redo = (id: string, note: string) => { setPhoneTab('conv'); void conversation.send(note, [], undefined, undefined, false, undefined, id).then(() => imports.load()) }
+  // The screen being redone: its header reads Rejected while Declar works, not the last try's "not redone" (usability redo-c035192, 8)
+  const [redoing, setRedoing] = useState('')
+  const redo = (id: string, note: string) => { setPhoneTab('conv'); setRedoing(id); void conversation.send(note, [], undefined, undefined, false, undefined, id).then(() => imports.load()).finally(() => setRedoing('')) }
   useMergedCheck(workspace, () => { void refresh(); void conversation.reload() })
   const files = useFileImport()
   // The open project's system file, the service and any agent at work are watched while the page is open (states.tsx)
@@ -532,7 +534,7 @@ function App() {
       const refsRun = conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references')
       if (fileRun) page = <>{bar}<div className="body"><ImportWorking run={fileRun} /></div></>
       else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onReview={review} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} /></>
-      else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label} onRedo={redo}
+      else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label} onRedo={redo} redoing={redoing === route.view}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)}
           onAgain={behind => { setOverlay(o => o === 'code-import' ? '' : o); // The import's own conversation stays as it was: with it open, Capture again opens its own
             // Capture from "Your app changed" says so in the conversation open, the import's own too (sc-review-changed)

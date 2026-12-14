@@ -5,7 +5,7 @@ import { DiffCode } from './code-block.tsx'
 import { ago } from './pages.tsx'
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Capture, ImportRow, ImportRun } from '../../server/adopt.ts'
-import type { reviewOf, ReviewState } from '../../server/review.ts'
+import type { reviewOf, ScreenState } from '../../server/review.ts'
 import { applyChanges, type Proposal, type System } from '../../shared/system.ts'
 import { importCounts, list, modeValue } from '../../shared/changes.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
@@ -14,7 +14,7 @@ import './adopt.css'
 import './review.css'
 import { ChangeCard } from './conversation.tsx'
 import { Icon } from './icons.tsx'
-import { css, plural, totalsAfter } from './model.ts'
+import { css, duration, plural, totalsAfter } from './model.ts'
 import { href } from './route.ts'
 import { ChangeBar, Dialog, FloatBar, Mark, PageHead, cx, useCompact } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
@@ -105,10 +105,7 @@ export function useImport(workspace: Workspace | undefined, show: (thread: Threa
 }
 export type ImportState = ReturnType<typeof useImport>
 
-const elapsed = (from: string, to?: string) => {
-  const s = Math.max(1, Math.round(((to ? Date.parse(to) : Date.now()) - Date.parse(from)) / 1000))
-  return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's'
-}
+const elapsed = (from: string, to?: string) => duration(Math.max(1, Math.round(((to ? Date.parse(to) : Date.now()) - Date.parse(from)) / 1000)))
 function useTick(on: boolean) {
   const [, set] = useState(0)
   useEffect(() => { if (!on) return; const t = setInterval(() => set(n => n + 1), 1000); return () => clearInterval(t) }, [on])
@@ -272,17 +269,19 @@ const captureLine = (run?: ImportRun | null) => {
 }
 const findingsLine = (n: number) => n ? plural(n, 'finding') : 'No findings'
 
-const stateLabel: Record<ReviewState, [string, string]> = { 'in-review': ['rv', 'In review'], approved: ['ok', 'Approved'], rejected: ['no', 'Rejected'] }
-/** "8 screens · all approved", "8 screens · ● In review 1" (sc-review-behind, sc-review-changed) */
-function reviewLine(run: ImportRun | null, states: Record<string, ReviewState>) {
+// D104 (sc-review-big): New, a page with no baseline yet; Not found, an approved page the last capture didn't reach
+const stateLabel: Record<ScreenState | 'gone', [string, string]> = { 'in-review': ['rv', 'In review'], approved: ['ok', 'Approved'], rejected: ['no', 'Rejected'], new: ['nw', 'New'], gone: ['nf', 'Not found'] }
+/** "8 screens · all approved", "8 screens · ● In review 1", "10 screens · ● In review 3 · ● New 2 · ● Not found 5" (sc-review-behind,
+ *  sc-review-changed, sc-review-big) */
+function reviewLine(run: ImportRun | null, states: Record<string, ScreenState>, gone: number) {
   const done = run?.captures.filter(c => c.status === 'done') ?? []
-  const count = (state: ReviewState) => done.filter(c => states[c.id] === state).length
-  const open = (['in-review', 'rejected'] as const).filter(state => count(state))
-  return <>{plural(done.length, 'screen')} · {open.length ? open.map((state, i) => <Fragment key={state}>{i > 0 && ' · '}<span className={'d-status ' + stateLabel[state][0]}>{stateLabel[state][1]}</span> {count(state)}</Fragment>)
+  const count = (state: ScreenState | 'gone') => state === 'gone' ? gone : done.filter(c => states[c.id] === state).length
+  const open = (['in-review', 'rejected', 'new', 'gone'] as const).filter(state => count(state))
+  return <>{plural(done.length + gone, 'screen')} · {open.length ? open.map((state, i) => <Fragment key={state}>{i > 0 && ' · '}<span className={'d-status ' + stateLabel[state][0]}>{stateLabel[state][1]}</span> {count(state)}</Fragment>)
     : count('approved') === done.length ? 'all approved' : plural(count('approved'), 'approved')}</>
 }
 
-function Tile({ repo, run, item, to, state, onRetry }: { repo: string; run: ImportRun; item: Capture; to?: string; state?: ReviewState; onRetry?: () => void }) {
+function Tile({ repo, run, item, to, state, onRetry }: { repo: string; run: ImportRun; item: Capture; to?: string; state?: ScreenState; onRetry?: () => void }) {
   const n = item.marks?.findings.length ?? 0
   // With a review state (D103) a tile shows its badge, and its findings only when there are some (sc-review-behind)
   if (item.status === 'done' && item.file) return <a className="sitem" href={to}>
@@ -306,8 +305,10 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
   const states = state.review?.states ?? {}
   const reviewed = Object.keys(states).length > 0 || !!state.review?.known
   // D103: once screens carry review states, the filters are the states, and In review comes first (sc-review-changed)
-  const stateOf: Record<string, ReviewState> = { 'In review': 'in-review', Approved: 'approved', Rejected: 'rejected' }
-  const order = (c: Capture) => states[c.id] === 'in-review' ? 0 : states[c.id] === 'rejected' ? 1 : 2
+  const stateOf: Record<string, ScreenState> = { 'In review': 'in-review', Approved: 'approved', Rejected: 'rejected' }
+  const order = (c: Capture) => ({ 'in-review': 0, rejected: 1, new: 2 } as Record<string, number>)[states[c.id] ?? ''] ?? 3
+  // Not found (D104): the approved picture, dimmed, after the open screens and before the approved ones, as sc-review-big lists them
+  const gone = (state.review?.gone ?? []).filter(g => (!query || g.name.toLowerCase().includes(query.toLowerCase())) && filter === 'All')
   const items = (run?.captures ?? []).filter(c => !query || c.name.toLowerCase().includes(query.toLowerCase()))
     .filter(c => filter === 'All' || (filter === 'With findings' ? (c.marks?.findings.length ?? 0) > 0 : filter === 'Not captured' ? c.status === 'failed' : states[c.id] === stateOf[filter]))
     .map((c, i) => [c, i] as const).sort((a, b) => reviewed ? order(a[0]) - order(b[0]) || a[1] - b[1] : 0).map(([c]) => c)
@@ -320,7 +321,7 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
     <button className="d-btn" aria-label="Add screen" disabled={busy(run)} onClick={() => setAdding(true)}><Icon name="plus" size={14} /><span className="lt">Add screen</span></button>
     <button className="d-btn" aria-label="Capture again" disabled={busy(run)} onClick={() => void onAgain()}><Icon name="arrow-counter-clockwise" size={14} /><span className="lt">Capture again</span></button></div>
   return <>
-    <PageHead title="Screens" line={reviewed && !waiting && !busy(run) ? reviewLine(run, states) : captureLine(run)} tools={tools || undefined} />
+    <PageHead title="Screens" line={reviewed && !waiting && !busy(run) ? reviewLine(run, states, state.review?.gone.length ?? 0) : captureLine(run)} tools={tools || undefined} />
     <div className="body">
       {/* sc-review-behind: commits made outside Declar since the last capture; Capture runs Capture again, which asks first (D029) */}
       {since && !waiting && !busy(run) && <div className="behind"><Icon name="git-commit" size={16} /><span>Your app changed since the last capture</span>
@@ -332,7 +333,10 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
         // Nothing to show under a search or a filter: the app's Empty, as Tokens and Components (design answer 14 Dec 08:50)
         : !items.length && query ? <Empty icon="magnifying-glass" text={'No screens match “' + query + '”.'} action="Clear" onAction={() => setQuery('')} />
         : !items.length && stateOf[filter] ? <Empty icon="app-window" text={{ 'In review': 'No screens in review.', Approved: 'No approved screens.', Rejected: 'No rejected screens.' }[filter]!} action="Show all" onAction={() => setFilter('All')} />
-        : <div className="sgrid">{items.map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} onRetry={() => void state.retry(item.id)} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}</div>}
+        : <div className="sgrid">{items.filter(item => order(item) < 3).map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} onRetry={() => void state.retry(item.id)} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}
+          {gone.map(g => <div className="sitem gone" key={g.path + '|' + g.mode}><div className="tile"><img className="shot" src={scope(repo) + '/baseline?path=' + encodeURIComponent(g.path) + '&mode=' + encodeURIComponent(g.mode)} alt={g.name} /></div>
+            <div className="meta"><b>{g.name}</b><span className="d-status nf">Not found</span></div></div>)}
+          {items.filter(item => order(item) === 3).map(item => <Tile key={item.id} repo={repo} run={run} item={item} state={states[item.id]} onRetry={() => void state.retry(item.id)} to={href({ page: 'project', id: repo, area: 'screens', view: item.id })} />)}</div>}
       {state.error && !waiting && <p className="d-err" style={{ marginTop: 16 }}>{state.error}</p>}
     </div>
     {adding && run && <AddScreen repo={repo} run={run} close={() => setAdding(false)} onAdded={state.load} />}
@@ -341,7 +345,7 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
 }
 
 // ---------- One capture, marked with what it uses: components numbered, findings lettered (D031)
-export function ScreenPage({ workspace, state, id, checks, onFix, onRedo }: { workspace: Workspace; state: ImportState; id: string; checks?: string; onFix: (ids: string[]) => Promise<void>
+export function ScreenPage({ workspace, state, id, checks, onFix, onRedo, redoing }: { /** Declar is redoing this screen now */ redoing?: boolean; workspace: Workspace; state: ImportState; id: string; checks?: string; onFix: (ids: string[]) => Promise<void>
   /** Reject starts Declar's redo at once, in the conversation open (design answer 14 Dec 09:20, 3) */ onRedo: (id: string, note: string) => void }) {
   const { run } = state
   const [on, setOn] = useState('')
@@ -357,7 +361,7 @@ export function ScreenPage({ workspace, state, id, checks, onFix, onRedo }: { wo
   const redone = item.redo?.proposal && workspace.proposals.some(p => p.id === item.redo!.proposal && p.status === 'pending') ? item.redo : undefined
   if (state.review?.states[item.id] === 'in-review' && redone && item.file) return <ScreenCompare {...shared} compare={item.compare} redo={redone} onApplied={state.load} />
   if (state.review?.states[item.id] === 'in-review' && item.compare && item.file) return <ScreenCompare {...shared} compare={item.compare} />
-  if (state.review?.states[item.id] === 'rejected' && item.compare && item.file) return <ScreenCompare {...shared} compare={item.compare} rejected={state.review.notes[item.id]} />
+  if (state.review?.states[item.id] === 'rejected' && item.compare && item.file) return <ScreenCompare {...shared} compare={item.compare} rejected={state.review.notes[item.id]} redoing={redoing} />
   const pending = workspace.proposals.find(p => p.id === run.proposal && p.status === 'pending')
   const system: System = pending ? safeApply(workspace.system, pending) : workspace.system
   const siblings = run.captures.filter(c => c.path === item.path && c.status === 'done')
@@ -370,7 +374,7 @@ export function ScreenPage({ workspace, state, id, checks, onFix, onRedo }: { wo
   // sc-app-screen (Approved) lists every token the screen reads under "Tokens N", with no "N more" row (recheck-3378320 a)
   const top = marks.tokens
   return <>
-    <PageHead title={item.name} up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={reviewed ? <><span className={cx('d-status', { approved: 'ok', 'in-review': 'rv', rejected: 'no' }[reviewed])}>{{ approved: 'Approved', 'in-review': 'In review', rejected: 'Rejected' }[reviewed]}</span><span className="dim">&nbsp;· {item.mode} · {findingsLine(marks.findings.length)}</span></> : item.mode + ' · ' + findingsLine(marks.findings.length)} acts={acts || undefined} />
+    <PageHead title={item.name} up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={reviewed ? <><span className={'d-status ' + stateLabel[reviewed][0]}>{stateLabel[reviewed][1]}</span><span className="dim">&nbsp;· {item.mode} · {findingsLine(marks.findings.length)}</span></> : item.mode + ' · ' + findingsLine(marks.findings.length)} acts={acts || undefined} />
     <div className="body">
       {item.status !== 'done' || !item.file ? <div className="tile wait"><div className="ph">{item.error || 'Capturing'}</div></div> : <div className="one">
         <div className="tile"><div className="frame"><img className="shot" src={captureSrc(repo, item, run)} alt={item.name} />
@@ -405,12 +409,12 @@ function ChangedFileRow({ file, first }: { file: NonNullable<Capture['compare']>
   return <div className="pfw"><button className="pf" aria-expanded={open} onClick={() => setOpen(!open)}><span className="pi"><Icon name={icon} size={14} /></span><b>{file.path}</b><small title={file.note}>{file.note}</small>
     <span className="cv"><Icon name={open ? 'caret-up' : 'caret-down'} size={12} /></span></button>
     {open && <div className="pfx"><div className="dblk"><div className="dh"><Icon name={icon} size={14} /><b>{file.path}</b><span className="sp" /><span className="st"><i className="p">+{file.added}</i> <i className="m">−{file.removed}</i></span></div>
-      {file.lines.map((line, i) => <div key={i} className={cx('dl', line.mark === '+' && 'add', line.mark === '-' && 'del')}><span className="no">{line.a ?? ''}</span><span className="no">{line.b ?? ''}</span><span className="mk">{line.mark === '-' ? '−' : line.mark.trim()}</span><DiffCode text={line.text} path={file.path} /></div>)}</div></div>}</div>
+      {file.lines.map((line, i) => <div key={i} className={cx('dl', line.mark === '+' && 'add', line.mark === '-' && 'del')}><span className="no">{line.a ?? ''}</span><span className="no">{line.b ?? ''}</span><span className="mk">{line.mark.trim()}</span><DiffCode text={line.text} path={file.path} /></div>)}</div></div>}</div>
 }
 
 /** A screen In review: Before (Approved) and After side by side, the changed area outlined, why, and what changed; Approve makes
  *  After the baseline, Reject pins a note to a spot (sc-review-compare, sc-review-reject) */
-function ScreenCompare({ repo, run, item, compare: compared, checks, onDone, onRedo, redo, onApplied, rejected }: { repo: string; run: ImportRun; item: Capture; compare?: Capture['compare']; checks?: string; onDone: () => Promise<void>
+function ScreenCompare({ repo, run, item, compare: compared, checks, onDone, onRedo, redo, onApplied, rejected, redoing }: { redoing?: boolean; repo: string; run: ImportRun; item: Capture; compare?: Capture['compare']; checks?: string; onDone: () => Promise<void>
   onRedo: (note: string) => void
   /** Redone by Declar (sc-review-redo): Before is the rejected capture, After Declar's draft in a preview, Approve and apply */ redo?: NonNullable<Capture['redo']>; onApplied?: () => Promise<void>
   /** Rejected and not redone (sc-review-rejected): the note stays pinned on After, Approve stays */ rejected?: ReviewInfo['notes'][string] }) {
@@ -441,7 +445,7 @@ function ScreenCompare({ repo, run, item, compare: compared, checks, onDone, onR
   const acts = <>{!rejected && <button className="d-btn quiet" disabled={busy || rejecting} onClick={startReject}>Reject</button>}
     <button className="d-btn primary" disabled={busy || rejecting} onClick={() => void act(redo ? reviewApi.apply(repo, item.id).then(() => onApplied?.()) : reviewApi.approve(repo, item.id))}>{redo ? 'Approve and apply' : 'Approve'}</button></>
   const line = redo ? <><span className="d-status rv">In review</span><span className="dim">&nbsp;· redone by Declar from your note · not applied yet</span></>
-    : rejected ? <><span className="d-status no">Rejected</span>{item.redo?.failed && <span className="dim">&nbsp;· not redone: {item.redo.failed}</span>}</>
+    : rejected ? <><span className="d-status no">Rejected</span>{item.redo?.failed && !redoing && <span className="dim">&nbsp;· not redone: {item.redo.failed}</span>}</>
     : <><span className="d-status rv">In review</span><span className="dim">&nbsp;· {compare.commit ? 'changed by ' + compare.commit.short + ', not made in Declar' : 'changed outside Declar, not committed yet'}</span></>
   const v = encodeURIComponent(run.finished || run.started)
   const before = redo ? <div className="cc"><div className="cl"><b>Before</b><small>Rejected</small></div><div className="cv2"><div className="frame"><img className="shot" src={captureSrc(repo, item, run)} alt={item.name + ', rejected'} />{chg}</div></div><div className="cf">{compare.before}</div></div>

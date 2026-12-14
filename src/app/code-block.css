@@ -25,3 +25,10 @@
 :root .dl { align-items: start; min-height: 28px; padding: var(--space-1) 0; box-sizing: border-box; }
 :root .dl :is(.no, .mk, code) { font: 400 12px/20px var(--code-font); }
 :root .dl code { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; text-overflow: clip; padding-right: var(--space-3-5); }
+/* Below 600, one 32px number column, as GitHub's mobile diff (design answer 14 Dec; sc-phone-change-diff, phones.py .phone .dl):
+   the new line's number, or the old one for a deleted line, then a 16px mark, then the code */
+@media (max-width: 599px) {
+  :root .dl:not(.one) { grid-template-columns: 32px 16px minmax(0, 1fr); }
+  :root .dl:not(.one) .no { padding-right: var(--space-2); }
+  :root .dl:not(.one):not(.del) .no:first-child, :root .dl.del:not(.one) .no:nth-child(2) { display: none; }
+}

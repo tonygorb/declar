@@ -32,3 +32,8 @@ test('another conversation or another project finishing never moves the page', (
 test('already on that change: nothing to open', () => {
   assert.equal(followTo(end, { ...now, on: 'new' }), undefined)
 })
+test('a redo stays on the redone screen, where its draft is reviewed (sc-review-redo); durations read "1m 48s"', async () => {
+  assert.equal(followTo({ ...end, redo: 'p1-dark' }, now), undefined)
+  const { duration } = await import('../src/app/model.ts')
+  assert.equal(duration(41), '41s'); assert.equal(duration(108), '1m 48s')
+})
