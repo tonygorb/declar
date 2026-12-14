@@ -87,6 +87,10 @@ try {
           const [reject, apply] = await Promise.all(['Reject', 'Apply change'].map(name => page.getByRole('group', { name: 'Change actions' }).getByRole('button', { name }).boundingBox()))
           expect(!!box && Math.abs(box.y + box.height - height) < 1, at + 'the bar sits at the bottom')
           expect(!!reject && !!apply && reject.height === 44 && apply.width > reject.width * 1.8, at + 'Reject a third, Apply change two thirds, 44px')
+          // Nothing sits under the bar: no floating bar, pill or toast overlaps it (usability review-2ac90be, 2)
+          const under = await page.evaluate(() => { const bar = document.querySelector('.d-cbar').getBoundingClientRect()
+            return [...document.querySelectorAll('.fb > *, .tw, .d-toast')].filter(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > bar.top && r.top < bar.bottom && r.right > bar.left && r.left < bar.right }).map(el => el.className) })
+          expect(!under.length, at + 'nothing under the change bar: ' + under.join(', '))
         } else expect(!(await page.getByRole('group', { name: 'Change actions' }).count()), at + 'no bar from 600 up')
         step = 'apply'
         await page.getByRole('button', { name: /^Apply/ }).first().click()

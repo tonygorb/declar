@@ -492,7 +492,10 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   // A new project has no system file yet; a references draft is what creates it, so it is the one thing that may start without one.
   // A move-in change in an app with tokens only in its CSS is the one other turn that may run before the system file exists
   if (!source.initialized && !references && existing?.kind !== 'move-in') throw new Error('Create a design system before asking an agent.')
-  if (input.thread && (!existing || existing.provider !== input.provider)) throw new Error('Open a new thread for this agent.')
+  if (input.thread && !existing) throw new Error('This conversation is gone. Start a new one.')
+  // Another agent picked mid-conversation keeps the conversation (usability review-2ac90be, 5: switching hid the history): the
+  // thread takes the new agent and drops the old one's session, so the new agent gets the recent conversation as data
+  if (existing && existing.provider !== input.provider) { existing.provider = input.provider; delete existing.session }
   const thread: Thread = existing || { id: randomUUID(), title: input.text.slice(0, 54), provider: input.provider, created: new Date().toISOString(), messages: [], ...(input.references ? { kind: 'references' as const, references: input.references } : {}) }
   const id = repo.id + ':' + thread.id
   if (runs.has(id)) throw new Error('This thread already has a running turn.')

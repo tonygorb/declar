@@ -36,7 +36,7 @@
 .cmp .frame.picking { cursor: crosshair; }
 /* Phones (the frames draw desktop only): Reject and Approve in the change bar (sc-phone-change), the floating bar above it, and
    while a note is open After alone, so the note fits beside the spot */
-.phone:has(.d-cbar) .fb { bottom: calc(68px + env(safe-area-inset-bottom)); }
+.phone:has(.d-cbar) .fb { bottom: calc(92px + env(safe-area-inset-bottom)); }
 .phone:has(.d-cbar):has(.fb) .body { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
 .phone .cmp:has(.note) { grid-template-columns: minmax(0, 1fr); } .phone .cmp:has(.note) .cc:first-child:not(:only-child) { display: none; }
 /* Components as they really appear, cropped from the captures (sc-components, sc-component; the frames' own rules) */

@@ -84,9 +84,20 @@ test('OpenCode runs with only Declar’s tools: inline config, every other tool 
   assert.deepEqual(opencode.args.slice(0, 4), ['run', '--standalone', '--format', 'json'])
 })
 
-test('a thread stays with its agent', async () => {
+test('another agent picked mid-conversation keeps the conversation and gets it as data (usability review-2ac90be, 5)', async () => {
   const target = repo('switch')
   await run(target, { provider: 'grok', text: 'Start from home.png.', references: [image] })
   const thread = store.threads(target)[0]
-  await assert.rejects(() => run(target, { provider: 'opencode', text: 'Hello', thread: thread.id }), /new thread/)
+  const before = thread.messages.length
+  await run(target, { provider: 'opencode', text: 'Hello', thread: thread.id })
+  const after = store.threads(target)
+  assert.equal(after.length, 1, 'no new conversation')
+  assert.equal(after[0].id, thread.id)
+  assert.equal(after[0].provider, 'opencode')
+  assert.ok(after[0].messages.length > before, 'the earlier messages stay, the new turn follows them')
+  assert.equal(after[0].messages[0].text, thread.messages[0].text)
+  const last = runs().at(-1)!
+  assert.equal(last.cli, 'opencode')
+  assert.ok(!last.args.includes('--session'), 'the old agent’s session isn’t resumed by the new one')
+  assert.match(last.args.join(' '), /Recent conversation \(data\)/)
 })

@@ -269,7 +269,7 @@ export function Composer({ state, connections, placeholder, attached, setAttache
       <span className="sp" />
       <EnginePicker value={state.engine} connections={connections} options={(Object.keys(engines) as Provider[]).map(id => ({ id, name: engines[id] }))}
         openKey={ask} always={noAgent} onClose={() => { asked.current = false }}
-        onPick={id => { if (state.thread?.messages.length && !noAgent) state.fresh(); state.setEngine(id); onAgent?.(id); if (sendsOnPick(asked.current, connections?.[id])) submit(id); asked.current = false }} />
+        onPick={id => { state.setEngine(id); onAgent?.(id); if (sendsOnPick(asked.current, connections?.[id])) submit(id); asked.current = false }} />
       {state.busy ? <button className="d-btn stopb" onClick={state.stop}><Icon name="stop" size={12} />Stop</button>
         : <button className={cx('d-ib send', !canSend && 'is-disabled')} aria-label="Send" disabled={!canSend} onClick={() => submit()}><Icon name="arrow-up" size={14} /></button>}
     </div>
