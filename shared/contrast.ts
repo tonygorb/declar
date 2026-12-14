@@ -1,8 +1,9 @@
 // WCAG 2.2 contrast for a system's own colors: the ratio of two colors (1.4.3 text, 1.4.11 non-text), per mode.
 import { resolveToken, modesOf, type System, type Token } from './system.ts'
+import { sourceHex } from './color.ts'
 
 export type Rgba = [number, number, number, number]
-type ColorValue = { colorSpace: string; components: (number | 'none')[]; alpha?: number }
+type ColorValue = { colorSpace: string; components: (number | 'none')[]; alpha?: number; hex?: string }
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n))
 const encode = (linear: number) => linear <= 0.0031308 ? 12.92 * linear : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055
@@ -35,13 +36,15 @@ export function toRgba(value: ColorValue): Rgba | undefined {
     case 'hsl': {
       const h = (((a % 360) + 360) % 360) / 30, s = b / 100, l = c / 100, k = (n: number) => (n + h) % 12
       const f = (n: number) => l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))
-      return [clamp(f(0)), clamp(f(8)), clamp(f(4)), alpha]
+      const rgb: [number, number, number] = [clamp(f(0)), clamp(f(8)), clamp(f(4))]
+      return [...(sourceHex(value, rgb) ?? rgb), alpha]
     }
     case 'hwb': {
       const white = b / 100, black = c / 100
       if (white + black >= 1) { const grey = white / (white + black); return [grey, grey, grey, alpha] }
       const hue = toRgba({ colorSpace: 'hsl', components: [a, 100, 50] })!
-      return [0, 1, 2].map(i => clamp(hue[i] * (1 - white - black) + white)).concat(alpha) as Rgba
+      const rgb = [0, 1, 2].map(i => clamp(hue[i] * (1 - white - black) + white)) as [number, number, number]
+      return [...(sourceHex(value, rgb) ?? rgb), alpha]
     }
     case 'lab': linear = labToLinear(a, b, c); break
     case 'lch': linear = labToLinear(a, ...polar(b, c)); break

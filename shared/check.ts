@@ -347,10 +347,11 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
     for (const mode of (modes.length ? modes : ['']).filter(mode => options.only?.mode === undefined || mode === options.only.mode)) {
       const measured = pair.modes[mode]
       if (!measured) continue
+      // Pass or fail on the unrounded ratio (4.4968 fails 4.5); cut to two decimals only for the row
       const ratio = Math.floor(measured.ratio * 100) / 100
       // A high-contrast mode needs 7 for text and 4.5 for a ring or border (00:50, 6)
       const need = highContrast(mode) ? (pair.kind === 'text' ? 7 : 4.5) : pair.kind !== 'text' ? 3 : needsText
-      if (ratio >= need) continue
+      if (measured.ratio >= need) continue
       if (pair.confirmed) failing.set(pair.fg, [...(failing.get(pair.fg) ?? []), { fg: pair.fg, bg: pair.bg, mode, ratio, needs: need }])
       else quiet.push({ mode, ratio, needs: need })
     }
@@ -468,7 +469,7 @@ export function contrastFix(system: System, fg: string, failing: Pair[]): Draft 
     const need = pairs[0].need
     const step = Object.keys(system.tokens).filter(key => key.startsWith(scale) && key !== target && system.tokens[key].type === 'color' && !key.slice(scale.length).includes('.'))
       .map(key => ({ key, rgb: rgbOf(resolved(system, key, own)) }))
-      .filter((item): item is { key: string; rgb: Rgb } => !!item.rgb && surfaces.every(bg => Math.floor(contrast(item.rgb!, bg!) * 100) / 100 >= need))
+      .filter((item): item is { key: string; rgb: Rgb } => !!item.rgb && surfaces.every(bg => contrast(item.rgb!, bg!) >= need))
       .sort((a, b) => distance(a.rgb, now) - distance(b.rgb, now))[0]
     if (!step) return undefined
     picks.push([mode, step.key])

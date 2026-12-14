@@ -24,6 +24,15 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
 }
 
 /** The color in sRGB, gamut-clipped, or undefined for a space Declar does not convert. */
+/** The source's own hex for a color written in hsl or hwb, when it is that color: Primer writes hsl(124 38.9 37.8) with hex
+ *  #3b8640, the value its CSS ships, and the one-decimal components are a rounded copy of it (#ffffff on #3b8640 is 4.4968,
+ *  on the rounded hsl 4.5037). A hex further than 2/255 from the components is stale and not used. */
+export function sourceHex(color: { colorSpace: string; hex?: string }, computed: [number, number, number]): [number, number, number] | undefined {
+  if ((color.colorSpace !== 'hsl' && color.colorSpace !== 'hwb') || typeof color.hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(color.hex)) return
+  const exact = [1, 3, 5].map(at => parseInt(color.hex!.slice(at, at + 2), 16) / 255) as [number, number, number]
+  return exact.every((part, i) => Math.abs(part - computed[i]) <= 2 / 255) ? exact : undefined
+}
+
 export function toRgb(color: DtcgColor): Rgb | undefined {
   const [x, y, z] = color.components.map(n)
   const a = color.alpha ?? 1
@@ -36,6 +45,7 @@ export function toRgb(color: DtcgColor): Rgb | undefined {
     case 'oklch': { const h = (z * Math.PI) / 180; rgb = oklabToLinear(x, y * Math.cos(h), y * Math.sin(h)).map(toGamma) as [number, number, number]; break }
     default: return undefined
   }
+  rgb = sourceHex(color as { colorSpace: string; hex?: string }, rgb.map(clamp) as [number, number, number]) ?? rgb
   return { r: clamp(rgb[0]), g: clamp(rgb[1]), b: clamp(rgb[2]), a }
 }
 

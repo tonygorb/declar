@@ -315,3 +315,17 @@ test('Rest text goes on its family\'s state fill only when the family has no tex
   assert.deepEqual(of('danger.fgColor.rest'), ['danger.bgColor.rest'])
   assert.deepEqual(of('danger.fgColor.hover'), ['danger.bgColor.hover'])
 })
+
+test('Ratios come from the source\'s own hex where its hsl is a rounded copy, and pass or fail on the unrounded ratio (14 Dec, Primer recompute)', async () => {
+  const { check } = await import('../shared/check.ts')
+  // Primer writes hsl(124 38.9 37.8) with hex #3b8640, the value its dark-dimmed.css ships: #ffffff on it is 4.4968, not 4.5037
+  assert.equal(contrastRatio(toRgba({ colorSpace: 'hsl', components: [124, 38.9, 37.8], hex: '#3b8640' })!, toRgba({ colorSpace: 'hsl', components: [0, 0, 100], hex: '#ffffff' })!).toFixed(4), '4.4968')
+  assert.equal(contrastRatio(toRgba({ colorSpace: 'hsl', components: [123.1, 36.8, 41], hex: '#428f46' })!, toRgba({ colorSpace: 'srgb', components: [1, 1, 1] })!).toFixed(4), '4.0007')
+  // a hex that isn't that color (stale) is not used
+  assert.equal(contrastRatio(toRgba({ colorSpace: 'hsl', components: [124, 38.9, 37.8], hex: '#000000' })!, toRgba({ colorSpace: 'srgb', components: [1, 1, 1] })!).toFixed(4), '4.5037')
+  const color = (h: number, s: number, l: number, hex: string) => ({ type: 'color' as const, value: { colorSpace: 'hsl' as const, components: [h, s, l], hex }, description: '' })
+  const system = validateSystem({ ...emptySystem('Edge'), tokens: { 'text': color(0, 0, 100, '#ffffff'), 'background': color(124, 38.9, 37.8, '#3b8640') } })
+  const run = check(system, [])
+  // 4.4968 fails 4.5, shown cut to 4.49
+  assert.deepEqual(run.findings.filter(f => f.kind === 'contrast').flatMap(f => f.pairs!.map(p => p.ratio)), [4.49])
+})
