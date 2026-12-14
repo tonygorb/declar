@@ -62,7 +62,7 @@ export function linkReference(text: string): Reference | undefined {
 }
 
 // ---------- 1 · References (screens references): what to start from, and where
-export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?: Repo; close: () => void; onBack: () => void; onDraft: (repo: Repo, references: Reference[]) => Promise<void> }) {
+export function ReferencesDialog({ initial, seed, close, onBack, onDraft }: { initial?: Repo; /** Screenshots attached on Home (D101) */ seed?: File[]; close: () => void; onBack: () => void; onDraft: (repo: Repo, references: Reference[]) => Promise<void> }) {
   const choice = useRepoChoice(initial, { fresh: true })
   const [items, setItems] = useState<{ reference: Reference; thumb?: string }[]>([])
   const [text, setText] = useState('')
@@ -89,6 +89,7 @@ export function ReferencesDialog({ initial, close, onBack, onDraft }: { initial?
       catch (e) { setError((e as Error).message) }
     }
   }
+  useEffect(() => { if (seed?.length) void addImages(seed) }, [])  // eslint-disable-line react-hooks/exhaustive-deps
   const draft = async () => {
     // A link still in the field goes with the others
     const all = typed && room > 0 && !items.some(item => item.reference.kind === 'link' && typed.kind === 'link' && item.reference.url === typed.url) ? [...items, { reference: typed }] : items

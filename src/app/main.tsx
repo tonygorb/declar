@@ -16,6 +16,7 @@ import { ImportEmpty, ImportProposal, ImportThread, ScreenPage, ScreensPage, imp
 import { CodeImportDialog } from './code-import.tsx'
 import { CheckPage, CodeChange, FindingRows, isCodeChange, useCheck } from './check.tsx'
 import { readableAsk } from '../../shared/check.ts'
+import { addWhatFits, type Attached } from './composer-parts.tsx'
 import { ChangePage, allMerged, ChangesPage, changesApi, isPlainChange, useMergedCheck } from './changes.tsx'
 import { PublishDialog } from './publish.tsx'
 import { FileImportProposal, ImportDialog, ImportRunThread, ImportWorking, fileImportApi, useFileImport } from './figma.tsx'
@@ -24,7 +25,7 @@ import { Icon } from './icons.tsx'
 import { GuidesPage } from './guides.tsx'
 import { CloneDialog } from './source.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, QuestionCard, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
-import { counts, factsLine, followTo, isBlank, opener, version, type RunEnd } from './model.ts'
+import { counts, css, factsLine, followTo, isBlank, opener, version, type RunEnd } from './model.ts'
 import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, draftStatus, draftWorkspace, startText } from './references.tsx'
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, StartBlank, Overview, ProjectMenu, ProjectSettings, Projects, DeleteProject, Search, Trash, type Way } from './pages.tsx'
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
@@ -111,7 +112,11 @@ function App() {
   const [loadError, setLoadError] = useState('')
   // D081: an opening project keeps its shape at once; its rows show after 200 ms and stay at least 400 ms
   const pageHeld = useSkeleton(route.page === 'project' && !workspace && !loadError)
-  const [attached, setAttached] = useState<{ key: string; name: string }[]>([])
+  const [attached, setAttached] = useState<Attached[]>([])
+  // An add that went past 15 (D101): the composer's warning tray says so until one is removed
+  const [capped, setCapped] = useState(false)
+  // Screenshots attached on Home's composer, which Send hands to Start from references (D101)
+  const [seed, setSeed] = useState<File[]>([])
   const [focus, setFocus] = useState(0)
   const [convOpen, setConvOpen] = useState(false)
   const library = useLibrary()
@@ -333,7 +338,9 @@ function App() {
     if (!workspace) return
     const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)]
     const name = kind === 'token' ? id : kind === 'component' ? workspace.system.components[id]?.name : workspace.system.guidelines[id]?.name
-    setAttached(items => items.some(i => i.key === key) ? items : [...items, { key, name: name || id }].slice(-15))
+    // A color token's chip shows its swatch (D101); past 15, nothing is dropped and the tray says so
+    const thumb = kind === 'token' && workspace.system.tokens[id]?.type === 'color' ? css(workspace.system, id) : undefined
+    setAttached(items => { const next = addWhatFits(items, [{ key, name: name || id, ...(thumb ? { thumb } : {}) }]); setCapped(next.refused); return next.items })
     setFocus(f => f + 1)
   }, [workspace, conversation])
   // Start from references: open the repo, then Declar drafts from the references in a new conversation (D045)
@@ -379,7 +386,7 @@ function App() {
     {overlay === 'code-import' && <CodeImportDialog initial={codeRepo} close={close} onImport={importCode} />}
     {overlay === 'duplicate' && duplicating && projectsRead && <DuplicateDialog entry={duplicating} initial={into} close={close}
       onDuplicated={(repo, proposal) => { close(); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: proposal.id }) }} />}
-    {overlay === 'references' && projectsRead && <ReferencesDialog initial={into} close={close} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
+    {overlay === 'references' && projectsRead && <ReferencesDialog initial={into} seed={seed} close={() => { setSeed([]); close() }} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
     {files.dialog && projectsRead && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
     {overlay === 'connect-app' && workspace && <ConnectApp workspace={workspace} thread={conversation.thread?.id} close={close} onExport={() => setOverlay('export')}
       onSeparate={app => { setOverlay(''); setConnecting(workspace.repo.id); setConnectingApp(app); go({ page: 'settings', tab: 'outside-agents', sub: 'connect' }) }}
@@ -422,6 +429,7 @@ function App() {
     onDone={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }) }}
     noAgent={profile.noAgent} onSkipAgent={() => saveProfile({ ...profile, noAgent: true })}
     onSkipRepo={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }); await loadProjects(); go({ page: 'home' }) }}
+    onFiles={found => files.open(found)}
     onOpen={(repo, start) => void (start === 'code' ? openDrafted(repo) : create(repo, start === 'starter' ? 'starter' : start as Way))} />
   else if (route.page === 'project') {
     const project = projects.find(p => p.id === route.id)
@@ -497,7 +505,8 @@ function App() {
             <ImportThread state={imports} workspace={workspace} onReview={review} onReject={id => void reject(id)} again /></>
           : <Thread state={conversation} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
         </Conversation>
-        <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample} />
+        <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample}
+          onMention={() => setOverlay('search')} capped={capped} onCapped={setCapped} />
       </>
       const area = route.area
       const n = counts(workspace)
@@ -609,7 +618,7 @@ function App() {
     else if (route.page === 'trash') body = <Trash items={trash} compact={compact} onRestore={p => void restoreFromTrash(p)} onDelete={p => setDeleting(p)} onDeleteAll={() => setDeleting('all')} />
     else if (route.page === 'guides') body = <GuidesPage guide={route.guide} />
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
-    else body = boot?.openError && route.page === 'home' ? <CouldntOpen message={boot.openError} onRetry={() => void api.boot().then(setBoot)} /> : <Home engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={() => openNew('references')} onFiles={found => files.open(found)} />
+    else body = boot?.openError && route.page === 'home' ? <CouldntOpen message={boot.openError} onRetry={() => void api.boot().then(setBoot)} /> : <Home engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={(_, images) => { setSeed(images); openNew('references') }} onFiles={found => files.open(found)} />
     screen = compact
       ? <PhoneShell title={route.page === 'trash' ? 'Trash' : undefined} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
           <main className="apage">{top && <div className="d-top">{top}</div>}{body}</main></PhoneShell>

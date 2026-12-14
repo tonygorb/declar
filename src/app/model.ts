@@ -218,3 +218,18 @@ export function opener(input: { name: string; version: number; pending: { id: st
   const state = input.version ? input.name + ' is on version ' + input.version + '.' : input.name + ' has no version yet.'
   return { role: 'assistant', text: state + ' Ask anything, describe a change, or start here.', next: steps }
 }
+
+// ---------- D101: what a message holds
+/** One thing attached to a message: an entry (token:, component:, guideline:), an image (image:) or a file (file:).
+ *  thumb is a color for a token or a data URL for an image. */
+export type Attachment = { key: string; name: string; thumb?: string }
+/** The most a message holds (D017; card 13 Dec 22:48: stop at 15 and say so) */
+export const CAP = 15
+export const capLine = 'Up to 15 per message. Remove one to add another.'
+/** Adds what fits under the cap and keeps everything already attached; says whether any had to be left out */
+export function addWhatFits<T extends Attachment>(items: T[], more: T[]) {
+  const fresh = more.filter((item, i) => !items.some(had => had.key === item.key) && more.findIndex(other => other.key === item.key) === i)
+  const room = Math.max(0, CAP - items.length)
+  return { items: [...items, ...fresh.slice(0, room)], refused: fresh.length > room }
+}
+

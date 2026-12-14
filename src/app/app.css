@@ -353,3 +353,35 @@ button.d-tk { border: 0; cursor: pointer; }
 .d-steps li { grid-template-columns: 16px minmax(0, 1fr) auto; }
 .d-steps li > span:not(.v) { overflow-wrap: break-word; min-width: 0; }
 .qcard { min-width: 0; } .qcard .q { overflow-wrap: anywhere; }
+/* ---------- D101 Composer tray, chips and + menu (approved c-composer, 13 Dec 22:50), from the design
+   and the c-composer frame. Tray = --window; the composer inside it is a white --object card with --elev-float, 2 px of tray around
+   it, radius 18 in the tray's 20; one line under it (--type-label, --ink-3). */
+.d-tray { background: var(--window); border-radius: var(--r-window); padding: 2px 2px 0; }
+.d-tray > .d-comp { background: var(--object); border-radius: calc(var(--r-window) - 2px); box-shadow: var(--elev-float); position: relative; }
+.d-tray > .d-comp .d-ib.round { background: var(--inset); }
+.d-tray > .hint { margin: 0; padding: var(--space-3) var(--space-3-5) var(--space-3) var(--space-4); font: var(--type-label); color: var(--ink-3); }
+.d-tray > .hint .wl { display: inline-flex; align-items: center; gap: var(--space-1-5); color: var(--ink-2); }
+.d-tray > .hint .wl > .i { flex: none; }
+.d-tray > .hint .wl .lnk, .d-tray > .hint .wl a { color: var(--ink); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+.d-comp .bar .sp { flex: 1; }
+/* One chip for everything attached: an 18 px round thumb, the name, ×. Two show, the rest fold into +N; a long name ends in an
+   ellipsis, never cut at the card's edge. */
+.d-comp .chips { overflow: visible; }
+.d-comp .chips .d-chip { flex: none; max-width: 140px; padding-left: var(--space-1); background: var(--inset); color: var(--ink); }
+.d-win.d-comp .chips .d-chip { background: var(--object); }
+.d-comp .chips .d-chip .th, .d-ctxlist .it .th { width: 18px; height: 18px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--object); color: var(--ink-2); font-style: normal; }
+.d-win.d-comp .chips .d-chip .th, .d-ctxlist .it .th { background: var(--inset); }
+.d-comp .chips .d-chip .th.img, .d-ctxlist .it .th.img { background: var(--inset) center / cover no-repeat; }
+.d-comp .chips .d-chip .th.sw, .d-ctxlist .it .th.sw { box-shadow: inset 0 0 0 1px var(--line); }
+.d-comp .chips .d-chip .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.d-comp .chips .d-chip .x { display: inline-grid; place-items: center; color: var(--ink-4); }
+.d-comp .chips .d-chip.more { padding: 0 var(--space-2-5); font-weight: 500; } .d-chip.more.is-on { background: var(--press); }
+/* The + menu rises 6 px above the pressed +, left edges aligned; the +N list rises 6 px above +N, right edges aligned. */
+.d-comp .pa, .d-comp .ovw { position: relative; display: inline-grid; flex: none; }
+.d-comp .pa > .d-menu { position: absolute; left: 0; bottom: calc(100% + var(--space-1-5)); width: 184px; z-index: 6; }
+.d-comp .ovw > .d-menu { position: absolute; right: 0; left: auto; bottom: calc(100% + var(--space-1-5)); width: 200px; z-index: 6; }
+.d-comp .d-ib.round.is-on { background: var(--press); }
+.d-menu .it .k { margin-left: auto; font: var(--type-label); color: var(--ink-3); }
+.d-ctxlist .it .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-ctxlist .it .x { color: var(--ink-3); display: grid; place-items: center; visibility: hidden; } .d-ctxlist .it:is(:hover, :focus-within) .x { visibility: visible; }
+.d-ctxlist .dim { color: var(--ink-3); }

@@ -1,6 +1,7 @@
 // First run (design flow "First run", tools/more.py first_launch): a welcome that asks nothing, then one conversation with
 // four questions (your name, agent, repo, how to start; #199, D057) and the result as area cards. Modeled on Surf's walked onboarding.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { PlusMenu, importAccept, useAddFilesKey } from './composer-parts.tsx'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { noToolsLine, providerNames, providers, type Connections, type Provider, type Repo, type Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, Logo, RepoTile, Tile, tileColor } from './icons.tsx'
@@ -56,7 +57,8 @@ const starts: Record<Exclude<Start, 'starter'>, { title: string; line: string; m
 // The step lives in the address (#/first/1 to 5), so the browser's Back and Forward move between the questions, and a
 // reload keeps the answers it can: the name and the agent are the profile's, a repo has to be picked again.
 // Step -1 is the name (design first-name), 0 the agent, 1 the repo, 2 the way in, 3 the result.
-export function FirstRun({ connections, provider, onProvider, you, onName, onDone, onOpen, at, go, noAgent, onSkipAgent, onSkipRepo, current, onRecheck }: {
+export function FirstRun({ connections, provider, onProvider, you, onName, onDone, onOpen, at, go, noAgent, onSkipAgent, onSkipRepo, current, onRecheck, onFiles }: {
+  /** D101: + > Add files on first run opens a .fig or tokens file as an import, as Home does */ onFiles?: (files: { file: File; path: string }[]) => void
   connections?: Connections; provider: Provider; onProvider: (provider: Provider, model?: string) => void; you: string; onName: (name: string) => void
   /** The repo Declar was started in (its id is empty when that folder isn't a Git repo); it is the Best fit */
   current?: Repo
@@ -274,6 +276,9 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
     const first = step === -1 ? undefined : [...el.querySelectorAll<HTMLButtonElement>('.obin .pk:not(:disabled)')].at(0)
     ;(first ?? composer.current)?.focus({ preventScroll: true })
   }, [step, typed, repos, connections === undefined])
+  const picker = useRef<HTMLInputElement>(null)
+  const pick = useCallback(() => picker.current?.click(), [])
+  useAddFilesKey(pick, !!onFiles)
   const pct = [4, 8, 34, 62, 100][step + 1]
   const placeholder = ['Your name', 'Or name another agent or model', 'Or paste a folder path', 'Or describe the system you want', 'Ask about the result'][step + 1]
   return <div className="ob" style={{ position: 'relative' }}>
@@ -282,7 +287,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
     <div className="th2" ref={box} onScroll={onScroll} role="log" aria-live="polite" aria-label="First run">{thread}{error && <div className="d-turn"><div className="d-note"><Icon name="x-circle" size={14} /><span>{error}</span></div></div>}</div>
     <div className="d-win d-comp cmp2"><div className="ta"><textarea ref={composer} rows={1} value={text} placeholder={placeholder} aria-label={placeholder} maxLength={step === -1 ? 70 : undefined} onChange={e => setText(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} /></div>
-      <div className="bar"><button className="d-ib round" aria-label="Attach"><Icon name="plus" size={14} /></button><span className="sp" />
+      <div className="bar"><PlusMenu onFiles={pick} disabled={!onFiles} />
+        <input ref={picker} type="file" multiple hidden accept={importAccept} onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) onFiles?.(list.map(file => ({ file, path: file.name }))) }} /><span className="sp" />
         <button className={cx('d-ib send', !text.trim() && 'is-disabled')} disabled={!text.trim() || step >= 2} aria-label="Send" onClick={send}><Icon name="arrow-up" size={14} /></button></div></div>
     {/* The name stops at 70 characters; only once it's reached does the line say so (build questions 13 Dec 12:25) */}
     <p className="obft">{step === -1 && text.length >= 70 ? 'Up to 70 characters' : 'Click any answer to change it'}</p>

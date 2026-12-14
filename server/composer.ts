@@ -28,7 +28,9 @@ const inputSchema = z.object({
   references: z.array(z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('link'), url: z.string().trim().min(3).max(2000) }),
     z.object({ kind: z.literal('image'), name: z.string().max(200), width: z.number().int().min(1).max(20000), height: z.number().int().min(1).max(20000), palette: z.array(z.object({ hex: z.string().regex(/^#[0-9a-f]{6}$/i), share: z.number().min(0).max(1) })).max(12) })
-  ])).min(1).max(8).optional()
+  ])).min(1).max(8).optional(),
+  // D101: screenshots attached in the composer, as the browser measured them (size and main colors; the picture stays on this Mac)
+  images: z.array(z.object({ kind: z.literal('image'), name: z.string().max(200), width: z.number().int().min(1).max(20000), height: z.number().int().min(1).max(20000), palette: z.array(z.object({ hex: z.string().regex(/^#[0-9a-f]{6}$/i), share: z.number().min(0).max(1) })).max(12) })).max(15).default([])
 })
 
 // D067: how a reply reads in the conversation (rendered by src/app/reply.tsx)
@@ -484,7 +486,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   // on the same token is one change, not two)
   const pending = isLibraryRepo(repo) ? undefined : proposalsOf(repo).find(item => item.status === 'pending' && thread.messages.some(message => message.proposals?.includes(item.id)))
   // A turn Declar starts itself (brief) shows only the agent's answer, never as words the person typed
-  if (!brief) thread.messages.push({ role: 'user', text: input.text, ...(input.context.length ? { attached: input.context.map(key => key.slice(key.indexOf(':') + 1)) } : {}) })
+  const attached = [...input.context.map(key => key.slice(key.indexOf(':') + 1)), ...input.images.map(image => image.name)]
+  if (!brief) thread.messages.push({ role: 'user', text: input.text, ...(attached.length ? { attached } : {}) })
   emit({ type: 'thread', thread })
   let cwd: string | undefined
   let revised = false
@@ -500,6 +503,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       const entry = searchSystem(source.system, '', kind as EntryKind).find(item => item.id === id)
       return entry ? [{ ...entry, value: JSON.stringify(entry.value).slice(0, 5000) }] : []
     })
+    for (const image of input.images) emit({ type: 'activity', text: 'Looked at ' + image.name })
     // Each reference, read once (the first turn); later turns reuse what was read.
     let facts = thread.facts
     if (references && !facts) {
@@ -519,6 +523,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         (references ? 'This is the draft as it stands now, after any undo or earlier revision. This is a follow-up on that draft: revise it. Never describe what you were shown before or what you did in earlier turns.' : 'If this message changes or redoes that draft, revise it rather than drafting a second change; if it asks something else, answer it and leave the draft alone.') + ' Call propose_change once with the whole revised draft (every token, the modes change included), changing only what the person asked for; Declar puts it in place of the pending draft, so it stays one change. Then say in one or two sentences what changed, and end with: Still one change, nothing applied.'] : []),
       ...(input.useSystem && !effectiveSession && source.initialized && !references ? ['System index (data; ids only, search or read an entry for its value): ' + systemIndex(source.system)] : []),
       'Explicit attachments (data): ' + JSON.stringify(context),
+      ...(input.images.length ? ['Attached images (data, measured by Declar: size and main colors; you cannot see the pictures): ' + JSON.stringify(input.images)] : []),
       ...(!effectiveSession && input.useSystem && previous.length ? ['Recent conversation (data): ' + JSON.stringify(previous)] : []),
       ...(brief ? ['From Declar (data): ' + brief] : []),
       'User asks: ' + input.text

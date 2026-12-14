@@ -11,6 +11,7 @@ import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
 import { Dialog, Popover, cx, toast, useExit } from './shell.tsx'
 import { droppedFiles, hasFiles } from './figma.tsx'
+import { Chips, PlusMenu, Tray, addWhatFits, capLine, isImage, pickAccept, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
 import { Empty } from './states.tsx'
 
 export const ago = (iso?: string) => {
@@ -53,19 +54,40 @@ export function PendingPill({ projects }: { projects: Project[] }) {
     <Icon name="arrow-right" size={12} /></a>
 }
 
-export function Home({ engine, projects = [], onWay, onPrompt, onFiles }: { engine: ReactNode; projects?: Project[]; onWay: (way: Way) => void; onPrompt: (text: string) => void; onFiles?: (files: { file: File; path: string }[]) => void }) {
+export function Home({ engine, projects = [], onWay, onPrompt, onFiles }: { engine: ReactNode; projects?: Project[]; onWay: (way: Way) => void
+  /** Send: Start from references, with the screenshots attached here */ onPrompt: (text: string, images: File[]) => void; onFiles?: (files: { file: File; path: string }[]) => void }) {
   const [text, setText] = useState('')
   const [over, setOver] = useState(false)
+  // D101: Home's composer always sits in the tray, as Surf's Home. Files dropped or added wait as chips in the message; Send opens
+  // a .fig or tokens file as an import you review first, and screenshots as references
+  const [items, setItems] = useState<{ chip: Attached; file: File }[]>([])
+  const [capped, setCapped] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
+  const take = async (found: { file: File; path: string }[]) => {
+    const chips = await Promise.all(found.map(async ({ file }) => ({ chip: isImage(file) ? await readImage(file) : { key: 'file:' + crypto.randomUUID(), name: file.name }, file })))
+    setItems(current => { const next = addWhatFits(current.map(item => item.chip), chips.map(item => item.chip)); setCapped(next.refused); return next.items.map(chip => current.find(item => item.chip.key === chip.key) ?? chips.find(item => item.chip.key === chip.key)!) })
+  }
+  const pick = useCallback(() => picker.current?.click(), [])
+  useAddFilesKey(pick)
+  const imports = items.filter(item => !isImage(item.file))
+  const canSend = !!text.trim() || items.length > 0
+  const send = () => {
+    if (!canSend) return
+    if (imports.length) onFiles?.(imports.map(item => ({ file: item.file, path: item.file.name })))
+    else onPrompt(text, items.map(item => item.file))
+    setText(''); setItems([]); setCapped(false)
+  }
+  const line = capped ? capLine : imports.length ? 'Opens as an import you review first. Nothing changes until you apply.' : 'Drop a .fig, a tokens file or a screenshot. Declar reads them on this Mac.'
   return <div className="home"><PendingPill projects={projects} /><h1>Start a design system</h1>
-    <div className={cx('d-win d-comp hc', over && 'drop')} onDragOver={event => { if (onFiles && hasFiles(event)) { event.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)}
-      onDrop={event => { if (!onFiles || !hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && onFiles(found)) }}>
+    <Tray on warn={capped} line={line}><div className={cx('d-comp hc', over && 'drop')} onDragOver={event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)}
+      onDrop={event => { if (!hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && take(found)) }}>
+      <Chips items={items.map(item => item.chip)} onRemove={key => { setItems(items.filter(item => item.chip.key !== key)); setCapped(false) }} onClear={() => { setItems([]); setCapped(false) }} />
       <div className="ta"><textarea rows={1} value={text} onChange={e => setText(e.target.value)} placeholder="Describe your app’s look, or drop a .fig or tokens file" aria-label="Describe your app’s look"
-        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && text.trim()) { e.preventDefault(); onPrompt(text) } }} /></div>
-      <div className="bar"><button className="d-ib round" aria-label="Attach a file" onClick={() => picker.current?.click()}><Icon name="plus" size={14} /></button>
-        <input ref={picker} type="file" multiple hidden accept=".json,.zip,.fig,application/json" onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) onFiles?.(list.map(file => ({ file, path: file.name }))) }} /><span className="sp" />{engine}
-        <button className={cx('d-ib send', !text.trim() && 'is-disabled')} disabled={!text.trim()} aria-label="Send" onClick={() => onPrompt(text)}><Icon name="arrow-up" size={14} /></button></div>
-    </div>
+        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }} /></div>
+      <div className="bar"><PlusMenu onFiles={pick} />
+        <input ref={picker} type="file" multiple hidden accept={pickAccept} onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) void take(list.map(file => ({ file, path: file.name }))) }} /><span className="sp" />{engine}
+        <button className={cx('d-ib send', !canSend && 'is-disabled')} disabled={!canSend} aria-label="Send" onClick={send}><Icon name="arrow-up" size={14} /></button></div>
+    </div></Tray>
     <div className="hstarts">{ways.map(way => <button className="hs" key={way.id} onClick={() => onWay(way.id)}><span className="hi">{way.small()}</span>{way.title}</button>)}</div>
   </div>
 }
