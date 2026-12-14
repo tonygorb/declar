@@ -51,7 +51,9 @@ test('text, surface and focus-ring roles come from the names', () => {
   const color = { type: 'color' as const, value: hexColor('#000000'), description: '' }
   assert.equal(roleOf('surface.panel', color), 'surface')
   assert.equal(roleOf('ink.muted', color), 'text')
-  assert.equal(roleOf('card-foreground', color), undefined)
+  // Role words are matched as words, after camelCase and before a trailing number (follow-ups (d), 14 Dec 00:15)
+  assert.equal(roleOf('card-foreground', color), 'text')
+  assert.equal(roleOf('colorNeutralForeground1', color), 'text')
   assert.equal(roleOf('card.foreground', color), 'text')
   assert.equal(roleOf('action.focus', color), 'ring')
   assert.equal(roleOf('gray.500', color), undefined)
@@ -111,9 +113,12 @@ test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name
   const sdsPairs = contrastPairs(sds)
   // Overlays (Background.Utilities.Scrim, Blanket, Overlay) are not surfaces text is read on (follow-ups, 13 Dec 20:15)
   // and hover, active and pressed fills carry no text (follow-ups (b), 14 Dec 00:15): 318 pairs before that rule
-  assert.equal(sdsPairs.length, 168)
+  // and on-X text whose X names fills goes only on them (family rule, 00:25): text-on-overlay on overlay, text-on-measurement on
+  // measurement; 168 before
+  assert.equal(sdsPairs.length, 162)
   assert.ok(!sdsPairs.some(pair => pair.kind === 'text' && /(^|[^a-z])(hover|active|pressed)/i.test(pair.bg)))
-  assert.ok(!sdsPairs.some(pair => /scrim|blanket|overlay/.test(pair.bg)))
+  assert.ok(!sdsPairs.some(pair => /scrim|blanket|overlay/.test(pair.bg) && !/text-on-overlay/.test(pair.fg)))
+  assert.deepEqual(sdsPairs.filter(pair => /text-on-(overlay|measurement)/.test(pair.fg)).map(pair => pair.bg), ['color.background.utilities.overlay', 'color.background.utilities.measurement'])
   assert.deepEqual([...new Set(sdsPairs.filter(pair => pair.fg === 'color.text.brand.on-brand').map(pair => pair.bg))], ['color.background.brand.default', 'color.background.brand.secondary', 'color.background.brand.tertiary'])
   assert.ok(!sdsPairs.some(pair => pair.fg === 'color.text.default.default' && pair.bg.startsWith('color.background.brand.')))
   // Primer: the frame's pairs, measured as drawn (fgColor/muted on bgColor/default: 6.1 Light, 5.1 Dark dimmed); onEmphasis
@@ -128,7 +133,8 @@ test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name
   assert.ok(!primerPairs.some(pair => pair.fg === 'button.danger.fgColor.rest' && pair.bg === 'button.danger.bgColor.hover'))
   assert.ok(!primerPairs.some(pair => /disabled/.test(pair.fg)), 'disabled text is exempt')
   // 508 before hover, active and pressed fills stopped carrying text (follow-ups (b), 14 Dec 00:15)
-  assert.equal(primerPairs.length, 455)
+  // 455 before the family rule (00:25): card.bgColor and page.header.bgColor are family fills with no text of their family
+  assert.equal(primerPairs.length, 421)
   assert.ok(!primerPairs.some(pair => pair.kind === 'text' && /(^|[^a-z])(hover|active|pressed)/i.test(pair.bg)))
 })
 
@@ -186,4 +192,40 @@ test('A colored fill an on-token covers belongs to it: plain text pairs with it 
   assert.ok(!pairs({ 'text-on-color': color('#ffffff') }).includes('text-primary on background-brand'))
   assert.ok(pairs({ 'text-on-color': color('#ffffff') }).includes('text-on-color on background-brand'))
   assert.ok(pairs({}).includes('text-primary on background-brand'))
+})
+
+test('The family rule (14 Dec 00:25): text pairs only with fills of its own family; the empty family is global', () => {
+  const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
+  const fluent = validateSystem({ ...emptySystem('Fluent-like'), contrast: 'AA', tokens: {
+    colorNeutralBackground1: color('#ffffff'), colorNeutralBackground1Selected: color('#ebebeb'), colorNeutralBackground1Hover: color('#f5f5f5'),
+    colorNeutralBackgroundInverted: color('#292929'), colorBrandBackground: color('#0f6cbd'), colorBrandBackgroundInverted: color('#ffffff'),
+    colorPaletteRedBackground1: color('#fdf6f6'), colorNeutralBackgroundDisabled: color('#f0f0f0'),
+    colorNeutralForeground1: color('#242424'), colorNeutralForeground1Selected: color('#242424'), colorNeutralForeground1Hover: color('#242424'),
+    colorNeutralForegroundInverted: color('#ffffff'), colorNeutralForegroundOnBrand: color('#ffffff'), colorPaletteRedForeground1: color('#bc2f32'),
+    colorNeutralStrokeFocus2: color('#000000')
+  } })
+  const pairs = contrastPairs(fluent).map(pair => pair.fg + ' on ' + pair.bg)
+  const of = (fg: string) => pairs.filter(pair => pair.startsWith(fg + ' on ')).map(pair => pair.slice(fg.length + 4)).sort()
+  // the prefix "color" every token shares drops; Neutral text on Neutral fills, never on Brand, PaletteRed or a disabled fill
+  assert.deepEqual(of('colorNeutralForeground1'), ['colorNeutralBackground1', 'colorNeutralBackground1Selected'])
+  // text in a state goes on a fill in that state; text in a transient state isn't paired
+  assert.deepEqual(of('colorNeutralForeground1Selected'), ['colorNeutralBackground1Selected'])
+  assert.deepEqual(of('colorNeutralForeground1Hover'), [])
+  assert.deepEqual(of('colorPaletteRedForeground1'), ['colorPaletteRedBackground1'])
+  // Fluent spells inverse "inverted", and inverse text keeps to its family; on-X goes only on the fills X names
+  assert.deepEqual(of('colorNeutralForegroundInverted'), ['colorNeutralBackgroundInverted'])
+  assert.deepEqual(of('colorNeutralForegroundOnBrand'), ['colorBrandBackground'])
+
+  const carbon = validateSystem({ ...emptySystem('Carbon-like'), contrast: 'AA', tokens: {
+    'background': color('#ffffff'), 'layer-01': color('#f4f4f4'), 'background-brand': color('#0f62fe'), 'tag-background-red': color('#ffd7d9'),
+    'chat-prompt-background': color('#ffffff'), 'text-primary': color('#161616'), 'chat-prompt-text': color('#161616'), 'focus': color('#0f62fe')
+  } })
+  const cpairs = contrastPairs(carbon).map(pair => pair.fg + ' on ' + pair.bg)
+  const cof = (fg: string) => cpairs.filter(pair => pair.startsWith(fg + ' on ')).map(pair => pair.slice(fg.length + 4)).sort()
+  // a family fill with no text of its family (tag-background-red) isn't paired; chat-prompt text goes on chat-prompt fills
+  assert.deepEqual(cof('text-primary'), ['background', 'background-brand', 'layer-01'])
+  assert.deepEqual(cof('chat-prompt-text'), ['chat-prompt-background'])
+  assert.ok(!cpairs.some(pair => pair.endsWith(' on tag-background-red')))
+  // the focus ring pairs only with global plain fills
+  assert.deepEqual(cof('focus'), ['background', 'layer-01'])
 })

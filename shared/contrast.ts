@@ -107,7 +107,9 @@ export function roleOf(key: string, token: Token): Role | undefined {
   // go on (build questions, "Contrast: action fills vs action text")
   if (first === 'action') return segments.slice(1).flatMap(words).some(word => ['text', 'link', 'fg', 'foreground', 'ink'].includes(word)) ? 'text' : undefined
   const all = segments.flatMap(words)
-  if (textWords.has(first) || last === 'foreground' || last === 'text' || last === 'ink' || all.some(word => word === 'fg' || word === 'text')) return 'text'
+  // Role words are matched after splitting camelCase and dropping a trailing number (follow-ups (d)): Fluent's
+  // colorNeutralForeground1 is text; the family rule (00:25) keeps it on its own family's fills
+  if (textWords.has(first) || last === 'foreground' || last === 'text' || last === 'ink' || all.some(word => word === 'fg' || word === 'text' || word === 'foreground')) return 'text'
   // A surface word alone is a surface (Starter's page, window; shadcn's card, sidebar); inside a longer name it is a scope, so
   // shadcn's sidebar.primary is the sidebar's fill, not a surface
   // layer and field name plain fills text sits on (build questions, 14 Dec 00:18: plain text on background, layer-*, field-*, surface)
@@ -122,9 +124,10 @@ export function roleOf(key: string, token: Token): Role | undefined {
 //    word, never on plain background, layer, surface or field fills, and never on text, icon, border or focus tokens.
 // A pair these rules don't make is not counted, as a pass or a fail.
 const nameWords = (key: string) => key.split('.').flatMap(segment => words(segment).slice(1))
-const isInverse = (key: string) => nameWords(key).includes('inverse')
+// Fluent spells it inverted (colorNeutralForegroundInverted on colorNeutralBackgroundInverted)
+const isInverse = (key: string) => nameWords(key).some(word => word === 'inverse' || word === 'inverted')
 const colored = new Set(['brand', 'accent', 'interactive', 'button', 'emphasis', 'danger', 'error', 'success', 'warning', 'info', 'highlight', 'support'])
-const notFill = new Set(['text', 'icon', 'border', 'focus', 'ring', 'fg', 'foreground', 'ink', 'link'])
+const notFill = new Set(['text', 'icon', 'border', 'stroke', 'outline', 'focus', 'ring', 'fg', 'foreground', 'ink', 'link'])
 /** The X of a text token named on-X inside its name (text-on-color: "color"); onFill covers a last part that starts with on */
 function onWord(key: string) {
   const all = nameWords(key), at = all.indexOf('on')
@@ -136,6 +139,27 @@ const fillLike = (key: string, token: Token) => token.type === 'color' && !nameW
 // a momentary tint under an item whose rest state is checked: never paired with text, not counted. selected stays a surface.
 const plainFill = new Set(['layer', 'field', 'surface'])
 const transient = (key: string) => nameWords(key).some(word => word === 'hover' || word === 'active' || word === 'pressed')
+
+// The family rule (build questions, 14 Dec 00:25): a token's family is the part of its name before its role word, after a
+// leading "color" and the system's own prefix (a first word every color token shares: cds, sds, Fluent's color). Text pairs
+// only with fills of its own family, and the empty family is global: text-primary on background and layer-01,
+// colorNeutralForeground1 on colorNeutralBackground*, tag text on tag fills. A family fill with no text of its family isn't
+// paired. A name with no role word (Declar's ink.*, shadcn's card) has no family and pairs as before.
+const familyRoles = new Set(['text', 'fg', 'foreground', 'bg', 'background', 'surface', 'layer', 'field'])
+function familyFor(system: System) {
+  const colorKeys = Object.keys(system.tokens).filter(key => system.tokens[key].type === 'color')
+  const firstWord = (key: string) => nameWords(key)[0]
+  const shared = colorKeys.length > 1 && colorKeys.every(key => firstWord(key) === firstWord(colorKeys[0])) ? firstWord(colorKeys[0]) : undefined
+  return (key: string): string | undefined => {
+    // Declar's own roles (ink.*, action.text, feedback.*, surface.*) are global, as scopeOf has them
+    if (['ink', 'action', 'feedback', 'surface'].includes(key.split('.')[0].toLowerCase())) return ''
+    let all = nameWords(key)
+    if (shared && all[0] === shared) all = all.slice(1)
+    if (all[0] === 'color') all = all.slice(1)
+    const at = all.findIndex(word => familyRoles.has(word))
+    return at < 0 ? undefined : all.slice(0, at).join(' ')
+  }
+}
 
 /** The fills an on-token goes on: backgrounds (or Declar's action.* fills) with the word it names in their path */
 function fillsOf(system: System, word: string) {
@@ -204,7 +228,8 @@ export function contrastPairs(system: System): Pair[] {
       if (!a || !b || a.some((v, i) => Math.abs(v - b[i]) > 1e-6)) same = false
       measured[mode ?? ''] = a && b ? measure(contrastRatio(a, b), kind, level) : undefined
     }
-    if (kind === 'text' && transient(bg)) return
+    // A disabled fill is part of an inactive component (WCAG 1.4.3), like disabled text: not paired
+    if (kind === 'text' && (transient(bg) || nameWords(bg).includes('disabled'))) return
     if (!same && Object.values(measured).some(Boolean)) pairs.push({ fg, bg, kind, need: needed(kind, level), modes: measured })
   }
   // Text goes on the surfaces of its own scope; with none of its own, on the page's (no scope)
@@ -214,7 +239,10 @@ export function contrastPairs(system: System): Pair[] {
   // button.danger.bgColor.rest); text that names no state goes on each
   const state = (key: string) => key.split('.').flatMap(words).findLast(word => states.has(word))
   const named = (scope: string) => Object.keys(system.tokens).filter(bg => bg.toLowerCase() === scope && system.tokens[bg].type === 'color')
-  for (const [fg, role] of roles) if (role === 'ring') { const scope = scopeOf(fg, 'ring'); for (const bg of scoped.get(scope) ?? (scope ? named(scope) : [])) add(fg, bg, 'ring') }
+  const family = familyFor(system)
+  const plainGlobal = (bg: string) => family(bg) !== '' ? family(bg) === undefined : !nameWords(bg).some(word => colored.has(word)) || nameWords(bg).some(word => plainFill.has(word))
+  // The focus ring pairs only with global plain fills (00:25); a ring of a scope (shadcn's sidebar.ring) on its own surfaces
+  for (const [fg, role] of roles) if (role === 'ring') { const scope = scopeOf(fg, 'ring'); for (const bg of scoped.get(scope) ?? (scope ? named(scope) : [])) if (scope || plainGlobal(bg)) add(fg, bg, 'ring') }
   // A colored fill an on-token covers belongs to it: plain text isn't paired with it (build questions, 14 Dec 00:18). With no
   // on-token covering a colored fill, plain text pairs with it as before, so the text that must sit there is still checked
   const covered = new Set<string>()
@@ -225,10 +253,20 @@ export function contrastPairs(system: System): Pair[] {
   }
   const colorFill = (key: string) => coloredFills.includes(key) || nameWords(key).some(word => colored.has(word)) && !nameWords(key).some(word => plainFill.has(word))
   for (const [fg, role] of roles) if (role === 'text') {
-    if (isInverse(fg)) { for (const bg of inverseFills) add(fg, bg, 'text'); continue }
+    // Text in a transient state (hover, active, pressed) is the same momentary tint as its fill (follow-ups (b)): not paired
+    if (transient(fg)) continue
+    // Inverse text keeps to its own family's inverse fills too (Fluent's colorNeutralForegroundInverted never on colorBrandBackgroundInverted)
+    if (isInverse(fg)) { for (const bg of inverseFills) if (family(fg) === undefined || family(bg) === undefined || family(bg) === family(fg)) add(fg, bg, 'text'); continue }
+    // shadcn's X-foreground goes on X (sidebar.primary-foreground on sidebar.primary, card-foreground on card), now that a
+    // foreground inside a name part is text (follow-ups (d))
+    const base = fg.replace(/[-_]?foreground$/i, '')
+    if (base !== fg && !base.endsWith('.') && system.tokens[base]?.type === 'color') { add(fg, base, 'text'); continue }
     const on = onWord(fg)
     // Only where X names no fill; text named after a fill keeps the pairs it had (SDS text-on-overlay, text-on-measurement)
     if (on && !fillsOf(system, on).length) { for (const bg of coloredFills) add(fg, bg, 'text'); continue }
+    // Where X names fills, on-X text goes only on them (Fluent's colorNeutralForegroundOnBrand on colorBrandBackground*, never on
+    // colorNeutralBackground1; SDS text-on-overlay on background.utilities.overlay)
+    if (on) { for (const bg of fillsOf(system, on)) add(fg, bg, 'text'); continue }
     const scope = scopeOf(fg, 'text')
     // With no surfaces of its own scope, text named after a color goes on that color (shadcn card.foreground on card,
     // muted.foreground on muted, primary.foreground on primary);
@@ -236,7 +274,11 @@ export function contrastPairs(system: System): Pair[] {
     const own = scoped.get(scope) ?? (scope ? named(scope) : scoped.get('') ?? [])
     // Text named after a fill (SDS text-on-measurement) still goes on the fill it names
     const mine = on ? fillsOf(system, on) : []
-    for (const bg of own) if ((!scope || !state(fg) || !state(bg) || state(fg) === state(bg)) && !(covered.has(bg) && colorFill(bg) && !mine.includes(bg))) add(fg, bg, 'text')
+    const mineFamily = family(fg)
+    const sameFamily = (bg: string) => mine.includes(bg) || mineFamily === undefined || family(bg) === undefined || family(bg) === mineFamily
+    // Text in a state goes on a fill in the same state, page-level text too (Fluent's colorNeutralForeground1Selected on
+    // colorNeutralBackground1Selected, not on colorNeutralBackground1); inside a scope a fill with no state takes any text.
+    for (const bg of own) if ((!state(fg) || state(bg) === state(fg) || !!scope && !state(bg)) && !(covered.has(bg) && colorFill(bg) && !mine.includes(bg)) && sameFamily(bg)) add(fg, bg, 'text')
   }
   for (const [fg, role] of roles) if (role === 'on') for (const bg of fillsOf(system, onFill(fg)!)) add(fg, bg, 'text')
   return pairs
