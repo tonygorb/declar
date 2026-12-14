@@ -19,3 +19,9 @@
    block doesn't scroll and the Copied bubble shows whole above the button (usability recheck-bda7f76) */
 :root :is(.d-code, .snip, .canvas .code) { padding: 0; overflow: visible; }
 :root :is(.d-code, .snip, .canvas .code) > .scr { padding: var(--space-3) 44px var(--space-3) var(--space-3-5); overflow-x: auto; white-space: pre; border-radius: inherit; }
+/* Every diff is code (D105 for diffs, 14 Dec 12:33; design .dl): line numbers, the mark and the code in the
+   code font at 12/20, the code in --ink with the syntax colors over the unchanged add and del tints, long lines wrapped, each row
+   aligned to the top so its numbers sit on its first line */
+:root .dl { align-items: start; min-height: 28px; padding: var(--space-1) 0; box-sizing: border-box; }
+:root .dl :is(.no, .mk, code) { font: 400 12px/20px var(--code-font); }
+:root .dl code { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; text-overflow: clip; padding-right: var(--space-3-5); }

@@ -1,6 +1,7 @@
 // Import from code (build step 6), from the design: the import thread in the conversation (steps, the ask
 // before Declar runs anything, a labeled Stop, questions only where Declar can't decide), the project's Screens (every
 // captured page with its findings, one capture marked with what it uses) and the import's own proposal page.
+import { DiffCode } from './code-block.tsx'
 import { ago } from './pages.tsx'
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Capture, ImportRow, ImportRun } from '../../server/adopt.ts'
@@ -404,7 +405,7 @@ function ChangedFileRow({ file, first }: { file: NonNullable<Capture['compare']>
   return <div className="pfw"><button className="pf" aria-expanded={open} onClick={() => setOpen(!open)}><span className="pi"><Icon name={icon} size={14} /></span><b>{file.path}</b><small title={file.note}>{file.note}</small>
     <span className="cv"><Icon name={open ? 'caret-up' : 'caret-down'} size={12} /></span></button>
     {open && <div className="pfx"><div className="dblk"><div className="dh"><Icon name={icon} size={14} /><b>{file.path}</b><span className="sp" /><span className="st"><i className="p">+{file.added}</i> <i className="m">−{file.removed}</i></span></div>
-      {file.lines.map((line, i) => <div key={i} className={cx('dl', line.mark === '+' && 'add', line.mark === '-' && 'del')}><span className="no">{line.a ?? ''}</span><span className="no">{line.b ?? ''}</span><span className="mk">{line.mark === '-' ? '−' : line.mark.trim()}</span><code>{line.text}</code></div>)}</div></div>}</div>
+      {file.lines.map((line, i) => <div key={i} className={cx('dl', line.mark === '+' && 'add', line.mark === '-' && 'del')}><span className="no">{line.a ?? ''}</span><span className="no">{line.b ?? ''}</span><span className="mk">{line.mark === '-' ? '−' : line.mark.trim()}</span><DiffCode text={line.text} path={file.path} /></div>)}</div></div>}</div>
 }
 
 /** A screen In review: Before (Approved) and After side by side, the changed area outlined, why, and what changed; Approve makes

@@ -1,6 +1,7 @@
 // Check (build step 7), from the design check() and tools/loop.py spacing_change(): the findings page
 // (filters by area, one row per finding with its one action, the evidence under its row, clean areas in one line), a
 // finding's fix as a change that edits the code, and the check status the Overview and the floating bar show.
+import { DiffCode } from './code-block.tsx'
 import { Prose } from './reply.tsx'
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { CheckEvent, CheckRun } from '../../server/check.ts'
@@ -244,7 +245,7 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, che
         {files.map(file => { const n = edits.filter(e => e.file === file).length; return <div className="pfw" key={file}><div className="pf tap" onClick={() => setOpen(open === file ? '' : file)}><span className="pi"><Icon name={/\.(css|scss)$/.test(file) ? 'file-css' : 'file-code'} size={14} /></span><b>{file}</b><small>the full diff · +{n} −{n}</small>
           <button className="cv cvb" aria-expanded={open === file} aria-label="Show the diff" onClick={event => { event.stopPropagation(); setOpen(open === file ? '' : file) }}><Icon name={open === file ? 'caret-up' : 'caret-down'} size={12} /></button></div>
           {open === file && <div className="pfx"><div className="dblk">{edits.filter(e => e.file === file).flatMap(e => [
-            ...diffRows(e)])}</div></div>}</div> })}
+            ...diffRows(e, file)])}</div></div>}</div> })}
         {finding?.left && <div className="pfw"><div className="pf"><span className="pi"><Icon name="eye-slash" size={14} /></span><b>Left as they are</b><small>{plural(finding.left.count, 'other ' + finding.literal + ' value')}: {finding.left.why}</small></div></div>}
       </div>
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
@@ -253,7 +254,7 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, che
   </>
 }
 /** The lines of one code edit as diff rows: each line it reads now, then each it reads after (an edit may turn one line into several) */
-export const diffRows = (e: { line: number; before: string; after: string }) => [
-  ...e.before.split('\n').map((text, i) => <div className="dl del" key={e.line + '-' + i}><span className="no">{e.line + i}</span><span className="no" /><span className="mk">−</span><code>{text}</code></div>),
-  ...e.after.split('\n').map((text, i) => <div className="dl add" key={e.line + '+' + i}><span className="no" /><span className="no">{e.line + i}</span><span className="mk">+</span><code>{text}</code></div>)]
+export const diffRows = (e: { line: number; before: string; after: string }, path = '') => [
+  ...e.before.split('\n').map((text, i) => <div className="dl del" key={e.line + '-' + i}><span className="no">{e.line + i}</span><span className="no" /><span className="mk">−</span><DiffCode text={text} path={path} /></div>),
+  ...e.after.split('\n').map((text, i) => <div className="dl add" key={e.line + '+' + i}><span className="no" /><span className="no">{e.line + i}</span><span className="mk">+</span><DiffCode text={text} path={path} /></div>)]
 export const isCodeChange = (proposal: Proposal) => proposal.changes.length > 0 && proposal.changes.every(c => c.kind === 'code')

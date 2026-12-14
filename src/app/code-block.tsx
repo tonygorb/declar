@@ -6,11 +6,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './icons.tsx'
-import { tokens } from './syntax.ts'
+import { langOf, tokens } from './syntax.ts'
 import './code-block.css'
 
 /** The highlighted runs, for a block whose container is drawn elsewhere (Declar's replies) */
 export const Highlighted = ({ text, lang }: { text: string; lang?: string }) => <>{tokens(text, lang).map((t, i) => t.kind ? <span key={i} className={'sy-' + t.kind}>{t.text}</span> : t.text)}</>
+
+/** One line of a diff (D105 for diffs, 14 Dec 12:33): the code font, colored for the file's language, wrapped as the row is */
+export const DiffCode = ({ text, path }: { text: string; path: string }) => <code><Highlighted text={text} lang={langOf(path)} /></code>
 
 /** A copy button that says "Copied" for 1.5 s (D105), in the design's .d-tip 6px above it. The bubble is drawn on the app's root, so a
  *  sheet or dialog body that scrolls never clips it (usability recheck-bda7f76) */

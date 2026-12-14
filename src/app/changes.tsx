@@ -2,6 +2,7 @@
 // and tools/more.py run_log(), change_rejected(), revert_drafted(): the change card under Declar's reply, the Changes list, and one
 // change page for every state (Now/After stage, why, "What changes" rows; Before/Now and Revert once applied, D042).
 // Every number is measured from the system (shared/changes.ts); every value is the system's own.
+import { DiffCode } from './code-block.tsx'
 import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, touches, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
@@ -110,8 +111,8 @@ export function ChangeRows({ workspace, proposal, applied }: { workspace: Worksp
 function rowDetail(workspace: Workspace, proposal: Proposal, change: Change, row: Row, applied: boolean, around?: Context[]): ReactNode {
   if (change.kind === 'code') {
     const edits = change.value?.edits ?? []
-    const context = (line: Line | undefined, key: string) => line && <div className="dl" key={key}><span className="no">{line.a}</span><span className="no">{line.b}</span><span className="mk" /><code>{line.text}</code></div>
-    return <div className="dblk">{edits.flatMap((edit, i) => [context(around?.[i]?.above, 'a' + i), ...diffRows(edit), context(around?.[i]?.below, 'b' + i)])}</div>
+    const context = (line: Line | undefined, key: string) => line && <div className="dl" key={key}><span className="no">{line.a}</span><span className="no">{line.b}</span><span className="mk" /><DiffCode text={line.text} path={change.id} /></div>
+    return <div className="dblk">{edits.flatMap((edit, i) => [context(around?.[i]?.above, 'a' + i), ...diffRows(edit, change.id), context(around?.[i]?.below, 'b' + i)])}</div>
   }
   // Each text field that changed, old then new, as the diff's −/+ lines (recheck-271c2d1, 2: a source or description edit showed
   // empty lines); a new or removed entry shows its fields on one side only

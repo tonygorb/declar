@@ -1,6 +1,7 @@
 // Publish (build step 5), from the design pub_dialog() and tools/loop.py publish_focus(), publish_behind(),
 // publish-update and publish-blocked, and tools/phones.py (a bottom sheet under 600): where it goes, the title you can edit, the
 // files (each opens its diff), one action. The page shows the state; what happened is said in the conversation (D042).
+import { DiffCode } from './code-block.tsx'
 import { useEffect, useState } from 'react'
 import type { PublishFile, PublishPreview } from '../../server/publish.ts'
 import type { Workspace } from '../../shared/workspace.ts'
@@ -18,7 +19,7 @@ function FileRow({ file }: { file: PublishFile }) {
   return <div className="pfw"><button className="pf" aria-expanded={open} onClick={() => setOpen(!open)}><span className="pi"><Icon name={icon} size={14} /></span><b>{file.path}</b><small title={file.what}>{file.what}</small>
     <span className="cv"><Icon name={open ? 'caret-up' : 'caret-down'} size={12} /></span></button>
     {open && <div className="pfx"><div className="dblk">{file.diff.slice(0, 400).map((line, i) =>
-      <div key={i} className={cx('dl', line.mark === '+' && 'add', line.mark === '-' && 'del')}><span className="no">{line.a ?? ''}</span><span className="no">{line.b ?? ''}</span><span className="mk">{line.mark === '-' ? '−' : line.mark.trim()}</span><code>{line.text}</code></div>)}
+      <div key={i} className={cx('dl', line.mark === '+' && 'add', line.mark === '-' && 'del')}><span className="no">{line.a ?? ''}</span><span className="no">{line.b ?? ''}</span><span className="mk">{line.mark === '-' ? '−' : line.mark.trim()}</span><DiffCode text={line.text} path={file.path} /></div>)}
       {file.diff.length > 400 && <div className="dl"><span className="no" /><span className="no" /><span className="mk" /><code className="dim">{plural(file.diff.length - 400, 'more line')}</code></div>}</div></div>}</div>
 }
 
