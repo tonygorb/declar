@@ -5,7 +5,7 @@ import { appliedLine, checkReply, draftedLine, retried, runCheckSteps, type Chec
 import { chosenLabel, codeValues, fixFor, matchNote } from '../../shared/check.ts'
 import { typeScaleDraft } from '../../shared/code-tokens.ts'
 import { describe, revertDraft } from '../../shared/changes.ts'
-import { applyChanges, importTokens, makeProposal, modesOf } from '../../shared/system.ts'
+import { applyChanges, cardColors, importTokens, makeProposal, modesOf } from '../../shared/system.ts'
 import type { ComposerEvent, Connections, Profile, Project, Provider, Thread } from '../../shared/workspace.ts'
 import { MacOnly, macEvent } from './mac.ts'
 import { composeTurn } from './script.ts'
@@ -18,7 +18,7 @@ const unavailable = { state: 'unavailable' as const }
 // The tile color sc-demo-overview draws for Declar Starter
 const project = (state: DemoState): Project => {
   const waiting = state.workspace.proposals.filter(p => p.status === 'pending')
-  return { ...demoRepo, title: state.workspace.system.name, initialized: true, colors: ['#9AA097'], pending: waiting.length, ...(waiting[0] ? { latest: { id: waiting[0].id, title: waiting[0].title } } : {}) }
+  return { ...demoRepo, title: state.workspace.system.name, initialized: true, colors: cardColors(state.workspace.system), pending: waiting.length, ...(waiting[0] ? { latest: { id: waiting[0].id, title: waiting[0].title } } : {}) }
 }
 
 const scoped = /^\/api\/workspace\/([^/]+)(?:\/([a-z-]+))?$/
