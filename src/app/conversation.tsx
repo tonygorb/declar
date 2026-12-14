@@ -11,7 +11,7 @@ import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thre
 import { ChangeCard as Card } from './changes.tsx'
 import { importLine } from '../../shared/changes.ts'
 import { api, isExample, isPublic } from '../api.ts'
-import { duration, sendsOnPick, showsNext, type RunEnd } from './model.ts'
+import { css, duration, sendsOnPick, showsNext, type RunEnd } from './model.ts'
 import { ago } from './pages.tsx'
 import { Icon } from './icons.tsx'
 import { EnginePicker, Mark, Popover, cx } from './shell.tsx'
@@ -195,7 +195,11 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
   const lastAssistant = messages.map(m => m.role).lastIndexOf('assistant')
   const turns: ReactNode[] = messages.map((message, index) => {
     // A sent message keeps the tokens it carried, as chips that can't be removed (sc-references-draft-revised)
-    if (message.role === 'user') return <div className="d-you" key={index}>{!!message.attached?.length && <div className="yc">{message.attached.map(name => <span className="d-chip" key={name}>{name}</span>)}</div>}{message.rejected && <><span className="d-status no" style={{ font: 'inherit' }}>{message.rejected}</span>: </>}<Linked text={message.text} links={referenceLinks(thread?.references)} /></div>
+    if (message.role === 'user') return <div className="d-you" key={index}>{!!message.attached?.length && <div className="yc">{message.attached.map(name => {
+      // A color token's chip keeps its swatch, read from the system shown (the draft's, before it is applied)
+      const shownSystem = system ?? workspace.system, swatch = shownSystem.tokens[name]?.type === 'color' ? css(shownSystem, name) : undefined
+      return <span className="d-chip" key={name}>{swatch && <span className="d-sw" style={{ background: swatch }} />}{name}</span>
+    })}</div>}{message.rejected && <><span className="d-status no" style={{ font: 'inherit' }}>{message.rejected}</span>: </>}<Linked text={message.text} links={referenceLinks(thread?.references)} /></div>
     const showRun = last && last.thread === thread?.id && index === lastAssistant && !run
     const seconds = message.seconds ?? (showRun ? last.seconds : undefined)
     return <div className="d-turn" key={index}>

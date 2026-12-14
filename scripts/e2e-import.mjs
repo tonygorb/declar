@@ -194,6 +194,11 @@ try {
     const row = page.locator('main [data-entry], main .tok').first()
     await (await row.count() ? row : page.locator('main').getByText(/^color\./).first()).click(); await page.waitForTimeout(500)
     if (!await page.locator('.th.sw').count()) failures.push('A token picked from a draft from references: its chip in the composer shows no swatch')
+    // Sent, the message keeps the chip and its swatch (sc-references-draft-revised)
+    await page.getByLabel(/Ask a follow-up|Message Declar/).first().fill('Make it stand out more')
+    await page.getByRole('button', { name: 'Send' }).click()
+    await page.locator('.d-you .yc .d-chip').first().waitFor({ timeout: 10000 }).catch(() => {})
+    if (!await page.locator('.d-you .yc .d-chip .d-sw').count()) failures.push('A message sent with a draft token: its chip shows no swatch')
     await page.close()
   }
 } finally {
