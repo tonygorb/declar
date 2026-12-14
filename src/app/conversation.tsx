@@ -6,7 +6,7 @@ import Markdown from 'react-markdown'
 import type { Proposal, System } from '../../shared/system.ts'
 import { Linked, Reply } from './reply.tsx'
 import { referenceLinks } from './references.tsx'
-import { providerNames } from '../../shared/workspace.ts'
+import { providerNames, seesImages } from '../../shared/workspace.ts'
 import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { ChangeCard as Card } from './changes.tsx'
 import { importLine } from '../../shared/changes.ts'
@@ -62,7 +62,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   // provider: the agent just picked for this message (D068), before the picked one reaches state
   // apart: a conversation of its own, so its draft is never folded into another's (a Check finding handed to Declar)
   // images: screenshots attached in the composer, as Declar measured them (D101)
-  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider, apart?: boolean, images?: Extract<Reference, { kind: 'image' }>[]) => {
+  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider, apart?: boolean, images?: (Extract<Reference, { kind: 'image' }> & { data?: string })[]) => {
     if (!repo || !text.trim() || active.current || (isExample(repo) && !isPublic)) return
     const controller = new AbortController()
     active.current = controller
@@ -249,7 +249,8 @@ export function Composer({ state, connections, placeholder, attached, setAttache
   const remove = (key: string) => { setAttached(attached.filter(item => item.key !== key)); onCapped?.(false) }
   // In the project chat the tray appears only to hold a warning or an error, never a tip (22:57)
   const warning: ReactNode = notReady ? <>{engines[state.engine]} {engineState.state === 'unavailable' ? 'isn’t installed on this computer.' : 'isn’t signed in.'} <button className="lnk" onClick={() => openSettings('Agents')}>Open Settings</button></>
-    : sample ? 'The example can’t run an agent.' : capped ? capLine : undefined
+    : sample ? 'The example can’t run an agent.' : capped ? capLine
+    : !seesImages(state.engine) && attached.some(item => item.image) ? engines[state.engine] + ' can’t see images. Declar sends their size and main colors instead.' : undefined
   return <><Tray on={!!warning} warn line={warning}><div className={cx('d-comp', !warning && 'd-win', over && 'drop')} style={{ position: 'relative' }}
     onDragOver={!sample ? event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } } : undefined} onDragLeave={() => setOver(false)}
     onDrop={!sample ? event => { if (!hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && take(found)) } : undefined}>

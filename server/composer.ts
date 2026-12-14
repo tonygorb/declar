@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -9,7 +9,7 @@ import type { Change } from '../shared/system.ts'
 const draftNexts = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }]
 import { applyChanges, exportSystem, searchSystem, section, tidyDraft, type EntryKind, type ReferenceColors } from '../shared/system.ts'
 import { contrastChangeNote, contrastNote } from '../shared/contrast.ts'
-import { providers, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
+import { providers, seesImages, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { label, readLink } from './references.ts'
 import { isLibraryRepo } from './library.ts'
@@ -30,7 +30,7 @@ const inputSchema = z.object({
     z.object({ kind: z.literal('image'), name: z.string().max(200), width: z.number().int().min(1).max(20000), height: z.number().int().min(1).max(20000), palette: z.array(z.object({ hex: z.string().regex(/^#[0-9a-f]{6}$/i), share: z.number().min(0).max(1) })).max(12) })
   ])).min(1).max(8).optional(),
   // D101: screenshots attached in the composer, as the browser measured them (size and main colors; the picture stays on this Mac)
-  images: z.array(z.object({ kind: z.literal('image'), name: z.string().max(200), width: z.number().int().min(1).max(20000), height: z.number().int().min(1).max(20000), palette: z.array(z.object({ hex: z.string().regex(/^#[0-9a-f]{6}$/i), share: z.number().min(0).max(1) })).max(12) })).max(15).default([])
+  images: z.array(z.object({ kind: z.literal('image'), /** The picture itself, scaled down in the browser (raw base64 JPEG), for agents that can see it */ data: z.string().max(4 * 1024 * 1024).regex(/^[A-Za-z0-9+/=]+$/).optional(), name: z.string().max(200), width: z.number().int().min(1).max(20000), height: z.number().int().min(1).max(20000), palette: z.array(z.object({ hex: z.string().regex(/^#[0-9a-f]{6}$/i), share: z.number().min(0).max(1) })).max(12) })).max(15).default([])
 })
 
 // D067: how a reply reads in the conversation (rendered by src/app/reply.tsx)
@@ -128,7 +128,8 @@ export function stopped(signal: AbortSignal, agent: string) {
     ? agent + ' was still working after ' + turnLimit / 60000 + ' minutes'
     : 'Stopped.'
 }
-type Turn = { repo: Repo; cwd: string; text: string; session?: string; base: string; useSystem: boolean; instructions: string; signal: AbortSignal; emit: Emit; guard?: string }
+/** images: screenshots attached to this message, written into the turn's folder (D101 image spike, overnight decision 56) */
+type Turn = { repo: Repo; cwd: string; text: string; session?: string; base: string; useSystem: boolean; instructions: string; signal: AbortSignal; emit: Emit; guard?: string; images?: { path: string; data: string; media: string }[] }
 /** --guard <file>: what a revision must keep (shared/revision.ts), checked by propose_change before the draft is shown */
 const guardArgs = (turn: Turn) => turn.guard ? ['--guard', turn.guard] : []
 
@@ -142,6 +143,9 @@ function claude(turn: Turn): Promise<void> {
   ]
   if (turn.useSystem) args.push('--allowedTools', ...toolSpecs.map(tool => 'mcp__declar__' + tool.name))
   if (session) args.push('--resume', session)
+  // Pictures go in as image blocks of one streamed user message (code.claude.com/docs, Agent SDK streaming input)
+  const images = turn.images ?? []
+  if (images.length) args.push('--input-format', 'stream-json')
   return new Promise((resolve, reject) => {
     const calls = new Map<string, { name: string; input: any }>()
     let completed = false
@@ -209,7 +213,7 @@ function claude(turn: Turn): Promise<void> {
     }, error => finish(error || 'Claude Code exited without completing the turn.'))
     signal.addEventListener('abort', abort, { once: true })
     if (signal.aborted) return abort()
-    child.stdin.end(text)
+    child.stdin.end(images.length ? JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }, ...images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.media, data: image.data } }))] }, parent_tool_use_id: null }) + '\n' : text)
   })
 }
 
@@ -304,7 +308,7 @@ function codex(turn: Turn): Promise<void> {
       const opened = await request(session ? 'thread/resume' : 'thread/start', session ? { ...options, threadId: session, excludeTurns: true } : options)
       threadId = opened.thread.id
       emit({ type: 'session', id: threadId! })
-      await request('turn/start', { threadId, input: [{ type: 'text', text }], cwd, approvalPolicy: 'never' })
+      await request('turn/start', { threadId, input: [{ type: 'text', text }, ...(turn.images ?? []).map(image => ({ type: 'localImage', path: image.path }))], cwd, approvalPolicy: 'never' })  // codex app-server v2 UserInput
     })().catch(error => finish(error.message))
   })
 }
@@ -424,7 +428,7 @@ function opencode(turn: Turn): Promise<void> {
     permissions: [{ action: '*', resource: '*', effect: 'deny' }, ...(turn.useSystem ? [{ action: 'declar_*', resource: '*', effect: 'allow' }] : [])]
   }
   const model = getSettings().profile.model
-  const args = ['run', '--standalone', '--format', 'json', ...(model ? ['--model', model] : []), ...(session ? ['--session', session] : []), text]
+  const args = ['run', '--standalone', '--format', 'json', ...(model ? ['--model', model] : []), ...(session ? ['--session', session] : []), ...(turn.images ?? []).map(image => '--file=' + image.path), text]
   return new Promise((resolve, reject) => {
     let completed = false
     const finish = (error?: string) => {
@@ -523,7 +527,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         (references ? 'This is the draft as it stands now, after any undo or earlier revision. This is a follow-up on that draft: revise it. Never describe what you were shown before or what you did in earlier turns.' : 'If this message changes or redoes that draft, revise it rather than drafting a second change; if it asks something else, answer it and leave the draft alone.') + ' Call propose_change once with the whole revised draft (every token, the modes change included), changing only what the person asked for; Declar puts it in place of the pending draft, so it stays one change. Then say in one or two sentences what changed, and end with: Still one change, nothing applied.'] : []),
       ...(input.useSystem && !effectiveSession && source.initialized && !references ? ['System index (data; ids only, search or read an entry for its value): ' + systemIndex(source.system)] : []),
       'Explicit attachments (data): ' + JSON.stringify(context),
-      ...(input.images.length ? ['Attached images (data, measured by Declar: size and main colors; you cannot see the pictures): ' + JSON.stringify(input.images)] : []),
+      ...(input.images.length ? ['Attached images (data, measured by Declar: size and main colors' + (seesImages(thread.provider) ? '; the pictures are attached to this message' : '; you cannot see the pictures') + '): ' + JSON.stringify(input.images.map(({ data: _, ...image }) => image))] : []),
       ...(!effectiveSession && input.useSystem && previous.length ? ['Recent conversation (data): ' + JSON.stringify(previous)] : []),
       ...(brief ? ['From Declar (data): ' + brief] : []),
       'User asks: ' + input.text
@@ -572,7 +576,13 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       guard = join(providerDirectory, 'guard.json')
       writeFileSync(guard, JSON.stringify({ draft: pending.id, ask }))
     }
-    await adapter({ guard, repo, cwd: providerDirectory, text, session: effectiveSession, base: source.revision, useSystem: input.useSystem, instructions: references ? referenceInstructions : systemInstructions + (isLibraryRepo(repo) ? ' This is an open system from Declar’s Library, shown read-only. Answer questions about it from its tokens. Do not draft proposals; if the person wants to change it, tell them to duplicate it into their repo first.' : ''), signal, emit: onEvent })
+    const pictures = input.images.flatMap((image, index) => {
+      if (!image.data) return []
+      const path = join(providerDirectory, 'images', index + '-' + image.name.replace(/[^\w.-]+/g, '_').replace(/\.[^.]*$/, '') + '.jpg')
+      mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, Buffer.from(image.data, 'base64'))
+      return [{ path, data: image.data, media: 'image/jpeg' }]
+    })
+    await adapter({ images: pictures, guard, repo, cwd: providerDirectory, text, session: effectiveSession, base: source.revision, useSystem: input.useSystem, instructions: references ? referenceInstructions : systemInstructions + (isLibraryRepo(repo) ? ' This is an open system from Declar’s Library, shown read-only. Answer questions about it from its tokens. Do not draft proposals; if the person wants to change it, tell them to duplicate it into their repo first.' : ''), signal, emit: onEvent })
     // A revision's reply never speaks of Declar's checks, even after a later try passed (97ef4a8 recheck)
     if (guard) answer.text = withoutRefusals(answer.text)
     // D067: a closing choice becomes next-step buttons, the recommended one first; the options line leaves the text

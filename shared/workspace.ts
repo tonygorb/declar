@@ -62,3 +62,7 @@ export function clashingFolders(projects: { id: string; title: string; path: str
   for (const project of projects) count.set(project.title, (count.get(project.title) ?? 0) + 1)
   return new Map(projects.filter(project => (count.get(project.title) ?? 0) > 1).map(project => [project.id, project.path.split('/').filter(Boolean).pop() ?? project.path]))
 }
+
+/** Which agents receive the pictures themselves (image spike, overnight decision 56): Claude Code as streamed image blocks, Codex as
+ *  localImage input, OpenCode as --file. Grok Build's CLI has no image input, so it gets Declar's measurements only. */
+export const seesImages = (provider: Provider) => provider !== 'grok'

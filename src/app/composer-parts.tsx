@@ -9,7 +9,7 @@ import { Popover, cx } from './shell.tsx'
 import { imageReference } from './references.tsx'
 import type { Reference } from '../../shared/workspace.ts'
 
-export type Attached = Attachment & { image?: Extract<Reference, { kind: 'image' }> }
+export type Attached = Attachment & { image?: Extract<Reference, { kind: 'image' }> & { data?: string } }
 /** Images go into the message; .fig, tokens files and archives open the import dialog (D101) */
 export const imageTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 export const isImage = (file: File) => imageTypes.includes(file.type) || /\.(png|jpe?g|webp|gif)$/i.test(file.name)
@@ -18,7 +18,19 @@ export const pickAccept = importAccept + ',' + imageTypes.join(',')
 /** An image as a chip: its picture for the thumb, and what Declar measures of it (size, main colors) for the agent */
 export const readImage = async (file: File): Promise<Attached> => {
   const thumb = await new Promise<string>((done, fail) => { const reader = new FileReader(); reader.onload = () => done(String(reader.result)); reader.onerror = () => fail(reader.error); reader.readAsDataURL(file) })
-  return { key: 'image:' + crypto.randomUUID(), name: file.name, thumb, image: await imageReference(file) }
+  return { key: 'image:' + crypto.randomUUID(), name: file.name, thumb, image: { ...await imageReference(file), data: await scaled(file) } }
+}
+/** The picture an agent sees: at most 1568 px on its long side (Claude's own guidance for image input), as JPEG, raw base64 */
+async function scaled(file: File) {
+  const bitmap = await createImageBitmap(file)
+  const ratio = Math.min(1, 1568 / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(bitmap.width * ratio)); canvas.height = Math.max(1, Math.round(bitmap.height * ratio))
+  const context = canvas.getContext('2d')!
+  context.fillStyle = '#fff'; context.fillRect(0, 0, canvas.width, canvas.height)  // JPEG has no transparency: a see-through screenshot sits on white
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  return canvas.toDataURL('image/jpeg', 0.9).slice('data:image/jpeg;base64,'.length)
 }
 
 /** The 18 px round thumb: an image's own picture, a token's swatch, a component's cube, a Figma file's logo, a file icon */

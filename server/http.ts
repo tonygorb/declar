@@ -101,7 +101,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       const library = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)$/)
       if (req.method === 'GET' && library) return json(res, { entry: libraryEntry(library[1]), ...librarySystem(library[1]) })
       // Dropped token files travel as base64 and can be large (a Figma export of nine modes is a few MB)
-      const payload = req.method === 'POST' ? await body(req, /^\/api\/(tokens-read|workspace\/[a-f0-9]{24}\/figma)$/.test(url.pathname) ? 81 * 1024 * 1024 : undefined) : undefined
+      const payload = req.method === 'POST' ? await body(req, /^\/api\/(tokens-read|workspace\/[a-f0-9]{24}\/figma)$/.test(url.pathname) ? 81 * 1024 * 1024 : /^\/api\/workspace\/[a-f0-9]{24}\/compose$/.test(url.pathname) ? 40 * 1024 * 1024 : undefined) : undefined
       if (req.method === 'POST' && url.pathname === '/api/choose-folder') return json(res, { path: await chooseFolder(z.object({ prompt: z.enum(['repo', 'system', 'app']).optional() }).parse(payload ?? {}).prompt) })
       if (req.method === 'GET' && url.pathname === '/api/machine') return json(res, { versions: versionsReady() })
       if (req.method === 'POST' && url.pathname === '/api/install-tools') return json(res, installTools())
