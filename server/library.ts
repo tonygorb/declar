@@ -175,7 +175,7 @@ export function updateLibrary(repo: Repo, id: string, from: string, provider: Pr
   const plan = updatePlan(current, incoming)
   const title = `Update ${entry.name} to ${to}`
   const thread: Thread = { id: randomUUID(), title, provider, created: new Date().toISOString(), kind: 'library', messages: [] }
-  const update = { from, to, replaces: replaceRows(current, incoming, plan), skip: [], added: plan.added.length, unchanged: plan.unchanged.length, kept: plan.kept.length }
+  const update = { from, to, replaces: replaceRows(current, incoming, plan), skip: [], added: plan.added.length, unchanged: plan.unchanged.length, kept: plan.kept.length, yours: plan.kept }
   const proposal = draftProposal(repo, { title, rationale: `${entry.name} ${from} to ${to} from ${entry.package} (${entry.license}).`, changes: updateLibraryChange(current, incoming) }, author, undefined,
     { kind: 'library', id, thread: thread.id, themes: 'all', update })
   thread.messages = [

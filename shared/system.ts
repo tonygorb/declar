@@ -104,7 +104,8 @@ export type EntryKind = keyof typeof section
 export type Draft = z.infer<typeof proposalInput>
 /** A Library release onto a repo that already has the system: what it replaces (the rows), which of them the person kept, and
  *  the counts of what it adds, leaves unchanged and keeps (sc-library-replaces) */
-export type LibraryUpdate = { from: string; to: string; replaces: { id: string; type: string; modes: string[]; before: string; after: string }[]; skip: string[]; added: number; unchanged: number; kept: number }
+export type LibraryUpdate = { from: string; to: string; replaces: { id: string; type: string; modes: string[]; before: string; after: string }[]; skip: string[]; added: number; unchanged: number; kept: number
+  /** Which tokens those kept are (the repo's own, and ones the release retired), for "Show your N" (sc-library-replaces) */ yours?: string[] }
 export type Proposal = Draft & {
   id: string; author: string; base: string; created: string
   status: 'pending' | 'applied' | 'rejected'

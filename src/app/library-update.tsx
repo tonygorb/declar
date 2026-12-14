@@ -8,6 +8,7 @@ import { areaOf, type Area } from '../../shared/check.ts'
 import { roleOf } from '../../shared/contrast.ts'
 import { cssName, modesOf, type LibraryUpdate, type System } from '../../shared/system.ts'
 import { cssFlat } from './model.ts'
+import { previewOf } from '../../shared/preview.ts'
 import { cx } from './shell.tsx'
 
 const order: Area[] = ['Color', 'Typography', 'Spacing', 'Radius and borders', 'Elevation', 'Motion', 'Other']
@@ -24,6 +25,8 @@ function canvasKey(system: System) {
 export const updateLine = (update: LibraryUpdate) => plural(update.replaces.length - update.skip.length, 'update') + ' · ' + n(update.skip.length) + ' kept · ' + n(update.added) + ' new'
 
 const Arrow = () => <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+/** An opaque color reads as 6 digits (#82071E, not #82071EFF: library-update-00b13f1, 5) */
+const hex = (value: string) => value.toUpperCase().replace(/^(#[0-9A-F]{6})FF$/, '$1')
 const firstFamily = (stack: string) => stack.split(',')[0].trim().replace(/^['"]|['"]$/g, '')
 const short = (value: string) => { const x = Number(value); return Number.isFinite(x) ? String(Math.round(x * 100) / 100) : value }
 
@@ -32,6 +35,7 @@ export function LibraryUpdateBody({ system, update, pending, onKeep }: { system:
   const pair = modes.slice(0, 2)
   const [scope, setScope] = useState<'pair' | 'all'>('pair')
   const [open, setOpen] = useState<Set<string>>(new Set())
+  const [yours, setYours] = useState(false)
   const canvas = useMemo(() => canvasKey(system), [system])
   const inPair = update.replaces.filter(row => row.modes.some(mode => pair.includes(mode)))
   const rows = modes.length > 1 && scope === 'pair' ? inPair : update.replaces
@@ -50,7 +54,7 @@ export function LibraryUpdateBody({ system, update, pending, onKeep }: { system:
     return <i className="tl t">—</i>
   }
   const text = (row: (typeof rows)[number]) => {
-    if (row.type === 'color') return row.before.toUpperCase() + ' → ' + row.after.toUpperCase()
+    if (row.type === 'color') return hex(row.before) + ' → ' + hex(row.after)
     if (row.type === 'shadow') return ''
     if (row.type === 'fontFamily') return firstFamily(row.before) + ' → ' + firstFamily(row.after)
     return row.before + ' → ' + row.after
@@ -79,6 +83,18 @@ export function LibraryUpdateBody({ system, update, pending, onKeep }: { system:
         {list.length > 4 && !all && <button className="mo" onClick={() => setOpen(new Set([...open, area]))}>Show all {list.length}</button>}
       </section>
     })}
-    <section className="ua"><h2>Also</h2><div className="also"><span><b>{n(update.added)}</b> new</span><span><b>{n(update.unchanged)}</b> unchanged</span><span><b>{n(update.kept)}</b> of yours, kept</span></div></section>
+    <section className="ua"><h2>Also</h2><div className="also"><span><b>{n(update.added)}</b> new</span><span><b>{n(update.unchanged)}</b> unchanged</span><span><b>{n(update.kept)}</b> of yours, kept</span></div>
+      {/* "Show your 7" (sc-library-replaces): the frame draws the control, not the list; the list is the same rows, each its own
+          value now, with nothing to decide (overnight decision 58) */}
+      {yours && update.yours?.map(id => {
+        // A kept value can be one Declar keeps as written (an alias to a size): read it as the token it would be
+        const own = system.tokens[id] ?? (system.unread?.[id] as unknown as System['tokens'][string] | undefined)
+        const view = own ? previewOf({ ...system.tokens, [id]: own }, id) : { kind: 'plain' as const, text: '' }
+        const value = view.css ?? view.text
+        const pv = view.kind === 'color' ? <i className="tl c" style={{ '--c': value, '--bg': (canvas && cssFlat(system, canvas)) || 'var(--page)' } as CSSProperties} />
+          : view.kind === 'shadow' ? <i className="tl s" style={{ '--s': value } as CSSProperties} /> : <i className="tl t n">{view.text && view.text.length < 6 ? view.text : '—'}</i>
+        return <div className="ur yours" key={id}><span className="pv">{pv}</span>
+          <span className="nm"><b>{cssName(id).replace(/^--/, '')}</b><small>Stays as it is</small></span><span className="vl">{view.kind === 'color' ? hex(view.text) : view.text || (typeof own?.value === 'string' && /^\{[^}]+\}$/.test(own.value) ? 'points to ' + own.value.slice(1, -1) : '')}</span><span /></div> })}
+      {!!update.yours?.length && <button className="mo" onClick={() => setYours(!yours)}>{yours ? 'Hide your ' + n(update.yours.length) : 'Show your ' + n(update.yours.length)}</button>}</section>
   </div>
 }
