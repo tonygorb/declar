@@ -231,3 +231,17 @@ a.ctile:hover { background: var(--inset); }
 .oln em { margin-left: auto; font-style: normal; color: var(--ink-2); }
 .ol .dl { display: block; white-space: nowrap; margin-top: var(--space-3); font: var(--type-label); color: var(--ink-3); }
 .ol .dl a { color: inherit; text-decoration: none; }
+/* The sections layout in a narrow pane (phone, or a tablet beside the conversation): the lines' track can shrink, the
+   tables give the name the room (value column as wide as its hex), and a line drops its examples. On a phone the first
+   section sits 32px under the count line, as at 1440 (the phone body's own top padding is 4px). */
+.nz { container-type: inline-size; }
+.ol { grid-template-columns: minmax(0, 1fr); }
+@container (max-width: 560px) {
+  .ctb .cth, .ctb .ctr { grid-template-columns: 48px minmax(0, 1fr) auto; column-gap: var(--space-3); }
+  .ctb .hx { min-width: max-content; }
+  .oln b { width: auto; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .oln .c { width: auto; }
+  .oln .ex { display: none; }
+  .ol .dl { white-space: normal; }
+}
+.phone .nz { padding-top: 28px; }

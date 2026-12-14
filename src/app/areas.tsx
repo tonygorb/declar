@@ -235,7 +235,8 @@ function ColorOverview(p: AreaProps) {
         {modes.length > 1 && <span className="ms">{modes.map(m => <i key={m} className={m === mode ? 'on' : ''} title={m} style={{ background: css(system, key, m) }} />)}</span>}</div>
     </div>
   }
-  const line = [plural(entries.length, 'token'), modes.length > 1 ? plural(modes.length, 'mode') : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  // sc-library-color-tailwind: an imported system with no modes says so ("288 tokens · no modes")
+  const line = [plural(entries.length, 'token'), modes.length > 1 ? plural(modes.length, 'mode') : !modes.length && entries.length && imported(system) ? 'no modes' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   return <Frame p={p}>{p.bar}
     <PageHead title="Color" line={line} acts={<ModePick modes={modes} mode={mode} setMode={setMode} />} />
     <div className="body">{entries.length && imported(system)

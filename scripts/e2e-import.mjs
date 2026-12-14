@@ -245,6 +245,23 @@ try {
     if ((await page.locator('.rp .hd').allInnerTexts()).join(' ') !== '50 100 200 300 400 500 600 700 800 900 950') failures.push('Tailwind Color: steps are not 50 to 950')
     if ((await page.locator('.rp .nm').allInnerTexts()).slice(-2).join(' ') !== 'black white') failures.push('Tailwind Color: black and white are not the last rows')
     // Declar Starter is the example project (#/p/example)
+    // At 390 (founder recheck of 6103161): no sideways scroll, a readable Name column with whole hex values, the first
+    // section 32px under the count line as at 1440; Tailwind's line says "no modes" (sc-library-color-tailwind)
+    for (const [name, size] of [['Primer', 390], ['Tailwind CSS', 390], ['Primer', 1440]]) {
+      const narrow = await browser.newPage({ viewport: { width: size, height: 844 } })
+      await narrow.goto(url + '/#/library'); await narrow.getByLabel('Open ' + name).click(); await narrow.waitForTimeout(1500)
+      await narrow.getByText('Color', { exact: true }).first().click({ timeout: 10000 }).catch(() => {}); await narrow.locator('.nz, .cgr').first().waitFor({ timeout: 10000 }).catch(() => {})
+      await narrow.waitForTimeout(500)
+      const got = await narrow.evaluate(() => { const line = document.querySelector('.d-ph p'), head = document.querySelector('.nz-h'), cell = document.querySelector('.ctb .ctr > :nth-child(2)'), value = document.querySelector('.ctb .hx span')
+        const pane = document.querySelector('.body')
+        return { body: Math.max(document.documentElement.scrollWidth, pane ? pane.scrollWidth - pane.clientWidth + innerWidth : 0), line: line?.textContent ?? '', gap: line && head ? Math.round(head.getBoundingClientRect().top - line.getBoundingClientRect().bottom) : -1,
+          name: cell ? Math.round(cell.getBoundingClientRect().width) : null, cut: value ? value.scrollWidth > value.clientWidth : null } })
+      if (got.body > size) failures.push(name + ' Color at ' + size + ': the page scrolls sideways (' + got.body + 'px wide)')
+      if (got.gap !== 32) failures.push(name + ' Color at ' + size + ': the first section is ' + got.gap + 'px under the count line, not 32')
+      if (name === 'Primer' && (got.name === null || got.name < 120 || got.cut !== false)) failures.push(name + ' Color at ' + size + ': the Name column is ' + got.name + 'px or a value is cut')
+      if (name === 'Tailwind CSS' && got.line !== '288 tokens · no modes') failures.push('Tailwind Color: the line is "' + got.line + '", not "288 tokens · no modes"')
+      await narrow.close()
+    }
     const flat = await browser.newPage({ viewport: { width: 1440, height: 900 } })
     const opened = await (await fetch(url + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: join(home, 'Projects', 'flat-import') }) })).json()
     await flat.goto(url + '/#/p/' + opened.repo.id + '/color'); await flat.locator('.nz, .cgr').first().waitFor({ timeout: 10000 }).catch(() => {})
