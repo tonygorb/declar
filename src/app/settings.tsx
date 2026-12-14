@@ -70,7 +70,7 @@ export function SettingsPage({ tab, connections, profile, saveProfile, setTheme,
       return <Rows><Row name="Theme" line="Declar follows your Mac unless you pick one"
         act={<span className="two">{theme('light', <><Icon name="sun" size={14} />Light</>)}{theme('dark', <><Icon name="moon" size={14} />Dark</>)}{theme('system', 'System')}</span>} /></Rows>
     },
-    About: () => <><div className="who"><span className="av app"><img src="./favicon.svg" alt="" /></span><div><b>Declar</b><small>Version {version}</small></div></div>
+    About: () => <><div className="who"><span className="av app"><img src="./app-icon.svg" alt="" /></span><div><b>Declar</b><small>Version {version}</small></div></div>
       <Rows>
         <Row name="Updates" line="New versions are published on GitHub" act={link('Check for updates', 'https://github.com/tonygorb/declar/releases')} />
         <Row name="License" line="AGPL-3.0, open source" act={link('View', 'https://github.com/tonygorb/declar/blob/main/LICENSE')} />

@@ -13,10 +13,14 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const fixture = (name: string) => readFileSync(join(root, 'tests/fixtures/brand', name))
 const hash = (data: Buffer | string) => createHash('sha256').update(data).digest('hex')
 
-test('the favicon and About show the approved app icon', () => {
-  assert.equal(hash(readFileSync(join(root, 'public/favicon.svg'))), hash(fixture('declar-app-icon.svg')))
-  assert.match(readFileSync(join(root, 'index.html'), 'utf8'), /<link rel="icon" href="\.\/favicon\.svg">/)
-  assert.match(readFileSync(join(root, 'src/app/settings.tsx'), 'utf8'), /<span className="av app"><img src="\.\/favicon\.svg"/)
+// D102 beta kit (design): below 32 px the favicon is the flat graphite tile; About, at 180 px and up, shows the app icon
+test('the tab shows the design’s favicon set and About shows the approved app icon', () => {
+  assert.equal(hash(readFileSync(join(root, 'public/app-icon.svg'))), hash(fixture('declar-app-icon.svg')))
+  const html = readFileSync(join(root, 'index.html'), 'utf8')
+  for (const line of ['<link rel="icon" href="/favicon.ico" sizes="48x48">', '<link rel="icon" href="/favicon.svg" type="image/svg+xml">', '<link rel="apple-touch-icon" href="/apple-touch-icon.png">', '<link rel="manifest" href="/site.webmanifest">']) assert.ok(html.includes(line), line)
+  for (const file of ['favicon.svg', 'favicon.ico', 'favicon-16.png', 'favicon-32.png', 'favicon-48.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'site.webmanifest']) assert.ok(existsSync(join(root, 'public', file)), file)
+  assert.match(readFileSync(join(root, 'public/favicon.svg'), 'utf8'), /fill="#282828"/)
+  assert.match(readFileSync(join(root, 'src/app/settings.tsx'), 'utf8'), /<span className="av app"><img src="\.\/app-icon\.svg"/)
 })
 
 test('the flat symbol and the wordmark are the design’s paths', () => {
@@ -73,4 +77,10 @@ test('two projects with one title each add their folder, and only then', () => {
     { id: 'b', title: 'Declar Starter', path: '/Users/t/Desktop/declar/.claude/worktrees/beta' },
     { id: 'c', title: 'my-system', path: '/Users/t/Projects/my-system' }])
   assert.deepEqual([...folders], [['a', 'declar'], ['b', 'beta']])
+})
+
+test('the favicon files are the design’s, where the design is here (D102)', (t) => {
+  const hub = join(process.env.HOME ?? '', 'Projects/design/brand/favicon')
+  if (!existsSync(hub)) return t.skip('no design on this machine')
+  for (const name of ['favicon.svg', 'favicon.ico', 'favicon-16.png', 'favicon-32.png', 'favicon-48.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'site.webmanifest']) assert.equal(hash(readFileSync(join(root, 'public', name))), hash(readFileSync(join(hub, name))), name)
 })

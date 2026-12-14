@@ -48,7 +48,7 @@ const uploads = z.object({ files: z.array(z.object({ name: z.string().min(1).max
 
 const dist = fileURLToPath(new URL('../dist-local/', import.meta.url))
 const project = fileURLToPath(new URL('../', import.meta.url))
-const mime: Record<string, string> = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml' }
+const mime: Record<string, string> = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json' }
 
 // `current` is the repo Declar was started in. When the folder isn't a Git repo, Declar still opens (the sidebar stays usable),
 // says why on Home, and looks again each time Boot is asked, so running `git init` there and pressing Try again works.

@@ -1,57 +1,41 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-banner-dark.png">
+  <img src="docs/assets/readme-banner-light.png" alt="Declar: Design, declared." width="100%">
+</picture>
+
 # Declar
 
-Declar is a local workspace for the design systems humans and agents build together. Browse live specimens, import and export tokens, ask an agent about the approved system, and review suggestions before they become part of the repo.
+Declar is the home of your app's design system. It runs on your machine, reads the system from your repo, and shows every token as it is today. You fix it with your own coding agent or by hand, and every change goes back to your code as a draft pull request. Nothing changes on main until you merge it.
 
-**[Try the public demo](https://tonygorb.github.io/declar/)**
+## Quick start
 
-## Run it
-
-Install Git and Node 22.18 or later. In your app's Git repo:
+You need Git and Node 22.18 or later. In your app's repo:
 
 ```sh
+cd your-app
 npx declarapp
 ```
 
-The npm package is `declarapp`; the command it installs is `declar`. Declar opens in your browser at `127.0.0.1:4370`.
+Declar opens in your browser at http://127.0.0.1:4370. Press Ctrl+C in the terminal to stop it.
 
-## Work on Declar
+<img src="docs/assets/hero-demo.gif" alt="You ask Declar for the new brand green. Declar checks its contrast, you apply it, and it opens a draft pull request." width="100%">
 
-```sh
-git clone https://github.com/tonygorb/declar.git
-cd declar
-npm ci
-npm run build:local
-npm start -- --repo /absolute/path/to/your-product
-```
+## What you can do
 
-Use the Declar checkout as the repo path to open the starter that powers Declar. Run `npm run dev` to work on Declar itself. The app listens on `127.0.0.1:4370` by default. Choose another port with `--port`.
+- **See** every color, type style and token of your app, with its value in each mode.
+- **Fix** it with your agent: ask in plain words, review the change, then apply it.
+- **Ship** each change as a draft pull request that you review and merge.
+- **Import** a system from your code, Figma, a tokens file or references, or start fresh.
+- **Light and dark**: every token keeps a value for each mode.
 
-## Connect your agents
+## Works with
 
-In Settings, check the status of the official local CLIs. Use `claude auth login` or `codex login` in a terminal and refresh the connection. The composer uses your provider's existing native session. The provider handles usage and credentials. In hosted demo mode, the example conversation is pre-recorded.
+Claude Code, Codex, OpenCode and Grok Build. Declar uses the agent you already have, on your own sign-in.
 
-External agents connect to the same repo with a stdio MCP server. Set the command to the absolute path to Node and replace both paths below.
+## Status
 
-```json
-{
-  "mcpServers": {
-    "declar": {
-      "command": "/absolute/path/to/node",
-      "args": ["/path/to/declar/server/cli.ts", "mcp", "--repo", "/path/to/product"]
-    }
-  }
-}
-```
+Beta. Expect rough edges, and please [open an issue](https://github.com/tonygorb/declar/issues) when something breaks.
 
-Claude Code and Codex can register the same command with their MCP CLI. In Cursor, use `.cursor/mcp.json` or the MCP settings panel. Grok Build also accepts that format or a project-scoped `.grok/config.toml` with `[mcp_servers.declar]`, `command`, and `args`. Approve the repo-local server in the provider when it prompts. The design tools let external agents search, read, export, and draft. Review drafts in Declar before applying them.
+## License
 
-## Review, export, and publish
-
-- Use **Changes** to compare the proposed value with the current value, then apply or reject it.
-- Export **DTCG JSON**, **CSS variables**, or **DESIGN.md** from the approved system. CLI example: `node /path/to/declar/server/cli.ts export css --repo /path/to/product`.
-- To publish, sign in to GitHub CLI with `gh auth login`. Open a local repo with a GitHub `origin` and check out its latest default-branch commit. Declar publishes an isolated branch with the approved system file and returns a draft PR link.
-- Profile, drafts, and threads live in the directory shown in **Settings**. The canonical design system is `.declar/system.json` inside your Git repo.
-
-## Contribute
-
-See [PRODUCT.md](PRODUCT.md) for product decisions and [AGENTS.md](AGENTS.md) for development and verification. Licensed under the GNU Affero General Public License v3.0 ([LICENSE](LICENSE)). The fonts, icons and Library systems keep their upstream licenses.
+[AGPL-3.0](https://github.com/tonygorb/declar/blob/main/LICENSE)

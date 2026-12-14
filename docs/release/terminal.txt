@@ -1,0 +1,29 @@
+What npx declarapp prints when it starts.
+
+Today (server/cli.ts on beta-build, read 13 Dec): one line, then it opens the browser.
+
+  $ npx declarapp
+  Declar is running at http://127.0.0.1:4370
+
+Proposed (a question for the build thread, research/build-questions.md BQ-beta-terminal). Four lines,
+labels and values in two columns: the declaration line in plain text. No color, no logo, no spinner.
+
+In an app with a system:
+
+  $ npx declarapp
+  Declar 0.1.0 · beta
+  System   .declar/system.json
+  Open     http://127.0.0.1:4370
+  Stop     Ctrl+C
+
+In an app without one:
+
+  $ npx declarapp
+  Declar 0.1.0 · beta
+  System   none yet
+  Open     http://127.0.0.1:4370
+  Stop     Ctrl+C
+
+Errors stay as they are today: what failed and the one next step, for example
+  This folder isn’t a Git repo.
+  Enter a valid port.
