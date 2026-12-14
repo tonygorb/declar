@@ -119,7 +119,7 @@ export function sinceCapture(repo: Pick<Repo, 'path'>, captures: Captured[], lim
 
 /** The first baseline (D103): an applied import's captures are Approved, as Chromatic's first build. Screens that already
  *  have a review entry keep it. */
-export function approveAll(repo: Pick<Repo, 'id' | 'path'>, captures: Captured[], by?: string) {
+export function approveAll(repo: Pick<Repo, 'id' | 'path'>, captures: (Captured & { id?: string })[], by?: string) {
   const known = readReview(repo).screens
   for (const capture of captures) if (capture.status === 'done' && capture.file && capture.pixels && !known.some(item => same(item, capture))) approveScreen(repo, capture, by)
 }
