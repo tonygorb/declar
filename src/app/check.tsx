@@ -10,6 +10,7 @@ import { ratioText } from '../../shared/contrast.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
 import { api, isPublic, request, stream } from '../api.ts'
 import './adopt.css'
+import { TokenName } from './areas-parts.tsx'
 import { Icon, RepoTile } from './icons.tsx'
 import { NOT_SET, REMOVED, cssEditCells, plural, version } from './model.ts'
 import { ago } from './pages.tsx'
@@ -184,7 +185,7 @@ export function FindingRows({ state, onReview }: { state: CheckState; onReview: 
     if (pending) return onReview(pending)
     try { onReview((await state.fix(f.id)).id) } catch (e) { setError((e as Error).message) }
   }
-  return <>{shown.map(f => <div className="pfw" key={f.id}><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b>{f.title}</b><small>Finding · {f.sub.replace(/^[A-Z][a-z]+ · /, '')}</small>
+  return <>{shown.map(f => <div className="pfw" key={f.id}><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b><TokenName text={f.title} /></b><small>Finding · {f.sub.replace(/^[A-Z][a-z]+ · /, '')}</small>
     <button className="d-btn on-window" onClick={() => void act(f)}>{state.pendingFix(f) ? 'Review' : f.action}</button></div></div>)}
     {error && <p className="d-err">{error}</p>}</>
 }
