@@ -50,8 +50,11 @@ const importRepo = async (page, name) => {
   await page.getByText('Import from code').first().click(); await page.waitForTimeout(600)
   if ((await page.locator('[role="dialog"] .repo b').innerText()) !== name) { await page.locator('[role="dialog"] .repo button').click(); await page.waitForTimeout(300); await page.getByRole('button', { name: new RegExp('^' + name) }).first().click() }
   await page.waitForTimeout(1200)
+  // The dialog names the repo only; the files Declar read show in the import's result (sc-code-import, sc-new-project-existing)
+  if (await page.locator('[role="dialog"] .pfiles').count()) failures.push(name + ': the Import from code dialog lists files')
   await page.getByRole('button', { name: 'Import', exact: true }).click()
   await page.getByRole('button', { name: 'Skip screens' }).waitFor({ timeout: 8000 })
+  if (!(await page.getByText(/^Read \S+\.\w+$/).count())) failures.push(name + ': the import\u2019s result names no file it read')
 }
 // The change page's Apply change, reached from Changes as the walk did, whatever the conversation shows
 const apply = async page => {
