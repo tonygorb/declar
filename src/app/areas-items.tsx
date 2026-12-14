@@ -9,6 +9,39 @@ import { go, href } from './route.ts'
 import { Frame, ModePick, More, Table, Toolbar, copy, matches, pendingLine, pendingOf, type AreaProps } from './areas-parts.tsx'
 import { PageHead as PageHeadShim, cx } from './shell.tsx'
 
+// ---------- Components as they really appear (D103, sc-components, sc-component): cropped from the app's captures in the mode
+// shown, where Declar's probe found them; the drawn specimen only for one no screen uses yet
+type Crop = { x: number; y: number; w: number; h: number }
+type Spot = { id: string; crop: Crop; bg: string }
+type Usage = { count: number; total: number; screens: { id: string; name: string; count: number; src: string }[]; first?: Spot & { screen: string }
+  variants: Map<string, { count: number; first: Spot & { screen: string } }>; words?: string[]; tokens: string[] }
+const cropSrc = (repo: string, spot: Spot) => '/api/workspace/' + repo + '/crop?id=' + spot.id + '&x=' + spot.crop.x + '&y=' + spot.crop.y + '&w=' + spot.crop.w + '&h=' + spot.crop.h
+function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
+  const done = (p.run?.captures ?? []).filter(c => c.status === 'done' && c.file && c.marks)
+  if (!done.length) return undefined
+  const inMode = done.filter(c => c.mode === mode)
+  const shown = inMode.length ? inMode : done.filter(c => c.mode === done[0].mode)
+  const usage: Usage = { count: 0, total: shown.length, screens: [], variants: new Map(), tokens: [] }
+  const tokens = new Set<string>()
+  for (const capture of shown) {
+    const mark = capture.marks!.components.find(c => c.name === name)
+    if (!mark?.count) continue
+    usage.count += mark.count
+    usage.screens.push({ id: capture.id, name: capture.name, count: mark.count, src: '/api/workspace/' + p.workspace.repo.id + '/capture?file=' + capture.file + '&v=' + encodeURIComponent(p.run!.finished || p.run!.started) })
+    if (!usage.first && mark.crop) usage.first = { id: capture.id, crop: mark.crop, bg: mark.bg ?? '#ffffff', screen: capture.name }
+    usage.words ??= mark.words
+    for (const v of mark.variants ?? []) { const seen = usage.variants.get(v.word); if (seen) seen.count += v.count; else usage.variants.set(v.word, { count: v.count, first: { id: capture.id, crop: v.crop, bg: v.bg, screen: capture.name } }) }
+    for (const key of mark.tokens ?? []) tokens.add(key)
+  }
+  usage.screens.sort((a, b) => b.count - a.count)
+  usage.tokens = [...tokens]
+  return usage
+}
+/** "12 on 6 screens", "2 on Settings", "Not on a screen yet" (sc-components) */
+const usedLine = (usage?: Usage) => !usage?.count ? 'Not on a screen yet' : usage.count + ' on ' + (usage.screens.length === 1 ? usage.screens[0].name : usage.screens.length + ' screens')
+const word = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
+const realStage = (repo: string, spot: Spot, lg?: boolean) => <div className="stage" style={{ background: spot.bg, boxShadow: 'inset 0 0 0 1px var(--black-a8)' }}><img className={cx('real', lg && 'lg')} src={cropSrc(repo, spot)} alt="" /></div>
+
 // ---------- Specimens: a component drawn in the system's own values (never Declar's), in one mode
 const roles: Record<string, string[]> = {
   primary: ['action.primary', 'primary.fill', 'primary'], on: ['on.primary', 'action.on', 'primary.foreground'], quiet: ['surface.quiet', 'inset', 'muted'],
@@ -24,11 +57,12 @@ function palette(system: System, mode?: string) {
   }
   return out
 }
-export function Specimen({ system, kind, mode, name, example }: { system: System; kind?: string; mode?: string; name: string; example?: string }) {
+/** variant: one variant no screen uses, drawn plain with its name, since Declar can't know how it looks (sc-component) */
+export function Specimen({ system, kind, mode, name, example, variant }: { system: System; kind?: string; mode?: string; name: string; example?: string; variant?: string }) {
   const c = palette(system, mode)
   const style = { '--sp-primary': c.primary, '--sp-on': c.on, '--sp-ink': c.ink, '--sp-muted': c.muted, '--sp-panel': c.panel, '--sp-line': c.line, '--sp-font': fontOf(system) } as CSSProperties
   const body: Record<string, ReactNode> = {
-    button: <span style={{ display: 'flex', gap: 8 }}><span className="sbtn" style={{ background: c.primary, color: c.on }}>Save changes</span><span className="sbtn" style={{ background: c.quiet, color: c.ink }}>Cancel</span></span>,
+    button: variant ? <span className="sbtn" style={{ background: c.quiet, color: c.ink }}>{variant}</span> : <span style={{ display: 'flex', gap: 8 }}><span className="sbtn" style={{ background: c.primary, color: c.on }}>Save changes</span><span className="sbtn" style={{ background: c.quiet, color: c.ink }}>Cancel</span></span>,
     input: <label className="sp-in">Workspace name<span>Studio</span></label>,
     badge: <span className="sbadge" style={{ color: c.success, background: c.quiet }}>Ready</span>,
     card: <div className="sp-card"><b>Project settings</b>Manage this workspace.</div>,
@@ -48,14 +82,16 @@ export function Components(p: AreaProps) {
   const pending = pendingOf(workspace)
   const all = Object.entries(system.components)
   const shown = all.filter(([id, item]) => matches(q, id, item.name, item.description))
-  const line = [plural(all.length, 'component'), modes.length > 1 ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const usages = new Map(all.map(([id, item]) => [id, usageOf(p, item.name, mode)]))
+  const onScreens = p.run?.captures.some(c => c.status === 'done') ? [...usages.values()].filter(u => u?.count).length : undefined
+  const line = [plural(all.length, 'component'), onScreens !== undefined ? onScreens + ' on your screens' : '', modes.length > 1 ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   return <Frame p={p}>{p.bar}
     <PageHeadShim title="Components" line={line} acts={<ModePick modes={modes} mode={mode} setMode={setMode} />}
       tools={all.length ? <Toolbar placeholder="Search components" q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setEditing('component:new')} add="Add component" /> : undefined} />
     <div className="body">{shown.length
       ? <div className="ctiles">{shown.map(([id, item]) => <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
-        <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} example={item.example} /></div>
-        <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}<small>{item.source}</small></div></a>)}</div>
+        {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} example={item.example} /></div>}
+        <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{onScreens !== undefined ? <small className="un">{usedLine(usages.get(id))}</small> : <small>{item.source}</small>}</div></a>)}</div>
       : q ? <Empty icon="magnifying-glass" text={'No components match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="cube" text="No components yet." action="Add component" onAction={() => p.ui.setEditing('component:new')} />}</div></Frame>
 }
 
@@ -69,16 +105,25 @@ export function ComponentPage(p: AreaProps & { id: string }) {
   const up = { text: 'Components', to: href({ ...p.route, view: undefined, entry: undefined }) }
   if (!item) return <Frame p={p}>{p.bar}<PageHeadShim title="Not found" line="This component is not in the system." up={up} /><div className="body" /></Frame>
   const edit = () => p.ui.setEditing('component:' + id)
+  const usage = usageOf(p, item.name, mode)
+  const firstWord = usage?.first && usage.words ? [...usage.variants.entries()].find(([, v]) => v.first.id === usage.first!.id && v.first.crop.x === usage.first!.crop.x && v.first.crop.y === usage.first!.crop.y)?.[0] : undefined
   const body = <>
     {item.description && <section className="sec"><div className="prose"><p>{item.description}</p></div></section>}
     <section className="sec"><div className="sh"><h2>Preview</h2></div>
-      <div className="canvas"><div className="bar"><span className="t">{item.name}</span><span className="sp" style={{ flex: 1 }} />
+      <div className="canvas"><div className="bar"><span className="t">{usage?.first ? (firstWord ? word(firstWord) : item.name) + ' · ' + usage.first.screen : item.name}</span><span className="sp" style={{ flex: 1 }} />
         {modes.length > 1 && <span className="minitab">{modes.map(m => <button key={m} className={cx(m === mode && 'on')} onClick={() => setMode(m)}>{m}</button>)}</span>}
         {item.example && <button className="d-btn" onClick={() => copy(item.example)}><Icon name="copy" size={14} />Copy code</button>}</div>
-        <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} example={item.example} /></div>
+        {usage?.first ? realStage(workspace.repo.id, usage.first, true) : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} example={item.example} /></div>}
         {item.example && <div className="code">{item.example}</div>}</div></section>
+    {usage?.words && usage.words.length > 0 && <section className="sec"><div className="sh"><h2>Variants in your app</h2><small>{usage.words.length}</small></div>
+      <div className="inst3">{usage.words.map(w => { const v = usage.variants.get(w); return <div className="canvas" key={w}><div className="bar"><span className="t">{word(w)}</span><span className="sp" style={{ flex: 1 }} /><small>{v ? plural(v.count, 'time') : 'not on a screen'}</small></div>
+        {v ? realStage(workspace.repo.id, v.first) : <div className="stage none"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(w)} /></div>}</div> })}</div></section>}
+    {usage && usage.screens.length > 0 && <section className="sec"><div className="sh"><h2>Used on</h2><small>{usage.screens.length}</small></div>
+      <div className="used">{usage.screens.map(s => <div key={s.id}><img className="shot" src={s.src} alt="" />{s.name}<small>{s.count}</small></div>)}</div></section>}
+    {usage && usage.tokens.length > 0 && <section className="sec"><div className="sh"><h2>Tokens</h2><small>{usage.tokens.length}</small></div>
+      <div className="tchips">{usage.tokens.map(key => <span className="d-alias" key={key}>{system.tokens[key]?.type === 'color' ? <span className="d-sw" style={{ background: css(system, key, mode || undefined) }} /> : <Icon name="link-simple" size={12} />}{key}</span>)}</div></section>}
   </>
-  const line = [item.source, pending.components.has(id) ? 'Pending change' : ''].filter(Boolean).join(' · ')
+  const line = [item.source, usage?.words?.length ? plural(usage.words.length, 'variant') : '', usage?.count ? usage.count + ' on ' + usage.screens.length + ' of ' + plural(usage.total, 'screen') : usage ? 'not on a screen yet' : '', pending.components.has(id) ? 'Pending change' : ''].filter(Boolean).join(' · ')
   return <Frame p={p}>{p.bar}
     <PageHeadShim title={item.name} up={up} line={<>{line}{item.story && <>{line ? ' · ' : ''}<a href={item.story} target="_blank" rel="noreferrer" style={{ textDecoration: 'underline' }}>Storybook</a></>}</>}
       acts={<><button className="d-btn" onClick={edit}><Icon name="pencil-simple" size={14} />Edit</button></>} />

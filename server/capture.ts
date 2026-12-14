@@ -175,14 +175,20 @@ export async function browser(repo: Repo): Promise<Browser> {
 
 // ---------- One capture
 export type Box = { x: number; y: number }
+export type Crop = { x: number; y: number; w: number; h: number }
 export type Marks = {
   title: string
   tokens: { key: string; count: number }[]
-  components: { name: string; count: number; at?: Box }[]
+  /** crop: the first instance's rectangle in pixels of the 1440x900 screen, and bg the surface it sits on (the nearest opaque
+   *  background behind it), so the component pages show it as it really appears (sc-components, sc-component) */
+  components: { name: string; count: number; at?: Box; crop?: Crop; bg?: string
+    /** Each variant found on the screen: how many, and its first instance (sc-component "Variants in your app") */ variants?: { word: string; count: number; crop: Crop; bg: string }[]
+    /** The tokens the rules that style it read, aliases resolved (sc-component "Tokens") */ tokens?: string[]
+    /** Every variant word the source names, found here or not */ words?: string[] }[]
   findings: { id: string; label: string; why: string; at?: Box }[]
 }
 export type Probe = { vars: Record<string, string>
-  /** A token that points at others (color.action → color.brand): an element reading it uses those too (usability recheck-3378320) */ through?: Record<string, string[]>; components: { name: string; selector: string }[]; findings: { id: string; label: string; why: string; selectors: string[] }[] }
+  /** A token that points at others (color.action → color.brand): an element reading it uses those too (usability recheck-3378320) */ through?: Record<string, string[]>; components: { name: string; selector: string; /** The variant prop's words, the default last-resort (sc-component) */ variants?: { words: string[]; fallback?: string } }[]; findings: { id: string; label: string; why: string; selectors: string[] }[] }
 
 export const viewport = { width: 1440, height: 900 }
 
@@ -218,6 +224,17 @@ export function aliasChains(tokens: Record<string, { value?: unknown }>) {
     if (chain.length) out[key] = chain
   }
   return out
+}
+
+/** The variant prop of a component's source, read narrowly (design answer 14 Dec 09:25; Props wait for react-docgen): the
+ *  first prop typed as a union of two or more string literals, its words in source order, and its default from a destructuring
+ *  `prop = 'word'`. Nothing else in the file is read. */
+export function variantsIn(text: string): { prop: string; words: string[]; fallback?: string } | undefined {
+  const m = /\b(\w+)\??\s*:\s*((?:['"][\w-]+['"]\s*\|\s*)+['"][\w-]+['"])/.exec(text)
+  if (!m) return undefined
+  const words = [...m[2].matchAll(/['"]([\w-]+)['"]/g)].map(w => w[1])
+  const fallback = new RegExp('\\b' + m[1] + '\\s*=\\s*[\'"]([\\w-]+)[\'"]').exec(text)?.[1]
+  return { prop: m[1], words, ...(fallback && words.includes(fallback) ? { fallback } : {}) }
 }
 
 export async function routes(page: any, url: string, limit: number): Promise<{ path: string; title: string }[]> {
@@ -260,6 +277,9 @@ function mark(probe: Probe): Marks {
   const at = (el: Element) => { const r = el.getBoundingClientRect(); return { x: Math.round(Math.min(W - 10, Math.max(10, r.left + Math.min(r.width / 2, 24))) / W * 1000) / 10, y: Math.round(Math.min(H - 10, Math.max(10, r.top + r.height / 2)) / H * 1000) / 10 } }
   const all = (selector: string) => { try { return [...document.querySelectorAll(selector)].filter(visible) } catch { return [] } }
   const counts = new Map<string, Set<Element>>()
+  // Each component's elements, so the rules that style them name its tokens
+  const compEls = probe.components.map(c => new Set(all(c.selector)))
+  const compTokens = probe.components.map(() => new Set<string>())
   const rules: CSSStyleRule[] = []
   const walk = (list: CSSRuleList) => { for (const rule of [...list]) { if ('selectorText' in rule) rules.push(rule as CSSStyleRule); if ('cssRules' in rule && (rule as CSSGroupingRule).cssRules) walk((rule as CSSGroupingRule).cssRules) } }
   for (const sheet of [...document.styleSheets]) { try { walk(sheet.cssRules) } catch { /* another origin */ } }
@@ -271,9 +291,29 @@ function mark(probe: Probe): Marks {
     // Counted per token, not per variable: an app alias (--color-action: var(--color-brand)) and the token's own variable add
     // up to one count for the token, each element once (usability recheck-3378320)
     for (const name of names) for (const key of [probe.vars[name], ...(probe.through?.[probe.vars[name]] ?? [])]) { const set = counts.get(key) ?? new Set(); elements.forEach(el => set.add(el)); counts.set(key, set) }
+    compEls.forEach((set, i) => { if (elements.some(el => set.has(el))) for (const name of names) compTokens[i].add(probe.vars[name]) })
   }
   const tokens = [...counts].map(([key, set]) => ({ key, count: set.size })).filter(t => t.count).sort((a, b) => b.count - a.count)
-  const components = probe.components.map(c => { const els = all(c.selector); return { name: c.name, count: els.length, ...(els[0] ? { at: at(els[0]) } : {}) } }).filter(c => c.count)
+  const surface = (el: Element) => { for (let node: Element | null = el.parentElement; node; node = node.parentElement) { const bg = getComputedStyle(node).backgroundColor; const alpha = /rgba?\([^)]*?,\s*([\d.]+)\)/.exec(bg)?.[1]; if (bg !== 'transparent' && (alpha === undefined ? /^rgb\(/.test(bg) : Number(alpha) >= 1)) return bg } return 'rgb(255, 255, 255)' }
+  const box = (el: Element) => { const r = el.getBoundingClientRect(); const x = Math.max(0, Math.floor(r.left)), y = Math.max(0, Math.floor(r.top)); return { x, y, w: Math.max(1, Math.min(W, Math.ceil(r.right)) - x), h: Math.max(1, Math.min(H, Math.ceil(r.bottom)) - y) } }
+  // A variant is the word in an element's class or a data-* attribute; an element with none is the prop's default (design
+  // answer 14 Dec 09:25: Declar's own .d-btn is Secondary, .d-btn.primary Primary)
+  const variantOf = (el: Element, words: string[], fallback?: string) => {
+    const marks = [...el.classList, ...[...el.attributes].filter(a => a.name.startsWith('data-')).map(a => a.value)].map(v => v.toLowerCase())
+    return words.find(word => marks.some(m => m === word.toLowerCase() || m.endsWith('-' + word.toLowerCase()) || m.endsWith('--' + word.toLowerCase()))) ?? fallback
+  }
+  const components = probe.components.map((c, i) => {
+    const els = [...compEls[i]]
+    if (!els.length) return { name: c.name, count: 0 }
+    const variants: { word: string; count: number; crop: ReturnType<typeof box>; bg: string }[] = []
+    if (c.variants) for (const el of els) {
+      const word = variantOf(el, c.variants.words, c.variants.fallback)
+      if (!word) continue
+      const seen = variants.find(v => v.word === word)
+      if (seen) seen.count++; else variants.push({ word, count: 1, crop: box(el), bg: surface(el) })
+    }
+    return { name: c.name, count: els.length, at: at(els[0]), crop: box(els[0]), bg: surface(els[0]), ...(c.variants ? { words: c.variants.words } : {}), ...(variants.length ? { variants } : {}), ...(compTokens[i].size ? { tokens: [...compTokens[i]] } : {}) }
+  }).filter(c => c.count)
   const findings = probe.findings.map(f => { const el = f.selectors.flatMap(all)[0]; return el ? { id: f.id, label: f.label, why: f.why, at: at(el) } : undefined }).filter((f): f is NonNullable<typeof f> => !!f)
   return { title: document.title, tokens, components, findings }
 }

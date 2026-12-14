@@ -20,7 +20,8 @@ import { importCounts, summaryText, type SummaryFacts } from '../shared/changes.
 import { inSystemNames } from '../shared/figma-names.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
-import { aliasChains, withAliases } from './capture.ts'
+import { aliasChains, variantsIn, withAliases } from './capture.ts'
+import { readSource } from './tools.ts'
 import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { baselineFile, baselineFindings, headCommit, readReview, reviewOf, sinceCapture } from './review.ts'
 import { changePrompt, changesSince, changeText, crop, diffBox, readPng, readSaid, type Compare, type Said } from './compare.ts'
@@ -596,13 +597,18 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
 }
 
 /** Probes for a capture: the system's variables (as it will be after the import), its components, Check's findings. */
+/** The component's variant words from its source file, when it names one Declar may read (sc-component) */
+function variantProbe(repo: Repo, component: { source: string; name: string }) {
+  try { const found = variantsIn(readSource(repo, component.source, component.name).text); return found ? { variants: { words: found.words, fallback: found.fallback } } : {} } catch { return {} }
+}
+
 function probeFor(repo: Repo, run: ImportRun): { probe: Probe; findings: Finding[] } {
   const { system } = readSystem(repo)
   let after = system
   try { const item = workspace(repo).proposals.find(p => p.id === run.proposal); if (item?.status === 'pending') after = applyChanges(system, item.changes) } catch { /* the system as it is */ }
   const vars = withAliases(Object.fromEntries(Object.keys(after.tokens).map(key => [cssName(key), key])), sources(repo).filter(file => /\.(css|scss|less)$/i.test(file.path)).map(file => file.text))
   const builtIn: Record<string, string> = { button: 'button, [role="button"], .btn, .button', input: 'input:not([type="hidden"]), textarea', select: 'select, [role="combobox"]', card: '[class*="card"]', badge: '[class*="badge"], [class*="tag"], [class*="chip"]', toggle: '[role="switch"], input[type="checkbox"]' }
-  const components = Object.values(after.components).map(c => ({ name: c.name, selector: builtIn[c.specimen ?? c.name.toLowerCase()] ?? '[class*="' + c.name.toLowerCase().replace(/[^a-z0-9-]/g, '') + '"]' }))
+  const components = Object.values(after.components).map(c => ({ name: c.name, ...variantProbe(repo, c), selector: builtIn[c.specimen ?? c.name.toLowerCase()] ?? '[class*="' + c.name.toLowerCase().replace(/[^a-z0-9-]/g, '') + '"]' }))
   const findings = check(after, sources(repo)).findings.filter(f => f.kind === 'hard-coded')
   return {
     findings,
@@ -666,9 +672,9 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
       if (Object.keys(review.states).length) {
         const names = changed.map(c => c.name)
         const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]
-        const whys = changed.length === 1 ? run.captures.find(c => c.id === changed[0].id)?.compare?.why : undefined
-        const different = changed.length ? changed.length + ' of ' + plural(done, 'screen') + (changed.length === 1 ? ' looks' : ' look') + ' different: ' + list + '. ' + (whys ? whys + ' ' : '') + 'Review ' + (changed.length === 1 ? 'it' : 'them') + ' on Screens.' : 'None of ' + plural(done, 'screen') + ' looks different.'
-        run.recapture.line = (run.recapture.behind ? 'Your app changed since the last capture, so I captured it again. ' : 'I captured your app again. ') + different
+        // The result only, with "Review <screen>": the commits and the why stay on the compare page (design answer 14 Dec 09:20, a)
+        const different = changed.length ? changed.length + ' of ' + plural(done, 'screen') + (changed.length === 1 ? ' looks' : ' look') + ' different: ' + list + '.' : 'None of ' + plural(done, 'screen') + ' looks different.'
+        run.recapture.line = 'I captured your app again. ' + different
         const seconds = Math.max(1, Math.round((Date.now() - Date.parse(run.recapture.started)) / 1000))
         message = { role: 'assistant', text: run.recapture.line, proposals: [], seconds, done: 'Captured ' + plural(done, 'screen'), at: new Date().toISOString(),
           log: run.steps.map(step => ({ label: step.text, detail: step.value ?? '', ...(step.bad ? { bad: true } : {}) })),

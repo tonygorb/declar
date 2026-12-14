@@ -567,7 +567,7 @@ function App() {
         page = <DraftHead.Provider value={{ up: { text: 'The draft', to: href({ page: 'project', id: workspace.repo.id, area: 'overview' }) }, line: draftStatus(modesOf(concept.system), draft.revised?.at) }}>
           <AreaPage readOnly workspace={concept} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh} /></DraftHead.Provider>
       }
-      else if (isAreaPage(area)) page = <AreaPage workspace={workspace} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh}
+      else if (isAreaPage(area)) page = <AreaPage workspace={workspace} run={imports.run} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh}
         checks={checker.run ? (checker.run.findings.length ? 'Checked · ' + checker.label : 'No findings') : undefined} />
       else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar checks={checker.label} /></>
       if (watch.problem) page = <><div className="d-pbar" /><CouldntOpen message={watch.problem} onRetry={() => { watch.retry(); void refresh() }} /></>

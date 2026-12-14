@@ -29,3 +29,10 @@ test('a token that points at another (color.action → color.brand) passes its u
   assert.deepEqual(aliasChains({ 'color.action': { value: '{color.brand}' }, 'color.brand': { value: '#c50f1f' }, 'color.link': { value: '{color.action}' }, 'a': { value: '{b}' }, 'b': { value: '{a}' } }),
     { 'color.action': ['color.brand'], 'color.link': ['color.action', 'color.brand'], a: ['b'], b: ['a'] })
 })
+
+test('a component\'s variants are its first string-literal union prop, the default from its destructuring', async () => {
+  const { variantsIn } = await import('../server/capture.ts')
+  assert.deepEqual(variantsIn("type Props = { size?: number; tone?: 'primary' | 'secondary' | 'quiet' | \"danger\"; children: ReactNode }\nexport function Button({ tone = 'secondary', children }: Props) {}"),
+    { prop: 'tone', words: ['primary', 'secondary', 'quiet', 'danger'], fallback: 'secondary' })
+  assert.equal(variantsIn('export function Card({ children }) {}'), undefined)
+})

@@ -1,3 +1,4 @@
+import type { ImportRun } from '../../server/adopt.ts'
 // Pieces the area pages share: the panel table (D022 blocks), the toolbar, the mode picker, the pending-change view.
 import { Fragment, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { applyChanges, type System } from '../../shared/system.ts'
@@ -16,6 +17,8 @@ export type AreaProps = {
   readOnly?: boolean
   /** The last Check, as the footer says it: "Checked · 4 findings" (D100, sc-figma-tokens) */
   checks?: string
+  /** The app's captures, for components as they really appear (sc-components, sc-component) */
+  run?: ImportRun | null
 }
 
 // ---------- Pending changes: the system with every pending proposal applied, and what differs

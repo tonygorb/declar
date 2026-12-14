@@ -23,6 +23,7 @@ import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus
 import { outsideTools } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { allRuns, limitsOf } from './usage.ts'
+import { crop, readPng } from './compare.ts'
 import { approveAll, approveScreen, baselineFile, rejectScreen, reviewFile, reviewOf } from './review.ts'
 import { afterApply, answerLibrary, duplicateLibrary, keepLibraryToken, olderRelease, updateLibrary, updatePreview, libraryEntry, libraryIndex, libraryOf, libraryRepo, libraryWorkspaceId, librarySystem } from './library.ts'
 
@@ -184,6 +185,19 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           try { if (!statSync(path).isFile()) return res.writeHead(404).end() } catch { return res.writeHead(404).end() }
           res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' })
           return createReadStream(path).pipe(res)
+        }
+        if (action === 'crop') {
+          // A component as it really appears: its rectangle on a capture, 2px around it for a ring or shadow; the stage around it is the
+          // surface it sat on, so no neighbor shows (sc-components, sc-component)
+          const id = z.string().regex(/^[a-z0-9-]+$/).parse(url.searchParams.get('id'))
+          const [x, y, w, h] = ['x', 'y', 'w', 'h'].map(k => z.coerce.number().int().min(0).max(10000).parse(url.searchParams.get(k)))
+          const capture = importRun(repo)?.captures.find(item => item.id === id)
+          const image = capture?.file ? readPng(join(captureDir(dataPath, repo), capture.file)) : undefined
+          if (!image || !w || !h) return res.writeHead(404).end()
+          const left = Math.max(0, x - 2), top = Math.max(0, y - 2), right = Math.min(image.width, x + w + 2), bottom = Math.min(image.height, y + h + 2)
+          if (right <= left || bottom <= top) return res.writeHead(404).end()
+          res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' })
+          return res.end(crop(image, { x: left / image.width * 100, y: top / image.height * 100, w: (right - left) / image.width * 100, h: (bottom - top) / image.height * 100 }))
         }
         if (action === 'baseline') {
           // A screen's approved image, the Before of a screen In review (sc-review-compare)
