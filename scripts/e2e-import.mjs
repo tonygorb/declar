@@ -247,7 +247,7 @@ try {
     // Declar Starter is the example project (#/p/example)
     // At 390 (founder recheck of 6103161): no sideways scroll, a readable Name column with whole hex values, the first
     // section 32px under the count line as at 1440; Tailwind's line says "no modes" (sc-library-color-tailwind)
-    for (const [name, size] of [['Primer', 390], ['Tailwind CSS', 390], ['Primer', 1440]]) {
+    for (const [name, size] of [['Primer', 390], ['Primer', 360], ['Tailwind CSS', 390], ['Primer', 768], ['Primer', 1440]]) {
       const narrow = await browser.newPage({ viewport: { width: size, height: 844 } })
       await narrow.goto(url + '/#/library'); await narrow.getByLabel('Open ' + name).click(); await narrow.waitForTimeout(1500)
       await narrow.getByText('Color', { exact: true }).first().click({ timeout: 10000 }).catch(() => {}); await narrow.locator('.nz, .cgr').first().waitFor({ timeout: 10000 }).catch(() => {})
@@ -260,10 +260,30 @@ try {
           spill: [...document.querySelectorAll('.ctb')].some(table => { const edge = table.getBoundingClientRect().right + 0.5
             return [...table.querySelectorAll('.ctr, .ctr > *')].some(e => e.getBoundingClientRect().right > edge) }) } })
       if (got.body > size) failures.push(name + ' Color at ' + size + ': the page scrolls sideways (' + got.body + 'px wide)')
-      if (got.gap !== 32) failures.push(name + ' Color at ' + size + ': the first section is ' + got.gap + 'px under the count line, not 32')
+      // 28 on a phone as sc-phone-library-color draws it, 32 wider as sc-library-color does
+      const gap = size < 600 ? 28 : 32
+      if (got.gap !== gap) failures.push(name + ' Color at ' + size + ': the first section is ' + got.gap + 'px under the count line, not ' + gap)
       if (name === 'Primer' && (got.name === null || got.name < 120 || got.cut !== false)) failures.push(name + ' Color at ' + size + ': the Name column is ' + got.name + 'px or a value is cut')
-      // at 1440 the value's copy button hangs 8px past the row, as sc-library-color draws it (margin-right -8px)
-      if (size < 1440 && got.spill) failures.push(name + ' Color at ' + size + ': a table row runs past its column')
+      // in a wide pane the value's copy button hangs 8px past the row, as sc-library-color draws it (margin-right -8px)
+      if (size < 600 && got.spill) failures.push(name + ' Color at ' + size + ': a table row runs past its column')
+      // sc-phone-library-color (Approved 14 Dec): names whole, each table and ramp scrolls in its own region, rows line up,
+      // ramps keep 40px squares with the name sticky, the Light / Dark picker in the head, two-line group lines, no Duplicate
+      if (name === 'Primer' && size < 600) {
+        const ph = await narrow.evaluate(() => { const vis = e => !!e && e.getBoundingClientRect().width > 0
+          const names = [...document.querySelectorAll('.ctb .ctr > :nth-child(2) span')], table = document.querySelector('.ctb'), xs = new Set([...table.querySelectorAll('.ctr > .hx')].map(e => Math.round(e.getBoundingClientRect().right)))
+          const ramp = document.querySelector('.rp i'), nm = document.querySelector('.rp .nm'), line = document.querySelector('.oln'), pick = document.querySelector('.d-ph .acts button')
+          return { cut: names.filter(e => e.scrollWidth > e.clientWidth + 1).length, own: table.parentElement.classList.contains('xscr') && table.parentElement.scrollWidth > table.parentElement.clientWidth,
+            aligned: xs.size === 1, square: ramp ? Math.round(ramp.getBoundingClientRect().width) : 0, sticky: nm ? getComputedStyle(nm).position : '',
+            pick: vis(pick) ? pick.textContent : '', two: line ? line.querySelector('.cx') && getComputedStyle(line.querySelector('.cx')).display !== 'none' && line.querySelector('.cx').getBoundingClientRect().top > line.querySelector('em').getBoundingClientRect().bottom : false,
+            dup: [...document.querySelectorAll('button')].some(e => /Duplicate/.test(e.textContent) && vis(e)) } })
+        if (ph.cut) failures.push('Primer Color at ' + size + ': ' + ph.cut + ' table names are cut')
+        if (!ph.own) failures.push('Primer Color at ' + size + ': a table does not scroll sideways in its own region')
+        if (!ph.aligned) failures.push('Primer Color at ' + size + ': values do not line up across a table')
+        if (ph.square !== 40 || ph.sticky !== 'sticky') failures.push('Primer Color at ' + size + ': ramp squares are ' + ph.square + 'px and the name is ' + ph.sticky)
+        if (ph.pick !== 'Light') failures.push('Primer Color at ' + size + ': the Light / Dark picker is not in the head')
+        if (!ph.two) failures.push('Primer Color at ' + size + ': a group line is not two lines')
+        if (ph.dup) failures.push('Primer Color at ' + size + ': Duplicate is in the phone page bar')
+      }
       if (name === 'Tailwind CSS' && got.line !== '288 tokens · no modes') failures.push('Tailwind Color: the line is "' + got.line + '", not "288 tokens · no modes"')
       await narrow.close()
     }

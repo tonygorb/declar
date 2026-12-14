@@ -89,7 +89,7 @@ export function ColorSections({ system, entries, mode, onEntry, onTokens }: {
         cells.push(<span className="nm" key={'s' + single.key}>{single.name}</span>, swatch(single.key))
         for (let i = 1; i < n; i++) cells.push(<span key={single.key + i} />)
       }
-      return { parent, count: items.length, grid: <div className="rpw" key={parent}><div className="rp" style={{ '--n': n } as CSSProperties}>{cells}</div></div> }
+      return { parent, count: items.length, grid: <div className="rpw xscr" key={parent}><div className="rp" style={{ '--n': n } as CSSProperties}>{cells}</div></div> }
     })
   }
 
@@ -130,11 +130,11 @@ export function ColorSections({ system, entries, mode, onEntry, onTokens }: {
     } else if (section === 'semantic' || !labeled) {
       const subs = section === 'Other' ? new Map([['Other', list]]) : groupBy(list, ([key]) => subOf(section, key))
       blocks.push(<section className="nz-sec" key={section}><div className="nz-h">{section}<small>{list.length.toLocaleString('en-US')}</small></div>
-        {[...subs].map(([sub, items]) => <div className="nz-g" key={sub}>{(subs.size > 1 || sub !== section) && <div className="nz-h2">{sub}<small>{items.length}</small></div>}{table(items)}</div>)}</section>)
+        {[...subs].map(([sub, items]) => <div className="nz-g" key={sub}>{(subs.size > 1 || sub !== section) && <div className="nz-h2">{sub}<small>{items.length}</small></div>}<div className="xscr">{table(items)}</div></div>)}</section>)
     } else {
       const subs = [...groupBy(list, ([key]) => key.split('.')[0]).keys()]
       const named = subs.length > 4 ? subs.slice(0, 4).join(', ') + ' and ' + (subs.length - 4) + ' more' : subs.join(', ')
-      lines.push(<a className="oln" key={section} href="#" onClick={event => { event.preventDefault(); onTokens() }}><b>{section}</b><span className="c">{plural(list.length, 'color')}</span><span className="ex">{named}</span><em>View in Tokens</em></a>)
+      lines.push(<a className="oln" key={section} href="#" onClick={event => { event.preventDefault(); onTokens() }}><b>{section}</b><span className="c">{plural(list.length, 'color')}</span><span className="ex">{named}</span><span className="cx">{plural(list.length, 'color')} · {named}</span><em>View in Tokens</em></a>)
     }
   }
   return <div className="nz">

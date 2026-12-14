@@ -238,7 +238,7 @@ function ColorOverview(p: AreaProps) {
   // sc-library-color-tailwind: an imported system with no modes says so ("288 tokens · no modes")
   const line = [plural(entries.length, 'token'), modes.length > 1 ? plural(modes.length, 'mode') : !modes.length && entries.length && imported(system) ? 'no modes' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   return <Frame p={p}>{p.bar}
-    <PageHead title="Color" line={line} acts={<ModePick modes={modes} mode={mode} setMode={setMode} />} />
+    <PageHead title="Color" line={line} keep={!!entries.length && imported(system) && modes.length > 1} acts={<ModePick modes={modes} mode={mode} setMode={setMode} />} />
     <div className="body">{entries.length && imported(system)
       ? <ColorSections system={system} entries={entries} mode={mode || undefined} onEntry={p.onEntry} onTokens={() => go({ ...p.route, view: 'tokens' })} />
       : groups.length ? groups.map(group => <div key={group.id || 'other'}><h3 className="cgh">{group.name}<small>{group.rows.length}</small></h3><div className="cgr">{group.rows.map(swatch)}</div></div>)

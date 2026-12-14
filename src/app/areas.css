@@ -244,10 +244,30 @@ a.ctile:hover { background: var(--inset); }
   .oln .ex { display: none; }
   .ol .dl { white-space: normal; }
 }
-.phone .nz { padding-top: 28px; }
 /* sc-library-contrast, sc-figma-contrast: the pairs Declar couldn't confirm, one line and the same rows under it, quieter */
 .qline { display: flex; align-items: center; gap: var(--space-1-5); margin-top: var(--space-8); padding-top: var(--space-4); border-top: 1px solid var(--line); font: var(--type-label); color: var(--ink-3); }
 .qline button { border: 0; background: none; padding: 0; font: var(--type-label-strong); color: var(--ink-2); cursor: pointer; }
 .qrows { margin-top: var(--space-2); }
 .qrows .lv.fail { color: var(--ink-3); }
 .qrows .lv.fail svg { display: none; }
+/* sc-phone-library-color (Approved 14 Dec; design questions 18:30): on a phone, tables and ramps scroll sideways in their
+   own region, names whole; the ramp's name column sticks at the left; a group line is two lines; the Light / Dark picker
+   stays in the head. Rules as the frame writes them. */
+.oln .cx { display: none; }
+.phone .d-ph .acts.md { display: flex; }
+.phone .xscr { overflow-x: auto; margin: 0 calc(var(--space-5) * -1); padding: 0 var(--space-5); scrollbar-width: none; }
+.phone .xscr::-webkit-scrollbar { display: none; }
+.phone .rp { grid-template-columns: 88px repeat(var(--n), 40px) !important; width: max-content; padding-right: var(--space-5); }
+.phone .rp > span:first-child, .phone .rp .nm { position: sticky; left: calc(var(--space-5) * -1); z-index: 1; align-self: stretch; display: flex; align-items: center; margin-left: calc(var(--space-5) * -1); padding-left: var(--space-5) !important; background: var(--page); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone .ctb { width: max-content; min-width: calc(100% + var(--space-5)); grid-template-columns: 40px max-content minmax(104px, 1fr); column-gap: var(--space-4); padding-right: var(--space-5); }
+.phone .ctb .cth, .phone .ctb .ctr { grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: var(--space-4); }
+.phone .ctb .cy span { overflow: visible; text-overflow: clip; }
+.phone .ctb .hx { min-width: 0; margin-right: calc(var(--space-2) * -1); padding-right: var(--space-2); }
+.phone .nz-sec { margin-bottom: var(--space-10) !important; }
+.phone .oln { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "b em" "x x"; row-gap: var(--space-0-5); height: auto; padding: var(--space-3) 0; }
+.phone .oln b { grid-area: b; width: auto; }
+.phone .oln em { grid-area: em; margin-left: 0; }
+.phone .oln .c, .phone .oln .ex { display: none; }
+.phone .oln .cx { display: block; grid-area: x; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone .dl { white-space: normal; }
+.phone section.nz-sec:first-of-type { margin-top: var(--space-6); }
