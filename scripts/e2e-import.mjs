@@ -255,12 +255,26 @@ try {
       const got = await narrow.evaluate(() => { const line = document.querySelector('.d-ph p'), head = document.querySelector('.nz-h'), cell = document.querySelector('.ctb .ctr > :nth-child(2)'), value = document.querySelector('.ctb .hx span')
         const pane = document.querySelector('.body')
         return { body: Math.max(document.documentElement.scrollWidth, pane ? pane.scrollWidth - pane.clientWidth + innerWidth : 0), line: line?.textContent ?? '', gap: line && head ? Math.round(head.getBoundingClientRect().top - line.getBoundingClientRect().bottom) : -1,
-          name: cell ? Math.round(cell.getBoundingClientRect().width) : null, cut: value ? value.scrollWidth > value.clientWidth : null } })
+          name: cell ? Math.round(cell.getBoundingClientRect().width) : null, cut: value ? value.scrollWidth > value.clientWidth : null,
+          // every row and what's in it stays inside the table's column
+          spill: [...document.querySelectorAll('.ctb')].some(table => { const edge = table.getBoundingClientRect().right + 0.5
+            return [...table.querySelectorAll('.ctr, .ctr > *')].some(e => e.getBoundingClientRect().right > edge) }) } })
       if (got.body > size) failures.push(name + ' Color at ' + size + ': the page scrolls sideways (' + got.body + 'px wide)')
       if (got.gap !== 32) failures.push(name + ' Color at ' + size + ': the first section is ' + got.gap + 'px under the count line, not 32')
       if (name === 'Primer' && (got.name === null || got.name < 120 || got.cut !== false)) failures.push(name + ' Color at ' + size + ': the Name column is ' + got.name + 'px or a value is cut')
+      // at 1440 the value's copy button hangs 8px past the row, as sc-library-color draws it (margin-right -8px)
+      if (size < 1440 && got.spill) failures.push(name + ' Color at ' + size + ': a table row runs past its column')
       if (name === 'Tailwind CSS' && got.line !== '288 tokens · no modes') failures.push('Tailwind Color: the line is "' + got.line + '", not "288 tokens · no modes"')
       await narrow.close()
+    }
+    // The Duplicate dialog takes sc-library-duplicate's own styles (hub/frames.css, f-library-duplicate): "Into" is label-strong
+    {
+      const dup = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+      await dup.goto(url + '/#/library'); await dup.getByLabel('Open Primer').click(); await dup.waitForTimeout(1500)
+      await dup.getByRole('button', { name: 'Duplicate' }).last().click(); await dup.locator('.d-dialog .dlab').first().waitFor({ timeout: 10000 }).catch(() => {})
+      const weight = await dup.locator('.d-dialog .dlab').first().evaluate(e => getComputedStyle(e).fontWeight).catch(() => '')
+      if (weight !== '500') failures.push('Duplicate dialog: "Into" is weight ' + weight + ', not 500 as sc-library-duplicate draws it')
+      await dup.close()
     }
     const flat = await browser.newPage({ viewport: { width: 1440, height: 900 } })
     const opened = await (await fetch(url + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: join(home, 'Projects', 'flat-import') }) })).json()

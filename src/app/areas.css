@@ -238,7 +238,7 @@ a.ctile:hover { background: var(--inset); }
 .ol { grid-template-columns: minmax(0, 1fr); }
 @container (max-width: 560px) {
   .ctb .cth, .ctb .ctr { grid-template-columns: 48px minmax(0, 1fr) auto; column-gap: var(--space-3); }
-  .ctb .hx { min-width: max-content; }
+  .ctb .hx { min-width: max-content; margin-right: 0; padding-right: 0; } /* inside the row: no 8px past its end */
   .oln b { width: auto; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .oln .c { width: auto; }
   .oln .ex { display: none; }
