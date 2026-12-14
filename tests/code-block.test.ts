@@ -9,10 +9,11 @@ test('JSX takes the design frame’s classes: punctuation, tag, attribute, strin
     'pu:<', 'tg:Button', '-: ', 'at:tone', 'pu:=', 'st:"primary"', '-: ', 'at:onClick', 'pu:={', '-:ask', 'pu:}>', '-:Ask Declar', 'pu:</', 'tg:Button', 'pu:>'])
 })
 
-test('a shell command colors only an agent CLI’s name; npx stays plain', () => {
+test('a shell command colors its first word, whatever it is; a continued line is not a new command', () => {
   assert.deepEqual(kinds('codex mcp add declar -- declar mcp', 'shell'), ['cm:codex', '-: mcp add declar -- declar mcp'])
-  assert.deepEqual(kinds('npx declarapp'), ['-:npx declarapp'])
-  assert.deepEqual(kinds('claude mcp add declar -- declar mcp'), ['cm:claude', '-: mcp add declar -- declar mcp'])
+  assert.deepEqual(kinds('npx declarapp'), ['cm:npx', '-: declarapp'])
+  assert.deepEqual(kinds('git init\nnpm i', 'shell'), ['cm:git', '-: init', '-:\n', 'cm:npm', '-: i'])
+  assert.deepEqual(kinds('codex mcp add declar \\\n  -- declar mcp', 'shell'), ['cm:codex', '-: mcp add declar \\', '-:\n', '-:  -- declar mcp'])
 })
 
 test('keywords, strings and comments in script', () => {

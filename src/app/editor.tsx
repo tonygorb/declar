@@ -9,6 +9,8 @@ import { valueText } from '../../shared/tokens.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Icon } from './icons.tsx'
+import { emptyIcon } from './pages.tsx'
+import { Spotlight, type Shown } from './spotlight.tsx'
 import { areaOf, css, plural, tokensIn } from './model.ts'
 import type { Area } from './route.ts'
 import { Dialog, Popover, Select, cx } from './shell.tsx'
@@ -32,16 +34,17 @@ async function save(workspace: Workspace, draft: Draft | undefined, saved: (chan
 }
 
 // ---------- The panel
-export function Editor({ workspace, entry, close, saved, onReview, onAsk }: { workspace: Workspace; entry: string; close: () => void; saved: (change?: string) => Promise<void>; onReview: (id: string) => void
-  /** On a phone a token opens read-only, with this as its one action (sc-phone-token) */ onAsk?: (entry: string) => void }) {
+export function Editor({ workspace, entry, close, saved, onReview, onAsk, onSpot }: { workspace: Workspace; entry: string; close: () => void; saved: (change?: string) => Promise<void>; onReview: (id: string) => void
+  /** On a phone a token opens read-only, with this as its one action (sc-phone-token) */ onAsk?: (entry: string) => void
+  /** Ask Declar about a screen opened from a token's Used on: the token and the screen's picture go into the composer */ onSpot?: (entry: string, picture: File) => void }) {
   useEffect(() => {
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
   }, [close])
   const [kind, id] = [entry.slice(0, entry.indexOf(':')), entry.slice(entry.indexOf(':') + 1)]
-  if (kind === 'token' && workspace.system.tokens[id] && onAsk) return <TokenSheet workspace={workspace} id={id} close={close} onAsk={() => { onAsk(entry); close() }} />
-  if (kind === 'token' && workspace.system.tokens[id]) return <TokenEditor workspace={workspace} id={id} close={close} saved={saved} onReview={onReview} />
+  if (kind === 'token' && workspace.system.tokens[id] && onAsk) return <TokenSheet workspace={workspace} id={id} close={close} onAsk={() => { onAsk(entry); close() }} onSpot={onSpot} />
+  if (kind === 'token' && workspace.system.tokens[id]) return <TokenEditor workspace={workspace} id={id} close={close} saved={saved} onReview={onReview} onSpot={onSpot} />
   if (kind === 'token' && workspace.system.unread?.[id] && !workspace.system.tokens[id]) return <KeptEditor workspace={workspace} id={id} close={close} saved={saved} />
   if (kind === 'component') return <ComponentEditor workspace={workspace} id={id} close={close} saved={saved} />
   if (kind === 'guideline') return <GuidelineEditor workspace={workspace} id={id} close={close} saved={saved} />
@@ -56,7 +59,7 @@ function Shell({ title, small, close, menu, children, foot }: { title: string; s
   </div>
 }
 
-function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Workspace; id: string; close: () => void; saved: (change?: string) => Promise<void>; onReview: (id: string) => void }) {
+function TokenEditor({ workspace, id, close, saved, onReview, onSpot }: { workspace: Workspace; id: string; close: () => void; saved: (change?: string) => Promise<void>; onReview: (id: string) => void; onSpot?: (entry: string, picture: File) => void }) {
   const { system } = workspace
   const token = system.tokens[id]
   const modes = modesOf(system)
@@ -107,11 +110,12 @@ function TokenEditor({ workspace, id, close, saved, onReview }: { workspace: Wor
       <div className="ctr2 cols" style={{ '--n': columns.length } as React.CSSProperties}>
         <span className="h" />{columns.map(mode => <span className="h n" key={mode}>{mode}</span>)}
         {pairs.map(pair => <PairRow key={pair.bg} pair={pair} columns={columns} />)}</div></>}
-    <UsedOn usage={usage} />
+    <UsedOn usage={usage} workspace={workspace} id={id} onSpot={onSpot} />
     <div className="lbl">Code</div><div className="d-props c1"><div className="d-prop"><small>CSS</small>var({cssName(id)})</div></div>
   </Shell>
 }
-type TokenUsage = { screens: { screen: string; path: string; count: number }[] }
+type Crop = { x: number; y: number; w: number; h: number }
+type TokenUsage = { screens: { screen: string; path: string; count: number; file?: string; boxes?: { crop: Crop; el: string; prop: string }[] }[] }
 /** Where the app uses a token, from the latest capture (sc-color-usage): the screens in order, each with its count */
 function useUsage(repo: string, id: string) {
   const [usage, setUsage] = useState<TokenUsage | null>(null)
@@ -122,15 +126,36 @@ function useUsage(repo: string, id: string) {
   }, [repo, id])
   return usage
 }
-/** None, no section */
-const UsedOn = ({ usage }: { usage: TokenUsage | null }) => usage && usage.screens.length > 0 ? <><div className="lbl">Used on {plural(usage.screens.length, 'screen')} · {plural(usage.screens.reduce((n, s) => n + s.count, 0), 'place')}</div>
-  <div className="d-props c1">{usage.screens.map(s => <div className="d-prop" key={s.path}>{s.screen}<span className="u">{plural(s.count, 'place')}</span></div>)}</div></> : null
+/** None, no section. A screen whose capture marked the token's places opens in the spotlight viewer (design 14 Dec 11:19): every
+ *  element that reads it is a spotlight, hover lights one with its element and property. Ask Declar about this puts the token and
+ *  the screen in the composer, as on a component page */
+function UsedOn({ usage, workspace, id, onSpot }: { usage: TokenUsage | null; workspace: Workspace; id: string; onSpot?: (entry: string, picture: File) => void }) {
+  const [shown, setShown] = useState<Shown>()
+  if (!usage || !usage.screens.length) return null
+  const { system } = workspace, token = system.tokens[id], mode = modesOf(system)[0]
+  const swatch = token?.type === 'color' ? swatchOf(system, valueToText(token, mode), mode) : undefined
+  const area = areaOf(id, token)
+  const open = (s: TokenUsage['screens'][number]) => s.file && s.boxes?.length ? () => setShown({
+    src: '/api/workspace/' + workspace.repo.id + '/capture?file=' + encodeURIComponent(s.file!), screen: s.screen,
+    what: id + ', ' + (s.boxes!.length < s.count ? s.boxes!.length + ' of ' + plural(s.count, 'place') + ' shown' : plural(s.count, 'place')),
+    spots: s.boxes!.map(b => ({ crop: b.crop, name: b.el, detail: b.prop })) }) : undefined
+  const ask = async (on: Shown) => {
+    const blob = await (await fetch(on.src)).blob()
+    onSpot?.('token:' + id, new File([blob], on.screen, { type: 'image/png' }))
+    setShown(undefined)
+  }
+  return <><div className="lbl">Used on {plural(usage.screens.length, 'screen')} · {plural(usage.screens.reduce((n, s) => n + s.count, 0), 'place')}</div>
+    <div className="d-props c1">{usage.screens.map(s => { const go = open(s); const row = <>{s.screen}<span className="u">{plural(s.count, 'place')}</span></>
+      return go ? <button type="button" className="d-prop go" key={s.path} aria-label={'Open ' + s.screen} onClick={go}>{row}</button> : <div className="d-prop" key={s.path}>{row}</div> })}</div>
+    {shown && <Spotlight shown={shown} close={() => setShown(undefined)} mark={swatch ? <span className="sw" style={{ background: swatch }} /> : <Icon name={emptyIcon[area ?? ''] ?? 'palette'} size={12} />}
+      ask={onSpot && <button className="ask" onClick={() => void ask(shown)}><Icon name="sparkle" size={14} />Ask Declar about this</button>} />}</>
+}
 /**
  * A token on a phone (sc-phone-token): the panel's content read-only, as a bottom sheet (the Publish sheet). Phones read and
  * review; editing stays on larger windows. Its one action, "Ask Declar about this", puts the token in the composer and opens
  * the conversation.
  */
-function TokenSheet({ workspace, id, close, onAsk }: { workspace: Workspace; id: string; close: () => void; onAsk: () => void }) {
+function TokenSheet({ workspace, id, close, onAsk, onSpot }: { workspace: Workspace; id: string; close: () => void; onAsk: () => void; onSpot?: (entry: string, picture: File) => void }) {
   const { system } = workspace
   const token = system.tokens[id]
   const modes = modesOf(system)
@@ -147,7 +172,7 @@ function TokenSheet({ workspace, id, close, onAsk }: { workspace: Workspace; id:
           const text = valueToText(token, mode || undefined), swatch = token.type === 'color' ? swatchOf(system, text, mode || undefined) : undefined
           return <div className="d-prop" key={mode}>{modes.length > 0 && <small>{mode}</small>}<span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', minWidth: 0 }}>{swatch && <span className="d-sw" style={{ background: swatch }} />}<span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</span></span></div>
         })}</div>
-        <UsedOn usage={usage} />
+        <UsedOn usage={usage} workspace={workspace} id={id} onSpot={onSpot && ((entry, picture) => { onSpot(entry, picture); close() })} />
         <div className="lbl">Code</div><div className="d-props c1"><div className="d-prop"><small>CSS</small>var({cssName(id)})</div></div>
       </div>
       <div className="acts" style={{ gridTemplateColumns: '1fr' }}><button className="d-btn primary" onClick={onAsk}><Icon name="sparkle" size={14} />Ask Declar about this</button></div>

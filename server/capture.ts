@@ -178,7 +178,9 @@ export type Box = { x: number; y: number }
 export type Crop = { x: number; y: number; w: number; h: number }
 export type Marks = {
   title: string
-  tokens: { key: string; count: number }[]
+  /** boxes: the elements that read the token (the winning declaration only), up to 50 in reading order, each named by its
+   *  component or its tag and the property that reads it, so a token's Used on row opens the spotlight viewer (design 14 Dec 11:19) */
+  tokens: { key: string; count: number; boxes?: { crop: Crop; el: string; prop: string }[] }[]
   /** crop: the first instance's rectangle in pixels of the 1440x900 screen, and bg the surface it sits on (the nearest opaque
    *  background behind it), so the component pages show it as it really appears (sc-components, sc-component) */
   components: { name: string; count: number; at?: Box; crop?: Crop; bg?: string
@@ -326,7 +328,7 @@ function mark(probe: Probe): Marks {
     return list
   }
   const declarations = (text: string) => split(text.replace(/,/g, '\u0000').replace(/;/g, ',')).map(d => d.replace(/\u0000/g, ',')).map(d => { const at = d.indexOf(':'); return at < 0 ? undefined : { property: d.slice(0, at).trim().toLowerCase(), value: d.slice(at + 1).trim() } }).filter(d => !!d) as { property: string; value: string }[]
-  type Win = { important: boolean; layer: number; spec: number[]; order: number; names: string[] }
+  type Win = { important: boolean; layer: number; spec: number[]; order: number; names: string[]; prop: string }
   const wins = new Map<Element, Map<string, Win>>()
   const beats = (a: Win, b: Win) => a.important !== b.important ? a.important
     : a.layer !== b.layer ? (a.important ? a.layer < b.layer : a.layer > b.layer)
@@ -347,21 +349,20 @@ function mark(probe: Probe): Marks {
         for (const property of longhandsOf(decl.property)) {
           // The element's own style wins over any rule that isn't !important
           if (own && own.getPropertyValue(property) && !important) continue
-          const win: Win = { important, layer, spec, order, names }
+          const win: Win = { important, layer, spec, order, names, prop: decl.property }
           const held = mine.get(property)
           if (!held || beats(win, held)) mine.set(property, win)
         }
       }
     }
   }
-  const counts = new Map<string, Set<Element>>()
+  const counts = new Map<string, Map<Element, string>>()
   for (const [el, mine] of wins) for (const win of mine.values()) for (const name of win.names) {
     // Counted per token, not per variable: an app alias (--color-action: var(--color-brand)) and the token's own variable add
     // up to one count for the token, each element once (usability recheck-3378320)
-    for (const key of [probe.vars[name], ...(probe.through?.[probe.vars[name]] ?? [])]) { const set = counts.get(key) ?? new Set(); set.add(el); counts.set(key, set) }
+    for (const key of [probe.vars[name], ...(probe.through?.[probe.vars[name]] ?? [])]) { const set = counts.get(key) ?? new Map<Element, string>(); if (!set.has(el)) set.set(el, win.prop); counts.set(key, set) }
     compEls.forEach((set, i) => { if (set.has(el)) compTokens[i].add(probe.vars[name]) })
   }
-  const tokens = [...counts].map(([key, set]) => ({ key, count: set.size })).filter(t => t.count).sort((a, b) => b.count - a.count)
   const surface = (el: Element) => { for (let node: Element | null = el.parentElement; node; node = node.parentElement) { const bg = getComputedStyle(node).backgroundColor; const alpha = /rgba?\([^)]*?,\s*([\d.]+)\)/.exec(bg)?.[1]; if (bg !== 'transparent' && (alpha === undefined ? /^rgb\(/.test(bg) : Number(alpha) >= 1)) return bg } return 'rgb(255, 255, 255)' }
   const box = (el: Element) => { const r = el.getBoundingClientRect(); const x = Math.max(0, Math.floor(r.left)), y = Math.max(0, Math.floor(r.top)); return { x, y, w: Math.max(1, Math.min(W, Math.ceil(r.right)) - x), h: Math.max(1, Math.min(H, Math.ceil(r.bottom)) - y) } }
   // A variant is the word in an element's class or a data-* attribute; an element with none is the prop's default (design
@@ -383,6 +384,13 @@ function mark(probe: Probe): Marks {
     const boxes = els.slice(0, 50).map(el => { const word = c.variants ? variantOf(el, c.variants.words, c.variants.fallback) : undefined; return { crop: box(el), ...(word ? { word } : {}) } })
     return { name: c.name, count: els.length, boxes, at: at(els[0]), crop: box(els[0]), bg: surface(els[0]), ...(c.variants ? { words: c.variants.words } : {}), ...(variants.length ? { variants } : {}), ...(compTokens[i].size ? { tokens: [...compTokens[i]] } : {}) }
   }).filter(c => c.count)
+  // A token's places, for the spotlight viewer: the ones on the capture (an element with no box or outside the 1440 x 900 view
+  // has nowhere to ring), in reading order, the first 50
+  const named = (el: Element) => { const i = compEls.findIndex(set => set.has(el)); return i < 0 ? el.tagName.toLowerCase() : probe.components[i].name }
+  const seen = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < H && r.left < W }
+  const tokens = [...counts].map(([key, set]) => ({ key, count: set.size,
+    boxes: [...set].filter(([el]) => seen(el)).map(([el, prop]) => ({ crop: box(el), el: named(el), prop })).sort((a, b) => a.crop.y - b.crop.y || a.crop.x - b.crop.x).slice(0, 50) }))
+    .filter(t => t.count).sort((a, b) => b.count - a.count)
   const findings = probe.findings.map(f => { const el = f.selectors.flatMap(all)[0]; return el ? { id: f.id, label: f.label, why: f.why, at: at(el) } : undefined }).filter((f): f is NonNullable<typeof f> => !!f)
   return { title: document.title, tokens, components, findings }
 }

@@ -150,13 +150,19 @@ export function readSource(repo: Repo, source: string, name: string) {
 // "which screens use Card?" couldn't tell): the latest capture's screens in its first mode, each with its count, and when and at
 // which commit the screens were captured. Undefined when the app was never captured. The token panel's Used on reads it too
 // (sc-color-usage).
-export function usageOf(repo: Repo, kind: 'token' | 'component', id: string) {
+/** places: each screen's boxes and capture file, for the spotlight viewer; an agent's lookup gets the counts only */
+export function usageOf(repo: Repo, kind: 'token' | 'component', id: string, places = false) {
   let run
   try { run = importRun(repo) } catch { return undefined }
   const done = (run?.captures ?? []).filter(c => c.status === 'done' && c.marks)
   if (!done.length) return undefined
   const shown = done.filter(c => c.mode === done[0].mode)
-  const screens = shown.map(c => ({ screen: c.name, path: c.path, count: (kind === 'token' ? c.marks!.tokens.find(t => t.key === id) : c.marks!.components.find(m => m.name === id))?.count ?? 0 }))
+  const screens = shown.map(c => {
+    const mark = kind === 'token' ? c.marks!.tokens.find(t => t.key === id) : c.marks!.components.find(m => m.name === id)
+    // A token's places on the capture, so its Used on row opens the spotlight viewer (design 14 Dec 11:19)
+    const boxes = places && mark && 'boxes' in mark && kind === 'token' ? mark.boxes : undefined
+    return { screen: c.name, path: c.path, count: mark?.count ?? 0, ...(places && c.file ? { file: c.file } : {}), ...(boxes ? { boxes } : {}) }
+  })
     .filter(s => s.count > 0)  // in the app's screen order, as sc-color-usage lists them
   const latest = shown.reduce((a, b) => (b.at ?? '') > (a.at ?? '') ? b : a)
   return { screens, of: shown.length, mode: done[0].mode, captured: { ...(latest.at ? { at: latest.at } : {}), ...(latest.commit ? { commit: latest.commit } : {}) } }

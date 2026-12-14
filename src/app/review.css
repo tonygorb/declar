@@ -60,13 +60,24 @@
    element) in --ink, since nothing changed (design 14 Dec 10:35) */
 .stage.zoom { cursor: zoom-in; }
 .lbx .pic { position: relative; }
-/* sc-component-crop, redrawn (10:51): the rest of the capture dims to 45% black; each instance gets a 2px white ring 4px
-   outside it, radius 4, with a white label above; the caption and "Ask Declar about this" share a row; a glass close button
-   (also the guides' lightbox, sc-guide-picture) */
-.lbx .dim { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } .lbx .dim > rect { fill: rgba(0, 0, 0, .45); }
-.lbx .ring { position: absolute; border-radius: 4px; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
-.lbx .ring b { position: absolute; left: -2px; bottom: calc(100% + 6px); height: 22px; padding: 0 8px; border-radius: 6px; background: #fff; color: #000; font: 500 12px/22px var(--font); white-space: nowrap; box-shadow: 0 2px 8px rgba(0, 0, 0, .24); }
+/* The spotlight viewer (sc-component-crop, -used-on, -used-on-hover; #267-#270): at rest the capture dims 45% and each
+   instance is a cutout with a 1.5px white ring (90%) 2px outside it, radius 6, no labels; one lit instance dims the rest 64%,
+   fades the other rings to 35% and shows Figma's selection tag 6px above the ring, left-aligned with it. The caption and "Ask
+   Declar about this" share a row; a glass close button (also the guides' lightbox, sc-guide-picture) */
+.lbx .dim { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } .lbx .dim > rect { fill: rgba(0, 0, 0, .45); } .lbx .dim.lit > rect { fill: rgba(0, 0, 0, .64); }
+.lbx .ring { position: absolute; border-radius: 6px; box-shadow: 0 0 0 1.5px rgb(255 255 255 / .9); outline: none; cursor: default; }
+.lbx .ring.off { box-shadow: 0 0 0 1.5px rgb(255 255 255 / .35); }
+.lbx .ring .tag { position: absolute; left: -1.5px; bottom: calc(100% + 6px); display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px 0 6px; border-radius: 6px;
+  background: rgb(18 18 18 / .9); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .16); color: #fff; font: 500 12px/22px var(--font); white-space: nowrap; pointer-events: none; z-index: 1; }
+.lbx .ring .tag.below { bottom: auto; top: calc(100% + 6px); } .lbx .ring .tag.right { left: auto; right: -1.5px; }
+.lbx .ring .tag > svg, .lbx .ring .tag > .sw { flex: none; width: 12px; height: 12px; color: rgb(255 255 255 / .64); }
+.lbx .ring .tag > .sw { width: 10px; height: 10px; margin: 0 1px; border-radius: var(--radius-4); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .32); }
+.lbx .ring .tag b { font-weight: 500; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.lbx .ring .tag i { font-style: normal; font-weight: 400; color: rgb(255 255 255 / .64); margin-left: 2px; }
 .lbx .row { display: flex; align-items: center; gap: var(--space-4); }
 .lbx .ask { display: inline-flex; align-items: center; gap: var(--space-1-5); height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: #fff; color: #000; font: 500 13px/1 var(--font); cursor: pointer; }
 .lbx .cl.cl { background: rgba(255, 255, 255, .16); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .28); color: #fff; }
 @media (max-width: 599px) { .lbx .row { flex-direction: column; gap: var(--space-3); } }
+/* A token's Used on row whose screen marked its places opens the spotlight viewer: the row as drawn, as a button, with the zoom
+   cursor of a component's Used on thumbs (design 14 Dec 11:19) */
+button.d-prop.go { width: 100%; border: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: zoom-in; }

@@ -2,13 +2,19 @@
 type Kind = 'tg' | 'at' | 'st' | 'kw' | 'pu' | 'cm'
 const keywords = new Set(['import', 'from', 'export', 'default', 'const', 'let', 'var', 'function', 'return', 'if', 'else', 'for', 'while', 'new', 'class', 'extends', 'async', 'await', 'type', 'interface', 'true', 'false', 'null', 'undefined', 'this', 'typeof', 'in', 'of', 'switch', 'case', 'break', 'try', 'catch', 'throw'])
 const shells = new Set(['sh', 'bash', 'shell', 'zsh', 'console', 'terminal'])
-/** The agent CLIs a command can start with; only that word is colored (#265) */
-const programs = new Set(['codex', 'claude', 'grok'])
 
 /** The text as runs, each plain or one of the design's syntax classes */
 export function tokens(text: string, lang = ''): { text: string; kind?: Kind }[] {
   if (shells.has(lang) || (!lang && /^(npx|npm|pnpm|yarn|bun|codex|claude|grok|git|cd)\b/.test(text))) {
-    return text.split(/(\n)/).flatMap(line => { const m = /^(\s*)(\S+)([\s\S]*)$/.exec(line); return m && programs.has(m[2]) ? [{ text: m[1] }, { text: m[2], kind: 'cm' as Kind }, { text: m[3] }] : [{ text: line }] }).filter(t => t.text)
+    // The first word of every command is colored, whatever it is (design, 14 Dec 11:47); a line that continues the one before
+    // it (after a trailing backslash) is not a new command
+    let continued = false
+    return text.split(/(\n)/).flatMap(line => {
+      if (line === '\n') return [{ text: line }]
+      const m = /^(\s*)(\S+)([\s\S]*)$/.exec(line), was = continued
+      continued = /\\\s*$/.test(line)
+      return m && !was ? [{ text: m[1] }, { text: m[2], kind: 'cm' as Kind }, { text: m[3] }] : [{ text: line }]
+    }).filter(t => t.text)
   }
   const out: { text: string; kind?: Kind }[] = []
   const push = (t: string, kind?: Kind) => { if (!t) return; const last = out[out.length - 1]; if (last && last.kind === kind) last.text += t; else out.push({ text: t, kind }) }

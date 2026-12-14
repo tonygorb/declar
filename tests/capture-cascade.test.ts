@@ -36,5 +36,10 @@ test('a capture counts a token only where its declaration wins the cascade', asy
     // page: the secondary and Loud; the inline red one and the card count for nothing; the @media rule doesn't apply
     assert.equal(count['color.page'], 2)
     assert.equal(count['color.ink'], 6)  // the five buttons and the b with a non-ASCII class (a selector in any script can't stall the reader)
+    // Each place is marked for the spotlight viewer: the element (its tag, no component here), the property as written, in reading order
+    const action = marks.tokens.find(token => token.key === 'color.action')!.boxes!
+    assert.deepEqual(action.map(box => box.el + ' ' + box.prop), ['button background', 'button background'])
+    assert.ok(action[0].crop.y < action[1].crop.y || (action[0].crop.y === action[1].crop.y && action[0].crop.x < action[1].crop.x))
+    assert.equal(marks.tokens.find(token => token.key === 'color.brand')!.boxes!.length, 3)
   } finally { await b.close() }
 })

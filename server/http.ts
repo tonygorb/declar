@@ -179,7 +179,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'check') return json(res, lastCheck(repo))
         if (action === 'usage') {
           // Where a token is used, for the token panel's Used on (sc-color-usage): the same answer agents get from read_entry
-          return json(res, usageOf(repo, 'token', z.string().min(1).max(200).parse(url.searchParams.get('token'))) ?? null)
+          return json(res, usageOf(repo, 'token', z.string().min(1).max(200).parse(url.searchParams.get('token')), true) ?? null)
         }
         if (action === 'props') {
           // A component's props, read from its source file with react-docgen (sc-component Props); nothing when it reads none

@@ -14,5 +14,8 @@
 :root .snip.sc { background: var(--page); box-shadow: inset 0 0 0 1px var(--line); }
 .sy-cm { color: var(--syn-attr); }
 /* "Copied", for 1.5 s, above the button (the design's .d-tip) */
-.cp .d-tip { position: absolute; right: 0; bottom: calc(100% + 6px); white-space: nowrap; pointer-events: none; font: var(--type-label); }
-:root :is(.d-code, .snip, .canvas .code) { overflow-y: visible; }
+.d-tip.cpt { position: fixed; z-index: 100; white-space: nowrap; pointer-events: none; }
+/* The block holds a scrolling line and the Copy button: the padding and the sideways scroll are the inner line's, so the
+   block doesn't scroll and the Copied bubble shows whole above the button (usability recheck-bda7f76) */
+:root :is(.d-code, .snip, .canvas .code) { padding: 0; overflow: visible; }
+:root :is(.d-code, .snip, .canvas .code) > .scr { padding: var(--space-3) 44px var(--space-3) var(--space-3-5); overflow-x: auto; white-space: pre; border-radius: inherit; }

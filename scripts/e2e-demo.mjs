@@ -149,7 +149,12 @@ try {
       expect(await page.evaluate(() => /\/changes/.test(location.hash)), at + 'the pill opens Changes')
       // The Mac: the bar's pill and Publish open the one dialog
       step = 'mac'
-      await bar.getByRole('button', { name: compact ? 'Run on your Mac' : 'Run it on your Mac' }).click(); await mac()
+      await bar.getByRole('button', { name: compact ? 'Run on your Mac' : 'Run it on your Mac' }).click()
+      // The command's Copy says Copied in a bubble drawn whole above the button, never clipped by the block (D105, recheck-bda7f76)
+      await page.locator('.mac .snip .cp').click(); await page.waitForTimeout(150)
+      expect(await page.locator('.d-tip.cpt').evaluate(tip => { tip.style.pointerEvents = 'auto'; const r = tip.getBoundingClientRect()
+        return r.height >= 20 && [[r.left + 6, r.top + 6], [r.right - 6, r.top + 6], [r.left + 6, r.bottom - 6], [r.right - 6, r.bottom - 6]].every(([x, y]) => tip.contains(document.elementFromPoint(x, y))) }).catch(() => false), at + 'Copied shows whole above Copy')
+      await mac()
       if (!compact) { await page.getByRole('button', { name: 'Publish', exact: true }).first().click(); await mac() }
       // Start over forgets it all
       step = 'start over'
