@@ -13,6 +13,7 @@ const draftNexts = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 
 import { applyChanges, exportSystem, searchSystem, section, tidyDraft, type EntryKind, type ReferenceColors } from '../shared/system.ts'
 import { contrastChangeNote, contrastNote } from '../shared/contrast.ts'
 import { providers, seesImages, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
+import { pagesOf } from './pdf.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { label, readLink } from './references.ts'
 import { isLibraryRepo } from './library.ts'
@@ -36,7 +37,8 @@ const inputSchema = z.object({
   // Start from references: the first turn carries them (links are read here; images arrive measured by the browser)
   references: z.array(z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('link'), url: z.string().trim().min(3).max(2000) }),
-    z.object({ kind: z.literal('image'), name: z.string().max(200), width: z.number().int().min(1).max(20000), height: z.number().int().min(1).max(20000), palette: z.array(z.object({ hex: z.string().regex(/^#[0-9a-f]{6}$/i), share: z.number().min(0).max(1) })).max(12) })
+    z.object({ kind: z.literal('image'), name: z.string().max(200), width: z.number().int().min(1).max(20000), height: z.number().int().min(1).max(20000), palette: z.array(z.object({ hex: z.string().regex(/^#[0-9a-f]{6}$/i), share: z.number().min(0).max(1) })).max(12) }),
+    z.object({ kind: z.literal('pdf'), name: z.string().max(200), id: z.string().regex(/^[0-9a-f-]{36}$/), pages: z.number().int().min(1).max(100000), read: z.number().int().min(1).max(20), palette: z.array(z.object({ hex: z.string().regex(/^#[0-9a-f]{6}$/i), share: z.number().min(0).max(1) })).max(12) })
   ])).min(1).max(8).optional(),
   // D101: screenshots attached in the composer, as the browser measured them (size and main colors; the picture stays on this Mac)
   images: z.array(z.object({ kind: z.literal('image'), /** The picture itself, scaled down in the browser (raw base64 JPEG), for agents that can see it */ data: z.string().max(4 * 1024 * 1024).regex(/^[A-Za-z0-9+/=]+$/).optional(), name: z.string().max(200), width: z.number().int().min(1).max(20000), height: z.number().int().min(1).max(20000), palette: z.array(z.object({ hex: z.string().regex(/^#[0-9a-f]{6}$/i), share: z.number().min(0).max(1) })).max(12) })).max(15).default([])
@@ -559,10 +561,17 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     for (const image of input.images) emit({ type: 'activity', text: 'Looked at ' + image.name })
     // Each reference, read once (the first turn); later turns reuse what was read.
     let facts = thread.facts
+    // A PDF's pages go to the agent as pictures on the turn that reads the references
+    const pdfPictures: { path: string; data: string; media: string }[] = []
     if (references && !facts) {
       facts = []
       for (const reference of thread.references ?? []) {
         if (reference.kind === 'image') { facts.push({ ...reference }); emit({ type: 'activity', text: 'Looked at ' + reference.name }); continue }
+        if (reference.kind === 'pdf') {
+          const { id: _, ...measured } = reference
+          facts.push(measured); pdfPictures.push(...pagesOf(reference.id, reference.read))
+          emit({ type: 'activity', text: 'Read ' + reference.name }); continue
+        }
         try { facts.push(await readLink(reference.url, signal)); emit({ type: 'activity', text: 'Read ' + label(reference) }) }
         catch (error) { facts.push({ url: reference.url, note: 'Declar could not read this link: ' + (error as Error).message }); emit({ type: 'activity', text: 'Could not read ' + label(reference) }) }
       }
@@ -633,7 +642,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       const path = join(providerDirectory, 'images', index + '-' + image.name.replace(/[^\w.-]+/g, '_').replace(/\.[^.]*$/, '') + '.jpg')
       mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, Buffer.from(image.data, 'base64'))
       return [{ path, data: image.data, media: 'image/jpeg' }]
-    })
+    }).concat(pdfPictures)
     await adapter({ images: pictures, guard, repo, cwd: providerDirectory, text, session: effectiveSession, base: source.revision, useSystem: input.useSystem, instructions: references ? referenceInstructions : systemInstructions + (isLibraryRepo(repo) ? ' This is an open system from Declar’s Library, shown read-only. Answer questions about it from its tokens. Do not draft proposals; if the person wants to change it, tell them to duplicate it into their repo first.' : ''), signal, emit: onEvent })
     // A revision's reply never speaks of Declar's checks, even after a later try passed (97ef4a8 recheck)
     if (guard) answer.text = withoutRefusals(answer.text)

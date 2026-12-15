@@ -2,7 +2,7 @@
 // four questions (your name, agent, repo, how to start; #199, D057) and the result as area cards. Modeled on Surf's walked onboarding.
 import { Chips, PlusMenu, ShownItems, imageTypes, importAccept, isImage, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
 import { fileImportApi, uploads, type Summary, type Upload } from './figma.tsx'
-import { linkReference } from './references.tsx'
+import { figmaLinkLine, isFigmaLink, isPdf, linkReference, pdfReference, refusedLine } from './references.tsx'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { noToolsLine, providerNames, providers, type Connections, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
@@ -69,7 +69,7 @@ const starts: Record<Exclude<Start, 'starter'>, { title: string; line: string; m
   blank: { title: 'Start blank', line: 'Ignore the current styles; describe the look and I draft it as one change', mark: () => <Tile icon="plus" color={tileColor.blank} /> },
   library: { title: 'Start from the Library', line: 'Duplicate an open system, such as Primer or Polaris', mark: () => <Tile icon="books" color={tileColor.library} /> },
   figma: { title: 'Import from Figma', line: 'Variables, modes and components from a .fig file', mark: () => <Brand name="figma-color" size={18} /> },
-  references: { title: 'Start from references', line: 'Screenshots or links; Declar drafts one system to review', mark: () => <Tile icon="images" color={tileColor.references} /> }
+  references: { title: 'Start from references', line: 'Links, screenshots or PDFs; Declar drafts one system to review', mark: () => <Tile icon="images" color={tileColor.references} /> }
 }
 
 // The step lives in the address (#/first/1 to 5), so the browser's Back and Forward move between the questions, and a
@@ -114,7 +114,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   // Figma or references asked; what was sent and Declar's one acknowledgment while the project opens; screenshots held for sending
   const [ask, setAsk] = useState<'figma' | 'references'>()
   const [sent, setSent] = useState<{ items?: Shown[]; text?: string; line?: string; status?: string }>()
-  const [held, setHeld] = useState<Attached[]>([])
+  const [held, setHeld] = useState<(Attached & { pdf?: Reference })[]>([])
   // Best fit: the folder Declar was started in, when it is a repo; otherwise the first repo with styles to import
   const [styled, setStyled] = useState<string>()
   useEffect(() => {
@@ -242,10 +242,11 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     const words = text.split(/[\s,]+/).filter(Boolean)
     const links = words.map(linkReference)
     if (links.some(link => !link)) return setError('That is not a web address. Paste a link like example.com, or drop an image.')
-    const references = [...links as Reference[], ...held.flatMap(item => item.image ? [(({ data: _, ...measured }) => measured)(item.image)] : [])].slice(0, 8)
+    if (links.some(isFigmaLink)) return setError(figmaLinkLine)
+    const references = [...links as Reference[], ...held.flatMap(item => item.pdf ? [item.pdf] : item.image ? [(({ data: _, ...measured }) => measured)(item.image)] : [])].slice(0, 8)
     if (!references.length) return
     setText(''); setHeld([])
-    const items: Shown[] = references.map(r => r.kind === 'link' ? { kind: 'link', name: r.url.replace(/^https?:\/\//, '').replace(/\/$/, '') } : { kind: 'image', name: r.name })
+    const items: Shown[] = references.map(r => r.kind === 'link' ? { kind: 'link', name: r.url.replace(/^https?:\/\//, '').replace(/\/$/, '') } : { kind: r.kind, name: r.name })
     const n = references.length, got = `Got it, ${counted[n]} reference${n === 1 ? '' : 's'}.`
     await bring('references', { items }, async () => {
       if (repo) return { line: `${got} Opening ${name} to draft from them.`, where: name, folder: async () => repo.repo, brought: { items, references } }
@@ -273,7 +274,11 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   const take = (found: { file: File; path: string }[]) => {
     if (ask === 'figma' && !sent) return sendFigma(found.slice(0, 1))
     if (ask === 'references' && !sent) {
-      void Promise.all(found.filter(({ file }) => isImage(file)).map(({ file }) => readImage(file))).then(read => setHeld(current => [...current, ...read].slice(0, 8))).catch(e => setError((e as Error).message))
+      setError('')
+      const refused = found.map(({ file }) => refusedLine(file)).find(Boolean)
+      if (refused) setError(refused)
+      void Promise.all(found.filter(({ file }) => isImage(file) || isPdf(file)).map(async ({ file }) => isPdf(file) ? { key: 'file:' + crypto.randomUUID(), name: file.name, pdf: await pdfReference(file) } : await readImage(file)))
+        .then(read => setHeld(current => [...current, ...read].slice(0, 8))).catch(e => setError((e as Error).message))
       return
     }
     onFiles?.(found)
@@ -455,7 +460,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     <div className="d-win d-comp cmp2">{ask === 'references' && !sent && <Chips items={held} onRemove={key => setHeld(held.filter(item => item.key !== key))} onClear={() => setHeld([])} />}<div className="ta"><textarea ref={composer} rows={1} value={text} placeholder={placeholder} aria-label={placeholder} maxLength={step === -1 ? 70 : undefined} onChange={e => setText(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} /></div>
       <div className="bar"><PlusMenu onFiles={pick} onMention={onMention} disabled={!onFiles && !ask} />
-        <input ref={picker} type="file" multiple hidden accept={ask === 'references' ? imageTypes.join(',') : ask === 'figma' ? '.fig' : importAccept} onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) take(list.map(file => ({ file, path: file.name }))) }} /><span className="sp" />
+        <input ref={picker} type="file" multiple hidden accept={ask === 'references' ? imageTypes.join(',') + ',application/pdf,.pdf' : ask === 'figma' ? '.fig' : importAccept} onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) take(list.map(file => ({ file, path: file.name }))) }} /><span className="sp" />
         <button className={cx('d-ib send', !text.trim() && !(ask === 'references' && held.length) && 'is-disabled')} disabled={ask === 'references' && !sent ? !text.trim() && !held.length : !text.trim() || (step >= 2 && !ways)} aria-label="Send" onClick={send}><Icon name="arrow-up" size={14} /></button></div></div>
     {/* The name stops at 70 characters; only once it's reached does the line say so (build questions 13 Dec 12:25) */}
     <p className="obft">{step === -1 && text.length >= 70 ? 'Up to 70 characters' : 'Click any answer to change it'}</p>

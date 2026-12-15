@@ -27,6 +27,8 @@ export type TurnNext = { icon: string; label: string; action: string }
  *  components.py attach(), 15 Dec 19:19): a Figma file, a link, an image, a PDF */
 export type Shown = { kind: 'figma' | 'link' | 'image' | 'pdf'; name: string }
 export type Reference = { kind: 'link'; url: string } | { kind: 'image'; name: string; width: number; height: number; palette: { hex: string; share: number }[] }
+  /** A PDF: its first pages rendered on this Mac (server/pdf.ts) and measured like a picture (build questions 15 Dec 18:45) */
+  | { kind: 'pdf'; name: string; id: string; pages: number; read: number; palette: { hex: string; share: number }[] }
 export type ChatMessage = { role: 'user' | 'assistant'; text: string; attached?: string[]; items?: Shown[]; proposals?: string[]; sources?: string[]; error?: boolean; /** An error Declar can name: the text is its error line (Update from main) */ failed?: boolean; steps?: TurnStep[]; question?: TurnQuestion; next?: TurnNext[]
   // An agent run's record: the steps it took ("see what I did") and how long it ran
   log?: TurnStep[]; seconds?: number; at?: string

@@ -10,6 +10,7 @@ import { authorName, plural } from './model.ts'
 import { href, type Area } from './route.ts'
 import { Dialog, cx } from './shell.tsx'
 import { WebLink } from './reply.tsx'
+import { api } from '../api.ts'
 
 const maxReferences = 8
 
@@ -46,6 +47,41 @@ export async function imageReference(file: File): Promise<Extract<Reference, { k
   return result
 }
 
+// ---------- A PDF (card 15 Dec 18:35; build questions 18:45): Declar renders its first 20 pages on this Mac, then measures
+// each page here as it does a picture, and keeps the colors the pages share
+export const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+export async function pdfReference(file: File): Promise<Extract<Reference, { kind: 'pdf' }>> {
+  if (file.size > 60_000_000) throw new Error(file.name + ' is larger than 60 MB.')
+  const data = await new Promise<string>((done, fail) => { const reader = new FileReader(); reader.onload = () => done(String(reader.result).replace(/^[^,]*,/, '')); reader.onerror = () => fail(reader.error); reader.readAsDataURL(file) })
+  const read = await api.pdf(file.name, data)
+  const pages = await Promise.all(Array.from({ length: read.read }, async (_, i) => {
+    const png = await (await fetch(`/api/pdf/${read.id}/${i + 1}.png`)).blob()
+    return (await imageReference(new File([png], 'page.png', { type: 'image/png' }))).palette
+  }))
+  const shares = new Map<string, number>()
+  for (const palette of pages) for (const { hex, share } of palette) shares.set(hex, (shares.get(hex) ?? 0) + share / pages.length)
+  const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
+  const palette: { hex: string; share: number }[] = []
+  for (const [hex, share] of [...shares].sort((a, b) => b[1] - a[1])) {
+    if (palette.some(known => { const [a, b] = [rgb(known.hex), rgb(hex)]; return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 36 })) continue
+    palette.push({ hex, share: Number(share.toFixed(3)) })
+    if (palette.length === 8) break
+  }
+  return { kind: 'pdf', name: file.name.slice(0, 200), ...read, palette }
+}
+/** What isn't a reference, in one line saying what to do instead; undefined for what is (build questions 15 Dec 18:45) */
+export function refusedLine(file: File) {
+  if (file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|avi|mkv)$/i.test(file.name)) return 'I can’t watch videos. Drop a screenshot of the moment you like.'
+  if (/\.(docx?|key|pages|pptx?|odt|odp|rtf|numbers|xlsx?)$/i.test(file.name)) return 'Export it as a PDF and drop that.'
+  return undefined
+}
+/** A figma.com link isn't a reference: Figma files come in with their own way */
+export const figmaLinkLine = 'That’s a Figma file. Bring it in with Import from Figma.'
+export const isFigmaLink = (reference?: Reference) => reference?.kind === 'link' && /(^|\.)figma\.com$/i.test(new URL(reference.url).hostname)
+/** A reference's row line: "Link", "Image · 1440 × 900", "PDF · 24 pages · I read the first 20" (sc-references) */
+export const referenceLine = (reference: Reference) => reference.kind === 'link' ? 'Link' : reference.kind === 'image' ? `Image · ${reference.width} × ${reference.height}`
+  : `PDF · ${plural(reference.pages, 'page')}${reference.pages > reference.read ? ' · I read the first ' + reference.read : ''}`
+
 const shown = (reference: Reference) => reference.kind === 'link' ? reference.url.replace(/^https?:\/\//, '').replace(/\/$/, '') : reference.name
 /** Each link reference's shown name and address, so the opening message links them (b1-recheck-96dfbe0) */
 export const referenceLinks = (references: Reference[] = []) => references.flatMap(reference => reference.kind === 'link' ? [{ label: shown(reference), href: reference.url }] : [])
@@ -78,6 +114,7 @@ export function ReferencesDialog({ initial, seed, close, onBack, onDraft }: { in
     if (!value.trim()) return
     const reference = linkReference(value)
     if (!reference) return setError('That is not a web address. Paste a link like example.com, or drop an image.')
+    if (isFigmaLink(reference)) return setError(figmaLinkLine)
     if (items.some(item => item.reference.kind === 'link' && reference.kind === 'link' && item.reference.url === reference.url)) { setText(''); return setError('That link is already here.') }
     if (room < 1) return setError('Up to ' + maxReferences + ' references.')
     setError(''); setItems(current => [...current, { reference }]); setText('')
@@ -85,7 +122,9 @@ export function ReferencesDialog({ initial, seed, close, onBack, onDraft }: { in
   const addImages = async (files: File[]) => {
     setError('')
     for (const picture of files.slice(0, room)) {
-      try { const reference = await imageReference(picture); setItems(current => [...current, { reference, thumb: URL.createObjectURL(picture) }]) }
+      const refused = refusedLine(picture)
+      if (refused) { setError(refused); continue }
+      try { const reference = isPdf(picture) ? await pdfReference(picture) : await imageReference(picture); setItems(current => [...current, { reference, thumb: reference.kind === 'image' ? URL.createObjectURL(picture) : undefined }]) }
       catch (e) { setError((e as Error).message) }
     }
   }
@@ -102,25 +141,25 @@ export function ReferencesDialog({ initial, seed, close, onBack, onDraft }: { in
   if (!choice.searched) return null
   if (choice.cloning) return <CloneDialog close={() => choice.setCloning(false)} onDone={choice.cloned} />
   return <Dialog title="Start from references" icon="image" close={close}
-    lede="Add links or screenshots you like. Declar drafts one system from them, as a change you review.">
+    lede="Add links, screenshots or PDFs you like. Declar drafts one system from them, as a change you review.">
     <div className={cx('rfs', drop && 'drop')} onDragOver={event => { event.preventDefault(); setDrop(true) }} onDragLeave={() => setDrop(false)}
       onDrop={event => { event.preventDefault(); setDrop(false); void addImages([...event.dataTransfer.files]) }}>
       {items.map(({ reference, thumb }, index) => <div className="rf" key={index}>
-        <span className="rt">{thumb ? <img src={thumb} alt="" /> : <Icon name="link-simple" size={18} />}</span>
-        <div><b>{reference.kind === 'link' ? <WebLink href={reference.url}>{shown(reference)}</WebLink> : shown(reference)}</b><small>{reference.kind === 'link' ? 'Link' : `Image · ${reference.width} × ${reference.height}`}</small></div>
+        <span className="rt">{thumb ? <img src={thumb} alt="" /> : <Icon name={reference.kind === 'pdf' ? 'file-text' : 'link-simple'} size={reference.kind === 'pdf' ? 16 : 18} />}</span>
+        <div><b>{reference.kind === 'link' ? <WebLink href={reference.url}>{shown(reference)}</WebLink> : shown(reference)}</b><small>{referenceLine(reference)}</small></div>
         <button className="rx" aria-label={'Remove ' + shown(reference)} onClick={() => setItems(items.filter((_, i) => i !== index))}><Icon name="x" size={14} /></button></div>)}
       <label className="radd"><Icon name="plus" size={14} />
-        <input value={text} disabled={room < 1} onChange={event => { setText(event.target.value); setError('') }} placeholder="Paste a website link or drop an image" aria-label="Paste a website link or drop an image" autoFocus
+        <input value={text} disabled={room < 1} onChange={event => { setText(event.target.value); setError('') }} placeholder="Paste a link, or drop an image or PDF" aria-label="Paste a link, or drop an image or PDF" autoFocus
           onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addLink() } }}
           onPaste={event => {
-            const pictures = [...event.clipboardData.files].filter(f => f.type.startsWith('image/'))
+            const pictures = [...event.clipboardData.files].filter(f => f.type.startsWith('image/') || isPdf(f))
             if (pictures.length) { event.preventDefault(); void addImages(pictures); return }
             // A pasted web address becomes a chip at once, when the field held nothing else
             const pasted = event.clipboardData.getData('text')
             if (!text.trim() && linkReference(pasted)) { event.preventDefault(); addLink(pasted) }
           }} />
         <button className="d-btn quiet" style={{ height: 28 }} onClick={() => file.current?.click()} disabled={room < 1}>Add image</button>
-        <input ref={file} type="file" accept="image/*" multiple hidden onChange={event => { void addImages([...(event.target.files || [])]); event.target.value = '' }} /></label>
+        <input ref={file} type="file" accept="image/*,application/pdf,.pdf" multiple hidden onChange={event => { void addImages([...(event.target.files || [])]); event.target.value = '' }} /></label>
     </div>
     <div className="dlab">Into</div>
     <SourceRow choice={choice} plain />
@@ -154,7 +193,7 @@ export function ReferencesWorking({ references, facts, drafting, line, arrived, 
     ...(described || showsShadows(references, facts) ? [{ icon: 'stack', label: 'Elevation' }] : [])]
   const waiting = arrived && drafting ? areas.findIndex(area => !arrived.includes(area.label)) : -1
   const pills: StagePill[] = areas.map((area, i) => ({ ...area, state: arrived?.includes(area.label) ? 'd' as const : i === waiting ? 'n' as const : '' as const }))
-  return <WorkStage sources={described ? [<Icon name="chat-circle" size={20} />] : references.map(reference => <Icon name={reference.kind === 'link' ? 'link-simple' : 'image'} size={20} />)} line={line}
+  return <WorkStage sources={described ? [<Icon name="chat-circle" size={20} />] : references.map(reference => <Icon name={reference.kind === 'link' ? 'link-simple' : reference.kind === 'pdf' ? 'file-text' : 'image'} size={20} />)} line={line}
     meta={<>From {described ? 'your description' : plural(references.length, 'reference')} · nothing changes until you apply</>} pills={pills} />
 }
 

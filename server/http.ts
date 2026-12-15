@@ -4,6 +4,7 @@ import { appTokens, draftMoveIn, incomingOf, pickMoveIn, runRenames, runRolePass
 import { spawn } from 'node:child_process'
 import { chooseFolder, folderInfo, localRepos } from './folders.ts'
 import { blankPlace, createBlank, createFolder } from './blank.ts'
+import { pdfPage, readPdf } from './pdf.ts'
 import { clonePlace, cloneRepo, githubOwnerRepos, githubOwners, githubRepos, githubRepo } from './github.ts'
 import { addScreen, adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, removeScreen, restoreScreen, retryCapture, scan, startImport, stopImport, update as setCapture } from './adopt.ts'
 import { checkAfterImport, codeOf, draftCodeTokens, fixFinding, lastCheck, noteDecision, runCheckLive } from './check.ts'
@@ -106,7 +107,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       const library = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)$/)
       if (req.method === 'GET' && library) return json(res, { entry: libraryEntry(library[1]), ...librarySystem(library[1]) })
       // Dropped token files travel as base64 and can be large (a Figma export of nine modes is a few MB)
-      const payload = req.method === 'POST' ? await body(req, /^\/api\/(tokens-read|export\/save|workspace\/[a-f0-9]{24}\/figma)$/.test(url.pathname) ? 81 * 1024 * 1024 : /^\/api\/workspace\/[a-f0-9]{24}\/compose$/.test(url.pathname) ? 40 * 1024 * 1024 : undefined) : undefined
+      const payload = req.method === 'POST' ? await body(req, /^\/api\/(tokens-read|export\/save|pdf|workspace\/[a-f0-9]{24}\/figma)$/.test(url.pathname) ? 81 * 1024 * 1024 : /^\/api\/workspace\/[a-f0-9]{24}\/compose$/.test(url.pathname) ? 40 * 1024 * 1024 : undefined) : undefined
       // Duplicate into a folder: does it already hold an older release (sc-library-duplicate-update)? Read only; opens nothing.
       // A POST with a JSON body, never a GET with the path in it, so another site's page cannot make Declar read a folder
       const preview = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)\/update$/)
@@ -148,6 +149,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'GET' && url.pathname === '/api/github/repo') return json(res, { repo: await githubRepo(z.string().max(300).parse(url.searchParams.get('q') ?? '')) ?? null })
       if (req.method === 'GET' && url.pathname === '/api/github/place') return json(res, clonePlace(z.string().max(200).parse(url.searchParams.get('slug') ?? ''), url.searchParams.get('parent') || undefined))
       if (req.method === 'POST' && url.pathname === '/api/github/clone') return json(res, await cloneRepo(z.object({ slug: z.string().max(200), path: z.string().min(1).max(4096) }).parse(payload)))
+      // A PDF dropped as a reference: its first pages rendered on this Mac (server/pdf.ts), then each page as PNG
+      if (req.method === 'POST' && url.pathname === '/api/pdf') return json(res, readPdf(z.object({ name: z.string().min(1).max(300), data: z.string().max(80 * 1024 * 1024) }).parse(payload)))
+      const pdfAt = req.method === 'GET' && /^\/api\/pdf\/([0-9a-f-]{36})\/(\d+)\.png$/.exec(url.pathname)
+      if (pdfAt) { const png = pdfPage(pdfAt[1], Number(pdfAt[2])); return png ? res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }).end(png) : res.writeHead(404).end() }
       if (req.method === 'GET' && url.pathname === '/api/blank') return json(res, blankPlace(url.searchParams.get('name')))
       if (req.method === 'POST' && url.pathname === '/api/folder/new') return json(res, createFolder(z.object({ path: z.string().min(1).max(4096).optional() }).parse(payload)))
       if (req.method === 'POST' && url.pathname === '/api/blank') return json(res, createBlank(z.object({ path: z.string().min(1).max(4096).optional() }).parse(payload)))

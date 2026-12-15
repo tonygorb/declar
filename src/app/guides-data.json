@@ -228,11 +228,11 @@
    ]
   },
   "Start from references": {
-   "lead": "Paste links or drop images, and Declar drafts one system from them.",
+   "lead": "Paste links, or drop images or PDFs, and Declar drafts one system from them.",
    "steps": [
     {
      "title": "Add references",
-     "text": "Paste a website link or drop an image, as many as you like.",
+     "text": "Paste a website link, or drop an image or PDF, as many as you like.",
      "shot": "references",
      "command": ""
     },

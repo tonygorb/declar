@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
+import { makePdf } from '../tests/fixtures/make-pdf.mjs'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-dialogs-')))
@@ -367,21 +368,31 @@ try {
     for (const way of ['figma', 'references']) {
       const { page, server } = await start('data-ask-' + way, { width: 1440, height: 900 })
       await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
+      if (way === 'references' && !await page.locator('.obin .pk', { hasText: 'Links, screenshots or PDFs; Declar drafts one system to review' }).count()) failures.push('First run: the references way doesn’t read "Links, screenshots or PDFs; Declar drafts one system to review" (sc-first-run-skipped)')
       await page.locator('.obin .pk', { hasText: way === 'figma' ? 'Import from Figma' : 'Start from references' }).click()
       const asked = way === 'figma' ? 'Drop your .fig file here, or choose it with +. I read it on this Mac; nothing is uploaded.' : 'Show me a few apps or sites whose look you like. Paste links, or drop screenshots or PDFs here, then send.'
       if (!await page.getByText(asked).waitFor({ timeout: 5000 }).then(() => true, () => false)) failures.push('First run ' + way + ': Declar doesn’t ask in the conversation (sc-first-run-' + (way === 'figma' ? 'figma' : 'refs') + '-ask)')
       else {
         await page.waitForTimeout(800)
         if (way === 'figma') await page.locator('.ob input[type=file]').setInputFiles(join(root, 'tests/fixtures/figma/sds-fig/simple-design-system-community.fig'))
-        else { await page.locator('.ob textarea').fill('linear.app are.na/about'); await page.keyboard.press('Enter') }
-        const line = way === 'figma' ? /^Got it\. Opening [a-z0-9-]+, a new folder for this system, to read the file\.$/ : /^Got it, two references\. Opening my-system(-\d+)?, a new folder for this system, to draft from them\.$/
+        else {
+          // A video isn't a reference, and says what to do instead; a PDF is (build questions 15 Dec 18:45)
+          const clip = join(temp, 'moment.mp4'), guide = join(temp, 'brand-guide.pdf')
+          writeFileSync(clip, 'not a real video'); writeFileSync(guide, makePdf(24))
+          await page.locator('.ob input[type=file]').setInputFiles(clip)
+          if (!await page.getByText('I can’t watch videos. Drop a screenshot of the moment you like.').waitFor({ timeout: 3000 }).then(() => true, () => false)) failures.push('First run references: a video doesn’t say "I can’t watch videos…"')
+          await page.locator('.ob input[type=file]').setInputFiles(guide)
+          if (!await page.locator('.ob .d-comp', { hasText: 'brand-guide.pdf' }).waitFor({ timeout: 15000 }).then(() => true, () => false)) failures.push('First run references: a PDF isn’t held in the composer')
+          await page.locator('.ob textarea').fill('linear.app are.na/about'); await page.keyboard.press('Enter')
+        }
+        const line = way === 'figma' ? /^Got it\. Opening [a-z0-9-]+, a new folder for this system, to read the file\.$/ : /^Got it, three references\. Opening my-system(-\d+)?, a new folder for this system, to draft from them\.$/
         const ack = page.locator('.ob .d-turn', { hasText: 'Got it' })
         const seen = await ack.waitFor({ timeout: 10000 }).then(() => Date.now(), () => 0)
         const said = seen ? (await ack.locator('.d-ans').innerText()).trim() : ''
         if (!line.test(said)) failures.push('First run ' + way + ': the acknowledgment reads "' + said + '"')
         if (seen && !await ack.locator('.d-status-line', { hasText: 'Opening ' }).count()) failures.push('First run ' + way + ': no "Opening …" status line')
         const marks = await page.locator('.ob .obyou .shown > span').count()
-        if (marks !== (way === 'figma' ? 1 : 2)) failures.push('First run ' + way + ': your message shows ' + marks + ' items with marks')
+        if (marks !== (way === 'figma' ? 1 : 3)) failures.push('First run ' + way + ': your message shows ' + marks + ' items with marks')
         await page.waitForURL(/#\/p\//, { timeout: 15000 }).catch(() => failures.push('First run ' + way + ': never opened the project'))
         if (seen && Date.now() - seen < 400) failures.push('First run ' + way + ': the acknowledgment showed under 400 ms')
         if (!await page.locator('.d-you .shown').first().waitFor({ timeout: 8000 }).then(() => true, () => false)) failures.push('First run ' + way + ': the project conversation’s first message doesn’t show what you brought')
