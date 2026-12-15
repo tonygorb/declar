@@ -438,7 +438,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
 </>
   const said = sent && <>
     <div key="as" className="d-you obyou">{sent.items ? <ShownItems items={sent.items} /> : sent.text}</div>
-    {sent.line && <Say key="aa" text={sent.line}><div className="d-status-line" role="status"><span className="d-dots"><i /><i /><i /><i /></span>{sent.status}</div></Say>}</>
+    {sent.line && <Say key="aa" text={sent.line}><div className="d-status-line" role="status"><span className="d-dots"><i /><i /><i /><i /></span><span className="tx">{sent.status}</span></div></Say>}</>
   if (step >= 2 && !repo && skipped) {
     thread.push(<You key="a2" text="Look around first" onClick={() => { setSkipped(false); back2(); setStep(1) }} />)
     thread.push(<Say key="q3s" text={setup || ask || sent ? 'How do you want to start?' : 'No problem, your app can come later. I can still start its design system now, in a new folder of its own, and connect it to your app when you’re ready. How do you want to start?'}>

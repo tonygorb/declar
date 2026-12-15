@@ -12,7 +12,7 @@ import type { Reference, Shown } from '../../shared/workspace.ts'
 /** What you dropped or pasted, in your message: each item after its kind's mark, inline, no chips (design components.py attach()) */
 export function ShownItems({ items }: { items: Shown[] }) {
   const mark = (kind: Shown['kind']) => kind === 'figma' ? <Brand name="figma-color" size={14} /> : <Icon name={kind === 'link' ? 'link-simple' : kind === 'image' ? 'image' : 'file-text'} size={14} />
-  return <span className="shown">{items.map((item, i) => <span key={i}>{mark(item.kind)}{item.name}</span>)}</span>
+  return <span className="shown">{items.map((item, i) => <span key={i} title={item.name}>{mark(item.kind)}<span className="nm">{item.name}</span></span>)}</span>
 }
 
 export type Attached = Attachment & { image?: Extract<Reference, { kind: 'image' }> & { data?: string } }

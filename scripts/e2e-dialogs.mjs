@@ -477,6 +477,35 @@ try {
       if (d108.older || !d108.latest) failures.push('D108: older turns hold ' + d108.older + ' buttons and the latest ' + d108.latest)
       await page.close(); await stopped(server)
     }
+    // A long file name stays inside your bubble, cut with an ellipsis, and the status line naming it stays one line, at 390
+    // (15 Dec 22:11)
+    {
+      const { page, server } = await start('data-longname', { width: 390, height: 844 }, home, { FAKE_CLAUDE_DELAY_MS: '6000' })
+      await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1500)
+      await page.locator('.obin .pk', { hasText: 'Start from references' }).click(); await page.waitForTimeout(2500)
+      const long = join(temp, 'a-very-long-reference-picture-name-from-dribbble-2025-final-final.png')
+      writeFileSync(long, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), (async () => { await page.locator('.ob .bar button[aria-label="Add"]').click(); await page.locator('.d-menu.pm .it').first().click() })()])
+      await chooser.setFiles(long); await page.waitForTimeout(800)
+      await page.locator('.ob .bar .send').click()
+      const inside = () => page.evaluate(() => [...document.querySelectorAll('.d-you')].filter(b => b.querySelector('.shown')).map(b => {
+        const r = b.getBoundingClientRect(); return Math.max(...[...b.querySelectorAll('.shown > span')].map(c => c.getBoundingClientRect().right - r.right))
+      }))
+      const first = await inside()
+      if (!first.length || first.some(over => over > 0.5)) failures.push('Long name: the first run’s bubble holds the file name ' + JSON.stringify(first) + 'px past its edge at 390')
+      await page.waitForURL(/#\/p\//, { timeout: 20000 }).catch(() => undefined)
+      const conv = page.getByRole('tab', { name: 'Conversation' }).or(page.getByText('Conversation', { exact: true })).first()
+      await conv.click().catch(() => undefined)
+      const line = page.locator('.d-status-line').first()
+      if (!await line.waitFor({ timeout: 8000 }).then(() => true, () => false)) failures.push('Long name: no status line while the draft runs')
+      else {
+        const said = await line.evaluate(l => ({ text: l.textContent, height: Math.round(l.getBoundingClientRect().height), right: Math.round(l.querySelector(':scope > :last-child').getBoundingClientRect().right - l.closest('.d-turn').getBoundingClientRect().right) }))
+        if (said.height > 24 || said.right > 0) failures.push('Long name: the status line "' + said.text + '" is ' + said.height + 'px tall and runs ' + said.right + 'px past its turn at 390')
+        const project = await inside()
+        if (!project.length || project.some(over => over > 0.5)) failures.push('Long name: the project’s bubble holds the file name ' + JSON.stringify(project) + 'px past its edge at 390')
+      }
+      await page.close(); await stopped(server)
+    }
     // D109 (first run): + holds Add files alone, is grayed before the way step, and at the way step the file picks the way
     {
       const { page, server } = await start('data-plus', { width: 1440, height: 900 })

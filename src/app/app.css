@@ -85,6 +85,14 @@ html, body { margin: 0; background: var(--page); }
 .d .d-ib.round:is(:disabled, .is-disabled, [aria-disabled="true"]) { color: var(--ink-4); }
 .d .d-ib.round:is(:disabled, .is-disabled, [aria-disabled="true"]):hover { background: var(--object); color: var(--ink-4); }
 .d .d-tray > .d-comp .d-ib.round:is(:disabled, .is-disabled, [aria-disabled="true"]):hover { background: var(--inset); }
+/* A long file name stays inside your bubble, cut with an ellipsis as the composer's chips are (c-composer: 140 wide), and
+   Declar's status line ("Looked at <file>") stays one line (15 Dec 22:11) */
+.d-you .shown { max-width: 100%; }
+.d-you .shown > span { max-width: 140px; min-width: 0; }
+.d-you .shown > span > svg { flex: none; }
+.d-you .shown .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-status-line { min-width: 0; }
+.d-status-line > :is(.shine, .tx) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* D108: your answers are what you said, not buttons */
 .ob .obyou { cursor: auto; }
 .d-rail .mark, .d-side .brand { cursor: pointer; }
