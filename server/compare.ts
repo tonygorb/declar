@@ -116,7 +116,7 @@ export function changesSince(repo: Pick<Repo, 'path'>, from: string) {
 const lines = (n: number) => n + (n === 1 ? ' line' : ' lines')
 const fileFact = (file: Pick<ChangedFile, 'path' | 'added' | 'removed'>) => file.added && file.removed ? 'adds ' + file.added + ' and removes ' + lines(file.removed) + ' in ' + file.path
   : file.removed ? 'removes ' + lines(file.removed) + ' from ' + file.path : 'adds ' + lines(file.added) + ' to ' + file.path
-const fileCount = (file: Pick<ChangedFile, 'added' | 'removed'>) => [file.added && '+' + file.added, file.removed && '−' + file.removed].filter(Boolean).join(' ') + ' lines'
+const fileCount = (file: Pick<ChangedFile, 'added' | 'removed'>) => [file.added && '+' + file.added, file.removed && '−' + file.removed].filter(Boolean).join(' ') + (file.added + file.removed === 1 ? ' line' : ' lines')
 
 export type ChangeFacts = {
   mode: string

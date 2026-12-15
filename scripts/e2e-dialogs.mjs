@@ -24,6 +24,8 @@ for (let i = 0; i < 60; i++) {
 writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
 // repo-0 gets the starter system, so a project dialog (Add color token) opens too
 const seeded = execFileSync(process.execPath, ['--input-type=module', '-e', "const s = await import(process.argv[1]); const r = s.getRepo(process.argv[2]); s.initSystem(r, { mode: 'starter' }); console.log(r.id)", join(root, 'server/store.ts'), join(home, 'Projects', 'repo-0')], { env: { ...process.env, HOME: home, DECLAR_DATA_DIR: data } }).toString().trim()
+// repo-1 has a capture, so Screens' Add screen (a dialog opened inside a page) opens too
+const screensRepo = execFileSync(process.execPath, ['--input-type=module', '-e', "const s = await import(process.argv[1]); const r = s.getRepo(process.argv[2]); s.initSystem(r, { mode: 'blank', name: 'Screens' }); s.writeData(r, 'import.json', { thread: 't', started: new Date().toISOString(), status: 'done', steps: [], folder: process.argv[2], url: 'http://localhost:4999/', captures: [{ id: 'p0-light', name: 'Overview', path: '/', mode: 'Light', status: 'done', file: 'p0-light.png' }], questions: [], changes: [], source: { file: 'styles.css', kind: 'css', tokens: 0, colors: 0, modes: [] } }); console.log(r.id)", join(root, 'server/store.ts'), join(home, 'Projects', 'repo-1')], { env: { ...process.env, HOME: home, DECLAR_DATA_DIR: data } }).toString().trim()
 const port = 4390 + Math.floor(Math.random() * 50)
 const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, FAKE_GH_DIR: gh, PATH: join(root, 'tests/fixtures/bin') + ':' + process.env.PATH }
 const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: join(home, 'Projects', 'repo-0'), env, stdio: 'ignore' })
@@ -143,6 +145,14 @@ try {
     const list = await guides.evaluate(() => { const row = document.querySelector('.gr'); return [getComputedStyle(row.parentElement).rowGap, Math.round(row.getBoundingClientRect().height), getComputedStyle(row.querySelector('b')).color] })
     if (list.join() !== '6px,58,rgb(10, 10, 10)') failures.push('Guides: the list is ' + list.join(' · ') + ', not 6px · 58 · rgb(10, 10, 10)')
     await guides.close()
+  }
+  // A dialog opened inside a page centers on the window, as sc-review-add draws Add a screen (490, 256 at 1440 by 900)
+  {
+    const screens = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await screens.goto(url + '/#/p/' + screensRepo + '/screens'); await screens.getByRole('button', { name: 'Add screen' }).click({ timeout: 10000 }); await screens.waitForTimeout(600)
+    const at = await screens.locator('.d-dialog').evaluate(box => { const r = box.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)] })
+    if (at.join() !== '490,256') failures.push('Add a screen: the dialog is at ' + at.join(', ') + ', not 490, 256 (centered on the window)')
+    await screens.close()
   }
   await browser.close()
   server.kill()

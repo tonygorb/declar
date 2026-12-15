@@ -2,6 +2,7 @@
 // tools/components.py: abar, area_menu, fbar, phead, toolbar). Class names stay the design's so hub/screens.css and
 // hub/components.css apply unchanged.
 import { Children, Fragment, createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { clashingFolders, initialOf, type Project, type ProviderState } from '../../shared/workspace.ts'
 import { AgentMark, Icon, Logo, Wordmark, type AgentName } from './icons.tsx'
 import { go, href, type Area, areas, viewsOf } from './route.ts'
@@ -346,7 +347,8 @@ export function Dialog({ title, lede, icon, width = 520, danger, close, children
     if (field) field.focus(); else box.current?.focus()
     return () => document.removeEventListener('keydown', key)
   }, [close])
-  return <div ref={scrim} className="scrim" onPointerDown={event => { if (event.target === event.currentTarget) close() }}>
+  // On the body, so a dialog opened from inside a page centers on the window, as every dialog frame draws it (sc-review-add)
+  return createPortal(<div ref={scrim} className="scrim" onPointerDown={event => { if (event.target === event.currentTarget) close() }}>
     <div ref={box} tabIndex={-1} className={cx('d-dialog', icon && 'has-head')} data-danger={danger ? '1' : undefined} style={{ width }} role="dialog" aria-modal="true" aria-label={title}>
       {head ?? <>
         {icon && <button className="dx" onClick={close} aria-label="Close"><Icon name="x" size={14} /></button>}
@@ -357,7 +359,7 @@ export function Dialog({ title, lede, icon, width = 520, danger, close, children
           is the .dbody, which scrolls with the overlay scrollbar when the window is too short */}
       {(() => { const { body, acts, own } = splitActs(children); return <>{own ? body : <div className="dbody">{body}</div>}{acts}</> })()}
     </div>
-  </div>
+  </div>, document.body)
 }
 
 

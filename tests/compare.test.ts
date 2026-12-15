@@ -34,6 +34,9 @@ test('with no agent, the page says the facts only (design answer 14 Dec 08:30, B
   assert.equal(text.before, 'Dark · Approved')
   assert.equal(text.after, 'Dark · Make the hero art follow Dark')
   assert.equal(text.files[0].note, '+4 lines')
+  // One line is "+1 line" (sc-review-compare's file header counts lines)
+  assert.equal(changeText({ ...facts, files: [{ path: 'a.css', added: 1, removed: 0, lines: [] }] }).files[0].note, '+1 line')
+  assert.equal(changeText({ ...facts, files: [{ path: 'a.css', added: 1, removed: 1, lines: [] }] }).files[0].note, '+1 −1 lines')
   assert.equal(text.by, 'facts')
   assert.equal(factsWhy({ ...facts, commits: [], files: [], gone: [] }), 'Your app changed outside Declar: changes not committed yet.')
   assert.equal(factsWhy({ ...facts, commits: [...facts.commits, { short: 'aaaaaaa', subject: 'Older' }], files: [facts.files[0], { path: 'b.css', added: 1, removed: 2, lines: [] }], gone: [] }),
