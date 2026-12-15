@@ -60,7 +60,7 @@ export async function uploads(found: { file: File; path: string }[]): Promise<Up
 }
 
 // ---------- The flow's state: the dialog, then the run that shows Declar's steps
-type Run = Started & { repo: string; at: number; name: string; kind: 'figma' | 'tokens' }
+type Run = Started & { repo: string; at: number; name: string; kind: 'figma' | 'tokens'; /** The dropped file's own name */ file?: string }
 export function useFileImport() {
   const [dialog, setDialog] = useState<{ files?: { file: File; path: string }[]; repo?: Repo; way?: 'figma' }>()
   const [run, setRun] = useState<Run>()
@@ -69,7 +69,7 @@ export function useFileImport() {
   const start = useCallback(async (repo: Repo, files: Upload[], read: Summary, items?: Shown[]) => {
     const opened = (await api.open(repo.path)).repo
     const started = await fileImportApi.start(opened.id, files, items)
-    setRun({ ...started, repo: opened.id, at: 0, name: read.name, kind: read.kind === 'tokens' ? 'tokens' : 'figma' })
+    setRun({ ...started, repo: opened.id, at: 0, name: read.name, file: files[0]?.name, kind: read.kind === 'tokens' ? 'tokens' : 'figma' })
     setDialog(undefined)
     return { repo: opened, started }
   }, [])
@@ -141,7 +141,7 @@ const source = (run: Run) => run.kind === 'figma' ? <Brand name="figma-color" si
 export function ImportWorking({ run }: { run: Run }) {
   const pills: StagePill[] = run.pills.map((pill, i) => ({ icon: pill.icon, label: pill.label, state: i < run.at ? 'd' : i === run.at ? 'n' : '' }))
   const now = run.pills[Math.min(run.at, run.pills.length - 1)]
-  return <div className="f-figma-working"><WorkStage sources={[source(run)]} line={now.line} meta={<>{run.name} · nothing changes until you apply</>} pills={pills} /></div>
+  return <div className="f-figma-working"><WorkStage sources={[source(run)]} line={now.line} meta={<>{run.file && /\.fig$/i.test(run.file) ? run.file + ' · read on this Mac' : run.name} · nothing changes until you apply</>} pills={pills} /></div>
 }
 export function ImportRunThread({ run }: { run: Run }) {
   const seconds = useSeconds()

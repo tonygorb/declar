@@ -302,7 +302,7 @@ try {
       if (pane !== 390) failures.push('First run at 390: the thread’s scroller ends at ' + pane + ', not the window’s edge')
       await page.locator('.obin .pk:not(:disabled)').first().click(); await page.waitForTimeout(1200)
       await page.locator('.obin .pk', { hasText: 'Start from the Library' }).click()
-      await page.getByText('Setting up Declar, then I’ll open the Library.').waitFor({ timeout: 5000 }).catch(() => failures.push('Handoff: the Library doesn’t say where it goes (sc-first-run-handoff)'))
+      await page.getByText(/^Setting up ([a-z0-9-]+), then I’ll open the Library\. What you duplicate goes into \1\.$/).waitFor({ timeout: 5000 }).catch(() => failures.push('Handoff: the Library doesn’t say where it goes (sc-first-run-handoff)'))
       await page.waitForURL(/#\/library/, { timeout: 10000 }).catch(() => failures.push('Handoff: the Library pick never opened the Library'))
       await page.waitForTimeout(400)
       const { rows, app, log } = await read(page)
@@ -378,14 +378,17 @@ try {
       for (let i = 0; i < 50; i++) { try { await fetch(hUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
       // A2: an agent that isn't here: Install has Terminal run its official install, then its sign-in
-      let signedOut = false, signIn
-      await page.route(/\/api\/connections$/, async route => { const real = await (await route.fetch()).json(); route.fulfill({ json: { ...real, codex: { state: 'unavailable' }, claude: signedOut ? { state: 'signed-out' } : real.claude } }) })
+      let signedOut = false, signIn, codexIn = false
+      await page.route(/\/api\/connections$/, async route => { const real = await (await route.fetch()).json(); route.fulfill({ json: { ...real, codex: codexIn ? { state: 'ready' } : { state: 'unavailable' }, claude: signedOut ? { state: 'signed-out' } : real.claude } }) })
       await page.route(/\/api\/sign-in$/, route => { signIn = route.request().postDataJSON(); route.fulfill({ json: { command: '', opened: false } }) })
       await page.goto(hUrl + '/'); await page.getByText('Get started').click({ timeout: 10000 }); await page.waitForTimeout(600)
       await page.keyboard.type('Tester'); await page.keyboard.press('Enter'); await page.waitForTimeout(1500)
       await page.locator('.obin .pk', { hasText: 'Codex' }).click(); await page.waitForTimeout(600)
       if (!signIn?.install || signIn.tool !== 'codex') failures.push('Install: Terminal isn’t asked to install Codex first (' + JSON.stringify(signIn) + ')')
       if (!await page.locator('.obin .pk', { hasText: 'Installing in Terminal' }).count()) failures.push('Install: the row doesn’t say "Installing in Terminal"')
+      // Back from Terminal, installed and signed in (sc-first-agent-installed)
+      codexIn = true; await page.evaluate(() => window.dispatchEvent(new Event('focus'))); await page.waitForTimeout(800)
+      if (!await page.locator('.obin .pk', { hasText: 'Installed · signed in with your ChatGPT plan' }).count()) failures.push('Install: once installed, Codex’s row doesn’t read "Installed · signed in with your ChatGPT plan"')
       await page.locator('.obin .pk', { hasText: 'Claude Code' }).click(); await page.waitForTimeout(1500)
       // B4: no developer tools: one row; Install runs Apple's installer and the row says so
       await page.route(/\/api\/machine$/, route => route.fulfill({ json: { versions: false } }))
@@ -399,11 +402,18 @@ try {
         if (!/Installing with Apple’s installer · this can take a few minutes/.test(await tools.innerText())) failures.push('Tools: the row doesn’t say "Installing with Apple’s installer · this can take a few minutes"')
       }
       await page.unroute(/\/api\/machine$/); await page.evaluate(() => window.dispatchEvent(new Event('focus'))); await page.waitForTimeout(800)
+      // Installed (sc-first-app-tools-done): the row says so with Ready, and Declar asks for the app in a turn of its own
+      if (!await page.locator('.obin .pk', { hasText: 'Installed by Apple’s installer' }).filter({ hasText: 'Ready' }).count()) failures.push('Tools: once installed, the row doesn’t read "Installed by Apple’s installer · Ready"')
+      if (!await page.locator('.ob .obturn', { hasText: 'Thanks. Next, your app: I keep its system in the app’s own folder, next to its code.' }).locator('.pk', { hasText: 'Choose another folder' }).count()) failures.push('Tools: no "Thanks. Next, your app" turn with the apps once installed')
       // B2: Choose another folder asks for the app's folder, and your answer is the path you picked
       const plain = join(home, 'Projects', 'picked-app')
       mkdirSync(plain, { recursive: true }); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: plain }); writeFileSync(join(plain, 'package.json'), '{"name":"picked-app"}')
-      let prompt
-      await page.route(/\/api\/choose-folder$/, route => { prompt = route.request().postDataJSON()?.prompt; route.fulfill({ json: { path: plain } }) })
+      let prompt, picks = 0
+      // A folder that isn't an app's says so by its name (sc-first-app-notapp), then the next pick is an app
+      const downloads = join(home, 'Downloads'); mkdirSync(downloads, { recursive: true })
+      await page.route(/\/api\/choose-folder$/, route => { prompt = route.request().postDataJSON()?.prompt; route.fulfill({ json: { path: picks++ ? plain : downloads } }) })
+      await page.locator('.obin .pk', { hasText: 'Choose another folder' }).click(); await page.waitForTimeout(1200)
+      if (!await page.getByText('Downloads isn’t an app’s project folder. Choose the folder that holds your app’s code.').count()) failures.push('Not an app: no "Downloads isn’t an app’s project folder. Choose the folder that holds your app’s code." (sc-first-app-notapp)')
       await page.locator('.obin .pk', { hasText: 'Choose another folder' }).click()
       await page.waitForTimeout(1500)
       if (prompt !== 'app') failures.push('Another folder: the folder window asks "' + prompt + '", not for the app’s folder')
@@ -483,7 +493,7 @@ try {
       const { page, server } = await start('data-longname', { width: 390, height: 844 }, home, { FAKE_CLAUDE_DELAY_MS: '6000' })
       await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1500)
       await page.locator('.obin .pk', { hasText: 'Start from references' }).click(); await page.waitForTimeout(2500)
-      const long = join(temp, 'a-very-long-reference-picture-name-from-dribbble-2025-final-final.png')
+      const long = join(temp, 'Screen_Shot_2025_12_15_at_22_10_33_reference_board_from_dribbble_final.png')
       writeFileSync(long, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
       const [chooser] = await Promise.all([page.waitForEvent('filechooser'), (async () => { await page.locator('.ob .bar button[aria-label="Add"]').click(); await page.locator('.d-menu.pm .it').first().click() })()])
       await chooser.setFiles(long); await page.waitForTimeout(800)
@@ -634,6 +644,8 @@ try {
         if (marks !== (way === 'figma' ? 1 : 3)) failures.push('First run ' + way + ': your message shows ' + marks + ' items with marks')
         await page.waitForURL(/#\/p\//, { timeout: 15000 }).catch(() => failures.push('First run ' + way + ': never opened the project'))
         if (seen && Date.now() - seen < 400) failures.push('First run ' + way + ': the acknowledgment showed under 400 ms')
+        // A .fig file reads on this Mac, and the work stage says so (sc-first-run-figma-working)
+        if (way === 'figma' && !await page.waitForFunction(() => /\.fig · read on this Mac · nothing changes until you apply/.test(document.querySelector('.f-figma-working')?.textContent ?? ''), null, { timeout: 10000, polling: 50 }).then(() => true, () => false)) failures.push('First run figma: the work stage doesn’t read "<file>.fig · read on this Mac · nothing changes until you apply"')
         if (!await page.locator('.d-you .shown').first().waitFor({ timeout: 8000 }).then(() => true, () => false)) failures.push('First run ' + way + ': the project conversation’s first message doesn’t show what you brought')
       }
       await page.close(); await stopped(server)

@@ -232,7 +232,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   }
   // Every start ends the same way (sc-first-run-handoff, build questions 15 Dec 16:30): the setup steps, then where the pick leads
   const destination = (way: Start | 'app') => way === 'library' ? 'the Library' : way === 'app' || way === 'starter' || repo ? name : starts[way].title
-  const handTo = (way: Start | 'app', answer: string) => way === 'figma' || way === 'references' ? (setAsk(way), setError('')) : way === 'blank' ? void startBlank() : void settle(way, answer, 'Setting up Declar, then I’ll open ' + destination(way) + '.')
+  const handTo = (way: Start | 'app', answer: string) => way === 'figma' || way === 'references' ? (setAsk(way), setError('')) : way === 'blank' ? void startBlank() : void settle(way, answer, 'Setting up ' + (way === 'library' && repo ? name : 'Declar') + ', then I’ll open ' + destination(way) + '.' + (way === 'library' ? (repo ? ' What you duplicate goes into ' + name + '.' : ' What you duplicate gets a folder of its own.') : ''))
   // Start blank ends on the empty system, never a dialog (build questions 15 Dec 17:45, 17:50): with no app Declar makes its folder
   // itself, ~/Projects/my-system (my-system-2 if taken), with no question; in an app, the empty system goes in the app's folder
   const later = agent === 'none' ? ' I’ll ask which agent to use when you first send me a message.' : ''
@@ -323,7 +323,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
       const opened = await api.open(path)
       setRepo(opened); setScan(await api.scan(opened.repo.id)); setStart(undefined); setResult(undefined); setStep(2)
     // The first run never says "Git" (rev 1002): a folder that isn't a repo asks for the app's project folder, as its row does
-    } catch (e) { const message = (e as Error).message; setError(/Git repository/.test(message) ? 'Choose your app’s project folder.' : message) } finally { setBusy(false) }
+    } catch (e) { const message = (e as Error).message; setError(/Git repository/.test(message) ? `${path.split('/').filter(Boolean).pop()} isn’t an app’s project folder. Choose the folder that holds your app’s code.` : message) } finally { setBusy(false) }
   }
   // The Mac's folder window asks for the app's folder (build questions 15 Dec 18:05, B2); the answer is the path you picked
   const choose = async () => { const picked = await api.chooseFolder('app').catch(() => ({ path: undefined })); if (picked.path) await openRepo(picked.path, true) }
@@ -381,7 +381,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     return <Pk key={e.id} mark={<AgentMark name={e.name} />} title={e.name} onClick={() => tryAgent(e.id)}
       line={waiting ? <><span className="d-dots"><i /><i /><i /><i /></span> Installing in Terminal · come back when it’s done</>
         : e.id === 'opencode' ? (s?.state === 'ready' ? `Found on ${here} · ` : '') + 'Any model provider, or local models with Ollama'
-        : s?.state === 'ready' ? `Found on ${here} · signed in with ${e.plan}` : s?.state === 'unavailable' ? `Not installed · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}` : `Not signed in · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}`}
+        : s?.state === 'ready' ? `${installing.includes(e.id) ? 'Installed' : 'Found on ' + here} · signed in with ${e.plan}` : s?.state === 'unavailable' ? `Not installed · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}` : `Not signed in · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}`}
       right={s?.state === 'ready' ? <Ok text="Ready" /> : <span className="d-btn on-window">{s?.state === 'unavailable' ? 'Install' : 'Sign in'}</span>} />
   }
   if (step >= 0) thread.push(...(!connections ? [<div key="look" className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
@@ -418,16 +418,20 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     thread.push(<You key="a1" text={agentName || 'Skip for now'} onClick={() => setStep(0)} />)
     // No developer tools (sc-first-app-tools-needed, then sc-first-app-tools; build questions 15 Dec 18:05, B4): one row; Install runs Apple's installer and the row
     // says so with the dots; the tools are checked again when the window comes back, then the app question
-    thread.push(<Say key="q2" text={step === 1 && !versions ? (agentName ? `${agentName} it is, on your own sign-in. Next, your app` : 'Next, your app') + '. Declar needs Apple’s command line tools to keep versions of it.' : q2}>{step === 1 && !versions && <Pick label="Apple’s command line tools">
-      <Pk mark={<Icon name="terminal-window" />} title="Command line tools"
-        line={toolsInstalling ? 'Installing with Apple’s installer · this can take a few minutes' : 'Not installed · Apple’s free installer, a few minutes'}
-        right={toolsInstalling ? <span className="cst2"><span className="d-dots"><i /><i /><i /><i /></span></span> : <span className="d-btn on-window">Install</span>}
-        onClick={() => { if (/Mac/.test(navigator.platform)) { setToolsInstalling(true); void api.installTools() } else window.open('https://git-scm.com/downloads', '_blank', 'noreferrer') }} />
-    </Pick>}
-      {step === 1 && versions && <Pick label={`Apps on ${here}`}>
+    // Once installed (sc-first-app-tools-done) the row reads "Installed by Apple's installer · Ready" and Declar asks for the app
+    // in a turn of its own
+    const tools = (step === 1 && !versions) || (toolsInstalling && versions), toolsDone = toolsInstalling && versions
+    const apps = step === 1 && versions && <><Pick label={`Apps on ${here}`}>
       {(repos || []).slice(0, 3).map(r => <Pk key={r.id} mark={<RepoTile />} title={r.name} line={home(r.path) + (r.stack ? ' · ' + r.stack : '')} right={r.id === best ? REC : undefined} disabled={busy} onClick={() => void openRepo(r.path)} />)}
       <Pk mark={<Tile icon="folder-plus" color={tileColor.repo} />} title="Choose another folder" line="Your app’s project folder" disabled={busy} onClick={() => void choose()} />
-    </Pick>}{step === 1 && <button className="d-btn skip" disabled={busy} onClick={lookAround}>Skip for now, look around first</button>}</Say>)
+    </Pick><button className="d-btn skip" disabled={busy} onClick={lookAround}>Skip for now, look around first</button></>
+    thread.push(<Say key="q2" text={tools ? (agentName ? `${agentName} it is, on your own sign-in. Next, your app` : 'Next, your app') + '. Declar needs Apple’s command line tools to keep versions of it.' : q2}>{tools ? <Pick label="Apple’s command line tools">
+      <Pk mark={<Icon name="terminal-window" />} title="Command line tools"
+        line={toolsDone ? 'Installed by Apple’s installer' : toolsInstalling ? 'Installing with Apple’s installer · this can take a few minutes' : 'Not installed · Apple’s free installer, a few minutes'}
+        right={toolsDone ? <Ok text="Ready" /> : toolsInstalling ? <span className="cst2"><span className="d-dots"><i /><i /><i /><i /></span></span> : <span className="d-btn on-window">Install</span>}
+        onClick={toolsDone ? undefined : () => { if (/Mac/.test(navigator.platform)) { setToolsInstalling(true); void api.installTools() } else window.open('https://git-scm.com/downloads', '_blank', 'noreferrer') }} />
+    </Pick> : apps}{tools && !toolsDone && step === 1 && <button className="d-btn skip" disabled={busy} onClick={lookAround}>Skip for now, look around first</button>}</Say>)
+    if (toolsDone) thread.push(<Say key="q2b" text="Thanks. Next, your app: I keep its system in the app’s own folder, next to its code. Which app?">{apps}</Say>)
   }
   const steps = handoff && setup && <>
     <You key="a3s" text={handoff.you} onClick={back2} />
