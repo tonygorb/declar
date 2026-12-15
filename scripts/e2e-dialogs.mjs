@@ -61,11 +61,13 @@ try {
       // The buttons stay pinned while a short window scrolls the body under them (sticky, by design), so they don't count
       const parts = [...dialog.querySelectorAll('.fl2, .note, :scope > .acts, .d-err')].filter(el => getComputedStyle(el).position !== 'sticky').map(el => ({ el, r: el.getBoundingClientRect() })).filter(p => p.r.width && p.r.height)
       const over = parts.flatMap((p, i) => parts.slice(i + 1).filter(q => !p.el.contains(q.el) && !q.el.contains(p.el) && p.r.left < q.r.right - 0.5 && q.r.left < p.r.right - 0.5 && p.r.top < q.r.bottom - 0.5 && q.r.top < p.r.bottom - 0.5).map(q => p.el.className + ' over ' + q.el.className))
-      return { top: d.top, bottom: d.bottom, acts: a ? a.bottom : undefined, scrolls: body ? body.scrollHeight > body.clientHeight + 1 : false, view: innerHeight, over }
+      return { left: d.left, right: d.right, vw: innerWidth, top: d.top, bottom: d.bottom, acts: a ? a.bottom : undefined, scrolls: body ? body.scrollHeight > body.clientHeight + 1 : false, view: innerHeight, over }
     })
     if (!box) failures.push(`${width}x${height} ${name}: no dialog`)
     else {
       if (box.top < 0 || box.bottom > box.view + 0.5) failures.push(`${width}x${height} ${name}: runs past the window (${Math.round(box.top)}..${Math.round(box.bottom)} of ${box.view})`)
+      // Sideways too: on a phone a dialog is a bottom sheet the window's width (phone.css), never wider than the window
+      if (box.left < -0.5 || box.right > box.vw + 0.5) failures.push(`${width}x${height} ${name}: runs past the window sideways (${Math.round(box.left)}..${Math.round(box.right)})`)
       if (box.acts === undefined || box.acts > box.view + 0.5) failures.push(`${width}x${height} ${name}: its buttons are out of view`)
       if (box.over.length) failures.push(`${width}x${height} ${name}: overlaps: ${box.over.join('; ')}`)
       if (name === 'Clone from GitHub' && !box.scrolls) failures.push(`${width}x${height} ${name}: the 200 repos don't scroll in the body`)
