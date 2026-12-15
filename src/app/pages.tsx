@@ -103,7 +103,7 @@ export const NewProjectButton = ({ onClick }: { onClick: () => void }) =>
 export function Projects({ projects, trash = 0, onNew, context, onContext }: { projects: Project[]; /** In Trash: the header's quiet "Trash · N" button, only while there are any (D099, card 13 Dec 22:15) */ trash?: number; onNew: () => void
   /** The project whose menu is open, and how to open it: at the pointer, or under the ... when at is left out */ context?: string; onContext: (project: Project, at: { x: number; y: number } | undefined, from: HTMLElement) => void }) {
   const head = <div className="prow"><h1>Projects</h1>{trash > 0 && <button className="d-btn quiet" onClick={() => go({ page: 'trash' })}><Icon name="trash" size={14} />Trash · {trash.toLocaleString('en-US')}</button>}</div>
-  if (!projects.length) return <div className="ppage">{head}<Empty icon="folder-simple" text="Open a repo to start, or look around Declar Starter." action="New project" onAction={onNew} /></div>
+  if (!projects.length) return <div className="ppage">{head}<Empty icon="folder-simple" text="No projects yet." action="New project" onAction={onNew} /></div>
   return <div className="ppage">{head}<div className="pgrid">
     <button className="gcard new" onClick={onNew}><div className="gt"><Icon name="plus" size={20} /></div><b>New project</b><small>Blank, or from code, Figma, the Library or references</small></button>
     {projects.map(project => <div className={cx('gcard', context === project.id && 'is-hover')} key={project.id} style={{ position: 'relative' }}
@@ -114,7 +114,7 @@ export function Projects({ projects, trash = 0, onNew, context, onContext }: { p
       </a>
       <button className="d-ib more" aria-label={'More for ' + project.title} aria-haspopup="menu" aria-expanded={context === project.id}
         onClick={event => onContext(project, undefined, event.currentTarget)}><Icon name="dots-three" /></button>
-      <b>{project.title}</b><small>{isExample(project.id) && !isPublic ? 'Example · read-only' : <>{project.pending > 0 && <><span className="d-status">{project.pending} pending</span>{' · '}</>}{home(project.path)}{project.opened ? ' · ' + ago(project.opened) : ''}</>}</small>
+      <b>{project.title}</b><small>{project.pending > 0 && <><span className="d-status">{project.pending} pending</span>{' · '}</>}{home(project.path)}{project.opened ? ' · ' + ago(project.opened) : ''}</small>
     </div>)}
   </div></div>
 }

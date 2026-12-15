@@ -193,10 +193,14 @@ try {
     await homeless.goto(skipUrl + '/#/'); await homeless.waitForTimeout(2500)
     const text = await homeless.evaluate(() => document.querySelector('main')?.innerText ?? '')
     if (/Couldn.t open|isn.t a Git repo/.test(text) || !/Start a design system/.test(text)) failures.push('Home outside a Git repo: ' + JSON.stringify(text.slice(0, 80)) + ', not Start a design system')
-    // Declar Starter opens from the sidebar with no repo anywhere (QA 15 Dec: it said Couldn't open)
-    await homeless.locator('.d-side').getByText('Declar Starter').first().click(); await homeless.waitForTimeout(2000)
-    const starter = await homeless.evaluate(() => document.querySelector('main')?.innerText ?? '')
-    if (/Couldn.t open|isn.t a Git repo/.test(starter) || !/Declar Starter/.test(starter)) failures.push('Declar Starter without a repo: ' + JSON.stringify(starter.slice(0, 80)))
+    // No Declar Starter for a new person (card 15 Dec 13:26): not on Home, not in the sidebar, not on Projects;
+    // with no projects the sidebar has no Projects label, and Projects reads sc-states-2's line with New project
+    const side = await homeless.evaluate(() => document.querySelector('.d-side')?.innerText ?? '')
+    if (/Declar Starter/.test(side + text)) failures.push('Fresh run: Declar Starter on Home or in the sidebar')
+    if (await homeless.locator('.d-side .lbl', { hasText: 'Projects' }).count()) failures.push('Fresh run: the sidebar shows a Projects label with no projects')
+    await homeless.goto(skipUrl + '/#/projects'); await homeless.waitForTimeout(1500)
+    const empty = await homeless.evaluate(() => document.querySelector('main')?.innerText ?? '')
+    if (/Declar Starter|Example/.test(empty) || !/No projects yet\./.test(empty) || !await homeless.locator('main .d-empty button', { hasText: 'New project' }).count()) failures.push('Projects with none: ' + JSON.stringify(empty.slice(0, 80)) + ', not "No projects yet." with New project')
     // Outside agents with no repo of yours says to open a project first, never Unknown route
     await homeless.goto(skipUrl + '/#/settings/outside-agents'); await homeless.waitForTimeout(2000)
     const agents = await homeless.evaluate(() => document.querySelector('main')?.innerText ?? document.body.innerText)

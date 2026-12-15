@@ -257,7 +257,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
     thread.push(<Say key="q3" text={step >= 3 ? 'How do you want to start?' : q3}>{step === 2 && <><Pick label="Pick a start">
       {(['code', 'library', 'figma', 'references'] as const).filter(way => way !== 'code' || !!scan?.file).map((way, i) =>
         <Pk key={way} mark={starts[way].mark()} title={starts[way].title} line={starts[way].line.replace('the repo', name)} right={i === 0 && way === 'code' ? REC : undefined} disabled={busy} onClick={() => void begin(way)} />)}
-    </Pick>{!repo.initialized && <button className="d-btn skip" onClick={() => void begin('starter')}>Skip for now, start with Declar Starter</button>}</>}</Say>)
+    </Pick>{!repo.initialized && <button className="d-btn skip" disabled={busy} onClick={() => void skipRepo()}>Skip for now</button>}</>}</Say>)
   }
   if (step >= 3 && start === 'code') {
     thread.push(<You key="a3" text="Import from code" onClick={() => setStep(2)} />)
