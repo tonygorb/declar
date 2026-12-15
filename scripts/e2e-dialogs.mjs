@@ -225,8 +225,8 @@ try {
   // scrolls as the whole pane (its bar at the window's edge) and never flips between overflowing and not (QA 15 Dec).
   {
     const hPort = port + 64, hUrl = 'http://127.0.0.1:' + hPort
-    const start = async (dir, size) => {
-      const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(hPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, dir) }, stdio: 'ignore' })
+    const start = async (dir, size, cwd = home) => {
+      const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(hPort)], { cwd, env: { ...env, DECLAR_DATA_DIR: join(temp, dir) }, stdio: 'ignore' })
       for (let i = 0; i < 50; i++) { try { await fetch(hUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
       const page = await browser.newPage({ viewport: size })
       await page.addInitScript(() => {
@@ -286,6 +286,40 @@ try {
       const hashes = [...new Set(log.map(([, , hash]) => hash))]
       if (hashes.some(hash => hash === '#/')) failures.push('Handoff: the Library pick went through Home (' + hashes.join(' ') + ')')
       if (rows.length < 2 || rows.some((t, i) => i && t - rows[i - 1] < 560) || !app || app - rows.at(-1) < 1450) failures.push('Handoff: the Library’s steps at ' + JSON.stringify(rows) + ' and the app at ' + app + ', not one per 600 ms then 1.5 s')
+      await page.close(); server.kill()
+    }
+    // Import from code (sc-first-run-done): its steps tick one per 600 ms before the result and Open; Open cross-fades straight
+    // into the project's Overview, which arrives with the fade-up (build questions 15 Dec 16:30)
+    {
+      // An app with shadcn's styles, Declar started in it: the first run's Best fit
+      const styled = join(home, 'Projects', 'styled-app')
+      mkdirSync(join(styled, 'src', 'app'), { recursive: true })
+      execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: styled })
+      writeFileSync(join(styled, 'src', 'app', 'globals.css'), readFileSync(join(root, 'tests/fixtures/shadcn/globals.css'), 'utf8'))
+      const { page, server } = await start('data-handoff3', { width: 1440, height: 900 }, styled)
+      const rowsWithStyles = page.locator('.obin .pk:not(:disabled)')
+      let found = false
+      for (let i = 0; i < Math.min(3, await rowsWithStyles.count() - 1) && !found; i++) {
+        await rowsWithStyles.nth(i).click(); await page.waitForTimeout(1200)
+        found = !!await page.locator('.obin .pk', { hasText: 'Import from code' }).count()
+        if (!found) { await page.locator('.obyou').last().click(); await page.waitForTimeout(800) }
+      }
+      if (!found) failures.push('Import from code: no app with styles on the first run')
+      else {
+        await page.evaluate(() => { window.__log = [] })
+        await page.locator('.obin .pk', { hasText: 'Import from code' }).click()
+        const open = page.locator('.obacts .d-btn.primary')
+        await open.waitFor({ timeout: 30000 }).catch(() => failures.push('Import from code: no Open after the result'))
+        const { rows } = await read(page)
+        if (rows.length < 2 || rows.some((t, i) => i && t - rows[i - 1] < 560)) failures.push('Import from code: steps at ' + JSON.stringify(rows) + ' ms, not one per 600 ms')
+        await page.evaluate(() => { window.__log = [] })
+        await open.click(); await page.waitForURL(/#\/p\//, { timeout: 10000 }).catch(() => failures.push('Import from code: Open didn’t open the project'))
+        const arrived = await page.locator('.body.arrive').waitFor({ timeout: 5000 }).then(() => true, () => false)
+        await page.waitForTimeout(400)
+        const hashes = [...new Set((await page.evaluate(() => window.__log)).map(([, , hash]) => hash))]
+        if (hashes.includes('#/')) failures.push('Import from code: Open went through Home (' + hashes.join(' ') + ')')
+        if (!arrived) failures.push('Import from code: the Overview doesn’t arrive with the fade-up')
+      }
       await page.close(); server.kill()
     }
   }
