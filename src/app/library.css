@@ -46,7 +46,7 @@
 .rfs .rf .rt img { width: 100%; height: 100%; object-fit: cover; }
 .rfs .rf > div { flex: 1; min-width: 0; } .rfs .rf b { display: block; font: var(--type-body-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rfs .rf small { font: var(--type-label); color: var(--ink-3); }
 .rfs .rf .rx { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--ink-3); flex: none; } .rfs .rf .rx:hover { background: var(--hover); color: var(--ink); }
-.rfs .radd { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 44px; border-radius: var(--r-object); background: var(--window); color: var(--ink-3); }
+.rfs .radd { display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; height: 44px; border-radius: var(--r-object); background: var(--window); color: var(--ink-3); }
 .rfs .radd input { flex: 1; min-width: 0; font: var(--type-body); } .rfs .radd input::placeholder { color: var(--ink-3); }
 .rfs.drop .radd { box-shadow: inset 0 0 0 1.5px var(--ink); }
 /* The folder row's menu (frame new-project-source) */

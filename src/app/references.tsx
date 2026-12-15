@@ -158,7 +158,7 @@ export function ReferencesDialog({ initial, seed, close, onBack, onDraft }: { in
             const pasted = event.clipboardData.getData('text')
             if (!text.trim() && linkReference(pasted)) { event.preventDefault(); addLink(pasted) }
           }} />
-        <button className="d-btn quiet" style={{ height: 28 }} onClick={() => file.current?.click()} disabled={room < 1}>Add image</button>
+        <button className="d-btn quiet" style={{ height: 28 }} onClick={() => file.current?.click()} disabled={room < 1}>Add files</button>
         <input ref={file} type="file" accept="image/*,application/pdf,.pdf" multiple hidden onChange={event => { void addImages([...(event.target.files || [])]); event.target.value = '' }} /></label>
     </div>
     <div className="dlab">Into</div>
