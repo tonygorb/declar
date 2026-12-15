@@ -347,7 +347,8 @@ export function Dialog({ title, lede, icon, width = 520, danger, close, children
     if (field) field.focus(); else box.current?.focus()
     return () => document.removeEventListener('keydown', key)
   }, [close])
-  // On the body, so a dialog opened from inside a page centers on the window, as every dialog frame draws it (sc-review-add)
+  // On the app's root (.d, which carries the theme and the frame-scoped design styles), so a dialog opened from inside a page
+  // centers on the window, as every dialog frame draws it (sc-review-add)
   return createPortal(<div ref={scrim} className="scrim" onPointerDown={event => { if (event.target === event.currentTarget) close() }}>
     <div ref={box} tabIndex={-1} className={cx('d-dialog', icon && 'has-head')} data-danger={danger ? '1' : undefined} style={{ width }} role="dialog" aria-modal="true" aria-label={title}>
       {head ?? <>
@@ -359,7 +360,7 @@ export function Dialog({ title, lede, icon, width = 520, danger, close, children
           is the .dbody, which scrolls with the overlay scrollbar when the window is too short */}
       {(() => { const { body, acts, own } = splitActs(children); return <>{own ? body : <div className="dbody">{body}</div>}{acts}</> })()}
     </div>
-  </div>, document.body)
+  </div>, document.querySelector('.d') ?? document.body)
 }
 
 
