@@ -178,7 +178,8 @@ function App() {
     if (!projectId || (!isPublic && !boot?.onboarded)) return
     const known = projects.find(p => p.id === projectId)
     // Opening a project remembers it, so it moves to the top of Projects
-    const open = known && !isPublic ? api.open(known.path) : api.workspace(projectId)
+    // Declar Starter has no folder: it opens from memory, read-only, never by path (QA 15 Dec: Couldn't open after skipping the repo)
+    const open = known && !isPublic && !isExample(projectId) ? api.open(known.path) : api.workspace(projectId)
     void open.then(next => { setWorkspace(next); setLoadError(''); void loadProjects() }).catch(e => setLoadError((e as Error).message))
   }, [projectId, boot?.onboarded])
 
@@ -632,8 +633,10 @@ function App() {
     let body: ReactNode
     // Outside agents is the agents list itself (D082): the repo row, each agent with Connect, What agents can do. An app kept
     // separate (Connect an app › Keep it separate, D074) is the same page with the app as its row (sc-connect-app-done).
-    const outsideRepo = connecting && projects.some(p => p.id === connecting) ? connecting : projects[0]?.id
-    const outside = outsideRepo ? <ConnectDialog key={outsideRepo} projects={projects} initial={outsideRepo} close={() => undefined}
+    // Declar Starter has no repo, so an agent's config has nowhere to go: it is never the row (QA 15 Dec: Unknown route)
+    const repos = projects.filter(p => !isExample(p.id))
+    const outsideRepo = connecting && repos.some(p => p.id === connecting) ? connecting : repos[0]?.id
+    const outside = outsideRepo ? <ConnectDialog key={outsideRepo} projects={repos} initial={outsideRepo} close={() => undefined}
       onDrafted={(id, proposal) => { void refresh(); go({ page: 'project', id, area: 'changes', view: 'all', entry: proposal }) }} />
       : <p className="note">Open a project first. An agent’s config goes in a project’s repo.</p>
     if (route.page === 'settings' && route.tab === 'outside-agents' && route.sub === 'connect' && connectingApp) {

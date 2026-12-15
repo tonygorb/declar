@@ -193,7 +193,26 @@ try {
     await homeless.goto(skipUrl + '/#/'); await homeless.waitForTimeout(2500)
     const text = await homeless.evaluate(() => document.querySelector('main')?.innerText ?? '')
     if (/Couldn.t open|isn.t a Git repo/.test(text) || !/Start a design system/.test(text)) failures.push('Home outside a Git repo: ' + JSON.stringify(text.slice(0, 80)) + ', not Start a design system')
+    // Declar Starter opens from the sidebar with no repo anywhere (QA 15 Dec: it said Couldn't open)
+    await homeless.locator('.d-side').getByText('Declar Starter').first().click(); await homeless.waitForTimeout(2000)
+    const starter = await homeless.evaluate(() => document.querySelector('main')?.innerText ?? '')
+    if (/Couldn.t open|isn.t a Git repo/.test(starter) || !/Declar Starter/.test(starter)) failures.push('Declar Starter without a repo: ' + JSON.stringify(starter.slice(0, 80)))
+    // Outside agents with no repo of yours says to open a project first, never Unknown route
+    await homeless.goto(skipUrl + '/#/settings/outside-agents'); await homeless.waitForTimeout(2000)
+    const agents = await homeless.evaluate(() => document.querySelector('main')?.innerText ?? document.body.innerText)
+    if (/Unknown route|Looking at this repo/.test(agents) || !/Open a project first/.test(agents)) failures.push('Outside agents with no repo: ' + JSON.stringify(agents.slice(0, 120)))
     await homeless.close(); skipServer.kill()
+  }
+  // Every button with only an icon is square (c-controls); Outside agents' repo chevron was a pill (QA 15 Dec)
+  {
+    const icons = await browser.newPage({ viewport: { width: 1440, height: 900 } }), off = []
+    for (const at of ['/#/settings/outside-agents', '/#/settings/profile', '/#/settings/agents', '/#/', '/#/projects', '/#/library', '/#/p/' + seeded + '/overview', '/#/p/' + seeded + '/color/tokens', '/#/p/' + seeded + '/changes']) {
+      await icons.goto(url + at); await icons.waitForTimeout(1500)
+      off.push(...await icons.evaluate(at => [...document.querySelectorAll('button.d-btn, a.d-btn, button.d-ib')].filter(el => !el.innerText.trim() && el.querySelector('svg'))
+        .map(el => { const r = el.getBoundingClientRect(); return r.width && Math.abs(r.width - r.height) > 1 ? at + ' ' + (el.getAttribute('aria-label') || el.className) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) : '' }).filter(Boolean), at))
+    }
+    if (off.length) failures.push('Icon-only buttons not square: ' + off.join('; '))
+    await icons.close()
   }
   // On a phone every pending change keeps Reject and Apply change in its bar (sc-phone-change): a code change and an
   // outside agent's draft too, whose heads hide their actions on a phone

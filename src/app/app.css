@@ -10,6 +10,8 @@ html, body { margin: 0; background: var(--page); }
 :where(.d button, .d a):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--r-inner); }
 /* A first-run choice the app focused for Tab and screen readers shows no ring until the person moves focus (firstrun.tsx) */
 .d .pk[data-moved]:focus-visible { outline: none; }
+/* A button with only an icon is square and round, as c-controls draws icon buttons (QA 15 Dec: the repo chevron was a pill) */
+.d-btn.sq { aspect-ratio: 1; padding: 0; justify-content: center; }
 .d .d-btn:disabled { opacity: .4; }
 
 /* The composer's text area fills the design's .ta line */

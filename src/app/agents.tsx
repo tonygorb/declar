@@ -131,7 +131,7 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
   return <div className="cdpage"><p className="lede">Agents you already code with can use your system. Their drafts wait in Changes for you.</p>
     <div className="repo"><span className="oi"><RepoTile /></span>
       <div><b>{project?.title || project?.name}</b><small>{project ? home(project.path) : ''} · {status && !status.agents.some(agent => agent.state !== 'off') && repoId !== initial ? 'no outside agents yet' : 'the agent’s config goes in this repo'}</small></div>
-      {projects.length > 1 && <span style={{ position: 'relative' }}><button className="d-btn on-window" aria-label="Change repo" aria-expanded={picking} onClick={() => setPicking(!picking)}><Icon name="caret-down" size={12} /></button>
+      {projects.length > 1 && <span style={{ position: 'relative' }}><button className="d-btn on-window sq" aria-label="Change repo" aria-expanded={picking} onClick={() => setPicking(!picking)}><Icon name="caret-down" size={12} /></button>
         {picking && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 36, width: 220, zIndex: 3 }} close={() => setPicking(false)}>
           {projects.map(p => <button key={p.id} className="it" onClick={() => { setRepoId(p.id); setPicking(false) }}><Icon name={p.id === repoId ? 'check' : 'folder-simple'} /><span>{p.title || p.name}</span></button>)}</Popover>}</span>}</div>
     <div className="alist" data-cdlg="1">{status ? status.agents.map(row) : <div className="d-banner"><span className="d-dots"><i /><i /><i /><i /></span><span>Looking at this repo…</span></div>}</div>
