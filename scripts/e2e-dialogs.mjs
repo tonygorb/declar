@@ -375,6 +375,98 @@ try {
       if (kimi.secondStarts < kimi.firstEnds) failures.push('Typed model "kimi": the second turn starts at ' + kimi.secondStarts + ' ms, before the first ends at ' + kimi.firstEnds + ' ms')
       await page.close(); await stopped(server)
     }
+    // Step 5, the first run's edge branches (build questions 15 Dec 18:05, 19:15; sc-first-agent-install, sc-first-app-other,
+    // sc-first-app-tools, sc-first-setup-failed, sc-blank-overview-agent-ask)
+    {
+      const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(hPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-edges') }, stdio: 'ignore' })
+      for (let i = 0; i < 50; i++) { try { await fetch(hUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+      // A2: an agent that isn't here: Install has Terminal run its official install, then its sign-in
+      let signedOut = false, signIn
+      await page.route(/\/api\/connections$/, async route => { const real = await (await route.fetch()).json(); route.fulfill({ json: { ...real, codex: { state: 'unavailable' }, claude: signedOut ? { state: 'signed-out' } : real.claude } }) })
+      await page.route(/\/api\/sign-in$/, route => { signIn = route.request().postDataJSON(); route.fulfill({ json: { command: '', opened: false } }) })
+      await page.goto(hUrl + '/'); await page.getByText('Get started').click({ timeout: 10000 }); await page.waitForTimeout(600)
+      await page.keyboard.type('Tester'); await page.keyboard.press('Enter'); await page.waitForTimeout(1500)
+      await page.locator('.obin .pk', { hasText: 'Codex' }).click(); await page.waitForTimeout(600)
+      if (!signIn?.install || signIn.tool !== 'codex') failures.push('Install: Terminal isn’t asked to install Codex first (' + JSON.stringify(signIn) + ')')
+      if (!await page.locator('.obin .pk', { hasText: 'Installing in Terminal' }).count()) failures.push('Install: the row doesn’t say "Installing in Terminal"')
+      await page.locator('.obin .pk', { hasText: 'Claude Code' }).click(); await page.waitForTimeout(1500)
+      // B4: no developer tools: one row; Install runs Apple's installer and the row says so
+      await page.route(/\/api\/machine$/, route => route.fulfill({ json: { versions: false } }))
+      await page.route(/\/api\/install-tools$/, route => route.fulfill({ json: { opened: true } }))
+      await page.evaluate(() => window.dispatchEvent(new Event('focus'))); await page.waitForTimeout(800)
+      const tools = page.locator('.obin .pk', { hasText: 'Command line tools' })
+      if (!await tools.count()) failures.push('Tools: no "Command line tools" row (sc-first-app-tools)')
+      else {
+        if (!/Not installed · Apple’s free installer, a few minutes/.test(await tools.innerText()) || !await tools.locator('.d-btn', { hasText: 'Install' }).count()) failures.push('Tools: before Install the row isn’t sc-first-app-tools-needed')
+        await tools.click(); await page.waitForTimeout(300)
+        if (!/Installing with Apple’s installer · this can take a few minutes/.test(await tools.innerText())) failures.push('Tools: the row doesn’t say "Installing with Apple’s installer · this can take a few minutes"')
+      }
+      await page.unroute(/\/api\/machine$/); await page.evaluate(() => window.dispatchEvent(new Event('focus'))); await page.waitForTimeout(800)
+      // B2: Choose another folder asks for the app's folder, and your answer is the path you picked
+      const plain = join(home, 'Projects', 'picked-app')
+      mkdirSync(plain, { recursive: true }); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: plain }); writeFileSync(join(plain, 'package.json'), '{"name":"picked-app"}')
+      let prompt
+      await page.route(/\/api\/choose-folder$/, route => { prompt = route.request().postDataJSON()?.prompt; route.fulfill({ json: { path: plain } }) })
+      await page.locator('.obin .pk', { hasText: 'Choose another folder' }).click()
+      await page.waitForTimeout(1500)
+      if (prompt !== 'app') failures.push('Another folder: the folder window asks "' + prompt + '", not for the app’s folder')
+      // (the scratch HOME isn't under /Users, so the path shows whole here; on a Mac it reads ~/Projects/picked-app)
+      if (!await page.locator('.ob .obyou', { hasText: /\/Projects\/picked-app$/ }).count()) failures.push('Another folder: your answer isn’t the path you picked: ' + JSON.stringify(await page.locator('.ob .obyou').allInnerTexts()) + ' ' + JSON.stringify(await page.locator('.ob .d-note').allInnerTexts()))
+      await page.close(); await stopped(server)
+    }
+    {
+      // E2: a setup step that fails says what failed on its row, one plain sentence and Try again, which reruns only what didn't finish
+      const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(hPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-setup-fail') }, stdio: 'ignore' })
+      for (let i = 0; i < 50; i++) { try { await fetch(hUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+      let signedOut = false
+      await page.route(/\/api\/connections$/, async route => { const real = await (await route.fetch()).json(); route.fulfill({ json: signedOut ? { ...real, claude: { state: 'signed-out' } } : real }) })
+      await page.goto(hUrl + '/'); await page.getByText('Get started').click({ timeout: 10000 }); await page.waitForTimeout(600)
+      await page.keyboard.type('Tester'); await page.keyboard.press('Enter'); await page.waitForTimeout(1500)
+      await page.locator('.obin .pk', { hasText: 'Claude Code' }).click(); await page.waitForTimeout(1200)
+      await page.getByText('Skip for now, look around first').click(); await page.waitForTimeout(1200)
+      signedOut = true
+      await page.getByText('Skip for now, open Home').click()
+      const banner = page.locator('.ob .d-banner', { hasText: 'Claude Code isn’t signed in on this Mac any more. Sign in to it, then try again.' })
+      if (!await banner.waitFor({ timeout: 8000 }).then(() => true, () => false)) failures.push('Setup failed: no banner with what failed (sc-first-setup-failed)')
+      else {
+        if (!await page.locator('.ob .d-steps li.no', { hasText: 'Checked Claude Code' }).count()) failures.push('Setup failed: the failed step’s row doesn’t say so')
+        signedOut = false
+        await banner.getByRole('button', { name: 'Try again' }).click()
+        await page.waitForURL(/#\/(home)?$|#\/$/, { timeout: 15000 }).catch(() => undefined)
+        const names = await page.locator('.ob .d-steps li', { hasText: 'Saved your name' }).count()
+        if (names > 1) failures.push('Setup failed: Try again reran a step that had finished')
+        if (!await page.locator('.home, main.page').first().waitFor({ timeout: 10000 }).then(() => true, () => false)) failures.push('Setup failed: Try again didn’t go on to Home')
+      }
+      await page.close(); await stopped(server)
+    }
+    {
+      // The first message with no agent (sc-blank-overview-agent-ask): yours shows, Declar asks which agent with the ones found
+      // as buttons, the blank turn's ways are gone, and the one you pick runs it
+      const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(hPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-agent-ask') }, stdio: 'ignore' })
+      for (let i = 0; i < 50; i++) { try { await fetch(hUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+      await page.goto(hUrl + '/'); await page.getByText('Get started').click({ timeout: 10000 }); await page.waitForTimeout(600)
+      await page.keyboard.type('Tester'); await page.keyboard.press('Enter'); await page.waitForTimeout(1500)
+      await page.getByText('Skip for now, pick one when I need it').click(); await page.waitForTimeout(1200)
+      await page.getByText('Skip for now, look around first').click(); await page.waitForTimeout(1200)
+      await page.locator('.obin .pk', { hasText: 'Start blank' }).click()
+      await page.waitForURL(/#\/p\//, { timeout: 15000 }).catch(() => failures.push('Agent ask: never opened the project'))
+      await page.waitForTimeout(1500)
+      await page.locator('.d-comp textarea').fill('Make it calm, with warm grays.'); await page.keyboard.press('Enter')
+      const ask = page.locator('.d-thread .d-turn', { hasText: 'Which agent should I use for this? I run the one you pick on your own plan.' })
+      if (!await ask.waitFor({ timeout: 5000 }).then(() => true, () => false)) failures.push('Agent ask: Declar doesn’t ask which agent')
+      else {
+        if (!await page.locator('.d-thread .d-you', { hasText: 'Make it calm, with warm grays.' }).count()) failures.push('Agent ask: your message isn’t in the conversation')
+        if (await page.locator('.d-thread .d-turn', { hasText: 'is empty. Tell me the look' }).locator('button').count()) failures.push('Agent ask: the blank turn keeps its buttons (D108)')
+        const agents = await ask.locator('.d-next button').allInnerTexts()
+        if (!agents.length || !agents.includes('Claude Code')) failures.push('Agent ask: the buttons are ' + JSON.stringify(agents))
+        await ask.locator('.d-next button').first().click()
+        if (!await page.locator('.d-thread .d-turn', { hasText: 'Which agent should I use' }).waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false) && await page.locator('.d-thread .d-you', { hasText: 'Make it calm' }).count() !== 1) failures.push('Agent ask: picking an agent doesn’t run your message')
+      }
+      await page.close(); await stopped(server)
+    }
     // D109 (first run): + holds Add files alone, is grayed before the way step, and at the way step the file picks the way
     {
       const { page, server } = await start('data-plus', { width: 1440, height: 900 })

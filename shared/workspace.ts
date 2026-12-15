@@ -7,6 +7,14 @@ export type Provider = typeof providers[number]
 export const providerNames = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', grok: 'Grok Build' } as const satisfies Record<Provider, string>
 // What each agent's own sign-in is, run in a terminal on the person's account
 export const signInCommands = { claude: 'claude auth login', codex: 'codex login', opencode: 'opencode auth login', grok: 'grok login', github: 'gh auth login --web' } as const
+/** Each agent's official install command (build questions 15 Dec 18:05, A2; checked against each one's docs that day) */
+export const installCommands = {
+  claude: 'curl -fsSL https://claude.ai/install.sh | bash', codex: 'npm install -g @openai/codex',
+  opencode: 'curl -fsSL https://opencode.ai/v2/install | bash', grok: 'curl -fsSL https://x.ai/cli/unified/install.sh | bash'
+} as const
+/** What Terminal runs for an agent: its sign-in, after its install when it isn't on this computer yet */
+export const terminalCommand = (tool: keyof typeof signInCommands, install = false) =>
+  (install && tool in installCommands ? installCommands[tool as keyof typeof installCommands] + ' && ' : '') + signInCommands[tool]
 // The name is Declar's own, asked in the first run and kept on this computer (D063); the photo is one the person added here.
 // GitHub is optional: it brings only its photo (when none is added here) and Publish.
 // noAgent: the agent question was skipped in the first run (D068); Declar asks for one the first time a message is sent

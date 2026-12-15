@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import './fonts.css'
 import { modesOf, writeCss } from '../../shared/system.ts'
 import { starterSystem } from '../../shared/starter.ts'
-import { blankTurn, defaultProfile, providerNames, type Boot, type ChatMessage, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
+import { blankTurn, defaultProfile, providerNames, providers, type Boot, type ChatMessage, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, readRepos } from '../api.ts'
 import { AgentDraft, ConnectDialog } from './agents.tsx'
 import { ConnectApp, homeLine } from './connect-app.tsx'
@@ -21,7 +21,7 @@ import { ChangePage, allMerged, ChangesPage, changesApi, isPlainChange, useMerge
 import { PublishDialog } from './publish.tsx'
 import { FileImportProposal, ImportDialog, ImportRunThread, ImportWorking, fileImportApi, useFileImport } from './figma.tsx'
 import { FirstRun, Welcome, type Brought } from './firstrun.tsx'
-import { Icon } from './icons.tsx'
+import { AgentMark, Icon } from './icons.tsx'
 import { GuidesPage } from './guides.tsx'
 import { CloneDialog } from './source.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, QuestionCard, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
@@ -31,7 +31,7 @@ import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Start
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
 import { areas, go, href, parse, settingsSlugs, useRoute, type Area, type Route } from './route.ts'
 import { CouldntOpen, EngineBanner, GitHubBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
-import { AppShell, AreaBar, cx, AreaMenu, Conversation, DraftHead, EnginePicker, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts, toast } from './shell.tsx'
+import { AppShell, AreaBar, Mark, cx, AreaMenu, Conversation, DraftHead, EnginePicker, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts, toast } from './shell.tsx'
 import './hub/components.css'
 import './overlay-scroll.ts'
 import { useSkeleton } from './skeleton.ts'
@@ -412,6 +412,14 @@ function App() {
   // ("Answer Declar"), or what failed, "Nothing changed.", and Try again. On a phone the Conversation tab opens on it.
   const [firstDraft, setFirstDraft] = useState<NonNullable<typeof start>>()
   const [ending, setEnding] = useState<'question' | 'failed'>()
+  // Your first message with no agent picked (sc-blank-overview-agent-ask): it shows as yours, Declar asks which agent, and the
+  // one you pick runs it (the blank turn's ways go once you have written, D108)
+  const [agentAsk, setAgentAsk] = useState<{ repo: string; text: string; chips: string[]; images: NonNullable<Attached['image']>[] }>()
+  const answerAgent = (id: Provider) => {
+    if (!agentAsk) return
+    const { text, chips, images } = agentAsk
+    setAgentAsk(undefined); setProvider(id); void conversation.send(text, chips, undefined, id, undefined, images)
+  }
   const [figmaFailed, setFigmaFailed] = useState<{ repo: string; path: string; brought: Extract<Brought, { files: unknown }>; error: string }>()
   const retryFigma = async () => {
     if (!figmaFailed) return
@@ -602,9 +610,15 @@ function App() {
             <ImportThread state={imports} workspace={workspace} onReview={review} onReject={id => void reject(id)} again /></>
           : figmaFailed?.repo === workspace.repo.id && !conversation.busy && !conversation.thread?.messages.length ? <Thread state={{ ...conversation, run: undefined, last: undefined, thread: { id: 'figma-failed', title: '', provider: conversation.engine, created: '', messages: [{ role: 'user', text: '', items: figmaFailed.brought.items }, { role: 'assistant', text: '', error: true, proposals: [], sources: [] }] } as unknown as typeof conversation.thread }}
             failed={{ line: `I couldn’t read ${figmaFailed.brought.read.name || figmaFailed.brought.items[0]?.name}: ${figmaFailed.error.replace(/\.$/, '')}. Nothing changed.`, retry: () => void retryFigma() }} workspace={workspace} onReview={review} onReject={id => void reject(id)} />
+          : agentAsk?.repo === workspace.repo.id ? <>
+            <Thread state={conversation} workspace={workspace} opener={first && { ...first, next: undefined }} onReview={review} onReject={id => void reject(id)} />
+            <div className="d-you">{agentAsk.text}</div>
+            <div className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div><div className="d-ans"><p>Which agent should I use for this? I run the one you pick on your own plan.</p></div>
+              <div className="d-next">{providers.filter(id => connections?.[id]?.state === 'ready').map((id, i) => <button key={id} className={'d-btn ' + (i ? 'on-window' : 'primary')} onClick={() => answerAgent(id)}><AgentMark name={providerNames[id]} size={14} />{providerNames[id]}</button>)}</div></div>
+          </>
           : <Thread state={ending === 'question' ? quiet(conversation) : conversation} failed={failedLine ? { line: failedLine, retry: tryAgain } : undefined} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
         </Conversation>
-        <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : ending === 'question' ? 'Answer Declar' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample}
+        <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} onAgentAsk={isPublic ? undefined : (text, chips, images) => { setAgentAsk({ repo: workspace.repo.id, text, chips, images }); setPhoneTab('conv') }} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : ending === 'question' ? 'Answer Declar' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample}
           onMention={() => setOverlay('search')} capped={capped} onCapped={setCapped} />
       </>
       const area = route.area

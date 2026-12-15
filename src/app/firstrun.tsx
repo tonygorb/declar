@@ -4,7 +4,7 @@ import { Chips, PlusMenu, ShownItems, imageTypes, importAccept, isImage, readIma
 import { fileImportApi, uploads, type Summary, type Upload } from './figma.tsx'
 import { figmaLinkLine, isFigmaLink, isPdf, linkReference, pdfReference, refusedLine } from './references.tsx'
 import { cloneElement, isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { noToolsLine, providerNames, providers, type Connections, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
+import { providerNames, providers, type Connections, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, Logo, RepoTile, Tile, tileColor } from './icons.tsx'
 import { css, fontOf, modesLine, plural, px, tokensIn } from './model.ts'
@@ -121,6 +121,9 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   const [skipped, setSkipped] = useState(false)
   // Setting up before Home or the pick (sc-first-run-setup, sc-first-run-handoff): the real steps, each listed once its work is
   // done, under your answer and Declar's line naming where it goes next
+  const [pickedPath, setPickedPath] = useState<string>()
+  const [toolsInstalling, setToolsInstalling] = useState(false)
+  const [failedRow, setFailedRow] = useState<[string, string]>()
   const [setup, setSetup] = useState<[string, string][]>()
   const [handoff, setHandoff] = useState<{ you: string; line: string }>()
   // Figma or references asked; what was sent and Declar's one acknowledgment while the project opens; screenshots held for sending
@@ -186,7 +189,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     const state = connections?.[id]?.state
     if (state === 'ready') return pickAgent(id, model)
     if (state === 'unavailable') setInstalling(list => list.includes(id) ? list : [...list, id])
-    void api.signIn(id)
+    // Not on this computer: Terminal runs its official install, then its sign-in (build questions 15 Dec 18:05, A2)
+    void api.signIn(id, state === 'unavailable')
   }
   const skipAgent = () => { setAgent('none'); onSkipAgent(); setStep(1); setError('') }
   const lookAround = () => { setSkipped(true); setSetup(undefined); setError(''); setStep(2) }
@@ -198,20 +202,29 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     if ((await api.connections())[agent]?.state !== 'ready') throw new Error(`${agentName} isn’t signed in on ${here} any more. Sign in to it, then try again.`)
     return true
   }
-  const settle = async (to: 'home' | 'app' | Start, answer: string, line: string, make?: () => Promise<{ row: [string, string]; repo: Repo }>) => {
-    setError(''); setBusy(true); setSetup([]); setHandoff({ you: answer, line })
-    const done: [string, string][] = []
+  // A step that fails (sc-first-setup-failed): its row says so, one plain sentence and Try again, which reruns only the steps
+  // that didn't finish; finished ones stay ticked
+  const retry = useRef<() => void>(undefined)
+  const madeRef = useRef<{ row: [string, string]; repo: Repo }>(undefined)
+  const settle = async (to: 'home' | 'app' | Start, answer: string, line: string, make?: () => Promise<{ row: [string, string]; repo: Repo }>, kept: [string, string][] = []) => {
+    if (!kept.length) madeRef.current = undefined
+    setError(''); setFailedRow(undefined); setBusy(true); setSetup([...kept]); setHandoff({ you: answer, line })
+    const done: [string, string][] = [...kept], has = (title: string) => done.some(([t]) => t === title)
+    retry.current = () => void settle(to, answer, line, make, done)
     // Each step ticks at its real speed but no faster than one per 600 ms; the finished list holds 1.5 s, about the time to
     // read it, then Home cross-fades in (build questions 15 Dec 16:20). Reduced motion keeps the timing, without movement.
     let last = Date.now()
     const tick = async (row: [string, string]) => { await pause(600 - (Date.now() - last)); last = Date.now(); done.push(row); setSetup([...done]) }
     try {
-      await onName(you.trim()); await tick(['Saved your name', you.trim()])
-      if (await checked()) await tick(['Checked ' + agentName, 'Signed in'])
+      if (!has('Saved your name')) { await onName(you.trim()); await tick(['Saved your name', you.trim()]) }
+      if (!has('Checked ' + agentName)) {
+        const ok = await checked().catch((e: Error) => { setFailedRow(['Checked ' + agentName, 'Signed out']); throw e })
+        if (ok) await tick(['Checked ' + agentName, 'Signed in'])
+      }
       // The way's own work, when it makes something (Start blank: the system's folder), as a real step
-      const made = make && await make()
-      if (made) await tick(made.row)
-      await api.onboarded(); await tick(['Saved your settings', 'On this Mac only'])
+      const made = madeRef.current ?? (make && await make())
+      if (made && !madeRef.current) { madeRef.current = made; await tick(made.row) }
+      if (!has('Saved your settings')) { await api.onboarded(); await tick(['Saved your settings', 'On this Mac only']) }
       await pause(1500)
       await onEnd(to, made?.repo ?? repo?.repo)
     } catch (e) { setError((e as Error).message); setBusy(false) }
@@ -303,15 +316,16 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     }
   }
   const back2 = () => { setSetup(undefined); setHandoff(undefined); setError(''); setBusy(false) }
-  const openRepo = async (path: string) => {
-    setError(''); setBusy(true)
+  const openRepo = async (path: string, picked = false) => {
+    setError(''); setBusy(true); setPickedPath(picked ? home(path) : undefined)
     try {
       const opened = await api.open(path)
       setRepo(opened); setScan(await api.scan(opened.repo.id)); setStart(undefined); setResult(undefined); setStep(2)
     // The first run never says "Git" (rev 1002): a folder that isn't a repo asks for the app's project folder, as its row does
     } catch (e) { const message = (e as Error).message; setError(/Git repository/.test(message) ? 'Choose your app’s project folder.' : message) } finally { setBusy(false) }
   }
-  const choose = async () => { const picked = await api.chooseFolder().catch(() => ({ path: undefined })); if (picked.path) await openRepo(picked.path) }
+  // The Mac's folder window asks for the app's folder (build questions 15 Dec 18:05, B2); the answer is the path you picked
+  const choose = async () => { const picked = await api.chooseFolder('app').catch(() => ({ path: undefined })); if (picked.path) await openRepo(picked.path, true) }
   const begin = async (way: Start) => {
     if (!repo) return
     setStart(way); setError('')
@@ -401,9 +415,14 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   }
   if (step >= 1 && agent) {
     thread.push(<You key="a1" text={agentName || 'Skip for now'} onClick={() => setStep(0)} />)
-    thread.push(<Say key="q2" text={q2}>{step === 1 && !versions && <div className="pick"><p className="obnote">{noToolsLine}</p>
-      <span>{/Mac/.test(navigator.platform) ? <button className="d-btn primary" onClick={() => void api.installTools()}>Install tools</button>
-        : <a className="d-btn primary" href="https://git-scm.com/downloads" target="_blank" rel="noreferrer">Install tools</a>}</span></div>}
+    // No developer tools (sc-first-app-tools-needed, then sc-first-app-tools; build questions 15 Dec 18:05, B4): one row; Install runs Apple's installer and the row
+    // says so with the dots; the tools are checked again when the window comes back, then the app question
+    thread.push(<Say key="q2" text={step === 1 && !versions ? (agentName ? `${agentName} it is, on your own sign-in. Next, your app` : 'Next, your app') + '. Declar needs Apple’s command line tools to keep versions of it.' : q2}>{step === 1 && !versions && <Pick label="Apple’s command line tools">
+      <Pk mark={<Icon name="terminal-window" />} title="Command line tools"
+        line={toolsInstalling ? 'Installing with Apple’s installer · this can take a few minutes' : 'Not installed · Apple’s free installer, a few minutes'}
+        right={toolsInstalling ? <span className="cst2"><span className="d-dots"><i /><i /><i /><i /></span></span> : <span className="d-btn on-window">Install</span>}
+        onClick={() => { if (/Mac/.test(navigator.platform)) { setToolsInstalling(true); void api.installTools() } else window.open('https://git-scm.com/downloads', '_blank', 'noreferrer') }} />
+    </Pick>}
       {step === 1 && versions && <Pick label={`Apps on ${here}`}>
       {(repos || []).slice(0, 3).map(r => <Pk key={r.id} mark={<RepoTile />} title={r.name} line={home(r.path) + (r.stack ? ' · ' + r.stack : '')} right={r.id === best ? REC : undefined} disabled={busy} onClick={() => void openRepo(r.path)} />)}
       <Pk mark={<Tile icon="folder-plus" color={tileColor.repo} />} title="Choose another folder" line="Your app’s project folder" disabled={busy} onClick={() => void choose()} />
@@ -411,7 +430,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   }
   const steps = handoff && setup && <>
     <You key="a3s" text={handoff.you} onClick={back2} />
-    <Say key="q4s" text={handoff.line}>{setup.length > 0 && <ul className="d-steps">{setup.map(([t, v]) => <li key={t} className="arrive"><Icon name="check" size={12} /><span>{t}</span><span className="v">{v}</span></li>)}</ul>}</Say></>
+    <Say key="q4s" text={handoff.line}>{setup.length > 0 && <ul className="d-steps">{setup.map(([t, v]) => <li key={t} className="arrive"><Icon name="check" size={12} /><span>{t}</span><span className="v">{v}</span></li>)}{failedRow && <li className="no arrive"><Icon name="x" size={12} /><span>{failedRow[0]}</span><span className="v">{failedRow[1]}</span></li>}</ul>}</Say></>
   const asked = ask && <>
     <You key="ak" text={starts[ask].title} onClick={() => { if (!busy) { setAsk(undefined); setSent(undefined); setHeld([]); setError('') } }} />
     <Say key="aq" text={asks[ask].line} />
@@ -431,7 +450,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     if (said) thread.push(said)
   }
   if (step >= 2 && repo) {
-    thread.push(<You key="a2" text={name} onClick={() => { back2(); setStep(1) }} />)
+    thread.push(<You key="a2" text={pickedPath || name} onClick={() => { back2(); setStep(1) }} />)
     thread.push(<Say key="q3" text={step >= 3 || setup || ask || sent ? 'How do you want to start?' : q3}>{step === 2 && !setup && !ask && !sent && <><Pick label="Pick a start">
       {(['code', 'blank', 'library', 'figma', 'references'] as const).filter(way => way !== 'code' || !!scan?.file).map((way, i) =>
         <Pk key={way} mark={starts[way].mark()} title={starts[way].title} line={starts[way].line.replace('the repo', name)} right={i === 0 && way === 'code' ? REC : undefined} disabled={busy} onClick={() => void begin(way)} />)}
@@ -476,7 +495,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     onDrop={event => { if (!((ask && !sent) || ways)) return; event.preventDefault(); const list = [...event.dataTransfer.files]; if (list.length) take(list.map(file => ({ file, path: file.name }))) }}>
     <i className="obp" style={{ width: pct + '%' }} />
     <div className="top"><span className="mark"><Logo size={14} /></span><span className="sp" style={{ flex: 1 }} /></div>
-    <div className="th2" ref={box} onScroll={onScroll} role="log" aria-live="polite" aria-label="First run">{sequenced(thread)}{error && <div className="d-turn"><div className="d-note"><Icon name="x-circle" size={14} /><span>{error}</span></div></div>}</div>
+    <div className="th2" ref={box} onScroll={onScroll} role="log" aria-live="polite" aria-label="First run">{sequenced(thread)}{error && (setup && handoff && !busy ? <div className="d-banner" role="alert"><Icon name="x-circle" size={14} /><span>{error}</span><span className="sp" /><button className="d-btn on-window" onClick={() => retry.current?.()}>Try again</button></div>
+      : <div className="d-turn"><div className="d-note"><Icon name="x-circle" size={14} /><span>{error}</span></div></div>)}</div>
     <div className="d-win d-comp cmp2">{ask === 'references' && !sent && <Chips items={held} onRemove={key => setHeld(held.filter(item => item.key !== key))} onClear={() => setHeld([])} />}<div className="ta"><textarea ref={composer} rows={1} value={text} placeholder={placeholder} aria-label={placeholder} maxLength={step === -1 ? 70 : undefined} onChange={e => setText(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} /></div>
       <div className="bar"><PlusMenu onFiles={pick} disabled={!onFiles && !ask} off={plusOff} />

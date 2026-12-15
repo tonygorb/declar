@@ -240,8 +240,10 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
 }
 
 // Chips sit above what you type: entries you attached (up to 15). Two show; the rest fold into +N.
-export function Composer({ state, connections, placeholder, attached, setAttached, focusKey, sample, onFiles, noAgent, onAgent, onMention, capped, onCapped }: {
+export function Composer({ state, connections, placeholder, attached, setAttached, focusKey, sample, onFiles, noAgent, onAgent, onAgentAsk, onMention, capped, onCapped }: {
   noAgent?: boolean; onAgent?: (id: Provider) => void  // D068: the agent question was skipped; sending asks for one first
+  /** sc-blank-overview-agent-ask: with no agent, your message goes in the conversation and Declar asks which agent to use */
+  onAgentAsk?: (text: string, chips: string[], images: NonNullable<Attached['image']>[]) => void
   state: ConversationState; connections?: Connections; placeholder: string; attached: Attached[]
   setAttached: (items: Attached[]) => void; focusKey: number; sample: boolean
   // A Figma export or a tokens file dropped here, or picked with +, opens the import dialog (figma.tsx); images go into the message
@@ -261,8 +263,10 @@ export function Composer({ state, connections, placeholder, attached, setAttache
   // Closing the menu without a pick leaves the text unsent.
   const [ask, setAsk] = useState(0)
   const asked = useRef(false)
-  const submit = (provider?: Provider) => { if (!text.trim() || state.busy || sample) return; if (!provider && (notReady || noAgent)) { if (noAgent) { asked.current = true; setAsk(n => n + 1) } return }
+  const submit = (provider?: Provider) => { if (!text.trim() || state.busy || sample) return
     const images = attached.flatMap(item => item.image ? [item.image] : [])
+    if (!provider && noAgent && onAgentAsk) { onAgentAsk(text, attached.filter(item => !item.image).map(item => item.key), images); setText(''); setAttached([]); return }
+    if (!provider && (notReady || noAgent)) { if (noAgent) { asked.current = true; setAsk(n => n + 1) } return }
     void state.send(text, attached.filter(item => !item.image).map(item => item.key), undefined, provider, undefined, images); setText(''); setAttached([]); onCapped?.(false) }
   // Files: images become chips (cap 15, add what fits); everything else opens the import dialog as before
   const take = async (files: { file: File; path: string }[]) => {

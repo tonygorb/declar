@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
-import { providers, signInCommands, type Repo } from '../shared/workspace.ts'
+import { providers, terminalCommand, type Repo } from '../shared/workspace.ts'
 import { compose, connections, pickAgent, shownSchema, stopRun, stopRuns } from './composer.ts'
 import { proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMainInThread } from './publish.ts'
@@ -124,8 +124,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'GET' && url.pathname === '/api/models') return json(res, await modelsFor(z.string().max(80).parse(url.searchParams.get('q') ?? '')))
       if (req.method === 'POST' && url.pathname === '/api/sign-in') {
         // Sign-in happens in the tool itself, on the person's own account; Declar only opens it in a terminal.
-        const tool = z.object({ tool: z.enum([...providers, 'github']) }).parse(payload).tool
-        const command = signInCommands[tool]
+        const { tool, install } = z.object({ tool: z.enum([...providers, 'github']), install: z.boolean().optional() }).parse(payload)
+        const command = terminalCommand(tool, install)
         if (process.platform === 'darwin') spawn('osascript', ['-e', `tell application "Terminal" to do script "${command}"`, '-e', 'tell application "Terminal" to activate'], { stdio: 'ignore', detached: true }).unref()
         return json(res, { command, opened: process.platform === 'darwin' })
       }
