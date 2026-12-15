@@ -176,6 +176,19 @@ try {
     if (tabbed !== 'solid') failures.push('First run: a choice reached with Tab shows no ring (' + tabbed + ')')
     await ctx.close(); firstServer.kill()
   }
+  // Started in a folder that isn't a Git repo, after the first run (its repo step skipped): Home is sc-home, never an error
+  {
+    const skipPort = port + 61, skipUrl = 'http://127.0.0.1:' + skipPort, skipData = join(temp, 'data-skip')
+    mkdirSync(skipData, { recursive: true }); writeFileSync(join(skipData, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
+    const plain = join(temp, 'plain'); mkdirSync(plain, { recursive: true })
+    const skipServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(skipPort)], { cwd: plain, env: { ...env, DECLAR_DATA_DIR: skipData }, stdio: 'ignore' })
+    for (let i = 0; i < 50; i++) { try { await fetch(skipUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+    const homeless = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await homeless.goto(skipUrl + '/#/'); await homeless.waitForTimeout(2500)
+    const text = await homeless.evaluate(() => document.querySelector('main')?.innerText ?? '')
+    if (/Couldn.t open|isn.t a Git repo/.test(text) || !/Start a design system/.test(text)) failures.push('Home outside a Git repo: ' + JSON.stringify(text.slice(0, 80)) + ', not Start a design system')
+    await homeless.close(); skipServer.kill()
+  }
   // On a phone every pending change keeps Reject and Apply change in its bar (sc-phone-change): a code change and an
   // outside agent's draft too, whose heads hide their actions on a phone
   for (const [kind, id] of [['code change', changesRepo.code], ['agent draft', changesRepo.agent]]) {

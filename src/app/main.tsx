@@ -649,7 +649,9 @@ function App() {
     else if (route.page === 'trash') body = <Trash items={trash} compact={compact} onRestore={p => void restoreFromTrash(p)} onDelete={p => setDeleting(p)} onDeleteAll={() => setDeleting('all')} />
     else if (route.page === 'guides') body = <GuidesPage guide={route.guide} />
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
-    else body = boot?.openError && route.page === 'home' ? <CouldntOpen message={boot.openError} onRetry={() => void api.boot().then(setBoot)} /> : <Home engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={(_, images) => { setSeed(images); openNew('references') }} onFiles={found => files.open(found)} onMention={() => setOverlay('search')} />
+    // Home is Home wherever Declar was started: a folder that isn't a Git repo is fine for looking around (15 Dec QA;
+    // skipping the repo lands here, D068); only a project that can't be read says Couldn't open
+    else body = <Home engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={(_, images) => { setSeed(images); openNew('references') }} onFiles={found => files.open(found)} onMention={() => setOverlay('search')} />
     screen = compact
       ? <PhoneShell title={route.page === 'trash' ? 'Trash' : undefined} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
           <main className="apage">{top && <div className="d-top">{top}</div>}{body}</main></PhoneShell>
