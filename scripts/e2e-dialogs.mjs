@@ -344,6 +344,27 @@ try {
         if (!arrived) failures.push('Import from code: the Overview doesn’t arrive with the fade-up')
       }
       await page.close(); await stopped(server)
+    // D109 (first run): + holds Add files alone, is grayed before the way step, and at the way step the file picks the way
+    {
+      const { page, server } = await start('data-plus', { width: 1440, height: 900 })
+      const plus = page.locator('.ob .bar button[aria-label="Add"]')
+      const early = await plus.evaluate(b => ({ disabled: b.disabled, title: b.title, grayed: b.classList.contains('is-disabled') }))
+      if (!early.disabled || !early.grayed || early.title !== 'Nothing to add at this step') failures.push('D109: + at the app step is ' + JSON.stringify(early) + ', not grayed with "Nothing to add at this step"')
+      await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
+      if (await plus.isDisabled()) failures.push('D109: + is still grayed at the way step')
+      else {
+        await plus.click()
+        const rows = await page.locator('.d-menu.pm .it').allInnerTexts()
+        if (rows.length !== 1 || !/Add files/.test(rows[0])) failures.push('D109: the first run’s + menu holds ' + JSON.stringify(rows) + ', not Add files alone')
+        await page.keyboard.press('Escape')
+        const shot = join(temp, 'linear.png')
+        writeFileSync(shot, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
+        await page.locator('.ob input[type=file]').setInputFiles(shot)
+        if (!await page.getByText('Show me a few apps or sites whose look you like.', { exact: false }).waitFor({ timeout: 5000 }).then(() => true, () => false)) failures.push('D109: a picture at the way step doesn’t pick Start from references')
+        if (!await page.locator('.ob .d-comp', { hasText: 'linear.png' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) failures.push('D109: the picture isn’t held in the composer')
+      }
+      await page.close(); await stopped(server)
+    }
     // Words typed at the way step are a brief for Start blank (card 15 Dec 20:02; sc-first-run-typed, -app-typed): your words,
     // one acknowledgment, then the project with the draft running from them
     for (const app of [false, true]) {

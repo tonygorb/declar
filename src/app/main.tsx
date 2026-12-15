@@ -482,7 +482,7 @@ function App() {
     you={profile.name} onName={name => saveProfile({ ...profile, name })}
     go={(step, replace) => { const to = href({ page: 'first', step }); if (replace) history.replaceState(null, '', to); else location.hash = to; if (replace) dispatchEvent(new HashChangeEvent('hashchange')) }}
     noAgent={profile.noAgent} onSkipAgent={() => saveProfile({ ...profile, noAgent: true })} onEnd={endFirst}
-    onFiles={found => files.open(found)} onMention={() => setOverlay('search')} />
+    onFiles={found => files.open(found)} />
   else if (route.page === 'project') {
     const project = projects.find(p => p.id === route.id)
     const lib = workspace?.library ? library?.find(item => item.id === workspace.library) : undefined
@@ -689,7 +689,7 @@ function App() {
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
     // Home is Home wherever Declar was started: a folder that isn't a Git repo is fine for looking around (15 Dec QA;
     // skipping the repo lands here, D068); only a project that can't be read says Couldn't open
-    else body = <Home greet={greet ? profile.name.trim() || undefined : undefined} engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={(_, images) => { setSeed(images); openNew('references') }} onFiles={found => files.open(found)} onMention={() => setOverlay('search')} />
+    else body = <Home greet={greet ? profile.name.trim() || undefined : undefined} engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={(_, images) => { setSeed(images); openNew('references') }} onFiles={found => files.open(found)} />
     screen = compact
       ? <PhoneShell title={route.page === 'trash' ? 'Trash' : undefined} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
           <main className="apage">{top && <div className="d-top">{top}</div>}{body}</main></PhoneShell>

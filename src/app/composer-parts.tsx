@@ -70,11 +70,11 @@ export function Chips({ items, onRemove, onClear }: { items: Attached[]; onRemov
 }
 
 /** The + menu: opens at once, 6 px above the pressed +, left edges aligned. Add files (⌘U) and, in a project, Mention (@). */
-export function PlusMenu({ onFiles, onMention, disabled }: { onFiles: () => void; onMention?: () => void; disabled?: boolean }) {
+export function PlusMenu({ onFiles, onMention, disabled, off }: { onFiles: () => void; onMention?: () => void; disabled?: boolean; /** D109: grayed with its reason (first run, before the way step) */ off?: string }) {
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
   return <span className="pa">
-    <button className={cx('d-ib round', open && 'is-on')} aria-label="Add" aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}><Icon name="plus" size={14} /></button>
+    <button className={cx('d-ib round', open && 'is-on', off && 'is-disabled')} aria-label="Add" aria-expanded={open} disabled={disabled || !!off} title={off} onClick={() => setOpen(!open)}><Icon name="plus" size={14} /></button>
     {open && <Popover className="d-menu pm" align="start" close={close}>
       <button className="it" onClick={() => { close(); onFiles() }}><Icon name="paperclip" size={16} /><span>Add files</span><span className="k">⌘U</span></button>
       {onMention && <button className="it" onClick={() => { close(); onMention() }}><Icon name="at" size={16} /><span>Mention</span><span className="k">@</span></button>}
