@@ -111,9 +111,9 @@ html, body { margin: 0; background: var(--page); }
 @media (prefers-reduced-motion: reduce) { .ob .sw, .ob .obin, .ob .obturn .d-meta, .ob .obyou, .obw .wc > * { animation: none; } }
 /* Something new arrives (f-motion): fades up 4 px over --dur. The first run's setup steps as each finishes (sc-first-run-setup),
    and Home's title, composer and ways in on the first arrival after it (sc-first-run-home); reduced motion: no movement */
-.ob .d-steps li.arrive, .home.arrive > :is(h1, .d-tray, .hstarts) { animation: d-in var(--dur) var(--ease) both; }
+.ob .d-steps li.arrive, .home.arrive > :is(h1, .d-tray, .hstarts), .body.arrive { animation: d-in var(--dur) var(--ease) both; }
 .home.arrive > .d-tray { animation-delay: 40ms; } .home.arrive > .hstarts { animation-delay: 80ms; }
-@media (prefers-reduced-motion: reduce) { .ob .d-steps li.arrive, .home.arrive > * { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ob .d-steps li.arrive, .home.arrive > *, .body.arrive { animation: none; } }
 .xh .xcaret { display: inline-grid; transition: transform 160ms cubic-bezier(.2, 0, 0, 1); } .xh[aria-expanded="true"] .xcaret { transform: rotate(90deg); }
 .arow button.xh:hover { color: var(--ink-2); } .arow button.xh:hover .i { color: var(--ink-3); }
 /* Declar's select (Add token's Group and Type, Add mode's Start from): a field that opens a menu under it, never the OS list */

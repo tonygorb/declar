@@ -199,8 +199,19 @@ try {
     const openHome = run.getByText('Skip for now, open Home')
     if (!await openHome.count()) failures.push('Skip the app: no Skip for now, open Home')
     else {
-      await openHome.click(); await run.getByText('Saved your settings').waitFor({ timeout: 5000 }).catch(() => failures.push('Skip the app: no setup steps before Home'))
-      await run.waitForURL(/#\/$/, { timeout: 5000 }).catch(() => undefined); await run.waitForTimeout(600)
+      // Timing (build questions 15 Dec 16:20): three ticks no faster than one per 600 ms, the finished list held 1.5 s, then Home
+      // Timed in the page itself: when each step row appears, and when the address leaves for Home
+      await run.evaluate(() => { const w = window; w.__ticks = []; w.__t0 = performance.now()
+        new MutationObserver(() => { const n = document.querySelectorAll('.ob .d-steps li').length; if (n > w.__ticks.length) w.__ticks.push(performance.now()) }).observe(document.body, { subtree: true, childList: true })
+        addEventListener('hashchange', () => { if (/#\/$/.test(location.hash) && !w.__home) w.__home = performance.now() }) })
+      await openHome.click()
+      await run.getByText('Saved your settings').waitFor({ timeout: 8000 }).catch(() => failures.push('Skip the app: no setup steps before Home'))
+      await run.waitForURL(/#\/$/, { timeout: 8000 }).catch(() => undefined)
+      const pace = await run.evaluate(() => { const w = window; return { ticks: w.__ticks.map(t => Math.round(t - w.__t0)), home: Math.round(w.__home - w.__t0) } })
+      const gaps = pace.ticks.map((t, i) => t - (i ? pace.ticks[i - 1] : 0))
+      if (pace.ticks.length < 2 || gaps.some(gap => gap < 560) || pace.home - pace.ticks.at(-1) < 1450)
+        failures.push('Skip the app: setup ticks at ' + JSON.stringify(pace.ticks) + ' ms and Home at ' + pace.home + ' ms, not one per 600 ms then a 1.5 s hold')
+      await run.waitForTimeout(600)
       const h1 = await run.locator('main h1').innerText().catch(() => '')
       if (h1 !== 'Welcome, Tester') failures.push('Skip the app: Home reads ' + JSON.stringify(h1) + ', not Welcome, Tester')
       await run.goto(look + '/#/projects'); await run.waitForTimeout(400); await run.goto(look + '/#/'); await run.waitForTimeout(800)

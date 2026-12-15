@@ -46,6 +46,7 @@ const Ok = ({ text }: { text: string }) => <span className="st2"><Icon name="che
 const You = ({ text, onClick }: { text: string; onClick: () => void }) => <button className="d-you obyou" onClick={onClick} title="Change this answer">{text}</button>
 const REC = <span className="rec">Best fit</span>
 
+const pause = (ms: number) => new Promise(done => setTimeout(done, Math.max(0, ms)))
 type Start = 'code' | 'blank' | 'library' | 'figma' | 'references' | 'starter'
 const starts: Record<Exclude<Start, 'starter'>, { title: string; line: string; mark: () => ReactNode }> = {
   code: { title: 'Import from code', line: 'Turn the styles already in the repo into tokens. You review each one.', mark: () => <Tile icon="file-code" color={tileColor.code} /> },
@@ -161,17 +162,20 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   const settle = async () => {
     setError(''); setBusy(true); setSetup([])
     const done: [string, string][] = []
-    const tick = (row: [string, string]) => { done.push(row); setSetup([...done]) }
+    // Each step ticks at its real speed but no faster than one per 600 ms; the finished list holds 1.5 s, about the time to
+    // read it, then Home cross-fades in (build questions 15 Dec 16:20). Reduced motion keeps the timing, without movement.
+    let last = Date.now()
+    const tick = async (row: [string, string]) => { await pause(600 - (Date.now() - last)); last = Date.now(); done.push(row); setSetup([...done]) }
     try {
-      await onName(you.trim()); tick(['Saved your name', you.trim()])
+      await onName(you.trim()); await tick(['Saved your name', you.trim()])
       if (agent && agent !== 'none') {
         const name = engines.find(e => e.id === agent)!.name
         const state = (await api.connections())[agent]?.state
         if (state !== 'ready') throw new Error(`${name} isn’t signed in on ${here} any more. Sign in to it, then try again.`)
-        tick(['Checked ' + name, 'Signed in'])
+        await tick(['Checked ' + name, 'Signed in'])
       }
-      await api.onboarded(); tick(['Saved your settings', 'On this Mac only'])
-      await new Promise(done => setTimeout(done, 400))
+      await api.onboarded(); await tick(['Saved your settings', 'On this Mac only'])
+      await pause(1500)
       await onSkipRepo()
     } catch (e) { setError((e as Error).message); setBusy(false) }
   }
@@ -344,6 +348,9 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
 
 // The result reads like the project's Overview: one card per area with its own specimen (more.fr_result), then where it came from.
 function Result({ busy, result, scan, name, onOpen }: { busy: boolean; result?: Workspace; scan?: Awaited<ReturnType<typeof api.scan>>; name: string; onOpen: () => void }) {
+  // Its steps tick one per 600 ms, as the first run's setup does; the result and Open follow the last (build questions 15 Dec 16:30)
+  const [ticked, setTicked] = useState(0)
+  useEffect(() => { if (!result || busy) return; setTicked(0); const timer = setInterval(() => setTicked(n => n + 1), 600); return () => clearInterval(timer) }, [result, busy])
   if (busy || !result) return <div className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
     <div className="d-status-line" role="status" aria-live="polite"><span className="shine">Reading {scan?.file || 'the repo'}…</span></div></div>
   const pending = result.proposals.find(item => item.status === 'pending')
@@ -377,13 +384,13 @@ function Result({ busy, result, scan, name, onOpen }: { busy: boolean; result?: 
   const steps: [string, string][] = [[`Read ${scan?.file}`, plural(scan?.tokens || 0, 'token')], ...(modes && modes.length > 1 ? [[`Found a ${modes.slice(1).join(' and ')} theme`, plural(modes.length, 'mode')] as [string, string]] : []), ['Drafted one change', plural(sum, 'token')]]
   return <div className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
     <div className="d-ans"><p>Here is {name}’s system as it is today, drawn from its own values. Nothing is written to the repo until you apply it.</p></div>
-    <ul className="d-steps">{steps.map(([t, v]) => <li key={t}><Icon name="check" size={12} /><span>{t}</span><span className="v">{v}</span></li>)}</ul>
-    <div className="res"><div className="frg">
+    <ul className="d-steps">{steps.slice(0, ticked).map(([t, v]) => <li key={t} className="arrive"><Icon name="check" size={12} /><span>{t}</span><span className="v">{v}</span></li>)}</ul>
+    {ticked >= steps.length && <><div className="res"><div className="frg">
       {areaCards.map(area => card(area.key, area.spec, area.title, plural(area.count, area.unit || 'token') + (area.sub ? ' · ' + area.sub : '')))}
     </div>
       <div className="frs"><div><Icon name="file-css" /><span>{plural(sum, 'token')} from {scan?.file}</span></div>
         {!type && !comps && <div><Icon name="sparkle" /><span>Declar can draft type and components</span></div>}
         {!!scan?.issues.length && <div className="w"><Icon name="warning" /><span>{plural(scan.issues.length, 'value')} Declar couldn’t read, listed in the change</span></div>}</div></div>
-    <div className="obacts"><span className="sp" /><button className="d-btn primary" onClick={onOpen}>Open {name}</button></div>
+    <div className="obacts"><span className="sp" /><button className="d-btn primary" onClick={onOpen}>Open {name}</button></div></>}
   </div>
 }

@@ -97,6 +97,9 @@ function App() {
   const [overlay, setShown] = useState<Overlay>('')
   // The first arrival on Home after the first run greets by name (sc-first-run-home); leaving Home ends it for good
   const [greet, setGreet] = useState(false)
+  // Leaving the first run for a project: its page arrives with the 240 ms fade-up after the cross-fade (f-motion), once
+  const [arrive, setArrive] = useState(false)
+  useEffect(() => { if (!arrive) return; const timer = setTimeout(() => setArrive(false), 600); return () => clearTimeout(timer) }, [arrive])
   // The browser demo (D085): Publish, Connect, Clone, Import from code and every folder action open "This runs on your Mac"
   const setOverlay = useCallback((next: SetStateAction<Overlay>) => setShown(current => {
     const value = typeof next === 'function' ? next(current) : next
@@ -309,6 +312,7 @@ function App() {
   // The first run's Import from code already drafted its one change: Open goes to the project, it doesn't import again
   const openDrafted = async (repo: Repo) => {
     await loadProjects()
+    setArrive(true)
     go({ page: 'project', id: repo.id, area: 'overview' })
   }
   // Import from code starts at its dialog; Import there opens the repo and starts the import
@@ -595,7 +599,7 @@ function App() {
         <FloatBar checks="No findings" /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={homeLine(homeInfo, version(workspace)) ?? factsLine(workspace, isPublic)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={() => { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }}><Icon name="list-checks" size={14} />Check</button><button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button></>} />
-        <div className="body"><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><GitHubBanner connections={isPublic ? undefined : connections} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{<Overview workspace={workspace} onReview={review} findings={checker.run?.findings.length ? <FindingRows state={checker} onReview={review} /> : undefined}
+        <div className={cx('body', arrive && 'arrive')}><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><GitHubBanner connections={isPublic ? undefined : connections} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{<Overview workspace={workspace} onReview={review} findings={checker.run?.findings.length ? <FindingRows state={checker} onReview={review} /> : undefined}
             flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = f.area === 'Contrast' ? 'color' : (Object.keys(areas) as Area[]).find(key => areas[key].title === f.area); /* contrast findings are colors' (founder recheck aab2974) */ return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />}</div>
         <FloatBar checks={checker.label} /></>
       else if (draft && draftArea) {
