@@ -205,6 +205,16 @@ try {
     await homeless.goto(skipUrl + '/#/settings/outside-agents'); await homeless.waitForTimeout(2000)
     const agents = await homeless.evaluate(() => document.querySelector('main')?.innerText ?? document.body.innerText)
     if (/Unknown route|Looking at this repo/.test(agents) || !/Open a project first/.test(agents)) failures.push('Outside agents with no repo: ' + JSON.stringify(agents.slice(0, 120)))
+    // A repo with no system file yet (the first run's way skipped) opens on sc-blank-overview: "<name> is empty" and Declar's
+    // turn with the three ways, never a Declar Starter offer (build questions 15 Dec 13:50)
+    const bare = join(temp, 'bare'); mkdirSync(bare, { recursive: true }); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: bare })
+    const opened = await (await fetch(skipUrl + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: bare }) })).json()
+    for (const [w, h] of [[1440, 900], [390, 844]]) {
+      await homeless.setViewportSize({ width: w, height: h }); await homeless.goto(skipUrl + '/#/p/' + opened.repo.id + '/overview'); await homeless.waitForTimeout(2000)
+      const page = await homeless.evaluate(() => document.body.innerText)
+      if (/Declar Starter|No system file/.test(page) || !/bare is empty/.test(page)) failures.push('Empty project at ' + w + ': ' + JSON.stringify(page.replace(/\s+/g, ' ').slice(0, 140)) + ', not sc-blank-overview')
+      if (w === 1440 && !['Start from references', 'Add tokens', 'Connect to an app'].every(way => page.includes(way))) failures.push('Empty project: Declar\'s turn lacks sc-blank-overview\'s three ways')
+    }
     await homeless.close(); skipServer.kill()
   }
   // Every button with only an icon is square (c-controls); Outside agents' repo chevron was a pill (QA 15 Dec)

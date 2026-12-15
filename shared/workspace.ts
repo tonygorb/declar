@@ -57,6 +57,13 @@ export const versionOf = (proposals: { status: string; base: string }[]) => Math
 export const noToolsLine = 'Declar needs Apple’s command line tools to keep versions. Install them, then come back.'
 /** Start blank, when Git is there but fails in the chosen folder (build questions, onboarding copy follow-ups, 13 Dec). The
  *  technical error goes to the server's log only; New project offers Choose another folder with it. */
+/** Declar's first turn in an empty system (sc-blank-overview, D056 as redone on #172-#175): one sentence, and every way to
+ *  start sits here only, never on the page as well */
+export const blankTurn = (name: string): ChatMessage => ({
+  role: 'assistant',
+  text: `${name} is empty. Tell me the look you want and I’ll draft it as one change, or start another way.`,
+  next: [{ icon: 'images', label: 'Start from references', action: 'references' }, { icon: 'plus', label: 'Add tokens', action: 'add-token:color' }, { icon: 'app-window', label: 'Connect to an app', action: 'connect-app' }]
+})
 export const noStartLine = 'Declar couldn’t start keeping versions in this folder.'
 
 /** The folder name a sidebar row adds when two projects share a title (and only then), as "Declar Starter · beta" (design answer,

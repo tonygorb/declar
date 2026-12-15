@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import './fonts.css'
 import { modesOf, writeCss } from '../../shared/system.ts'
 import { starterSystem } from '../../shared/starter.ts'
-import { defaultProfile, type Boot, type ChatMessage, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Workspace } from '../../shared/workspace.ts'
+import { blankTurn, defaultProfile, type Boot, type ChatMessage, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, readRepos } from '../api.ts'
 import { AgentDraft, ConnectDialog } from './agents.tsx'
 import { ConnectApp, homeLine } from './connect-app.tsx'
@@ -12,7 +12,7 @@ import { MoveInChange } from './move-in.tsx'
 import type { HomeState } from '../../server/home.ts'
 import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.tsx'
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
-import { ImportEmpty, ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, useImport } from './adopt.tsx'
+import { ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, useImport } from './adopt.tsx'
 import { CodeImportDialog } from './code-import.tsx'
 import { CheckPage, CodeChange, FindingRows, isCodeChange, useCheck } from './check.tsx'
 import { readableAsk } from '../../shared/check.ts'
@@ -222,8 +222,6 @@ function App() {
     if (next && stamp.current && stamp.current !== next && stamp.current.startsWith(projectId + ':') && !conversation.busy) { void refresh(); void conversation.reload() }
     if (next) stamp.current = next
   }, [watch.stamp, projectId])
-  const [found, setFound] = useState<{ file?: string; tokens: number }>()
-  useEffect(() => { setFound(undefined); if (workspace && !workspace.initialized && !isExample(workspace.repo.id)) void importApi.scan(workspace.repo.id).then(setFound, () => undefined) }, [workspace?.repo.id, workspace?.initialized])
 
   // Keyboard (the shortcuts sheet)
   useEffect(() => {
@@ -466,8 +464,11 @@ function App() {
     else {
       // The local app's example is read-only; in the browser demo it is live (D085)
       const sample = isExample(workspace.repo.id) && !isPublic
-      // Blank: a system with nothing in it yet and nothing waiting (Start blank, D056)
-      const blank = !lib && !sample && isBlank(workspace)
+      // Blank: a system with nothing in it yet and nothing waiting (Start blank, D056), or a repo with no system file yet
+      // (the first run's way skipped): both are sc-blank-overview, never a Declar Starter offer (build questions 15 Dec 13:50)
+      const blank = !lib && !sample && (isBlank(workspace) || (!workspace.initialized && !workspace.proposals.some(p => p.status === 'pending')))
+      // A way that edits the system writes the empty one first, in a repo that has none yet
+      const ready = async () => workspace.initialized ? workspace : api.init(workspace.repo.id, 'blank', workspace.repo.name).then(next => { setWorkspace(next); return next })
       const importing = (imports.run?.status === 'starting' || imports.run?.status === 'capturing') && !imports.run.recapture && conversation.thread?.id === imports.run.thread
       const decide = (id: string) => async (decision: 'apply' | 'reject') => { setWorkspace(await api.decision(workspace.repo.id, id, decision)); void loadProjects(); await checker.start(false); // The conversation the change came from, with its Applied reply, stays on (or comes back to) the left, never an empty one
         const list = await api.threads(workspace.repo.id)
@@ -481,7 +482,7 @@ function App() {
         // A blank system's first turn (D056): describe it, start from references, or connect the app that will use it
         else if (action === 'describe') setFocus(f => f + 1)
         else if (action === 'references') { setInto(workspace.repo); setOverlay('references') }
-        else if (action === 'connect-app') setOverlay('connect-app')
+        else if (action === 'connect-app') void ready().then(() => setOverlay('connect-app'))
         // A new conversation's next steps (D086): review a pending change, fix a finding, or run Check
         else if (action.startsWith('review:')) review(action.slice(7))
         // Review Overview, Dark (sc-review-changed): the screen that changed, on Screens
@@ -498,7 +499,7 @@ function App() {
         else if (action === 'findings') go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' })
         else if (action === 'check') { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }
         // Add tokens on a blank system: Color › Tokens with Add token open (sc-add-token), since there are no rows yet
-        else if (action === 'add-token:color') { go({ page: 'project', id: workspace.repo.id, area: 'color', view: 'tokens' }); areaUi.setDialog('add-token:color') }
+        else if (action === 'add-token:color') void ready().then(() => { go({ page: 'project', id: workspace.repo.id, area: 'color', view: 'tokens' }); areaUi.setDialog('add-token:color') })
         // sc-review-big: the app's styles changed since the last capture, so the system may be behind its code (D091: merges)
         else if (action === 'import-code') openCode(workspace.repo)
         else if (action.startsWith('open:')) go({ page: 'project', id: workspace.repo.id, area: action.slice(5) as Area })
@@ -520,7 +521,7 @@ function App() {
       // With the conversation folded away, the change's open question shows on its page, above Apply (D055)
       const inline = (id: string) => { const open = folded ? conversation.list.flatMap(t => t.messages).find(m => m.question?.proposal === id && !m.question.answer)?.question : undefined; return open && <QuestionCard workspace={workspace} question={open} onAnswer={answerQuestion} /> }
       // A new conversation is never blank (D086): Declar's line and up to three next steps, for a system that has something in it
-      const first = isPublic ? opening : workspace.initialized && !blank && !lib && !sample ? opener({
+      const first = isPublic ? opening : blank && !workspace.initialized ? blankTurn(workspace.repo.name) : workspace.initialized && !blank && !lib && !sample ? opener({
         name: workspace.system.name || workspace.repo.name, version: version(workspace),
         pending: workspace.proposals.filter(item => item.status === 'pending').map(item => ({ id: item.id, title: item.title })),
         findings: (checker.run?.findings ?? []).filter(f => f.action && !checker.pendingFix(f)).map(f => ({ id: f.id, label: f.action + (f.literal ? ' for ' + f.literal : '') })),
@@ -588,10 +589,8 @@ function App() {
         <FloatBar checks="No findings" /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={homeLine(homeInfo, version(workspace)) ?? factsLine(workspace, isPublic)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={() => { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }}><Icon name="list-checks" size={14} />Check</button><button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button></>} />
-        <div className="body"><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><GitHubBanner connections={isPublic ? undefined : connections} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{workspace.initialized || workspace.proposals.some(p => p.status === 'pending')
-          ? <Overview workspace={workspace} onReview={review} findings={checker.run?.findings.length ? <FindingRows state={checker} onReview={review} /> : undefined}
-            flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = f.area === 'Contrast' ? 'color' : (Object.keys(areas) as Area[]).find(key => areas[key].title === f.area); /* contrast findings are colors' (founder recheck aab2974) */ return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />
-          : <ImportEmpty found={found} onImport={() => openCode(workspace.repo)} onStarter={() => void api.init(workspace.repo.id, 'starter', workspace.repo.name).then(setWorkspace)} />}</div>
+        <div className="body"><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><GitHubBanner connections={isPublic ? undefined : connections} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{<Overview workspace={workspace} onReview={review} findings={checker.run?.findings.length ? <FindingRows state={checker} onReview={review} /> : undefined}
+            flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = f.area === 'Contrast' ? 'color' : (Object.keys(areas) as Area[]).find(key => areas[key].title === f.area); /* contrast findings are colors' (founder recheck aab2974) */ return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />}</div>
         <FloatBar checks={checker.label} /></>
       else if (draft && draftArea) {
         const concept = draftWorkspace(workspace, draft)

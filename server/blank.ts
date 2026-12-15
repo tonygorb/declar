@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { noStartLine, noToolsLine } from '../shared/workspace.ts'
+import { blankTurn, noStartLine, noToolsLine } from '../shared/workspace.ts'
 import { versionsReady } from './machine.ts'
 import { markStandalone } from './home.ts'
 import { getRepo, getSettings, initSystem, rememberRepo, saveThread, workspace } from './store.ts'
@@ -51,11 +51,7 @@ export function createBlank(input: { path?: string }) {
   const name = repo.name
   saveThread(repo, {
     id: randomUUID(), title: 'About ' + name, provider: getSettings().profile.provider, created: new Date().toISOString(),
-    messages: [{
-      role: 'assistant',
-      text: `${name} is empty. Tell me the look you want and I’ll draft it as one change, or start another way.`,
-      next: [{ icon: 'images', label: 'Start from references', action: 'references' }, { icon: 'plus', label: 'Add tokens', action: 'add-token:color' }, { icon: 'app-window', label: 'Connect to an app', action: 'connect-app' }]
-    }]
+    messages: [blankTurn(name)]
   })
   return workspace(repo)
 }

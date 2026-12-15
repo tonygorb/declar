@@ -579,7 +579,3 @@ export function ImportProposal({ workspace, state, proposal, onDecide }: { works
   </>
 }
 
-export const ImportEmpty = ({ found, onImport, onStarter }: { found?: { file?: string; tokens: number }; onImport: () => void; onStarter: () => void }): ReactNode =>
-  <div className="d-empty"><Icon name="cube" /><span>{found?.file ? 'No system file in this repo yet. ' + found.file + ' holds ' + plural(found.tokens, 'token') + '.' : 'No system file in this repo yet.'}</span><span className="sp" />
-    {found?.file && <button className="d-btn primary" onClick={onImport}>Import from code</button>}
-    <button className="d-btn on-window" onClick={onStarter}>Start with Declar Starter</button></div>
