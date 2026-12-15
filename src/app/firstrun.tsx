@@ -321,7 +321,6 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
       const id = engines.find(e => new RegExp(e.id === 'claude' ? 'claude' : e.id, 'i').test(value))?.id
       if (id) { if (connections?.[id]?.state === 'ready') pickAgent(id); else setTyped({ text: value, kind: 'agent', agent: id }); return }
       const label = value.charAt(0).toUpperCase() + value.slice(1)
-      if (/qwen/i.test(value)) { setTyped({ text: value, kind: 'model', label: 'Qwen', ollama: 'ollama/qwen3-coder' }); return }
       void api.models(value).then(found => setTyped(found.opencode.length || found.ollama.length
         ? { text: value, kind: 'model', label, ollama: found.ollama[0] && 'ollama/' + found.ollama[0], opencode: found.opencode[0] }
         : { text: value, kind: 'unknown' })).catch(() => setTyped({ text: value, kind: 'unknown' }))

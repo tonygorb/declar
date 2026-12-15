@@ -344,6 +344,26 @@ try {
         if (!arrived) failures.push('Import from code: the Overview doesn’t arrive with the fade-up')
       }
       await page.close(); await stopped(server)
+    // A typed model name is any model OpenCode can run, from the catalog OpenCode keeps on this computer (15 Dec 21:05;
+    // build questions 13 Dec 12:25, 12:35): Gemini gets the one-row reply; a name the catalog doesn't hold gets "I don't know"
+    {
+      const xdg = join(temp, 'xdg'); mkdirSync(join(xdg, 'opencode'), { recursive: true })
+      const { DatabaseSync } = await import('node:sqlite')
+      const db = new DatabaseSync(join(xdg, 'opencode', 'opencode.db'))
+      db.exec('CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL)')
+      db.prepare('INSERT OR REPLACE INTO kv VALUES (?, ?, 0, 0)').run('models-dev:v4:catalog', JSON.stringify({ body: JSON.stringify({ google: { id: 'google', name: 'Google', models: { 'gemini-3-pro': { id: 'gemini-3-pro', name: 'Gemini 3 Pro' } } } }) }))
+      db.close()
+      const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(hPort)], { cwd: home, env: { ...env, XDG_DATA_HOME: xdg, DECLAR_DATA_DIR: join(temp, 'data-models') }, stdio: 'ignore' })
+      for (let i = 0; i < 50; i++) { try { await fetch(hUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+      await page.goto(hUrl + '/'); await page.getByText('Get started').click({ timeout: 10000 }); await page.waitForTimeout(600)
+      await page.keyboard.type('Tester'); await page.keyboard.press('Enter'); await page.waitForTimeout(900)
+      for (const [typed, said] of [['gemini', 'Gemini isn’t on this Mac, so it runs through OpenCode with your own key from a provider.'], ['zorblax', 'I don’t know zorblax.']]) {
+        await page.locator('.ob textarea').fill(typed); await page.keyboard.press('Enter')
+        if (!await page.getByText(said, { exact: false }).waitFor({ timeout: 15000 }).then(() => true, () => false)) failures.push('Typed model "' + typed + '": Declar doesn’t say "' + said + '"')
+      }
+      await page.close(); await stopped(server)
+    }
     // D109 (first run): + holds Add files alone, is grayed before the way step, and at the way step the file picks the way
     {
       const { page, server } = await start('data-plus', { width: 1440, height: 900 })

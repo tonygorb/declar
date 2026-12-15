@@ -24,6 +24,25 @@ test('a typed model matches only what OpenCode lists; a name it doesn’t list m
   assert.deepEqual(await modelsFor('a'), { opencode: [], ollama: [] }, 'one letter is not a name')
 })
 
+test('any model OpenCode can run matches, from the catalog OpenCode keeps on this computer (15 Dec 21:05)', async () => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const dir = join(process.env.HOME!, '.local', 'share', 'opencode')
+  mkdirSync(dir, { recursive: true })
+  const db = new DatabaseSync(join(dir, 'opencode.db'))
+  db.exec('CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL)')
+  const body = JSON.stringify({
+    google: { id: 'google', name: 'Google', models: { 'gemini-3-pro': { id: 'gemini-3-pro', name: 'Gemini 3 Pro' } } },
+    moonshotai: { id: 'moonshotai', name: 'Moonshot AI', models: { 'kimi-k2': { id: 'kimi-k2', name: 'Kimi K2' } } }
+  })
+  db.prepare('INSERT INTO kv VALUES (?, ?, 0, 0)').run('models-dev:v4:catalog', JSON.stringify({ updatedAt: 0, digest: 'x', body }))
+  db.close()
+  const { forgetModels } = await import('../server/machine.ts'); forgetModels(); const fresh = modelsFor
+  assert.deepEqual((await fresh('Gemini')).opencode, ['google/gemini-3-pro'])
+  assert.deepEqual((await fresh('kimi')).opencode, ['moonshotai/kimi-k2'])
+  assert.deepEqual((await fresh('Moonshot')).opencode, ['moonshotai/kimi-k2'], 'a provider’s name counts too')
+  assert.deepEqual((await fresh('zorblax')).opencode, [])
+})
+
 test('with no Git, Start blank says what is needed and never says Git', () => {
   const path = process.env.PATH
   process.env.PATH = bin
