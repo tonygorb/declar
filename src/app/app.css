@@ -418,3 +418,6 @@ button.d-tk { border: 0; cursor: pointer; }
 .d-side .pjs { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .d-side .pjs > .pj { flex-shrink: 0; } .d-side .pjs::-webkit-scrollbar { display: none; }
 .d-ph .acts .d-ib[aria-expanded="true"] { background: var(--window); color: var(--ink); } /* sc-app-screen-menu: the "…" while its menu is open */
+/* What you dropped or pasted, in your message: each item after its kind's mark (design components.py attach(), 15 Dec 19:19) */
+.d-you .shown { display: inline-flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); justify-content: flex-end; }
+.d-you .shown > span { display: inline-flex; align-items: center; gap: var(--space-1-5); }

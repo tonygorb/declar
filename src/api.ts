@@ -132,7 +132,7 @@ export const api = {
   }),
   agents: (repo: string, app?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents' + (app ? '?app=' + encodeURIComponent(app) : '')),
   agentsAppMove: (repo: string, from: string, to?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-app-move', { from, to }),
-  blankPlace: () => request<{ path: string; name: string }>('/api/blank'),
+  blankPlace: (name?: string) => request<{ path: string; name: string }>('/api/blank' + (name ? '?name=' + encodeURIComponent(name) : '')),
   createFolder: (path?: string) => request<Repo>('/api/folder/new', { path }),
   createBlank: (path?: string) => request<Workspace>('/api/blank', { path }),
   runs: (): Promise<Run[]> => request('/api/runs'),

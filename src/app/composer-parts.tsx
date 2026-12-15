@@ -7,7 +7,13 @@ import { CAP, addWhatFits, capLine, type Attachment } from './model.ts'
 export { CAP, addWhatFits, capLine }
 import { Popover, cx } from './shell.tsx'
 import { imageReference } from './references.tsx'
-import type { Reference } from '../../shared/workspace.ts'
+import type { Reference, Shown } from '../../shared/workspace.ts'
+
+/** What you dropped or pasted, in your message: each item after its kind's mark, inline, no chips (design components.py attach()) */
+export function ShownItems({ items }: { items: Shown[] }) {
+  const mark = (kind: Shown['kind']) => kind === 'figma' ? <Brand name="figma-color" size={14} /> : <Icon name={kind === 'link' ? 'link-simple' : kind === 'image' ? 'image' : 'file-text'} size={14} />
+  return <span className="shown">{items.map((item, i) => <span key={i}>{mark(item.kind)}{item.name}</span>)}</span>
+}
 
 export type Attached = Attachment & { image?: Extract<Reference, { kind: 'image' }> & { data?: string } }
 /** Images go into the message; .fig, tokens files and archives open the import dialog (D101) */

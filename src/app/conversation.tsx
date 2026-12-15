@@ -7,7 +7,7 @@ import type { Proposal, System } from '../../shared/system.ts'
 import { Linked, Reply } from './reply.tsx'
 import { referenceLinks } from './references.tsx'
 import { providerNames, seesImages } from '../../shared/workspace.ts'
-import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
+import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Shown, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { ChangeCard as Card } from './changes.tsx'
 import { importLine } from '../../shared/changes.ts'
 import { api, isExample, isPublic } from '../api.ts'
@@ -17,12 +17,12 @@ import { Icon } from './icons.tsx'
 import { EnginePicker, Mark, Popover, cx } from './shell.tsx'
 import { openSettings } from './settings.tsx'
 import { droppedFiles, hasFiles } from './figma.tsx'
-import { Chips, PlusMenu, Tray, addWhatFits, capLine, isImage, pickAccept, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
+import { Chips, PlusMenu, ShownItems, Tray, addWhatFits, capLine, isImage, pickAccept, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
 
 export const engines = providerNames
 
 type Step = { text: string; at: number }
-type Run = { text: string; live: string; steps: Step[]; log: TurnStep[]; started: number; error?: string; stopped?: boolean; references?: Reference[]; drafted: string[] }
+type Run = { text: string; live: string; steps: Step[]; log: TurnStep[]; started: number; error?: string; stopped?: boolean; references?: Reference[]; items?: Shown[]; drafted: string[] }
 
 // onEnd: how each run ended, so the page can open the change it drafted (D069)
 export function useConversation(workspace: Workspace | undefined, provider: Provider, refresh: () => void, onEnd?: (end: RunEnd) => void) {
@@ -63,13 +63,13 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   // provider: the agent just picked for this message (D068), before the picked one reaches state
   // apart: a conversation of its own, so its draft is never folded into another's (a Check finding handed to Declar)
   // images: screenshots attached in the composer, as Declar measured them (D101)
-  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider, apart?: boolean, images?: (Extract<Reference, { kind: 'image' }> & { data?: string })[], redo?: string) => {
+  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider, apart?: boolean, images?: (Extract<Reference, { kind: 'image' }> & { data?: string })[], redo?: string, items?: Shown[]) => {
     if (!repo || !text.trim() || active.current || (isExample(repo) && !isPublic)) return
     const controller = new AbortController()
     active.current = controller
     runRepo.current = repo
     const started = Date.now()
-    let current: Run = { text, live: '', steps: [], log: [], drafted: [], started, ...(references ? { references } : {}) }
+    let current: Run = { text, live: '', steps: [], log: [], drafted: [], started, ...(references ? { references } : {}), ...(items ? { items } : {}) }
     const fresh = !!references || !!apart
     let threadId = fresh ? '' : thread?.id || ''
     if (fresh) setThread(undefined)
@@ -83,7 +83,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
       if (event.type === 'proposal') { if (!current.drafted.includes(event.id)) current = { ...current, drafted: [...current.drafted, event.id] }; refresh() }
       setRun(current)
     }
-    try { await api.compose(repo, { thread: fresh ? undefined : thread?.id, provider: provider ?? engine, text, useSystem: true, context, ...(references ? { references } : {}), ...(images?.length ? { images } : {}), ...(redo ? { redo } : {}) }, update, controller.signal) }
+    try { await api.compose(repo, { thread: fresh ? undefined : thread?.id, provider: provider ?? engine, text, useSystem: true, context, ...(references ? { references } : {}), ...(items ? { items } : {}), ...(images?.length ? { images } : {}), ...(redo ? { redo } : {}) }, update, controller.signal) }
     catch (issue) { current = controller.signal.aborted ? { ...current, stopped: true } : { ...current, error: (issue as Error).message } }
     finally {
       active.current = null
@@ -199,7 +199,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       // A color token's chip keeps its swatch, read from the system shown (the draft's, before it is applied)
       const shownSystem = system ?? workspace.system, swatch = shownSystem.tokens[name]?.type === 'color' ? css(shownSystem, name) : undefined
       return <span className="d-chip" key={name}>{swatch && <span className="d-sw" style={{ background: swatch }} />}{name}</span>
-    })}</div>}{message.rejected && <><span className="d-status no" style={{ font: 'inherit' }}>{message.rejected}</span>: </>}<Linked text={message.text} links={referenceLinks(thread?.references)} /></div>
+    })}</div>}{message.rejected && <><span className="d-status no" style={{ font: 'inherit' }}>{message.rejected}</span>: </>}{message.items ? <ShownItems items={message.items} /> : <Linked text={message.text} links={referenceLinks(thread?.references)} />}</div>
     const showRun = last && last.thread === thread?.id && index === lastAssistant && !run
     const seconds = message.seconds ?? (showRun ? last.seconds : undefined)
     return <div className="d-turn" key={index}>
@@ -215,7 +215,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     </div>
   })
   if (run) {
-    if (!messages.length || messages[messages.length - 1].role !== 'user' || messages[messages.length - 1].text !== run.text) turns.push(<div className="d-you" key="run-you"><Linked text={run.text} links={referenceLinks(run.references ?? thread?.references)} /></div>)
+    if (!messages.length || messages[messages.length - 1].role !== 'user' || messages[messages.length - 1].text !== run.text) turns.push(<div className="d-you" key="run-you">{run.items ? <ShownItems items={run.items} /> : <Linked text={run.text} links={referenceLinks(run.references ?? thread?.references)} />}</div>)
     turns.push(<div className="d-turn" key="run">
       <div className="d-meta"><Mark /><b>Declar</b><Elapsed since={run.started} /></div>
       {run.log.length > 0 && <ul className="d-steps">{run.log.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}

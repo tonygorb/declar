@@ -22,6 +22,8 @@ import { stepOf, systemTool, toolSpecs } from './tools.ts'
 // Source runs server/cli.ts; the published package runs the bundled dist-cli/cli.js
 const cliPath = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url))
 const runs = new Map<string, AbortController>()
+/** What the first run's person dropped or pasted, shown in their message (shared/workspace.ts Shown) */
+export const shownSchema = z.array(z.object({ kind: z.enum(['figma', 'link', 'image', 'pdf']), name: z.string().min(1).max(300) })).min(1).max(20)
 const inputSchema = z.object({
   thread: z.uuid().optional(), provider: z.enum(providers),
   text: z.string().trim().min(1).max(16000),
@@ -29,6 +31,8 @@ const inputSchema = z.object({
   /** Reject on Screens: the capture whose rejection this turn redoes (server/redo.ts, sc-review-redo) */
   redo: z.string().regex(/^[a-z0-9-]+$/).max(80).optional(),
   useSystem: z.boolean().default(true),
+  /** The first run's references, as the person's message shows them (each with its kind's mark) */
+  items: shownSchema.optional(),
   // Start from references: the first turn carries them (links are read here; images arrive measured by the browser)
   references: z.array(z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('link'), url: z.string().trim().min(3).max(2000) }),
@@ -535,7 +539,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   if (input.redo && !redoing) throw new Error('This capture is gone. Capture again.')
   // Try again after a redo that didn't run: the screen reads Rejected while Declar works, as on the first try, not "not redone"
   if (redoing?.redo) update(repo, redoing.id, { redo: undefined })
-  if (!brief) thread.messages.push({ role: 'user', text: input.text, ...(attached.length ? { attached } : {}), ...(redoing ? { rejected: 'Rejected ' + redoing.name } : {}) })
+  if (!brief) thread.messages.push({ role: 'user', text: input.text, ...(input.items ? { items: input.items } : {}), ...(attached.length ? { attached } : {}), ...(redoing ? { rejected: 'Rejected ' + redoing.name } : {}) })
   emit({ type: 'thread', thread })
   let cwd: string | undefined
   let revised = false

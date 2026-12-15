@@ -1,8 +1,10 @@
 // First run (design flow "First run", tools/more.py first_launch): a welcome that asks nothing, then one conversation with
 // four questions (your name, agent, repo, how to start; #199, D057) and the result as area cards. Modeled on Surf's walked onboarding.
-import { PlusMenu, importAccept, useAddFilesKey } from './composer-parts.tsx'
+import { Chips, PlusMenu, ShownItems, imageTypes, importAccept, isImage, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
+import { fileImportApi, uploads, type Summary, type Upload } from './figma.tsx'
+import { linkReference } from './references.tsx'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { noToolsLine, providerNames, providers, type Connections, type Provider, type Repo, type Workspace } from '../../shared/workspace.ts'
+import { noToolsLine, providerNames, providers, type Connections, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, Logo, RepoTile, Tile, tileColor } from './icons.tsx'
 import { css, fontOf, modesLine, plural, px, tokensIn } from './model.ts'
@@ -48,6 +50,17 @@ const REC = <span className="rec">Best fit</span>
 
 const pause = (ms: number) => new Promise(done => setTimeout(done, Math.max(0, ms)))
 type Start = 'code' | 'blank' | 'library' | 'figma' | 'references' | 'starter'
+/** What the person brought to Figma or references in the first run: the import's files, or the references to draft from */
+export type Brought = { items: Shown[] } & ({ files: Upload[]; read: Summary } | { references: Reference[] })
+// Figma and references ask in the conversation, then open the project at the import's or the draft's own work (sc-first-run-
+// figma-ask, -refs-ask; build questions 15 Dec 19:15, 19:25)
+const asks = {
+  figma: { line: 'Drop your .fig file here, or choose it with +. I read it on this Mac; nothing is uploaded.', placeholder: 'Drop your .fig file here' },
+  references: { line: 'Show me a few apps or sites whose look you like. Paste links, or drop screenshots or PDFs here, then send.', placeholder: 'Paste links or drop screenshots or PDFs' }
+}
+const counted = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']
+/** A folder name from a file's own name: "Fluent 2 Web" is fluent-2-web */
+const slug = (name: string) => name.toLowerCase().replace(/\.fig$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
 const starts: Record<Exclude<Start, 'starter'>, { title: string; line: string; mark: () => ReactNode }> = {
   code: { title: 'Import from code', line: 'Turn the styles already in the repo into tokens. You review each one.', mark: () => <Tile icon="file-code" color={tileColor.code} /> },
   // Start blank in the app's own folder (build questions 15 Dec 15:30): its second row, after Import from code
@@ -72,7 +85,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   noAgent?: boolean; onSkipAgent: () => void
   /** The first run is over: Home (the app skipped), a way (with no app, it makes a new system in a folder of its own, as on
    *  Home), or the app itself (Skip for now, or Import from code's Open) */
-  onEnd: (to: 'home' | 'app' | Start, repo?: Repo) => Promise<void>
+  onEnd: (to: 'home' | 'app' | Start, repo?: Repo, brought?: Brought) => Promise<void>
   at: number; go: (step: number, replace?: boolean) => void
 }) {
   const step = Math.max(-1, Math.min(3, at - 2))
@@ -96,6 +109,10 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   // done, under your answer and Declar's line naming where it goes next
   const [setup, setSetup] = useState<[string, string][]>()
   const [handoff, setHandoff] = useState<{ you: string; line: string }>()
+  // Figma or references asked; what was sent and Declar's one acknowledgment while the project opens; screenshots held for sending
+  const [ask, setAsk] = useState<'figma' | 'references'>()
+  const [sent, setSent] = useState<{ items: Shown[]; line?: string; status?: string }>()
+  const [held, setHeld] = useState<Attached[]>([])
   // Best fit: the folder Declar was started in, when it is a repo; otherwise the first repo with styles to import
   const [styled, setStyled] = useState<string>()
   useEffect(() => {
@@ -161,6 +178,12 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   const lookAround = () => { setSkipped(true); setSetup(undefined); setError(''); setStep(2) }
   // Only real steps, in order, each shown when its work finishes; the list stays 400 ms (f-motion's minimum) before Home.
   // A step that fails says so here and Home does not open (build questions 15 Dec 15:42).
+  /** The picked agent is still signed in (none picked: nothing to check) */
+  const checked = async () => {
+    if (!agent || agent === 'none') return false
+    if ((await api.connections())[agent]?.state !== 'ready') throw new Error(`${agentName} isn’t signed in on ${here} any more. Sign in to it, then try again.`)
+    return true
+  }
   const settle = async (to: 'home' | 'app' | Start, answer: string, line: string, make?: () => Promise<{ row: [string, string]; repo: Repo }>) => {
     setError(''); setBusy(true); setSetup([]); setHandoff({ you: answer, line })
     const done: [string, string][] = []
@@ -170,12 +193,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     const tick = async (row: [string, string]) => { await pause(600 - (Date.now() - last)); last = Date.now(); done.push(row); setSetup([...done]) }
     try {
       await onName(you.trim()); await tick(['Saved your name', you.trim()])
-      if (agent && agent !== 'none') {
-        const name = engines.find(e => e.id === agent)!.name
-        const state = (await api.connections())[agent]?.state
-        if (state !== 'ready') throw new Error(`${name} isn’t signed in on ${here} any more. Sign in to it, then try again.`)
-        await tick(['Checked ' + name, 'Signed in'])
-      }
+      if (await checked()) await tick(['Checked ' + agentName, 'Signed in'])
       // The way's own work, when it makes something (Start blank: the system's folder), as a real step
       const made = make && await make()
       if (made) await tick(made.row)
@@ -186,7 +204,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   }
   // Every start ends the same way (sc-first-run-handoff, build questions 15 Dec 16:30): the setup steps, then where the pick leads
   const destination = (way: Start | 'app') => way === 'library' ? 'the Library' : way === 'app' || way === 'starter' || repo ? name : starts[way].title
-  const handTo = (way: Start | 'app', answer: string) => way === 'blank' ? void startBlank() : void settle(way, answer, 'Setting up Declar, then I’ll open ' + destination(way) + '.')
+  const handTo = (way: Start | 'app', answer: string) => way === 'figma' || way === 'references' ? (setAsk(way), setError('')) : way === 'blank' ? void startBlank() : void settle(way, answer, 'Setting up Declar, then I’ll open ' + destination(way) + '.')
   // Start blank ends on the empty system, never a dialog (build questions 15 Dec 17:45, 17:50): with no app Declar makes its folder
   // itself, ~/Projects/my-system (my-system-2 if taken), with no question; in an app, the empty system goes in the app's folder
   const later = agent === 'none' ? ' I’ll ask which agent to use when you first send me a message.' : ''
@@ -202,6 +220,53 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
       const made = await api.createBlank(place.path)
       return { row: ['Made ' + made.repo.name, home(made.repo.path)], repo: made.repo }
     })
+  }
+  // What was sent shows in your message with its kind's mark; Declar says once where it is going, the setup runs underneath
+  // with no steps of its own, and the acknowledgment stays at least 400 ms (f-motion) before the project opens
+  const bring = async (way: 'figma' | 'references', items: Shown[], prepare: () => Promise<{ line: string; where: string; folder: () => Promise<Repo>; brought: Brought }>) => {
+    setError(''); setBusy(true); setSent({ items })
+    try {
+      const { line, where, folder, brought } = await prepare()
+      setSent({ items, line, status: 'Opening ' + where })
+      const shown = Date.now()
+      await onName(you.trim()); await checked()
+      const target = await folder()
+      await api.onboarded()
+      await pause(400 - (Date.now() - shown))
+      await onEnd(way, target, brought)
+    } catch (e) { setError((e as Error).message); setSent(current => current?.line ? current : undefined); setBusy(false) }
+  }
+  const sendReferences = async () => {
+    const words = text.split(/[\s,]+/).filter(Boolean)
+    const links = words.map(linkReference)
+    if (links.some(link => !link)) return setError('That is not a web address. Paste a link like example.com, or drop an image.')
+    const references = [...links as Reference[], ...held.flatMap(item => item.image ? [(({ data: _, ...measured }) => measured)(item.image)] : [])].slice(0, 8)
+    if (!references.length) return
+    setText(''); setHeld([])
+    const items: Shown[] = references.map(r => r.kind === 'link' ? { kind: 'link', name: r.url.replace(/^https?:\/\//, '').replace(/\/$/, '') } : { kind: 'image', name: r.name })
+    const n = references.length, got = `Got it, ${counted[n]} reference${n === 1 ? '' : 's'}.`
+    await bring('references', items, async () => {
+      if (repo) return { line: `${got} Opening ${name} to draft from them.`, where: name, folder: async () => repo.repo, brought: { items, references } }
+      const place = await api.blankPlace()
+      return { line: `${got} Opening ${place.name}, a new folder for this system, to draft from them.`, where: place.name, folder: () => api.createFolder(place.path), brought: { items, references } }
+    })
+  }
+  const sendFigma = (found: { file: File; path: string }[]) => void bring('figma', found.map(({ file }) => ({ kind: 'figma', name: file.name })), async () => {
+    const files = await uploads(found)
+    const read = await fileImportApi.read(files)
+    const items: Shown[] = found.map(({ file }) => ({ kind: 'figma', name: file.name }))
+    if (repo) return { line: `Got it. Opening ${name} to read the file into it.`, where: name, folder: async () => repo.repo, brought: { items, files, read } }
+    const place = await api.blankPlace(slug(read.name) || undefined)
+    return { line: `Got it. Opening ${place.name}, a new folder for this system, to read the file.`, where: place.name, folder: () => api.createFolder(place.path), brought: { items, files, read } }
+  })
+  // Files from + or a drop: the .fig for Figma, screenshots held in the composer for references, else the import as on Home
+  const take = (found: { file: File; path: string }[]) => {
+    if (ask === 'figma' && !sent) return sendFigma(found.slice(0, 1))
+    if (ask === 'references' && !sent) {
+      void Promise.all(found.filter(({ file }) => isImage(file)).map(({ file }) => readImage(file))).then(read => setHeld(current => [...current, ...read].slice(0, 8))).catch(e => setError((e as Error).message))
+      return
+    }
+    onFiles?.(found)
   }
   const back2 = () => { setSetup(undefined); setHandoff(undefined); setError(''); setBusy(false) }
   const openRepo = async (path: string) => {
@@ -224,6 +289,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
   const send = () => {
+    if (ask === 'references' && !sent) return void sendReferences()
     const value = text.trim(); if (!value) return
     setText('')
     if (step === -1) { onName(value.slice(0, 70)); setStep(0); setError('') }
@@ -312,22 +378,29 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   const steps = handoff && setup && <>
     <You key="a3s" text={handoff.you} onClick={back2} />
     <Say key="q4s" text={handoff.line}>{setup.length > 0 && <ul className="d-steps">{setup.map(([t, v]) => <li key={t} className="arrive"><Icon name="check" size={12} /><span>{t}</span><span className="v">{v}</span></li>)}</ul>}</Say></>
+  const asked = ask && <>
+    <You key="ak" text={starts[ask].title} onClick={() => { if (!busy) { setAsk(undefined); setSent(undefined); setHeld([]); setError('') } }} />
+    <Say key="aq" text={asks[ask].line} />
+    {sent && <div key="as" className="d-you obyou"><ShownItems items={sent.items} /></div>}
+    {sent?.line && <Say key="aa" text={sent.line}><div className="d-status-line" role="status"><span className="d-dots"><i /><i /><i /><i /></span>{sent.status}</div></Say>}</>
   if (step >= 2 && !repo && skipped) {
     thread.push(<You key="a2" text="Look around first" onClick={() => { setSkipped(false); back2(); setStep(1) }} />)
-    thread.push(<Say key="q3s" text={setup ? 'How do you want to start?' : 'No problem, your app can come later. I can still start its design system now, in a new folder of its own, and connect it to your app when you’re ready. How do you want to start?'}>
-      {!setup && <><Pick label="Pick a start">
+    thread.push(<Say key="q3s" text={setup || ask ? 'How do you want to start?' : 'No problem, your app can come later. I can still start its design system now, in a new folder of its own, and connect it to your app when you’re ready. How do you want to start?'}>
+      {!setup && !ask && <><Pick label="Pick a start">
         {(['blank', 'library', 'figma', 'references'] as const).map((way, i) => <Pk key={way} mark={starts[way].mark()} title={starts[way].title} line={way === 'blank' ? 'Describe the look you want; I draft it as one change' : starts[way].line}
           right={i === 0 ? REC : undefined} disabled={busy} onClick={() => handTo(way, starts[way].title)} />)}
       </Pick><button className="d-btn skip" disabled={busy} onClick={() => void settle('home', 'Skip for now, open Home', 'Setting up Declar for you.')}>Skip for now, open Home</button></>}</Say>)
     if (steps) thread.push(steps)
+    if (asked) thread.push(asked)
   }
   if (step >= 2 && repo) {
     thread.push(<You key="a2" text={name} onClick={() => { back2(); setStep(1) }} />)
-    thread.push(<Say key="q3" text={step >= 3 || setup ? 'How do you want to start?' : q3}>{step === 2 && !setup && <><Pick label="Pick a start">
+    thread.push(<Say key="q3" text={step >= 3 || setup || ask ? 'How do you want to start?' : q3}>{step === 2 && !setup && !ask && <><Pick label="Pick a start">
       {(['code', 'blank', 'library', 'figma', 'references'] as const).filter(way => way !== 'code' || !!scan?.file).map((way, i) =>
         <Pk key={way} mark={starts[way].mark()} title={starts[way].title} line={starts[way].line.replace('the repo', name)} right={i === 0 && way === 'code' ? REC : undefined} disabled={busy} onClick={() => void begin(way)} />)}
     </Pick>{!repo.initialized && <button className="d-btn skip" disabled={busy} onClick={() => handTo('app', 'Skip for now')}>Skip for now</button>}</>}</Say>)
     if (steps && step === 2) thread.push(steps)
+    if (asked && step === 2) thread.push(asked)
   }
   if (step >= 3 && start === 'code') {
     thread.push(<You key="a3" text="Import from code" onClick={() => setStep(2)} />)
@@ -351,21 +424,22 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     target.dataset.moved = ''
     target.addEventListener('blur', () => { delete target.dataset.moved }, { once: true })
     target.focus({ preventScroll: true })
-  }, [step, typed, repos, connections === undefined])
+  }, [step, typed, repos, connections === undefined, ask])
   const picker = useRef<HTMLInputElement>(null)
   const pick = useCallback(() => picker.current?.click(), [])
   useAddFilesKey(pick, !!onFiles)
   const pct = [4, 8, 34, 62, 100][step + 1]
-  const placeholder = setup ? 'Ask Declar anything' : ['Your name', 'Or name another agent or model', 'Or paste a folder path', 'Or describe the system you want', 'Ask about the result'][step + 1]
-  return <div className="ob" style={{ position: 'relative' }}>
+  const placeholder = setup || sent ? 'Ask Declar anything' : ask ? asks[ask].placeholder : ['Your name', 'Or name another agent or model', 'Or paste a folder path', 'Or describe the system you want', 'Ask about the result'][step + 1]
+  return <div className="ob" style={{ position: 'relative' }} onDragOver={event => { if (ask && !sent) event.preventDefault() }}
+    onDrop={event => { if (!ask || sent) return; event.preventDefault(); const list = [...event.dataTransfer.files]; if (list.length) take(list.map(file => ({ file, path: file.name }))) }}>
     <i className="obp" style={{ width: pct + '%' }} />
     <div className="top"><span className="mark"><Logo size={14} /></span><span className="sp" style={{ flex: 1 }} /></div>
     <div className="th2" ref={box} onScroll={onScroll} role="log" aria-live="polite" aria-label="First run">{thread}{error && <div className="d-turn"><div className="d-note"><Icon name="x-circle" size={14} /><span>{error}</span></div></div>}</div>
-    <div className="d-win d-comp cmp2"><div className="ta"><textarea ref={composer} rows={1} value={text} placeholder={placeholder} aria-label={placeholder} maxLength={step === -1 ? 70 : undefined} onChange={e => setText(e.target.value)}
+    <div className="d-win d-comp cmp2">{ask === 'references' && !sent && <Chips items={held} onRemove={key => setHeld(held.filter(item => item.key !== key))} onClear={() => setHeld([])} />}<div className="ta"><textarea ref={composer} rows={1} value={text} placeholder={placeholder} aria-label={placeholder} maxLength={step === -1 ? 70 : undefined} onChange={e => setText(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} /></div>
-      <div className="bar"><PlusMenu onFiles={pick} onMention={onMention} disabled={!onFiles} />
-        <input ref={picker} type="file" multiple hidden accept={importAccept} onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) onFiles?.(list.map(file => ({ file, path: file.name }))) }} /><span className="sp" />
-        <button className={cx('d-ib send', !text.trim() && 'is-disabled')} disabled={!text.trim() || step >= 2} aria-label="Send" onClick={send}><Icon name="arrow-up" size={14} /></button></div></div>
+      <div className="bar"><PlusMenu onFiles={pick} onMention={onMention} disabled={!onFiles && !ask} />
+        <input ref={picker} type="file" multiple hidden accept={ask === 'references' ? imageTypes.join(',') : ask === 'figma' ? '.fig' : importAccept} onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) take(list.map(file => ({ file, path: file.name }))) }} /><span className="sp" />
+        <button className={cx('d-ib send', !text.trim() && !(ask === 'references' && held.length) && 'is-disabled')} disabled={ask === 'references' && !sent ? !text.trim() && !held.length : !text.trim() || step >= 2} aria-label="Send" onClick={send}><Icon name="arrow-up" size={14} /></button></div></div>
     {/* The name stops at 70 characters; only once it's reached does the line say so (build questions 13 Dec 12:25) */}
     <p className="obft">{step === -1 && text.length >= 70 ? 'Up to 70 characters' : 'Click any answer to change it'}</p>
   </div>

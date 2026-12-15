@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { modesOf, type Proposal, type Token } from '../../shared/system.ts'
 import { howChanged } from '../../shared/reimport.ts'
 import { importLine } from '../../shared/changes.ts'
-import type { Repo, TurnStep, Workspace } from '../../shared/workspace.ts'
+import type { Repo, Shown, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import { Brand, Icon, Tile, tileColor } from './icons.tsx'
 import { GroupList, keptOf, withKeptGroups } from './library.tsx'
@@ -18,7 +18,7 @@ import { Banner } from './states.tsx'
 import './figma.css'
 
 export type Upload = { name: string; path?: string; data: string }
-type Summary = { kind: 'figma' | 'tokens' | 'fig'; name: string; format: string; summary: string; tokens: number; modes: string[]; issues: string[] }
+export type Summary = { kind: 'figma' | 'tokens' | 'fig'; name: string; format: string; summary: string; tokens: number; modes: string[]; issues: string[] }
 type Pill = { icon: string; label: string; line: string }
 type Started = { proposal: Proposal; thread: { id: string; messages: { role: string; text: string }[] }; steps: TurnStep[]; pills: Pill[] }
 type Detail = { kind: 'figma' | 'tokens'; name: string; format: string; modes: string[]; variables: number; groups: [string, string[]][]; hidden: string[] }
@@ -26,7 +26,7 @@ type Detail = { kind: 'figma' | 'tokens'; name: string; format: string; modes: s
 const scope = (repo: string) => '/api/workspace/' + repo
 export const fileImportApi = {
   read: (files: Upload[]) => request<Summary>('/api/tokens-read', { files }),
-  start: (repo: string, files: Upload[]) => request<Started>(scope(repo) + '/figma', { files }),
+  start: (repo: string, files: Upload[], items?: Shown[]) => request<Started>(scope(repo) + '/figma', { files, ...(items ? { items } : {}) }),
   detail: (repo: string, proposal: string) => request<Detail>(scope(repo) + '/figma?proposal=' + proposal),
   answer: (repo: string, id: string, ask: 'modes' | 'hidden', value: string) => request<Proposal>(scope(repo) + '/figma-answer', { id, ask, value })
 }
@@ -52,7 +52,7 @@ export async function droppedFiles(transfer: DataTransfer): Promise<{ file: File
   return found.length ? found : undefined
 }
 export const hasFiles = (event: DragEvent) => [...event.dataTransfer.types].includes('Files')
-async function uploads(found: { file: File; path: string }[]): Promise<Upload[]> {
+export async function uploads(found: { file: File; path: string }[]): Promise<Upload[]> {
   const files = found.filter(item => accepted.test(item.file.name))
   if (!files.length) throw new Error('Drop a Figma variables export (.json or .zip), a .fig file, or a tokens file (.json).')
   if (files.reduce((sum, item) => sum + item.file.size, 0) > 60 * 1024 * 1024) throw new Error('These files are larger than 60 MB.')
@@ -66,9 +66,9 @@ export function useFileImport() {
   const [run, setRun] = useState<Run>()
   const open = useCallback((files?: { file: File; path: string }[], repo?: Repo) => setDialog({ files, repo, way: files ? undefined : 'figma' }), [])
   const close = useCallback(() => setDialog(undefined), [])
-  const start = useCallback(async (repo: Repo, files: Upload[], read: Summary) => {
+  const start = useCallback(async (repo: Repo, files: Upload[], read: Summary, items?: Shown[]) => {
     const opened = (await api.open(repo.path)).repo
-    const started = await fileImportApi.start(opened.id, files)
+    const started = await fileImportApi.start(opened.id, files, items)
     setRun({ ...started, repo: opened.id, at: 0, name: read.name, kind: read.kind === 'tokens' ? 'tokens' : 'figma' })
     setDialog(undefined)
     return { repo: opened, started }

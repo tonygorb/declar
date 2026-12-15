@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import './fonts.css'
 import { modesOf, writeCss } from '../../shared/system.ts'
 import { starterSystem } from '../../shared/starter.ts'
-import { blankTurn, defaultProfile, type Boot, type ChatMessage, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Workspace } from '../../shared/workspace.ts'
+import { blankTurn, defaultProfile, type Boot, type ChatMessage, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, readRepos } from '../api.ts'
 import { AgentDraft, ConnectDialog } from './agents.tsx'
 import { ConnectApp, homeLine } from './connect-app.tsx'
@@ -20,7 +20,7 @@ import { addWhatFits, readImage, type Attached } from './composer-parts.tsx'
 import { ChangePage, allMerged, ChangesPage, changesApi, isPlainChange, useMergedCheck } from './changes.tsx'
 import { PublishDialog } from './publish.tsx'
 import { FileImportProposal, ImportDialog, ImportRunThread, ImportWorking, fileImportApi, useFileImport } from './figma.tsx'
-import { FirstRun, Welcome } from './firstrun.tsx'
+import { FirstRun, Welcome, type Brought } from './firstrun.tsx'
 import { Icon } from './icons.tsx'
 import { GuidesPage } from './guides.tsx'
 import { CloneDialog } from './source.tsx'
@@ -130,7 +130,7 @@ function App() {
   const [connectingApp, setConnectingApp] = useState('')  // Keep it separate (D074): the app whose agent connects in Settings
   const [homeInfo, setHomeInfo] = useState<HomeState>()  // where a system kept in its own folder lives (D074): its apps, a move in
   const [into, setInto] = useState<Repo>()  // the repo picked in New project, for the Library or references
-  const [start, setStart] = useState<{ repo: string; references: Reference[] }>()
+  const [start, setStart] = useState<{ repo: string; references: Reference[]; items?: Shown[] }>()
   const [codeRepo, setCodeRepo] = useState<Repo>()  // the repo the Import from code dialog opens on
   const close = useCallback(() => setOverlay(''), [])
   useEffect(() => { if (after && workspace?.repo.id === after.id) { setOverlay(after.overlay); setAfter(undefined) } }, [after, workspace])
@@ -302,8 +302,21 @@ function App() {
     setBoot(b => b && { ...b, onboarded: true }); setArrive(to.page === 'project'); go(to)
     if (then) setTimeout(then, 200)
   }
-  const endFirst = async (to: 'home' | 'app' | 'code' | Way | 'starter', repo?: Repo) => {
+  const endFirst = async (to: 'home' | 'app' | 'code' | Way | 'starter', repo?: Repo, brought?: Brought) => {
     await api.onboarded()
+    // Figma and references asked in the conversation (build questions 15 Dec 19:15, 19:25): the import's or the draft's own
+    // working stage, in the project Declar just opened
+    if (to === 'figma' && repo && brought && 'files' in brought) {
+      const started = await files.start(repo, brought.files, brought.read, brought.items)
+      await loadProjects()
+      return leave({ page: 'project', id: started.repo.id, area: 'changes' })
+    }
+    if (to === 'references' && repo && brought && 'references' in brought) {
+      const opened = await api.open(repo.path)
+      await loadProjects()
+      setStart({ repo: opened.repo.id, references: brought.references, items: brought.items })
+      return leave({ page: 'project', id: opened.repo.id, area: 'overview' })
+    }
     if (to === 'home') { await loadProjects(); setGreet(true); return leave({ page: 'home' }) }
     if (to === 'library') { setInto(repo); setOverlay(''); return leave({ page: 'library' }) }
     if (to === 'references') { setInto(repo); return leave({ page: 'home' }, () => setOverlay('references')) }
@@ -377,7 +390,7 @@ function App() {
   useEffect(() => {
     if (!start || !workspace || workspace.repo.id !== start.repo || !conversation.loaded) return
     setStart(undefined)
-    void conversation.send(startText(start.references), [], start.references)
+    void conversation.send(startText(start.references), [], start.references, undefined, undefined, undefined, undefined, start.items)
   }, [start, workspace, conversation])
   const applyDraft = async (id: string, say?: string) => {
     if (!workspace) return

@@ -13,10 +13,12 @@ import { getRepo, getSettings, initSystem, rememberRepo, saveThread, workspace }
 const projectsDir = () => join(homedir(), 'Projects')
 const empty = (path: string) => !existsSync(path) || readdirSync(path).filter(name => name !== '.DS_Store').length === 0
 
-/** Where a new blank system goes when the person doesn't choose: ~/Projects/my-system, or the first free my-system-N. */
-export function blankPlace() {
+/** Where a new blank system goes when the person doesn't choose: ~/Projects/my-system, or the first free my-system-N. A Figma
+ *  file in the first run names its own (fluent-2-web, fluent-2-web-2; build questions 15 Dec 17:50). */
+export function blankPlace(name?: string | null) {
+  const base = name && /^[a-z0-9][a-z0-9-]{0,59}$/.test(name) ? name : 'my-system'
   for (let n = 1; n < 100; n++) {
-    const path = join(projectsDir(), n === 1 ? 'my-system' : 'my-system-' + n)
+    const path = join(projectsDir(), n === 1 ? base : base + '-' + n)
     if (empty(path)) return { path, name: basename(path) }
   }
   throw new Error('Choose a folder for the new system.')

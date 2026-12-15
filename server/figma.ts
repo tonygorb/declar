@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { modesOf, orderAfter, resolveToken, valueIn, type Change, type Draft, type Proposal, type System, type Token, keptWhole } from '../shared/system.ts'
 import { isAlias, referencesIn } from '../shared/tokens.ts'
 import { aliasCount, readDropped, summary, type Read, type TokenFile } from '../shared/figma.ts'
-import type { ChatMessage, Provider, Repo, Thread, TurnQuestion } from '../shared/workspace.ts'
+import type { ChatMessage, Provider, Repo, Shown, Thread, TurnQuestion } from '../shared/workspace.ts'
 import { draftProposal, proposalsOf, readData, readSystem, saveThread, threads, updateProposal, writeData } from './store.ts'
 import { figVariables, readCanvas, readFig } from './fig.ts'
 import { isZip, unzip } from './zip.ts'
@@ -154,7 +154,7 @@ function questions(read: Stored, proposal: string, asks: Ask[]): TurnQuestion[] 
 }
 
 /** The import as one pending change and the conversation that explains it. Steps are what was read, counted from the files. */
-export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, author: string) {
+export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, author: string, items?: Shown[]) {
   const { files, fig, title } = decodeUploads(uploads)
   if (fig) throw new Error('This file has no variables Declar can bring in. Export the variables from Figma and drop those files.')
   if (!files.length) throw new Error('Drop a Figma variables export, or a DTCG, Tokens Studio or Spectrum tokens file.')
@@ -187,7 +187,7 @@ export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, a
   const unreadCount = Object.keys(keptWhole(read)).length
   const asked = questions(stored, proposal.id, asks)
   thread.messages = [
-    { role: 'user', text: read.kind === 'figma' ? 'Import our Figma variables.' : 'Import ' + read.title + '.' },
+    { role: 'user', text: read.kind === 'figma' ? 'Import our Figma variables.' : 'Import ' + read.title + '.', ...(items ? { items } : {}) },
     {
       role: 'assistant', steps,
       text: `Everything comes in as one change on the right${aliases ? ', with aliases kept as aliases' : ''}.${unreadCount ? ' ' + plural(unreadCount, 'value') + ' Declar can’t read yet ' + (unreadCount === 1 ? 'comes' : 'come') + ' in as written.' : ''}${skipped ? ' ' + list(read.skipped.map(s => plural(s.count, s.what.replace(/s$/, ''), s.what))) + ' stay in Figma; Declar doesn’t hold those yet.' : ''} ${read.issues.slice(0, 2).map(issue => issue + ' ').join('')}${asks.length === 2 ? 'Two things are yours to decide.' : asks.length ? 'One thing is yours to decide.' : 'Review it, then apply.'}`,

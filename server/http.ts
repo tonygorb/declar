@@ -16,7 +16,7 @@ import { z } from 'zod'
 import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import { providers, signInCommands, type Repo } from '../shared/workspace.ts'
-import { compose, connections, pickAgent, stopRun, stopRuns } from './composer.ts'
+import { compose, connections, pickAgent, shownSchema, stopRun, stopRuns } from './composer.ts'
 import { proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMainInThread } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
@@ -148,7 +148,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'GET' && url.pathname === '/api/github/repo') return json(res, { repo: await githubRepo(z.string().max(300).parse(url.searchParams.get('q') ?? '')) ?? null })
       if (req.method === 'GET' && url.pathname === '/api/github/place') return json(res, clonePlace(z.string().max(200).parse(url.searchParams.get('slug') ?? ''), url.searchParams.get('parent') || undefined))
       if (req.method === 'POST' && url.pathname === '/api/github/clone') return json(res, await cloneRepo(z.object({ slug: z.string().max(200), path: z.string().min(1).max(4096) }).parse(payload)))
-      if (req.method === 'GET' && url.pathname === '/api/blank') return json(res, blankPlace())
+      if (req.method === 'GET' && url.pathname === '/api/blank') return json(res, blankPlace(url.searchParams.get('name')))
       if (req.method === 'POST' && url.pathname === '/api/folder/new') return json(res, createFolder(z.object({ path: z.string().min(1).max(4096).optional() }).parse(payload)))
       if (req.method === 'POST' && url.pathname === '/api/blank') return json(res, createBlank(z.object({ path: z.string().min(1).max(4096).optional() }).parse(payload)))
       // Read only: a folder's repo, the system it holds and what an import would find, without making it a project
@@ -272,7 +272,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'import-start') return json(res, startImport(repo))
         if (action === 'import-answer') return json(res, answerImport(repo, z.object({ choice: z.enum(['run', 'url', 'skip', 'install']), url: z.string().max(2000).optional(), remember: z.boolean().optional(), script: z.string().max(200).optional() }).parse(payload)))
         if (action === 'import-stop') return json(res, stopImport(repo))
-        if (action === 'figma') return json(res, startUpload(repo, uploads.parse(payload).files, getSettings().profile.provider, getSettings().profile.name || 'You'))
+        if (action === 'figma') { const input = uploads.extend({ items: shownSchema.optional() }).parse(payload); return json(res, startUpload(repo, input.files, getSettings().profile.provider, getSettings().profile.name || 'You', input.items)) }
         if (action === 'figma-name') {
           const input = z.object({ id: z.uuid(), row: z.string().min(1).max(400).optional(), group: z.string().min(1).max(400).optional(), kind: z.enum(['mode', 'setting', 'context', 'token']).optional(), pick: z.enum(['keep', 'use']) }).parse(payload)
           pickUploadName(repo, input.id, input)
