@@ -343,6 +343,25 @@ try {
         if (!arrived) failures.push('Import from code: the Overview doesn’t arrive with the fade-up')
       }
       await page.close(); await stopped(server)
+    // Words typed at the way step are a brief for Start blank (card 15 Dec 20:02; sc-first-run-typed, -app-typed): your words,
+    // one acknowledgment, then the project with the draft running from them
+    for (const app of [false, true]) {
+      const { page, server } = await start('data-typed-' + app, { width: 1440, height: 900 })
+      if (app) await page.locator('.obin .pk:not(:disabled)').first().click()
+      else await page.getByText('Skip for now, look around first').click({ timeout: 10000 })
+      await page.waitForTimeout(1200)
+      const brief = 'Calm and warm, with soft grays and one green accent.'
+      await page.locator('.ob textarea').fill(brief); await page.keyboard.press('Enter')
+      const ack = page.locator('.ob .d-turn', { hasText: 'Got it' })
+      const said = await ack.waitFor({ timeout: 10000 }).then(async () => (await ack.locator('.d-ans').innerText()).trim(), () => '')
+      const line = app ? /^Got it\. Opening [^ ]+ to draft that look as one change\.$/ : /^Got it\. Opening my-system(-\d+)?, a new folder for this system, to draft that look as one change\.$/
+      if (!line.test(said)) failures.push('Typed brief' + (app ? ' (app)' : '') + ': the acknowledgment reads "' + said + '"')
+      if (!await page.locator('.ob .obyou', { hasText: brief }).count()) failures.push('Typed brief' + (app ? ' (app)' : '') + ': your words aren’t your message')
+      if (await page.locator('.ob .d-steps').count()) failures.push('Typed brief' + (app ? ' (app)' : '') + ': a setup-steps list shows')
+      await page.waitForURL(/#\/p\//, { timeout: 15000 }).catch(() => failures.push('Typed brief' + (app ? ' (app)' : '') + ': never opened the project'))
+      if (!await page.locator('.d-you', { hasText: brief }).first().waitFor({ timeout: 8000 }).then(() => true, () => false)) failures.push('Typed brief' + (app ? ' (app)' : '') + ': the project conversation doesn’t start with your words')
+      await page.close(); await stopped(server)
+    }
     // Figma and references with no app (build questions 15 Dec 19:15, 19:25): Declar asks in the conversation, your message shows
     // what you brought with its kind's mark, one acknowledgment names the new folder, then the import's or the draft's own work
     for (const way of ['figma', 'references']) {

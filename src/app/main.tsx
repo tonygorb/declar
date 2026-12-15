@@ -130,7 +130,9 @@ function App() {
   const [connectingApp, setConnectingApp] = useState('')  // Keep it separate (D074): the app whose agent connects in Settings
   const [homeInfo, setHomeInfo] = useState<HomeState>()  // where a system kept in its own folder lives (D074): its apps, a move in
   const [into, setInto] = useState<Repo>()  // the repo picked in New project, for the Library or references
-  const [start, setStart] = useState<{ repo: string; references: Reference[]; items?: Shown[] }>()
+  const [start, setStart] = useState<{ repo: string; references?: Reference[]; items?: Shown[]; brief?: string }>()
+  // A brief typed at the first run's way step drafts on the working stage, "From your description" (sc-first-run-typed-working)
+  const [described, setDescribed] = useState<string>()
   const [codeRepo, setCodeRepo] = useState<Repo>()  // the repo the Import from code dialog opens on
   const close = useCallback(() => setOverlay(''), [])
   useEffect(() => { if (after && workspace?.repo.id === after.id) { setOverlay(after.overlay); setAfter(undefined) } }, [after, workspace])
@@ -311,6 +313,11 @@ function App() {
       await loadProjects()
       return leave({ page: 'project', id: started.repo.id, area: 'changes' })
     }
+    if (to === 'blank' && repo && brought && 'brief' in brought) {
+      await loadProjects()
+      setStart({ repo: repo.id, brief: brought.brief }); setDescribed(repo.id)
+      return leave({ page: 'project', id: repo.id, area: 'overview' })
+    }
     if (to === 'references' && repo && brought && 'references' in brought) {
       const opened = await api.open(repo.path)
       await loadProjects()
@@ -390,8 +397,15 @@ function App() {
   useEffect(() => {
     if (!start || !workspace || workspace.repo.id !== start.repo || !conversation.loaded) return
     setStart(undefined)
-    void conversation.send(startText(start.references), [], start.references, undefined, undefined, undefined, undefined, start.items)
+    void (start.brief ? conversation.send(start.brief, [], undefined, undefined, true) : conversation.send(startText(start.references || []), [], start.references, undefined, undefined, undefined, undefined, start.items))
   }, [start, workspace, conversation])
+  // The described draft's stage lasts its one run
+  const describing = useRef(false)
+  useEffect(() => {
+    if (!described) return
+    if (conversation.busy) describing.current = true
+    else if (describing.current) { describing.current = false; setDescribed(undefined) }
+  }, [described, conversation.busy])
   const applyDraft = async (id: string, say?: string) => {
     if (!workspace) return
     const origin = workspace.proposals.find(item => item.id === id)?.origin?.kind
@@ -571,7 +585,8 @@ function App() {
       canPublish.current = !draftArea && !lib && workspace.initialized && !sample && !allMerged(workspace)
       const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={compact ? null : publish} />
       let page: ReactNode
-      const refsRun = conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references')
+      const fromWords = described === workspace.repo.id
+      const refsRun = conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references' || fromWords)
       if (fileRun) page = <>{bar}<div className="body"><ImportWorking run={fileRun} /></div></>
       else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onReview={review} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label} onRedo={redo} redoing={redoing === route.view}
@@ -586,8 +601,9 @@ function App() {
       else if (area === 'overview' && lib) page = <>{bar}<PageHead title={workspace.system.name} line={libraryLine(lib)}
         acts={<a className="d-btn quiet" href={lib.source} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Source</a>} />
         <div className="body"><Overview workspace={workspace} onReview={review} shown={(['color', 'typography', 'spacing', 'radius', 'elevation', 'motion'] as Area[]).filter(a => n[a])} /></div>{compact && <div className="fb"><span className="fr">{publish}</span></div>}</>
-      else if (area === 'overview' && refsRun) page = <>{bar}<div className="body"><ReferencesWorking references={conversation.run?.references || conversation.thread?.references || []} facts={conversation.thread?.facts} drafting={!!conversation.run?.steps.some(step => /Drafting/.test(step.text))}
-        line={conversation.run?.steps.some(step => /Drafting/.test(step.text)) ? 'Drafting the system' : 'Reading your references'} /></div></>
+      else if (area === 'overview' && refsRun) page = <>{bar}<div className="body">{fromWords ? <ReferencesWorking described references={[]} drafting line={conversation.run?.steps.at(-1)?.text || 'Drafting the system'} />
+        : <ReferencesWorking references={conversation.run?.references || conversation.thread?.references || []} facts={conversation.thread?.facts} drafting={!!conversation.run?.steps.some(step => /Drafting/.test(step.text))}
+        line={conversation.run?.steps.some(step => /Drafting/.test(step.text)) ? 'Drafting the system' : 'Reading your references'} />}</div></>
       // The draft opens as its change page too (D045, sc-references-draft): it was blank there (walkthrough B1, finding 5)
       else if (draft && (area === 'overview' || (area === 'changes' && entry?.id === draft.id))) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={draftLine(workspace)}
         acts={<button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button>} />

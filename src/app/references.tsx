@@ -149,13 +149,13 @@ export function showsShadows(references: Reference[], facts?: unknown[]) {
 // The areas the draft is made in, as the design draws them (refs.py): Elevation only when the references show shadows
 // `arrived` names the areas whose tokens are in the draft so far. The drafter doesn't report that yet, so nothing is passed: no pill is marked done and
 // the current line alone says what Declar is doing (every pill reads "next"). With it, a pill is done when its area has arrived and the first one still waiting is the one at work.
-export function ReferencesWorking({ references, facts, drafting, line, arrived }: { references: Reference[]; facts?: unknown[]; drafting: boolean; line: string; arrived?: string[] }) {
+export function ReferencesWorking({ references, facts, drafting, line, arrived, described }: { references: Reference[]; facts?: unknown[]; drafting: boolean; line: string; arrived?: string[]; /** Drafted from your own words (sc-first-run-typed-working) */ described?: boolean }) {
   const areas: { icon: string; label: string }[] = [{ icon: 'palette', label: 'Color' }, { icon: 'text-aa', label: 'Typography' }, { icon: 'arrows-out-line-horizontal', label: 'Spacing' }, { icon: 'corners-out', label: 'Radius' },
-    ...(showsShadows(references, facts) ? [{ icon: 'stack', label: 'Elevation' }] : [])]
+    ...(described || showsShadows(references, facts) ? [{ icon: 'stack', label: 'Elevation' }] : [])]
   const waiting = arrived && drafting ? areas.findIndex(area => !arrived.includes(area.label)) : -1
   const pills: StagePill[] = areas.map((area, i) => ({ ...area, state: arrived?.includes(area.label) ? 'd' as const : i === waiting ? 'n' as const : '' as const }))
-  return <WorkStage sources={references.map(reference => <Icon name={reference.kind === 'link' ? 'link-simple' : 'image'} size={20} />)} line={line}
-    meta={<>From {plural(references.length, 'reference')} · nothing changes until you apply</>} pills={pills} />
+  return <WorkStage sources={described ? [<Icon name="chat-circle" size={20} />] : references.map(reference => <Icon name={reference.kind === 'link' ? 'link-simple' : 'image'} size={20} />)} line={line}
+    meta={<>From {described ? 'your description' : plural(references.length, 'reference')} · nothing changes until you apply</>} pills={pills} />
 }
 
 // ---------- 3 · The draft (references-draft): the system it would be, on the Overview, with the change under Needs you
