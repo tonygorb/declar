@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import './fonts.css'
 import { modesOf, writeCss } from '../../shared/system.ts'
 import { starterSystem } from '../../shared/starter.ts'
-import { blankTurn, defaultProfile, type Boot, type ChatMessage, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
+import { blankTurn, defaultProfile, providerNames, type Boot, type ChatMessage, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, readRepos } from '../api.ts'
 import { AgentDraft, ConnectDialog } from './agents.tsx'
 import { ConnectApp, homeLine } from './connect-app.tsx'
@@ -315,13 +315,13 @@ function App() {
     }
     if (to === 'blank' && repo && brought && 'brief' in brought) {
       await loadProjects()
-      setStart({ repo: repo.id, brief: brought.brief }); setDescribed(repo.id)
+      setStart({ repo: repo.id, brief: brought.brief }); setDescribed(repo.id); setFirstDraft({ repo: repo.id, brief: brought.brief })
       return leave({ page: 'project', id: repo.id, area: 'overview' })
     }
     if (to === 'references' && repo && brought && 'references' in brought) {
       const opened = await api.open(repo.path)
       await loadProjects()
-      setStart({ repo: opened.repo.id, references: brought.references, items: brought.items })
+      setStart({ repo: opened.repo.id, references: brought.references, items: brought.items }); setFirstDraft({ repo: opened.repo.id, references: brought.references, items: brought.items })
       return leave({ page: 'project', id: opened.repo.id, area: 'overview' })
     }
     if (to === 'home') { await loadProjects(); setGreet(true); return leave({ page: 'home' }) }
@@ -400,12 +400,26 @@ function App() {
     void (start.brief ? conversation.send(start.brief, [], undefined, undefined, true) : conversation.send(startText(start.references || []), [], start.references, undefined, undefined, undefined, undefined, start.items))
   }, [start, workspace, conversation])
   // The described draft's stage lasts its one run
+  // A first-run draft that ends without a change (build questions 15 Dec 20:45; sc-first-run-typed-question, -refs-failed): the
+  // stage closes, the empty Overview stays, and the conversation is where you are: Declar's question with the composer focused
+  // ("Answer Declar"), or what failed, "Nothing changed.", and Try again. On a phone the Conversation tab opens on it.
+  const [firstDraft, setFirstDraft] = useState<NonNullable<typeof start>>()
+  const [ending, setEnding] = useState<'question' | 'failed'>()
   const describing = useRef(false)
   useEffect(() => {
-    if (!described) return
-    if (conversation.busy) describing.current = true
-    else if (describing.current) { describing.current = false; setDescribed(undefined) }
-  }, [described, conversation.busy])
+    if (!firstDraft) return
+    if (conversation.busy) { describing.current = true; setEnding(undefined); return }
+    if (!describing.current) return
+    describing.current = false; setDescribed(undefined)
+    const said = conversation.thread?.messages.at(-1)
+    const end = conversation.last?.error || conversation.last?.stopped || said?.error ? 'failed' : said?.role === 'assistant' && !said.proposals?.length ? 'question' : undefined
+    setEnding(end)
+    if (end) { setPhoneTab('conv'); if (end === 'question') setFocus(f => f + 1) } else setFirstDraft(undefined)
+  }, [firstDraft, conversation.busy, conversation.last, conversation.thread])
+  const failedLine = ending === 'failed' && firstDraft ? `I couldn’t draft from ${firstDraft.brief ? 'your description' : startText(firstDraft.references || []).replace(/^Start from /, '').replace(/\.$/, '')}: ${providerNames[conversation.engine]} stopped before it finished. Nothing changed.` : undefined
+  // Declar's question carries no buttons: you answer it in your own words (sc-first-run-typed-question)
+  const quiet = (state: typeof conversation) => state.thread ? { ...state, thread: { ...state.thread, messages: state.thread.messages.map((m, i, all) => i === all.length - 1 ? { ...m, next: undefined, question: undefined } : m) } } : state
+  const tryAgain = () => { if (firstDraft) { setEnding(undefined); if (firstDraft.brief) setDescribed(firstDraft.repo); setStart({ ...firstDraft }) } }
   const applyDraft = async (id: string, say?: string) => {
     if (!workspace) return
     const origin = workspace.proposals.find(item => item.id === id)?.origin?.kind
@@ -570,9 +584,9 @@ function App() {
             tail={(rest => rest.length ? <Thread state={{ ...conversation, thread: { ...conversation.thread!, messages: rest }, run: undefined, last: undefined }} workspace={workspace} onReview={review} onReject={id => void reject(id)} extra={extras} onToken={onEntry} /> : null)(afterImport(conversation.thread.messages, imports.run.proposal))} />
           : imports.run?.recapture && conversation.thread?.id === imports.run.recapture.thread ? <><Thread state={conversation} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />
             <ImportThread state={imports} workspace={workspace} onReview={review} onReject={id => void reject(id)} again /></>
-          : <Thread state={conversation} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
+          : <Thread state={ending === 'question' ? quiet(conversation) : conversation} failed={failedLine ? { line: failedLine, retry: tryAgain } : undefined} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
         </Conversation>
-        <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample}
+        <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : ending === 'question' ? 'Answer Declar' : ending === 'failed' ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample}
           onMention={() => setOverlay('search')} capped={capped} onCapped={setCapped} />
       </>
       const area = route.area

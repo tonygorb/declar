@@ -365,6 +365,27 @@ try {
       }
       await page.close(); await stopped(server)
     }
+    // A first-run draft that ends without a change (build questions 15 Dec 20:45; sc-first-run-typed-question, -refs-failed): the
+    // stage closes, Declar's question has no buttons and the composer is focused on "Answer Declar"; a failure says "Nothing
+    // changed." with one Try again
+    for (const end of ['question', 'failed']) {
+      const { page, server } = await start('data-end-' + end, { width: 1440, height: 900 }, home, { FAKE_CLAUDE_DELAY_MS: '1500', ...(end === 'question' ? { FAKE_CLAUDE_ASK: '1' } : { FAKE_CLAUDE_FAIL: '1' }) })
+      await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
+      await page.locator('.ob textarea').fill('kdjf sldk fjsl'); await page.keyboard.press('Enter')
+      await page.waitForURL(/#\/p\//, { timeout: 15000 }).catch(() => failures.push('Draft ' + end + ': never opened the project'))
+      const turn = page.locator('.d-thread .d-turn').last()
+      const seen = await (end === 'question' ? turn.getByText('What should it feel like?', { exact: false }) : turn.getByText('Nothing changed.', { exact: false })).waitFor({ timeout: 15000 }).then(() => true, () => false)
+      if (!seen) failures.push('Draft ' + end + ': Declar’s turn doesn’t show ' + (end === 'question' ? 'its question' : '“Nothing changed.”'))
+      if (await page.locator('.ws').count()) failures.push('Draft ' + end + ': the working stage is still open')
+      const state = await page.evaluate(() => ({ placeholder: document.querySelector('.d-comp textarea')?.placeholder, focused: document.activeElement?.tagName === 'TEXTAREA' && !!document.activeElement.closest('.d-comp'), buttons: [...(document.querySelectorAll('.d-thread .d-turn') || [])].at(-1)?.querySelectorAll('button').length ?? -1, retry: [...document.querySelectorAll('.d-thread .d-turn')].at(-1)?.querySelector('.d-btn.primary')?.textContent }))
+      if (end === 'question' && (state.placeholder !== 'Answer Declar' || !state.focused || state.buttons !== 0)) failures.push('Draft question: the composer and turn read ' + JSON.stringify(state) + ', not focused on "Answer Declar" with no buttons')
+      if (end === 'failed') {
+        if (state.retry !== 'Try again' || state.placeholder !== 'Ask a follow-up') failures.push('Draft failed: the turn and composer read ' + JSON.stringify(state) + ', not one primary Try again with "Ask a follow-up"')
+        const line = seen ? (await turn.locator('.d-ans').first().innerText()).trim() : ''
+        if (!/^I couldn’t draft from your description: Claude Code stopped before it finished\. Nothing changed\.$/.test(line)) failures.push('Draft failed: Declar says "' + line + '"')
+      }
+      await page.close(); await stopped(server)
+    }
     // Words typed at the way step are a brief for Start blank (card 15 Dec 20:02; sc-first-run-typed, -app-typed): your words,
     // one acknowledgment, then the project with the draft running from them
     for (const app of [false, true]) {

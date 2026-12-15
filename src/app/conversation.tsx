@@ -31,7 +31,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   const [list, setList] = useState<Thread[]>([])
   const [thread, setThread] = useState<Thread>()
   const [run, setRun] = useState<Run>()
-  const [last, setLast] = useState<{ seconds: number; steps: Step[]; thread: string; error?: string; stopped?: boolean; text?: string; live?: string }>()
+  const [last, setLast] = useState<{ seconds: number; steps: Step[]; thread: string; error?: string; stopped?: boolean; text?: string; live?: string; items?: Shown[] }>()
   const [engine, setEngine] = useState<Provider>(provider)
   const [loaded, setLoaded] = useState('')
   const active = useRef<AbortController | null>(null)
@@ -87,7 +87,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
     catch (issue) { current = controller.signal.aborted ? { ...current, stopped: true } : { ...current, error: (issue as Error).message } }
     finally {
       active.current = null
-      setLast({ seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), steps: current.steps, thread: threadId, error: current.error, stopped: current.stopped, text: current.text, live: current.live })
+      setLast({ seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), steps: current.steps, thread: threadId, error: current.error, stopped: current.stopped, text: current.text, live: current.live, items: current.items })
       setRun(undefined)
       refresh()
       ended.current?.({ repo, thread: threadId, drafted: current.drafted, stopped: current.stopped, error: current.error, ...(redo ? { redo } : {}) })
@@ -181,7 +181,8 @@ export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposa
   </div>
 }
 
-export function Thread({ state, workspace, onReview, onReject, onUndo, extra, shown, system, onToken, opener }: {
+export function Thread({ state, workspace, onReview, onReject, onUndo, extra, shown, system, onToken, opener, failed }: {
+  /** A first-run draft that failed: what failed and "Nothing changed.", with one Try again (sc-first-run-refs-failed) */ failed?: { line: string; retry: () => void }
   opener?: ChatMessage  // a new conversation's first turn (D086): drawn while nothing is sent, never saved
   system?: System; onToken?: (key: string) => void  // what token pills resolve against (the pending draft's, before Apply), and where a click sends them (D067)
   shown?: string  // the change whose page is open: its card says Pending instead of offering Reject and Review again
@@ -206,10 +207,11 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       {/* A run shows how long it took; a note Declar posts on its own, such as a merge, shows when (sc-after-pr: "just now") */}
       <div className="d-meta"><Mark /><b>Declar</b>{seconds !== undefined ? <span className="dim">{duration(seconds)}</span> : message.at && <span className="dim">{ago(message.at)}</span>}</div>
       {extra?.(message, 'before')}
-      {message.error && message.text === 'Stopped.' ? <div className="d-note dim">Stopped.</div>
+      {failed && message.error && index === lastAssistant && !run ? <><div className="d-ans"><p>{failed.line}</p></div><div className="d-next"><button className="d-btn primary" onClick={failed.retry}>Try again</button></div></>
+        : message.error && message.text === 'Stopped.' ? <div className="d-note dim">Stopped.</div>
         : message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>{message.failed ? message.text : 'Declar couldn’t finish this answer.'}</span></div>
         : <div className="d-ans"><Reply text={message.text} system={system ?? workspace.system} onToken={onToken} /></div>}
-      {message.bare ? null : message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} done={message.done} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
+      {failed && message.error && index === lastAssistant && !run ? null : message.bare ? null : message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} done={message.done} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
       {extra?.(showsNext(messages, index, !!run) ? message : { ...message, next: undefined }, 'after')}
       {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} preview={message.preview} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
     </div>
@@ -224,11 +226,12 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       {run.live && <div className="d-ans"><Reply text={run.live} system={system ?? workspace.system} /></div>}
     </div>)
   } else if (last && (last.error || last.stopped) && !(thread && last.thread === thread.id && messages.length && messages[messages.length - 1].role === 'assistant')) {
-    turns.push(<div className="d-you" key="last-you"><Linked text={last.text ?? ''} links={referenceLinks(thread?.references)} /></div>)
+    turns.push(<div className="d-you" key="last-you">{last.items ? <ShownItems items={last.items} /> : <Linked text={last.text ?? ''} links={referenceLinks(thread?.references)} />}</div>)
     turns.push(<div className="d-turn" key="last">
       <div className="d-meta"><Mark /><b>Declar</b></div>
-      {last.live && <div className="d-ans"><Reply text={last.live} system={system ?? workspace.system} /></div>}
-      {last.stopped ? <div className="d-note dim">Stopped.</div>
+      {last.live && !failed && <div className="d-ans"><Reply text={last.live} system={system ?? workspace.system} /></div>}
+      {failed ? <><div className="d-ans"><p>{failed.line}</p></div><div className="d-next"><button className="d-btn primary" onClick={failed.retry}>Try again</button></div></>
+        : last.stopped ? <div className="d-note dim">Stopped.</div>
         : <div className="d-note"><Icon name="x-circle" size={14} /><span>{last.error ? 'Declar stopped: ' + last.error.replace(/\.$/, '') + '. Nothing was saved.' : 'Declar couldn’t finish this answer.'}</span>
           <button className="d-btn on-window" onClick={() => last.text && void state.send(last.text, [])}><Icon name="arrow-counter-clockwise" size={14} />Try again</button></div>}
     </div>)

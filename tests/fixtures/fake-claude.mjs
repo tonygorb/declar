@@ -21,6 +21,10 @@ if (mcp && !facts.length && /focus/i.test(asks)) { await fixFocus(); process.exi
 const brief = JSON.parse(/From Declar \(data\): (.*)/.exec(prompt)?.[1] || 'null')
 if (mcp && brief?.appUnpaired) { await pairByUse(); process.exit(0) }
 if (mcp && brief?.rename) { await renameUses(); process.exit(0) }
+// FAKE_CLAUDE_ASK: an agent that asks back instead of drafting; FAKE_CLAUDE_FAIL: one that stops before it finishes
+await new Promise(done => setTimeout(done, Number(process.env.FAKE_CLAUDE_DELAY_MS || 0) && (process.env.FAKE_CLAUDE_ASK || process.env.FAKE_CLAUDE_FAIL) ? Number(process.env.FAKE_CLAUDE_DELAY_MS) : 0))
+if (process.env.FAKE_CLAUDE_ASK) { const said = 'I couldn’t tell what look you want from that. What should it feel like? For example, calm and warm, or bold and bright.'; out({ type: 'stream_event', event: { delta: { type: 'text_delta', text: said } } }); out({ type: 'result', is_error: false, result: said, session_id: session }); process.exit(0) }
+if (process.env.FAKE_CLAUDE_FAIL) { console.error('stopped'); process.exit(1) }
 
 // A move-in's rename: reads the uses of the old name and rewrites each line with every form of the new one. FAKE_RENAME_PARTIAL
 // leaves the last use alone, as an agent that stops short would.
