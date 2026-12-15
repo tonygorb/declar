@@ -368,7 +368,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   const name = repo?.repo.name || ''
   const q3 = !repo ? '' : repo.initialized
     ? `${name} already has a system file with ${plural(Object.keys(repo.system.tokens).length, 'token')}. Last one: how do you want to start?`
-    : scan?.file ? `${name} has no system file yet, but ${scan.file} holds ${plural(scan.tokens, 'token')}${scan.modes.length > 1 ? ' and a ' + scan.modes.slice(1).join(' and ') + ' theme' : ''}. Last one: how do you want to start?`
+    : scan?.file ? `${name} has no system file yet, but ${scan.file} holds ${scan.colorValues ? plural(scan.colorValues, 'color') : plural(scan.tokens, 'token')}${scan.modes.length > 1 ? ' and a ' + scan.modes.slice(1).join(' and ') + ' theme' : ''}. Last one: how do you want to start?`
       : `${name} has no system file yet, and I found no stylesheet variables to import. Last one: how do you want to start?`
 
   // Declar looks before it speaks: the working line until it knows which agents are here, then the question streams in once
@@ -533,29 +533,46 @@ function Result({ busy, result, scan, name, onOpen }: { busy: boolean; result?: 
   const radii = tokensIn(system, 'radius').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined).sort((a, b) => a - b).filter((v, i, all) => all.indexOf(v) === i).slice(0, 3)
   const shadows = tokensIn(system, 'elevation').map(([key]) => css(system, key)).filter(Boolean).slice(0, 3)
   const comps = Object.keys(system.components).length
-  const card = (key: string, spec: ReactNode, title: string, sub: string) => <div className="frk" key={key}><div className="t">{spec}</div><b>{title}</b><small>{sub}</small></div>
-  const areaCards: { key: string; count: number; title: string; spec: ReactNode; sub?: string; unit?: string }[] = [
-    { key: 'color', count: colors.length, title: 'Color', sub: modes && modes.length > 1 ? modesLine(system) : 'Light only',
+  const card = (key: string, spec: ReactNode, title: string, sub: string, none?: boolean) => <div className="frk" key={key}><div className={cx('t', none && 'none')}>{spec}</div><b>{title}</b><small>{sub}</small></div>
+  // sc-first-run-done, -many, -light, -little: the colors read (every value, each theme's too), the other themes, and the colors
+  // grouped into tokens with their aliases, all counted from the system the change makes
+  const isAlias = (value: unknown) => typeof value === 'string' && /^\{.+\}$/.test(value.trim())
+  const aliases = colors.filter(([, token]) => isAlias(token.value)).length, plain = colors.length - aliases
+  const others = (modes ?? []).slice(1)
+  const inOthers = (token: { modes?: Record<string, unknown> }) => Object.keys(token.modes ?? {}).filter(mode => others.includes(mode)).length
+  const read = colors.reduce((total, [, token]) => total + 1 + inOthers(token), 0)
+  const themed = Object.values(system.tokens).reduce((total, token) => total + inOthers(token), 0)
+  const fontTokens = tokensIn(system, 'typography').length
+  const areaCards: { key: string; count: number; title: string; spec: ReactNode; sub?: string; unit?: string; line?: string; none?: boolean }[] = [
+    { key: 'color', count: colors.length, title: 'Color', line: plural(plain, 'token') + (aliases ? ' and ' + plural(aliases, 'alias', 'aliases') : '') + ' · ' + (others.length ? modesLine(system) : 'Light only'),
       spec: <span className="bndw"><span className="bnd">{shown.map((c, i) => <i key={i} style={{ background: c }} />)}</span>{colors.length > 8 && <em>+{colors.length - 8}</em>}</span> },
-    { key: 'typography', count: tokensIn(system, 'typography').length, title: 'Typography', sub: font ? font.split(',')[0].replace(/["']/g, '') : undefined,
-      spec: <span style={{ font: `500 40px/1 ${font || 'system-ui'}`, letterSpacing: '-.03em' }}>Aa</span> },
+    // Nothing set reads as the browser's default, faded (sc-first-run-done-little)
+    fontTokens ? { key: 'typography', count: fontTokens, title: 'Typography', sub: font ? font.split(',')[0].replace(/["']/g, '') : undefined,
+      spec: <span style={{ font: `500 40px/1 ${font || 'system-ui'}`, letterSpacing: '-.03em' }}>Aa</span> }
+      : { key: 'typography', count: 1, title: 'Typography', line: 'Not set · browser default', none: true, spec: <span className="ghost" style={{ font: '400 40px/1 Times New Roman,serif' }}>Aa</span> },
     { key: 'spacing', count: tokensIn(system, 'spacing').length, title: 'Spacing', spec: <span className="ovb">{space.map((v, i) => <span key={i}><i style={{ width: Math.min(v * 2, 72) }} /><em>{v}</em></span>)}</span> },
     { key: 'radius', count: tokensIn(system, 'radius').length, title: 'Radius', spec: <span className="ovr">{radii.map((v, i) => <span key={i}><i style={{ borderRadius: v }} /><em>{v}</em></span>)}</span> },
     { key: 'elevation', count: tokensIn(system, 'elevation').length, title: 'Elevation', spec: <span style={{ display: 'flex', gap: 16 }}>{shadows.map((v, i) => <i key={i} style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--page)', boxShadow: v }} />)}</span> },
     { key: 'motion', count: tokensIn(system, 'motion').length, title: 'Motion', spec: <span className="ove"><Icon name="wave-sine" size={22} /></span> },
-    { key: 'components', count: comps, title: 'Components', unit: 'component', spec: <span className="cbt"><span className="b1">Save changes</span><span className="b2">Cancel</span></span> }
+    // Import from code brings no components yet (After QA: "Import from code: find components"), so the card is the faded None yet
+    comps ? { key: 'components', count: comps, title: 'Components', unit: 'component', spec: <span className="cbt"><span className="b1">Save changes</span><span className="b2">Cancel</span></span> }
+      : { key: 'components', count: 1, title: 'Components', unit: 'component', line: 'None yet', none: true, spec: <span className="cbt ghost"><span className="g1" /><span className="g2" /></span> }
   ].filter(area => area.count)
-  const sum = areaCards.filter(area => !area.unit).reduce((total, area) => total + area.count, 0)
-  const type = areaCards.some(area => area.key === 'typography')
-  const steps: [string, string][] = [[`Read ${scan?.file}`, plural(scan?.tokens || 0, 'token')], ...(modes && modes.length > 1 ? [[`Found a ${modes.slice(1).join(' and ')} theme`, plural(modes.length, 'mode')] as [string, string]] : []), ['Drafted one change', plural(sum, 'token')]]
+  const sum = Object.keys(system.tokens).length
+  const type = !!fontTokens
+  const steps: [string, string][] = [[`Read ${scan?.file}`, plural(read, 'color')],
+    others.length ? [`Found a ${others.join(' and ')} theme`, plural(themed, 'value')] : ['Found no Dark theme', 'Light only'],
+    ['Grouped and named them', plural(plain, 'color') + (aliases ? ', ' + plural(aliases, 'alias', 'aliases') : '')]]
+  const findings = scan?.findings
   return <div className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
     <div className="d-ans"><p>Here is {name}’s system as it is today, drawn from its own values. Nothing is written to the repo until you apply it.</p></div>
     <ul className="d-steps">{steps.slice(0, ticked).map(([t, v]) => <li key={t} className="arrive"><Icon name="check" size={12} /><span>{t}</span><span className="v">{v}</span></li>)}</ul>
     {ticked >= steps.length && <><div className="res"><div className="frg">
-      {areaCards.map(area => card(area.key, area.spec, area.title, plural(area.count, area.unit || 'token') + (area.sub ? ' · ' + area.sub : '')))}
+      {areaCards.map(area => card(area.key, area.spec, area.title, area.line ?? plural(area.count, area.unit || 'token') + (area.sub ? ' · ' + area.sub : ''), area.none))}
     </div>
       <div className="frs"><div><Icon name="file-css" /><span>{plural(sum, 'token')} from {scan?.file}</span></div>
-        {!type && !comps && <div><Icon name="sparkle" /><span>Declar can draft type and components</span></div>}
+        {!type && !comps ? <div><Icon name="sparkle" /><span>Declar can draft type and components</span></div>
+          : findings !== undefined && <div className={cx(findings > 0 && 'w')}><Icon name={findings ? 'warning' : 'check-circle'} /><span>{findings ? plural(findings, 'finding') + ' to look at in the project' : 'No findings'}</span></div>}
         {!!scan?.issues.length && <div className="w"><Icon name="warning" /><span>{plural(scan.issues.length, 'value')} Declar couldn’t read, listed in the change</span></div>}</div></div>
     <div className="obacts"><span className="sp" /><button className="d-btn primary" onClick={onOpen}>Open {name}</button></div></>}
   </div>

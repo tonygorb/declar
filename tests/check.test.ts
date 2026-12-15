@@ -138,7 +138,14 @@ test('Import from code reads globals.css, drafts one change and asks before it r
   const repo = shadcnRepo('import')
   store.rememberRepo(repo)
   const found = adopt.scan(repo)
-  assert.deepEqual({ ...found, issues: undefined, summary: undefined }, { file: 'app/globals.css', kind: 'css', colors: 31, tokens: 32, modes: ['Light', 'Dark'], issues: undefined, dev: 'npm run dev', summary: undefined })
+  assert.deepEqual({ ...found, issues: undefined, summary: undefined, findings: undefined, colorValues: undefined }, { file: 'app/globals.css', kind: 'css', colors: 31, tokens: 32, modes: ['Light', 'Dark'], issues: undefined, dev: 'npm run dev', summary: undefined, findings: undefined, colorValues: undefined })
+  // The first run's result line (sc-first-run-done): what Check finds once the import is applied, from the app's own code
+  assert.equal(found.findings, check(adopt.codeSystem(repo)!.system, adopt.sources(repo)).findings.length)
+  assert.ok(found.findings! > 0)
+  // Every color value it writes, Dark's too, as the project then holds them (sc-first-run-way, -done: "holds 39 colors")
+  const made = adopt.codeSystem(repo)!.system
+  assert.equal(found.colorValues, Object.values(made.tokens).filter(t => t.type === 'color').reduce((n, t) => n + 1 + Object.keys(t.modes ?? {}).filter(m => m === 'Dark').length, 0))
+  assert.ok(found.colorValues! > found.colors)
   // The dialog's one sentence: the colors the file writes, and where its Dark theme lives
   assert.match(found.summary!, /^app\/globals\.css holds \d+ tokens, with a Dark theme under \.dark\.$/)
   const run = adopt.startImport(repo)

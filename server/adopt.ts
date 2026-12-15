@@ -231,7 +231,9 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
 // A token with one mode Declar can't read is a token, that mode kept as written (D091): counted once, as importCounts counts it
 export const comeIn = (result: { tokens: Record<string, unknown>; unread?: Record<string, unknown> }) => Object.keys(result.tokens).length + Object.keys(result.unread ?? {}).filter(key => !(key in result.tokens)).length
 export type Scan = { /** A JavaScript tokens package and how its read went (D097): the dialog's sentence, or its red line with Try again */ js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string }
-  file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string; summary?: string; /** The other files read, after the source */ files?: string[] }
+  file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string; summary?: string; /** The other files read, after the source */ files?: string[]
+  /** What Check finds once the import is applied, for the first run's result (sc-first-run-done: "2 findings to look at in the project") */ findings?: number
+  /** Every color value the source writes, each theme's too: the way step's "holds 39 colors" and the result's "Read <file> · 39 colors" */ colorValues?: number }
 export function scan(repo: Repo): Scan {
   let memo: (JsRead & { files?: string[] })[] | undefined
   const js = () => memo ??= jsReads(repo)
@@ -245,7 +247,11 @@ export function scan(repo: Repo): Scan {
   if (!best) return { colors: 0, tokens: 0, modes: [], issues: [], dev, ...(state ? { js: state } : {}), ...(state?.state === 'missing' ? { summary: 'Found ' + state.name + ', but it isn’t installed yet. Declar asks before installing it.' } : {}) }
   const { result } = importRead(best, {})
   const colors = Object.values(result.tokens).filter(token => token.type === 'color').length
-  return { ...(state ? { js: state } : {}), file: best.file, kind: best.kind, colors, tokens: comeIn(result), modes: result.modes ?? best.modes, issues: [...new Set([...best.issues, ...result.issues])], dev, summary: scanSummary(repo, best, result.modes ?? best.modes, comeIn(result)), ...(best.parts.length > 1 ? { files: best.parts.slice(1).map(part => part.file) } : {}) }
+  const modes = result.modes ?? best.modes
+  const colorValues = Object.values(result.tokens).filter(token => token.type === 'color').reduce((total, token) => total + 1 + Object.keys(token.modes ?? {}).filter(mode => mode !== modes[0] && modes.includes(mode)).length, 0)
+  let findings: number | undefined
+  try { const made = codeSystem(repo); findings = made ? check(made.system, sources(repo)).findings.length : 0 } catch { /* no count */ }
+  return { findings, colorValues, ...(state ? { js: state } : {}), file: best.file, kind: best.kind, colors, tokens: comeIn(result), modes: result.modes ?? best.modes, issues: [...new Set([...best.issues, ...result.issues])], dev, summary: scanSummary(repo, best, result.modes ?? best.modes, comeIn(result)), ...(best.parts.length > 1 ? { files: best.parts.slice(1).map(part => part.file) } : {}) }
 }
 
 /** Where a CSS file writes a mode, as the person would say it: [data-theme=dark], .dark or the media query. */

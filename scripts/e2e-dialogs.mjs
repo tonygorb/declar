@@ -325,12 +325,40 @@ try {
       const found = !!await page.locator('.obin .pk', { hasText: 'Import from code' }).count()
       if (!found) failures.push('Import from code: no app with styles on the first run')
       else {
+        const wayText = await page.locator('.ob .obturn', { hasText: 'has no system file yet' }).last().locator('.d-ans').first().innerText().catch(() => '')
         await page.evaluate(() => { window.__log = [] })
         await page.locator('.obin .pk', { hasText: 'Import from code' }).click()
         const open = page.locator('.obacts .d-btn.primary')
         await open.waitFor({ timeout: 30000 }).catch(() => failures.push('Import from code: no Open after the result'))
         const { rows } = await read(page)
         if (rows.length < 2 || rows.some((t, i) => i && t - rows[i - 1] < 560)) failures.push('Import from code: steps at ' + JSON.stringify(rows) + ' ms, not one per 600 ms')
+        // The result as drawn (sc-first-run-done, -little): its steps, cards and lines, every count the project then holds
+        const shown = await page.evaluate(() => ({ steps: [...document.querySelectorAll('.ob .d-steps li')].map(li => li.innerText.replace(/\s+/g, ' ').trim()),
+          cards: Object.fromEntries([...document.querySelectorAll('.ob .frk')].map(card => [card.querySelector('b').innerText, { sub: card.querySelector('small').innerText, none: card.querySelector('.t').classList.contains('none') }])),
+          lines: [...document.querySelectorAll('.ob .frs > div')].map(line => line.innerText.trim()),
+          placeholder: document.querySelector('.ob textarea, .ob [contenteditable]')?.getAttribute('placeholder') ?? document.querySelector('.ob .ph')?.textContent }))
+        const held = await page.evaluate(async () => {
+          const repos = await (await fetch('/api/repos')).json().catch(() => [])
+          const id = (Array.isArray(repos) ? repos : repos.repos ?? []).find(r => /styled-app$/.test(r.path))?.id
+          const ws = await (await fetch('/api/workspace/' + id)).json()
+          const tokens = { ...ws.system.tokens }
+          for (const change of ws.proposals.find(p => p.status === 'pending')?.changes ?? []) if (change.kind === 'token' && change.value) tokens[change.id] = change.value
+          const colors = Object.values(tokens).filter(t => t.type === 'color'), alias = t => typeof t.value === 'string' && /^\{.+\}$/.test(t.value.trim())
+          const modes = ws.proposals.find(p => p.status === 'pending')?.changes.find(c => c.kind === 'modes')?.value ?? ws.system.modes ?? []
+          const others = modes.slice(1), inOthers = t => Object.keys(t.modes ?? {}).filter(m => others.includes(m)).length
+          return { id, all: Object.keys(tokens).length, aliases: colors.filter(alias).length, plain: colors.filter(t => !alias(t)).length, read: colors.reduce((n, t) => n + 1 + inOthers(t), 0), themed: Object.values(tokens).reduce((n, t) => n + inOthers(t), 0), others }
+        })
+        const n = (count, one, many = one + 's') => count.toLocaleString('en-US') + ' ' + (count === 1 ? one : many)
+        const want = [`Read src/app/globals.css ${n(held.read, 'color')}`, held.others.length ? `Found a ${held.others.join(' and ')} theme ${n(held.themed, 'value')}` : 'Found no Dark theme Light only',
+          'Grouped and named them ' + n(held.plain, 'color') + (held.aliases ? ', ' + n(held.aliases, 'alias', 'aliases') : '')]
+        // The way step counts the same colors (sc-first-run-way: "src/styles.css holds 39 colors and a Dark theme")
+        if (!wayText.includes('styled-app has no system file yet, but src/app/globals.css holds ' + n(held.read, 'color') + ' and a Dark theme.')) failures.push('Import from code: the way step reads "' + wayText + '", the project holds ' + held.read + ' color values')
+        if (JSON.stringify(shown.steps) !== JSON.stringify(want)) failures.push('Import from code: the steps read ' + JSON.stringify(shown.steps) + ', the project holds ' + JSON.stringify(want))
+        if (!shown.cards.Color?.sub.startsWith(n(held.plain, 'token') + (held.aliases ? ' and ' + n(held.aliases, 'alias', 'aliases') : '') + ' · ')) failures.push('Import from code: the Color card reads "' + shown.cards.Color?.sub + '", the project holds ' + held.plain + ' colors and ' + held.aliases + ' aliases')
+        if (shown.cards.Components?.sub !== 'None yet' || !shown.cards.Components.none) failures.push('Import from code: no faded "None yet" Components card (' + JSON.stringify(shown.cards.Components) + ')')
+        if (shown.lines[0] !== n(held.all, 'token') + ' from src/app/globals.css') failures.push('Import from code: the first line reads "' + shown.lines[0] + '", the project holds ' + held.all + ' tokens')
+        if (!shown.lines.some(line => /^(No findings|\d+ findings? to look at in the project|Declar can draft type and components)$/.test(line))) failures.push('Import from code: no findings line (' + JSON.stringify(shown.lines) + ')')
+        if (shown.placeholder !== 'Ask about the result') failures.push('Import from code: the composer reads "' + shown.placeholder + '", not "Ask about the result"')
         await page.evaluate(() => { window.__log = [] })
         await open.click(); await page.waitForURL(/#\/p\//, { timeout: 10000 }).catch(() => failures.push('Import from code: Open didn’t open the project'))
         const arrived = await page.locator('.body.arrive').waitFor({ timeout: 5000 }).then(() => true, () => false)
