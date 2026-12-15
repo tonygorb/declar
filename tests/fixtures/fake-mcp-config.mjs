@@ -1,0 +1,34 @@
+// `<agent> mcp add|remove` for the stand-in claude and grok CLIs: writes the agent's user settings the way the real tool does
+// (Claude Code: ~/.claude.json mcpServers; Grok Build: ~/.grok/config.toml), always under $HOME. A stand-in run with the real
+// home folder refuses, so a test can never touch a person's own agent settings.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { userInfo } from 'node:os'
+import { dirname, join } from 'node:path'
+
+export async function mcpConfig(agent, args) {
+  const [, action, ...rest] = args
+  // --scope project writes in the folder it runs in (.mcp.json, .grok/config.toml); otherwise the user's settings under $HOME
+  const project = rest[rest.indexOf('--scope') + 1] === 'project' && rest.includes('--scope')
+  const home = project ? process.cwd() : process.env.HOME
+  if (!home || (!project && home === userInfo().homedir)) { console.error('stand-in ' + agent + ': refusing to write settings in the real home folder'); process.exit(1) }
+  const dash = rest.indexOf('--')
+  const name = rest.filter((arg, i) => (dash < 0 || i < dash) && !arg.startsWith('--') && rest[i - 1] !== '--scope')[0]
+  const command = dash < 0 ? [] : rest.slice(dash + 1)
+  if (agent === 'claude') {
+    const file = join(home, project ? '.mcp.json' : '.claude.json')
+    const json = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
+    json.mcpServers ??= {}
+    if (action === 'add') json.mcpServers[name] = { type: 'stdio', command: command[0], args: command.slice(1), env: {} }
+    if (action === 'remove') delete json.mcpServers[name]
+    if (project && !Object.keys(json.mcpServers).length) { try { (await import('node:fs')).rmSync(file) } catch { /* none */ } return }
+    writeFileSync(file, JSON.stringify(json, null, 2) + '\n')
+    return
+  }
+  const file = join(home, '.grok', 'config.toml')
+  mkdirSync(dirname(file), { recursive: true })
+  let text = existsSync(file) ? readFileSync(file, 'utf8') : ''
+  const start = text.search(new RegExp('^\\[mcp_servers\\.' + name + '\\]', 'm'))
+  if (start >= 0) { const next = text.slice(start + 1).search(/^\[(?!mcp_servers\.[^\]]*\.)/m); text = text.slice(0, start) + (next < 0 ? '' : text.slice(start + 1 + next)) }
+  if (action === 'add') text += `[mcp_servers.${name}]\ncommand = "${command[0]}"\nargs = [\n${command.slice(1).map(arg => '    "' + arg + '",\n').join('')}]\nenabled = true\n`
+  writeFileSync(file, text)
+}

@@ -3,7 +3,7 @@
 // repos across three organizations and 60 repos on disk) and checks Clone from GitHub, New project and Start blank at the
 // window sizes Declar covers. Needs Google Chrome.  node scripts/e2e-dialogs.mjs
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
@@ -228,10 +228,17 @@ try {
     await homeless.goto(skipUrl + '/#/projects'); await homeless.waitForTimeout(1500)
     const empty = await homeless.evaluate(() => document.querySelector('main')?.innerText ?? '')
     if (/Declar Starter|Example/.test(empty) || !/No projects yet\./.test(empty) || !await homeless.locator('main .d-empty button', { hasText: 'New project' }).count()) failures.push('Projects with none: ' + JSON.stringify(empty.slice(0, 80)) + ', not "No projects yet." with New project')
-    // Outside agents with no repo of yours says to open a project first, never Unknown route
+    // Outside agents is global (D106, sc-settings-agents): no project needed, no repo row, each agent "for every project". Connect
+    // is one click and writes the agent's user settings: here the stand-in claude under the scratch HOME, never a real one
     await homeless.goto(skipUrl + '/#/settings/outside-agents'); await homeless.waitForTimeout(2000)
     const agents = await homeless.evaluate(() => document.querySelector('main')?.innerText ?? document.body.innerText)
-    if (/Unknown route|Looking at this repo/.test(agents) || !/Open a project first/.test(agents)) failures.push('Outside agents with no repo: ' + JSON.stringify(agents.slice(0, 120)))
+    if (/Unknown route|Looking at this repo|Open a project first/.test(agents) || await homeless.locator('main .cdpage .repo').count() || !['Claude Code', 'Codex', 'Grok Build'].every(name => agents.includes('Adds Declar to ' + name + ', for every project')))
+      failures.push('Outside agents: not sc-settings-agents (' + JSON.stringify(agents.replace(/\s+/g, ' ').slice(0, 200)) + ')')
+    const claudeRow = homeless.locator('.arow', { hasText: 'Claude Code' })
+    await claudeRow.getByRole('button', { name: 'Connect', exact: true }).click()
+    await claudeRow.getByText('Waiting for its first call').waitFor({ timeout: 8000 }).catch(() => failures.push('Outside agents: Connect isn’t one click to Waiting for its first call'))
+    const claudeSettings = (() => { try { return JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8')) } catch { return {} } })()
+    if (JSON.stringify(claudeSettings.mcpServers?.declar?.args) !== '["mcp"]') failures.push('Outside agents: Connect didn’t add declar mcp to Claude Code’s user settings')
     // A repo with no system file yet (the first run's way skipped) opens on sc-blank-overview: "<name> is empty" and Declar's
     // turn with the three ways, never a Declar Starter offer (build questions 15 Dec 13:50)
     const bare = join(temp, 'bare'); mkdirSync(bare, { recursive: true }); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: bare })

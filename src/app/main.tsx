@@ -638,12 +638,9 @@ function App() {
     let body: ReactNode
     // Outside agents is the agents list itself (D082): the repo row, each agent with Connect, What agents can do. An app kept
     // separate (Connect an app › Keep it separate, D074) is the same page with the app as its row (sc-connect-app-done).
-    // Declar Starter has no repo, so an agent's config has nowhere to go: it is never the row (QA 15 Dec: Unknown route)
-    const repos = projects.filter(p => !isExample(p.id))
-    const outsideRepo = connecting && repos.some(p => p.id === connecting) ? connecting : repos[0]?.id
-    const outside = outsideRepo ? <ConnectDialog key={outsideRepo} projects={repos} initial={outsideRepo} close={() => undefined}
+    // Outside agents is global (D106): each agent set up once for every project on this Mac, with or without a project yet
+    const outside = <ConnectDialog projects={projects} initial="" close={() => undefined}
       onDrafted={(id, proposal) => { void refresh(); go({ page: 'project', id, area: 'changes', view: 'all', entry: proposal }) }} />
-      : <p className="note">Open a project first. An agent’s config goes in a project’s repo.</p>
     if (route.page === 'settings' && route.tab === 'outside-agents' && route.sub === 'connect' && connectingApp) {
       const repo = connecting && projects.some(p => p.id === connecting) ? connecting : projects[0]?.id
       body = <SettingsPane title="Outside agents">

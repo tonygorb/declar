@@ -189,7 +189,37 @@ export function draftAgentsLine(repo: Repo) {
 // With an app (Start blank, D056) the agent's settings go in the app's folder and point at the system's folder; without one they
 // go in the system's own repo, as before.
 const pointsAt = (entry: unknown, path: string) => Array.isArray((entry as { args?: unknown })?.args) && ((entry as { args: unknown[] }).args).includes(path)
-function specOf(repo: Repo, id: AgentId, app?: string) {
+// D106: with no app, Connect sets Declar up once per agent, for every project on this Mac, in the agent's own user settings;
+// Declar writes nothing into repos. The entry has no --repo, so it serves the system of the folder the agent works in (servedFrom).
+function globalSpec(id: AgentId) {
+  const how = 'Adds Declar to ' + agentNames[id] + ', for every project'
+  if (id === 'claude-code') {
+    const file = join(homedir(), '.claude.json')
+    let configured = false
+    try { configured = !!readJson(file)?.mcpServers?.[serverName] } catch { /* an unreadable file shows as not set up */ }
+    const command = 'claude mcp add declar --scope user \\\n  -- declar mcp'
+    return { file, shown: '~/.claude.json', installed: have('claude'), configured, other: undefined as string | undefined, how, manual: command,
+      step: { kind: 'run', command: 'claude mcp add declar --scope user -- declar mcp', file: '~/.claude.json' } as Step }
+  }
+  if (id === 'grok') {
+    const file = join(homedir(), '.grok', 'config.toml')
+    let text = ''
+    try { text = readFileSync(file, 'utf8') } catch { /* none yet */ }
+    const command = 'grok mcp add declar \\\n  -- declar mcp'
+    return { file, shown: '~/.grok/config.toml', installed: have('grok'), configured: !!codexTable(text), other: undefined as string | undefined, how, manual: command,
+      step: { kind: 'run', command: 'grok mcp add declar -- declar mcp', file: '~/.grok/config.toml' } as Step }
+  }
+  const file = join(codexHome(), 'config.toml')
+  let text = ''
+  try { text = readFileSync(file, 'utf8') } catch { /* none yet */ }
+  const table = codexTable(text)
+  const command = 'codex mcp add declar \\\n  -- declar mcp'
+  return { file, shown: '~/.codex/config.toml', installed: have('codex'), configured: !!table && table.repo === undefined,
+    other: table && table.repo !== undefined ? 'Set up for ' + tilde(table.repo) + ' only. Set it up again so it reads the folder Codex works in.' : undefined,
+    how, manual: command, step: { kind: 'run', command: 'codex mcp add declar -- declar mcp', file: '~/.codex/config.toml' } as Step }
+}
+function specOf(repo: Repo | undefined, id: AgentId, app?: string) {
+  if (!app || !repo) return globalSpec(id)
   const dir = app ?? repo.path, where = app ? basename(app) : 'the repo'
   const grokFile = join(dir, '.grok', 'config.toml'), claudeFile = join(dir, '.mcp.json'), codexFile = join(codexHome(), 'config.toml')
   const claudeMine = app ? { ...claudeEntry, args: ['mcp', '--repo', repo.path] } : claudeEntry
@@ -222,9 +252,14 @@ function specOf(repo: Repo, id: AgentId, app?: string) {
     how: 'Adds Declar to ~/.codex/config.toml', manual: command, step: { kind: 'run', command: 'codex mcp add declar -- declar mcp', file: '~/.codex/config.toml' } as Step }
 }
 
-export function agentsStatus(repo: Repo, toolNames: string[], app?: string): AgentsStatus {
+export function agentsStatus(repo: Repo | undefined, toolNames: string[], app?: string): AgentsStatus {
   const command = commandState()
-  const mine = readCalls()[repo.path] ?? {}
+  // Global (D106): an agent's last call in any project on this Mac; Connect an app: this system's own calls
+  const all = readCalls()
+  const mine: Partial<Record<AgentId, Calls>> = repo && app ? all[repo.path] ?? {} : Object.fromEntries(agentIds.flatMap(id => {
+    const calls = Object.values(all).map(item => item[id]).filter((c): c is Calls => !!c).sort((a, b) => b.last.localeCompare(a.last))
+    return calls.length ? [[id, { ...calls[0], recent: calls.flatMap(c => c.recent) }]] : []
+  }))
   const now = Date.now()
   const agents = agentIds.map((id): AgentStatus => {
     let spec: ReturnType<typeof specOf>
@@ -238,6 +273,7 @@ export function agentsStatus(repo: Repo, toolNames: string[], app?: string): Age
       steps: [...install, spec.step], ...(calls ? { last: { at: calls.last, tool: calls.tool }, since: calls.since } : {}),
       recent: (calls?.recent ?? []).filter(at => now - Date.parse(at) < 120_000).length }
   })
+  if (!repo) return { repo: '', command, agents, tools: toolNames, agentsMd: { state: 'none' }, apps: [] }
   return { repo: repo.id, command, agents, tools: toolNames, agentsMd: agentsMd(repo), apps: connectedApps(repo),
     ...(app ? { app: { path: app, name: basename(app), shown: tilde(app), ownSystem: existsSync(join(app, '.declar', 'system.json')) } } : {}) }
 }
@@ -312,13 +348,13 @@ function run(command: string, args: string[], cwd: string) {
 }
 const write = (path: string, text: string) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text) }
 
-export function connectAgent(repo: Repo, id: AgentId, toolNames: string[], app?: string) {
+export function connectAgent(repo: Repo | undefined, id: AgentId, toolNames: string[], app?: string) {
   if (app && !existsSync(app)) throw new Error('Declar can’t find ' + tilde(app) + '.')
   const spec = specOf(repo, id, app)
-  const dir = app ?? repo.path
+  const dir = app && repo ? app : homedir()
   if (!spec.installed) throw new Error(agentNames[id] + ' isn’t installed on this computer.')
   // A settings file Declar can't write fails before anything is written, in the words sc-connect-agent-cases draws
-  const shown = spec.file.startsWith(dir + sep) ? relative(dir, spec.file) : tilde(spec.file)
+  const shown = !app || !repo ? spec.shown : spec.file.startsWith(dir + sep) ? relative(dir, spec.file) : tilde(spec.file)
   const fail = (why: string): never => { throw new Error('Couldn’t add Declar to ' + shown + ': ' + why + '.') }
   if (!existsSync(dir)) fail('the folder moved')
   if (existsSync(spec.file)) { try { accessSync(spec.file, constants.W_OK) } catch { fail('the file is read-only') } }
@@ -328,11 +364,19 @@ export function connectAgent(repo: Repo, id: AgentId, toolNames: string[], app?:
     if (code === 'ENOENT') fail('the folder moved')
     throw error
   }
-  if (app) { link(repo, app, id); pin(repo, app) }
+  if (app && repo) { link(repo, app, id); pin(repo, app) }
   return agentsStatus(repo, toolNames, app)
 }
-function connectSteps(repo: Repo, id: AgentId, spec: ReturnType<typeof specOf>, dir: string, app?: string) {
+function connectSteps(repo: Repo | undefined, id: AgentId, spec: ReturnType<typeof specOf>, dir: string, app?: string) {
   if (!commandState().installed) installCommand()
+  // Global (D106): the agent's own command, in its user scope
+  if (!app || !repo) {
+    if (spec.configured) return
+    if (id === 'claude-code') run('claude', ['mcp', 'add', serverName, '--scope', 'user', '--', 'declar', 'mcp'], dir)
+    else if (id === 'grok') run('grok', ['mcp', 'add', serverName, '--', 'declar', 'mcp'], dir)
+    else { if (spec.other) { try { run('codex', ['mcp', 'remove', serverName], dir) } catch { /* add replaces it */ } } run('codex', ['mcp', 'add', serverName, '--', 'declar', 'mcp'], dir) }
+    return
+  }
   if (id === 'grok') {
     if (!spec.configured) {
       if (app && existsSync(spec.file) && codexTable(readFileSync(spec.file, 'utf8'))) run('grok', ['mcp', 'remove', serverName, '--scope', 'project'], dir)
@@ -353,7 +397,20 @@ function connectSteps(repo: Repo, id: AgentId, spec: ReturnType<typeof specOf>, 
   }
 }
 
-export function disconnectAgent(repo: Repo, id: AgentId, toolNames: string[], app?: string) {
+export function disconnectAgent(repo: Repo | undefined, id: AgentId, toolNames: string[], app?: string) {
+  // Global (D106): Declar removes only its own entry from the agent's user settings; drafts already in Changes stay
+  if (!app || !repo) {
+    const spec = globalSpec(id)
+    if (spec.configured) {
+      if (id === 'claude-code') run('claude', ['mcp', 'remove', '--scope', 'user', serverName], homedir())
+      else if (id === 'grok') run('grok', ['mcp', 'remove', serverName], homedir())
+      else run('codex', ['mcp', 'remove', serverName], homedir())
+    }
+    const all = readCalls(); let changed = false
+    for (const item of Object.values(all)) if (item[id]) { delete item[id]; changed = true }
+    if (changed) writeCalls(all)
+    return agentsStatus(undefined, toolNames)
+  }
   if (app && !existsSync(app)) { unlink(repo, app, id); return agentsStatus(repo, toolNames) }
   const spec = specOf(repo, id, app)
   if (id === 'grok') {

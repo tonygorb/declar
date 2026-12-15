@@ -22,14 +22,8 @@ elif [ "$2" = add ]; then printf '[mcp_servers.%s]\\ncommand = "%s"\\nargs = ["m
 if [ "$2" = remove ]; then : > "$f"; fi
 `)
 chmodSync(join(bin, 'codex'), 0o755)
-// A fake `grok` that writes ./.grok/config.toml the way `grok mcp add --scope project` does (one value a line)
-writeFileSync(join(bin, 'grok'), `#!/bin/sh
-f=.grok/config.toml
-if [ "$2" = add ]; then mkdir -p .grok; printf '[mcp_servers.%s]\\ncommand = "%s"\\nargs = [\\n    "mcp",\\n    "--repo",\\n    "%s",\\n]\\nenabled = true\\n' "$3" "$7" "\${10}" >> "$f"; fi
-if [ "$2" = remove ]; then : > "$f"; fi
-`)
-chmodSync(join(bin, 'grok'), 0o755)
-process.env.PATH = bin + ':' + process.env.PATH
+// The stand-in claude and grok (tests/fixtures/bin) write their settings under this fake home, never a real one (D106)
+process.env.PATH = bin + ':' + fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
 const store = await import('../server/store.ts')
 const agents = await import('../server/agents.ts')
 const cli = fileURLToPath(new URL('../server/cli.ts', import.meta.url))
@@ -53,15 +47,18 @@ test('the declar command is a script with this Node’s absolute path', () => {
   assert.equal(agents.commandState().installed, true)
 })
 
-test('Connect runs grok mcp add for Grok Build, and Disconnect takes the config out', () => {
+test('Connect runs grok mcp add in its user scope, for every project (D106), and Disconnect takes it out', () => {
   assert.equal(state('grok').state, 'off')
-  assert.equal(state('grok').manual, 'grok mcp add declar --scope project \\\n  -- declar mcp --repo .')
+  assert.equal(state('grok').how, 'Adds Declar to Grok Build, for every project')
+  assert.equal(state('grok').manual, 'grok mcp add declar \\\n  -- declar mcp')
   const plan = state('grok').steps.at(-1)!
-  assert.ok(plan.kind === 'run' && plan.command === 'grok mcp add declar --scope project -- declar mcp --repo .')
+  assert.ok(plan.kind === 'run' && plan.command === 'grok mcp add declar -- declar mcp')
   assert.equal(agents.connectAgent(repo, 'grok', tools).agents[2].state, 'waiting')
-  assert.match(readFileSync(join(path, '.grok', 'config.toml'), 'utf8'), /\[mcp_servers\.declar\][\s\S]*"--repo",\s*"\."/)
+  const file = join(process.env.HOME!, '.grok', 'config.toml')
+  assert.match(readFileSync(file, 'utf8'), /\[mcp_servers\.declar\][\s\S]*"mcp",\s*\]/)
+  assert.doesNotMatch(readFileSync(file, 'utf8'), /--repo/)
+  assert.equal(existsSync(join(path, '.grok')), false, 'nothing is written into the repo')
   agents.disconnectAgent(repo, 'grok', tools)
-  assert.equal(existsSync(join(path, '.grok')), false, 'an empty config and its folder go')
   assert.equal(state('grok').state, 'off')
 })
 
@@ -104,13 +101,13 @@ test('Declar’s own conversation is not an outside agent', async () => {
   assert.equal(state('claude-code').recent, 0)
 })
 
-test('Claude Code gets .mcp.json and Codex gets its config, each as its own tool writes it', () => {
+test('Claude Code and Codex get Declar in their user settings, each as its own tool writes it, and no repo is touched (D106)', () => {
   assert.equal(agents.connectAgent(repo, 'claude-code', tools).agents[0].state, 'waiting')
-  const claude = JSON.parse(readFileSync(join(path, '.mcp.json'), 'utf8')).mcpServers.declar
+  const claude = JSON.parse(readFileSync(join(process.env.HOME!, '.claude.json'), 'utf8')).mcpServers.declar
   assert.equal(claude.command, 'declar')
-  assert.deepEqual(claude.args, ['mcp', '--repo', '.'])
-  // By hand, as the design draws them (sc-connect-codex): run in the repo's folder
-  assert.equal(state('claude-code').manual, 'claude mcp add declar --scope project \\\n  -- declar mcp --repo .')
+  assert.deepEqual(claude.args, ['mcp'])
+  assert.equal(existsSync(join(path, '.mcp.json')), false)
+  assert.equal(state('claude-code').manual, 'claude mcp add declar --scope user \\\n  -- declar mcp')
   // Codex has one global entry, with no --repo: it reads the folder Codex works in (D083)
   assert.equal(state('codex').manual, 'codex mcp add declar \\\n  -- declar mcp')
   const codexStep = state('codex').steps.at(-1)!
@@ -120,7 +117,8 @@ test('Claude Code gets .mcp.json and Codex gets its config, each as its own tool
   agents.disconnectAgent(repo, 'codex', tools)
   assert.equal(state('codex').state, 'off')
   agents.disconnectAgent(repo, 'claude-code', tools)
-  assert.equal(existsSync(join(path, '.mcp.json')), false)
+  assert.equal(JSON.parse(readFileSync(join(process.env.HOME!, '.claude.json'), 'utf8')).mcpServers.declar, undefined)
+  assert.equal(state('claude-code').state, 'off')
 })
 
 test('the AGENTS.md line is a change you review; Declar never writes the file itself', () => {
@@ -195,16 +193,15 @@ test('an old Codex entry pinned to one repo asks to be set up again by hand (D08
 })
 
 test('a settings file Declar can’t write fails before anything is written, in the words the design draws (sc-connect-agent-cases)', () => {
-  agents.disconnectAgent(repo, 'claude-code', tools)
-  const file = join(path, '.mcp.json')
+  const file = join(process.env.HOME!, '.claude.json')
   writeFileSync(file, '{}\n'); chmodSync(file, 0o444)
   try {
-    assert.throws(() => agents.connectAgent(repo, 'claude-code', tools), { message: 'Couldn’t add Declar to .mcp.json: the file is read-only.' })
+    assert.throws(() => agents.connectAgent(repo, 'claude-code', tools), { message: 'Couldn’t add Declar to ~/.claude.json: the file is read-only.' })
     assert.equal(readFileSync(file, 'utf8'), '{}\n', 'nothing half-written')
   } finally { chmodSync(file, 0o644); rmSync(file) }
 })
 
-test('Disconnect cuts out only Declar’s entry: every other entry stays byte for byte; a file that held only Declar goes', () => {
+test('In an app’s folder (Connect an app), Disconnect cuts out only Declar’s entry: every other entry stays byte for byte; a file that held only Declar goes', () => {
   const mcp = join(path, '.mcp.json')
   // Hand-formatted on purpose: odd spacing, a one-line entry, a key after mcpServers, a string with braces and a quote
   const others = `{
@@ -220,7 +217,7 @@ test('Disconnect cuts out only Declar’s entry: every other entry stays byte fo
 }
 `
   writeFileSync(mcp, others)
-  agents.disconnectAgent(repo, 'claude-code', tools)
+  agents.disconnectAgent(repo, 'claude-code', tools, path)
   assert.equal(readFileSync(mcp, 'utf8'), others.replace(`
     "declar": {
       "command": "declar",
@@ -228,14 +225,14 @@ test('Disconnect cuts out only Declar’s entry: every other entry stays byte fo
     },`, ''))
   // Declar first, and Declar last
   writeFileSync(mcp, '{"mcpServers":{"declar":{"command":"declar"},"a":{"command":"a"}}}')
-  agents.disconnectAgent(repo, 'claude-code', tools)
+  agents.disconnectAgent(repo, 'claude-code', tools, path)
   assert.equal(readFileSync(mcp, 'utf8'), '{"mcpServers":{"a":{"command":"a"}}}')
   writeFileSync(mcp, '{"mcpServers":{"a":{"command":"a"}, "declar":{"command":"declar"}}}')
-  agents.disconnectAgent(repo, 'claude-code', tools)
+  agents.disconnectAgent(repo, 'claude-code', tools, path)
   assert.equal(readFileSync(mcp, 'utf8'), '{"mcpServers":{"a":{"command":"a"}}}')
   // Only Declar: the file goes
   writeFileSync(mcp, '{\n  "mcpServers": {\n    "declar": { "command": "declar" }\n  }\n}\n')
-  agents.disconnectAgent(repo, 'claude-code', tools)
+  agents.disconnectAgent(repo, 'claude-code', tools, path)
   assert.equal(existsSync(mcp), false)
 
   const grok = join(path, '.grok', 'config.toml')
@@ -244,9 +241,9 @@ test('Disconnect cuts out only Declar’s entry: every other entry stays byte fo
   const ours = '[mcp_servers.declar]\ncommand = "declar"\nargs = [\n    "mcp",\n    "--repo",\n    ".",\n]\nenabled = true\n\n[mcp_servers.declar.env]\nA = "1"\n'
   const after = '[mcp_servers.notes]\ncommand = "notes"\n'
   writeFileSync(grok, before + ours + after)
-  agents.disconnectAgent(repo, 'grok', tools)
+  agents.disconnectAgent(repo, 'grok', tools, path)
   assert.equal(readFileSync(grok, 'utf8'), before + after)
   writeFileSync(grok, ours)
-  agents.disconnectAgent(repo, 'grok', tools)
+  agents.disconnectAgent(repo, 'grok', tools, path)
   assert.equal(existsSync(grok), false)
 })

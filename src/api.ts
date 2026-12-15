@@ -139,6 +139,10 @@ export const api = {
   limits: (provider: Provider): Promise<Limits> => request('/api/usage/' + provider, {}),
   github: (off: boolean): Promise<Connections> => request('/api/github', { off }),
   agentsOverview: (): Promise<ReturnType<typeof agentsOverview>> => request('/api/agents'),
+  // D106: Outside agents in Settings, for every project on this Mac
+  agentsGlobal: (): Promise<AgentsStatus> => request('/api/agents/global'),
+  agentConnectGlobal: (agent: AgentId): Promise<AgentsStatus> => request('/api/agents/connect', { agent }),
+  agentDisconnectGlobal: (agent: AgentId): Promise<AgentsStatus> => request('/api/agents/disconnect', { agent }),
   agentsLine: (repo: string): Promise<{ id: string }> => request(scope(repo) + '/agents-line', {}),
   agentsInstall: (repo: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-install', {}),
   // Connect to an app (D074, D080): where the system lives, the move-in pull request, and each kept-separate app's pin

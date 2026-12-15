@@ -112,6 +112,12 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       const preview = url.pathname.match(/^\/api\/library\/([a-z0-9-]+)\/update$/)
       if (req.method === 'POST' && preview) { const { path } = z.object({ path: z.string().min(1).max(4096) }).parse(payload); return json(res, { update: updatePreview(getRepo(path), preview[1]) ?? null }) }
       if (req.method === 'POST' && url.pathname === '/api/choose-folder') return json(res, { path: await chooseFolder(z.object({ prompt: z.enum(['repo', 'system', 'app']).optional() }).parse(payload ?? {}).prompt) })
+      // Outside agents, global (D106): each agent set up once, for every project on this Mac; no repo needed
+      if (req.method === 'GET' && url.pathname === '/api/agents/global') return json(res, agentsStatus(undefined, outsideTools.map(tool => tool.name)))
+      if (req.method === 'POST' && (url.pathname === '/api/agents/connect' || url.pathname === '/api/agents/disconnect')) {
+        const input = z.object({ agent: z.enum(agentIds as [string, ...string[]]) }).parse(payload)
+        return json(res, (url.pathname.endsWith('/connect') ? connectAgent : disconnectAgent)(undefined, input.agent as (typeof agentIds)[number], outsideTools.map(tool => tool.name)))
+      }
       if (req.method === 'GET' && url.pathname === '/api/machine') return json(res, { versions: versionsReady() })
       if (req.method === 'POST' && url.pathname === '/api/install-tools') return json(res, installTools())
       if (req.method === 'GET' && url.pathname === '/api/models') return json(res, await modelsFor(z.string().max(80).parse(url.searchParams.get('q') ?? '')))

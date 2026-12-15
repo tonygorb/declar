@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { connect, draftChanges, factsOf, record } from './fake-agent.mjs'
 
 const args = process.argv.slice(2)
+if (args[0] === 'mcp') { await (await import('./fake-mcp-config.mjs')).mcpConfig('grok', args); process.exit(0) }
 if (args[0] === 'about') { console.log('About Grok Build\n\nCLI Version         2.0.9\nUser Email          test@example.com'); process.exit(0) }
 record('grok')
 const out = message => console.log(JSON.stringify(message))
