@@ -189,7 +189,7 @@ export function showsShadows(references: Reference[], facts?: unknown[]) {
 // `arrived` names the areas whose tokens are in the draft so far. The drafter doesn't report that yet, so nothing is passed: no pill is marked done and
 // the current line alone says what Declar is doing (every pill reads "next"). With it, a pill is done when its area has arrived and the first one still waiting is the one at work.
 export function ReferencesWorking({ references, facts, drafting, line, arrived, described }: { references: Reference[]; facts?: unknown[]; drafting: boolean; line: string; arrived?: string[]; /** Drafted from your own words (sc-first-run-typed-working) */ described?: boolean }) {
-  const areas: { icon: string; label: string }[] = [{ icon: 'palette', label: 'Color' }, { icon: 'text-aa', label: 'Typography' }, { icon: 'arrows-out-line-horizontal', label: 'Spacing' }, { icon: 'corners-out', label: 'Radius' },
+  const areas: { icon: string; label: string }[] = [{ icon: 'palette', label: 'Color' }, { icon: 'text-aa', label: 'Typography' }, { icon: 'arrows-out-line-horizontal', label: 'Spacing' }, { icon: 'corners-out', label: 'Radius and borders' },
     ...(described || showsShadows(references, facts) ? [{ icon: 'stack', label: 'Elevation' }] : [])]
   const waiting = arrived && drafting ? areas.findIndex(area => !arrived.includes(area.label)) : -1
   const pills: StagePill[] = areas.map((area, i) => ({ ...area, state: arrived?.includes(area.label) ? 'd' as const : i === waiting ? 'n' as const : '' as const }))

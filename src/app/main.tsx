@@ -293,7 +293,10 @@ function App() {
   // Opens once the change has reached the page's copy of the workspace
   useEffect(() => {
     if (!follow || !workspace || workspace.repo.id !== projectId) return
-    if (workspace.proposals.some(p => p.id === follow && p.status === 'pending')) { setFollow(''); go({ page: 'project', id: projectId, area: 'changes', view: 'all', entry: follow }) }
+    const drafted = workspace.proposals.find(p => p.id === follow && p.status === 'pending')
+    // A draft from references opens on the project's Overview, the system as it would be with the change under Needs you
+    // (D045, design 15 Dec 23:45); any other change opens on its own page
+    if (drafted) { setFollow(''); go(drafted.origin?.kind === 'references' ? { page: 'project', id: projectId, area: 'overview' } : { page: 'project', id: projectId, area: 'changes', view: 'all', entry: follow }) }
   }, [follow, workspace, projectId])
   const engine = <EnginePicker value={profile.provider} connections={connections} options={(Object.keys(engines) as Provider[]).map(id => ({ id, name: engines[id] }))} onPick={setProvider} />
 
