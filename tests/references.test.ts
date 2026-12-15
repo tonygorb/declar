@@ -241,7 +241,7 @@ test('a revision that merges colors the person didn’t ask to merge is never sh
   assert.equal(store.workspace(target).proposals.length, 1)
   assert.equal(draft.revised, undefined, 'the draft is as it was')
   assert.deepEqual(draft.changes, first.changes)
-  assert.match(events.filter(event => event.type === 'error').map(event => event.text).join(' '), /ink\.primary, ink\.muted are all #[0-9a-f]{6} in Dark now; before they were 2 different values\. Keep them distinct/)
+  assert.match(events.filter(event => event.type === 'error').map(event => event.text).join(' '), /ink\.primary, ink\.muted are all #[0-9a-f]{6} in Light now; before they were 2 different values\. Keep them distinct/)
 })
 
 // build questions, "Revision contrast line and scope": "less <reference>" when nothing came from it changes nothing
