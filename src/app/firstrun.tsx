@@ -3,7 +3,7 @@
 import { Chips, PlusMenu, ShownItems, imageTypes, importAccept, isImage, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
 import { fileImportApi, uploads, type Summary, type Upload } from './figma.tsx'
 import { figmaLinkLine, isFigmaLink, isPdf, linkReference, pdfReference, refusedLine } from './references.tsx'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { cloneElement, isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { noToolsLine, providerNames, providers, type Connections, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, Logo, RepoTile, Tile, tileColor } from './icons.tsx'
@@ -28,18 +28,31 @@ export function Welcome({ onStart }: { onStart: () => void }) {
 // Declar's answer streams in (D012): each word fades up out of a soft blur, 240 ms ease-out, one after another. What you can
 // pick fades up once the words are in. Only a new turn animates; prefers-reduced-motion shows it at once (app.css).
 const WORD = 22
-function Words({ text, from = 0 }: { text: string; from?: number }) {
-  return <>{text.split(/(\s+)/).map((part, i) => /^\s+$/.test(part) ? part : <span key={i} className="sw" style={{ animationDelay: (from + i / 2) * WORD + 'ms' }}>{part}</span>)}</>
+function Words({ text, from = 0, wait = 0 }: { text: string; from?: number; wait?: number }) {
+  return <>{text.split(/(\s+)/).map((part, i) => /^\s+$/.test(part) ? part : <span key={i} className="sw" style={{ animationDelay: wait + (from + i / 2) * WORD + 'ms' }}>{part}</span>)}</>
 }
 const wordsIn = (text: string) => text.split(/\s+/).filter(Boolean).length
 
 // Declar's turn: context in ink-2, a closing question on its own line (more._say)
-function Say({ text, children }: { text: string; children?: ReactNode }) {
+function Say({ text, children, wait = 0 }: { text: string; children?: ReactNode; /** set by sequenced(): when this turn starts */ wait?: number }) {
   const match = /^(.*[.;])\s+([^.;]*\?)$/.exec(text)
-  const after = wordsIn(text) * WORD + 120
-  return <div className="d-turn obturn"><div className="d-meta"><Mark /><b>Declar</b></div>
-    <div className="d-ans">{match ? <><p className="ctx"><Words text={match[1]} /></p><p className="q"><Words text={match[2]} from={wordsIn(match[1])} /></p></> : <p><Words text={text} /></p>}</div>
+  const after = wait + wordsIn(text) * WORD + 120
+  return <div className="d-turn obturn"><div className="d-meta" style={wait ? { animationDelay: wait + 'ms' } : undefined}><Mark /><b>Declar</b></div>
+    <div className="d-ans">{match ? <><p className="ctx"><Words text={match[1]} wait={wait} /></p><p className="q"><Words text={match[2]} from={wordsIn(match[1])} wait={wait} /></p></> : <p><Words text={text} wait={wait} /></p>}</div>
     {children && <div className="obin" style={{ animationDelay: after + 'ms' }}>{children}</div>}</div>
+}
+/** How long a turn takes to arrive: its words, then its picks fading up (240 ms) */
+const sayTime = (text: string, picks: boolean) => wordsIn(text) * WORD + 120 + (picks ? 240 : 0)
+/** Declar's turns that follow each other with nothing of yours between play in order (15 Dec 21:30): each one starts when
+ *  the one before has finished, its picks included, after the 240 ms beat the first run keeps between steps */
+function sequenced(turns: ReactNode[]) {
+  let end = -1
+  return turns.map(turn => {
+    if (!isValidElement<{ text: string; children?: ReactNode; wait?: number }>(turn) || turn.type !== Say) { end = -1; return turn }
+    const wait = end < 0 ? 0 : end + 240
+    end = wait + sayTime(turn.props.text, !!turn.props.children)
+    return wait ? cloneElement(turn, { wait }) : turn
+  })
 }
 const Pick = ({ label, children }: { label: string; children: ReactNode }) => <div className="pick"><span className="plab">{label}</span>{children}</div>
 const Pk = ({ mark, title, line, right, onClick, disabled }: { mark: ReactNode; title: string; line: ReactNode; right?: ReactNode; onClick?: () => void; disabled?: boolean }) =>
@@ -137,7 +150,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   }, [step])
   // What was typed at the agent question (design First run 1b; build questions 13 Dec 12:25): a model that runs through OpenCode
   // (its Ollama row only when Ollama lists it here), one of the four agents that isn't ready yet, or a name Declar doesn't know
-  type Typed = { text: string; kind: 'model'; label: string; ollama?: string; opencode?: string } | { text: string; kind: 'agent'; agent: Provider } | { text: string; kind: 'unknown' }
+  type Typed = { text: string; kind: 'model'; label: string; ollama?: string; opencode?: string; providers?: string[] } | { text: string; kind: 'agent'; agent: Provider } | { text: string; kind: 'unknown' }
   const [typed, setTyped] = useState<Typed>()
   // Rows whose Install opened Terminal; "With a provider key" waiting for `opencode auth login` (Declar never holds a key)
   const [installing, setInstalling] = useState<Provider[]>([])
@@ -322,7 +335,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
       if (id) { if (connections?.[id]?.state === 'ready') pickAgent(id); else setTyped({ text: value, kind: 'agent', agent: id }); return }
       const label = value.charAt(0).toUpperCase() + value.slice(1)
       void api.models(value).then(found => setTyped(found.opencode.length || found.ollama.length
-        ? { text: value, kind: 'model', label, ollama: found.ollama[0] && 'ollama/' + found.ollama[0], opencode: found.opencode[0] }
+        ? { text: value, kind: 'model', label, ollama: found.ollama[0] && 'ollama/' + found.ollama[0], opencode: found.opencode[0], providers: found.providers }
         : { text: value, kind: 'unknown' })).catch(() => setTyped({ text: value, kind: 'unknown' }))
     }
     // ~ is the home folder: the server expands it
@@ -374,7 +387,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
       // With one row there is nothing to choose: no question (build questions, onboarding copy follow-ups, 13 Dec)
       thread.push(<Say key="t1" text={local ? `${typed.label} runs through OpenCode, either on this Mac with Ollama or with your own key from a provider. Which one?` : `${typed.label} isn’t on this Mac, so it runs through OpenCode with your own key from a provider.`}><Pick label={`Run ${typed.label} with`}>
         {local && <Pk mark={<AgentMark name="Ollama" />} title="On this Mac, with Ollama" line={model + ' · free, private, slower on large repos'} right={REC} onClick={() => opencode ? pickAgent('opencode', local) : tryAgent('opencode')} />}
-        <Pk mark={<AgentMark name="OpenCode" />} title="With a provider key" line="OpenRouter, Alibaba Cloud or any provider OpenCode supports" onClick={() => opencode ? setKeyFor({ model: typed.opencode }) : tryAgent('opencode')} />
+        <Pk mark={<AgentMark name="OpenCode" />} title="With a provider key" line={typed.providers?.length ? typed.providers.join(', ') + ' or any provider OpenCode supports' : 'Any provider OpenCode supports'} onClick={() => opencode ? setKeyFor({ model: typed.opencode }) : tryAgent('opencode')} />
       </Pick></Say>)
       if (keyFor) {
         thread.push(<You key="k0" text="With a provider key" onClick={() => setKeyFor(undefined)} />)
@@ -463,7 +476,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     onDrop={event => { if (!((ask && !sent) || ways)) return; event.preventDefault(); const list = [...event.dataTransfer.files]; if (list.length) take(list.map(file => ({ file, path: file.name }))) }}>
     <i className="obp" style={{ width: pct + '%' }} />
     <div className="top"><span className="mark"><Logo size={14} /></span><span className="sp" style={{ flex: 1 }} /></div>
-    <div className="th2" ref={box} onScroll={onScroll} role="log" aria-live="polite" aria-label="First run">{thread}{error && <div className="d-turn"><div className="d-note"><Icon name="x-circle" size={14} /><span>{error}</span></div></div>}</div>
+    <div className="th2" ref={box} onScroll={onScroll} role="log" aria-live="polite" aria-label="First run">{sequenced(thread)}{error && <div className="d-turn"><div className="d-note"><Icon name="x-circle" size={14} /><span>{error}</span></div></div>}</div>
     <div className="d-win d-comp cmp2">{ask === 'references' && !sent && <Chips items={held} onRemove={key => setHeld(held.filter(item => item.key !== key))} onClear={() => setHeld([])} />}<div className="ta"><textarea ref={composer} rows={1} value={text} placeholder={placeholder} aria-label={placeholder} maxLength={step === -1 ? 70 : undefined} onChange={e => setText(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} /></div>
       <div className="bar"><PlusMenu onFiles={pick} disabled={!onFiles && !ask} off={plusOff} />

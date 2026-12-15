@@ -351,7 +351,7 @@ try {
       const { DatabaseSync } = await import('node:sqlite')
       const db = new DatabaseSync(join(xdg, 'opencode', 'opencode.db'))
       db.exec('CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL)')
-      db.prepare('INSERT OR REPLACE INTO kv VALUES (?, ?, 0, 0)').run('models-dev:v4:catalog', JSON.stringify({ body: JSON.stringify({ google: { id: 'google', name: 'Google', models: { 'gemini-3-pro': { id: 'gemini-3-pro', name: 'Gemini 3 Pro' } } } }) }))
+      db.prepare('INSERT OR REPLACE INTO kv VALUES (?, ?, 0, 0)').run('models-dev:v4:catalog', JSON.stringify({ body: JSON.stringify({ google: { id: 'google', name: 'Google', models: { 'gemini-3-pro': { id: 'gemini-3-pro', name: 'Gemini 3 Pro' } } }, moonshotai: { id: 'moonshotai', name: 'Moonshot AI', models: { 'kimi-k2': { id: 'kimi-k2', name: 'Kimi K2' } } } }) }))
       db.close()
       const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(hPort)], { cwd: home, env: { ...env, XDG_DATA_HOME: xdg, DECLAR_DATA_DIR: join(temp, 'data-models') }, stdio: 'ignore' })
       for (let i = 0; i < 50; i++) { try { await fetch(hUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
@@ -362,6 +362,17 @@ try {
         await page.locator('.ob textarea').fill(typed); await page.keyboard.press('Enter')
         if (!await page.getByText(said, { exact: false }).waitFor({ timeout: 15000 }).then(() => true, () => false)) failures.push('Typed model "' + typed + '": Declar doesn’t say "' + said + '"')
       }
+      // Kimi (15 Dec 21:30): the provider-key row names Kimi's own provider, and Declar's two turns play in order, the second
+      // starting after the first has finished, its row included
+      await page.locator('.ob textarea').fill('kimi'); await page.keyboard.press('Enter')
+      await page.getByText('Kimi isn’t on this Mac', { exact: false }).waitFor({ timeout: 15000 }).catch(() => failures.push('Typed model "kimi": no reply'))
+      const kimi = await page.evaluate(() => {
+        const turns = [...document.querySelectorAll('.ob .obturn')], first = turns.find(t => /Kimi isn’t on this Mac/.test(t.textContent)), second = turns.find(t => /Any agent with its own app/.test(t.textContent))
+        const ms = el => parseFloat(getComputedStyle(el).animationDelay) * (/ms$/.test(getComputedStyle(el).animationDelay) ? 1 : 1000)
+        return { line: first?.querySelector('.pk small')?.textContent, firstEnds: first ? Math.max(...[...first.querySelectorAll('.sw, .obin')].map(ms)) + 240 : -1, secondStarts: second ? Math.min(...[...second.querySelectorAll('.sw')].map(ms)) : -1 }
+      })
+      if (kimi.line !== 'Moonshot AI or any provider OpenCode supports') failures.push('Typed model "kimi": the provider-key row reads "' + kimi.line + '"')
+      if (kimi.secondStarts < kimi.firstEnds) failures.push('Typed model "kimi": the second turn starts at ' + kimi.secondStarts + ' ms, before the first ends at ' + kimi.firstEnds + ' ms')
       await page.close(); await stopped(server)
     }
     // D109 (first run): + holds Add files alone, is grayed before the way step, and at the way step the file picks the way

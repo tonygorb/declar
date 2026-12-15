@@ -20,8 +20,8 @@ after(() => rmSync(root, { recursive: true, force: true }))
 test('a typed model matches only what OpenCode lists; a name it doesn’t list matches nothing', async () => {
   assert.deepEqual((await modelsFor('deepseek')).opencode, ['openrouter/deepseek/deepseek-v4'])
   assert.deepEqual((await modelsFor('Qwen')).opencode, ['openrouter/qwen/qwen3-coder'])
-  assert.deepEqual(await modelsFor('zorblax'), { opencode: [], ollama: [] })
-  assert.deepEqual(await modelsFor('a'), { opencode: [], ollama: [] }, 'one letter is not a name')
+  assert.deepEqual(await modelsFor('zorblax'), { opencode: [], ollama: [], providers: [] })
+  assert.deepEqual(await modelsFor('a'), { opencode: [], ollama: [], providers: [] }, 'one letter is not a name')
 })
 
 test('any model OpenCode can run matches, from the catalog OpenCode keeps on this computer (15 Dec 21:05)', async () => {
@@ -40,6 +40,7 @@ test('any model OpenCode can run matches, from the catalog OpenCode keeps on thi
   assert.deepEqual((await fresh('Gemini')).opencode, ['google/gemini-3-pro'])
   assert.deepEqual((await fresh('kimi')).opencode, ['moonshotai/kimi-k2'])
   assert.deepEqual((await fresh('Moonshot')).opencode, ['moonshotai/kimi-k2'], 'a provider’s name counts too')
+  assert.deepEqual((await fresh('kimi')).providers, ['Moonshot AI'], 'the provider-key row names who carries it')
   assert.deepEqual((await fresh('zorblax')).opencode, [])
 })
 

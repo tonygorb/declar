@@ -20,7 +20,7 @@ export function installTools() {
 }
 
 type Catalog = Record<string, { id: string; name?: string; models?: Record<string, { id: string; name?: string }> }>
-let listed: { at: number; opencode: { id: string; words: string }[] } | undefined
+let listed: { at: number; opencode: { id: string; words: string; provider?: string }[] } | undefined
 /** For tests: read the catalog again on the next ask */
 export const forgetModels = () => { listed = undefined }
 const lines = (text: string) => text.split('\n').map(line => line.trim()).filter(Boolean)
@@ -48,17 +48,20 @@ async function catalog(): Promise<Catalog | undefined> {
  *  21:05, "Any model OpenCode can run"), and Ollama's on this computer. Never a guess: only listed ones. */
 export async function modelsFor(name: string) {
   const want = flat(name)
-  if (want.length < 2) return { opencode: [], ollama: [] }
+  if (want.length < 2) return { opencode: [], ollama: [], providers: [] }
   if (!listed || Date.now() - listed.at > 10 * 60_000) {
     let known = await catalog()
     // OpenCode fills its catalog the first time it runs; asking it for its models does that
     if (!known) { await command('opencode', ['models'], homedir(), 30000).catch(() => undefined); known = await catalog() }
-    if (known) listed = { at: Date.now(), opencode: Object.values(known).flatMap(provider => Object.values(provider.models ?? {}).map(model => ({ id: provider.id + '/' + model.id, words: [provider.id, provider.name, model.id, model.name].map(word => flat(word ?? '')).join(' ') }))) }
+    if (known) listed = { at: Date.now(), opencode: Object.values(known).flatMap(provider => Object.values(provider.models ?? {}).map(model => ({ id: provider.id + '/' + model.id, provider: provider.name || provider.id, words: [provider.id, provider.name, model.id, model.name].map(word => flat(word ?? '')).join(' ') }))) }
     else {
       const ids = await command('opencode', ['models'], homedir(), 30000).then(lines).catch(() => undefined)
       if (ids) listed = { at: Date.now(), opencode: ids.map(id => ({ id, words: flat(id.split('/').at(-1)!) })) }
     }
   }
   const ollama = await command('ollama', ['list'], homedir(), 10000).then(text => lines(text).slice(1).map(line => line.split(/\s+/)[0])).catch(() => [] as string[])
-  return { opencode: (listed?.opencode ?? []).filter(model => model.words.includes(want)).map(model => model.id).slice(0, 8), ollama: ollama.filter(id => flat(id).includes(want)).slice(0, 8) }
+  const found = (listed?.opencode ?? []).filter(model => model.words.includes(want))
+  // The providers that carry it, by name, for the provider-key row (15 Dec 21:30: Kimi is Moonshot's, not Alibaba Cloud's)
+  const providers = [...new Set(found.map(model => model.provider).filter((name): name is string => !!name))]
+  return { opencode: found.map(model => model.id).slice(0, 8), ollama: ollama.filter(id => flat(id).includes(want)).slice(0, 8), providers: providers.slice(0, 2) }
 }
