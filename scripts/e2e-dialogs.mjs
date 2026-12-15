@@ -182,6 +182,8 @@ try {
     if (tabbed !== 'solid') failures.push('First run: a choice reached with Tab shows no ring (' + tabbed + ')')
     await ctx.close(); firstServer.kill()
   }
+  // A server that shares its port with the next one must be gone before that one starts (else /api/boot answers from the old one)
+  const stopped = server => new Promise(done => { if (server.exitCode !== null) return done(); server.once('exit', done); server.kill() })
   // The logo tile (D102): the Welcome's mark and the first run's header mark are the sidebar's graphite tile, in both themes
   for (const colorScheme of ['light', 'dark']) {
     const markPort = port + 66, markUrl = 'http://127.0.0.1:' + markPort
@@ -196,7 +198,7 @@ try {
     await page.getByText('Get started').click(); await page.locator('.ob .top .mark').waitFor({ timeout: 10000 })
     const header = await paint('.ob .top .mark')
     if (welcome !== side || header !== side) failures.push('Logo tile in ' + colorScheme + ': sidebar ' + side + ', Welcome ' + welcome + ', first-run header ' + header + ' (D102: one graphite tile)')
-    await page.close(); markServer.kill()
+    await page.close(); await stopped(markServer)
   }
   // Skip the app (sc-first-run-skipped): Declar keeps going with the ways that need no app; Skip for now, open Home shows the
   // real setup steps (sc-first-run-setup), then Home greets by name once (sc-first-run-home)
@@ -286,7 +288,7 @@ try {
       if (rows.length < 2 || gaps.some(gap => gap < 560) || !app || app - rows.at(-1) < 1450) failures.push('Handoff: Start blank’s steps at ' + JSON.stringify(rows) + ' and the app at ' + app + ', not one per 600 ms then 1.5 s')
       if (!dialog || !app || dialog - app < 150) failures.push('Handoff: Start blank’s dialog showed ' + (dialog - app) + ' ms after the app, inside the cross-fade (a flash), not after it')
       if (flips > 1) failures.push('First run: the thread flipped between overflowing and not ' + flips + ' times (' + JSON.stringify(log.slice(0, 12)) + ')')
-      await page.close(); server.kill()
+      await page.close(); await stopped(server)
     }
     // An app picked, then the Library, at 390: straight to the Library, never Home on the way
     {
@@ -302,7 +304,7 @@ try {
       const hashes = [...new Set(log.map(([, , hash]) => hash))]
       if (hashes.some(hash => hash === '#/')) failures.push('Handoff: the Library pick went through Home (' + hashes.join(' ') + ')')
       if (rows.length < 2 || rows.some((t, i) => i && t - rows[i - 1] < 560) || !app || app - rows.at(-1) < 1450) failures.push('Handoff: the Library’s steps at ' + JSON.stringify(rows) + ' and the app at ' + app + ', not one per 600 ms then 1.5 s')
-      await page.close(); server.kill()
+      await page.close(); await stopped(server)
     }
     // Import from code (sc-first-run-done): its steps tick one per 600 ms before the result and Open; Open cross-fades straight
     // into the project's Overview, which arrives with the fade-up (build questions 15 Dec 16:30)
@@ -336,7 +338,7 @@ try {
         if (hashes.includes('#/')) failures.push('Import from code: Open went through Home (' + hashes.join(' ') + ')')
         if (!arrived) failures.push('Import from code: the Overview doesn’t arrive with the fade-up')
       }
-      await page.close(); server.kill()
+      await page.close(); await stopped(server)
     }
   }
   // Started in a folder that isn't a Git repo, after the first run (its repo step skipped): Home is sc-home, never an error
