@@ -60,7 +60,7 @@ const starts: Record<Exclude<Start, 'starter'>, { title: string; line: string; m
 // The step lives in the address (#/first/1 to 5), so the browser's Back and Forward move between the questions, and a
 // reload keeps the answers it can: the name and the agent are the profile's, a repo has to be picked again.
 // Step -1 is the name (design first-name), 0 the agent, 1 the repo, 2 the way in, 3 the result.
-export function FirstRun({ connections, provider, onProvider, you, onName, onDone, onOpen, onWay, at, go, noAgent, onSkipAgent, onSkipRepo, current, onRecheck, onFiles, onMention }: {
+export function FirstRun({ connections, provider, onProvider, you, onName, onEnd, at, go, noAgent, onSkipAgent, current, onRecheck, onFiles, onMention }: {
   /** D101: Mention opens the @ entry picker, as on Home and in the chat */ onMention?: () => void
   /** D101: + > Add files on first run opens a .fig or tokens file as an import, as Home does */ onFiles?: (files: { file: File; path: string }[]) => void
   connections?: Connections; provider: Provider; onProvider: (provider: Provider, model?: string) => void; you: string; onName: (name: string) => unknown
@@ -69,10 +69,11 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   /** Reads the agents again: after Install or Sign in, the rows catch up without a reload */
   onRecheck: () => void
   // D068: no step is a gate. The agent can wait for the first message; the repo for the first thing that must be written.
-  noAgent?: boolean; onSkipAgent: () => void; onSkipRepo: () => Promise<void>
-  /** A way picked after the app was skipped (sc-first-run-skipped): it makes a new system in a folder of its own, as on Home */
-  onWay: (way: 'blank' | 'library' | 'figma' | 'references') => void
-  onDone: () => Promise<void>; onOpen: (repo: Repo, start: Start) => void; at: number; go: (step: number, replace?: boolean) => void
+  noAgent?: boolean; onSkipAgent: () => void
+  /** The first run is over: Home (the app skipped), a way (with no app, it makes a new system in a folder of its own, as on
+   *  Home), or the app itself (Skip for now, or Import from code's Open) */
+  onEnd: (to: 'home' | 'app' | Start, repo?: Repo) => Promise<void>
+  at: number; go: (step: number, replace?: boolean) => void
 }) {
   const step = Math.max(-1, Math.min(3, at - 2))
   // A reload sends the page back to the question it lost (go(n, true) replaces the entry it was on); answering it again
@@ -91,8 +92,10 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   const [busy, setBusy] = useState(false)
   // The app skipped (sc-first-run-skipped): Declar keeps going and offers the ways that need no app
   const [skipped, setSkipped] = useState(false)
-  // Setting up before Home (sc-first-run-setup): the real steps, each listed once its work is done
+  // Setting up before Home or the pick (sc-first-run-setup, sc-first-run-handoff): the real steps, each listed once its work is
+  // done, under your answer and Declar's line naming where it goes next
   const [setup, setSetup] = useState<[string, string][]>()
+  const [handoff, setHandoff] = useState<{ you: string; line: string }>()
   // Best fit: the folder Declar was started in, when it is a repo; otherwise the first repo with styles to import
   const [styled, setStyled] = useState<string>()
   useEffect(() => {
@@ -155,12 +158,11 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
     void api.signIn(id)
   }
   const skipAgent = () => { setAgent('none'); onSkipAgent(); setStep(1); setError('') }
-  const skipRepo = async () => { setError(''); setBusy(true); try { await onSkipRepo() } catch (e) { setError((e as Error).message); setBusy(false) } }
   const lookAround = () => { setSkipped(true); setSetup(undefined); setError(''); setStep(2) }
   // Only real steps, in order, each shown when its work finishes; the list stays 400 ms (f-motion's minimum) before Home.
   // A step that fails says so here and Home does not open (build questions 15 Dec 15:42).
-  const settle = async () => {
-    setError(''); setBusy(true); setSetup([])
+  const settle = async (to: 'home' | 'app' | Start, answer: string, line: string) => {
+    setError(''); setBusy(true); setSetup([]); setHandoff({ you: answer, line })
     const done: [string, string][] = []
     // Each step ticks at its real speed but no faster than one per 600 ms; the finished list holds 1.5 s, about the time to
     // read it, then Home cross-fades in (build questions 15 Dec 16:20). Reduced motion keeps the timing, without movement.
@@ -176,10 +178,13 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
       }
       await api.onboarded(); await tick(['Saved your settings', 'On this Mac only'])
       await pause(1500)
-      await onSkipRepo()
+      await onEnd(to, repo?.repo)
     } catch (e) { setError((e as Error).message); setBusy(false) }
   }
-  const skippedWay = async (way: 'blank' | 'library' | 'figma' | 'references') => { setError(''); setBusy(true); try { await onDone(); onWay(way) } catch (e) { setError((e as Error).message); setBusy(false) } }
+  // Every start ends the same way (sc-first-run-handoff, build questions 15 Dec 16:30): the setup steps, then where the pick leads
+  const destination = (way: Start | 'app') => way === 'library' ? 'the Library' : way === 'app' || way === 'starter' || repo ? name : starts[way].title
+  const handTo = (way: Start | 'app', answer: string) => void settle(way, answer, 'Setting up Declar, then I’ll open ' + destination(way) + '.')
+  const back2 = () => { setSetup(undefined); setHandoff(undefined); setError(''); setBusy(false) }
   const openRepo = async (path: string) => {
     setError(''); setBusy(true)
     try {
@@ -192,7 +197,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   const begin = async (way: Start) => {
     if (!repo) return
     setStart(way); setError('')
-    if (way !== 'code') { await onDone(); onOpen(repo.repo, way); return }
+    if (way !== 'code') { handTo(way, way === 'starter' ? name : starts[way].title); return }
     setBusy(true); setStep(3)
     try {
       await api.adopt(repo.repo.id)
@@ -285,28 +290,29 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
       <Pk mark={<Tile icon="folder-plus" color={tileColor.repo} />} title="Choose another folder" line="Your app’s project folder" disabled={busy} onClick={() => void choose()} />
     </Pick>}{step === 1 && <button className="d-btn skip" disabled={busy} onClick={lookAround}>Skip for now, look around first</button>}</Say>)
   }
+  const steps = handoff && setup && <>
+    <You key="a3s" text={handoff.you} onClick={back2} />
+    <Say key="q4s" text={handoff.line}>{setup.length > 0 && <ul className="d-steps">{setup.map(([t, v]) => <li key={t} className="arrive"><Icon name="check" size={12} /><span>{t}</span><span className="v">{v}</span></li>)}</ul>}</Say></>
   if (step >= 2 && !repo && skipped) {
-    thread.push(<You key="a2" text="Look around first" onClick={() => { setSkipped(false); setSetup(undefined); setStep(1) }} />)
+    thread.push(<You key="a2" text="Look around first" onClick={() => { setSkipped(false); back2(); setStep(1) }} />)
     thread.push(<Say key="q3s" text={setup ? 'How do you want to start?' : 'No problem, your app can come later. I can still start its design system now, in a new folder of its own, and connect it to your app when you’re ready. How do you want to start?'}>
       {!setup && <><Pick label="Pick a start">
         {(['blank', 'library', 'figma', 'references'] as const).map((way, i) => <Pk key={way} mark={starts[way].mark()} title={starts[way].title} line={way === 'blank' ? 'Describe the look you want; I draft it as one change' : starts[way].line}
-          right={i === 0 ? REC : undefined} disabled={busy} onClick={() => void skippedWay(way)} />)}
-      </Pick><button className="d-btn skip" disabled={busy} onClick={() => void settle()}>Skip for now, open Home</button></>}</Say>)
-    if (setup) {
-      thread.push(<You key="a3s" text="Skip for now, open Home" onClick={() => { setSetup(undefined); setError(''); setBusy(false) }} />)
-      thread.push(<Say key="q4s" text="Setting up Declar for you.">{setup.length > 0 && <ul className="d-steps">{setup.map(([t, v]) => <li key={t} className="arrive"><Icon name="check" size={12} /><span>{t}</span><span className="v">{v}</span></li>)}</ul>}</Say>)
-    }
+          right={i === 0 ? REC : undefined} disabled={busy} onClick={() => handTo(way, starts[way].title)} />)}
+      </Pick><button className="d-btn skip" disabled={busy} onClick={() => void settle('home', 'Skip for now, open Home', 'Setting up Declar for you.')}>Skip for now, open Home</button></>}</Say>)
+    if (steps) thread.push(steps)
   }
   if (step >= 2 && repo) {
-    thread.push(<You key="a2" text={name} onClick={() => setStep(1)} />)
-    thread.push(<Say key="q3" text={step >= 3 ? 'How do you want to start?' : q3}>{step === 2 && <><Pick label="Pick a start">
+    thread.push(<You key="a2" text={name} onClick={() => { back2(); setStep(1) }} />)
+    thread.push(<Say key="q3" text={step >= 3 || setup ? 'How do you want to start?' : q3}>{step === 2 && !setup && <><Pick label="Pick a start">
       {(['code', 'blank', 'library', 'figma', 'references'] as const).filter(way => way !== 'code' || !!scan?.file).map((way, i) =>
         <Pk key={way} mark={starts[way].mark()} title={starts[way].title} line={starts[way].line.replace('the repo', name)} right={i === 0 && way === 'code' ? REC : undefined} disabled={busy} onClick={() => void begin(way)} />)}
-    </Pick>{!repo.initialized && <button className="d-btn skip" disabled={busy} onClick={() => void skipRepo()}>Skip for now</button>}</>}</Say>)
+    </Pick>{!repo.initialized && <button className="d-btn skip" disabled={busy} onClick={() => handTo('app', 'Skip for now')}>Skip for now</button>}</>}</Say>)
+    if (steps && step === 2) thread.push(steps)
   }
   if (step >= 3 && start === 'code') {
     thread.push(<You key="a3" text="Import from code" onClick={() => setStep(2)} />)
-    thread.push(<Result key="r" busy={busy} result={result} scan={scan} name={name} onOpen={async () => { await onDone(); onOpen(repo!.repo, 'code') }} />)
+    thread.push(<Result key="r" busy={busy} result={result} scan={scan} name={name} onOpen={() => void onEnd('code', repo!.repo).catch(e => setError((e as Error).message))} />)
   }
   // The thread scrolls like the project conversation: it follows the newest turn while you're at the bottom and keeps your
   // place once you scroll up. A new question takes the focus to its first choice (or the composer, for the name), so Tab

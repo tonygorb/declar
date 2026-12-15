@@ -220,6 +220,75 @@ try {
     }
     await run.close(); lookServer.kill()
   }
+  // Every start ends like the skip path (sc-first-run-handoff): your pick, Declar's line naming where it goes, the setup steps
+  // one per 600 ms, then one cross-fade straight there; a dialog there arrives after the fade, never during it. The thread
+  // scrolls as the whole pane (its bar at the window's edge) and never flips between overflowing and not (QA 15 Dec).
+  {
+    const hPort = port + 64, hUrl = 'http://127.0.0.1:' + hPort
+    const start = async (dir, size) => {
+      const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(hPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, dir) }, stdio: 'ignore' })
+      for (let i = 0; i < 50; i++) { try { await fetch(hUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+      const page = await browser.newPage({ viewport: size })
+      await page.addInitScript(() => {
+        const w = window; w.__log = []; const t0 = performance.now(); let last = ''
+        const frame = () => {
+          const th = document.querySelector('.ob .th2')
+          const now = [th ? (th.scrollHeight > th.clientHeight ? 'over' : 'fits') : '-', document.querySelector('.ob') ? 'first' : '', document.querySelector('.home, main.page') ? 'app' : '', document.querySelector('[role="dialog"]') ? 'dialog' : '',
+            document.querySelectorAll('.ob .d-steps li').length].join(' ')
+          if (now !== last) { w.__log.push([Math.round(performance.now() - t0), now, location.hash]); last = now }
+          requestAnimationFrame(frame)
+        }
+        requestAnimationFrame(frame)
+      })
+      await page.goto(hUrl + '/'); await page.getByText('Get started').click({ timeout: 10000 }); await page.waitForTimeout(600)
+      await page.keyboard.type('Tester'); await page.keyboard.press('Enter')
+      await page.locator('.obin .pk:not(:disabled)').first().click({ timeout: 10000 }); await page.waitForTimeout(900)
+      return { page, server }
+    }
+    // The log from the click: every step row's time, when the app showed, and when a dialog did
+    const read = async page => {
+      const log = await page.evaluate(() => window.__log)
+      const from = log.findIndex(([, state]) => / [1-9]\d*$/.test(state))
+      const after = log.slice(Math.max(0, from - 1))
+      const rows = []; for (const [t, state] of after) { const n = +state.split(' ').at(-1); if (n > rows.length) rows.push(t) }
+      const app = after.find(([, state]) => !/ first/.test(state))?.[0], dialog = after.find(([, state]) => /dialog/.test(state))?.[0]
+      const flips = log.filter(([, state], i) => i && state.split(' ')[0] !== log[i - 1][1].split(' ')[0] && state.split(' ')[0] !== '-' && log[i - 1][1].split(' ')[0] !== '-').length
+      return { rows, app, dialog, flips, log }
+    }
+    // Start blank with no app, at 1440: the dialog over Home, after the fade
+    {
+      const { page, server } = await start('data-handoff', { width: 1440, height: 900 })
+      await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
+      const pane = await page.evaluate(() => { const th = document.querySelector('.ob .th2'); const turn = th?.querySelector('.d-turn'); return { right: Math.round(th?.getBoundingClientRect().right ?? 0), left: Math.round(turn?.getBoundingClientRect().left ?? 0), width: innerWidth } })
+      if (pane.right !== pane.width || Math.abs(pane.left - 380) > 20) failures.push('First run: the thread’s scroller ends at ' + pane.right + ' of ' + pane.width + ' with its column at ' + pane.left + ', not the window’s edge with the column centered')
+      await page.locator('.obin .pk', { hasText: 'Start blank' }).click()
+      await page.getByText('Setting up Declar, then I’ll open Start blank.').waitFor({ timeout: 5000 }).catch(() => failures.push('Handoff: Start blank doesn’t say where it goes (sc-first-run-handoff)'))
+      await page.locator('[role="dialog"]', { hasText: 'Start blank' }).waitFor({ timeout: 10000 }).catch(() => failures.push('Handoff: Start blank never opened its dialog'))
+      await page.waitForTimeout(400)
+      const { rows, app, dialog, flips, log } = await read(page)
+      const gaps = rows.map((t, i) => i ? t - rows[i - 1] : 600)
+      if (rows.length < 2 || gaps.some(gap => gap < 560) || !app || app - rows.at(-1) < 1450) failures.push('Handoff: Start blank’s steps at ' + JSON.stringify(rows) + ' and the app at ' + app + ', not one per 600 ms then 1.5 s')
+      if (!dialog || !app || dialog - app < 150) failures.push('Handoff: Start blank’s dialog showed ' + (dialog - app) + ' ms after the app, inside the cross-fade (a flash), not after it')
+      if (flips > 1) failures.push('First run: the thread flipped between overflowing and not ' + flips + ' times (' + JSON.stringify(log.slice(0, 12)) + ')')
+      await page.close(); server.kill()
+    }
+    // An app picked, then the Library, at 390: straight to the Library, never Home on the way
+    {
+      const { page, server } = await start('data-handoff2', { width: 390, height: 844 })
+      const pane = await page.evaluate(() => { const th = document.querySelector('.ob .th2'); return Math.round(th?.getBoundingClientRect().right ?? 0) })
+      if (pane !== 390) failures.push('First run at 390: the thread’s scroller ends at ' + pane + ', not the window’s edge')
+      await page.locator('.obin .pk:not(:disabled)').first().click(); await page.waitForTimeout(1200)
+      await page.locator('.obin .pk', { hasText: 'Start from the Library' }).click()
+      await page.getByText('Setting up Declar, then I’ll open the Library.').waitFor({ timeout: 5000 }).catch(() => failures.push('Handoff: the Library doesn’t say where it goes (sc-first-run-handoff)'))
+      await page.waitForURL(/#\/library/, { timeout: 10000 }).catch(() => failures.push('Handoff: the Library pick never opened the Library'))
+      await page.waitForTimeout(400)
+      const { rows, app, log } = await read(page)
+      const hashes = [...new Set(log.map(([, , hash]) => hash))]
+      if (hashes.some(hash => hash === '#/')) failures.push('Handoff: the Library pick went through Home (' + hashes.join(' ') + ')')
+      if (rows.length < 2 || rows.some((t, i) => i && t - rows[i - 1] < 560) || !app || app - rows.at(-1) < 1450) failures.push('Handoff: the Library’s steps at ' + JSON.stringify(rows) + ' and the app at ' + app + ', not one per 600 ms then 1.5 s')
+      await page.close(); server.kill()
+    }
+  }
   // Started in a folder that isn't a Git repo, after the first run (its repo step skipped): Home is sc-home, never an error
   {
     const skipPort = port + 61, skipUrl = 'http://127.0.0.1:' + skipPort, skipData = join(temp, 'data-skip')

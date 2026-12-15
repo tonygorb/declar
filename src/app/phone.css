@@ -82,12 +82,16 @@
 .home { width: min(640px, 100% - 48px); }
 .ppage, .spage, .home.lib { width: min(880px, 100% - 48px); }
 .pgrid { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
-.ob .th2, .ob .cmp2, .frcases { width: min(680px, 100% - 48px); }
+.ob .cmp2, .frcases { width: min(680px, 100% - 48px); }
+/* The first run's thread scrolls as the whole pane, so its bar sits at the window's edge, with the 680 column centered inside;
+   the gutter is kept, so a bar that comes and goes never moves the column (QA 15 Dec) */
+.ob .th2 { width: 100%; box-sizing: border-box; margin: 0; padding-inline: max(24px, (100% - 680px) / 2); scrollbar-gutter: stable both-edges; }
 @media (max-width: 760px) { .home.hm .hstarts { flex-wrap: wrap; margin: 12px 0 0; } }
 @media (max-width: 599px) {
   .home { width: calc(100% - 40px); margin-top: 48px; } .home.hm { margin-top: 48px; }
   .ppage, .spage, .home.lib { width: calc(100% - 40px); }
-  .ob .th2, .ob .cmp2, .frcases { width: calc(100% - 32px); }
+  .ob .cmp2, .frcases { width: calc(100% - 32px); }
+  .ob .th2 { padding-inline: 16px; }
   .phone .ob { height: auto; flex: 1; min-height: 0; }
 }
 .phone .ovk { min-width: 0; } .phone .ovk .t { overflow: hidden; }

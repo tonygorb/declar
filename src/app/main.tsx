@@ -29,7 +29,7 @@ import { counts, css, factsLine, followTo, isBlank, opener, version, type RunEnd
 import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, draftStatus, draftWorkspace, startText } from './references.tsx'
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, StartBlank, Overview, ProjectMenu, ProjectSettings, Projects, DeleteProject, Search, Trash, type Way } from './pages.tsx'
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
-import { areas, go, href, parse, settingsSlugs, useRoute, type Area } from './route.ts'
+import { areas, go, href, parse, settingsSlugs, useRoute, type Area, type Route } from './route.ts'
 import { CouldntOpen, EngineBanner, GitHubBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
 import { AppShell, AreaBar, cx, AreaMenu, Conversation, DraftHead, EnginePicker, FloatBar, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts, toast } from './shell.tsx'
 import './hub/components.css'
@@ -295,25 +295,26 @@ function App() {
   }, [follow, workspace, projectId])
   const engine = <EnginePicker value={profile.provider} connections={connections} options={(Object.keys(engines) as Provider[]).map(id => ({ id, name: engines[id] }))} onPick={setProvider} />
 
-  const create = async (repo: Repo, way: Way | 'starter') => {
-    // The Library and references have their own next step, in the repo the person picked
-    if (way === 'library') { setInto(repo); setOverlay(''); go({ page: 'library' }); return }
-    if (way === 'references') { setInto(repo); setOverlay('references'); return }
-    if (way === 'figma') { setOverlay(''); files.open(undefined, repo); return }
-    const opened = await api.open(repo.path)
-    if (way === 'starter' && !opened.initialized) await api.init(opened.repo.id, 'starter', opened.repo.name)
-    // Start blank in the app's own folder (first run, build questions 15 Dec 15:30): an empty system there, sc-blank-overview
-    if (way === 'blank' && !opened.initialized) await api.init(opened.repo.id, 'blank', opened.repo.name)
-    if (way === 'code' && !opened.initialized) await importApi.start(opened.repo.id).catch(() => undefined)
-    await loadProjects()
-    setOverlay('')
-    go({ page: 'project', id: opened.repo.id, area: way === 'code' ? 'screens' : 'overview' })
+  // Leaving the first run (sc-first-run-handoff, build questions 15 Dec 16:30): saved as onboarded first, then one 160 ms
+  // cross-fade straight to where the pick leads (never Home on the way); a dialog there opens once the fade is done, with its
+  // own arrival. Boot turns onboarded in the same moment the address moves on, so no guard sends it anywhere else.
+  const leave = (to: Route, then?: () => void) => {
+    setBoot(b => b && { ...b, onboarded: true }); setArrive(to.page === 'project'); go(to)
+    if (then) setTimeout(then, 200)
   }
-  // The first run's Import from code already drafted its one change: Open goes to the project, it doesn't import again
-  const openDrafted = async (repo: Repo) => {
+  const endFirst = async (to: 'home' | 'app' | 'code' | Way | 'starter', repo?: Repo) => {
+    await api.onboarded()
+    if (to === 'home') { await loadProjects(); setGreet(true); return leave({ page: 'home' }) }
+    if (to === 'library') { setInto(repo); setOverlay(''); return leave({ page: 'library' }) }
+    if (to === 'references') { setInto(repo); return leave({ page: 'home' }, () => setOverlay('references')) }
+    if (to === 'figma') return leave({ page: 'home' }, () => files.open(undefined, repo))
+    if (!repo) return leave({ page: 'home' }, () => openNew(to === 'app' ? undefined : to as Way))
+    // In the app's own folder: Start blank writes its empty system (sc-blank-overview); Import from code drafted its one change
+    // already, so Open doesn't import again; Skip for now opens it as it is
+    const opened = await api.open(repo.path)
+    if ((to === 'blank' || to === 'starter') && !opened.initialized) await api.init(opened.repo.id, to, opened.repo.name)
     await loadProjects()
-    setArrive(true)
-    go({ page: 'project', id: repo.id, area: 'overview' })
+    leave({ page: 'project', id: opened.repo.id, area: 'overview' })
   }
   // Import from code starts at its dialog; Import there opens the repo and starts the import
   const importCode = async (repo: Repo) => {
@@ -453,12 +454,8 @@ function App() {
   else if (route.page === 'first') screen = !boot ? <div className="ob" /> : <FirstRun current={boot.current} onRecheck={loadConnections} connections={connections} provider={profile.provider} onProvider={setProvider} at={route.step}
     you={profile.name} onName={name => saveProfile({ ...profile, name })}
     go={(step, replace) => { const to = href({ page: 'first', step }); if (replace) history.replaceState(null, '', to); else location.hash = to; if (replace) dispatchEvent(new HashChangeEvent('hashchange')) }}
-    onDone={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }) }}
-    noAgent={profile.noAgent} onSkipAgent={() => saveProfile({ ...profile, noAgent: true })}
-    onSkipRepo={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }); await loadProjects(); setGreet(true); go({ page: 'home' }) }}
-    onWay={way => { go({ page: 'home' }); openNew(way) }}
-    onFiles={found => files.open(found)} onMention={() => setOverlay('search')}
-    onOpen={(repo, start) => void (start === 'code' ? openDrafted(repo) : create(repo, start === 'starter' ? 'starter' : start as Way))} />
+    noAgent={profile.noAgent} onSkipAgent={() => saveProfile({ ...profile, noAgent: true })} onEnd={endFirst}
+    onFiles={found => files.open(found)} onMention={() => setOverlay('search')} />
   else if (route.page === 'project') {
     const project = projects.find(p => p.id === route.id)
     const lib = workspace?.library ? library?.find(item => item.id === workspace.library) : undefined
