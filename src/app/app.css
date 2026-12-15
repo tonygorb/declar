@@ -81,6 +81,10 @@ html, body { margin: 0; background: var(--page); }
 .ovk { cursor: pointer; } .ovk .t { transition: background-color .12s ease; } .ovk:hover .t { background: var(--hover); }
 .hist .r:hover:not(.on) { background: var(--hover); }
 .xh:hover { color: var(--ink); }
+/* A grayed + (D109, c-composer's first run: color --ink-4) keeps its resting fill on hover: nothing to press (15 Dec 22:11) */
+.d .d-ib.round:is(:disabled, .is-disabled, [aria-disabled="true"]) { color: var(--ink-4); }
+.d .d-ib.round:is(:disabled, .is-disabled, [aria-disabled="true"]):hover { background: var(--object); color: var(--ink-4); }
+.d .d-tray > .d-comp .d-ib.round:is(:disabled, .is-disabled, [aria-disabled="true"]):hover { background: var(--inset); }
 /* D108: your answers are what you said, not buttons */
 .ob .obyou { cursor: auto; }
 .d-rail .mark, .d-side .brand { cursor: pointer; }

@@ -483,6 +483,12 @@ try {
       const plus = page.locator('.ob .bar button[aria-label="Add"]')
       const early = await plus.evaluate(b => ({ disabled: b.disabled, title: b.title, grayed: b.classList.contains('is-disabled') }))
       if (!early.disabled || !early.grayed || early.title !== 'Nothing to add at this step') failures.push('D109: + at the app step is ' + JSON.stringify(early) + ', not grayed with "Nothing to add at this step"')
+      // A grayed + looks it and shows no hover (c-composer: --ink-4), 15 Dec 22:11
+      const look = () => plus.evaluate(b => { const c = getComputedStyle(b); return c.backgroundColor + ' ' + c.color + ' ' + c.cursor })
+      const resting = await look(); await plus.hover({ force: true }); await page.waitForTimeout(250); const hovered = await look()
+      const ink4 = await page.evaluate(() => { const p = document.createElement('i'); p.style.color = 'var(--ink-4)'; document.querySelector('.ob').append(p); const c = getComputedStyle(p).color; p.remove(); return c })
+      if (hovered !== resting || !resting.includes(ink4) || !resting.endsWith('default')) failures.push('Grayed +: resting "' + resting + '", hovered "' + hovered + '"; it should look the same, in --ink-4 with the default cursor')
+      await page.mouse.move(0, 0)
       await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
       if (await plus.isDisabled()) failures.push('D109: + is still grayed at the way step')
       else {
