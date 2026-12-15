@@ -182,6 +182,22 @@ try {
     if (tabbed !== 'solid') failures.push('First run: a choice reached with Tab shows no ring (' + tabbed + ')')
     await ctx.close(); firstServer.kill()
   }
+  // The logo tile (D102): the Welcome's mark and the first run's header mark are the sidebar's graphite tile, in both themes
+  for (const colorScheme of ['light', 'dark']) {
+    const markPort = port + 66, markUrl = 'http://127.0.0.1:' + markPort
+    const markServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(markPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-mark-' + colorScheme) }, stdio: 'ignore' })
+    for (let i = 0; i < 50; i++) { try { await fetch(markUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme })
+    const paint = selector => page.evaluate(s => { const e = document.querySelector(s); if (!e) return 'missing'; const c = getComputedStyle(e); return c.backgroundColor + ' ' + c.color }, selector)
+    await page.goto(url + '/#/'); await page.locator('.d-side .brand .mark, .d-rail .mark').first().waitFor({ timeout: 10000 })
+    const side = await paint('.d-side .brand .mark, .d-rail .mark')
+    await page.goto(markUrl + '/'); await page.getByText('Welcome to Declar').waitFor({ timeout: 10000 })
+    const welcome = await paint('.obmark')
+    await page.getByText('Get started').click(); await page.locator('.ob .top .mark').waitFor({ timeout: 10000 })
+    const header = await paint('.ob .top .mark')
+    if (welcome !== side || header !== side) failures.push('Logo tile in ' + colorScheme + ': sidebar ' + side + ', Welcome ' + welcome + ', first-run header ' + header + ' (D102: one graphite tile)')
+    await page.close(); markServer.kill()
+  }
   // Skip the app (sc-first-run-skipped): Declar keeps going with the ways that need no app; Skip for now, open Home shows the
   // real setup steps (sc-first-run-setup), then Home greets by name once (sc-first-run-home)
   {
