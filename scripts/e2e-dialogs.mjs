@@ -158,6 +158,24 @@ try {
     if (at.join() !== '490,256') failures.push('Add a screen: the dialog is at ' + at.join(', ') + ', not 490, 256 (centered on the window)')
     await screens.close()
   }
+  // First run in Dark (sc-first-launch): the app moves focus to a new question's first choice, with no ring; a ring shows
+  // once the person moves focus with the keyboard
+  {
+    // Its own server on a fresh data folder, as a new person meets it
+    const freshPort = port + 60, fresh = 'http://127.0.0.1:' + freshPort
+    const firstServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(freshPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-first') }, stdio: 'ignore' })
+    for (let i = 0; i < 50; i++) { try { await fetch(fresh + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' }); const first = await ctx.newPage()
+    await first.goto(fresh + '/'); await first.getByText('Get started').click({ timeout: 10000 }); await first.waitForTimeout(800)
+    await first.keyboard.type('Tester'); await first.keyboard.press('Enter'); await first.locator('.obin .pk').first().waitFor({ timeout: 15000 }); await first.waitForTimeout(800)
+    const ring = () => first.evaluate(() => { const el = document.activeElement; return el?.classList.contains('pk') ? getComputedStyle(el).outlineStyle : 'focus on ' + el?.tagName })
+    const moved = await ring()
+    if (moved !== 'none') failures.push('First run: the first agent, focused by the app, shows a ring (' + moved + ')')
+    await first.keyboard.press('Tab'); await first.keyboard.press('Shift+Tab')
+    const tabbed = await ring()
+    if (tabbed !== 'solid') failures.push('First run: a choice reached with Tab shows no ring (' + tabbed + ')')
+    await ctx.close(); firstServer.kill()
+  }
   // On a phone every pending change keeps Reject and Apply change in its bar (sc-phone-change): a code change and an
   // outside agent's draft too, whose heads hide their actions on a phone
   for (const [kind, id] of [['code change', changesRepo.code], ['agent draft', changesRepo.agent]]) {

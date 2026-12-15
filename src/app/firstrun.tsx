@@ -275,7 +275,12 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
     const el = box.current
     if (!el) return
     const first = step === -1 ? undefined : [...el.querySelectorAll<HTMLButtonElement>('.obin .pk:not(:disabled)')].at(0)
-    ;(first ?? composer.current)?.focus({ preventScroll: true })
+    const target = first ?? composer.current
+    if (!target) return
+    // Moved here by the app, not by the person: no ring until they move focus themselves (sc-first-launch draws none)
+    target.dataset.moved = ''
+    target.addEventListener('blur', () => { delete target.dataset.moved }, { once: true })
+    target.focus({ preventScroll: true })
   }, [step, typed, repos, connections === undefined])
   const picker = useRef<HTMLInputElement>(null)
   const pick = useCallback(() => picker.current?.click(), [])
