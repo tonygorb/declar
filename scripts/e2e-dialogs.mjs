@@ -273,20 +273,24 @@ try {
       const flips = log.filter(([, state], i) => i && state.split(' ')[0] !== log[i - 1][1].split(' ')[0] && state.split(' ')[0] !== '-' && log[i - 1][1].split(' ')[0] !== '-').length
       return { rows, app, dialog, flips, log }
     }
-    // Start blank with no app, at 1440: the dialog over Home, after the fade
+    // Start blank with no app, at 1440: its own folder made as a step, then its empty Overview
     {
       const { page, server } = await start('data-handoff', { width: 1440, height: 900 })
       await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
       const pane = await page.evaluate(() => { const th = document.querySelector('.ob .th2'); const turn = th?.querySelector('.d-turn'); return { right: Math.round(th?.getBoundingClientRect().right ?? 0), left: Math.round(turn?.getBoundingClientRect().left ?? 0), width: innerWidth } })
       if (pane.right !== pane.width || Math.abs(pane.left - 380) > 20) failures.push('First run: the thread’s scroller ends at ' + pane.right + ' of ' + pane.width + ' with its column at ' + pane.left + ', not the window’s edge with the column centered')
       await page.locator('.obin .pk', { hasText: 'Start blank' }).click()
-      await page.getByText('Setting up Declar, then I’ll open Start blank.').waitFor({ timeout: 5000 }).catch(() => failures.push('Handoff: Start blank doesn’t say where it goes (sc-first-run-handoff)'))
-      await page.locator('[role="dialog"]', { hasText: 'Start blank' }).waitFor({ timeout: 10000 }).catch(() => failures.push('Handoff: Start blank never opened its dialog'))
+      // Start blank with no app (build questions 15 Dec 17:50): no folder question and no dialog; Declar makes ~/Projects/my-system as a
+      // real step and lands on its empty Overview
+      await page.getByText('Setting up my-system. Your app can connect to it later.').waitFor({ timeout: 5000 }).catch(() => failures.push('Start blank: not "Setting up my-system. Your app can connect to it later." (sc-first-run-handoff)'))
+      await page.getByText('Made my-system').waitFor({ timeout: 8000 }).catch(() => failures.push('Start blank: no "Made my-system" step'))
+      await page.waitForURL(/#\/p\//, { timeout: 10000 }).catch(() => failures.push('Start blank: never landed on its project'))
+      await page.getByText('my-system is empty').first().waitFor({ timeout: 8000 }).catch(() => failures.push('Start blank: not the empty Overview (sc-blank-overview)'))
       await page.waitForTimeout(400)
       const { rows, app, dialog, flips, log } = await read(page)
       const gaps = rows.map((t, i) => i ? t - rows[i - 1] : 600)
       if (rows.length < 2 || gaps.some(gap => gap < 560) || !app || app - rows.at(-1) < 1450) failures.push('Handoff: Start blank’s steps at ' + JSON.stringify(rows) + ' and the app at ' + app + ', not one per 600 ms then 1.5 s')
-      if (!dialog || !app || dialog - app < 150) failures.push('Handoff: Start blank’s dialog showed ' + (dialog - app) + ' ms after the app, inside the cross-fade (a flash), not after it')
+      if (dialog) failures.push('Start blank: a dialog opened (' + (dialog - app) + ' ms after the app); it lands on the empty Overview')
       if (flips > 1) failures.push('First run: the thread flipped between overflowing and not ' + flips + ' times (' + JSON.stringify(log.slice(0, 12)) + ')')
       await page.close(); await stopped(server)
     }

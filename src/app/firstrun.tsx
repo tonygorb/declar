@@ -161,7 +161,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   const lookAround = () => { setSkipped(true); setSetup(undefined); setError(''); setStep(2) }
   // Only real steps, in order, each shown when its work finishes; the list stays 400 ms (f-motion's minimum) before Home.
   // A step that fails says so here and Home does not open (build questions 15 Dec 15:42).
-  const settle = async (to: 'home' | 'app' | Start, answer: string, line: string) => {
+  const settle = async (to: 'home' | 'app' | Start, answer: string, line: string, make?: () => Promise<{ row: [string, string]; repo: Repo }>) => {
     setError(''); setBusy(true); setSetup([]); setHandoff({ you: answer, line })
     const done: [string, string][] = []
     // Each step ticks at its real speed but no faster than one per 600 ms; the finished list holds 1.5 s, about the time to
@@ -176,14 +176,33 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
         if (state !== 'ready') throw new Error(`${name} isn’t signed in on ${here} any more. Sign in to it, then try again.`)
         await tick(['Checked ' + name, 'Signed in'])
       }
+      // The way's own work, when it makes something (Start blank: the system's folder), as a real step
+      const made = make && await make()
+      if (made) await tick(made.row)
       await api.onboarded(); await tick(['Saved your settings', 'On this Mac only'])
       await pause(1500)
-      await onEnd(to, repo?.repo)
+      await onEnd(to, made?.repo ?? repo?.repo)
     } catch (e) { setError((e as Error).message); setBusy(false) }
   }
   // Every start ends the same way (sc-first-run-handoff, build questions 15 Dec 16:30): the setup steps, then where the pick leads
   const destination = (way: Start | 'app') => way === 'library' ? 'the Library' : way === 'app' || way === 'starter' || repo ? name : starts[way].title
-  const handTo = (way: Start | 'app', answer: string) => void settle(way, answer, 'Setting up Declar, then I’ll open ' + destination(way) + '.')
+  const handTo = (way: Start | 'app', answer: string) => way === 'blank' ? void startBlank() : void settle(way, answer, 'Setting up Declar, then I’ll open ' + destination(way) + '.')
+  // Start blank ends on the empty system, never a dialog (build questions 15 Dec 17:45, 17:50): with no app Declar makes its folder
+  // itself, ~/Projects/my-system (my-system-2 if taken), with no question; in an app, the empty system goes in the app's folder
+  const later = agent === 'none' ? ' I’ll ask which agent to use when you first send me a message.' : ''
+  const startBlank = async () => {
+    if (repo) return settle('blank', starts.blank.title, `Setting up an empty system in ${name}.${later}`, async () => {
+      const opened = repo.initialized ? repo : await api.init(repo.repo.id, 'blank', repo.repo.name)
+      return { row: ['Made an empty system in ' + name, home(opened.repo.path)], repo: opened.repo }
+    })
+    setError(''); setBusy(true)
+    const place = await api.blankPlace().catch(e => { setError((e as Error).message); setBusy(false) })
+    if (!place) return
+    return settle('blank', starts.blank.title, `Setting up ${place.name}.${later || ' Your app can connect to it later.'}`, async () => {
+      const made = await api.createBlank(place.path)
+      return { row: ['Made ' + made.repo.name, home(made.repo.path)], repo: made.repo }
+    })
+  }
   const back2 = () => { setSetup(undefined); setHandoff(undefined); setError(''); setBusy(false) }
   const openRepo = async (path: string) => {
     setError(''); setBusy(true)
