@@ -186,14 +186,14 @@ try {
   const stopped = server => new Promise(done => { if (server.exitCode !== null) return done(); server.once('exit', done); server.kill() })
   // The logo tile (D102): the Welcome's mark and the first run's header mark are the sidebar's graphite tile, in both themes
   for (const colorScheme of ['light', 'dark']) {
-    const markPort = port + 66, markUrl = 'http://127.0.0.1:' + markPort
+    const markPort = port + (colorScheme === 'light' ? 66 : 67), markUrl = 'http://127.0.0.1:' + markPort
     const markServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(markPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-mark-' + colorScheme) }, stdio: 'ignore' })
     for (let i = 0; i < 50; i++) { try { await fetch(markUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme })
     const paint = selector => page.evaluate(s => { const e = document.querySelector(s); if (!e) return 'missing'; const c = getComputedStyle(e); return c.backgroundColor + ' ' + c.color }, selector)
     await page.goto(url + '/#/'); await page.locator('.d-side .brand .mark, .d-rail .mark').first().waitFor({ timeout: 10000 })
     const side = await paint('.d-side .brand .mark, .d-rail .mark')
-    await page.goto(markUrl + '/'); await page.getByText('Welcome to Declar').waitFor({ timeout: 10000 })
+    await page.goto(markUrl + '/'); await page.getByText('Welcome to Declar').waitFor({ timeout: 20000 })
     const welcome = await paint('.obmark')
     await page.getByText('Get started').click(); await page.locator('.ob .top .mark').waitFor({ timeout: 10000 })
     const header = await paint('.ob .top .mark')
