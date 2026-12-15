@@ -423,7 +423,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     thread.push(<Say key="q3" text={step >= 3 || setup || ask || sent ? 'How do you want to start?' : q3}>{step === 2 && !setup && !ask && !sent && <><Pick label="Pick a start">
       {(['code', 'blank', 'library', 'figma', 'references'] as const).filter(way => way !== 'code' || !!scan?.file).map((way, i) =>
         <Pk key={way} mark={starts[way].mark()} title={starts[way].title} line={starts[way].line.replace('the repo', name)} right={i === 0 && way === 'code' ? REC : undefined} disabled={busy} onClick={() => void begin(way)} />)}
-    </Pick>{!repo.initialized && <button className="d-btn skip" disabled={busy} onClick={() => handTo('app', 'Skip for now')}>Skip for now</button>}</>}</Say>)
+    </Pick></>}</Say>)
     if (steps && step === 2) thread.push(steps)
     if (asked && step === 2) thread.push(asked)
     if (said && step === 2) thread.push(said)

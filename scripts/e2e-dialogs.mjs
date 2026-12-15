@@ -411,6 +411,23 @@ try {
       if (!stage || stage.flex !== 'flex' || stage.center !== 'center' || stage.tile !== 44 || stage.rows !== 1 || !/^From your description/.test(stage.meta || '')) failures.push('Typed brief' + (app ? ' (app)' : '') + ': the working stage isn’t styled as drawn ' + JSON.stringify(stage))
       await page.close(); await stopped(server)
     }
+    // An app picked (D107): the ways hold no "Skip for now", and Start blank lands on the empty Overview named after the app with
+    // Start from references and Add tokens only (sc-blank-overview-app)
+    {
+      const plain = join(home, 'Projects', 'plain-app')
+      mkdirSync(plain, { recursive: true }); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: plain }); writeFileSync(join(plain, 'package.json'), '{"name":"plain-app"}')
+      const { page, server } = await start('data-app-blank', { width: 1440, height: 900 }, plain)
+      await page.locator('.obin .pk:not(:disabled)', { hasText: 'plain-app' }).first().click(); await page.waitForTimeout(1200)
+      if (await page.locator('.ob .d-btn.skip', { hasText: /^Skip for now$/ }).count()) failures.push('App picked: the ways still offer "Skip for now" (D107)')
+      await page.locator('.obin .pk', { hasText: 'Start blank' }).click()
+      await page.waitForURL(/#\/p\//, { timeout: 15000 }).catch(() => failures.push('App picked, Start blank: never opened the project'))
+      const turn = page.locator('.d-thread .d-turn', { hasText: 'plain-app is empty. Tell me the look you want' }).first()
+      await turn.waitFor({ timeout: 8000 }).catch(() => failures.push('App picked, Start blank: no empty Overview turn'))
+      await page.waitForTimeout(1500)
+      const nexts = await turn.locator('button').allInnerTexts()
+      if (nexts.map(t => t.trim()).join('|') !== 'Start from references|Add tokens') failures.push('App picked, Start blank: Declar’s turn offers ' + JSON.stringify(nexts) + ', not Start from references and Add tokens (sc-blank-overview-app)')
+      await page.close(); await stopped(server)
+    }
     // Figma and references with no app (build questions 15 Dec 19:15, 19:25): Declar asks in the conversation, your message shows
     // what you brought with its kind's mark, one acknowledgment names the new folder, then the import's or the draft's own work
     for (const way of ['figma', 'references']) {
@@ -479,15 +496,15 @@ try {
     await claudeRow.getByText('Waiting for its first call').waitFor({ timeout: 8000 }).catch(() => failures.push('Outside agents: Connect isn’t one click to Waiting for its first call'))
     const claudeSettings = (() => { try { return JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8')) } catch { return {} } })()
     if (JSON.stringify(claudeSettings.mcpServers?.declar?.args) !== '["mcp"]') failures.push('Outside agents: Connect didn’t add declar mcp to Claude Code’s user settings')
-    // A repo with no system file yet (the first run's way skipped) opens on sc-blank-overview: "<name> is empty" and Declar's
-    // turn with the three ways, never a Declar Starter offer (build questions 15 Dec 13:50)
+    // A repo with no system file yet opens on the empty Overview: "<name> is empty" and Declar's turn, never a Declar Starter offer
+    // (build questions 15 Dec 13:50); a repo is the app itself, so its ways are Start from references and Add tokens (sc-blank-overview-app)
     const bare = join(temp, 'bare'); mkdirSync(bare, { recursive: true }); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: bare })
     const opened = await (await fetch(skipUrl + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: bare }) })).json()
     for (const [w, h] of [[1440, 900], [390, 844]]) {
       await homeless.setViewportSize({ width: w, height: h }); await homeless.goto(skipUrl + '/#/p/' + opened.repo.id + '/overview'); await homeless.waitForTimeout(2000)
       const page = await homeless.evaluate(() => document.body.innerText)
       if (/Declar Starter|No system file/.test(page) || !/bare is empty/.test(page)) failures.push('Empty project at ' + w + ': ' + JSON.stringify(page.replace(/\s+/g, ' ').slice(0, 140)) + ', not sc-blank-overview')
-      if (w === 1440 && !['Start from references', 'Add tokens', 'Connect to an app'].every(way => page.includes(way))) failures.push('Empty project: Declar\'s turn lacks sc-blank-overview\'s three ways')
+      if (w === 1440 && (!['Start from references', 'Add tokens'].every(way => page.includes(way)) || page.includes('Connect to an app'))) failures.push('Empty project: Declar\'s turn doesn\'t offer sc-blank-overview-app\'s two ways')
     }
     await homeless.close(); skipServer.kill()
   }

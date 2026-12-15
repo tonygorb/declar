@@ -569,7 +569,7 @@ function App() {
       // With the conversation folded away, the change's open question shows on its page, above Apply (D055)
       const inline = (id: string) => { const open = folded ? conversation.list.flatMap(t => t.messages).find(m => m.question?.proposal === id && !m.question.answer)?.question : undefined; return open && <QuestionCard workspace={workspace} question={open} onAnswer={answerQuestion} /> }
       // A new conversation is never blank (D086): Declar's line and up to three next steps, for a system that has something in it
-      const first = isPublic ? opening : blank ? blankTurn(workspace.system.name || workspace.repo.name) : workspace.initialized && !blank && !lib && !sample ? opener({
+      const first = isPublic ? opening : blank ? blankTurn(workspace.system.name || workspace.repo.name, homeInfo?.standalone === false) : workspace.initialized && !blank && !lib && !sample ? opener({
         name: workspace.system.name || workspace.repo.name, version: version(workspace),
         pending: workspace.proposals.filter(item => item.status === 'pending').map(item => ({ id: item.id, title: item.title })),
         findings: (checker.run?.findings ?? []).filter(f => f.action && !checker.pendingFix(f)).map(f => ({ id: f.id, label: f.action + (f.literal ? ' for ' + f.literal : '') })),

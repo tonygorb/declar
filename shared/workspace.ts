@@ -64,10 +64,11 @@ export const noToolsLine = 'Declar needs Apple’s command line tools to keep ve
  *  technical error goes to the server's log only; New project offers Choose another folder with it. */
 /** Declar's first turn in an empty system (sc-blank-overview, D056 as redone on #172-#175): one sentence, and every way to
  *  start sits here only, never on the page as well */
-export const blankTurn = (name: string): ChatMessage => ({
+/** A blank system's first turn; one inside an app has nothing to connect (sc-blank-overview-app) */
+export const blankTurn = (name: string, inApp = false): ChatMessage => ({
   role: 'assistant',
   text: `${name} is empty. Tell me the look you want and I’ll draft it as one change, or start another way.`,
-  next: [{ icon: 'images', label: 'Start from references', action: 'references' }, { icon: 'plus', label: 'Add tokens', action: 'add-token:color' }, { icon: 'app-window', label: 'Connect to an app', action: 'connect-app' }]
+  next: [{ icon: 'images', label: 'Start from references', action: 'references' }, { icon: 'plus', label: 'Add tokens', action: 'add-token:color' }, ...(inApp ? [] : [{ icon: 'app-window', label: 'Connect to an app', action: 'connect-app' }])]
 })
 export const noStartLine = 'Declar couldn’t start keeping versions in this folder.'
 
