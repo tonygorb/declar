@@ -465,6 +465,22 @@ try {
       await page.close(); await stopped(server)
     }
     }
+    // A Figma file that can't be read in ends as a draft does (build questions 15 Dec 20:45): the project's empty Overview, and in
+    // the conversation what failed, "Nothing changed." and one Try again; the import's start is made to fail here
+    {
+      const { page, server } = await start('data-figma-fail', { width: 1440, height: 900 })
+      await page.route(/\/figma$/, route => route.request().method() === 'POST' ? route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'The file holds no variables or styles.' }) }) : route.continue())
+      await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
+      await page.locator('.obin .pk', { hasText: 'Import from Figma' }).click(); await page.waitForTimeout(800)
+      await page.locator('.ob input[type=file]').setInputFiles(join(root, 'tests/fixtures/figma/sds-fig/simple-design-system-community.fig'))
+      await page.waitForURL(/#\/p\//, { timeout: 20000 }).catch(() => failures.push('Figma failed: never opened the project'))
+      const turn = page.locator('.d-thread .d-turn').last()
+      const line = await turn.getByText('Nothing changed.', { exact: false }).waitFor({ timeout: 8000 }).then(async () => (await turn.locator('.d-ans').first().innerText()).trim(), () => '')
+      if (!/^I couldn’t read .+: The file holds no variables or styles\. Nothing changed\.$/.test(line)) failures.push('Figma failed: Declar says "' + line + '", not what failed and "Nothing changed."')
+      if (await turn.locator('.d-btn.primary', { hasText: 'Try again' }).count() !== 1) failures.push('Figma failed: no one primary Try again')
+      if (!await page.locator('.d-you .shown').count()) failures.push('Figma failed: the conversation doesn’t show the file you brought')
+      await page.close(); await stopped(server)
+    }
   }
   // Started in a folder that isn't a Git repo, after the first run (its repo step skipped): Home is sc-home, never an error
   {

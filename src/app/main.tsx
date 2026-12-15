@@ -309,8 +309,15 @@ function App() {
     // Figma and references asked in the conversation (build questions 15 Dec 19:15, 19:25): the import's or the draft's own
     // working stage, in the project Declar just opened
     if (to === 'figma' && repo && brought && 'files' in brought) {
-      const started = await files.start(repo, brought.files, brought.read, brought.items)
+      // A Figma file that can't be read in ends as a draft does (build questions 15 Dec 20:45): its project's empty Overview, and
+      // in the conversation what failed, "Nothing changed." and Try again
+      const started = await files.start(repo, brought.files, brought.read, brought.items).catch(async (e: Error) => {
+        const opened = (await api.open(repo.path)).repo
+        setFigmaFailed({ repo: opened.id, path: repo.path, brought, error: e.message }); setPhoneTab('conv')
+        return undefined
+      })
       await loadProjects()
+      if (!started) { const id = (await api.open(repo.path)).repo.id; return leave({ page: 'project', id, area: 'overview' }) }
       return leave({ page: 'project', id: started.repo.id, area: 'changes' })
     }
     if (to === 'blank' && repo && brought && 'brief' in brought) {
@@ -405,6 +412,15 @@ function App() {
   // ("Answer Declar"), or what failed, "Nothing changed.", and Try again. On a phone the Conversation tab opens on it.
   const [firstDraft, setFirstDraft] = useState<NonNullable<typeof start>>()
   const [ending, setEnding] = useState<'question' | 'failed'>()
+  const [figmaFailed, setFigmaFailed] = useState<{ repo: string; path: string; brought: Extract<Brought, { files: unknown }>; error: string }>()
+  const retryFigma = async () => {
+    if (!figmaFailed) return
+    const { path, brought } = figmaFailed
+    try {
+      const started = await files.start({ path } as Repo, brought.files, brought.read, brought.items)
+      setFigmaFailed(undefined); go({ page: 'project', id: started.repo.id, area: 'changes' })
+    } catch (e) { setFigmaFailed({ ...figmaFailed, error: (e as Error).message }) }
+  }
   const describing = useRef(false)
   useEffect(() => {
     if (!firstDraft) return
@@ -584,9 +600,11 @@ function App() {
             tail={(rest => rest.length ? <Thread state={{ ...conversation, thread: { ...conversation.thread!, messages: rest }, run: undefined, last: undefined }} workspace={workspace} onReview={review} onReject={id => void reject(id)} extra={extras} onToken={onEntry} /> : null)(afterImport(conversation.thread.messages, imports.run.proposal))} />
           : imports.run?.recapture && conversation.thread?.id === imports.run.recapture.thread ? <><Thread state={conversation} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />
             <ImportThread state={imports} workspace={workspace} onReview={review} onReject={id => void reject(id)} again /></>
+          : figmaFailed?.repo === workspace.repo.id && !conversation.busy && !conversation.thread?.messages.length ? <Thread state={{ ...conversation, run: undefined, last: undefined, thread: { id: 'figma-failed', title: '', provider: conversation.engine, created: '', messages: [{ role: 'user', text: '', items: figmaFailed.brought.items }, { role: 'assistant', text: '', error: true, proposals: [], sources: [] }] } as unknown as typeof conversation.thread }}
+            failed={{ line: `I couldn’t read ${figmaFailed.brought.read.name || figmaFailed.brought.items[0]?.name}: ${figmaFailed.error.replace(/\.$/, '')}. Nothing changed.`, retry: () => void retryFigma() }} workspace={workspace} onReview={review} onReject={id => void reject(id)} />
           : <Thread state={ending === 'question' ? quiet(conversation) : conversation} failed={failedLine ? { line: failedLine, retry: tryAgain } : undefined} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
         </Conversation>
-        <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : ending === 'question' ? 'Answer Declar' : ending === 'failed' ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample}
+        <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : ending === 'question' ? 'Answer Declar' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample}
           onMention={() => setOverlay('search')} capped={capped} onCapped={setCapped} />
       </>
       const area = route.area
