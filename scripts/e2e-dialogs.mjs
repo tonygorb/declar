@@ -481,7 +481,7 @@ try {
     {
       const { page, server } = await start('data-plus', { width: 1440, height: 900 })
       const plus = page.locator('.ob .bar button[aria-label="Add"]')
-      const early = await plus.evaluate(b => ({ disabled: b.disabled, title: b.title, grayed: b.classList.contains('is-disabled') }))
+      const early = await plus.evaluate(b => ({ disabled: b.disabled || b.getAttribute('aria-disabled') === 'true', title: b.title, grayed: b.classList.contains('is-disabled') }))
       if (!early.disabled || !early.grayed || early.title !== 'Nothing to add at this step') failures.push('D109: + at the app step is ' + JSON.stringify(early) + ', not grayed with "Nothing to add at this step"')
       // A grayed + looks it and shows no hover (c-composer: --ink-4), 15 Dec 22:11
       const look = () => plus.evaluate(b => { const c = getComputedStyle(b); return c.backgroundColor + ' ' + c.color + ' ' + c.cursor })
@@ -489,8 +489,14 @@ try {
       const ink4 = await page.evaluate(() => { const p = document.createElement('i'); p.style.color = 'var(--ink-4)'; document.querySelector('.ob').append(p); const c = getComputedStyle(p).color; p.remove(); return c })
       if (hovered !== resting || !resting.includes(ink4) || !resting.endsWith('default')) failures.push('Grayed +: resting "' + resting + '", hovered "' + hovered + '"; it should look the same, in --ink-4 with the default cursor')
       await page.mouse.move(0, 0)
+      // Clicking a grayed + leaves the composer focused, its caret where it was (15 Dec 22:11)
+      await page.locator('.ob textarea').focus(); await page.keyboard.type('ab'); await page.keyboard.press('ArrowLeft')
+      await plus.click({ force: true }); await page.waitForTimeout(200)
+      const kept = await page.evaluate(() => { const a = document.activeElement; return a?.tagName === 'TEXTAREA' ? a.selectionStart : -1 })
+      if (kept !== 1) failures.push('Grayed +: a click on it moves focus off the composer (caret ' + kept + ')')
+      await page.locator('.ob textarea').fill('')
       await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
-      if (await plus.isDisabled()) failures.push('D109: + is still grayed at the way step')
+      if (await plus.isDisabled() || await plus.getAttribute('aria-disabled') === 'true') failures.push('D109: + is still grayed at the way step')
       else {
         await plus.click()
         const rows = await page.locator('.d-menu.pm .it').allInnerTexts()

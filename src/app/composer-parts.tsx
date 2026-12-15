@@ -74,7 +74,9 @@ export function PlusMenu({ onFiles, onMention, disabled, off }: { onFiles: () =>
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
   return <span className="pa">
-    <button className={cx('d-ib round', open && 'is-on', off && 'is-disabled')} aria-label="Add" aria-expanded={open} disabled={disabled || !!off} title={off} onClick={() => setOpen(!open)}><Icon name="plus" size={14} /></button>
+    {/* A grayed + (D109) is aria-disabled, not disabled, so a click on it keeps the composer's focus and caret (15 Dec 22:11) */}
+    <button className={cx('d-ib round', open && 'is-on', off && 'is-disabled')} aria-label="Add" aria-expanded={open} disabled={disabled} aria-disabled={off ? true : undefined} title={off}
+      onMouseDown={off ? event => event.preventDefault() : undefined} onClick={off ? undefined : () => setOpen(!open)}><Icon name="plus" size={14} /></button>
     {open && <Popover className="d-menu pm" align="start" close={close}>
       <button className="it" onClick={() => { close(); onFiles() }}><Icon name="paperclip" size={16} /><span>Add files</span><span className="k">⌘U</span></button>
       {onMention && <button className="it" onClick={() => { close(); onMention() }}><Icon name="at" size={16} /><span>Mention</span><span className="k">@</span></button>}
