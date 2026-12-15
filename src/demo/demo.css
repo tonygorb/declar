@@ -8,6 +8,8 @@
 /* The app below the bar: the shell's full-height columns take off the bar's 36px */
 .demo-on .shell, .demo-on .left, .demo-on .page, .demo-on .app, .demo-on .apage { height: calc(100vh - 36px); }
 .demo-on .phone { height: calc(100dvh - 36px); }
+/* A dialog opens on the app's root (shell.tsx Dialog): its scrim covers the app below the bar, as sc-demo-mac draws it */
+.demo-on > .scrim { top: 36px; }
 .mac .snip { position: relative; display: flex; align-items: center; height: 44px; padding: 0 44px 0 var(--space-3); border-radius: var(--r-inner);
   background: var(--window); font: var(--type-body-strong); }
 .mac .snip .cp { position: absolute; right: var(--space-1-5); color: var(--ink-3); }

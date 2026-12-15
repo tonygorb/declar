@@ -160,6 +160,13 @@ try {
       // The Mac: the bar's pill and Publish open the one dialog
       step = 'mac'
       await bar.getByRole('button', { name: compact ? 'Run on your Mac' : 'Run it on your Mac' }).click()
+      // The dialog's scrim covers the app below the bar and the dialog centers in it, as sc-demo-mac draws it (scrim from 36)
+      await page.waitForTimeout(600)
+      const macBox = await page.evaluate(() => { const d = document.querySelector('.mac')?.closest('.d-dialog'), sc = d?.closest('.scrim'), bar = document.querySelector('.demo')
+        if (!d || !sc || !bar) return undefined; const r = d.getBoundingClientRect(), s = sc.getBoundingClientRect(), b = bar.getBoundingClientRect()
+        return { scrim: s.top, bar: b.bottom, mid: r.top + r.height / 2, want: s.top + s.height / 2 } })
+      // (on a phone it is a bottom sheet over the whole window, phone.css)
+      if (!compact) expect(!!macBox && Math.abs(macBox.scrim - macBox.bar) < 0.5 && Math.abs(macBox.mid - macBox.want) < 1.5, at + 'the Mac dialog opens below the bar: ' + JSON.stringify(macBox))
       // The command's Copy says Copied in a bubble drawn whole above the button, never clipped by the block (D105, recheck-bda7f76)
       await page.locator('.mac .snip .cp').click(); await page.waitForTimeout(150)
       expect(await page.locator('.d-tip.cpt').evaluate(tip => { tip.style.pointerEvents = 'auto'; const r = tip.getBoundingClientRect()
