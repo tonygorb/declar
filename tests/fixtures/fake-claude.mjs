@@ -162,7 +162,7 @@ if (process.env.FAKE_CLAUDE_RETRY) {
   say('I made a mistake in surface.sunken. Fixing it and resending.')
 }
 out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__declar__propose_change', input: {} }] } })
-const result = await client.callTool({ name: 'propose_change', arguments: { title: 'Draft from ' + facts.length + ' references', rationale: 'Drafted from what each reference contains.', changes } })
+const result = await client.callTool({ name: 'propose_change', arguments: { title: 'Draft from ' + facts.length + (facts.length === 1 ? ' reference' : ' references'), rationale: 'Drafted from what each reference contains.', changes } })
 const text = result.content[0].text
 out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: !!result.isError, content: text }] } })
 const names = facts.map(f => f.kind === 'image' ? f.name : (f.url || '').replace(/^https?:\/\//, ''))

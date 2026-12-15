@@ -33,7 +33,7 @@ const use = async (tool, input) => {
 }
 out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Reading the system first.' }] }, session_id: session, timestamp_ms: Date.now() })
 await use('search_system', { query: 'color', kind: 'token' })
-const draft = await use('propose_change', { title: 'Draft from ' + facts.length + ' references', rationale: 'Drafted from what each reference contains.', changes: draftChanges(facts) })
+const draft = await use('propose_change', { title: 'Draft from ' + facts.length + (facts.length === 1 ? ' reference' : ' references'), rationale: 'Drafted from what each reference contains.', changes: draftChanges(facts) })
 await server.close()
 const said = 'A draft, shown on the right as one change.'
 out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] }, session_id: session })

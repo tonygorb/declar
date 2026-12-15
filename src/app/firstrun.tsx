@@ -7,7 +7,7 @@ import { cloneElement, isValidElement, useCallback, useEffect, useLayoutEffect, 
 import { providerNames, providers, type Connections, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { AgentMark, Brand, Icon, Logo, RepoTile, Tile, tileColor } from './icons.tsx'
-import { css, fontOf, modesLine, plural, px, tokensIn } from './model.ts'
+import { css, fontOf, gotReferences, modesLine, plural, px, tokensIn } from './model.ts'
 import { Mark, cx } from './shell.tsx'
 
 const here = /Mac/.test(navigator.platform) ? 'this Mac' : 'this computer'
@@ -273,11 +273,11 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     if (!references.length) return
     setText(''); setHeld([])
     const items: Shown[] = references.map(r => r.kind === 'link' ? { kind: 'link', name: r.url.replace(/^https?:\/\//, '').replace(/\/$/, '') } : { kind: r.kind, name: r.name })
-    const n = references.length, got = `Got it, ${counted[n]} reference${n === 1 ? '' : 's'}.`
+    const got = gotReferences(references.length, counted[references.length])
     await bring('references', { items }, async () => {
-      if (repo) return { line: `${got} Opening ${name} to draft from them.`, where: name, folder: async () => repo.repo, brought: { items, references } }
+      if (repo) return { line: `${got.line} Opening ${name} to draft from ${got.them}.`, where: name, folder: async () => repo.repo, brought: { items, references } }
       const place = await api.blankPlace()
-      return { line: `${got} Opening ${place.name}, a new folder for this system, to draft from them.`, where: place.name, folder: () => api.createFolder(place.path), brought: { items, references } }
+      return { line: `${got.line} Opening ${place.name}, a new folder for this system, to draft from ${got.them}.`, where: place.name, folder: () => api.createFolder(place.path), brought: { items, references } }
     })
   }
   const sendFigma = (found: { file: File; path: string }[]) => void bring('figma', { items: found.map(({ file }) => ({ kind: 'figma', name: file.name })) }, async () => {

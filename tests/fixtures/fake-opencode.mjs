@@ -25,7 +25,7 @@ const use = async (tool, input) => {
   return JSON.parse(output)
 }
 await use('search_system', { query: 'color', kind: 'token' })
-const draft = await use('propose_change', { title: 'Draft from ' + facts.length + ' references', rationale: 'Drafted from what each reference contains.', changes: draftChanges(facts) })
+const draft = await use('propose_change', { title: 'Draft from ' + facts.length + (facts.length === 1 ? ' reference' : ' references'), rationale: 'Drafted from what each reference contains.', changes: draftChanges(facts) })
 await server.close()
 if (!draft.id) { out('error', { error: { type: 'unknown', message: JSON.stringify(draft) } }); process.exit(1) }
 out('text', { part: { type: 'text', text: 'A draft, shown on the right as one change.' } })

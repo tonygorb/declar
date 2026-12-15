@@ -251,3 +251,6 @@ export function firstSummary(counts: { color: number; typography: number; spacin
   return (counts.color ? n(counts.color) + (counts.color === 1 ? ' color' : ' colors') + themes : '') + (counts.color && list ? '; ' : '') + (list ? list + ' values' : '') + '.'
 }
 
+
+/** The first run's word for what you sent (Got it, one reference. … to draft from it): one reads singular, more plural */
+export const gotReferences = (n: number, word = String(n)) => ({ line: `Got it, ${word} reference${n === 1 ? '' : 's'}.`, them: n === 1 ? 'it' : 'them' })
