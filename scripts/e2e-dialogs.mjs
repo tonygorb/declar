@@ -244,8 +244,8 @@ try {
   // scrolls as the whole pane (its bar at the window's edge) and never flips between overflowing and not (QA 15 Dec).
   {
     const hPort = port + 64, hUrl = 'http://127.0.0.1:' + hPort
-    const start = async (dir, size, cwd = home) => {
-      const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(hPort)], { cwd, env: { ...env, DECLAR_DATA_DIR: join(temp, dir) }, stdio: 'ignore' })
+    const start = async (dir, size, cwd = home, extra = {}) => {
+      const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(hPort)], { cwd, env: { ...env, ...extra, DECLAR_DATA_DIR: join(temp, dir) }, stdio: 'ignore' })
       for (let i = 0; i < 50; i++) { try { await fetch(hUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
       const page = await browser.newPage({ viewport: size })
       await page.addInitScript(() => {
@@ -347,7 +347,7 @@ try {
     // Words typed at the way step are a brief for Start blank (card 15 Dec 20:02; sc-first-run-typed, -app-typed): your words,
     // one acknowledgment, then the project with the draft running from them
     for (const app of [false, true]) {
-      const { page, server } = await start('data-typed-' + app, { width: 1440, height: 900 })
+      const { page, server } = await start('data-typed-' + app, { width: 1440, height: 900 }, home, { FAKE_CLAUDE_DELAY_MS: '3000' })
       if (app) await page.locator('.obin .pk:not(:disabled)').first().click()
       else await page.getByText('Skip for now, look around first').click({ timeout: 10000 })
       await page.waitForTimeout(1200)
@@ -361,6 +361,12 @@ try {
       if (await page.locator('.ob .d-steps').count()) failures.push('Typed brief' + (app ? ' (app)' : '') + ': a setup-steps list shows')
       await page.waitForURL(/#\/p\//, { timeout: 15000 }).catch(() => failures.push('Typed brief' + (app ? ' (app)' : '') + ': never opened the project'))
       if (!await page.locator('.d-you', { hasText: brief }).first().waitFor({ timeout: 8000 }).then(() => true, () => false)) failures.push('Typed brief' + (app ? ' (app)' : '') + ': the project conversation doesn’t start with your words')
+      // The working stage as drawn (sc-first-run-typed-working): centered, a 44 px source tile, the pills in a row
+      const stage = await page.locator('.ws').waitFor({ timeout: 5000 }).then(() => page.evaluate(() => {
+        const ws = document.querySelector('.ws'), tile = document.querySelector('.ws-src span'), pills = [...document.querySelectorAll('.ws-steps > span')]
+        return { flex: getComputedStyle(ws).display, center: getComputedStyle(ws).alignItems, tile: Math.round(tile?.getBoundingClientRect().width ?? 0), rows: new Set(pills.map(p => Math.round(p.getBoundingClientRect().top))).size, meta: document.querySelector('.ws-meta')?.textContent }
+      }), () => undefined)
+      if (!stage || stage.flex !== 'flex' || stage.center !== 'center' || stage.tile !== 44 || stage.rows !== 1 || !/^From your description/.test(stage.meta || '')) failures.push('Typed brief' + (app ? ' (app)' : '') + ': the working stage isn’t styled as drawn ' + JSON.stringify(stage))
       await page.close(); await stopped(server)
     }
     // Figma and references with no app (build questions 15 Dec 19:15, 19:25): Declar asks in the conversation, your message shows
