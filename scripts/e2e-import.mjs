@@ -340,6 +340,44 @@ try {
       if (weight !== '500') failures.push('Duplicate dialog: "Into" is weight ' + weight + ', not 500 as sc-library-duplicate draws it')
       await dup.close()
     }
+    // D108 (build questions 15 Dec 22:10): an open question Apply waits on keeps its text where it was asked, loses its buttons
+    // once a newer Declar turn arrives, and the latest turn asks it again under "Still open: <the question>"; answering there
+    // answers it, and only the latest turn has buttons
+    {
+      // (made here, not with the other repos, so the import dialogs above list what they did)
+      const made = join(home, 'Projects', 'still-open')
+      mkdirSync(made, { recursive: true }); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: made }); writeFileSync(join(made, 'package.json'), '{"name":"still-open"}')
+      const post = (path, body) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json())
+      const repo = (await post('/api/workspace/open', { path: made })).repo
+      if (!repo) failures.push('Still open: no still-open repo')
+      else {
+        await post('/api/workspace/' + repo.id + '/library', { id: 'primer' })
+        const sp = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+        await sp.goto(url + '/#/p/' + repo.id); await sp.locator('.qcard .opt').first().waitFor({ timeout: 10000 }).catch(() => failures.push('Still open: the duplicate asks no question'))
+        const asked = await sp.locator('.qcard .q').first().innerText().catch(() => '')
+        // A newer Declar turn while the question is open (Declar won't answer in a repo with no system yet, so the thread
+        // gets a follow-up written straight into it, as a reply would be saved)
+        const file = join(data, 'workspaces', repo.id, 'threads.json'), saved = JSON.parse(readFileSync(file, 'utf8'))
+        saved[0].messages.push({ role: 'user', text: 'Which themes does Primer have?' }, { role: 'assistant', text: 'Fourteen, Light and Dark among them.' })
+        writeFileSync(file, JSON.stringify(saved))
+        await sp.reload(); await sp.locator('.d-turn', { hasText: 'Fourteen, Light and Dark among them.' }).waitFor({ timeout: 10000 }).catch(() => failures.push('Still open: no newer Declar turn'))
+        const shown = await sp.evaluate(() => {
+          const all = [...document.querySelectorAll('.d-turn')], latest = all.at(-1)
+          if (!latest) return { older: 0, olderText: false, still: '', buttons: 0 }
+          return { older: all.slice(0, -1).reduce((n, t) => n + t.querySelectorAll('.qcard .opt').length, 0), olderText: all.slice(0, -1).some(t => t.querySelector('.qcard .q')),
+            still: latest.querySelector('.qcard .cnt')?.textContent ?? '', buttons: latest.querySelectorAll('.qcard .opt').length }
+        })
+        if (shown.older) failures.push('Still open: the turn that asked keeps ' + shown.older + ' answer buttons after a newer turn')
+        if (!shown.olderText) failures.push('Still open: the question’s text is gone from where it was asked')
+        if (shown.still !== 'Still open: ' + asked || !shown.buttons) failures.push('Still open: the latest turn reads "' + shown.still + '" with ' + shown.buttons + ' buttons, not "Still open: ' + asked + '" with the answers')
+        else {
+          await sp.locator('.d-turn').last().locator('.qcard .opt').first().click(); await sp.waitForTimeout(1500)
+          const thread = (await (await fetch(url + '/api/workspace/' + repo.id + '/threads')).json()).flatMap(t => t.messages)
+          if (!thread.some(m => m.question?.answer)) failures.push('Still open: answering under the latest turn doesn’t answer the question')
+        }
+        await sp.close()
+      }
+    }
     // Library Primer's Contrast page as sc-library-contrast draws it (Failing): whose pairs and where they fail, no banner,
     // Text pairs and Borders under Light, Dark and Dark dimmed on a 1.3fr grid, a translucent fill on the mode's own page,
     // table labels with no stray legend style, and the unconfirmed pairs as one line that opens the same rows

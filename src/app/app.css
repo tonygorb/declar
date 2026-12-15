@@ -80,8 +80,9 @@ html, body { margin: 0; background: var(--page); }
 .d-wh .pjn:hover:not(.is-open) { background: var(--hover); }
 .ovk { cursor: pointer; } .ovk .t { transition: background-color .12s ease; } .ovk:hover .t { background: var(--hover); }
 .hist .r:hover:not(.on) { background: var(--hover); }
-.xh:hover, .ob .obyou:hover { color: var(--ink); }
-.ob .obyou:hover { background: var(--hover); }
+.xh:hover { color: var(--ink); }
+/* D108: your answers are what you said, not buttons */
+.ob .obyou { cursor: auto; }
 .d-rail .mark, .d-side .brand { cursor: pointer; }
 /* The agent picker's menu (sc-agent-menu): 200 wide, rising from the pill with right edges aligned; mark, name, a check on the
    agent in use, one dim word on an agent that can't run */

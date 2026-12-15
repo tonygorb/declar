@@ -320,13 +320,9 @@ try {
       execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: styled })
       writeFileSync(join(styled, 'src', 'app', 'globals.css'), readFileSync(join(root, 'tests/fixtures/shadcn/globals.css'), 'utf8'))
       const { page, server } = await start('data-handoff3', { width: 1440, height: 900 }, styled)
-      const rowsWithStyles = page.locator('.obin .pk:not(:disabled)')
-      let found = false
-      for (let i = 0; i < Math.min(3, await rowsWithStyles.count() - 1) && !found; i++) {
-        await rowsWithStyles.nth(i).click(); await page.waitForTimeout(1200)
-        found = !!await page.locator('.obin .pk', { hasText: 'Import from code' }).count()
-        if (!found) { await page.locator('.obyou').last().click(); await page.waitForTimeout(800) }
-      }
+      // (answers aren't buttons any more, D108: pick the styled app itself)
+      await page.locator('.obin .pk:not(:disabled)', { hasText: 'styled-app' }).first().click(); await page.waitForTimeout(1200)
+      const found = !!await page.locator('.obin .pk', { hasText: 'Import from code' }).count()
       if (!found) failures.push('Import from code: no app with styles on the first run')
       else {
         await page.evaluate(() => { window.__log = [] })
@@ -465,6 +461,20 @@ try {
         await ask.locator('.d-next button').first().click()
         if (!await page.locator('.d-thread .d-turn', { hasText: 'Which agent should I use' }).waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false) && await page.locator('.d-thread .d-you', { hasText: 'Make it calm' }).count() !== 1) failures.push('Agent ask: picking an agent doesn’t run your message')
       }
+      await page.close(); await stopped(server)
+    }
+    // D108: only Declar's latest turn keeps buttons; your answers are what you said, not buttons; no "Click any answer" footer
+    {
+      const { page, server } = await start('data-d108', { width: 1440, height: 900 })
+      await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1500)
+      const d108 = await page.evaluate(() => {
+        const turns = [...document.querySelectorAll('.ob .obturn')]
+        return { footer: document.querySelector('.ob .obft')?.textContent ?? '', answers: document.querySelectorAll('.ob button.obyou').length,
+          older: turns.slice(0, -1).reduce((n, t) => n + t.querySelectorAll('button').length, 0), latest: turns.at(-1)?.querySelectorAll('button').length ?? 0 }
+      })
+      if (/Click any answer/.test(d108.footer)) failures.push('D108: the first run still says "Click any answer to change it"')
+      if (d108.answers) failures.push('D108: your answers are still buttons (' + d108.answers + ')')
+      if (d108.older || !d108.latest) failures.push('D108: older turns hold ' + d108.older + ' buttons and the latest ' + d108.latest)
       await page.close(); await stopped(server)
     }
     // D109 (first run): + holds Add files alone, is grayed before the way step, and at the way step the file picks the way

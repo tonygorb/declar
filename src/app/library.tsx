@@ -1,6 +1,7 @@
 // The Library (design flow "Start from the Library", build step 9): a gallery of open systems, a system opened read-only on the same pages
 // a project has, Duplicate (asks for a repo), and the duplicate as one change with one question. Markup follows tools/library.py and
 // tools/screens.py (lcard, library); values come from the shipped systems (library/, built by scripts/library/build.ts).
+import type { TurnShown } from './conversation.tsx'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { LibraryData, LibraryEntry } from '../../server/library.ts'
 import { applyChanges, cssValue, resolveToken, type Proposal, type System, type Token } from '../../shared/system.ts'
@@ -116,11 +117,13 @@ export function libraryLine(entry: LibraryEntry) {
 }
 
 /** The one open question of a change, as a card (the conversation's, and inline above Apply when the conversation is folded, D055) */
-export function QuestionCard({ workspace, question, onAnswer }: { workspace: Workspace; question: NonNullable<ChatMessage['question']>; onAnswer: (proposal: string, value: string) => void }) {
+export function QuestionCard({ workspace, question, onAnswer, asked, still }: { workspace: Workspace; question: NonNullable<ChatMessage['question']>; onAnswer: (proposal: string, value: string) => void
+  /** D108: asked before the latest turn, so only its text */ asked?: boolean; /** asked again under the latest turn */ still?: boolean }) {
   const answered = question.answer
   // Once the change is applied or rejected the question is done: the thread shows the answer and what happened (library-applied)
   if (workspace.proposals.find(item => item.id === question.proposal)?.status !== 'pending') return null
-  return <div className="qcard"><span className="cnt">Question {question.index ?? 1} of {question.of ?? 1}</span><span className="q">{question.text}</span>
+  if (asked) return <div className="qcard"><span className="cnt">Question {question.index ?? 1} of {question.of ?? 1}</span><span className="q">{question.text}</span></div>
+  return <div className="qcard">{still ? <span className="cnt">Still open: {question.text}</span> : <><span className="cnt">Question {question.index ?? 1} of {question.of ?? 1}</span><span className="q">{question.text}</span></>}
     <div className="opts">{question.options.map(option => <button key={option.value} className={cx('opt', answered === option.value && 'on')} disabled={!!answered || workspace.proposals.find(item => item.id === question.proposal)?.status !== 'pending'}
       onClick={() => onAnswer(question.proposal, option.value)}>{option.label}{option.note && <small>{option.note}</small>}</button>)}</div></div>
 }
@@ -129,13 +132,14 @@ export function QuestionCard({ workspace, question, onAnswer }: { workspace: Wor
 export function turnExtras({ workspace, onAnswer, onNext, publish }: {
   workspace: Workspace; onAnswer: (proposal: string, value: string) => void; onNext: (action: string, message: ChatMessage) => void; publish?: boolean
 }) {
-  return (message: ChatMessage, where: 'before' | 'after'): ReactNode => {
+  return (message: TurnShown, where: 'before' | 'after'): ReactNode => {
     if (where === 'before') return message.steps?.length ? <ul className="d-steps">{message.steps.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul> : null
     const question = message.question
     const next = message.next?.filter(item => item.action !== 'publish' || publish)
     const lead = message.next?.[0]?.action
     return <>
-      {question && <QuestionCard workspace={workspace} question={question} onAnswer={onAnswer} />}
+      {question && <QuestionCard workspace={workspace} question={question} onAnswer={onAnswer} asked={message.asked} />}
+      {message.still && <QuestionCard workspace={workspace} question={message.still} onAnswer={onAnswer} still />}
       {!!next?.length && <div className="d-next">{next.map(item => <button key={item.action} className={cx('d-btn', item.action === lead ? 'primary' : 'on-window')} onClick={() => onNext(item.action, message)}><Icon name={item.icon} size={14} />{item.label}</button>)}</div>}
     </>
   }

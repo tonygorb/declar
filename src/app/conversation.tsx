@@ -181,6 +181,10 @@ export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposa
   </div>
 }
 
+/** A turn as drawn: `asked` is an open question asked before the latest turn (its text stays, its buttons go); `still` is that
+ *  question asked again under the latest turn (D108) */
+export type TurnShown = ChatMessage & { asked?: boolean; still?: NonNullable<ChatMessage['question']> }
+
 export function Thread({ state, workspace, onReview, onReject, onUndo, extra, shown, system, onToken, opener, failed }: {
   /** A first-run draft that failed: what failed and "Nothing changed.", with one Try again (sc-first-run-refs-failed) */ failed?: { line: string; retry: () => void }
   opener?: ChatMessage  // a new conversation's first turn (D086): drawn while nothing is sent, never saved
@@ -188,12 +192,18 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
   shown?: string  // the change whose page is open: its card says Pending instead of offering Reject and Review again
   state: ConversationState; workspace: Workspace; onReview: (id: string) => void; onReject: (id: string) => void; onUndo?: (id: string) => void
   // What a turn adds to its text (steps, a question, next steps): drawn by the flow that wrote it (library.tsx)
-  extra?: (message: ChatMessage, where: 'before' | 'after') => ReactNode
+  extra?: (message: TurnShown, where: 'before' | 'after') => ReactNode
 }) {
   const { thread, run, last } = state
   const find = (id: string) => workspace.proposals.find(item => item.id === id)
   const messages = thread?.messages?.length ? thread.messages : !run && !last && opener ? [opener] : []
   const lastAssistant = messages.map(m => m.role).lastIndexOf('assistant')
+  // D108 (build questions 15 Dec 22:10): only the latest Declar turn has buttons. An open question Apply still waits on keeps
+  // its text where it was asked and is asked again under the latest turn, "Still open: <the question>"
+  const open = (question: ChatMessage['question']) => !!question && !question.answer && find(question.proposal)?.status === 'pending'
+  const latest = run ? -1 : lastAssistant
+  const still = latest >= 0 && !open(messages[latest].question) ? messages.slice(0, latest).map(m => m.question).filter(open).at(-1) : undefined
+  const shownTurn = (message: ChatMessage, index: number): TurnShown => index === latest ? { ...message, still } : open(message.question) ? { ...message, asked: true } : message
   const turns: ReactNode[] = messages.map((message, index) => {
     // A sent message keeps the tokens it carried, as chips that can't be removed (sc-references-draft-revised)
     if (message.role === 'user') return <div className="d-you" key={index}>{!!message.attached?.length && <div className="yc">{message.attached.map(name => {
@@ -206,13 +216,13 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     return <div className="d-turn" key={index}>
       {/* A run shows how long it took; a note Declar posts on its own, such as a merge, shows when (sc-after-pr: "just now") */}
       <div className="d-meta"><Mark /><b>Declar</b>{seconds !== undefined ? <span className="dim">{duration(seconds)}</span> : message.at && <span className="dim">{ago(message.at)}</span>}</div>
-      {extra?.(message, 'before')}
+      {extra?.(shownTurn(message, index), 'before')}
       {failed && message.error && index === lastAssistant && !run ? <><div className="d-ans"><p>{failed.line}</p></div><div className="d-next"><button className="d-btn primary" onClick={failed.retry}>Try again</button></div></>
         : message.error && message.text === 'Stopped.' ? <div className="d-note dim">Stopped.</div>
         : message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>{message.failed ? message.text : 'Declar couldn’t finish this answer.'}</span></div>
         : <div className="d-ans"><Reply text={message.text} system={system ?? workspace.system} onToken={onToken} /></div>}
       {failed && message.error && index === lastAssistant && !run ? null : message.bare ? null : message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} done={message.done} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
-      {extra?.(showsNext(messages, index, !!run) ? message : { ...message, next: undefined }, 'after')}
+      {extra?.(showsNext(messages, index, !!run) ? shownTurn(message, index) : { ...shownTurn(message, index), next: undefined }, 'after')}
       {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} preview={message.preview} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
     </div>
   })

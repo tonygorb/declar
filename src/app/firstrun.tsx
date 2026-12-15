@@ -58,7 +58,8 @@ const Pick = ({ label, children }: { label: string; children: ReactNode }) => <d
 const Pk = ({ mark, title, line, right, onClick, disabled }: { mark: ReactNode; title: string; line: ReactNode; right?: ReactNode; onClick?: () => void; disabled?: boolean }) =>
   <button className="pk" onClick={onClick} disabled={disabled}><span className="ti">{mark}</span><span><b>{title}</b><small>{line}</small></span><span>{right}</span><span className="chev"><Icon name="caret-right" size={14} /></span></button>
 const Ok = ({ text }: { text: string }) => <span className="st2"><Icon name="check-circle" size={14} />{text}</span>
-const You = ({ text, onClick }: { text: string; onClick: () => void }) => <button className="d-you obyou" onClick={onClick} title="Change this answer">{text}</button>
+// Your answers are what you said, not buttons (D108: to change one, say so, and Declar asks again at the end)
+const You = ({ text }: { text: string; onClick?: () => void }) => <div className="d-you obyou">{text}</div>
 const REC = <span className="rec">Best fit</span>
 
 const pause = (ms: number) => new Promise(done => setTimeout(done, Math.max(0, ms)))
@@ -503,7 +504,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
         <input ref={picker} type="file" multiple hidden accept={ask === 'references' ? imageTypes.join(',') + ',application/pdf,.pdf' : ask === 'figma' ? '.fig' : ways ? importAccept + ',' + imageTypes.join(',') + ',application/pdf,.pdf' : importAccept} onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) take(list.map(file => ({ file, path: file.name }))) }} /><span className="sp" />
         <button className={cx('d-ib send', !text.trim() && !(ask === 'references' && held.length) && 'is-disabled')} disabled={ask === 'references' && !sent ? !text.trim() && !held.length : !text.trim() || (step >= 2 && !ways)} aria-label="Send" onClick={send}><Icon name="arrow-up" size={14} /></button></div></div>
     {/* The name stops at 70 characters; only once it's reached does the line say so (build questions 13 Dec 12:25) */}
-    <p className="obft">{step === -1 && text.length >= 70 ? 'Up to 70 characters' : 'Click any answer to change it'}</p>
+    {step === -1 && text.length >= 70 && <p className="obft">Up to 70 characters</p>}
   </div>
 }
 
