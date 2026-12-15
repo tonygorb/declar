@@ -15,6 +15,7 @@ import { contrastChangeNote, contrastNote } from '../shared/contrast.ts'
 import { providers, seesImages, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
 import { pagesOf } from './pdf.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
+import { fixDraftContrast } from '../shared/check.ts'
 import { label, readLink } from './references.ts'
 import { isLibraryRepo } from './library.ts'
 import { closeProcess, command, jsonProcess } from './process.ts'
@@ -609,6 +610,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       if (event.type === 'delta') answer.text += event.text
       // Where the agent's last words began: what it wrote before its last tool call was working text, not the answer
       if ((event.type === 'activity' || event.type === 'step') && answer.text.trim()) worked = answer.text.length
+      // D111: a draft Declar made fixes its own contrast before it shows, as Check would (pairs with no passing step stay)
+      const ownContrast = (id: string) => { try { updateProposal(repo, id, item => ({ ...item, changes: fixDraftContrast(readSystem(repo).system, item.changes) })) } catch { /* Reviewed meanwhile. */ } }
       if (event.type === 'proposal' && !answer.proposals.includes(event.id)) {
         // A new take replaces the earlier draft from this conversation, so the project holds one draft (D045).
         // A follow-up on the pending draft folds into it: still one change (D066)
@@ -616,12 +619,13 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
           try { foldIntoDraft(repo, pending.id, event.id); revised = true } catch { /* Reviewed meanwhile: keep the new one. */ }
           // A references draft stores each value once and with its source (b1-rerun-02fd62c)
           if (revised && references) try { updateProposal(repo, pending.id, item => ({ ...item, changes: tidyDraft(item.changes, referenceNames, (facts ?? []) as ReferenceColors[]) })) } catch { /* Reviewed meanwhile. */ }
-          if (revised) { if (!answer.proposals.includes(pending.id)) answer.proposals.push(pending.id); emit({ type: 'proposal', id: pending.id }); return }
+          if (revised) { ownContrast(pending.id); if (!answer.proposals.includes(pending.id)) answer.proposals.push(pending.id); emit({ type: 'proposal', id: pending.id }); return }
         }
         if (references) {
           for (const earlier of thread.messages.flatMap(message => message.proposals ?? [])) { try { decideProposal(repo, earlier, 'reject') } catch { /* Already reviewed. */ } }
           try { updateProposal(repo, event.id, item => ({ ...item, changes: tidyDraft(item.changes, referenceNames, (facts ?? []) as ReferenceColors[]), origin: { kind: 'references', thread: thread.id } })) } catch { /* Not pending any more. */ }
         }
+        ownContrast(event.id)
         answer.proposals.push(event.id)
       }
       if (event.type === 'source' && !answer.sources.includes(event.key)) answer.sources.push(event.key)

@@ -5,7 +5,7 @@
 // - tokens nothing uses, and tokens that hold the same value as another
 import { contrast, distance, toRgb, type DtcgColor, type Rgb } from './color.ts'
 import { readColor } from './css-tokens.ts'
-import { cssName, modesOf, resolveToken, valueIn, type Draft, type System, type Token } from './system.ts'
+import { applyChanges, cssName, modesOf, resolveToken, valueIn, type Change, type Draft, type System, type Token } from './system.ts'
 import { isAlias } from './tokens.ts'
 import { contrastPairs, highContrast } from './contrast.ts'
 
@@ -514,6 +514,29 @@ export function contrastFix(system: System, fg: string, failing: Pair[]): Draft 
     rationale: fg + ' reads below ' + pairs[0].need + (picks.some(([mode]) => mode) ? ' in ' + picks.map(([mode]) => mode).join(' and ') : '') + '. ' + picks.map(([mode, key]) => key + where(mode)).join(' and ') + (picks.length === 1 ? ' is the nearest step' : ' are the nearest steps') + ' of its scale that ' + (picks.length === 1 ? 'reads' : 'read') + ' on every surface.',
     changes: [{ kind: 'token' as const, id: fg, value }]
   }
+}
+
+/** D111: a draft Declar made fixes its own contrast before it is shown. Check's contrast step runs on the system the draft
+ *  makes, with Check's rules, and each failing text or border pair takes contrastFix's step inside the draft (faint text
+ *  too: a fresh draft has no disabled-only intent to keep). A pair with no passing step stays, and Check reports it as today. */
+export function fixDraftContrast(system: System, changes: Change[]): Change[] {
+  let out = changes
+  for (let round = 0; round < 4; round++) {
+    const after = applyChanges(system, out)
+    const failing = check(after, [], { only: { areas: ['Contrast'] } }).findings.filter(f => f.kind === 'contrast' && f.token && f.pairs?.length)
+    let moved = false
+    for (const finding of failing) {
+      const fix = contrastFix(after, finding.token!, finding.pairs!)
+      if (!fix) continue
+      for (const change of fix.changes) {
+        const at = out.findIndex(item => item.kind === 'token' && item.id === change.id)
+        out = at >= 0 ? out.map((item, i) => i === at ? { ...item, value: change.value } as Change : item) : [...out, change as Change]
+      }
+      moved = true
+    }
+    if (!moved) break
+  }
+  return out
 }
 
 /** Near-identical colors (Import from code asks before merging them): pairs closer than a person can tell apart. */

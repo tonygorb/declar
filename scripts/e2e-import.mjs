@@ -230,6 +230,20 @@ try {
     await page.getByRole('button', { name: 'Send' }).click()
     await page.locator('.d-you .yc .d-chip').first().waitFor({ timeout: 10000 }).catch(() => {})
     if (!await page.locator('.d-you .yc .d-chip .d-sw').count()) failures.push('A message sent with a draft token: its chip shows no swatch')
+    // D111: Declar fixes contrast inside its own draft before it shows. The stand-in drafts ink.muted at 3.9 on the page in
+    // Dark; applied, Check finds no contrast pair, and the reply names none
+    await page.waitForFunction(() => !document.querySelector('.d-status-line'), null, { timeout: 20000 }).catch(() => {})
+    await page.waitForTimeout(800)
+    const said = await page.locator('.d-thread').innerText()
+    if (/fails? contrast/.test(said)) failures.push('D111: the draft’s reply still names a failing contrast pair')
+    const fixedIn = /#\/p\/([^/]+)/.exec(page.url())[1]
+    const draftWs = await (await fetch(url + '/api/workspace/' + fixedIn)).json()
+    const draft = draftWs.proposals.find(p => p.status === 'pending')
+    await fetch(url + '/api/workspace/' + fixedIn + '/decision', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: draft.id, decision: 'apply' }) })
+    const ran = await (await fetch(url + '/api/workspace/' + fixedIn + '/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ thread: false }) })).text()
+    const run = ran.trim().split('\n').map(line => { try { return JSON.parse(line) } catch { return {} } }).find(event => event.type === 'done')?.run
+    if (!run) failures.push('D111: Check didn’t run on the applied draft (' + ran.slice(0, 120) + ')')
+    else if (run.findings.some(f => f.kind === 'contrast')) failures.push('D111: a fresh draft from references, applied, has contrast findings: ' + run.findings.filter(f => f.kind === 'contrast').map(f => f.title).join('; '))
     await page.close()
   }
   // The Library draws no New project button and no ··· on its cards (sc-library); Projects has New project (sc-projects)

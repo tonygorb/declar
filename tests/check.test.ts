@@ -672,3 +672,24 @@ test('Two axes are never duplicates, and in Radius and borders a radius never ma
   // Same axis (x is horizontal) and two radii still match; vertical vs horizontal and radius vs stroke width don't
   assert.deepEqual(pairs, ['borderRadiusLarge borderRadiusMedium', 'paddingX spacingHorizontalM'])
 })
+
+test('D111: a draft Declar made fixes its own contrast before it shows; a pair with no passing step stays', async () => {
+  const { fixDraftContrast } = await import('../shared/check.ts')
+  const color = (hex: string) => ({ type: 'color', value: { colorSpace: 'srgb', components: [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255], alpha: 1 } })
+  const alias = (to: string) => ({ type: 'color', value: '{' + to + '}' })
+  const token = (id: string, value: unknown) => ({ kind: 'token' as const, id, value })
+  // A pair at 1.05, as near the 1.0 seen on 15 Dec as Check pairs (a token at the page's own value isn't paired)
+  const changes = [token('color.gray.50', color('#fafafa')), token('color.gray.100', color('#f4f4f4')), token('color.gray.500', color('#737373')), token('color.gray.900', color('#171717')),
+    token('surface.page', alias('color.gray.50')), token('ink.default', alias('color.gray.900')), token('ink.muted', alias('color.gray.100'))] as Parameters<typeof fixDraftContrast>[1]
+  const contrastIn = (list: typeof changes) => check(applyChanges(emptySystem('Draft'), list), []).findings.filter(f => f.kind === 'contrast')
+  assert.ok(contrastIn(changes).length > 0)
+  const fixed = fixDraftContrast(emptySystem('Draft'), changes)
+  assert.deepEqual(contrastIn(fixed), [])
+  // Still one change per token, ink.muted now at a step of its own scale that reads on the page
+  assert.equal(fixed.length, changes.length)
+  assert.match(JSON.stringify(fixed.find(c => c.id === 'ink.muted')!.value), /\{color\.gray\.(500|900)\}/)
+  // A value written out has no step to move to: it stays, and Check reports it as today
+  const written = [...changes.filter(c => c.id !== 'ink.muted'), token('ink.muted', color('#fbfbfb'))] as typeof changes
+  assert.deepEqual(fixDraftContrast(emptySystem('Draft'), written), written)
+  assert.ok(contrastIn(written).length > 0)
+})
