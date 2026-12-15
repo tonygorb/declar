@@ -131,6 +131,8 @@ const ranked = [...colors].sort((a, b) => lum(b) - lum(a))
 const paper = ranked[0] || '#ffffff', ink = ranked.at(-1) || '#111111'
 const accent = [...colors].sort((a, b) => sat(b) - sat(a))[0] || '#2563eb'
 const mid = [...colors].sort((a, b) => Math.abs(lum(a) - 0.45) - Math.abs(lum(b) - 0.45))[0] || '#6b7280'
+// A step between mid and paper, so a draft's muted text has a step of its own that reads on Dark (D111 and its follow-up)
+const mist = '#' + [1, 3, 5].map(i => Math.round((parseInt(mid.slice(i, i + 2), 16) + parseInt(paper.slice(i, i + 2), 16)) / 2).toString(16).padStart(2, '0')).join('')
 const srgb = h => ({ colorSpace: 'srgb', components: rgb(h).map(v => Number(v.toFixed(4))) })
 const color = (key, light, dark) => ({ kind: 'token', id: key, value: { type: 'color', value: light, modes: { Dark: dark }, description: '' } })
 const fixed = (key, h) => ({ kind: 'token', id: key, value: { type: 'color', value: srgb(h), modes: { Dark: srgb(h) }, description: '' } })
@@ -139,7 +141,7 @@ const radii = facts.flatMap(f => f.radii || []).map(r => parseFloat(r.value)).fi
 const dimension = (key, value) => ({ kind: 'token', id: key, value: { type: 'dimension', value: { value, unit: 'px' }, description: '' } })
 const changes = [
   { kind: 'modes', id: 'modes', value: ['Light', 'Dark'] },
-  fixed('color.paper', paper), fixed('color.ink', ink), fixed('color.accent', accent), fixed('color.mid', mid),
+  fixed('color.paper', paper), fixed('color.ink', ink), fixed('color.accent', accent), fixed('color.mid', mid), fixed('color.mist', mist),
   color('surface.page', '{color.paper}', '{color.ink}'), color('ink.primary', '{color.ink}', '{color.paper}'), color('ink.muted', '{color.mid}', '{color.mid}'),
   color('action.primary', '{color.accent}', '{color.accent}'),
   { kind: 'token', id: 'font.ui', value: { type: 'fontFamily', value: [font, 'system-ui'], description: '' } },
@@ -148,7 +150,7 @@ const changes = [
   { kind: 'token', id: 'text.body', value: { type: 'typography', value: { fontFamily: '{font.ui}', fontSize: { value: 15, unit: 'px' }, fontWeight: 400, letterSpacing: { value: 0, unit: 'px' }, lineHeight: 1.5 }, description: '' } }
 ]
 // FAKE_CLAUDE_COLLAPSE: a revision that makes ink.muted the same as ink.primary, as an agent's "less Linear" did. In Light:
-// Dark's ink.muted already reads as ink.primary once Declar fixes the draft's own contrast (D111), so a collapse there is no change
+// Dark's ink.muted moves to its own passing step once Declar fixes the draft's contrast (D111), so the collapse is drawn in Light
 if (process.env.FAKE_CLAUDE_COLLAPSE) changes.splice(changes.findIndex(c => c.id === 'ink.muted'), 1, color('ink.muted', '{color.ink}', '{color.mid}'))
 await new Promise(done => setTimeout(done, Number(process.env.FAKE_CLAUDE_DELAY_MS || 0)))
 const client = new Client({ name: 'fake-claude', version: '0' })

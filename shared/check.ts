@@ -528,6 +528,21 @@ export function fixDraftContrast(system: System, changes: Change[]): Change[] {
     for (const finding of failing) {
       const fix = contrastFix(after, finding.token!, finding.pairs!)
       if (!fix) continue
+      // A step that reads the same as another text token in that mode isn't taken (D111 follow-up, build questions 23:40): muted
+      // text never becomes primary text; that pair stays as it is, and Check reports it as when no step passes
+      const fg = finding.token!, modes = modesOf(after), texts = [...new Set(contrastPairs(after).filter(pair => pair.kind === 'text' && pair.fg !== fg).map(pair => pair.fg))]
+      const token = after.tokens[fg], value = { ...(fix.changes[0].value as Token), modes: { ...(fix.changes[0].value as Token).modes } } as Token
+      const trial = applyChanges(after, [{ kind: 'token', id: fg, value } as Change])
+      for (const mode of modes.length ? modes : ['']) {
+        const own = mode && mode !== modes[0] ? mode : undefined
+        if (JSON.stringify(valueIn(value, own)) === JSON.stringify(valueIn(token, own))) continue
+        const now = rgbOf(resolved(trial, fg, own))
+        if (!now || !texts.some(other => { const rgb = rgbOf(resolved(trial, other, own)); return rgb && same(rgb, now) })) continue
+        if (own) { if (token.modes && own in token.modes) value.modes![own] = token.modes[own]; else delete value.modes![own] } else value.value = token.value
+      }
+      if (!Object.keys(value.modes ?? {}).length) delete value.modes
+      if (JSON.stringify(value) === JSON.stringify(token)) continue
+      fix.changes = [{ ...fix.changes[0], value } as Change]
       for (const change of fix.changes) {
         const at = out.findIndex(item => item.kind === 'token' && item.id === change.id)
         out = at >= 0 ? out.map((item, i) => i === at ? { ...item, value: change.value } as Change : item) : [...out, change as Change]

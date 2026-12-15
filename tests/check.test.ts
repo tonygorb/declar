@@ -693,3 +693,16 @@ test('D111: a draft Declar made fixes its own contrast before it shows; a pair w
   assert.deepEqual(fixDraftContrast(emptySystem('Draft'), written), written)
   assert.ok(contrastIn(written).length > 0)
 })
+
+test('D111 follow-up: muted keeps its value when its only passing step is the one primary text uses', async () => {
+  const { fixDraftContrast } = await import('../shared/check.ts')
+  const color = (hex: string) => ({ type: 'color', value: { colorSpace: 'srgb', components: [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255], alpha: 1 } })
+  const alias = (to: string) => ({ type: 'color', value: '{' + to + '}' })
+  const token = (id: string, value: unknown) => ({ kind: 'token' as const, id, value })
+  // gray.900 is the only step that reads on the page, and ink.default is already there
+  const changes = [token('color.gray.50', color('#fafafa')), token('color.gray.100', color('#f4f4f4')), token('color.gray.900', color('#171717')),
+    token('surface.page', alias('color.gray.50')), token('ink.default', alias('color.gray.900')), token('ink.muted', alias('color.gray.100'))] as Parameters<typeof fixDraftContrast>[1]
+  assert.deepEqual(fixDraftContrast(emptySystem('Draft'), changes), changes)
+  // Check still reports the pair, as when no step passes
+  assert.ok(check(applyChanges(emptySystem('Draft'), changes), []).findings.some(f => f.kind === 'contrast' && f.token === 'ink.muted'))
+})
