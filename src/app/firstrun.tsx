@@ -46,9 +46,11 @@ const Ok = ({ text }: { text: string }) => <span className="st2"><Icon name="che
 const You = ({ text, onClick }: { text: string; onClick: () => void }) => <button className="d-you obyou" onClick={onClick} title="Change this answer">{text}</button>
 const REC = <span className="rec">Best fit</span>
 
-type Start = 'code' | 'library' | 'figma' | 'references' | 'starter'
+type Start = 'code' | 'blank' | 'library' | 'figma' | 'references' | 'starter'
 const starts: Record<Exclude<Start, 'starter'>, { title: string; line: string; mark: () => ReactNode }> = {
   code: { title: 'Import from code', line: 'Turn the styles already in the repo into tokens. You review each one.', mark: () => <Tile icon="file-code" color={tileColor.code} /> },
+  // Start blank in the app's own folder (build questions 15 Dec 15:30): its second row, after Import from code
+  blank: { title: 'Start blank', line: 'Ignore the current styles; describe the look and I draft it as one change', mark: () => <Tile icon="plus" color={tileColor.blank} /> },
   library: { title: 'Start from the Library', line: 'Duplicate an open system, such as Primer or Polaris', mark: () => <Tile icon="books" color={tileColor.library} /> },
   figma: { title: 'Import from Figma', line: 'Variables, modes and components from a .fig file', mark: () => <Brand name="figma-color" size={18} /> },
   references: { title: 'Start from references', line: 'Screenshots or links; Declar drafts one system to review', mark: () => <Tile icon="images" color={tileColor.references} /> }
@@ -57,16 +59,18 @@ const starts: Record<Exclude<Start, 'starter'>, { title: string; line: string; m
 // The step lives in the address (#/first/1 to 5), so the browser's Back and Forward move between the questions, and a
 // reload keeps the answers it can: the name and the agent are the profile's, a repo has to be picked again.
 // Step -1 is the name (design first-name), 0 the agent, 1 the repo, 2 the way in, 3 the result.
-export function FirstRun({ connections, provider, onProvider, you, onName, onDone, onOpen, at, go, noAgent, onSkipAgent, onSkipRepo, current, onRecheck, onFiles, onMention }: {
+export function FirstRun({ connections, provider, onProvider, you, onName, onDone, onOpen, onWay, at, go, noAgent, onSkipAgent, onSkipRepo, current, onRecheck, onFiles, onMention }: {
   /** D101: Mention opens the @ entry picker, as on Home and in the chat */ onMention?: () => void
   /** D101: + > Add files on first run opens a .fig or tokens file as an import, as Home does */ onFiles?: (files: { file: File; path: string }[]) => void
-  connections?: Connections; provider: Provider; onProvider: (provider: Provider, model?: string) => void; you: string; onName: (name: string) => void
+  connections?: Connections; provider: Provider; onProvider: (provider: Provider, model?: string) => void; you: string; onName: (name: string) => unknown
   /** The repo Declar was started in (its id is empty when that folder isn't a Git repo); it is the Best fit */
   current?: Repo
   /** Reads the agents again: after Install or Sign in, the rows catch up without a reload */
   onRecheck: () => void
   // D068: no step is a gate. The agent can wait for the first message; the repo for the first thing that must be written.
   noAgent?: boolean; onSkipAgent: () => void; onSkipRepo: () => Promise<void>
+  /** A way picked after the app was skipped (sc-first-run-skipped): it makes a new system in a folder of its own, as on Home */
+  onWay: (way: 'blank' | 'library' | 'figma' | 'references') => void
   onDone: () => Promise<void>; onOpen: (repo: Repo, start: Start) => void; at: number; go: (step: number, replace?: boolean) => void
 }) {
   const step = Math.max(-1, Math.min(3, at - 2))
@@ -84,6 +88,10 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  // The app skipped (sc-first-run-skipped): Declar keeps going and offers the ways that need no app
+  const [skipped, setSkipped] = useState(false)
+  // Setting up before Home (sc-first-run-setup): the real steps, each listed once its work is done
+  const [setup, setSetup] = useState<[string, string][]>()
   // Best fit: the folder Declar was started in, when it is a repo; otherwise the first repo with styles to import
   const [styled, setStyled] = useState<string>()
   useEffect(() => {
@@ -132,7 +140,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   useEffect(() => {
     if (step >= 0 && !you.trim()) return back(1)
     if (step >= 1 && !agent) setAgent(noAgent ? 'none' : provider)
-    if (step >= 2 && !repo && !busy) return back(3)
+    if (step >= 2 && !repo && !skipped && !busy) return back(3)
     if (step >= 3 && start !== 'code') return back(4)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step])
@@ -147,6 +155,27 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   }
   const skipAgent = () => { setAgent('none'); onSkipAgent(); setStep(1); setError('') }
   const skipRepo = async () => { setError(''); setBusy(true); try { await onSkipRepo() } catch (e) { setError((e as Error).message); setBusy(false) } }
+  const lookAround = () => { setSkipped(true); setSetup(undefined); setError(''); setStep(2) }
+  // Only real steps, in order, each shown when its work finishes; the list stays 400 ms (f-motion's minimum) before Home.
+  // A step that fails says so here and Home does not open (build questions 15 Dec 15:42).
+  const settle = async () => {
+    setError(''); setBusy(true); setSetup([])
+    const done: [string, string][] = []
+    const tick = (row: [string, string]) => { done.push(row); setSetup([...done]) }
+    try {
+      await onName(you.trim()); tick(['Saved your name', you.trim()])
+      if (agent && agent !== 'none') {
+        const name = engines.find(e => e.id === agent)!.name
+        const state = (await api.connections())[agent]?.state
+        if (state !== 'ready') throw new Error(`${name} isn’t signed in on ${here} any more. Sign in to it, then try again.`)
+        tick(['Checked ' + name, 'Signed in'])
+      }
+      await api.onboarded(); tick(['Saved your settings', 'On this Mac only'])
+      await new Promise(done => setTimeout(done, 400))
+      await onSkipRepo()
+    } catch (e) { setError((e as Error).message); setBusy(false) }
+  }
+  const skippedWay = async (way: 'blank' | 'library' | 'figma' | 'references') => { setError(''); setBusy(true); try { await onDone(); onWay(way) } catch (e) { setError((e as Error).message); setBusy(false) } }
   const openRepo = async (path: string) => {
     setError(''); setBusy(true)
     try {
@@ -250,12 +279,24 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
       {step === 1 && versions && <Pick label={`Apps on ${here}`}>
       {(repos || []).slice(0, 3).map(r => <Pk key={r.id} mark={<RepoTile />} title={r.name} line={home(r.path) + (r.stack ? ' · ' + r.stack : '')} right={r.id === best ? REC : undefined} disabled={busy} onClick={() => void openRepo(r.path)} />)}
       <Pk mark={<Tile icon="folder-plus" color={tileColor.repo} />} title="Choose another folder" line="Your app’s project folder" disabled={busy} onClick={() => void choose()} />
-    </Pick>}{step === 1 && <button className="d-btn skip" disabled={busy} onClick={() => void skipRepo()}>Skip for now, look around first</button>}</Say>)
+    </Pick>}{step === 1 && <button className="d-btn skip" disabled={busy} onClick={lookAround}>Skip for now, look around first</button>}</Say>)
+  }
+  if (step >= 2 && !repo && skipped) {
+    thread.push(<You key="a2" text="Look around first" onClick={() => { setSkipped(false); setSetup(undefined); setStep(1) }} />)
+    thread.push(<Say key="q3s" text={setup ? 'How do you want to start?' : 'No problem, your app can come later. I can still start its design system now, in a new folder of its own, and connect it to your app when you’re ready. How do you want to start?'}>
+      {!setup && <><Pick label="Pick a start">
+        {(['blank', 'library', 'figma', 'references'] as const).map((way, i) => <Pk key={way} mark={starts[way].mark()} title={starts[way].title} line={way === 'blank' ? 'Describe the look you want; I draft it as one change' : starts[way].line}
+          right={i === 0 ? REC : undefined} disabled={busy} onClick={() => void skippedWay(way)} />)}
+      </Pick><button className="d-btn skip" disabled={busy} onClick={() => void settle()}>Skip for now, open Home</button></>}</Say>)
+    if (setup) {
+      thread.push(<You key="a3s" text="Skip for now, open Home" onClick={() => { setSetup(undefined); setError(''); setBusy(false) }} />)
+      thread.push(<Say key="q4s" text="Setting up Declar for you.">{setup.length > 0 && <ul className="d-steps">{setup.map(([t, v]) => <li key={t} className="arrive"><Icon name="check" size={12} /><span>{t}</span><span className="v">{v}</span></li>)}</ul>}</Say>)
+    }
   }
   if (step >= 2 && repo) {
     thread.push(<You key="a2" text={name} onClick={() => setStep(1)} />)
     thread.push(<Say key="q3" text={step >= 3 ? 'How do you want to start?' : q3}>{step === 2 && <><Pick label="Pick a start">
-      {(['code', 'library', 'figma', 'references'] as const).filter(way => way !== 'code' || !!scan?.file).map((way, i) =>
+      {(['code', 'blank', 'library', 'figma', 'references'] as const).filter(way => way !== 'code' || !!scan?.file).map((way, i) =>
         <Pk key={way} mark={starts[way].mark()} title={starts[way].title} line={starts[way].line.replace('the repo', name)} right={i === 0 && way === 'code' ? REC : undefined} disabled={busy} onClick={() => void begin(way)} />)}
     </Pick>{!repo.initialized && <button className="d-btn skip" disabled={busy} onClick={() => void skipRepo()}>Skip for now</button>}</>}</Say>)
   }
@@ -286,7 +327,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onDon
   const pick = useCallback(() => picker.current?.click(), [])
   useAddFilesKey(pick, !!onFiles)
   const pct = [4, 8, 34, 62, 100][step + 1]
-  const placeholder = ['Your name', 'Or name another agent or model', 'Or paste a folder path', 'Or describe the system you want', 'Ask about the result'][step + 1]
+  const placeholder = setup ? 'Ask Declar anything' : ['Your name', 'Or name another agent or model', 'Or paste a folder path', 'Or describe the system you want', 'Ask about the result'][step + 1]
   return <div className="ob" style={{ position: 'relative' }}>
     <i className="obp" style={{ width: pct + '%' }} />
     <div className="top"><span className="mark"><Logo size={14} /></span><span className="sp" style={{ flex: 1 }} /></div>

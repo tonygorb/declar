@@ -182,6 +182,33 @@ try {
     if (tabbed !== 'solid') failures.push('First run: a choice reached with Tab shows no ring (' + tabbed + ')')
     await ctx.close(); firstServer.kill()
   }
+  // Skip the app (sc-first-run-skipped): Declar keeps going with the ways that need no app; Skip for now, open Home shows the
+  // real setup steps (sc-first-run-setup), then Home greets by name once (sc-first-run-home)
+  {
+    const lookPort = port + 62, look = 'http://127.0.0.1:' + lookPort
+    const lookServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(lookPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-look') }, stdio: 'ignore' })
+    for (let i = 0; i < 50; i++) { try { await fetch(look + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+    const run = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await run.goto(look + '/'); await run.getByText('Get started').click({ timeout: 10000 }); await run.waitForTimeout(600)
+    await run.keyboard.type('Tester'); await run.keyboard.press('Enter')
+    await run.locator('.obin .pk:not(:disabled)').first().click({ timeout: 10000 })
+    await run.getByText('Skip for now, look around first').click({ timeout: 10000 }); await run.waitForTimeout(1200)
+    const skippedText = await run.locator('.ob').innerText()
+    if (!/your app can come later/.test(skippedText) || !['Start blank', 'Start from the Library', 'Import from Figma', 'Start from references'].every(way => skippedText.includes(way)) || /Import from code/.test(skippedText))
+      failures.push('Skip the app: not sc-first-run-skipped (' + JSON.stringify(skippedText.slice(-260)) + ')')
+    const openHome = run.getByText('Skip for now, open Home')
+    if (!await openHome.count()) failures.push('Skip the app: no Skip for now, open Home')
+    else {
+      await openHome.click(); await run.getByText('Saved your settings').waitFor({ timeout: 5000 }).catch(() => failures.push('Skip the app: no setup steps before Home'))
+      await run.waitForURL(/#\/$/, { timeout: 5000 }).catch(() => undefined); await run.waitForTimeout(600)
+      const h1 = await run.locator('main h1').innerText().catch(() => '')
+      if (h1 !== 'Welcome, Tester') failures.push('Skip the app: Home reads ' + JSON.stringify(h1) + ', not Welcome, Tester')
+      await run.goto(look + '/#/projects'); await run.waitForTimeout(400); await run.goto(look + '/#/'); await run.waitForTimeout(800)
+      const again = await run.locator('main h1').innerText().catch(() => '')
+      if (again !== 'Start a design system') failures.push('Home after the first arrival reads ' + JSON.stringify(again))
+    }
+    await run.close(); lookServer.kill()
+  }
   // Started in a folder that isn't a Git repo, after the first run (its repo step skipped): Home is sc-home, never an error
   {
     const skipPort = port + 61, skipUrl = 'http://127.0.0.1:' + skipPort, skipData = join(temp, 'data-skip')

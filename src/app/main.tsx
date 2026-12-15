@@ -95,6 +95,8 @@ function App() {
   const [projects, setProjects] = useState<Project[]>([])
   const [workspace, setWorkspace] = useState<Workspace>()
   const [overlay, setShown] = useState<Overlay>('')
+  // The first arrival on Home after the first run greets by name (sc-first-run-home); leaving Home ends it for good
+  const [greet, setGreet] = useState(false)
   // The browser demo (D085): Publish, Connect, Clone, Import from code and every folder action open "This runs on your Mac"
   const setOverlay = useCallback((next: SetStateAction<Overlay>) => setShown(current => {
     const value = typeof next === 'function' ? next(current) : next
@@ -152,6 +154,7 @@ function App() {
   useEffect(() => {
     if (boot && !isPublic && !boot.onboarded && route.page !== 'welcome' && route.page !== 'first') go({ page: 'welcome' })
   }, [boot, route.page])
+  useEffect(() => { if (route.page !== 'home') setGreet(false) }, [route.page])
   // Once onboarded, the welcome and the first run are behind you: Back from Home lands on Home, not on the first question
   useEffect(() => {
     // Read the address itself: a way in that just left the first run (the Library, references) has moved it on already
@@ -194,7 +197,7 @@ function App() {
   }, [profile.theme])
   const own = workspace?.initialized && (workspace.repo.path === boot?.appRepo || isExample(workspace.repo.id)) && workspace.system.tokens.ink ? workspace.system : starterSystem
   const themeCss = useMemo(() => writeCss(own), [own])
-  const saveProfile = (next: Profile) => { setProfile(next); void api.profile(next).then(setProfile) }
+  const saveProfile = (next: Profile) => { setProfile(next); return api.profile(next).then(saved => { setProfile(saved); return saved }) }
   const setTheme = (theme: Profile['theme']) => { const next = { ...profile, theme }; setProfile(next); void api.profile(next) }
   // A model is kept only for the agent it was picked with (First run 1b: Qwen through OpenCode with Ollama)
   const setProvider = (provider: Provider, model?: string) => { const next = { ...profile, provider, model, noAgent: undefined }; setProfile(next); void api.profile(next) }
@@ -296,6 +299,8 @@ function App() {
     if (way === 'figma') { setOverlay(''); files.open(undefined, repo); return }
     const opened = await api.open(repo.path)
     if (way === 'starter' && !opened.initialized) await api.init(opened.repo.id, 'starter', opened.repo.name)
+    // Start blank in the app's own folder (first run, build questions 15 Dec 15:30): an empty system there, sc-blank-overview
+    if (way === 'blank' && !opened.initialized) await api.init(opened.repo.id, 'blank', opened.repo.name)
     if (way === 'code' && !opened.initialized) await importApi.start(opened.repo.id).catch(() => undefined)
     await loadProjects()
     setOverlay('')
@@ -446,7 +451,8 @@ function App() {
     go={(step, replace) => { const to = href({ page: 'first', step }); if (replace) history.replaceState(null, '', to); else location.hash = to; if (replace) dispatchEvent(new HashChangeEvent('hashchange')) }}
     onDone={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }) }}
     noAgent={profile.noAgent} onSkipAgent={() => saveProfile({ ...profile, noAgent: true })}
-    onSkipRepo={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }); await loadProjects(); go({ page: 'home' }) }}
+    onSkipRepo={async () => { await api.onboarded(); setBoot(b => b && { ...b, onboarded: true }); await loadProjects(); setGreet(true); go({ page: 'home' }) }}
+    onWay={way => { go({ page: 'home' }); openNew(way) }}
     onFiles={found => files.open(found)} onMention={() => setOverlay('search')}
     onOpen={(repo, start) => void (start === 'code' ? openDrafted(repo) : create(repo, start === 'starter' ? 'starter' : start as Way))} />
   else if (route.page === 'project') {
@@ -521,7 +527,7 @@ function App() {
       // With the conversation folded away, the change's open question shows on its page, above Apply (D055)
       const inline = (id: string) => { const open = folded ? conversation.list.flatMap(t => t.messages).find(m => m.question?.proposal === id && !m.question.answer)?.question : undefined; return open && <QuestionCard workspace={workspace} question={open} onAnswer={answerQuestion} /> }
       // A new conversation is never blank (D086): Declar's line and up to three next steps, for a system that has something in it
-      const first = isPublic ? opening : blank && !workspace.initialized ? blankTurn(workspace.repo.name) : workspace.initialized && !blank && !lib && !sample ? opener({
+      const first = isPublic ? opening : blank ? blankTurn(workspace.system.name || workspace.repo.name) : workspace.initialized && !blank && !lib && !sample ? opener({
         name: workspace.system.name || workspace.repo.name, version: version(workspace),
         pending: workspace.proposals.filter(item => item.status === 'pending').map(item => ({ id: item.id, title: item.title })),
         findings: (checker.run?.findings ?? []).filter(f => f.action && !checker.pendingFix(f)).map(f => ({ id: f.id, label: f.action + (f.literal ? ' for ' + f.literal : '') })),
@@ -656,7 +662,7 @@ function App() {
     else if (route.page === 'library') body = <LibraryPage items={library} onDuplicate={entry => { setDuplicating(entry); setOverlay('duplicate') }} />
     // Home is Home wherever Declar was started: a folder that isn't a Git repo is fine for looking around (15 Dec QA;
     // skipping the repo lands here, D068); only a project that can't be read says Couldn't open
-    else body = <Home engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={(_, images) => { setSeed(images); openNew('references') }} onFiles={found => files.open(found)} onMention={() => setOverlay('search')} />
+    else body = <Home greet={greet ? profile.name.trim() || undefined : undefined} engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={(_, images) => { setSeed(images); openNew('references') }} onFiles={found => files.open(found)} onMention={() => setOverlay('search')} />
     screen = compact
       ? <PhoneShell title={route.page === 'trash' ? 'Trash' : undefined} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
           <main className="apage">{top && <div className="d-top">{top}</div>}{body}</main></PhoneShell>

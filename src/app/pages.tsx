@@ -54,7 +54,7 @@ export function PendingPill({ projects }: { projects: Project[] }) {
     <Icon name="arrow-right" size={12} /></a>
 }
 
-export function Home({ engine, projects = [], onWay, onPrompt, onFiles, onMention }: { engine: ReactNode; projects?: Project[]; onWay: (way: Way) => void
+export function Home({ greet, engine, projects = [], onWay, onPrompt, onFiles, onMention }: { /** The first arrival after the first run: Welcome, <name> (sc-first-run-home) */ greet?: string; engine: ReactNode; projects?: Project[]; onWay: (way: Way) => void
   /** Mention: the @ entry picker, as in the chat (D101: the + menu is the same on Home, chat and first run) */ onMention?: () => void
   /** Send: Start from references, with the screenshots attached here */ onPrompt: (text: string, images: File[]) => void; onFiles?: (files: { file: File; path: string }[]) => void }) {
   const [text, setText] = useState('')
@@ -79,7 +79,7 @@ export function Home({ engine, projects = [], onWay, onPrompt, onFiles, onMentio
     setText(''); setItems([]); setCapped(false)
   }
   const line = capped ? capLine : imports.length ? 'Opens as an import you review first. Nothing changes until you apply.' : 'Drop a .fig, a tokens file or a screenshot. Declar reads them on this Mac.'
-  return <div className="home"><PendingPill projects={projects} /><h1>Start a design system</h1>
+  return <div className={cx('home', greet && 'arrive')}><PendingPill projects={projects} /><h1>{greet ? 'Welcome, ' + greet : 'Start a design system'}</h1>
     <Tray on warn={capped} line={line}><div className={cx('d-comp hc', over && 'drop')} onDragOver={event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)}
       onDrop={event => { if (!hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && take(found)) }}>
       <Chips items={items.map(item => item.chip)} onRemove={key => { setItems(items.filter(item => item.chip.key !== key)); setCapped(false) }} onClear={() => { setItems([]); setCapped(false) }} />
