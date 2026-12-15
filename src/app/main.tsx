@@ -437,7 +437,10 @@ function App() {
       onContext={(project, at, row) => { setContext({ id: project.id, name: project.title, at: at!, row }); setOverlay('project-context') }}
       onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onAddName={() => openSettings('Profile')} onSearch={() => { setSheet(false); setOverlay('search') }} />
   let screen: ReactNode
-  if (route.page === 'welcome') screen = <Welcome onStart={() => go({ page: 'first', step: 1 })} />
+  // Nothing but the window until Boot says who this is: a first visit goes straight to Welcome, never past a flash of Home
+  // (QA 15 Dec); a returning person waits one local fetch
+  if (!isPublic && route.page !== 'welcome' && route.page !== 'first' && (!boot || !boot.onboarded)) screen = null
+  else if (route.page === 'welcome') screen = <Welcome onStart={() => go({ page: 'first', step: 1 })} />
   // The first run waits for Boot: its questions are skipped by what the saved profile already answers
   else if (route.page === 'first') screen = !boot ? <div className="ob" /> : <FirstRun current={boot.current} onRecheck={loadConnections} connections={connections} provider={profile.provider} onProvider={setProvider} at={route.step}
     you={profile.name} onName={name => saveProfile({ ...profile, name })}

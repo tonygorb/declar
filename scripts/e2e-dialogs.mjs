@@ -166,7 +166,13 @@ try {
     const firstServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(freshPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-first') }, stdio: 'ignore' })
     for (let i = 0; i < 50; i++) { try { await fetch(fresh + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' }); const first = await ctx.newPage()
-    await first.goto(fresh + '/'); await first.getByText('Get started').click({ timeout: 10000 }); await first.waitForTimeout(800)
+    // A first visit never paints the app before Welcome: no shell or Home in any frame on the way (QA 15 Dec)
+    await ctx.addInitScript(() => { const seen = () => document.querySelector('.app, .d-side, .shell, .rail, main.page, .phone'); new MutationObserver(() => { if (seen()) window.__flash = true }).observe(document, { childList: true, subtree: true }) })
+    // A slow Boot (as in dev) keeps the window open long enough to see a flash
+    await ctx.route('**/api/boot', async route => { await new Promise(done => setTimeout(done, 600)); await route.continue() })
+    await first.goto(fresh + '/'); await first.getByText('Welcome to Declar').waitFor({ timeout: 10000 })
+    if (await first.evaluate(() => window.__flash)) failures.push('First visit: the app painted before Welcome')
+    await first.getByText('Get started').click({ timeout: 10000 }); await first.waitForTimeout(800)
     await first.keyboard.type('Tester'); await first.keyboard.press('Enter'); await first.locator('.obin .pk').first().waitFor({ timeout: 15000 }); await first.waitForTimeout(800)
     const ring = () => first.evaluate(() => { const el = document.activeElement; return el?.classList.contains('pk') ? getComputedStyle(el).outlineStyle : 'focus on ' + el?.tagName })
     const moved = await ring()
