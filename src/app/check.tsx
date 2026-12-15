@@ -17,7 +17,7 @@ import { NOT_SET, REMOVED, cssEditCells, plural, version } from './model.ts'
 import { ago } from './pages.tsx'
 import { WorkStage, type StagePill } from './references.tsx'
 import { areas as areaTitles, href } from './route.ts'
-import { FloatBar, PageHead, cx } from './shell.tsx'
+import { ChangeBar, FloatBar, PageHead, cx, useCompact } from './shell.tsx'
 import { Empty } from './states.tsx'
 
 const scope = (id: string) => '/api/workspace/' + id
@@ -212,6 +212,7 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, che
   const run = (action: () => Promise<void>) => { setBusy(true); setError(''); action().catch(e => setError((e as Error).message)).finally(() => setBusy(false)) }
   const decide = (d: 'apply' | 'reject') => run(() => onDecide(d))
   // As on every change page (D042): a rejected change can be undone
+  const compact = useCompact()
   const acts = pending ? <><button className="d-btn quiet" disabled={busy} onClick={() => decide('reject')}>Reject</button><button className="d-btn primary" disabled={busy} onClick={() => decide('apply')}>Apply change</button></>
     : proposal.status === 'rejected' && onUndo ? <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button> : undefined
   const status = <><span className={cx('d-status', !pending && proposal.status)}>{pending ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</span>
@@ -229,6 +230,8 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, che
   }
   return <>
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} acts={acts} />
+    {/* On a phone the actions sit in the bar, as on every change page (sc-phone-change); a rejected change shows none */}
+    {compact && pending && <ChangeBar>{acts}</ChangeBar>}
     <div className="body">
       <div className="blk"><div className="why"><Prose text={proposal.rationale} system={workspace.system} /></div></div>
       <div className="blk"><h2 className="s">What changes<small>{plural(edits.length, 'line')}{finding ? steady ? ' · nothing moves on screen' : ' · other modes follow the token' : ''}</small></h2>

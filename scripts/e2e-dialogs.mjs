@@ -26,6 +26,8 @@ writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Te
 const seeded = execFileSync(process.execPath, ['--input-type=module', '-e', "const s = await import(process.argv[1]); const r = s.getRepo(process.argv[2]); s.initSystem(r, { mode: 'starter' }); console.log(r.id)", join(root, 'server/store.ts'), join(home, 'Projects', 'repo-0')], { env: { ...process.env, HOME: home, DECLAR_DATA_DIR: data } }).toString().trim()
 // repo-1 has a capture, so Screens' Add screen (a dialog opened inside a page) opens too
 const screensRepo = execFileSync(process.execPath, ['--input-type=module', '-e', "const s = await import(process.argv[1]); const r = s.getRepo(process.argv[2]); s.initSystem(r, { mode: 'blank', name: 'Screens' }); s.writeData(r, 'import.json', { thread: 't', started: new Date().toISOString(), status: 'done', steps: [], folder: process.argv[2], url: 'http://localhost:4999/', captures: [{ id: 'p0-light', name: 'Overview', path: '/', mode: 'Light', status: 'done', file: 'p0-light.png' }], questions: [], changes: [], source: { file: 'styles.css', kind: 'css', tokens: 0, colors: 0, modes: [] } }); console.log(r.id)", join(root, 'server/store.ts'), join(home, 'Projects', 'repo-1')], { env: { ...process.env, HOME: home, DECLAR_DATA_DIR: data } }).toString().trim()
+// repo-2 holds a pending code change and a pending change an outside agent drafted, for their phone bars
+const changesRepo = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', "const s = await import(process.argv[1]); const r = s.getRepo(process.argv[2]); s.initSystem(r, { mode: 'starter' }); const sys = s.readSystem(r).system; const id = Object.keys(sys.tokens)[0]; const code = s.draftProposal(r, { title: 'Card edge', rationale: 'The card edge reads the token.', changes: [{ kind: 'code', id: 'src/styles.css', value: { edits: [{ line: 1, before: 'a', after: 'b' }] } }] }, 'agent'); const agent = s.draftProposal(r, { title: 'Agent draft', rationale: 'Described.', changes: [{ kind: 'token', id, value: { ...sys.tokens[id], description: 'Edited' } }] }, 'Claude Code', undefined, { kind: 'agent', agent: 'Claude Code', calls: [] }); console.log(JSON.stringify({ id: r.id, code: code.id, agent: agent.id }))", join(root, 'server/store.ts'), join(home, 'Projects', 'repo-2')], { env: { ...process.env, HOME: home, DECLAR_DATA_DIR: data } }).toString().trim())
 const port = 4390 + Math.floor(Math.random() * 50)
 const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, FAKE_GH_DIR: gh, PATH: join(root, 'tests/fixtures/bin') + ':' + process.env.PATH }
 const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: join(home, 'Projects', 'repo-0'), env, stdio: 'ignore' })
@@ -155,6 +157,15 @@ try {
     const at = await screens.locator('.d-dialog').evaluate(box => { const r = box.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)] })
     if (at.join() !== '490,256') failures.push('Add a screen: the dialog is at ' + at.join(', ') + ', not 490, 256 (centered on the window)')
     await screens.close()
+  }
+  // On a phone every pending change keeps Reject and Apply change in its bar (sc-phone-change): a code change and an
+  // outside agent's draft too, whose heads hide their actions on a phone
+  for (const [kind, id] of [['code change', changesRepo.code], ['agent draft', changesRepo.agent]]) {
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    await phone.goto(url + '/#/p/' + changesRepo.id + '/changes/all/' + id); await phone.waitForTimeout(1500)
+    const bar = await phone.locator('.d-cbar button:visible').allInnerTexts()
+    if (bar.map(t => t.trim()).join() !== 'Reject,Apply change') failures.push('Phone ' + kind + ': the bar has ' + JSON.stringify(bar) + ', not Reject and Apply change')
+    await phone.close()
   }
   await browser.close()
   server.kill()

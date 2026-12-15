@@ -14,7 +14,7 @@ import { plural } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
 import { StaleBanner } from './states.tsx'
-import { Dialog, FloatBar, PageHead, Popover, cx } from './shell.tsx'
+import { ChangeBar, cx, Dialog, FloatBar, PageHead, Popover, useCompact } from './shell.tsx'
 
 // Each agent's own install page, for "How to install" when it isn't on this computer
 const installUrl: Record<AgentId, string> = { 'claude-code': 'https://code.claude.com/docs/en/setup', codex: 'https://github.com/openai/codex', grok: 'https://docs.grok.com/build' }
@@ -153,6 +153,7 @@ export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }:
   const [error, setError] = useState('')
   const origin = proposal.origin?.kind === 'agent' ? proposal.origin : undefined
   const agent = origin?.agent || proposal.author
+  const compact = useCompact()
   const pending = proposal.status === 'pending'
   const decide = (d: 'apply' | 'reject') => onDecide(d).catch(e => setError((e as Error).message))
   // Apply stays off until the change is redrafted when the system moved on after it was drafted (sc-states, Out of date)
@@ -164,6 +165,8 @@ export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }:
     <span className="dim">&nbsp;· from {agent}, {ago(proposal.created)}</span></>
   return <>
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: workspace.repo.id, area: 'changes' }) }} line={stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· from {agent}, {ago(proposal.created)}</span></> : status} acts={acts || undefined} />
+    {/* On a phone the actions sit in the bar, as on every change page (sc-phone-change) */}
+    {compact && acts && <ChangeBar>{acts}</ChangeBar>}
     <div className="body">
       {stale && <StaleBanner onRedraft={onRedraft} />}
       {stage && (stage.now || stage.after) && <CompareStage stage={stage} applied={proposal.status === 'applied'} />}
