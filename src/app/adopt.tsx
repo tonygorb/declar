@@ -563,6 +563,30 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
   // every mode is new: the source's own mode names, in its order, no qualifier (build questions, 14 Dec 00:01)
   const first = !Object.keys(workspace.system.tokens).length && !Object.keys(workspace.system.unread ?? {}).length
   const head = (modes.length ? modes : ['Value']).map((m, i) => i > 0 && pending && !first && !workspace.system.modes?.includes(m) ? m + ', if added' : m)
+  // A JavaScript package (sc-adopt-js-proposal, approved 16 Dec 10:16): the usual totals, then each token in its first two
+  // themes, so the names stay readable with seven modes
+  const js = detail.source.kind === 'js'
+  const jsColors = detail.areas.find(a => a.area === 'Color')?.rows.length ?? 0
+  const jsTotal = detail.areas.reduce((n, a) => n + a.rows.length, 0)
+  // Its two columns: the plainest Light and Dark pair (webLightTheme and webDarkTheme of Fluent's seven), else the first two
+  const pair = modes.filter(m => /light/i.test(m) && modes.includes(m.replace(/light/i, k => k[0] === 'L' ? 'Dark' : 'dark'))).sort((a, b) => a.length - b.length)[0]
+  const shown = modes.length < 2 ? [0] : pair ? [modes.indexOf(pair), modes.indexOf(pair.replace(/light/i, k => k[0] === 'L' ? 'Dark' : 'dark'))] : [0, 1]
+  if (js) return <>
+    <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} acts={acts || undefined} />
+    <div className="body">
+      <div className="sum"><div><b>{jsTotal.toLocaleString('en-US')}</b><small>{jsTotal === 1 ? 'token' : 'tokens'}</small></div><div><b>{jsColors.toLocaleString('en-US')}</b><small>{jsColors === 1 ? 'color' : 'colors'}</small></div>
+        <div><b>{Math.max(1, modes.length)}</b><small>{modes.length > 1 ? 'modes' : 'mode'}</small></div><div><b>{(jsTotal - jsColors).toLocaleString('en-US')}</b><small>other tokens</small></div></div>
+      {jsTotal > 0 && <section className="sec"><div className="sh"><h2>Tokens</h2><small>{plural(jsTotal, 'token')}</small></div>
+        <div className="pt" style={{ ['--cols' as string]: 'minmax(0,1fr) ' + (modes.length > 1 ? '150px 150px' : '150px') }}>
+          {detail.areas.map(({ area, rows }) => <Fragment key={area}>
+            <div className="gh"><span style={{ gridColumn: 'span 1' }}>{area}<small>{rows.length}</small></span>{(modes.length > 1 ? shown.map(i => modes[i]) : ['Value']).map(h => <span className="hl" key={h}>{h}</span>)}</div>
+            {rows.map(row => <div className="tr" key={row.key}><span className="k"><TokenName text={row.key} /></span>
+              {shown.map((i, n) => <span key={i} className={cx(n > 0 && 'dimhx')} title={row.values[i]}>{row.swatches[i] ? <span className="hx2"><i style={{ background: row.swatches[i] }} />{row.values[i]}</span> : row.values[i] || <span className="dim">Same</span>}</span>)}</div>)}
+          </Fragment>)}
+        </div></section>}
+      {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
+    </div>
+  </>
   return <>
     <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} acts={acts || undefined} />
     <div className="body">

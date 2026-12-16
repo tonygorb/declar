@@ -247,6 +247,12 @@ try {
     await page.getByRole('button', { name: 'Apply change' }).waitFor({ timeout: 10000 }).catch(() => {})
     const line = await page.evaluate(() => document.querySelector('.d-ph p')?.textContent?.replace(/\s+/g, ' ').trim())
     if (!/^Pending · \d+ tokens from @fluentui\/tokens · by Declar$/.test(line ?? '')) failures.push('JavaScript package: the change page reads ' + JSON.stringify(line) + ' (sc-adopt-js-proposal)')
+    // The page as redrawn (approved 16 Dec 10:16): four totals, then each token in its first two themes
+    const js = await page.evaluate(() => ({ sum: [...document.querySelectorAll('.body .sum > div')].map(d => d.textContent.replace(/\s+/g, ' ').trim()),
+      head: [...(document.querySelector('.body .pt .gh')?.children ?? [])].map(c => c.textContent.trim()), cells: document.querySelector('.body .pt .tr')?.children.length }))
+    if (!/^[\d,]+ ?tokens$/.test(js.sum[0] ?? '') || !/colors$/.test(js.sum[1] ?? '') || js.sum[2] !== '7modes' || !/other tokens$/.test(js.sum[3] ?? '') || js.sum.length !== 4)
+      failures.push('JavaScript package: the totals read ' + JSON.stringify(js.sum) + ' (sc-adopt-js-proposal)')
+    if (!/^Color\d+$/.test(js.head[0] ?? '') || js.head[1] !== 'webLightTheme' || js.head[2] !== 'webDarkTheme' || js.head.length !== 3 || js.cells !== 3) failures.push('JavaScript package: the table reads ' + JSON.stringify(js) + ', not a name and two themes (sc-adopt-js-proposal)')
     await page.getByRole('button', { name: 'Apply change' }).click().catch(() => {})
     await page.getByRole('button', { name: 'Revert' }).waitFor({ timeout: 20000 }).catch(() => {})
     const done = await page.evaluate(() => ({ line: document.querySelector('.d-ph p')?.textContent?.replace(/\s+/g, ' ').trim(), revert: [...document.querySelectorAll('.d-ph button')].some(b => b.textContent.trim() === 'Revert') }))
