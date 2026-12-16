@@ -312,6 +312,9 @@ export async function publicUrl(text: string) {
 }
 
 async function get(text: string, limit: number, signal: AbortSignal, hops = 0): Promise<{ url: URL; body: string }> {
+  // Tests only (the safe env): a site's pages from a folder, so no test ever reaches the network. <host><path>.html or .css, or
+  // <host>.status with the code the page answers (openai.com.status holding 403)
+  if (process.env.DECLAR_SAFE_ENV && process.env.DECLAR_SITES) return standIn(text, limit)
   const url = await publicUrl(text)
   const res = await fetch(url, { redirect: 'manual', signal, headers: { 'User-Agent': 'Declar (design system drafts)', Accept: 'text/html,text/css,*/*' } })
   if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
@@ -356,6 +359,16 @@ export async function readSheets(hrefs: string[], read: (href: string, limit: nu
   await Promise.all(Array.from({ length: sheetLimits.together }, worker))
   return out.filter((body): body is string => body !== undefined)
 }
+async function standIn(text: string, limit: number) {
+  const { existsSync, readFileSync } = await import('node:fs')
+  const url = new URL(/^[a-z]+:\/\//i.test(text.trim()) ? text.trim() : 'https://' + text.trim())
+  const base = process.env.DECLAR_SITES + '/' + url.hostname, path = url.pathname.replace(/\/$/, '').replace(/[^\w.-]/g, '_')
+  if (existsSync(base + '.status')) throw new Error('The page answered ' + readFileSync(base + '.status', 'utf8').trim() + '.')
+  const file = [base + path, base + path + '.html', base + '.html'].find(f => existsSync(f) && !f.endsWith('/'))
+  if (!file) throw new Error('The page answered 404.')
+  return { url, body: readFileSync(file, 'utf8').slice(0, limit) }
+}
+
 export async function readLink(link: string, signal: AbortSignal): Promise<LinkFacts> {
   const page = await get(link, 1_500_000, signal)
   const sheets = await readSheets(stylesheetHrefs(page.body), async (href, limit, within) => (await get(new URL(href, page.url).href, limit, within)).body, signal)

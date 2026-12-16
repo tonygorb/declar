@@ -10,7 +10,7 @@ import { addScreen, adopt, answerImport, answerQuestion, captureAgain, importDet
 import type { Area } from '../shared/check.ts'
 import { checkAfterImport, codeOf, draftCodeTokens, fixAll, fixFinding, keepSizes, lastCheck, noteDecision, runCheckLive, stopCheck } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { captureDir } from './capture.ts'
 import { basename, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -60,6 +60,9 @@ const mime: Record<string, string> = { '.html': 'text/html', '.js': 'application
 
 // `current` is the repo Declar was started in. When the folder isn't a Git repo, Declar still opens (the sidebar stays usable),
 // says why on Home, and looks again each time Boot is asked, so running `git init` there and pressing Try again works.
+/** The stand-in sites folder, only in the safe test env (tests/fixtures/safe-env.mjs) */
+const testSites = () => process.env.DECLAR_SAFE_ENV && process.env.DECLAR_SITES ? process.env.DECLAR_SITES : undefined
+
 export async function serve(current: Repo | undefined, port: number, dev: boolean, startDir?: string) {
   // The folder Declar starts in becomes a project once the first run is behind you; before that, the first run asks (and can skip, D068)
   // Trash keeps a removed project 30 days, then Declar forgets it (D099)
@@ -95,7 +98,13 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         res.writeHead(200, { 'Content-Type': mime[extname(path)] || 'application/octet-stream', 'Cache-Control': cache })
         return createReadStream(path).pipe(res)
       }
-      if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current: opened() ?? { id: '', name: basename(startDir || ''), path: startDir || '', branch: '' }, ...(openError ? { openError } : {}), appRepo: resolve(project), ...getSettings(), dataPath, version: '0.1.0' })
+      // Tests only (the safe env): a stand-in site's favicon, so no test page asks a real site for one (Playwright can't route them)
+      const testFavicon = /^\/api\/test-favicon\/([\w.-]+)\/favicon\.ico$/.exec(url.pathname)
+      if (req.method === 'GET' && testFavicon && testSites()) {
+        const file = join(testSites()!, testFavicon[1] + '.ico')
+        return existsSync(file) ? res.writeHead(200, { 'Content-Type': 'image/png' }).end(readFileSync(file)) : res.writeHead(404).end()
+      }
+      if (req.method === 'GET' && url.pathname === '/api/boot') return json(res, { current: opened() ?? { id: '', name: basename(startDir || ''), path: startDir || '', branch: '' }, ...(openError ? { openError } : {}), appRepo: resolve(project), ...getSettings(), dataPath, version: '0.1.0', ...(testSites() ? { favicons: '/api/test-favicon/' } : {}) })
       if (req.method === 'GET' && url.pathname === '/api/connections') return json(res, await connections())
       if (req.method === 'GET' && url.pathname === '/api/projects') return json(res, projects(opened()?.id))
       if (req.method === 'GET' && url.pathname === '/api/agents') return json(res, agentsOverview(outsideTools.map(tool => tool.name)))

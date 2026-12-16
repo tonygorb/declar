@@ -6,13 +6,13 @@ import { Brand, Icon } from './icons.tsx'
 import { CAP, addWhatFits, capLine, type Attachment } from './model.ts'
 export { CAP, addWhatFits, capLine }
 import { Popover, cx } from './shell.tsx'
-import { imageReference } from './references.tsx'
+import { Favicon, imageReference } from './references.tsx'
 import type { Reference, Shown } from '../../shared/workspace.ts'
 
 /** What you dropped or pasted, in your message: each item after its kind's mark, inline, no chips (design components.py attach()) */
 export function ShownItems({ items }: { items: Shown[] }) {
-  const mark = (kind: Shown['kind']) => kind === 'figma' ? <Brand name="figma-color" size={14} /> : <Icon name={kind === 'link' ? 'link-simple' : kind === 'image' ? 'image' : 'file-text'} size={14} />
-  return <span className="shown">{items.map((item, i) => <span key={i} title={item.name}>{mark(item.kind)}<span className="nm">{item.name}</span></span>)}</span>
+  const mark = (item: Shown) => item.kind === 'figma' ? <Brand name="figma-color" size={14} /> : item.kind === 'link' ? <Favicon link={item.name} size={14} icon={14} /> : <Icon name={item.kind === 'image' ? 'image' : 'file-text'} size={14} />
+  return <span className="shown">{items.map((item, i) => <span key={i} title={item.name}>{mark(item)}<span className="nm">{item.name}</span></span>)}</span>
 }
 
 export type Attached = Attachment & { image?: Extract<Reference, { kind: 'image' }> & { data?: string } }

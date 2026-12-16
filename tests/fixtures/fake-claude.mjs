@@ -212,7 +212,8 @@ const mist = '#' + [1, 3, 5].map(i => Math.round((parseInt(mid.slice(i, i + 2), 
 const srgb = h => ({ colorSpace: 'srgb', components: rgb(h).map(v => Number(v.toFixed(4))) })
 const color = (key, light, dark) => ({ kind: 'token', id: key, value: { type: 'color', value: light, modes: { Dark: dark }, description: '' } })
 const fixed = (key, h) => ({ kind: 'token', id: key, value: { type: 'color', value: srgb(h), modes: { Dark: srgb(h) }, description: '' } })
-const font = facts.flatMap(f => f.fonts || [])[0]?.name || 'system-ui'
+// "Use an open font instead." (sc-references-open-font): the closest open font, as an agent would pick it
+const font = /open font/i.test(asks) ? 'Onest' : facts.flatMap(f => f.fonts || [])[0]?.name || 'system-ui'
 const radii = facts.flatMap(f => f.radii || []).map(r => parseFloat(r.value)).filter(Boolean)
 const dimension = (key, value) => ({ kind: 'token', id: key, value: { type: 'dimension', value: { value, unit: 'px' }, description: '' } })
 const changes = [
@@ -225,6 +226,12 @@ const changes = [
   ...(radii.length ? [...new Set(radii)].slice(0, 3) : [8]).map((v, i) => dimension('radius.' + ['control', 'panel', 'sheet'][i], v)),
   { kind: 'token', id: 'text.body', value: { type: 'typography', value: { fontFamily: '{font.ui}', fontSize: { value: 15, unit: 'px' }, fontWeight: 400, letterSpacing: { value: 0, unit: 'px' }, lineHeight: 1.5 }, description: '' } }
 ]
+// "Use an open font instead." revises the pending draft as it stands (after Declar's own fixes) and changes only its fonts
+const pendingTokens = /Its tokens \(data\): (\{.*\})$/m.exec(prompt)?.[1]
+if (/open font/i.test(asks) && pendingTokens) {
+  const now = Object.entries(JSON.parse(pendingTokens)).map(([id, value]) => ({ kind: 'token', id, value: id === 'font.ui' ? { ...value, value: ['Onest', 'system-ui'] } : value }))
+  changes.splice(0, changes.length, ...changes.filter(change => change.kind !== 'token'), ...now)
+}
 // FAKE_CLAUDE_COLLAPSE: a revision that makes ink.muted the same as ink.primary, as an agent's "less Linear" did. In Light:
 // Dark's ink.muted moves to its own passing step once Declar fixes the draft's contrast (D111), so the collapse is drawn in Light
 if (process.env.FAKE_CLAUDE_COLLAPSE) changes.splice(changes.findIndex(c => c.id === 'ink.muted'), 1, color('ink.muted', '{color.ink}', '{color.mid}'))

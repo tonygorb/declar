@@ -257,7 +257,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     if (!messages.length || messages[messages.length - 1].role !== 'user' || messages[messages.length - 1].text !== run.text) turns.push(<div className="d-you" key="run-you">{run.items ? <ShownItems items={run.items} /> : <Linked text={run.text} links={referenceLinks(run.references ?? thread?.references)} />}</div>)
     turns.push(<div className="d-turn" key="run">
       <div className="d-meta"><Mark /><b>Declar</b><Elapsed since={run.started} /></div>
-      {run.log.length > 0 && <ul className="d-steps">{run.log.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}
+      {run.log.length > 0 && <ul className="d-steps">{run.log.map((step, i) => <li key={i}><Icon name={step.bad ? 'x-circle' : 'check'} size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}
       {/* Declar at work (D081): one line in plain words, softly shimmering, a live region; no spinner */}
       <div className="d-status-line" role="status" aria-live="polite"><span className="shine">{run.live ? 'Writing the answer' : statusLine(run.steps[run.steps.length - 1]?.text)}</span></div>
       {run.live && <div className="d-ans"><Reply text={run.live} system={system ?? workspace.system} /></div>}

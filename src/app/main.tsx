@@ -26,7 +26,7 @@ import { GuidesPage } from './guides.tsx'
 import { CloneDialog } from './source.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, QuestionCard, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
 import { counts, css, factsLine, followTo, isBlank, opener, version, type RunEnd } from './model.ts'
-import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, draftStatus, draftWorkspace, startText } from './references.tsx'
+import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, draftStatus, draftWorkspace, setFaviconBase, startText } from './references.tsx'
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, StartBlank, Overview, ProjectMenu, ProjectSettings, Projects, DeleteProject, Search, Trash, type Way } from './pages.tsx'
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
 import { areas, go, href, parse, settingsSlugs, useRoute, type Area, type Route } from './route.ts'
@@ -147,7 +147,7 @@ function App() {
   const loadConnections = useCallback(() => { void api.connections().then(setConnections).catch(() => undefined) }, [])
   useEffect(() => {
     void api.boot().then(result => {
-      setBoot(result)
+      setBoot(result); setFaviconBase(result.favicons)
       setProfile(result.profile)
       if (!result.onboarded && route.page !== 'welcome' && route.page !== 'first') go({ page: 'welcome' })
       // The demo opens on Declar Starter's Overview (sc-demo-overview)
@@ -411,7 +411,8 @@ function App() {
     const opened = await api.open(repo.path)
     await loadProjects()
     seen.set(opened.repo.id, opened)
-    setOverlay(''); setStart({ repo: opened.repo.id, references })
+    // A draft that fails ends as the first run's does: what failed, "Nothing changed." and Try again (sc-references-failed)
+    setOverlay(''); setStart({ repo: opened.repo.id, references }); setFirstDraft({ repo: opened.repo.id, references })
     go({ page: 'project', id: opened.repo.id, area: 'overview' })
   }
   // Until the run starts, the conversation already shows the turn as it will be (your message, Declar working), never the

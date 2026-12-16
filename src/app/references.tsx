@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { applyChanges, type Proposal } from '../../shared/system.ts'
 import type { Reference, Repo, Workspace } from '../../shared/workspace.ts'
 import { Overview, ago } from './pages.tsx'
-import { Icon } from './icons.tsx'
+import { Brand, Icon } from './icons.tsx'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import { authorName, plural } from './model.ts'
 import { href, type Area } from './route.ts'
@@ -76,8 +76,22 @@ export function refusedLine(file: File) {
   return undefined
 }
 /** A figma.com link isn't a reference: Figma files come in with their own way */
-export const figmaLinkLine = 'That’s a Figma file. Bring it in with Import from Figma.'
+export const figmaLinkLine = 'That’s a Figma link. In Figma, choose File › Save local copy, then bring the .fig in with Import from Figma.'
 export const isFigmaLink = (reference?: Reference) => reference?.kind === 'link' && /(^|\.)figma\.com$/i.test(new URL(reference.url).hostname)
+/** A link's site favicon in a circle, loaded in the browser straight from the site (https://<host>/favicon.ico; no favicon
+ *  service, which would learn every link), with a .5px ring outside it; nothing loads, and the link icon shows as before
+ *  (build questions 16 Dec 15:40, 15:35 favicon edge; sc-references, -working) */
+let faviconBase: string | undefined
+/** Tests only: the server's stand-in favicons (boot's favicons, set in the safe test env) */
+export const setFaviconBase = (base?: string) => { faviconBase = base }
+export function Favicon({ link, size, icon }: { link: string; size: number; icon: 14 | 18 | 20 }) {
+  const [failed, setFailed] = useState(false)
+  const host = useMemo(() => { try { return new URL(/^[a-z]+:\/\//i.test(link) ? link : 'https://' + link).hostname } catch { return '' } }, [link])
+  if (failed || !host) return <Icon name="link-simple" size={icon} />
+  return <img className="fav" src={(faviconBase ?? 'https://') + host + '/favicon.ico'} width={size} height={size} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)}
+    style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover', boxShadow: '0 0 0 .5px var(--ring)', display: 'block' }} />
+}
+
 /** A reference's row line: "Link", "Image · 1440 × 900", "PDF · 24 pages · I read the first 20" (sc-references) */
 export const referenceLine = (reference: Reference) => reference.kind === 'link' ? 'Link' : reference.kind === 'image' ? `Image · ${reference.width} × ${reference.height}`
   : `PDF · ${plural(reference.pages, 'page')}${reference.pages > reference.read ? ' · I read the first ' + reference.read : ''}`
@@ -145,10 +159,11 @@ export function ReferencesDialog({ initial, seed, close, onBack, onDraft }: { in
     <div className={cx('rfs', drop && 'drop')} onDragOver={event => { event.preventDefault(); setDrop(true) }} onDragLeave={() => setDrop(false)}
       onDrop={event => { event.preventDefault(); setDrop(false); void addImages([...event.dataTransfer.files]) }}>
       {items.map(({ reference, thumb }, index) => <div className="rf" key={index}>
-        <span className="rt">{thumb ? <img src={thumb} alt="" /> : <Icon name={reference.kind === 'pdf' ? 'file-text' : 'link-simple'} size={reference.kind === 'pdf' ? 16 : 18} />}</span>
+        <span className="rt">{thumb ? <img src={thumb} alt="" /> : reference.kind === 'link' ? <Favicon link={reference.url} size={20} icon={18} /> : <Icon name="file-text" size={16} />}</span>
         <div><b>{reference.kind === 'link' ? <WebLink href={reference.url}>{shown(reference)}</WebLink> : shown(reference)}</b><small>{referenceLine(reference)}</small></div>
         <button className="rx" aria-label={'Remove ' + shown(reference)} onClick={() => setItems(items.filter((_, i) => i !== index))}><Icon name="x" size={14} /></button></div>)}
-      <label className="radd"><Icon name="plus" size={14} />
+      {/* A Figma link typed in the field swaps the + for the Figma mark (sc-references-figma-link) */}
+      <label className="radd">{isFigmaLink(linkReference(text)) ? <Brand name="figma-color" size={14} /> : <Icon name="plus" size={14} />}
         <input value={text} disabled={room < 1} onChange={event => { setText(event.target.value); setError('') }} placeholder="Paste a link, or drop an image or PDF" aria-label="Paste a link, or drop an image or PDF" autoFocus
           onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addLink() } }}
           onPaste={event => {
@@ -205,7 +220,7 @@ export function ReferencesWorking({ references, facts, drafting, line, arrived, 
     ...(described || showsShadows(references, facts) ? [{ icon: 'stack', label: 'Elevation' }] : [])]
   const waiting = arrived && drafting ? areas.findIndex(area => !arrived.includes(area.label)) : -1
   const pills: StagePill[] = areas.map((area, i) => ({ ...area, state: arrived?.includes(area.label) ? 'd' as const : i === waiting ? 'n' as const : '' as const }))
-  return <WorkStage sources={described ? [<Icon name="chat-circle" size={20} />] : references.map(reference => <Icon name={reference.kind === 'link' ? 'link-simple' : reference.kind === 'pdf' ? 'file-text' : 'image'} size={20} />)} line={line}
+  return <WorkStage sources={described ? [<Icon name="chat-circle" size={20} />] : references.map(reference => reference.kind === 'link' ? <Favicon link={reference.url} size={24} icon={20} /> : <Icon name={reference.kind === 'pdf' ? 'file-text' : 'image'} size={20} />)} line={line}
     meta={<>From {described ? 'your description' : plural(references.length, 'reference')} · nothing changes until you apply</>} pills={pills} />
 }
 

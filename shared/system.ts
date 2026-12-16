@@ -949,7 +949,7 @@ function referenceOf(description: unknown, references: string[]): ReferenceSourc
   if (!known) return undefined
   return { from: known, ...(source ? { source } : {}), ...(read && /^\d{4}-\d{2}-\d{2}$/.test(read) ? { read } : {}) }
 }
-/** What a draft row says under its name (D079, sc-references-draft-color): "From designsystems.surf", or
+/** What a draft row says under its name (D079, sc-references-draft-color): "From vercel.com", or
  *  "No reference had one · Declar’s default"; a mode whose value came from elsewhere adds it ("· Dark from linear.app") */
 export function referenceLine(token: Pick<Token, 'extensions'>) {
   const source = (token.extensions as Record<string, unknown> | undefined)?.[referenceKey] as ReferenceSource | undefined

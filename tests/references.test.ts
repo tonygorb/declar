@@ -165,16 +165,16 @@ test('a references draft stores a value the same in every mode once, and each va
   const { tidyDraft, referenceLine } = await import('../shared/system.ts')
   const color = (hex: string) => ({ colorSpace: 'srgb', components: [0, 0, 0], hex })
   const changes = tidyDraft([
-    { kind: 'token', id: 'color.gray.0', value: { type: 'color', value: color('#ffffff'), modes: { Dark: color('#ffffff') }, description: 'designsystems.surf · --gray-0 · 2026-12-13' } },
+    { kind: 'token', id: 'color.gray.0', value: { type: 'color', value: color('#ffffff'), modes: { Dark: color('#ffffff') }, description: 'vercel.com · --gray-0 · 2026-12-13' } },
     { kind: 'token', id: 'surface.page', value: { type: 'color', value: '{color.gray.0}', modes: { Dark: '{color.gray.950}' }, description: 'www.are.na/about · body · 2026-12-13' } },
     { kind: 'token', id: 'spacing.4', value: { type: 'dimension', value: { value: 16, unit: 'px' }, description: 'Declar default' } },
     { kind: 'token', id: 'color.red', value: { type: 'color', value: color('#ff0000'), description: 'coinbase.com · --blue · 2026-12-13' } }
-  ] as never, ['designsystems.surf', 'www.are.na/about'])
+  ] as never, ['vercel.com', 'www.are.na/about'])
   const [gray, page, space, red] = changes.map(change => (change as { value: Record<string, unknown> }).value)
   assert.equal(gray.modes, undefined, 'one value, All modes')
   assert.deepEqual(page.modes, { Dark: '{color.gray.950}' }, 'a value that differs keeps its mode')
-  assert.equal(referenceLine(gray as never), 'From designsystems.surf')
-  assert.deepEqual((gray.extensions as Record<string, unknown>)['org.declar.reference'], { from: 'designsystems.surf', source: '--gray-0', read: '2026-12-13' })
+  assert.equal(referenceLine(gray as never), 'From vercel.com')
+  assert.deepEqual((gray.extensions as Record<string, unknown>)['org.declar.reference'], { from: 'vercel.com', source: '--gray-0', read: '2026-12-13' })
   assert.equal(referenceLine(page as never), 'From www.are.na/about')
   assert.equal(referenceLine(space as never), 'No reference had one · Declar’s default')
   // A reference the draft wasn't given is never named as a source
