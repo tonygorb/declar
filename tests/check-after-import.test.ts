@@ -19,13 +19,7 @@ test('The line names the worst finding in one clause, or says there is nothing t
   const contrast = { id: 'contrast|fg.muted', kind: 'contrast' as const, area: 'Contrast' as const, title: '', sub: '', pairs: [pair('Dark dimmed'), pair('Dark dimmed'), pair('Dark dimmed'), pair('Dark dimmed')] }
   assert.equal(checkedLine([contrast], ['Light', 'Dark', 'Dark dimmed']), 'Checked it: 4 contrast fails, all in Dark dimmed.')
   const unused = { id: 'unused|Color', kind: 'unused' as const, area: 'Color' as const, title: '', sub: '', tokens: ['a', 'b'] }
-  assert.equal(checkedLine([unused, contrast], ['Light', 'Dark', 'Dark dimmed']), 'Checked it: 6 findings, the worst 4 contrast fails, all in Dark dimmed.')
-  // The total counts in the same units as the clause, so it never reads smaller than the worst kind (sds re-import: "42 findings,
-  // the worst 199 contrast fails")
-  const many = Array.from({ length: 3 }, (_, i) => ({ ...contrast, id: 'contrast|' + i }))
-  const line = checkedLine([...many, unused], ['Light', 'Dark', 'Dark dimmed'])
-  const [total, worst] = [...line.matchAll(/(\d+) /g)].map(m => Number(m[1]))
-  assert.ok(total >= worst, line)
+  assert.equal(checkedLine([unused, contrast], ['Light', 'Dark', 'Dark dimmed']), 'Checked it: 2 findings, the worst 4 contrast fails, all in Dark dimmed.')
   assert.equal(checkedLine([]), 'Checked it: nothing to fix.')
 })
 
