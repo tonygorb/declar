@@ -1,4 +1,4 @@
-// Outside agents (Claude Code, Codex, Grok Build) that work in a project through Declar's MCP server (design flow "Outside agents").
+// Outside agents (Claude Code, Claude Desktop, Codex, Grok Build, OpenCode) that work in a project through Declar's MCP server (design flow "Outside agents").
 // Connect writes the agent's own config; the config calls the `declar` command, which Declar installs once as a small script.
 import { spawnSync } from 'node:child_process'
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -9,17 +9,19 @@ import { dataPath, draftProposal, getRepo, projects, readData, readSystem, saveV
 import type { Repo } from '../shared/workspace.ts'
 
 // Cursor became Grok Build on 30 Nov 2026 (D062): Grok Build stands where Cursor stood
-export type AgentId = 'claude-code' | 'codex' | 'grok'
-export const agentNames: Record<AgentId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', grok: 'Grok Build' }
+// 4.10 (16 Dec 16:23): every app that runs a local MCP server; Claude Desktop under Claude Code, OpenCode after Grok Build
+export type AgentId = 'claude-code' | 'claude-desktop' | 'codex' | 'grok' | 'opencode'
+export const agentNames: Record<AgentId, string> = { 'claude-code': 'Claude Code', 'claude-desktop': 'Claude Desktop', codex: 'Codex', grok: 'Grok Build', opencode: 'OpenCode' }
 export const agentIds = Object.keys(agentNames) as AgentId[]
 const serverName = 'declar'
 // Source runs server/cli.ts; the published package runs the bundled dist-cli/cli.js
 const cliPath = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url))
 
-/** Which agent an MCP client is, from the name it announces (claude-code, codex-mcp-client, grok). */
+/** Which agent an MCP client is, from the name it announces (claude-code, claude-ai for Claude Desktop, codex-mcp-client, grok, opencode). */
 export function agentOf(client?: string): AgentId | undefined {
   const name = (client || '').toLowerCase()
-  return name.includes('grok') ? 'grok' : name.includes('claude') ? 'claude-code' : name.includes('codex') ? 'codex' : undefined
+  return name.includes('grok') ? 'grok' : name.includes('opencode') ? 'opencode' : name === 'claude-ai' || name.includes('desktop') ? 'claude-desktop'
+    : name.includes('claude') ? 'claude-code' : name.includes('codex') ? 'codex' : undefined
 }
 
 // ---------- What each agent has called, kept per computer in Declar's data folder
@@ -90,9 +92,10 @@ const claudeEntry = { type: 'stdio', command: 'declar', args: ['mcp', '--repo', 
 // Two-space JSON with short lists of values on one line, as the design draws the file
 const pretty = (value: unknown) => JSON.stringify(value, null, 2).replace(/\[\s+((?:"(?:[^"\\]|\\.)*"|[-\w.]+)(?:,\s+(?:"(?:[^"\\]|\\.)*"|[-\w.]+))*)\s+\]/g, (_all, list: string) => '[' + list.replace(/,\s+/g, ', ') + ']') + '\n'
 const jsonWith = (existing: Parsed | undefined, entry: unknown) => pretty({ ...existing, mcpServers: { ...existing?.mcpServers, [serverName]: entry } })
-/** The text of a JSON file with one member of its top-level `mcpServers` object cut out, and nothing else touched (byte for
- *  byte): the member, and the comma and space that separated it. Undefined when the file has no such member. */
-export function withoutMember(text: string, name: string) {
+/** The text of a JSON file with one member of its `mcpServers` object (or the object at `path`, as OpenCode's mcp.servers) cut
+ *  out, and nothing else touched (byte for byte): the member, and the comma and space that separated it. Comments (JSONC) are
+ *  skipped as space. Undefined when the file has no such member. */
+export function withoutMember(text: string, name: string, path: string[] = ['mcpServers']) {
   // Scans one JSON value from i; returns where it ends. Strings are skipped whole, so braces inside them don't count.
   const skipString = (i: number) => { for (i++; i < text.length; i++) { if (text[i] === '\\') i++; else if (text[i] === '"') return i + 1 } return i }
   const skipValue = (i: number): number => {
@@ -106,7 +109,14 @@ export function withoutMember(text: string, name: string) {
     }
     return i
   }
-  const ws = (i: number) => { while (/\s/.test(text[i] ?? '')) i++; return i }
+  const ws = (i: number) => {
+    for (;;) {
+      while (/\s/.test(text[i] ?? '')) i++
+      if (text.startsWith('//', i)) { while (i < text.length && text[i] !== '\n') i++ }
+      else if (text.startsWith('/*', i)) { const end = text.indexOf('*/', i + 2); i = end < 0 ? text.length : end + 2 }
+      else return i
+    }
+  }
   // Members of the object that opens at `open`: [key, start of key, end of value]
   const members = (open: number) => {
     const out: [string, number, number][] = []
@@ -119,12 +129,14 @@ export function withoutMember(text: string, name: string) {
     }
     return out
   }
-  const root = ws(0)
-  if (text[root] !== '{') return undefined
-  const servers = members(root).find(([key]) => key === 'mcpServers')
-  if (!servers) return undefined
-  const open = ws(ws(skipString(servers[1])) + 1)
+  let open = ws(0)
   if (text[open] !== '{') return undefined
+  for (const step of path) {
+    const member = members(open).find(([key]) => key === step)
+    if (!member) return undefined
+    open = ws(ws(skipString(member[1])) + 1)
+    if (text[open] !== '{') return undefined
+  }
   const list = members(open), at = list.findIndex(([key]) => key === name)
   if (at < 0) return undefined
   const [, start, end] = list[at]
@@ -150,6 +162,7 @@ type Step = { kind: 'install'; file: string; text: string } | { kind: 'write'; f
 export type AgentStatus = {
   id: AgentId; name: string; installed: boolean; configured: boolean; state: 'off' | 'waiting' | 'connected'
   how: string; manual: string; steps: Step[]; other?: string; error?: string
+  /** The hand setup when it isn't a command (Claude Desktop: the JSON for its config file) */ lang?: 'json'; label?: string
   last?: { at: string; tool: string }; since?: string; recent: number
 }
 // Agents read AGENTS.md; Declar offers one line that points them to it, as a change you review (never written directly).
@@ -191,8 +204,41 @@ export function draftAgentsLine(repo: Repo) {
 const pointsAt = (entry: unknown, path: string) => Array.isArray((entry as { args?: unknown })?.args) && ((entry as { args: unknown[] }).args).includes(path)
 // D106: with no app, Connect sets Declar up once per agent, for every project on this Mac, in the agent's own user settings;
 // Declar writes nothing into repos. The entry has no --repo, so it serves the system of the folder the agent works in (servedFrom).
+// Claude Desktop (16 Dec 16:35, modelcontextprotocol.io/docs/develop/connect-local-servers): mcpServers in its own config file,
+// with the declar script's absolute path, because the Dock app has no shell PATH. It reads the file only at launch.
+export const desktopConfig = () => join(homedir(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+const desktopInstalled = () => ['/Applications/Claude.app', join(homedir(), 'Applications', 'Claude.app'), dirname(desktopConfig())].some(path => existsSync(path))
+const desktopEntry = () => ({ command: commandPath(), args: ['mcp'] })
+// OpenCode (opencode.ai/docs/config, /docs/mcp-servers): every project's settings are ~/.config/opencode/opencode.json(c), its
+// servers under mcp.servers; `opencode mcp add <name> --global -- <command>` adds a local one there. It has no remove command:
+// "delete its entry from the configuration", so Disconnect cuts Declar's entry out of the file.
+export const opencodeConfig = () => { const dir = join(homedir(), '.config', 'opencode'); return existsSync(join(dir, 'opencode.jsonc')) ? join(dir, 'opencode.jsonc') : join(dir, 'opencode.json') }
+/** JSONC as JSON: comments and trailing commas dropped, strings kept whole */
+const jsonc = (text: string) => JSON.parse(text.replace(/"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, m => m.startsWith('"') ? m : '').replace(/,(\s*[}\]])/g, '$1'))
+function opencodePath(): string[] | undefined {
+  const file = opencodeConfig()
+  if (!existsSync(file)) return undefined
+  let value: { mcp?: { servers?: Record<string, unknown> } & Record<string, unknown> }
+  try { value = jsonc(readFileSync(file, 'utf8')) } catch { throw new Error(tilde(file) + ' isn’t valid JSON, so Declar won’t change it. Fix or remove the file, then try again.') }
+  // V2 keeps servers under mcp.servers; older settings had them right under mcp
+  return value?.mcp?.servers?.[serverName] ? ['mcp', 'servers'] : (value?.mcp?.[serverName] as { type?: string })?.type ? ['mcp'] : undefined
+}
 function globalSpec(id: AgentId) {
   const how = 'Adds Declar to ' + agentNames[id] + ', for every project'
+  if (id === 'claude-desktop') {
+    const file = desktopConfig()
+    const configured = !!readJson(file)?.mcpServers?.[serverName]
+    return { file, shown: tilde(file), installed: desktopInstalled(), configured, other: undefined as string | undefined,
+      // Waiting: it reads the file only at launch (sc-connect-claude-desktop)
+      how: configured ? 'Quit and reopen Claude Desktop, then ask it about your system' : 'Adds Declar to Claude Desktop, for every chat',
+      manual: pretty({ mcpServers: { [serverName]: desktopEntry() } }), lang: 'json' as const, label: 'Or add this to ' + tilde(file),
+      step: { kind: 'write', file: tilde(file), text: pretty({ mcpServers: { [serverName]: desktopEntry() } }) } as Step }
+  }
+  if (id === 'opencode') {
+    const command = 'opencode mcp add declar --global \\\n  -- declar mcp'
+    return { file: opencodeConfig(), shown: tilde(opencodeConfig()), installed: have('opencode'), configured: !!opencodePath(), other: undefined as string | undefined, how, manual: command,
+      step: { kind: 'run', command: 'opencode mcp add declar --global -- declar mcp', file: tilde(opencodeConfig()) } as Step }
+  }
   if (id === 'claude-code') {
     const file = join(homedir(), '.claude.json')
     let configured = false
@@ -219,7 +265,7 @@ function globalSpec(id: AgentId) {
     how, manual: command, step: { kind: 'run', command: 'codex mcp add declar -- declar mcp', file: '~/.codex/config.toml' } as Step }
 }
 function specOf(repo: Repo | undefined, id: AgentId, app?: string) {
-  if (!app || !repo) return globalSpec(id)
+  if (!app || !repo || id === 'claude-desktop' || id === 'opencode') return globalSpec(id)
   const dir = app ?? repo.path, where = app ? basename(app) : 'the repo'
   const grokFile = join(dir, '.grok', 'config.toml'), claudeFile = join(dir, '.mcp.json'), codexFile = join(codexHome(), 'config.toml')
   const claudeMine = app ? { ...claudeEntry, args: ['mcp', '--repo', repo.path] } : claudeEntry
@@ -269,7 +315,9 @@ export function agentsStatus(repo: Repo | undefined, toolNames: string[], app?: 
     const calls = mine[id]
     const state = spec.configured && calls ? 'connected' : spec.configured ? 'waiting' : 'off'
     const install: Step[] = command.installed ? [] : [{ kind: 'install', file: tilde(command.path), text: commandScript() }]
+    const hand = spec as { lang?: 'json'; label?: string }
     return { id, name: agentNames[id], installed: spec.installed, configured: spec.configured, state, how: spec.how, manual: spec.manual, other: spec.other,
+      ...(hand.lang ? { lang: hand.lang, label: hand.label } : {}),
       steps: [...install, spec.step], ...(calls ? { last: { at: calls.last, tool: calls.tool }, since: calls.since } : {}),
       recent: (calls?.recent ?? []).filter(at => now - Date.parse(at) < 120_000).length }
   })
@@ -388,6 +436,9 @@ function connectSteps(repo: Repo | undefined, id: AgentId, spec: ReturnType<type
   if (!app || !repo) {
     if (spec.configured) return
     if (id === 'claude-code') run('claude', ['mcp', 'add', serverName, '--scope', 'user', '--', 'declar', 'mcp'], dir)
+    // Merged into its config: every other server and setting stays
+    else if (id === 'claude-desktop') write(spec.file, jsonWith(readJson(spec.file), desktopEntry()))
+    else if (id === 'opencode') run('opencode', ['mcp', 'add', serverName, '--global', '--', 'declar', 'mcp'], dir)
     else if (id === 'grok') run('grok', ['mcp', 'add', serverName, '--', 'declar', 'mcp'], dir)
     else { if (spec.other) { try { run('codex', ['mcp', 'remove', serverName], dir) } catch { /* add replaces it */ } } run('codex', ['mcp', 'add', serverName, '--', 'declar', 'mcp'], dir) }
     return
@@ -418,6 +469,9 @@ export function disconnectAgent(repo: Repo | undefined, id: AgentId, toolNames: 
     const spec = globalSpec(id)
     if (spec.configured) {
       if (id === 'claude-code') run('claude', ['mcp', 'remove', '--scope', 'user', serverName], homedir())
+      // Only Declar's entry is cut out of the file; every other byte stays
+      else if (id === 'claude-desktop') { const text = readFileSync(spec.file, 'utf8'); write(spec.file, withoutMember(text, serverName) ?? text) }
+      else if (id === 'opencode') { const path = opencodePath(), text = readFileSync(spec.file, 'utf8'); if (path) write(spec.file, withoutMember(text, serverName, path) ?? text) }
       else if (id === 'grok') run('grok', ['mcp', 'remove', serverName], homedir())
       else run('codex', ['mcp', 'remove', serverName], homedir())
     }

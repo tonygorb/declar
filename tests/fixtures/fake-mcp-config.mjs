@@ -1,4 +1,4 @@
-// `<agent> mcp add|remove` for the stand-in claude, grok and codex CLIs: writes the agent's user settings the way the real tool does
+// `<agent> mcp add|remove` for the stand-in claude, grok, codex and opencode CLIs: writes the agent's user settings the way the real tool does
 // (Claude Code: ~/.claude.json mcpServers; Grok Build: ~/.grok/config.toml; Codex: ~/.codex/config.toml), always under $HOME. A stand-in run with the real
 // home folder refuses, so a test can never touch a person's own agent settings.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -14,6 +14,20 @@ export async function mcpConfig(agent, args) {
   const dash = rest.indexOf('--')
   const name = rest.filter((arg, i) => (dash < 0 || i < dash) && !arg.startsWith('--') && rest[i - 1] !== '--scope')[0]
   const command = dash < 0 ? [] : rest.slice(dash + 1)
+  // OpenCode (opencode.ai/docs/mcp-servers): `mcp add <name> [--global] -- <command>` writes a local server under mcp.servers,
+  // in ~/.config/opencode/opencode.json with --global, else the folder's opencode.json. It has no remove command.
+  if (agent === 'opencode') {
+    if (action !== 'add') { console.error('stand-in opencode: only mcp add'); process.exit(1) }
+    const global = rest.includes('--global')
+    if (!global && process.cwd() === userInfo().homedir) { console.error('stand-in opencode: refusing to write settings in the real home folder'); process.exit(1) }
+    const dir = global ? join(process.env.HOME, '.config', 'opencode') : process.cwd()
+    const file = existsSync(join(dir, 'opencode.jsonc')) ? join(dir, 'opencode.jsonc') : join(dir, 'opencode.json')
+    const json = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8').replace(/"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, m => m.startsWith('"') ? m : '').replace(/,(\s*[}\]])/g, '$1')) : {}
+    json.mcp ??= {}; json.mcp.servers ??= {}
+    json.mcp.servers[rest.filter((arg, i) => (dash < 0 || i < dash) && !arg.startsWith('--'))[0]] = { type: 'local', command }
+    mkdirSync(dir, { recursive: true }); writeFileSync(file, JSON.stringify(json, null, 2) + '\n')
+    return
+  }
   if (agent === 'claude') {
     const file = join(home, project ? '.mcp.json' : '.claude.json')
     const json = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}

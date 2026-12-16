@@ -5,6 +5,8 @@
 .arow .xbody .d-btn:disabled { opacity: .5; }
 .d-dialog[aria-label="Connect an outside agent"] .d-banner { margin: 0; }
 .arow .xbody .snip.sc { max-height: 260px; }
+/* A long line (Claude Desktop's absolute path) scrolls inside its block; the row keeps the page's width */
+.arow .xbody { grid-template-columns: minmax(0, 1fr); }
 /* A notice sits at the top of the page, above the bar and pushing it down (states.tsx Notices): the design's banner, whole-page */
 .d-notice { flex: none; width: min(800px, calc(100% - 64px)); margin: 12px auto -4px; }
 .d-notice .d-banner { margin: 0; }

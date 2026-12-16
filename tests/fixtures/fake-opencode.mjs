@@ -3,6 +3,7 @@
 import { connect, draftChanges, factsOf, record } from './fake-agent.mjs'
 
 const args = process.argv.slice(2)
+if (args[0] === 'mcp') { await (await import('./fake-mcp-config.mjs')).mcpConfig('opencode', args); process.exit(0) }
 if (args[0] === '--version') { console.log('2.4.4'); process.exit(0) }
 if (args[0] === 'models') { console.log(['opencode/big-pickle', 'openrouter/qwen/qwen3-coder', 'openrouter/deepseek/deepseek-v4', 'anthropic/claude-sonnet-5-5'].join('\n')); process.exit(0) }
 record('opencode')

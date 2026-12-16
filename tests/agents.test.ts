@@ -53,7 +53,7 @@ test('Connect runs grok mcp add in its user scope, for every project (D106), and
   assert.equal(state('grok').manual, 'grok mcp add declar \\\n  -- declar mcp')
   const plan = state('grok').steps.at(-1)!
   assert.ok(plan.kind === 'run' && plan.command === 'grok mcp add declar -- declar mcp')
-  assert.equal(agents.connectAgent(repo, 'grok', tools).agents[2].state, 'waiting')
+  assert.equal(agents.connectAgent(repo, 'grok', tools).agents.find(a => a.id === 'grok')!.state, 'waiting')
   const file = join(process.env.HOME!, '.grok', 'config.toml')
   assert.match(readFileSync(file, 'utf8'), /\[mcp_servers\.declar\][\s\S]*"mcp",\s*\]/)
   assert.doesNotMatch(readFileSync(file, 'utf8'), /--repo/)
@@ -112,7 +112,7 @@ test('Claude Code and Codex get Declar in their user settings, each as its own t
   assert.equal(state('codex').manual, 'codex mcp add declar \\\n  -- declar mcp')
   const codexStep = state('codex').steps.at(-1)!
   assert.ok(codexStep.kind === 'run' && codexStep.command === 'codex mcp add declar -- declar mcp')
-  assert.equal(agents.connectAgent(repo, 'codex', tools).agents[1].state, 'waiting')
+  assert.equal(agents.connectAgent(repo, 'codex', tools).agents.find(a => a.id === 'codex')!.state, 'waiting')
   assert.equal(readFileSync(join(process.env.CODEX_HOME!, 'config.toml'), 'utf8'), '[mcp_servers.declar]\ncommand = "declar"\nargs = ["mcp"]\n')
   agents.disconnectAgent(repo, 'codex', tools)
   assert.equal(state('codex').state, 'off')
@@ -190,6 +190,61 @@ test('an old Codex entry pinned to one repo asks to be set up again by hand (D08
   assert.equal(codex.other, 'Set up for ~/old only. Set it up again so it reads the folder Codex works in.')
   assert.equal(codex.manual, 'codex mcp add declar \\\n  -- declar mcp')
   writeFileSync(file, '')
+})
+
+test('Outside agents lists Claude Desktop under Claude Code and OpenCode after Grok Build (4.10)', () => {
+  assert.deepEqual(agents.agentsStatus(undefined, tools).agents.map(a => a.name), ['Claude Code', 'Claude Desktop', 'Codex', 'Grok Build', 'OpenCode'])
+  assert.equal(agents.agentOf('claude-ai'), 'claude-desktop')
+  assert.equal(agents.agentOf('claude-code'), 'claude-code')
+  assert.equal(agents.agentOf('opencode'), 'opencode')
+})
+
+test('Claude Desktop: Connect merges Declar, by the declar script’s absolute path, into its config; Disconnect cuts out only that (16 Dec 16:35)', () => {
+  const file = agents.desktopConfig()
+  const before = '{\n  "globalShortcut": "Alt+Space",\n  "mcpServers": {\n    "notes": { "command": "/usr/local/bin/notes", "args": [] }\n  }\n}\n'
+  mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, before)
+  try {
+    const off = agents.agentsStatus(undefined, tools).agents.find(a => a.id === 'claude-desktop')!
+    assert.equal(off.how, 'Adds Declar to Claude Desktop, for every chat')
+    assert.equal(off.lang, 'json')
+    assert.equal(off.label, 'Or add this to ~/Library/Application Support/Claude/claude_desktop_config.json')
+    assert.deepEqual(JSON.parse(off.manual), { mcpServers: { declar: { command: join(process.env.HOME!, '.local', 'bin', 'declar'), args: ['mcp'] } } })
+    const waiting = agents.connectAgent(undefined, 'claude-desktop', tools).agents.find(a => a.id === 'claude-desktop')!
+    assert.equal(waiting.state, 'waiting')
+    // It reads its config only at launch (sc-connect-claude-desktop)
+    assert.equal(waiting.how, 'Quit and reopen Claude Desktop, then ask it about your system')
+    const after = JSON.parse(readFileSync(file, 'utf8'))
+    assert.equal(after.globalShortcut, 'Alt+Space')
+    assert.deepEqual(after.mcpServers.notes, { command: '/usr/local/bin/notes', args: [] })
+    assert.deepEqual(after.mcpServers.declar, { command: join(process.env.HOME!, '.local', 'bin', 'declar'), args: ['mcp'] })
+    assert.ok(existsSync(join(process.env.HOME!, '.local', 'bin', 'declar')), 'the script it names is installed')
+    agents.disconnectAgent(undefined, 'claude-desktop', tools)
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), JSON.parse(before))
+    assert.equal(agents.agentsStatus(undefined, tools).agents.find(a => a.id === 'claude-desktop')!.state, 'off')
+    // A read-only file: the same failure line as the others
+    chmodSync(file, 0o444)
+    assert.throws(() => agents.connectAgent(undefined, 'claude-desktop', tools), { message: 'Couldn’t add Declar to ~/Library/Application Support/Claude/claude_desktop_config.json: the file is read-only.' })
+  } finally { chmodSync(file, 0o644); rmSync(join(process.env.HOME!, 'Library'), { recursive: true, force: true }) }
+})
+
+test('OpenCode: Connect runs opencode mcp add --global; Disconnect cuts Declar’s entry out of its settings, comments and all else kept', () => {
+  const off = agents.agentsStatus(undefined, tools).agents.find(a => a.id === 'opencode')!
+  assert.equal(off.how, 'Adds Declar to OpenCode, for every project')
+  assert.equal(off.manual, 'opencode mcp add declar --global \\\n  -- declar mcp')
+  assert.equal(agents.connectAgent(undefined, 'opencode', tools).agents.find(a => a.id === 'opencode')!.state, 'waiting')
+  const file = join(process.env.HOME!, '.config', 'opencode', 'opencode.json')
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).mcp.servers.declar, { type: 'local', command: ['declar', 'mcp'] })
+  agents.disconnectAgent(undefined, 'opencode', tools)
+  assert.equal(agents.agentsStatus(undefined, tools).agents.find(a => a.id === 'opencode')!.state, 'off')
+  // Settings with comments (opencode.jsonc): only Declar's entry goes
+  rmSync(file)
+  const jsonc = join(process.env.HOME!, '.config', 'opencode', 'opencode.jsonc')
+  const own = '{\n  // my servers\n  "mcp": {\n    "servers": {\n      "notes": { "type": "local", "command": ["notes"] },\n      "declar": { "type": "local", "command": ["declar", "mcp"] }, /* Declar */\n    },\n  },\n}\n'
+  writeFileSync(jsonc, own)
+  assert.equal(agents.agentsStatus(undefined, tools).agents.find(a => a.id === 'opencode')!.state, 'waiting')
+  agents.disconnectAgent(undefined, 'opencode', tools)
+  assert.equal(readFileSync(jsonc, 'utf8'), '{\n  // my servers\n  "mcp": {\n    "servers": {\n      "notes": { "type": "local", "command": ["notes"] }, /* Declar */\n    },\n  },\n}\n')
+  rmSync(join(process.env.HOME!, '.config', 'opencode'), { recursive: true })
 })
 
 test('a settings file Declar can’t write fails before anything is written, in the words the design draws (sc-connect-agent-cases)', () => {

@@ -17,7 +17,7 @@ import { StaleBanner } from './states.tsx'
 import { ChangeBar, cx, Dialog, FloatBar, PageHead, Popover, useCompact } from './shell.tsx'
 
 // Each agent's own install page, for "How to install" when it isn't on this computer
-const installUrl: Record<AgentId, string> = { 'claude-code': 'https://code.claude.com/docs/en/setup', codex: 'https://github.com/openai/codex', grok: 'https://docs.grok.com/build' }
+const installUrl: Record<AgentId, string> = { 'claude-code': 'https://code.claude.com/docs/en/setup', 'claude-desktop': 'https://claude.ai/download', codex: 'https://github.com/openai/codex', grok: 'https://docs.grok.com/build', opencode: 'https://opencode.ai' }
 const lastLine = (agent: AgentStatus) => agent.last ? 'Last call ' + ago(agent.last.at) + ': ' + agent.last.tool : agent.how
 
 // ---------- Connect an outside agent (sc-connect-agent, -claude-code, -codex, -agent-done)
@@ -65,7 +65,6 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
       : agent.state === 'waiting' ? <span className="cst2"><span className="d-dots"><i /><i /><i /><i /></span>Waiting for its first call</span>
       // Not installed keeps Install instead of Connect; the others still work (sc-connect-agent-cases)
       : !agent.installed ? <a className="d-btn on-window" href={installUrl[agent.id]} target="_blank" rel="noreferrer">Install</a>
-      : failed?.id === agent.id ? <button className="d-btn on-window" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}>Set up by hand</button>
       // An old Codex entry pinned to one repo (D083): its action is the hand setup, the snippet, not Connect
       : agent.other ? <button className="d-btn on-window" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}>Set up by hand</button>
       // D106: Connect is one click (sc-settings-agents)
@@ -85,9 +84,10 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
           <button className="d-btn danger" disabled={!!working} onClick={() => void act('off:' + agent.id, () => api.agentDisconnectGlobal(agent.id))}>{working === 'off:' + agent.id && <span className="spn" />}Disconnect</button></> : right}</span>
         <button className={cx('d-ib xt', mode === 'hand' && 'on')} title="Set up by hand" aria-label="Set up by hand" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}><Icon name={mode === 'hand' ? 'caret-up' : 'caret-down'} size={14} /></button></div>
       {mode === 'hand' && <div className="xbody">
-        {/* Codex's entry is global (D083): it runs from anywhere */}
-        <small>Or run this once, from any folder</small>
-        {/* One line, as sc-connect-codex draws it, so Copy pastes a command that runs */}<CodeBlock className="snip sc" text={agent.manual.replace(/ \\\n\s*/g, ' ')} lang="shell" />
+        {/* Codex's entry is global (D083): it runs from anywhere. Claude Desktop's is the JSON for its config file (16 Dec 16:35) */}
+        <small>{agent.label ?? 'Or run this once, from any folder'}</small>
+        {/* One line, as sc-connect-codex draws it, so Copy pastes a command that runs */}{agent.lang === 'json' ? <CodeBlock className="snip sc" text={agent.manual.trimEnd()} lang="json" />
+          : <CodeBlock className="snip sc" text={agent.manual.replace(/ \\\n\s*/g, ' ')} lang="shell" />}
         {agent.state !== 'off' && <div className="xacts"><button className="d-btn quiet" disabled={!!working} onClick={() => setOpen({ id: agent.id, mode: 'off' })}>Disconnect</button></div>}</div>}
     </div>
   }
@@ -132,7 +132,7 @@ export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }:
       <div className="blk"><div className="why"><small>Why, from {agent}</small><Prose text={proposal.rationale} system={workspace.system} /></div></div>
       <div className="blk"><h2 className="s">What changes<small>{tokens === proposal.changes.length ? plural(tokens, 'token') : plural(proposal.changes.length, 'change')}</small></h2>
         <ChangeRows workspace={workspace} proposal={proposal} applied={proposal.status === 'applied'} /></div>
-      <div className="via"><AgentMark name={agent as AgentName} size={14} />{agent}{agent === 'Cursor' ? ', working in Cursor,' : agent === 'Claude Code' || agent === 'Codex' || agent === 'Grok Build' ? ', working in your terminal,' : ''} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>
+      <div className="via"><AgentMark name={agent as AgentName} size={14} />{agent}{agent === 'Cursor' ? ', working in Cursor,' : agent === 'Claude Code' || agent === 'Codex' || agent === 'Grok Build' || agent === 'OpenCode' ? ', working in your terminal,' : ''} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
     <FloatBar checks={checks} />
