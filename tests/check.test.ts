@@ -795,3 +795,11 @@ test('Projects from older builds: one-ask Check conversations fold into the Chec
   store.foldCheckThreads(repo, main.id)
   assert.equal(store.threads(repo).find(t => t.id === main.id)!.messages.length, 8)
 })
+
+test('One status line for every change (card 16 Dec 13:45): what it touches, then by who, when', async () => {
+  const { changeTail } = await import('../shared/changes.ts')
+  assert.equal(changeTail('9 tokens, 1,188 lines of code', 'Declar', 'just now'), '9 tokens, 1,188 lines of code · by Declar, just now')
+  assert.equal(changeTail('484 tokens from @fluentui/tokens', 'Declar', 'just now'), '484 tokens from @fluentui/tokens · by Declar, just now')
+  assert.equal(changeTail(undefined, 'Declar', '2 minutes ago'), 'by Declar, 2 minutes ago')
+  assert.equal(changeTail('version 3', 'you', 'just now', 'not published yet'), 'version 3 · by you, just now · not published yet')
+})

@@ -7,7 +7,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import type { Capture, ImportRow, ImportRun } from '../../server/adopt.ts'
 import type { reviewOf, ScreenState } from '../../server/review.ts'
 import { applyChanges, type Proposal, type System } from '../../shared/system.ts'
-import { importCounts, list, modeValue, statusOf } from '../../shared/changes.ts'
+import { changeTail, importCounts, list, modeValue, statusOf } from '../../shared/changes.ts'
 import type { Thread, Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import './adopt.css'
@@ -552,7 +552,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
   const status = proposal.status === 'applied' ? <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span>
     <span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · ') || (proposal.base === 'empty' ? 'version 1' : ''), 'by you, ' + ago(proposal.decided ?? proposal.created), proposal.published ? '' : 'not published yet'].filter(Boolean).join(' · ')}</span></>
     : <><span className={cx('d-status', proposal.status !== 'pending' && proposal.status)}>{proposal.status === 'pending' ? 'Pending' : 'Rejected'}</span>
-    <span className="dim">&nbsp;· {pending && open.length ? plural(open.length, 'question') + ' before you can apply' : pending && run.questions.length ? 'ready to apply as version ' + (1 + workspace.proposals.filter(p => p.status === 'applied').length) : plural(importCounts(proposal.changes).total, 'token') + ' from ' + detail.source.file + ' · by ' + proposal.author}</span></>
+    <span className="dim">&nbsp;· {pending && open.length ? plural(open.length, 'question') + ' before you can apply' : pending && run.questions.length ? 'ready to apply as version ' + (1 + workspace.proposals.filter(p => p.status === 'applied').length) : changeTail(plural(importCounts(proposal.changes).total, 'token') + ' from ' + detail.source.file, proposal.author, ago(proposal.created))}</span></>
   const kept = c.keptColors
   const bar = c.colors + kept > 0 && <div className="flow39">
     <div className="bar39">{kept > 0 && <i className="a" style={{ flex: kept }} />}{c.newColors > 0 && <i className="b" style={{ flex: c.newColors }} />}{c.changedColors > 0 && <i className="c" style={{ flex: c.changedColors }} />}</div>

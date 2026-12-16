@@ -228,7 +228,7 @@ try {
     await page.waitForTimeout(1500)
     const seen = await page.evaluate(() => ({ status: document.querySelector('.d-ph p')?.textContent?.replace(/\s+/g, ' ').trim(), on: !document.querySelector('.d-ph button.primary')?.disabled,
       changes: [...document.querySelectorAll('.body .tr')].filter(r => /· changes/.test(r.textContent)).length, url: location.hash }))
-    if (seen.status !== 'Pending · 2 tokens from app.css · by Declar' || !seen.on || seen.changes !== 1) failures.push('Re-import: ' + JSON.stringify(seen) + ', not sc-adopt-reimport')
+    if (seen.status !== 'Pending · 2 tokens from app.css · by Declar, just now' || !seen.on || seen.changes !== 1) failures.push('Re-import: ' + JSON.stringify(seen) + ', not sc-adopt-reimport')
     if (!(await page.getByRole('button', { name: 'Apply change' }).count())) { failures.push('Re-import: no change page with Apply change'); throw new Error('re-import') }
     await page.getByRole('button', { name: 'Apply change' }).click(); await page.waitForTimeout(2000)
     const after = await page.evaluate(() => ({ status: document.querySelector('.d-ph p')?.textContent?.replace(/\s+/g, ' ').trim(), revert: [...document.querySelectorAll('.d-ph button')].some(b => b.textContent.trim() === 'Revert'), url: location.hash }))
@@ -248,7 +248,7 @@ try {
     if (!await page.getByRole('button', { name: 'Apply change' }).waitFor({ timeout: 10000 }).then(() => true, () => false))
       failures.push('JavaScript package: the finished import didn’t open its change page (D113)')
     const line = await page.evaluate(() => document.querySelector('.d-ph p')?.textContent?.replace(/\s+/g, ' ').trim())
-    if (!/^Pending · \d+ tokens from @fluentui\/tokens · by Declar$/.test(line ?? '')) failures.push('JavaScript package: the change page reads ' + JSON.stringify(line) + ' (sc-adopt-js-proposal)')
+    if (!/^Pending · \d+ tokens from @fluentui\/tokens · by Declar, just now$/.test(line ?? '')) failures.push('JavaScript package: the change page reads ' + JSON.stringify(line) + ' (sc-adopt-js-proposal)')
     // The page as redrawn (approved 16 Dec 10:16): four totals, then each token in its first two themes
     const js = await page.evaluate(() => ({ sum: [...document.querySelectorAll('.body .sum > div')].map(d => d.textContent.replace(/\s+/g, ' ').trim()),
       head: [...(document.querySelector('.body .pt .gh')?.children ?? [])].map(c => c.textContent.trim()), cells: document.querySelector('.body .pt .tr')?.children.length }))

@@ -322,3 +322,8 @@ export function receiptLine(system: System, name: string) {
   return [parts.length ? and(parts) + ' come' + (parts.length === 1 && Object.values(deprecated)[0] === 1 ? 's' : '') + ' in marked as deprecated.' : '',
     ownParts.length ? 'Also kept as written: ' + and(ownParts) + ' in ' + name + '’s own types, listed in Tokens.' : ''].filter(Boolean).join(' ')
 }
+
+/** One status line for every change (card 16 Dec 13:45): "<Status> · <what it touches> · by <who>, <when>", the middle
+ *  part only where the page has it. This is the part after the status pill. */
+export const changeTail = (touches: string | undefined, who: string, when: string, ...after: (string | false | undefined)[]) =>
+  [touches, 'by ' + who + (when ? ', ' + when : ''), ...after].filter(Boolean).join(' · ')
