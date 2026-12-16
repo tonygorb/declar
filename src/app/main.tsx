@@ -647,7 +647,8 @@ function App() {
             // Capture from "Your app changed" says so in the conversation open, the import's own too (sc-review-changed)
             const open = conversation.thread?.id
             return imports.again(open && (behind || open !== imports.run?.thread) ? open : undefined, behind) }} />}</>
-      else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)} /><FloatBar checks={checker.label} /></>
+      else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)}
+        onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /><FloatBar checks={checker.label} /></>
       else if (entry?.origin?.kind === 'agent') page = <>{bar}<AgentDraft workspace={workspace} proposal={entry} onDecide={decide(entry.id)} checks={checker.label} onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} /></>
       else if (entry && isCodeChange(entry)) page = <>{bar}<CodeChange key={entry.id} workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label} /></>
       else if (area === 'overview' && lib) page = <>{bar}<PageHead title={workspace.system.name} line={libraryLine(lib)}
@@ -750,6 +751,8 @@ function App() {
   // Frame-scoped design styles (hub/frames.css): the screen and its open dialog opt in by frame id
   const frames = [route.page === 'welcome' && 'f-first-welcome', route.page === 'first' && 'f-first-launch f-first-run-done f-first-run-cases',
     route.page === 'project' && route.area === 'overview' && route.view === 'check' && checker.running && 'f-check-working',
+    // Screens while the import waits (sc-adopt-permission, sc-adopt-wont-start) draw the same stage; frames.css carries it under figma-working
+    route.page === 'project' && route.area === 'screens' && !route.view && (imports.run?.status === 'asking' || imports.run?.status === 'wont-start') && 'f-figma-working',
     route.page === 'project' && workspace && conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references' || described === workspace.repo.id) && 'f-references-working',
     (overlay === 'settings' || overlay === 'rename') && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', overlay === 'duplicate' && 'f-library-duplicate', (overlay === 'connect-app' || (route.page === 'settings' && route.tab === 'outside-agents')) && 'f-connect-agent', areaFrames(route, areaUi)].filter(Boolean).join(' ')
   return <div className={'d ' + frames + (isPublic ? ' demo-on' : '')}>

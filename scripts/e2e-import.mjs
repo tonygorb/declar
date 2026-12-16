@@ -182,8 +182,8 @@ try {
     await page.getByRole('button', { name: 'Import', exact: true }).click()
     await page.getByRole('button', { name: 'Skip screens' }).waitFor({ timeout: 8000 })
     await page.goto(page.url().replace(/#.*/, '') + '#/p/' + (await (await fetch(url + '/api/repos')).json()).find(r => r.name === 'url-first').id + '/screens'); await page.waitForTimeout(1500)
-    const stage = await page.evaluate(() => ({ line: document.querySelector('.ws-line.still')?.textContent, meta: document.querySelector('.ws-meta')?.textContent, grid: !!document.querySelector('.sgrid'), head: !!document.querySelector('.d-ph h1'), dot: !!document.querySelector('.ws-wire i') }))
-    if (stage.line !== 'Waiting for your answer' || stage.meta !== 'Then Declar opens each page of your app and captures it' || stage.grid || stage.head || stage.dot) failures.push('Screens while it waits: ' + JSON.stringify(stage) + ', not sc-adopt-permission’s quiet stage')
+    const stage = await page.evaluate(() => ({ line: document.querySelector('.ws-line.still')?.textContent, meta: document.querySelector('.ws-meta')?.textContent, grid: !!document.querySelector('.sgrid'), head: !!document.querySelector('.d-ph h1'), dot: !!document.querySelector('.ws-wire i'), drawn: document.querySelector('.ws-dm') && getComputedStyle(document.querySelector('.ws-dm')).width }))
+    if (stage.line !== 'Waiting for your answer' || stage.meta !== 'Then Declar opens each page of your app and captures it' || stage.grid || stage.head || stage.dot || stage.drawn !== '56px') failures.push('Screens while it waits: ' + JSON.stringify(stage) + ', not sc-adopt-permission’s quiet stage')
     const opt = page.getByRole('button', { name: /^Use a running URL/ })
     if (await opt.count()) await opt.first().click()
     const field = page.getByLabel('The app’s address'), go = page.locator('.qcard .opt-url .d-btn')
@@ -196,6 +196,25 @@ try {
     await page.waitForTimeout(4000)
     if (!(await page.evaluate(() => window.__now))) failures.push('Capturing: the page being captured has no sheen and shimmering "Capturing" label (sc-adopt)')
     await page.close(); app.close()
+  }
+  // Into a system it already has (sc-adopt-reimport, sc-adopt-reimport-applied): no questions, so Apply is on; the status line
+  // names the tokens and the file, changed rows read "· changes"; Apply stays on the change page with Revert
+  {
+    const css = join(home, 'Projects', 'apply-first', 'app.css')
+    writeFileSync(css, readFileSync(css, 'utf8').replace('--ink: #111111;', '--ink: #222222; --accent: #3355ee;'))
+    await codeDialog(page, 'apply-first')
+    await page.getByRole('button', { name: 'Import', exact: true }).click()
+    await page.getByRole('button', { name: 'Skip screens' }).click({ timeout: 8000 }).catch(() => {})
+    await page.getByRole('button', { name: 'Review', exact: true }).last().click({ timeout: 8000 }).catch(() => {})
+    await page.getByRole('button', { name: 'Apply change' }).waitFor({ timeout: 15000 }).catch(() => {})
+    await page.waitForTimeout(1500)
+    const seen = await page.evaluate(() => ({ status: document.querySelector('.d-ph p')?.textContent?.replace(/\s+/g, ' ').trim(), on: !document.querySelector('.d-ph button.primary')?.disabled,
+      changes: [...document.querySelectorAll('.body .tr')].filter(r => /· changes/.test(r.textContent)).length, url: location.hash }))
+    if (seen.status !== 'Pending · 2 tokens from app.css · by Declar' || !seen.on || seen.changes !== 1) failures.push('Re-import: ' + JSON.stringify(seen) + ', not sc-adopt-reimport')
+    if (!(await page.getByRole('button', { name: 'Apply change' }).count())) { failures.push('Re-import: no change page with Apply change'); throw new Error('re-import') }
+    await page.getByRole('button', { name: 'Apply change' }).click(); await page.waitForTimeout(2000)
+    const after = await page.evaluate(() => ({ status: document.querySelector('.d-ph p')?.textContent?.replace(/\s+/g, ' ').trim(), revert: [...document.querySelectorAll('.d-ph button')].some(b => b.textContent.trim() === 'Revert'), url: location.hash }))
+    if (!/^Applied · version 2 · by you, just now · not published yet$/.test(after.status ?? '') || !after.revert || after.url !== seen.url) failures.push('Re-import applied: ' + JSON.stringify(after) + ', not sc-adopt-reimport-applied')
   }
   // Skip screens first, then apply
   await importRepo(page, 'skip-first')
