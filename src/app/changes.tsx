@@ -181,9 +181,10 @@ function ScaleRows({ scale, workspace, proposal, applied }: { scale: Scale; work
 }
 
 // ---------- The change page: one page for every state (D042)
-export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, checks, you, fromCheck }: {
+export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, checks, you, fromCheck }: {
   /** A fix for a Check finding (sc-check-readable-change): the line names what it changes, "1 token · by Declar" */ fromCheck?: boolean
   workspace: Workspace; /** The person's own name (Settings): a change they made reads "by you", as change-applied draws it */ you?: string; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo: () => Promise<void>; onRevert: () => Promise<void>; onRedraft: () => void; checks?: string
+  /** On a phone, an applied change's bar holds Revert and Publish (sc-phone-change-applied), the page bar having no Publish */ onPublish?: () => void
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -200,6 +201,8 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
     : applied ? (proposal.published?.state === 'merged' ? undefined : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>)
     : <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
   const bar = compact && proposal.status !== 'rejected' && !!acts
+  // Revert in the bar reads as the frame draws it, a word with no icon, beside Publish (sc-phone-change-applied)
+  const barActs = applied && onPublish && acts ? <><button className="d-btn" disabled={busy} onClick={() => run(onRevert)}>Revert</button><button className="d-btn primary" onClick={onPublish}>Publish</button></> : acts
   // One rule (recheck-93877f4, 2): the person is "you", by their name in Settings; an agent is Declar; anyone else by name
   const by = proposal.author === workspace.system.name || (!!you && proposal.author === you) ? 'you' : authorName(proposal)
   const when = applied && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)
@@ -214,7 +217,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   return <>
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} acts={acts} />
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
-    {bar && <ChangeBar>{acts}</ChangeBar>}
+    {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">
       {stale && <StaleBanner onRedraft={onRedraft} />}
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,

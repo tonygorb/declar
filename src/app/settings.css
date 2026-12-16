@@ -108,3 +108,4 @@ button.ut { width: 100%; }
 .utabs[data-cut*="l"] { --fade-l: 24px; } .utabs[data-cut*="r"] { --fade-r: 24px; }
 /* About shows Declar's app icon, the design as shipped in public/favicon.svg (13 Dec 13:17) */
 .who .av.app { display: block; background: none; border-radius: 0; overflow: visible; } .who .av.app img { width: 64px; height: 64px; object-fit: contain; }
+/* Settings row captions wrap pretty (build questions 16 Dec 23:50, sc-settings-gh-signin) */ .sl .r .tx small { text-wrap: pretty; }

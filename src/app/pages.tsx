@@ -9,7 +9,7 @@ import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { authorName, counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
 import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
-import { Dialog, Popover, cx, toast, useExit, useRowMenu } from './shell.tsx'
+import { Dialog, Popover, cx, toast, useCompact, useExit, useRowMenu } from './shell.tsx'
 import { droppedFiles, hasFiles } from './figma.tsx'
 import { Chips, PlusMenu, Tray, addWhatFits, capLine, isImage, pickAccept, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
 import { Empty } from './states.tsx'
@@ -78,7 +78,9 @@ export function Home({ greet, engine, projects = [], onWay, onPrompt, onFiles, o
     else onPrompt(text, items.map(item => item.file))
     setText(''); setItems([]); setCapped(false)
   }
-  const line = capped ? capLine : imports.length ? 'Opens as an import you review first. Nothing changes until you apply.' : 'Drop a .fig, a tokens file or a screenshot. Declar reads them on this Mac.'
+  // On a phone nothing is dropped: the hint reads Add (sc-phone-home, build questions 16 Dec 23:40); desktop keeps its line
+  const compact = useCompact()
+  const line = capped ? capLine : imports.length ? 'Opens as an import you review first. Nothing changes until you apply.' : compact ? 'Add a .fig, a tokens file or a screenshot.' : 'Drop a .fig, a tokens file or a screenshot. Declar reads them on this Mac.'
   return <div className={cx('home', greet && 'arrive')}><PendingPill projects={projects} /><h1>{greet ? 'Welcome, ' + greet : 'Start a design system'}</h1>
     <Tray on warn={capped} line={line}><div className={cx('d-comp hc', over && 'drop')} onDragOver={event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)}
       onDrop={event => { if (!hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && take(found)) }}>
@@ -306,8 +308,9 @@ export function DeleteProject({ project, count, close, onDelete }: { project?: P
 // `shown` picks the area cards, `heading` titles them and `to` links them: a Library system and a references draft reuse this page with their own.
 // empty: a blank system (sc-blank-overview), where every card says Nothing yet over its area's icon and counts 0
 export const emptyIcon: Record<string, string> = { color: 'palette', typography: 'text-aa', spacing: 'arrows-out-line-horizontal', radius: 'corners-out', elevation: 'stack', motion: 'wave-sine', components: 'squares-four', guidelines: 'book-open' }
-export function Overview({ workspace, onReview, findings, flagged, shown, heading = 'Areas', to, empty, screens }: { workspace: Workspace; onReview: (id: string) => void; findings?: ReactNode; flagged?: Partial<Record<Area, number>>; shown?: Area[]; heading?: string | null; to?: (area: Area) => string; empty?: boolean
-  /** The ninth card, after Guidelines, once the project has a capture (build questions 16 Dec 21:05) */ screens?: { src: string; line: ReactNode } }) {
+export function Overview({ workspace, onReview, findings, flagged, shown, heading = 'Areas', to, empty, screens, grid }: { workspace: Workspace; onReview: (id: string) => void; findings?: ReactNode; flagged?: Partial<Record<Area, number>>; shown?: Area[]; heading?: string | null; to?: (area: Area) => string; empty?: boolean
+  /** The ninth card, after Guidelines, once the project has a capture (build questions 16 Dec 21:05) */ screens?: { src: string; line: ReactNode }
+  /** Cards on a phone too: a Library system keeps its area cards (sc-phone-library-system) */ grid?: boolean }) {
   const { system, repo } = workspace
   const pending = workspace.proposals.filter(item => item.status === 'pending')
   const n = counts(workspace)
@@ -358,11 +361,11 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
         <button className="d-btn on-window" onClick={() => onReview(item.id)}>Review</button></div></div>)}{findings}</div></>}
     {heading !== null && <h2 className="ovs">{heading}</h2>}
     {/* sc-overview: a card per area; Screens last, once there is a capture */}
-    <div className={cx('ovg2', !to && 'ovm')}>{cards.map(area => <a className="ovk" key={area} href={link(area)}>
+    <div className={cx('ovg2', !to && !grid && 'ovm')}>{cards.map(area => <a className="ovk" key={area} href={link(area)}>
       <div className="t">{empty ? <span className="ove"><Icon name={emptyIcon[area]} size={22} /><em>Nothing yet</em></span> : spec[area]}</div><b>{areas[area].title}{warn(area)}</b><small>{summary(area)}</small></a>)}
       {screens && !to && <a className="ovk" href={href({ page: 'project', id: repo.id, area: 'screens' })}><div className="t ovs-shot"><img src={screens.src} alt="" /></div><b>Screens</b><small>{screens.line}</small></a>}</div>
     {/* On a phone the Areas are list rows, as Needs you (build questions 16 Dec 21:10, tools/phone_overview_list.py) */}
-    {!to && <div className="pfl ovn ova">{cards.map(area => <div className="pfw" key={area}><a className="pf" href={link(area)}><span className="pi"><Icon name={emptyIcon[area] ?? 'dots-three'} size={14} /></span><b>{areas[area].title}</b><small>{summary(area)}</small><span className="tr">{warn(area)}<Icon name="caret-right" size={14} /></span></a></div>)}
+    {!to && !grid && <div className="pfl ovn ova">{cards.map(area => <div className="pfw" key={area}><a className="pf" href={link(area)}><span className="pi"><Icon name={emptyIcon[area] ?? 'dots-three'} size={14} /></span><b>{areas[area].title}</b><small>{summary(area)}</small><span className="tr">{warn(area)}<Icon name="caret-right" size={14} /></span></a></div>)}
       {screens && <div className="pfw"><a className="pf" href={href({ page: 'project', id: repo.id, area: 'screens' })}><span className="pi"><Icon name="app-window" size={14} /></span><b>Screens</b><small>{screens.line}</small><span className="tr"><Icon name="caret-right" size={14} /></span></a></div>}</div>}
   </>
 }
@@ -375,11 +378,13 @@ export { factsLine, version }
 export function ProjectMenu({ close, onRename, onSettings, onReveal, onExport, onRemove, onDuplicate, onConnect, onOpen, at }: { onConnect?: () => void; close: () => void; onRename: () => void; onSettings: () => void; onReveal: () => void; onExport: () => void; onRemove: () => void; onDuplicate?: () => void; onOpen?: () => void; at?: { x: number; y: number } }) {
   // A right-click menu shows no shortcuts (Apple HIG); "Remove from Declar" is last, after a separator, in the danger color
   // (design questions, "Remove from Declar in menus", approved 13 Dec 21:28)
-  const it = (icon: string, text: string, act: () => void, keys?: string, danger?: boolean) => <button className={danger ? 'it danger' : 'it'} onClick={() => { close(); act() }}><Icon name={icon} /><span>{text}</span>{keys && !at && <><span className="sp" /><small>{keys}</small></>}</button>
+  // On a phone (sc-phone-project-menu): no Show in Finder (the folder is on the computer) and no ⌘, hint (no keyboard)
+  const compact = useCompact()
+  const it = (icon: string, text: string, act: () => void, keys?: string, danger?: boolean) => <button className={danger ? 'it danger' : 'it'} onClick={() => { close(); act() }}><Icon name={icon} /><span>{text}</span>{keys && !at && !compact && <><span className="sp" /><small>{keys}</small></>}</button>
   return <div style={{ position: 'absolute', left: 72, top: 58, zIndex: 5 }}><Popover className="d-menu" style={{ width: 220 }} close={close} at={at}>
     {onOpen && <>{it('arrow-square-out', 'Open', onOpen)}<div className="sep" /></>}
     {onDuplicate ? <>{it('copy', 'Duplicate to edit…', onDuplicate)}<div className="sep" />{it('lock-simple', 'About this system', onSettings, '⌘,')}{it('export', 'Export…', onExport)}</>
-      : <>{it('pencil-simple', 'Rename', onRename)}{it('gear-six', 'Project settings', onSettings, '⌘,')}{onConnect && it('app-window', 'Connect to an app…', onConnect)}{it('folder-simple', 'Show in Finder', onReveal)}{it('export', 'Export…', onExport)}
+      : <>{it('pencil-simple', 'Rename', onRename)}{it('gear-six', 'Project settings', onSettings, '⌘,')}{onConnect && it('app-window', 'Connect to an app…', onConnect)}{!compact && it('folder-simple', 'Show in Finder', onReveal)}{it('export', 'Export…', onExport)}
         <div className="sep" />{it('trash', 'Remove from Declar', onRemove, undefined, true)}</>}
   </Popover></div>
 }

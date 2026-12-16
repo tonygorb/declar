@@ -335,7 +335,8 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
   const asking = !!run && (run.status === 'asking' || run.status === 'wont-start') && !run.captures.length
   const failed = run?.captures.some(c => c.status === 'failed')
   const total = run ? new Set(run.captures.flatMap(c => c.marks?.findings.map(f => f.id) ?? [])).size : 0
-  const tools = run && !waiting && run.captures.length > 0 && <div className="d-tbar">
+  // On a phone the search takes its own row and Add screen and Capture again share the next, half each (sc-phone-app-screens, 23:30)
+  const tools = run && !waiting && run.captures.length > 0 && <div className="d-tbar scr">
     <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={query} placeholder="Search screens" aria-label="Search screens" onChange={e => setQuery(e.target.value)} /></label>
     <button className="d-btn" aria-label="Add screen" disabled={busy(run)} onClick={() => setAdding(true)}><Icon name="plus" size={14} /><span className="lt">Add screen</span></button>
     <button className="d-btn" aria-label="Capture again" disabled={busy(run)} onClick={() => void onAgain()}><Icon name="arrow-counter-clockwise" size={14} /><span className="lt">Capture again</span></button></div>

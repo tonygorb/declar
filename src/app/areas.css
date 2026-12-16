@@ -187,7 +187,7 @@ a.ctile:hover { background: var(--inset); }
 }
 .phone .fb .fchg .dim { display: none; }
 .phone .fb .fchg { max-width: 62%; }
-.phone .cgh { margin-top: 16px; }
+/* Color groups on a phone sit as the page draws them, no extra space above (sc-phone-color, 16 Dec 23:45) */ .phone .cgh { margin-top: 0; }
 .more50 { display: flex; justify-content: center; padding: var(--space-4) 0 var(--space-2); }
 .pt .tr .dim { color: var(--ink-3); }
 

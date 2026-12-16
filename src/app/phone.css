@@ -12,7 +12,8 @@
 .phone .fill .d-win:first-child { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 .phone .fill .d-thread { flex: 1; overflow: auto; }
 .phone .ppane { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
-.phone .d-pbar { padding: 0 12px; gap: 6px; } .phone .d-ptabs { position: static; transform: none; margin-left: 0; }
+/* The page bar starts at the page's 20px edge, the section pill's box too, like search fields and cards (4.18, 16 Dec 23:35) */
+.phone .d-pbar { padding: 0 20px; gap: 6px; } .phone .d-pbar .d-sub { margin-left: 0; } .phone .d-ptabs { position: static; transform: none; margin-left: 0; }
 .phone .fb { bottom: calc(12px + env(safe-area-inset-bottom)); padding: 0 12px; } .phone .fb .seg { position: static; transform: none; } .phone .fb .fr { margin-left: auto; }
 .phone .d-ph { padding: 16px 20px 0; } .phone .d-ph h1 { font: var(--type-title); }
 .phone .d-ph .acts, .phone .d-ph .tools { display: none; } /* a change page's actions are in its bar, below */
@@ -142,3 +143,37 @@
 .phone .ckl.ovn .pf small { display: block; }
 .phone .ckl.ovn .pf .d-btn { margin-left: 0; }
 .phone .ckl.ovn .pf .cv { display: none; }
+/* Cards show no hover-only controls on touch (4.18, 16 Dec 23:25): a Projects card's ···, a Library card's Duplicate */
+@media (hover: none) { .gcard .more, .gcard .dup { display: none; } }
+/* Screens on a phone (sc-phone-app-screens, 16 Dec 23:30): one column; the toolbar on the page's 20px edges, search on its own
+   row, Add screen and Capture again at half width each, labels shown */
+.phone .sgrid { grid-template-columns: 1fr; }
+.phone .d-tbar.scr { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); padding: var(--space-4) 20px var(--space-2); }
+.phone .d-tbar.scr .d-find { grid-column: 1 / -1; width: auto; }
+.phone .d-tbar.scr .d-btn { width: auto; padding: 0 var(--space-3); justify-content: center; } .phone .d-tbar.scr .d-btn .lt { display: inline; }
+/* A New screen on a phone is one column, the shot then its Tokens (sc-phone-review-new) */
+.phone .one { grid-template-columns: 1fr; display: grid; gap: var(--space-4); } .phone .one .tile { width: 100%; }
+/* App pages without tabs (Home, Projects, Library, Settings) on the page's 20px edges, one column (16 Dec 23:45) */
+.phone .apage .pgrid { grid-template-columns: 1fr; }
+/* Settings on a phone (sc-phone-settings, 16 Dec 23:40): photo 48px; a row's status and button go on their own line under the
+   text, the status in line with the text, the button right; notes wrap pretty */
+.phone .who .av { width: 48px; height: 48px; font: var(--type-body-strong); }
+.phone .spane .r .tx { flex: 1 1 calc(100% - 48px); } .phone .spane .r .tx ~ .sp { display: none; }
+.phone .spane .r .mk ~ .tx ~ .st { margin-left: 44px; } .phone .spane .r .mk ~ .tx ~ .st ~ .d-btn { margin-left: auto; }
+.phone .spane p, .phone .spane small { text-wrap: pretty; }
+/* Sheets (16 Dec 23:40): intro and page-head lines balanced; the repo line under a name is a block, balanced */
+.phone .d-dialog p, .phone .d-ph p { text-wrap: balance; } .phone .d-dialog .repo small { display: block; text-wrap: balance; }
+/* App pages on a phone (sc-phone-home, -projects, -library, -settings; 16 Dec 23:45): the page scrolls with 20px side edges,
+   as project pages do; Home's title is the title type, its pending pill 16px above it */
+.phone .apage { padding: 0 20px calc(24px + env(safe-area-inset-bottom)); }
+.phone .apage .home { width: auto; max-width: none; margin: 0; padding: var(--space-6) 0 0; } .phone .apage .home h1 { font: var(--type-title); }
+.phone .apage .hpend { margin: 0 0 var(--space-4); }
+.phone .apage .ppage { width: auto; max-width: none; margin: 0; padding: var(--space-4) 0 0; }
+/* Projects on a phone (sc-phone-projects): the name and its line sit on the card's edge; Rename's field keeps its box around
+   the name, pulled out by that box, so the name still doesn't move */
+.phone .pgrid.prj .gcard > b { margin: var(--space-2-5) 0 0; padding: 0; border: 0; }
+.phone .pgrid.prj .gcard > .gname { margin: 6px -7px -4px; }
+.phone .pgrid.prj .gcard > small { padding: 0; }
+/* Settings on a phone (sc-phone-settings): the pane on the page's 20px edges, 16px above its title; rows keep no padding of
+   their own */
+.phone .apage .spg { padding: 0; } .phone .apage .spane { padding: var(--space-4) 0 0; } .phone .apage .sl .r { padding: 0; }

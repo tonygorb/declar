@@ -31,7 +31,7 @@ import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Start
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
 import { areas, go, href, parse, settingsSlugs, useRoute, type Area, type Route } from './route.ts'
 import { AgentAtWork, CouldntOpen, EngineBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
-import { AppShell, AreaBar, Mark, cx, AreaMenu, Conversation, DraftHead, EnginePicker, FloatBar, OpenCheck, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts, toast } from './shell.tsx'
+import { AppShell, AreaBar, ChangeBar, Mark, cx, AreaMenu, Conversation, DraftHead, EnginePicker, FloatBar, OpenCheck, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts, toast } from './shell.tsx'
 import './hub/components.css'
 import './overlay-scroll.ts'
 import { useSkeleton } from './skeleton.ts'
@@ -708,8 +708,8 @@ function App() {
       else if (entry?.origin?.kind === 'agent') page = <>{bar}<AgentDraft workspace={workspace} proposal={entry} onDecide={decide(entry.id)} checks={checker.label} onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} /></>
       else if (entry && isCodeChange(entry) && entry.origin?.kind !== 'check') page = <>{bar}<CodeChange key={entry.id} workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label} /></>
       else if (area === 'overview' && lib) page = <>{bar}<PageHead title={workspace.system.name} line={libraryLine(lib)}
-        acts={<a className="d-btn quiet" href={lib.source} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Source</a>} />
-        <div className="body"><Overview workspace={workspace} onReview={review} shown={(['color', 'typography', 'spacing', 'radius', 'elevation', 'motion'] as Area[]).filter(a => n[a])} /></div>{compact && <div className="fb"><span className="fr">{publish}</span></div>}</>
+        acts={compact ? undefined : <a className="d-btn quiet" href={lib.source} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Source</a>} />
+        <div className="body"><Overview workspace={workspace} onReview={review} grid shown={(['color', 'typography', 'spacing', 'radius', 'elevation', 'motion'] as Area[]).filter(a => n[a])} /></div></>
       else if (area === 'overview' && refsRun) page = <>{bar}<div className="body">{fromWords ? <ReferencesWorking described references={[]} drafting line={(conversation.run ?? conversation.last)?.steps.at(-1)?.text || 'Drafting the system'} />
         : <ReferencesWorking references={conversation.run?.references || conversation.thread?.references || start?.references || []} facts={conversation.thread?.facts} drafting={!!(conversation.run ?? conversation.last)?.steps.some(step => /Drafting/.test(step.text))}
         line={(conversation.run ?? conversation.last)?.steps.some(step => /Drafting/.test(step.text)) ? 'Drafting the system' : 'Reading your references'} />}</div></>
@@ -720,6 +720,7 @@ function App() {
       else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} onChanged={setWorkspace}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
       else if (area === 'changes' && entry && (isPlainChange(entry) || (entry.origin?.kind === 'references' && entry.status !== 'pending'))) page = <>{bar}<ChangePage you={profile.name} workspace={workspace} proposal={entry} fromCheck={!!checker.run?.fixes[entry.id] || entry.author === 'Declar' && !!checker.run?.findings.some(f => f.kind === 'contrast' && !!f.token && entry.changes.some(c => c.kind === 'token' && c.id === f.token))} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}
+        onPublish={workspace.initialized && !sample && !allMerged(workspace) && entry.published?.state !== 'merged' ? () => setOverlay('publish') : undefined}
         onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
       else if (area === 'changes' && !route.entry) page = <>{bar}<ChangesPage workspace={workspace} checks={checker.label} /></>
       else if (area === 'changes' && entry?.origin?.kind === 'move-in') page = <>{bar}<MoveInChange workspace={workspace} proposal={entry} onDecide={decide(entry.id)} onChanged={setWorkspace}
@@ -752,6 +753,8 @@ function App() {
       const checkOf: Partial<Record<Area, string>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion' }
       // Color holds contrast: its count opens on Color, or on Contrast when only contrast fails; a filter Check has no tab for opens on All
       const openCheck = () => { setCheckArea(area === 'color' && ownFindings.length && !ownFindings.some(f => f.area === 'Color') ? 'Contrast' : checkOf[area]); go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }) }
+      // A Library system on a phone: Duplicate moves from the page bar to the bottom bar (sc-phone-library-system)
+      if (compact && lib) page = <>{page}<ChangeBar label="Library actions">{publish}</ChangeBar></>
       page = <OpenCheck.Provider value={openCheck}><Notices repoId={workspace.repo.id} watch={watch} onReload={() => refresh()} />{page}</OpenCheck.Provider>
       const projectOver = <>
         {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}
@@ -778,7 +781,8 @@ function App() {
     // On Settings its tabs take the sidebar's place (D064, Linear style): one menu on the left
     const side = route.page === 'settings' ? <SettingsSide tab={route.tab} onBack={backToApp} /> : sideFor(overlay === 'search' ? 'search' : on)
     // Guides, Settings and the Library have no New project button (sc-guides, sc-guide, sc-settings, sc-library)
-    const top = route.page === 'guides' || route.page === 'settings' || route.page === 'library' || (route.page === 'trash' && compact) ? undefined : <NewProjectButton onClick={() => openNew()} />
+    // On a phone the top bar carries the page's name and no New project (sc-phone-home, -projects, -library, -settings)
+    const top = compact || route.page === 'guides' || route.page === 'settings' || route.page === 'library' ? undefined : <NewProjectButton onClick={() => openNew()} />
     let body: ReactNode
     // Outside agents is the agents list itself (D082): each agent with Connect, What agents can do.
     // Outside agents is global (D106): each agent set up once for every project on this Mac, with or without a project yet
@@ -798,7 +802,7 @@ function App() {
     // skipping the repo lands here, D068); only a project that can't be read says Couldn't open
     else body = <Home greet={greet ? profile.name.trim() || undefined : undefined} engine={engine} projects={projects} onWay={way => openNew(way)} onPrompt={(_, images) => { setSeed(images); openNew('references') }} onFiles={found => files.open(found)} />
     screen = compact
-      ? <PhoneShell title={route.page === 'trash' ? 'Trash' : undefined} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
+      ? <PhoneShell title={({ trash: 'Trash', home: 'Home', projects: 'Projects', library: 'Library', settings: 'Settings' } as Record<string, string>)[route.page]} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet} side={side} over={global}>
           <main className="apage">{top && <div className="d-top">{top}</div>}{body}</main></PhoneShell>
       : <AppShell side={side} top={top} over={global}>{body}</AppShell>
   }
