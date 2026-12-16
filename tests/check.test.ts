@@ -706,3 +706,21 @@ test('D111 follow-up: muted keeps its value when its only passing step is the on
   // Check still reports the pair, as when no step passes
   assert.ok(check(applyChanges(emptySystem('Draft'), changes), []).findings.some(f => f.kind === 'contrast' && f.token === 'ink.muted'))
 })
+
+// sc-code-import-monorepo, sc-adopt-permission-monorepo, sc-adopt-proposal-monorepo: a workspace repo's app styles sit in
+// apps/web; Import from code reads them there and runs the root's dev script
+test('Import from code reads a monorepo app’s styles and asks to run the root dev script', () => {
+  const path = join(root, 'shop')
+  mkdirSync(join(path, 'apps/web/app'), { recursive: true }); mkdirSync(join(path, 'packages/ui/src'), { recursive: true })
+  git(path, 'init', '-b', 'main')
+  writeFileSync(join(path, 'apps/web/app/globals.css'), globals)
+  writeFileSync(join(path, 'packages/ui/src/button.tsx'), 'export const Button = () => <button className="btn" />\n')
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'shop', private: true, workspaces: ['apps/*', 'packages/*'], scripts: { dev: 'turbo dev' } }))
+  writeFileSync(join(path, 'apps/web/package.json'), JSON.stringify({ name: 'web', scripts: { dev: 'next dev' } }))
+  const repo = store.getRepo(path)
+  store.rememberRepo(repo)
+  const found = adopt.scan(repo)
+  assert.equal(found.file, 'apps/web/app/globals.css')
+  assert.deepEqual(found.modes, ['Light', 'Dark'])
+  assert.equal(found.dev, 'npm run dev')
+})
