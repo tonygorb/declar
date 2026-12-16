@@ -51,3 +51,11 @@ test('a font file names its family (name ID 16, else 1)', () => {
   assert.deepEqual(familiesIn(Buffer.concat([head, table])), ['Söhne'])
   assert.deepEqual(familiesIn(Buffer.from('not a font')), [])
 })
+
+test('a shadow takes X, Y, Blur, Spread and Color, and reads as the elevation frames write it', () => {
+  const draft = addTokenDraft(system, { key: 'elevation.10', type: 'shadow', description: '', values: {}, parts: { offsetX: '0', offsetY: '24px', blur: '64px', spread: '0', color: '#1b221e40' } })
+  assert.equal(row(draft), 'New · 0 24px 64px #1b221e40')
+  assert.throws(() => addTokenDraft(system, { key: 'elevation.x', type: 'shadow', description: '', values: {}, parts: { offsetX: '0' } }), /Y: enter a value/)
+  const easing = addTokenDraft(system, { key: 'easing.out', type: 'cubicBezier', description: '', values: { Light: '0.2, 0, 0, 1' } })
+  assert.equal(row(easing), 'New · cubic-bezier(0.2, 0, 0, 1)')
+})

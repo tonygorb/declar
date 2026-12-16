@@ -2,7 +2,7 @@
 // and Add mode dialogs. Saving never writes the repo: it drafts a pending change, the same proposal an agent's edit is, which the
 // person then applies in Changes.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { addModeDraft, addTokenDraft, componentDraft, editTokenDraft, guidelineDraft, isEditable, parseValue, typographyParts, valueToText, type ComponentFields, type FontRole, type FontSource } from '../../shared/edits.ts'
+import { addModeDraft, addTokenDraft, componentDraft, editTokenDraft, guidelineDraft, isEditable, parseValue, shadowParts, typographyParts, valueToText, type ComponentFields, type FontRole, type FontSource } from '../../shared/edits.ts'
 import { list } from '../../shared/changes.ts'
 import { contrastPairs, ratioText } from '../../shared/contrast.ts'
 import { applyChanges, cssName, modesOf, resolveToken, type Draft, type System, type Token } from '../../shared/system.ts'
@@ -10,6 +10,8 @@ import { valueText, type TokenType } from '../../shared/tokens.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { FontField, ownFont } from './fonts.tsx'
+import { BezierEditor, BorderLines, curveOf, curves, MotionCard, motionOf, neighbors, RadiusTiles, ShadowCard, shadowOf, sizes, SpacingBars, systemDuration, Tile } from './previews.tsx'
+import { isCorner } from './specimens.tsx'
 import { Icon } from './icons.tsx'
 import { emptyIcon } from './pages.tsx'
 import { Spotlight, type Shown } from './spotlight.tsx'
@@ -291,12 +293,17 @@ function GuidelineEditor({ workspace, id, close, saved }: { workspace: Workspace
 export function AddTokenDialog({ workspace, area, close, saved }: { workspace: Workspace; area: Area; close: () => void; saved: (change?: string) => Promise<void> }) {
   const { system } = workspace
   const modes = modesOf(system)
-  const columns = modes.length ? modes : ['']
-  // Typography takes six kinds (build questions 16 Dec 19:25, sc-typography-add-types): a text style first, then its parts
-  const types = area === 'color' ? ['color'] : area === 'typography' ? typeKinds.map(([kind]) => kind) : ['dimension']
+  // Spacing, radius, elevation and motion take one value for every mode (sc-spacing-add, -radius-add, -elevation-add, -motion-add)
+  const single = area !== 'color' && area !== 'typography'
+  const columns = single ? [''] : modes.length ? modes : ['']
+  // Typography takes six kinds (build questions 16 Dec 19:25, sc-typography-add-types): a text style first, then its parts;
+  // Radius and borders a radius or a border width, Motion a duration or an easing (19:45)
+  const kindsOf = area === 'typography' ? typeKinds : area === 'radius' ? radiusKinds : area === 'motion' ? motionKinds : area === 'elevation' ? shadowKinds : []
+  const types = area === 'color' ? ['color'] : kindsOf.length ? kindsOf.map(([kind]) => kind) : ['dimension']
   const groups = [...new Set(tokensIn(system, area).map(([key]) => key.includes('.') ? key.slice(0, key.indexOf('.')) : '').filter(Boolean))]
   const [kind, setKind] = useState(types[0])
-  const [, type, role] = typeKinds.find(([k]) => k === kind) ?? [kind, kind as TokenType, undefined]
+  const [, type, role] = kindsOf.find(([k]) => k === kind) ?? [kind, kind as TokenType, undefined]
+  const [curve, setCurve] = useState('custom')
   const [parts, setParts] = useState<Record<string, string>>({})
   const [font, setFont] = useState<FontSource>()
   const families = useMemo(() => Object.entries(system.tokens).filter(([, token]) => token.type === 'fontFamily').map(([k]) => k), [system])
@@ -307,15 +314,18 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const key = (group ? group + '.' : '') + name.trim()
+  // One value: the first mode's, which every mode follows
+  const valueFor = (text: string | undefined) => single ? { [modes[0] ?? '']: text ?? '' } : values
+  const given = single ? valueFor(values['']) : values
   const attempt = useMemo(() => {
-    try { return { draft: addTokenDraft(system, { key, type, description: '', values, parts, font, role }), error: '' } } catch (e) { return { draft: undefined, error: name.trim() || Object.values(values).some(Boolean) || Object.values(parts).some(Boolean) ? (e as Error).message : '' } }
-  }, [system, key, type, values, name, parts, font, role])
+    try { return { draft: addTokenDraft(system, { key, type, description: '', values: given, parts, font, role }), error: '' } } catch (e) { return { draft: undefined, error: name.trim() || Object.values(values).some(Boolean) || Object.values(parts).some(Boolean) ? (e as Error).message : '' } }
+  }, [system, key, type, values, name, parts, font, role, single])
   // Say what is wrong once a value is in, or the name is taken; an empty form is not an error
-  const shownError = (type === 'typography' ? Object.values(parts).filter(v => v.trim()).length === typographyParts.length : Object.values(values).some(value => value.trim())) || /already exists/.test(attempt.error) ? attempt.error : ''
-  const title = area === 'color' ? 'Add color token' : area === 'typography' ? 'Add typography token' : 'Add ' + area + ' token'
-  const holder = type === 'color' ? 'Pick a color or a token' : role === 'letterSpacing' ? '0' : type === 'dimension' ? (role === 'fontSize' ? '16px' : '12px') : type === 'number' ? '1.5' : type === 'fontWeight' ? '500' : 'Geist, system-ui'
+  const shownError = (type === 'typography' || type === 'shadow' ? Object.values(parts).filter(v => v.trim()).length === (type === 'shadow' ? shadowParts.length : typographyParts.length) : Object.values(values).some(value => value.trim())) || /already exists/.test(attempt.error) ? attempt.error : ''
+  const title = area === 'color' ? 'Add color token' : area === 'radius' ? 'Add radius or border token' : 'Add ' + area + ' token'
+  const holder = type === 'duration' ? '200ms' : type === 'cubicBezier' ? '0.2, 0, 0, 1' : type === 'color' ? 'Pick a color or a token' : role === 'letterSpacing' ? '0' : type === 'dimension' ? (role === 'fontSize' ? '16px' : '12px') : type === 'number' ? '1.5' : type === 'fontWeight' ? '500' : 'Geist, system-ui'
   const pick = (mode: string) => type === 'color' ? swatchOf(system, values[mode] ?? '', mode || undefined) : undefined
-  const pretty = (value: string) => typeKinds.find(([k]) => k === value)?.[3] ?? value
+  const pretty = (value: string) => kindsOf.find(([k]) => k === value)?.[3] ?? value
   // The sample line (sc-typography-add-style, -size, -family-filled): the font as it is drawn
   const cssOf = (text: string | undefined, t: TokenType) => { const ref = /^\{(.+)\}$/.exec(text?.trim() ?? '')?.[1]; try { return ref ? valueText(t, resolveToken(system.tokens, ref).value, k => k, true) : text?.trim() ? valueText(t, parseValue(t, text), k => k, true) : undefined } catch { return undefined } }
   const sample: React.CSSProperties | undefined = type === 'typography' ? { fontFamily: cssOf(parts.fontFamily, 'fontFamily') ?? 'var(--sans)', fontSize: cssOf(parts.fontSize, 'dimension'), fontWeight: cssOf(parts.fontWeight, 'fontWeight') as React.CSSProperties['fontWeight'], lineHeight: cssOf(parts.lineHeight, 'number'), letterSpacing: cssOf(parts.letterSpacing, 'dimension') }
@@ -326,6 +336,8 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
   // Once a value is in, a text or ring color is measured on every surface, as in the panel
   const pairs = useMemo(() => { try { return attempt.draft && type === 'color' ? contrastPairs(applyChanges(system, attempt.draft.changes)).filter(pair => pair.fg === key) : [] } catch { return [] } }, [attempt.draft, system, key, type])
   const groupLabel = (g: string) => g[0].toUpperCase() + g.slice(1)
+  const bezier = type === 'cubicBezier' ? (() => { const typed = (values[''] ?? '').split(',').map(n => Number(n.trim())); return typed.length === 4 && typed.every(Number.isFinite) ? typed : undefined })() : undefined
+  const preview = useMemo(() => newPreview(system, area, kind, key, attempt.draft), [system, area, kind, key, attempt.draft])
   return <Dialog title={title} icon={area === 'color' ? 'palette' : undefined} width={460} close={close}>
     <div className="mv">
       <div className="fl2"><small>Group</small>{making
@@ -341,6 +353,18 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
         onPick={picked => { setParts({ ...parts, fontFamily: picked.token ? '{' + picked.token + '}' : picked.name }); setError('') }} />
       : <label className="fl2" key={part}><small>{label}</small><div className="in"><input value={parts[part] ?? ''} aria-label={label} spellCheck={false} placeholder={({ fontSize: '16px', fontWeight: '400', lineHeight: '1.5', letterSpacing: '0' } as Record<string, string>)[part]}
         onChange={event => { setParts({ ...parts, [part]: event.target.value }); setError('') }} /></div></label>)}{to - from === 1 && <span />}</div>)}</>
+    : type === 'shadow' ? <>{[[0, 2], [2, 4]].map(([from, to]) => <div className="mv" key={from}>{shadowParts.slice(from, to).map(([part, label]) =>
+      <label className="fl2" key={part}><small>{label}</small><div className="in"><input value={parts[part] ?? ''} aria-label={label} spellCheck={false} placeholder={part === 'offsetY' ? '4px' : part === 'blur' ? '12px' : '0'}
+        onChange={event => { setParts({ ...parts, [part]: event.target.value }); setError('') }} /></div></label>)}</div>)}
+      <label className="fl2"><small>Color</small><div className="in"><span className="esw" style={swatchOf(system, parts.color ?? '') ? { background: swatchOf(system, parts.color ?? '') } : undefined} />
+        <input value={parts.color ?? ''} aria-label="Color" spellCheck={false} placeholder="#00000029" onChange={event => { setParts({ ...parts, color: event.target.value }); setError('') }} /></div></label></>
+    : type === 'cubicBezier' ? <>
+      <div className="fl2"><small>Curve</small><Select label="Curve" value={curve} options={curves.map(([value, label]) => ({ value, label }))}
+        onChange={value => { setCurve(value); const preset = curves.find(([v]) => v === value)?.[2]; if (preset) setValues({ '': preset.join(', ') }); setError('') }} /></div>
+      <div className="bzr"><BezierEditor value={bezier ?? [0.2, 0, 0, 1]} onChange={next => { setValues({ '': next.join(', ') }); setCurve(curveOf(next)); setError('') }} />
+        <div className="bzv"><label className="fl2"><small>Values</small><div className="in"><input value={values[''] ?? ''} aria-label="Values" spellCheck={false} placeholder={holder}
+          onChange={event => { setValues({ '': event.target.value }); const typed = event.target.value.split(',').map(n => Number(n.trim())); if (typed.length === 4 && typed.every(Number.isFinite)) setCurve(curveOf(typed)); setError('') }} /></div></label>
+          <p className="note">Drag the handles or type the four values.</p></div></div></>
     : <div className={cx('mv', columns.length === 1 ? 'n1' : 'nm')}>{columns.map((mode, index) => type === 'fontFamily'
       ? <FontField key={mode} label={mode || 'Value'} placeholder={index ? 'Same as ' + columns[0] : 'Pick a font'} quiet={index > 0 && !values[mode]} value={values[mode] ? { name: values[mode] } : undefined}
         onPick={picked => { setValues({ ...values, [mode]: picked.name }); if (!index) setFont(picked.source); setError('') }} />
@@ -348,18 +372,61 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
       <div className="in">{type === 'color' && <span className="esw" style={pick(mode) ? { background: pick(mode) } : undefined} />}
         <input value={values[mode] ?? ''} onChange={event => { setValues({ ...values, [mode]: event.target.value }); setError('') }} spellCheck={false} aria-label={mode || 'Value'}
           placeholder={mode && mode !== columns[0] ? 'Same as ' + columns[0] : holder} /></div></label>)}</div>}
+    {preview}
     {sample && <div className="tsamp" style={sample}>{role === 'fontSize' ? 'The quick brown fox' : 'The quick brown fox jumps over the lazy dog'}</div>}
     {type === 'typography' && <p className="note">Each part takes a value or a token. A text style is the same in {list(columns.filter(Boolean)) || 'every mode'}.</p>}
     {fontNote && <p className="note">{fontNote}</p>}
     {pairs.length > 0 && <><div className="lbl" style={{ font: 'var(--type-label)', color: 'var(--ink-3)' }}>Contrast · {pairs[0].kind !== 'text' ? 'a ' + pairs[0].kind + ' needs 3' : 'text needs ' + pairs[0].need}</div>
       <div className="ctr2 cols" style={{ '--n': columns.length } as React.CSSProperties}><span className="h" />{columns.map(mode => <span className="h n" key={mode}>{mode}</span>)}
         {pairs.map(pair => <PairRow key={pair.bg} pair={pair} columns={columns} />)}</div></>}
-    {area !== 'typography' && <p className="note">{area === 'color' ? 'Contrast on each surface shows once a value is in. ' : ''}Saving makes a change you review.</p>}
+    {area === 'color' && <p className="note">Contrast on each surface shows once a value is in. Saving makes a change you review.</p>}
     {(error || shownError) && <p className="d-err">{error || shownError}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
       <button className="d-btn primary" disabled={!attempt.draft || busy} onClick={() => void save(workspace, attempt.draft, saved, setError, setBusy)}>Save as change</button></div>
   </Dialog>
 }
+
+const radiusKinds: [string, TokenType, FontRole | undefined, string][] = [['radius', 'dimension', undefined, 'Radius'], ['border', 'dimension', undefined, 'Border width']]
+const motionKinds: [string, TokenType, FontRole | undefined, string][] = [['duration', 'duration', undefined, 'Duration'], ['easing', 'cubicBezier', undefined, 'Easing']]
+const shadowKinds: [string, TokenType, FontRole | undefined, string][] = [['shadow', 'shadow', undefined, 'Shadow']]
+
+/** The new token among the tokens it sits between (build questions 16 Dec 17:25, 19:25, 19:45, 19:55): spacing bars, radius
+ *  tiles, border lines, the shadow card beside its nearest neighbor, an easing or a duration running beside its neighbor */
+function newPreview(system: System, area: Area, kind: string, key: string, draft: Draft | undefined) {
+  const change = draft?.changes[0], token = change?.kind === 'token' ? change.value ?? undefined : undefined
+  if (!token || !key) return null
+  const after = applyChanges(system, draft!.changes)
+  const keys = tokensIn(after, area).map(([k]) => k)
+  if (area === 'spacing' || area === 'radius') {
+    const shown = sizes(after, keys.filter(k => area === 'spacing' || (kind === 'border') !== isCorner(k)))
+    const fresh = shown.find(item => item.key === key)
+    if (!fresh) return null
+    const items = neighbors(shown, { ...fresh, fresh: true })
+    return area === 'spacing' ? <SpacingBars items={items} /> : kind === 'border' ? <BorderLines items={items} /> : <RadiusTiles items={items} />
+  }
+  if (area === 'elevation') {
+    const all = keys.filter(k => after.tokens[k].type === 'shadow').map(k => ({ key: k, ...shadowOf(after, k)!, blur: blurOf(after, k) }))
+    const fresh = all.find(item => item.key === key)!
+    const near = all.filter(item => item.key !== key).sort((a, b) => Math.abs(a.blur - fresh.blur) - Math.abs(b.blur - fresh.blur))[0]
+    const pair = [near, fresh].filter(Boolean).sort((a, b) => a!.blur - b!.blur) as typeof all
+    return <div className="ovg2 dlg">{pair.map(item => <Tile key={item.key} name={item.key + (item.key === key ? ' · new' : '')} small={item.text}><ShadowCard shadow={item.css} /></Tile>)}</div>
+  }
+  if (area === 'motion') {
+    const type = token.type, all = keys.filter(k => after.tokens[k].type === type).map(k => ({ key: k, ...motionOf(after, k)! }))
+    const fresh = all.find(item => item.key === key)
+    if (!fresh) return null
+    const distance = (item: typeof fresh) => type === 'duration' ? Math.abs((item.seconds ?? 0) - (fresh.seconds ?? 0)) : bezierDistance(item.easing, fresh.easing)
+    const near = all.filter(item => item.key !== key).sort((a, b) => distance(a) - distance(b))[0]
+    const runs = systemDuration(after)
+    const seconds = runs && type === 'cubicBezier' ? runs.seconds : 0.3
+    return <><div className="ovg2 dlg">{[near, fresh].filter(Boolean).map(item => <Tile key={item!.key} name={item!.key + (item!.key === key ? ' · new' : '')} small={item!.text}>
+      <MotionCard seconds={item!.seconds ?? seconds} easing={item!.easing ?? 'linear'} /></Tile>)}</div>
+      {type === 'cubicBezier' && near && runs && <p className="note">Both run {runs.text}, {Object.values(after.tokens).filter(t => t.type === 'duration').length === 1 ? 'the duration you have' : 'as ' + runs.key + ' does'}, so you see only the easing.</p>}</>
+  }
+  return null
+}
+const blurOf = (system: System, key: string) => { const layer = [system.tokens[key].value].flat()[0] as { blur?: { value?: number } }; return layer?.blur?.value ?? 0 }
+const bezierDistance = (a = '', b = '') => { const n = (text: string) => text === 'linear' ? [0, 0, 1, 1] : (text.match(/-?\d*\.?\d+/g) ?? []).map(Number); const [x, y] = [n(a), n(b)]; return x.reduce((sum, v, i) => sum + Math.abs(v - (y[i] ?? 0)), 0) }
 
 const typeKinds: [string, TokenType, FontRole | undefined, string][] = [['style', 'typography', undefined, 'Text style'], ['family', 'fontFamily', undefined, 'Font family'], ['weight', 'fontWeight', undefined, 'Font weight'],
   ['size', 'dimension', 'fontSize', 'Font size'], ['line', 'number', 'lineHeight', 'Line height'], ['letter', 'dimension', 'letterSpacing', 'Letter spacing']]

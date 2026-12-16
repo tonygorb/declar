@@ -17,13 +17,18 @@ mkdirSync(home, { recursive: true })
 const catalog = join(temp, 'fonts.json')
 writeFileSync(catalog, JSON.stringify({ google: ['Geist', 'Inter', 'Instrument Sans', ...Array.from({ length: 30 }, (_, i) => 'Sample Sans ' + (i + 1))], fontshare: ['General Sans', 'Satoshi'], mac: ['Avenir Next', 'Söhne', 'Söhne Mono'] }))
 const hex = h => ({ colorSpace: 'srgb', components: [1, 3, 5].map(i => Number((parseInt(h.slice(i, i + 2), 16) / 255).toFixed(4))) })
+const dim = n => ({ type: 'dimension', value: { value: n, unit: 'px' }, description: '' })
+const hexa = h => ({ ...hex(h), alpha: Number((parseInt(h.slice(7, 9), 16) / 255).toFixed(4)) })
 const repo = name => {
   const path = join(home, 'Projects', name)
   mkdirSync(join(path, '.declar'), { recursive: true })
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
   writeFileSync(join(path, '.declar/system.json'), JSON.stringify({ version: 2, name, description: '', modes: ['Light', 'Dark'], components: {}, guidelines: {}, tokens: {
     'surface.canvas': { type: 'color', value: hex('#F8F7F4'), modes: { Dark: hex('#1B1E1C') }, description: '' },
-    'font.ui': { type: 'fontFamily', value: 'Geist', description: '' }, 'font.code': { type: 'fontFamily', value: 'Geist Mono', description: '' } } }))
+    'font.ui': { type: 'fontFamily', value: 'Geist', description: '' }, 'font.code': { type: 'fontFamily', value: 'Geist Mono', description: '' },
+    'spacing.4': dim(16), 'spacing.6': dim(24), 'radius.control': dim(8), 'radius.panel': dim(12), 'border.2': dim(2),
+    'elevation.9': { type: 'shadow', value: { color: hexa('#1b221e32'), offsetX: dim(0).value, offsetY: dim(18).value, blur: dim(60).value, spread: dim(0).value }, description: '' },
+    'duration.base': { type: 'duration', value: { value: 0.9, unit: 's' }, description: '' }, 'easing.linear': { type: 'cubicBezier', value: [0, 0, 1, 1], description: '' } } }))
   return path
 }
 let step = '', shot
@@ -52,8 +57,8 @@ try {
     page.setDefaultTimeout(15000); shot = page
     const at = what => what + ' at ' + width
     const dialog = page.locator('.d-dialog')
-    const open = async () => {
-      await page.goto(url + '/#/p/' + id + '/typography/tokens'); await page.waitForTimeout(1000)
+    const open = async (where = 'typography/tokens') => {
+      await page.goto(url + '/#/p/' + id + '/' + where); await page.waitForTimeout(1000)
       await page.locator('button', { has: page.locator('.lt', { hasText: 'Add token' }) }).first().click()
       await dialog.waitFor()
     }
@@ -131,9 +136,74 @@ try {
     const size = await dialog.locator('.tsamp').evaluate(e => [e.textContent, getComputedStyle(e).fontSize, getComputedStyle(e).whiteSpace, getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage])
     expect(size[0] === 'The quick brown fox' && size[1] === '72px' && size[2] === 'nowrap' && /linear-gradient/.test(size[3]), at('sc-typography-add-size: the sample, ' + JSON.stringify(size)))
     await save(); await changeSays('New · 72px in Light and Dark', 'sc-change-new-size')
+
+    step = 'sc-spacing-add'
+    // sc-spacing-add: one value, the new token among its nearest neighbors, bars scaled to the largest shown
+    await open('spacing')
+    expect(await dialog.locator('h3').innerText() === 'Add spacing token' && !await dialog.getByRole('button', { name: 'Type', exact: true }).count(), at('sc-spacing-add: the title, and no type'))
+    expect((await dialog.locator('.fl2 > small').allInnerTexts()).join('|') === 'Group|Name|Value', at('sc-spacing-add: one Value field'))
+    await named('spacing.5'); await dialog.getByLabel('Value', { exact: true }).fill('20px')
+    const bars = await dialog.locator('.nb').evaluateAll(rows => rows.map(r => [r.children[0].textContent, r.children[1].textContent, r.classList.contains('on'), Math.round(r.children[2].getBoundingClientRect().width / r.children[2].parentElement.children[2].parentElement.getBoundingClientRect().width * 1000)]))
+    expect(bars.map(b => b[0] + ' ' + b[1]).join('|') === 'spacing.4 16px|spacing.5 20px|spacing.6 24px' && bars.map(b => b[2]).join() === 'false,true,false', at('sc-spacing-add: neighbors ' + JSON.stringify(bars)))
+    const widths = await dialog.locator('.nb .bar').evaluateAll(bs => bs.map(b => b.style.width))
+    expect(widths.map(parseFloat).join('|') === '66.7|83.3|100', at('sc-spacing-add: bars scale to the largest shown, ' + widths.join(' ')))
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '-spacing-' + width + '.png' })
+    await save(); await changeSays('New · 20px', 'sc-change-new-spacing')
+
+    step = 'sc-radius-add'
+    // sc-radius-add, -add-border: Radius or Border width; nearest neighbors by value (one below, one above, fewer at the ends)
+    await open('radius')
+    expect(await dialog.locator('h3').innerText() === 'Add radius or border token', at('sc-radius-add: the title'))
+    expect((await dialog.getByRole('button', { name: 'Type', exact: true }).innerText()).trim() === 'Radius', at('sc-radius-add: the type starts as Radius'))
+    await named('radius.pill'); await dialog.getByLabel('Value', { exact: true }).fill('999px')
+    const tiles = await dialog.locator('.nr').evaluateAll(ts => ts.map(t => t.querySelector('.n').textContent + ' ' + t.querySelector('small').textContent + (t.classList.contains('on') ? ' on' : '') + ' ' + t.querySelector('.box').style.borderRadius))
+    expect(tiles.join('|') === 'radius.panel 12px 12px|radius.pill 999px on 999px', at('sc-radius-add: tiles ' + JSON.stringify(tiles)))
+    await save(); await changeSays('New · 999px', 'sc-change-new-radius')
+    await open('radius'); await type('Border width'); await named('border.3'); await dialog.getByLabel('Value', { exact: true }).fill('3px')
+    const lines = await dialog.locator('.nb').evaluateAll(rows => rows.map(r => r.children[0].textContent + ' ' + r.children[1].textContent + ' ' + r.children[2].style.borderTopWidth))
+    expect(lines.join('|') === 'border.2 2px 2px|border.3 3px 3px', at('sc-radius-add-border: lines ' + JSON.stringify(lines)))
+    await save(); await changeSays('New · 3px', 'sc-change-new-border')
+
+    step = 'sc-elevation-tokens'
+    // sc-elevation-tokens, -add: tiles with the white card; X, Y, Blur, Spread, Color; the new card beside its nearest neighbor
+    await page.goto(url + '/#/p/' + id + '/elevation'); await page.waitForTimeout(1000)
+    const card = await page.locator('.ovg2 .ovk').evaluateAll(ks => ks.map(k => [k.querySelector('b').textContent, k.querySelector('small').textContent, k.querySelector('.shc')?.getBoundingClientRect().width, getComputedStyle(k.querySelector('.t')).height]))
+    expect(card.length === 1 && card[0][0] === 'elevation.9' && card[0][1] === '0 18px 60px #1b221e32' && (width === 390 || (card[0][2] === 96 && card[0][3] === '148px')), at('sc-elevation-tokens: tiles ' + JSON.stringify(card)))
+    await open('elevation')
+    expect(await dialog.locator('h3').innerText() === 'Add elevation token', at('sc-elevation-add: the title'))
+    await named('elevation.10')
+    for (const [label, value] of [['X', '0'], ['Y', '24px'], ['Blur', '64px'], ['Spread', '0'], ['Color', '#1b221e40']]) await dialog.getByLabel(label, { exact: true }).fill(value)
+    const pair = await dialog.locator('.ovk').evaluateAll(ks => ks.map(k => k.querySelector('b').textContent + ' / ' + k.querySelector('small').textContent + ' / ' + getComputedStyle(k.querySelector('.t')).height))
+    expect(pair.join('|') === 'elevation.9 / 0 18px 60px #1b221e32 / 104px|elevation.10 · new / 0 24px 64px #1b221e40 / 104px', at('sc-elevation-add: tiles ' + JSON.stringify(pair)))
+    if (process.env.SHOTS) { await page.waitForTimeout(800); await page.screenshot({ path: process.env.SHOTS + '-elevation-' + width + '.png' }) }
+    await save(); await changeSays('New · 0 24px 64px #1b221e40', 'sc-change-new-elevation')
+
+    step = 'sc-motion-tokens'
+    // sc-motion-tokens, -add: the card moves with the token; an easing at the system's duration; the curve editor
+    await page.goto(url + '/#/p/' + id + '/motion'); await page.waitForTimeout(1000)
+    const runs = await page.locator('.ovg2 .ovk').evaluateAll(ks => ks.map(k => [k.querySelector('b').textContent, k.querySelector('small').textContent, k.querySelector('.mvt').style.getPropertyValue('--t'), getComputedStyle(k.querySelector('.mvt i')).animationName]))
+    expect(runs.map(r => r.join(' ')).join('|') === 'duration.base 0.9s 1.29s mvx|easing.linear linear 1.29s mvx', at('sc-motion-tokens: tiles ' + JSON.stringify(runs)))
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '-tiles-' + width + '.png' })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    expect(await page.locator('.mvt i').first().evaluate(i => getComputedStyle(i).animationName) === 'none', at('sc-motion-tokens: the card stays still under reduced motion'))
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await open('motion'); await type('Easing'); await named('easing.out')
+    const curve = async () => (await dialog.getByRole('button', { name: 'Curve', exact: true }).innerText()).trim()
+    await dialog.getByRole('button', { name: 'Curve', exact: true }).click(); await page.locator('.d-smenu').getByRole('option', { name: 'Ease out', exact: true }).click()
+    expect(await dialog.getByLabel('Values', { exact: true }).inputValue() === '0, 0, 0.58, 1', at('sc-motion-add: a preset fills the values'))
+    const handle = await dialog.locator('.bzh[data-handle="1"]').boundingBox()
+    await page.mouse.move(handle.x + 6, handle.y + 6); await page.mouse.down(); await page.mouse.move(handle.x + 6 + 19.2, handle.y + 6, { steps: 4 }); await page.mouse.up()
+    expect(await curve() === 'Custom bezier' && Number((await dialog.getByLabel('Values', { exact: true }).inputValue()).split(',')[0]) > 0.1, at('sc-motion-add: dragging a handle makes it Custom bezier, ' + await dialog.getByLabel('Values', { exact: true }).inputValue()))
+    await dialog.getByLabel('Values', { exact: true }).fill('0.2, 0, 0, 1')
+    const cards = await dialog.locator('.ovk').evaluateAll(ks => ks.map(k => k.querySelector('b').textContent + ' / ' + k.querySelector('small').textContent + ' / ' + k.querySelector('.mvt').style.getPropertyValue('--e')))
+    expect(cards.join('|') === 'easing.linear / linear / linear|easing.out · new / cubic-bezier(0.2, 0, 0, 1) / cubic-bezier(0.2, 0, 0, 1)', at('sc-motion-add: tiles ' + JSON.stringify(cards)))
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '-motion-' + width + '.png' })
+    const said = await dialog.innerText()
+    expect(said.includes('Drag the handles or type the four values.') && said.includes('Both run 0.9s, the duration you have, so you see only the easing.'), at('sc-motion-add: the notes'))
+    await save(); await changeSays('New · cubic-bezier(0.2, 0, 0, 1)', 'sc-change-new-easing')
     await page.close()
   }
 } catch (error) { failures.push(step + ': ' + error.message.split('\n')[0]); if (process.env.SHOT && shot) await shot.screenshot({ path: process.env.SHOT }).catch(() => {}) }
 finally { await browser.close(); for (const server of servers) server.kill() }
 if (failures.length) { console.error(failures.map(f => '✗ ' + f).join('\n')); process.exit(1) }
-console.log('Typography Add token at 1440 and 390: text style, font family from Google Fonts and from this Mac, font size, and their change rows')
+console.log('Add token at 1440 and 390: Typography (text style, Google Fonts and Mac fonts, font size), Spacing, Radius and borders, Elevation and Motion, with their previews, tiles and change rows')

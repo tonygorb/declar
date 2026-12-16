@@ -16,6 +16,7 @@ import { css, cssFlat, keptIn, keptText, modesLine, plural, sameText, settingLab
 import { areas, go, type Area, type Route } from './route.ts'
 import { Dialog, PageHead, cx } from './shell.tsx'
 import { AddModeDialog, AddTokenDialog, Editor } from './editor.tsx'
+import { MotionCard, motionOf, ShadowCard, shadowOf, systemDuration, Tile } from './previews.tsx'
 import { ComponentPage, Components, GuidelinePage, Guidelines } from './areas-items.tsx'
 import { BorderTiles, EmptyRow, MotionTiles, ShadowTiles, bordersEmpty, elevationEmpty, motionEmpty, motionIn, shadowsIn } from './areas-code.tsx'
 import { useCode, whereOf } from './code.ts'
@@ -387,9 +388,9 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
     : [plural(entries.length + keptIn(system, area).length, 'token'), settingLine(variesBy(system, entries.map(([key]) => key))), area === 'radius' && !borderTokens ? 'no border tokens yet' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const empty = q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} />
     : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:' + area)} />
-  // Elevation and Motion are drawn by Declar's conversation for now: the dialog adds dimension tokens only
+  // Elevation and Motion get Add token once they hold tokens, as every area does (build questions 16 Dec 19:45)
   const tools = none && (area === 'elevation' || area === 'motion') ? undefined
-    : <Toolbar placeholder={'Search ' + (area === 'radius' ? 'radius and borders' : area)} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={!(p.readOnly || p.workspace.library) && (area === 'spacing' || area === 'radius') ? () => p.ui.setDialog('add-token:' + area) : undefined} add="Add token" />
+    : <Toolbar placeholder={'Search ' + (area === 'radius' ? 'radius and borders' : area)} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={!(p.readOnly || p.workspace.library) ? () => p.ui.setDialog('add-token:' + area) : undefined} add="Add token" />
   const kept = keptIn(system, area).filter(([key, item]) => matches(q, key, item.name ?? key, keptText(item.value)))
   const rowMenu = (key: string, close: () => void) => system.tokens[key] ? menu(key, close) : keptMenu(p, system.unread![key], key, close)
   const varied = new Map(groups.map(g => [g.name, variesBy(system, [...g.rows.map(([key]) => key), ...kept.filter(([key]) => nameOf(head(key)) === g.name).map(([key]) => key)])]))
@@ -401,11 +402,27 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
       {problem && <div className="d-banner"><Icon name="warning" size={14} /><span>{problem}</span></div>}
       {area === 'elevation' && none && !q ? <>{shadows.length > 0 ? <EmptyRow icon="stack" text={elevationEmpty(shadows)} action="Make tokens from them" onAction={() => void make()} busy={making} /> : <Empty icon="stack" text={elevationEmpty(shadows)} />}<ShadowTiles shadows={shadows} /></>
         : area === 'motion' && none && !q ? <>{motion.length > 0 ? <EmptyRow icon="wave-sine" text={motionEmpty(motion)} action="Draft motion tokens" onAction={() => void make()} busy={making} /> : <Empty icon="wave-sine" text={motionEmpty(motion)} />}<MotionTiles motion={code?.motion ?? []} /></>
+          : (area === 'elevation' || area === 'motion') && !kept.length && !q ? <TokenTiles system={system} keys={groups.flatMap(g => g.rows.map(([key]) => key))} onEdit={(p.readOnly || p.workspace.library) ? undefined : set} />
           : table}
       {area === 'radius' && !borderTokens && !q && borders.length > 0 && <>
         <div style={{ marginTop: 40 }} /><EmptyRow icon="square" text={bordersEmpty(borders, code!.borderPlaces, borders.map(b => ({ file: b.first.file })))} action="Make tokens from them" onAction={() => void make()} busy={making} />
         <BorderTiles borders={borders} where={where(borders.map(b => ({ file: b.first.file })))} /></>}
     </div></Frame>
+}
+
+// ---------- Elevation and Motion with tokens: a tile per token (sc-elevation-tokens, sc-motion-tokens; build questions 16 Dec
+// 19:55, 20:05): the white card with the shadow, or moving across its lane with the duration or the easing (an easing at the
+// system's duration), the name and value under it. A tile opens the token, as a row does.
+function TokenTiles({ system, keys, onEdit }: { system: System; keys: string[]; onEdit?: (key: string) => void }) {
+  const runs = systemDuration(system)
+  return <div className="ovg2">{keys.map(key => {
+    const shadow = system.tokens[key].type === 'shadow' ? shadowOf(system, key) : undefined, motion = shadow ? undefined : motionOf(system, key)
+    const card = shadow ? <ShadowCard shadow={shadow.css} /> : motion ? <MotionCard seconds={motion.seconds ?? runs?.seconds ?? 0.3} easing={motion.easing ?? 'linear'} /> : null
+    const small = shadow?.text ?? motion?.text ?? tokenValue(system.tokens[key])
+    const name = system.tokens[key].name ?? key
+    return onEdit ? <button type="button" className="ovk" key={key} onClick={() => onEdit(key)}><div className="t">{card}</div><b title={name}>{name}</b><small title={small}>{small}</small></button>
+      : <Tile key={key} name={name} small={small}>{card}</Tile>
+  })}</div>
 }
 
 // ---------- Typography, Overview: one specimen per family, then the type styles in use

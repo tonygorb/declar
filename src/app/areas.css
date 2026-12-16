@@ -311,3 +311,33 @@ a.ctile:hover { background: var(--inset); }
 .d-picker.fpk .it { width: 100%; border: 0; background: none; text-align: left; color: var(--ink); font: var(--type-body); cursor: pointer; }
 .d-picker.fpk .it:hover, .d-picker.fpk .it:focus-visible { background: var(--hover); outline: none; }
 .d-picker.fpk .it .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 4.12 Add token previews (build questions 16 Dec 17:25, 19:25, 19:45, 19:55): the new token in ink among its nearest neighbors */
+.nbr { display: grid; gap: var(--space-2); }
+.nbr .nb { display: grid; grid-template-columns: 120px 56px 1fr; align-items: center; font: var(--type-label); color: var(--ink-4); }
+.nbr .nb.on { color: var(--ink); }
+.nbr .nb > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nbr .bar { height: 12px; border-radius: 3px; background: currentColor; }
+.nbr .ln { display: block; width: 96px; height: 0; border-top-style: solid; border-top-color: currentColor; }
+.nrt { display: flex; gap: var(--space-6); }
+.nrt .nr { display: grid; gap: var(--space-1-5); width: 96px; font: var(--type-label); color: var(--ink-4); }
+.nrt .nr.on { color: var(--ink); }
+.nrt .nr .box { width: 64px; height: 64px; box-shadow: inset 0 0 0 1px currentColor; }
+.nrt .nr .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .nrt .nr small { color: var(--ink-3); }
+/* Elevation and Motion tiles (sc-elevation-tokens, sc-motion-tokens; 19:55, 20:05): a white card with the shadow; the same
+   card moving across a 200px lane, 16px from each side, pausing at the ends; still under reduced motion */
+.shc { display: block; width: 96px; height: 64px; border-radius: var(--radius-10, 10px); background: var(--object); }
+.mvt { position: relative; width: min(200px, calc(100% - 32px)); height: 40px; }
+.mvt i { position: absolute; left: 0; top: 0; width: 56px; height: 40px; border-radius: var(--radius-8, 8px); background: var(--object); box-shadow: 0 1px 2px #0000000f, 0 2px 8px #00000014; animation: mvx var(--t) infinite alternate; }
+@keyframes mvx { 0%, 15% { left: 0; animation-timing-function: var(--e); } 85%, 100% { left: calc(100% - 56px); } }
+@media (prefers-reduced-motion: reduce) { .mvt i { animation: none; } }
+div.ovk, button.ovk { cursor: default; } button.ovk { cursor: pointer; border: 0; background: none; padding: 0; text-align: left; color: inherit; font: inherit; }
+div.ovk:hover .t { background: var(--window); }
+button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-shadow: var(--focus); }
+/* In a dialog the tiles are 104px (19:30), two side by side */
+.d-dialog .ovg2.dlg { grid-template-columns: 1fr 1fr; } .d-dialog .ovg2.dlg .t { height: 104px; }
+/* The easing editor (19:55): the curve and the Values field side by side */
+.d-dialog .bzr { display: grid; grid-template-columns: auto 1fr; gap: var(--space-3); align-items: start; }
+.d-dialog .bzw { display: grid; place-items: center; background: var(--window); border-radius: var(--r-object); padding: var(--space-2) 0; }
+.d-dialog .bzw svg { display: block; overflow: visible; touch-action: none; } .d-dialog .bzh { cursor: grab; } .d-dialog .bzh:active { cursor: grabbing; }
+.d-dialog .bzv { display: grid; gap: var(--space-2); }

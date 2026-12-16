@@ -97,6 +97,16 @@ export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: 
 export const list = (items: string[]) => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0] ?? ''
 /** What a token gets in modes new to the system: "a brand_b_light value", or a plain list "a value in white, g10, g90 and g100" (recheck 96b6286, 4) */
 export const modeValue = (newModes: string[]) => newModes.length === 1 ? 'a ' + newModes[0] + ' value' : newModes.length ? 'a value in ' + list(newModes) : 'a new mode value'
+/** A shadow as the elevation frames write it: a zero length is 0, a spread of 0 is left out (sc-elevation-tokens, -add) */
+export function shadowText(value: unknown, ref: (key: string) => string = key => key): string {
+  const length = (sub: unknown) => isAlias(sub) ? ref(sub.slice(1, -1)) : (sub as { value: number }).value === 0 ? '0' : valueText('dimension', sub, ref)
+  return [value].flat().map(layer => {
+    if (isAlias(layer)) return ref(layer.slice(1, -1))
+    const s = layer as Record<string, unknown>
+    const spread = isAlias(s.spread) || (s.spread as { value: number } | undefined)?.value ? length(s.spread) : ''
+    return [s.inset ? 'inset' : '', length(s.offsetX), length(s.offsetY), length(s.blur), spread, isAlias(s.color) ? ref(s.color.slice(1, -1)) : valueText('color', s.color, ref)].filter(Boolean).join(' ')
+  }).join(', ')
+}
 /** A new token's row (4.12 Add token frames): a text style by its parts; a font by where it comes from; a value the Add dialog
  *  took per mode and that is the same in each, "in Light and Dark" (sc-change-new-size); otherwise its values. */
 function newLine(system: Pick<System, 'modes' | 'settings'>, token: Token, id: string) {
@@ -111,6 +121,7 @@ function newLine(system: Pick<System, 'modes' | 'settings'>, token: Token, id: s
     const name = [value as string | string[]].flat()[0]
     return name + (source === 'mac' ? ', installed on this Mac · falls back to system-ui' : ', from ' + (source === 'google' ? 'Google Fonts' : 'Fontshare') + ' · the exported CSS loads it')
   }
+  if (token.type === 'shadow' && !isAlias(value)) return shadowText(value)
   const line = valuesLine(system, token, id), modes = modesOf(system)
   const perMode = areaOf(id, token) === 'Typography'
   return perMode && !isAlias(value) && modes.length > 1 && modes.every(m => shown(token, m) === shown(token, modes[0])) && line === shown(token, modes[0]) ? line + ' in ' + list(modes) : line
