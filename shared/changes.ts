@@ -237,6 +237,7 @@ export function statusOf(proposals: Tracked[], item: Tracked): { label: string; 
   // Pushed as version 1 when Publish created the repo (D073): no pull request
   if (item.published?.state === 'merged' && !item.published.number) return { label: 'Published · version 1', cls: 'applied', icon: 'git-commit', group: 'published' }
   if (item.published?.state === 'merged') return { label: 'Merged · PR #' + item.published.number, cls: 'applied', icon: 'git-merge', group: 'published' }
+  if (item.published?.state === 'closed') return { label: 'Closed · PR #' + item.published.number, cls: 'applied', icon: 'git-pull-request', group: 'applied' }
   if (item.published) return { label: 'Published · PR #' + item.published.number, cls: 'applied', icon: 'git-pull-request', group: 'published' }
   const v = versionOf(proposals, item.id)
   return { label: 'Applied' + (v ? ' · version ' + v : ''), cls: 'applied', icon: 'check-circle', group: 'applied' }
@@ -251,8 +252,10 @@ export function changesLine(proposals: Tracked[], synced?: string) {
   const at = (item: Tracked) => item.decided ?? item.created
   const latest = proposals.filter(item => item.status === 'applied').sort((a, b) => at(b).localeCompare(at(a)))[0]
   const out = latest?.published
-  if (!unpublished && !count(item => item.status === 'pending') && out && out.state !== 'closed') {
+  if (!unpublished && !count(item => item.status === 'pending') && out) {
     const v = 'Version ' + Math.max(1, 1 + count(item => item.status === 'applied' && item.base !== 'empty'))
+    // Closed without merging (sc-publish-closed): still applied here, Publish on
+    if (out.state === 'closed') return v + ' · PR #' + out.number + ' closed, not merged'
     if (!out.number) return v + ' · on GitHub as ' + out.url.replace(/^https:\/\/github\.com\//, '')
     return [v, (out.state === 'merged' ? 'merged' : 'published') + ' as PR #' + out.number, out.state === 'merged' && synced ? 'up to date with ' + synced : ''].filter(Boolean).join(' · ')
   }

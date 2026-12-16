@@ -73,9 +73,11 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
     action = <button className="d-btn primary" disabled={busy || (!files.length && !lines)} aria-busy={busy || undefined} onClick={() => void go()}>{busy && <span className="spn" />}{'Update #' + preview.open!.number}</button>
   } else {
     const behind = preview.behind > 0
-    lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{preview.slug}</b><small>Draft pull request into {preview.base}{behind ? '' : ' · up to date'}</small></div>
-      {behind && <span className="rs"><Icon name="arrows-clockwise" size={14} />{plural(preview.behind, 'commit')} behind</span>}</div>
+    lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{preview.slug}</b><small>Draft pull request into {preview.base}{behind || preview.ahead ? '' : ' · up to date'}</small></div>
+      {behind && <span className="rs"><Icon name="arrows-clockwise" size={14} />{plural(preview.behind, 'commit')} behind</span>}
+      {!!preview.ahead && <span className="rs"><Icon name="git-commit" size={14} />{plural(preview.ahead, 'commit')} not on GitHub</span>}</div>
     if (behind && preview.conflict.length) note = <Banner icon="x-circle" text={preview.base + ' changed ' + preview.conflict.join(' and ') + ' on the same lines. Nothing was merged.'} action="Ask Declar to redraft" onAction={() => { close(); onRedraft('Redraft “' + preview.title + '” on the latest ' + preview.base + '.') }} />
+    else if (preview.ahead) note = <div className="pnote">{preview.base + ' here has ' + plural(preview.ahead, 'commit') + ' that ' + (preview.ahead === 1 ? 'isn’t' : 'aren’t') + ' on GitHub yet. The pull request takes ' + (preview.ahead === 1 ? 'it' : 'them') + ' along with the change.'}</div>
     else if (behind) note = <div className="pnote">{preview.base + ' moved since you updated. ' + (preview.behind === 1 ? 'The new commit ' : 'The new commits ') + (preview.touching.length ? 'edit' + (preview.behind === 1 ? 's ' : ' ') + preview.touching.join(' and ') + ' elsewhere' : (preview.behind === 1 ? 'doesn’t' : 'don’t') + ' touch ' + files.map(f => f.path).join(' or ')) + ', so Publish brings ' + (preview.behind === 1 ? 'it' : 'them') + ' in first.'}</div>
     action = <button className="d-btn primary" disabled={busy || !files.length || !title.trim() || preview.conflict.length > 0} onClick={() => void go()}>
       {busy ? <span className="spn" /> : <Icon name={behind ? 'arrows-clockwise' : 'git-pull-request'} size={14} />}{behind ? 'Update and publish' : 'Create draft PR'}</button>

@@ -28,6 +28,8 @@ if (a === 'api' && b === 'user') console.log('tester')
 else if (a === 'api' && b === 'user/orgs') console.log((state.orgs ?? []).join('\n'))
 else if (a === 'repo' && b === 'view' && !args.includes('nameWithOwner,isPrivate,viewerPermission')) console.log('main')
 else if (a === 'pr' && b === 'create') {
+  // state.failCreate: the branch is pushed but GitHub doesn't create the pull request (sc-publish-half)
+  if (state.failCreate) fail('GraphQL: Something went wrong while executing your query. (createPullRequest)')
   const slug = flag('--repo'), number = state.next++
   const url = 'https://github.com/' + slug + '/pull/' + number
   state.prs.push({ number, url, title: flag('--title'), body: flag('--body'), headRefName: flag('--head'), baseRefName: flag('--base'), state: 'OPEN', isDraft: args.includes('--draft') })

@@ -5,7 +5,7 @@
 import { DiffCode } from './code-block.tsx'
 import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, touches, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
+import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, touches, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { request } from '../api.ts'
@@ -294,7 +294,11 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
   // A type scale's card names the change, not its first token (sc-check-type-scale)
   const stage = useMemo(() => scaleOf(proposal) ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
   const rows = describe(workspace.system, proposal)
-  const st = statusOf(workspace.proposals, proposal)
+  // The card says what the change did here: "Applied · version 3" stays after it goes out (sc-after-pr, sc-publish-focus-done,
+  // -merged); Changes and the change page say where it is on GitHub
+  const status = statusOf(workspace.proposals, proposal)
+  const v = applied ? versionOf(workspace.proposals, proposal.id) : undefined
+  const st = applied && proposal.published ? { ...status, label: 'Applied' + (v ? ' · version ' + v : '') } : status
   // A revert is drawn as the two colors side by side: what it reads now, and what it brings back
   const reverted = !!proposal.revertOf
   const [l1, l2] = applied ? ['Before', 'Now'] : reverted ? ['Now', 'Reverted'] : ['Now', 'After']

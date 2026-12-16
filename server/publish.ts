@@ -29,6 +29,8 @@ export type PublishPreview = {
   title: string; files: PublishFile[]; proposals: string[]; open?: OpenPr; openFiles?: PublishFile[]; blocked?: Blocked; digest: string
   /** Lines for the open pull request's description that its body doesn't have yet (prNotes, sc-publish-update) */
   notes?: string[]
+  /** Commits on this checkout's main that aren't on GitHub yet (sc-publish-local-commits): the pull request takes them along */
+  ahead?: number
   /** D073: a system's own folder that isn't on GitHub yet. Publish creates the repo and pushes version 1. */
   newRepo?: { owner: string; name: string }
 }
@@ -51,7 +53,7 @@ export async function signedIn(repo: Repo): Promise<Blocked | undefined> {
 }
 
 /** Applied changes that haven't gone out in a pull request yet, oldest first. */
-export const unpublished = (proposals: Proposal[]) => proposals.filter(item => item.status === 'applied' && !item.published).sort((a, b) => (a.decided ?? a.created).localeCompare(b.decided ?? b.created))
+export const unpublished = (proposals: Proposal[]) => proposals.filter(item => item.status === 'applied' && (!item.published || item.published.state === 'closed')).sort((a, b) => (a.decided ?? a.created).localeCompare(b.decided ?? b.created))
 
 export function parseDiff(text: string) {
   const lines: DiffLine[] = []
@@ -164,7 +166,12 @@ export async function previewPublish(repo: Repo): Promise<PublishPreview> {
   const preview: PublishPreview = { ...empty, slug, base, head, upstream }
   if (upstream !== head) {
     const ancestor = await git(repo.path, 'merge-base', '--is-ancestor', head, upstream).then(() => true, () => false)
-    if (!ancestor) return { ...preview, blocked: { reason: 'diverged', text: 'This checkout has commits that aren’t on ' + base + '. Publish starts from the latest ' + base + ', so switch to it first.' } }
+    // Commits here that aren't on GitHub yet, on top of main: the pull request carries them (sc-publish-local-commits)
+    const ahead = !ancestor && await git(repo.path, 'merge-base', '--is-ancestor', upstream, head).then(() => true, () => false)
+    if (ahead) preview.ahead = Number(await git(repo.path, 'rev-list', '--count', upstream + '..' + head))
+    else if (!ancestor) return { ...preview, blocked: { reason: 'diverged', text: 'This checkout has commits that aren’t on ' + base + '. Publish starts from the latest ' + base + ', so switch to it first.' } }
+  }
+  if (upstream !== head && !preview.ahead) {
     preview.behind = Number(await git(repo.path, 'rev-list', '--count', head + '..' + upstream))
     const moved = (await git(repo.path, 'diff', '--name-only', head, upstream)).split('\n').filter(Boolean)
     preview.touching = (await declarDirty(repo)).filter(path => moved.includes(path))
@@ -375,7 +382,7 @@ export async function publish(repo: Repo, input: { title: string; digest: string
     // Only the description changes: no branch, no commit (sc-publish-update)
     if (files.length) try {
       if (update) await git(repo.path, 'fetch', '--no-tags', 'origin', 'refs/heads/' + branch)
-      await git(repo.path, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', checkout, update ? 'FETCH_HEAD' : preview.upstream!)
+      await git(repo.path, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', checkout, update ? 'FETCH_HEAD' : preview.ahead ? preview.head! : preview.upstream!)
       created = true
       for (const file of files) {
         const target = resolve(checkout, file.path)
@@ -409,7 +416,7 @@ export async function publish(repo: Repo, input: { title: string; digest: string
     }
     markPublished(repo, preview.proposals, { number, url, state: 'open', branch })
     const text = update && !files.length ? 'Updated pull request #' + number + '’s description: ' + notes.join('; ') + '. The code doesn’t change.'
-      : (update ? 'Updated pull request #' + number + ' with ' : 'Opened draft pull request #' + number + ' with ') + filesSentence(files) + (notes.length ? ', and its description' : '') + '. Nothing changes on ' + preview.base + ' until you merge it.'
+      : (update ? 'Updated pull request #' + number + ' with ' : 'Opened draft pull request #' + number + ' with ') + (!update && preview.ahead ? 'your ' + plural(preview.ahead, 'commit') + ' and ' : '') + filesSentence(files) + (notes.length ? ', and its description' : '') + '. Nothing changes on ' + preview.base + ' until you merge it.'
     const thread = say(repo, input.thread, [{ role: 'user', text: 'Publish it.' }, {
       // How long Publish took, beside Declar's name like a run's (sc-publish-focus-done: "9s")
       role: 'assistant', text, seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), next: [{ icon: 'arrow-square-out', label: 'Open on GitHub', action: 'url:' + url }, ...(update ? [] : [{ icon: 'git-pull-request', label: 'Ready for review', action: 'ready:' + number }])]
@@ -438,6 +445,9 @@ export async function pullRequestState(repo: Repo) {
   const state = pr.state === 'MERGED' ? 'merged' as const : 'closed' as const
   setPublishedState(repo, pending.number, state)
   savePublication(repo, { ...pending, merged: true })
+  // Closed without merging (sc-publish-closed): the change is still applied here, so Publish carries it again
+  if (state === 'closed') say(repo, pending.thread, [{ role: 'assistant', text: 'PR #' + pending.number + ' was closed without merging. Your change is still applied here, so you can publish it again.', at: new Date().toISOString(),
+    next: [{ icon: 'git-pull-request', label: 'Publish', action: 'publish' }, ...(pending.url ? [{ icon: 'arrow-square-out', label: 'Open PR #' + pending.number, action: 'url:' + pending.url }] : [])] }], 'Publish to GitHub')
   if (state === 'merged') {
     const preview = await previewPublish(repo).catch(() => undefined)
     const behind = preview?.behind ?? 0
