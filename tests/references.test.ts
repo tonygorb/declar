@@ -133,7 +133,8 @@ test('a draft that uses a site’s own font is named in the reply; an open font 
 
 test('a hostile page can’t make reading it slow: unclosed tags, comments and braces are read in one pass', () => {
   const started = Date.now()
-  extractFacts('https://example.com/', '<style>'.repeat(200000) + '<title>'.repeat(200000), ['/*'.repeat(500000), 'a'.repeat(3_000_000), '@font-face'.repeat(200000)])
+  extractFacts('https://example.com/', '<style>'.repeat(200000) + '<title>'.repeat(200000), ['/*'.repeat(500000), 'a'.repeat(3_000_000), '@font-face'.repeat(200000),
+    '.x{' + '-'.repeat(1_000_000) + '}', '.y{--font' + '-'.repeat(1_000_000) + '}', '.z{font:1px' + ' '.repeat(1_000_000) + '!}', '.w{font-family:a' + ' '.repeat(1_000_000) + 'b}', '.v{font:' + '1'.repeat(1_000_000) + '}'])
   assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms')
 })
 

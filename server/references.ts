@@ -102,13 +102,16 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
   const themeOf = (selector: string) => /\bdark\b/i.test(selector) ? 'dark' : /\blight\b/i.test(selector) ? 'light' : undefined
   for (const { selector, body } of rules) {
     if (decoration.test(selector)) continue
-    for (const m of body.matchAll(/(--[\w-]+)\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|oklch\([^)]*\))\s*(?:;|$)/gi)) {
+    // Declarations split without a regex: a pattern over the whole body took 33 s on a 1 MB run of dashes
+    for (const { prop, value } of declarations(body)) {
+      if (!/^--[\w-]+$/.test(prop) || !/^(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|oklch\([^)]*\))$/i.test(value)) continue
+      const name = prop
       // At most 5,000 distinct names, so a huge sheet can't make the ranking below slow
-      if (!colorVariables.has(m[1]) && colorVariables.size < 5000) colorVariables.set(m[1], m[2])
+      if (!colorVariables.has(name) && colorVariables.size < 5000) colorVariables.set(name, value)
       const theme = themeOf(selector)
-      if (theme && !themes[m[1]] && Object.keys(themes).length < 5000) themes[m[1]] = theme
-      const hex = hexOf(m[2])
-      if (hex) { bump(colors, hex); if (!sources.get(hex)?.startsWith('--')) sources.set(hex, m[1]); if (!declared.has(m[1])) declared.set(m[1], hex) }
+      if (theme && !themes[name] && Object.keys(themes).length < 5000) themes[name] = theme
+      const hex = hexOf(value)
+      if (hex) { bump(colors, hex); if (!sources.get(hex)?.startsWith('--')) sources.set(hex, name); if (!declared.has(name)) declared.set(name, hex) }
     }
   }
   // Every color variable the site declares, the most referenced first, up to 150: linear.app declares 102, and the one it calls
@@ -164,6 +167,28 @@ const roleOf = (where: string): Font['role'] =>
   : /display|heading|headline|title|(^|[^\w-])h[1-6](?![\w-])/i.test(where) ? 'display'
   : /body|text|copy|base|sans|primary|regular|default|main|font-?family$|(^|[^\w-])(html|body|:root|p)(?![\w-])/i.test(where) ? 'body' : undefined
 
+/** A rule body's declarations, split without a regex, each at most 2,000 characters (a longer one is no font a page sets):
+ *  a remote page's CSS is never matched with a pattern that could take quadratic time. */
+function declarations(body: string) {
+  const out: { prop: string; value: string }[] = []
+  for (const decl of body.split(';')) {
+    const at = decl.indexOf(':')
+    if (at === -1 || decl.length > 2000) continue
+    let value = decl.slice(at + 1).trim()
+    if (value.toLowerCase().endsWith('!important')) value = value.slice(0, -10).trim()
+    out.push({ prop: decl.slice(0, at).trim(), value })
+  }
+  return out
+}
+/** The family list in a font shorthand: the words after the size and any /line-height (500 16px/1.5 "Inter", sans-serif) */
+function shorthandFamily(value: string) {
+  const words = value.split(/\s+/), size = words.findIndex(word => /^[\d.]+(px|rem|em|%|pt|vw|vh)(\/|$)/i.test(word))
+  if (size === -1) return undefined
+  let rest = words.slice(size + 1)
+  if (!words[size].includes('/') && rest[0]?.startsWith('/')) rest = rest[0] === '/' ? rest.slice(2) : rest.slice(1)
+  return rest.join(' ') || undefined
+}
+
 /** The font families a page sets, the most used first, up to 5. A family counts each time a rule sets it, directly or through a
  *  custom property: studio.example writes font-family:var(--font-display) 30 times and "Season Mix" once, inside --font-display.
  *  The families an @font-face rule declares are not uses. */
@@ -171,8 +196,8 @@ function readFonts(css: string, html: string, all: { selector: string; body: str
   const faces = all.filter(rule => /^@font-face$/i.test(rule.selector)), rules = all.filter(rule => !/^@/.test(rule.selector) || /^@(media|supports|layer|container)/i.test(rule.selector))
   // Custom properties that hold a font stack (--font-body: "Season Sans", ui-sans-serif, sans-serif)
   const stacks = new Map<string, string>()
-  for (const { body } of rules) for (const m of body.matchAll(/(--[\w-]*(?:font|family|typeface)[\w-]*)\s*:\s*([^;}]+)/gi)) {
-    if (!/size|weight|feature|variation|leading|tracking|line|style|smooth|optical|stretch/i.test(m[1]) && !stacks.has(m[1])) stacks.set(m[1], m[2].replace(/\s*!important\s*$/i, '').trim())
+  for (const { body } of rules) for (const decl of declarations(body)) {
+    if (decl.prop.startsWith('--') && /font|family|typeface/i.test(decl.prop) && !/size|weight|feature|variation|leading|tracking|line|style|smooth|optical|stretch/i.test(decl.prop) && !stacks.has(decl.prop)) stacks.set(decl.prop, decl.value)
   }
   // A stack read through its custom properties, a few levels deep; the property that names the family is its source
   const resolve = (stack: string, depth = 0): { stack: string; via?: string } => {
@@ -183,8 +208,12 @@ function readFonts(css: string, html: string, all: { selector: string; body: str
     return { stack: found.stack, via: found.via ?? (inner ? m[1] : undefined) }
   }
   const found = new Map<string, Font>(), byName = new Set<string>()
-  const use = (rawStack: string, where: string) => {
-    const { stack, via } = resolve(rawStack)
+  const use = (rawStack: string, where: string, shorthand = false) => {
+    // A font shorthand: the family follows the size, written out (font: 500 16px/1.5 var(--font-body)) or held in a custom
+    // property (GitHub's --text-body-shorthand-small); a var() that holds only a family list (font: var(--font-display)) is that list
+    const written = shorthand ? shorthandFamily(rawStack) : undefined
+    const resolved = resolve(written ?? rawStack), via = resolved.via
+    const stack = shorthand && !written ? shorthandFamily(resolved.stack) ?? (via ? resolved.stack : '') : resolved.stack
     const listed = familiesOf(stack)[0], first = listed && systemUi.test(listed) ? 'system-ui' : listed
     if (!first || /^var\(|[<>\\]/i.test(first) || keywords.test(first) || iconFont.test(first)) return
     const name = openFont(first) ?? first, key = name.toLowerCase()
@@ -200,13 +229,12 @@ function readFonts(css: string, html: string, all: { selector: string; body: str
   for (const { selector, body } of rules) {
     // KaTeX and MathJax set their own math fonts: a library's, not the site's
     if (decoration.test(selector) || /katex|mathjax|mjx-/i.test(selector)) continue
-    const where = selector.split(',')[0].trim()
-    for (const decl of body.split(';')) {
-      const at = decl.indexOf(':'), prop = decl.slice(0, at).trim().toLowerCase(), value = decl.slice(at + 1).replace(/\s*!important\s*$/i, '').trim()
-      if (at === -1) continue
-      if (prop === 'font-family') use(value, where)
-      // The font shorthand: the family follows the size (font: 500 16px/1.5 "Inter", sans-serif)
-      else if (prop === 'font') { const m = /(?:^|\s)[\d.]+(?:px|rem|em|%|pt|vw|vh)(?:\s*\/\s*[\w.%]+)?\s+(.+)$/i.exec(value) ?? /^(var\(--[^)]*\))$/i.exec(value); if (m) use(m[1], where) }
+    const where = selector.split(',')[0].trim().slice(0, 200)
+    for (const { prop, value } of declarations(body)) {
+      const name = prop.toLowerCase()
+      if (name === 'font-family') use(value, where)
+      // The font shorthand: the family follows the size (font: 500 16px/1.5 "Inter", sans-serif), or it is one var()
+      else if (name === 'font') use(value, where, true)
     }
   }
   // Google Fonts links name their families in the URL: css2 repeats family= for each one, the old css API joins them with |
