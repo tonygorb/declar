@@ -49,9 +49,10 @@ a.sitem { display: block; color: inherit; }
 .pfl > .pfw { min-width: 0; }
 .ckl .pf b, .pfw .pf b { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
 .ckl .pf small, .pfw .pf small { flex-shrink: 2; }
-/* Needs you rows (sc-overview): one line each. The title ellipsizes after the meta has; the button never wraps (16 Dec 15:25) */
+/* Needs you rows (sc-overview): one line each. As the frame draws, the meta fills the row (flex: 1), so the button sits at its
+   right edge; from a zero basis it gives way first, and the title ellipsizes only once the meta is gone (16 Dec 15:25, 15:50) */
 .pfw.nyr .pf { min-width: 0; } .pfw.nyr .pf b { white-space: nowrap; flex: 0 1 auto; }
-.pfw.nyr .pf small { flex: 0 1000 auto; min-width: 0; }
+.pfw.nyr .pf small { flex: 1 1 0; min-width: 0; }
 .pfw.nyr .pf .d-btn { flex: none; white-space: nowrap; max-width: 50%; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 28px; }
 /* On a phone the rows keep phone-overview's two lines (title, then meta), each one line, cut with an ellipsis */
 .phone .ovn .pfw.nyr .pf b, .phone .ovn .pfw.nyr .pf small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
