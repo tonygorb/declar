@@ -1,6 +1,6 @@
 // Start from references (D045, design flow "Start from references"): add links and images, Declar drafts ONE system as one pending
 // change, shown as the system it would be on the project Overview. Markup follows tools/refs.py and tools/figma_import.py (workstage).
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { applyChanges, type Proposal } from '../../shared/system.ts'
 import type { Reference, Repo, Workspace } from '../../shared/workspace.ts'
 import { Overview, ago } from './pages.tsx'
@@ -172,11 +172,22 @@ export function ReferencesDialog({ initial, seed, close, onBack, onDraft }: { in
 // ---------- 2 · Declar at work (workstage): the page while the draft is made. Steps are the references Declar read, as it reads them.
 export type StagePill = { icon: string; label: string; state: '' | 'd' | 'n' | 'e' }
 /** The one quiet "Declar at work" stage (figma_import.py workstage), shared by every flow that works before a proposal exists. */
+/** The stage's status line holds one box the width of the stage, so new words (Reading, then Drafting) never move it or what is
+ *  around it; the words cross-fade in --dur-fast, the old ones out as the new ones come in (16 Dec 14:26). */
+function StageLine({ line, still }: { line: string; still?: boolean }) {
+  const [now, setNow] = useState({ text: line, key: 0 })
+  const [gone, setGone] = useState<{ text: string; key: number }>()
+  useLayoutEffect(() => { if (line !== now.text) { setGone(now); setNow({ text: line, key: now.key + 1 }) } }, [line, now])
+  useEffect(() => { if (!gone) return; const timer = setTimeout(() => setGone(undefined), 120); return () => clearTimeout(timer) }, [gone])
+  return <p className={cx('ws-line ws-say', still && 'still')}>
+    {gone && <span key={'o' + gone.key} className="out" aria-hidden>{gone.text}</span>}
+    <span key={'n' + now.key} className={now.key ? 'in' : undefined}>{now.text}</span></p>
+}
 export function WorkStage({ sources, line, meta, pills, still }: { sources: ReactNode[]; line: string; meta: ReactNode; pills: StagePill[]
   /** Waiting on you or on the app, not working: no moving dot, the line in plain ink (sc-adopt-permission, sc-adopt-wont-start) */ still?: boolean }) {
   return <div className="ws"><div className="ws-flow"><div className="ws-src">{sources.map((source, i) => <span key={i}>{source}</span>)}</div>
     <span className="ws-wire">{!still && <i />}</span><span className="ws-dm"><Icon name="logo" size={20} /></span></div>
-    <p className={still ? 'ws-line still' : 'ws-line'}>{line}</p><div className="ws-meta">{meta}</div>
+    <StageLine line={line} still={still} /><div className="ws-meta">{meta}</div>
     {!!pills.length && <div className="ws-steps">{pills.map((pill, i) => <span key={i} className={pill.state}>{pill.state === 'd' ? <span className="ck"><Icon name="check-circle" size={14} /></span> : pill.state === 'e' ? <Icon name="x-circle" size={14} /> : pill.state === 'n' ? <i className="spn" /> : <Icon name={pill.icon} size={14} />}{pill.label}</span>)}</div>}</div>
 }
 /** Whether the references show shadows: a link's own facts say so; until they are read, any link might; a picture measures a palette only. */

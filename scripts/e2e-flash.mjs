@@ -32,7 +32,8 @@ try {
       const frame = () => {
         const body = document.querySelector('main .body'), ws = document.querySelector('.ws')
         w.__frames.push({ at: performance.now(), first: !!document.querySelector('.ob'), page: !!document.querySelector('main.page'), empty: !!body && !body.children.length && !document.querySelector('.ob'),
-          stage: !!ws, classed: !!ws && !!document.querySelector('.d.f-references-working'), draft: !!document.querySelector('h1') && !!document.querySelector('.ovs') })
+          stage: !!ws, classed: !!ws && !!document.querySelector('.d.f-references-working'), draft: !!document.querySelector('h1') && !!document.querySelector('.ovs'),
+          line: ws?.querySelector('.ws-line > span:not(.out)')?.textContent ?? '', box: (r => r ? [r.left, r.top, r.width, r.height].map(Math.round).join(',') : '')(ws?.querySelector('.ws-line')?.getBoundingClientRect()) })
         requestAnimationFrame(frame)
       }
       requestAnimationFrame(frame)
@@ -54,8 +55,12 @@ try {
     if (!after.some(f => f.stage)) failures.push('References: the stage never showed')
     if (empty.length) failures.push('References: ' + empty.length + ' frame(s) of the empty Overview between the first run, the stage and the draft')
     if (bare.length) failures.push('References: ' + bare.length + ' frame(s) of the stage without its page class (f-references-working)')
-    // The status line's own words change (Reading, Drafting) and re-center it; the stage around it and the page must hold still
-    const moved = shifts.filter(s => s.at >= sent && s.on.some(on => /^ws-(flow|steps|meta|src)|^ws$|(^| )body( |$)/.test(on)))
+    // Nothing moves: the stage, its status line as its words change (Reading, then Drafting: 16 Dec 14:26), and the page
+    const moved = shifts.filter(s => s.at >= sent && s.on.some(on => /^ws|(^| )body( |$)/.test(on)))
+    const said = after.map(f => f.line).filter((line, i, all) => line && line !== all[i - 1])
+    if (!said.includes('Drafting the system')) failures.push('References: the status line never said Drafting the system: ' + JSON.stringify(said))
+    const boxes = [...new Set(after.filter(f => f.box).map(f => f.box))]
+    if (boxes.length > 1) failures.push('References: the status line’s box changed: ' + JSON.stringify(boxes))
     if (moved.length) failures.push('References: the stage or the page moved: ' + JSON.stringify(moved.map(s => ({ value: +s.value.toFixed(4), on: s.on }))))
     await page.close(); server.kill()
   }

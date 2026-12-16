@@ -75,3 +75,12 @@ a.sitem { display: block; color: inherit; }
 /* Use a running URL (sc-adopt-url): the address field and Capture are both 36 px; the field in focus has the ink ring */
 .qcard .opt-url .d-btn { height: 36px; padding: 0 var(--space-4); }
 .qcard .opt-url input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--ink); }
+/* The stage's status line (StageLine): a stable box as wide as the stage, the words in one grid cell so the old and the new
+   cross-fade in --dur-fast; the shimmer moves onto the words, so it sweeps them as before */
+.d .ws-line.ws-say { align-self: stretch; display: grid; justify-items: center; background: none; animation: none; color: inherit; }
+.d .ws-line.ws-say > span { grid-area: 1 / 1; background: linear-gradient(90deg, var(--ink) 0%, var(--ink) 40%, var(--ink-3) 50%, var(--ink) 60%, var(--ink) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: wss 2.2s linear infinite; }
+.d .ws-line.ws-say > span.in { animation: wss 2.2s linear infinite, d-fade var(--dur-fast) var(--ease) both; }
+.d .ws-line.ws-say > span.out { animation: wss 2.2s linear infinite, d-fade-out var(--dur-fast) var(--ease) both; }
+.d .ws-line.ws-say.still > span { animation: none; background: none; color: var(--ink); }
+.d .ws-line.ws-say.still > span.in { animation: d-fade var(--dur-fast) var(--ease) both; }
+.d .ws-line.ws-say.still > span.out { animation: d-fade-out var(--dur-fast) var(--ease) both; }
