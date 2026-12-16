@@ -6,7 +6,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 const args = process.argv.slice(2)
 if (args[0] === 'mcp') { await (await import('./fake-mcp-config.mjs')).mcpConfig('claude', args); process.exit(0) }
-if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true, authMethod: 'test' })); process.exit(0) }
+if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.FAKE_CLAUDE_SIGNED_OUT, authMethod: 'test' })); process.exit(0) }
 const out = message => console.log(JSON.stringify(message))
 let prompt = ''
 for await (const chunk of process.stdin) prompt += chunk

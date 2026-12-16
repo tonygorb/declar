@@ -147,6 +147,15 @@ try {
     if (!(await page.locator('.d-turn').last().locator('.d-steps li').count())) failures.push('Stop: the steps done before Stop are gone ("' + turn.slice(0, 120) + '")')
     await page.close()
   }
+  // 9. The agent isn't signed in: the composer says so, with Open Settings (sc-change-signin)
+  {
+    const url = await serve({ FAKE_CLAUDE_SIGNED_OUT: '1' })
+    const { page } = await open(url, 'signed-out')
+    await page.getByLabel('Message Declar').fill('Focus rings are hard to see in dark mode. Fix it.'); await page.waitForTimeout(1500)
+    const tray = (await page.getByText(/isn’t signed in\./).first().innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+    if (tray !== 'Claude Code isn’t signed in. Open Settings') failures.push('Not signed in: the composer says "' + tray + '"')
+    await page.close()
+  }
   // 7. The run fails: what failed in one sentence, "Nothing changed.", and Try again
   {
     const url = await serve({ FAKE_CLAUDE_FAIL: '1' })
