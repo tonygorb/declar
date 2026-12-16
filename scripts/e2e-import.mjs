@@ -244,8 +244,9 @@ try {
     for (const text of ['JavaScript · @fluentui/tokens 1.0.0-alpha.25 · 7 themes', 'Found 7 themes in @fluentui/tokens, each one a mode', 'This repo has no dev script in package.json. Is the app running somewhere?'])
       if (!said.includes(text)) failures.push('JavaScript package: the conversation has no "' + text + '"')
     await page.getByRole('button', { name: 'Skip screens' }).click().catch(() => {})
-    await page.getByRole('button', { name: 'Review', exact: true }).last().click({ timeout: 10000 }).catch(() => {})
-    await page.getByRole('button', { name: 'Apply change' }).waitFor({ timeout: 10000 }).catch(() => {})
+    // A finished import opens its change on the right by itself (D113; design, 16 Dec 10:15): no Review click
+    if (!await page.getByRole('button', { name: 'Apply change' }).waitFor({ timeout: 10000 }).then(() => true, () => false))
+      failures.push('JavaScript package: the finished import didn’t open its change page (D113)')
     const line = await page.evaluate(() => document.querySelector('.d-ph p')?.textContent?.replace(/\s+/g, ' ').trim())
     if (!/^Pending · \d+ tokens from @fluentui\/tokens · by Declar$/.test(line ?? '')) failures.push('JavaScript package: the change page reads ' + JSON.stringify(line) + ' (sc-adopt-js-proposal)')
     // The page as redrawn (approved 16 Dec 10:16): four totals, then each token in its first two themes
