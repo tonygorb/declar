@@ -386,7 +386,7 @@ test('Contrast is counted the same way in Check’s reply and the after-Apply li
     { id: 'dup|a', kind: 'duplicate', area: 'Color', title: 'a and b look the same', sub: '' }
   ] as never[]
   const modes = ['Light', 'Dark', 'Dark dimmed']
-  assert.equal(contrastFails(findings, modes), '3 contrast fails, all in Dark dimmed')
+  assert.equal(contrastFails(findings, modes), '2 contrast findings, all in Dark dimmed')
   const oracle = { name: 'Primer', pairs: 192 }
   const reply = checkReply({ findings, clean: [], files: 0, tokens: 0, modes, oracle, at: '', seconds: 0, revision: '', version: 1, fixes: {} } as never).text
   // Past two findings the reply says what Fix all does, as sc-check-many draws it (design 4.4); the after-Apply line still counts

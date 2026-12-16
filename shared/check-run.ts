@@ -136,37 +136,38 @@ export function appliedLine(finding: Finding, version: number) {
   return 'Applied, as version ' + version + '.'
 }
 
-/** D100: the line an applied import ends with. One kind: "Checked it: 4 contrast fails, all in Dark dimmed."; several: each kind's
+/** D100: the line an applied import ends with. One kind: "Checked it: 3 contrast findings, all in Dark dimmed."; several: each kind's
  *  count of findings; none: "nothing to fix". */
-/** Contrast as D100 counts it, the same words in every reply (founder recheck 9ca4a63): failing pairs per mode, "29 contrast
- *  fails, all in Dark dimmed". Findings stay findings. */
+/** Contrast as D100 counts it, the same words in every reply: findings, as Check counts them (16 Dec 22:28, replacing
+ *  failing pairs from founder recheck 9ca4a63), "3 contrast findings, all in Dark dimmed". */
 export function contrastFails(findings: Finding[], modes: string[] = []) {
   const of = findings.filter(f => f.kind === 'contrast')
   const pairs = of.flatMap(f => f.pairs ?? [])
   const inModes = [...new Set(pairs.map(p => p.mode).filter(Boolean))]
-  const n = pairs.length || of.length
-  return n.toLocaleString('en-US') + ' ' + (n === 1 ? 'contrast fail' : 'contrast fails') + (inModes.length === 1 && modes.length > 1 ? (n > 1 ? ', all' : '') + ' in ' + inModes[0] : '')
+  // Findings, not failing pairs, as Check counts them (16 Dec 22:28): "1 contrast finding in Dark dimmed"
+  const n = of.length
+  return n.toLocaleString('en-US') + ' ' + (n === 1 ? 'contrast finding' : 'contrast findings') + (inModes.length === 1 && modes.length > 1 ? (n > 1 ? ', all' : '') + ' in ' + inModes[0] : '')
 }
 /** Once per reply, for a system that carries its own contrast pairs (design, 14 Dec 01:47) */
 export const oracleLine = (oracle?: { name: string; pairs: number }) => oracle ? 'Checked against ' + oracle.name + '’s own ' + oracle.pairs.toLocaleString('en-US') + ' contrast pairs.' : ''
 
 export function checkedLine(findings: Finding[], modes: string[] = [], oracle?: { name: string; pairs: number }) {
   if (!findings.length) return 'Checked it: nothing to fix.' + (oracle ? ' ' + oracleLine(oracle) : '')
-  const order: Finding['kind'][] = ['contrast', 'hard-coded', 'duplicate', 'type-scale', 'unused']
+  const order: Finding['kind'][] = ['contrast', 'hard-coded', 'duplicate', 'type-scale', 'unused', 'missing-source']
   const worst = order.find(kind => findings.some(f => f.kind === kind))!
   const of = findings.filter(f => f.kind === worst)
   const count = (n: number, one: string, many: string) => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
   let clause: string
+  // One kind counts its findings in Check's kind words (16 Dec 22:28, design's D100 words): "10 duplicate findings";
+  // contrast adds the mode when every pair is in one
+  const word = (kind: Finding['kind']) => kind.replace('-', ' ').replace('hard coded', 'hard-coded')
   if (worst === 'contrast') clause = contrastFails(findings, modes)
-  else if (worst === 'hard-coded') clause = count(of.reduce((n, f) => n + (f.places?.length ?? 1), 0), 'value written out instead of a token', 'values written out instead of tokens')
-  else if (worst === 'duplicate') clause = count(of.length, 'set of near-duplicate tokens', 'sets of near-duplicate tokens')
-  else if (worst === 'type-scale') clause = 'font sizes written out with no type scale'
-  else clause = count(of.reduce((n, f) => n + (f.tokens?.length ?? 1), 0), 'unused token', 'unused tokens')
+  else clause = count(of.length, word(worst) + ' finding', word(worst) + ' findings')
   // Several kinds (design, 16 Dec 18:42): every number counts findings, so the total is Check's listed count; Check's own kind
   // names in words ("hard-coded", "type scale", "missing source", design 16 Dec 19:10), most findings first (Check's order on a tie), at most 3 named, then ", N more". "Checked it: 3 findings: 2 contrast, 1 duplicate."
   const kinds = [...new Set(findings.map(f => f.kind))].map(kind => ({ kind, n: findings.filter(f => f.kind === kind).length }))
     .sort((a, b) => b.n - a.n || order.indexOf(a.kind) - order.indexOf(b.kind))
-  const named = kinds.slice(0, 3).map(k => k.n.toLocaleString('en-US') + ' ' + k.kind.replace('-', ' ').replace('hard coded', 'hard-coded')), rest = kinds.slice(3).reduce((n, k) => n + k.n, 0)
+  const named = kinds.slice(0, 3).map(k => k.n.toLocaleString('en-US') + ' ' + word(k.kind)), rest = kinds.slice(3).reduce((n, k) => n + k.n, 0)
   const several = count(findings.length, 'finding', 'findings') + ': ' + named.join(', ') + (rest ? ', ' + rest.toLocaleString('en-US') + ' more' : '')
   return 'Checked it: ' + (of.length === findings.length ? clause : several) + '.' + (oracle ? ' ' + oracleLine(oracle) : '')
 }

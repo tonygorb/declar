@@ -17,7 +17,17 @@ after(() => rmSync(root, { recursive: true, force: true }))
 test('The line names the worst finding in one clause, or says there is nothing to fix', () => {
   const pair = (mode: string) => ({ fg: 'fg.muted', bg: 'bg', mode, ratio: 3.1, needs: 4.5 })
   const contrast = { id: 'contrast|fg.muted', kind: 'contrast' as const, area: 'Contrast' as const, title: '', sub: '', pairs: [pair('Dark dimmed'), pair('Dark dimmed'), pair('Dark dimmed'), pair('Dark dimmed')] }
-  assert.equal(checkedLine([contrast], ['Light', 'Dark', 'Dark dimmed']), 'Checked it: 4 contrast fails, all in Dark dimmed.')
+  // Every "Checked it" line counts findings, as Check does (16 Dec 22:28; design's D100 one-kind words): one finding with 4 pairs
+  assert.equal(checkedLine([contrast], ['Light', 'Dark', 'Dark dimmed']), 'Checked it: 1 contrast finding in Dark dimmed.')
+  assert.equal(checkedLine([contrast, { ...contrast, id: 'contrast|b' }, { ...contrast, id: 'contrast|c' }], ['Light', 'Dark', 'Dark dimmed']), 'Checked it: 3 contrast findings, all in Dark dimmed.')
+  // Not all in one mode, or a system with one mode: no mode part
+  assert.equal(checkedLine([contrast, { ...contrast, id: 'contrast|d', pairs: [pair('Light')] }], ['Light', 'Dark', 'Dark dimmed']), 'Checked it: 2 contrast findings.')
+  assert.equal(checkedLine([contrast], ['Dark dimmed']), 'Checked it: 1 contrast finding.')
+  // Other kinds read the same way, in Check's kind words (505ae46)
+  const dup = (i: number) => ({ id: 'dup|' + i, kind: 'duplicate' as const, area: 'Color' as const, title: '', sub: '' })
+  assert.equal(checkedLine(Array.from({ length: 10 }, (_, i) => dup(i))), 'Checked it: 10 duplicate findings.')
+  assert.equal(checkedLine([{ id: 'hc', kind: 'hard-coded' as const, area: 'Color' as const, title: '', sub: '', places: [{}, {}] } as never]), 'Checked it: 1 hard-coded finding.')
+  assert.equal(checkedLine([{ id: 'ts', kind: 'type-scale' as const, area: 'Typography' as const, title: '', sub: '' } as never]), 'Checked it: 1 type scale finding.')
   const unused = { id: 'unused|Color', kind: 'unused' as const, area: 'Color' as const, title: '', sub: '', tokens: ['a', 'b'] }
   assert.equal(checkedLine([unused, contrast], ['Light', 'Dark', 'Dark dimmed']), 'Checked it: 2 findings: 1 contrast, 1 unused.')
   // Several kinds (design, 16 Dec 18:42): counts of findings, most first, 3 named then the rest; the total is Check's count

@@ -237,6 +237,8 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
   const tokens = ids.size + proposal.changes.filter(change => change.kind === 'unread' && change.value && !ids.has(change.id)).length
   const modes = proposal.changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined
   const where = 'written to .declar/system.json'
+  // Named as the sidebar names it, the system's own name, which can differ from its folder (QA 16 Dec 22:23)
+  const name = readSystem(repo).system.name || repo.name
   let text: string
   if (origin.kind === 'library' && origin.update) {
     // An update (sc-library-applied-update): what changed, from the update's own rows, and what stays
@@ -245,12 +247,12 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
     const parts = [changed ? plural(changed, 'token') + ' changed' : '', u.added ? u.added + (u.added === 1 ? ' is new' : ' are new') : ''].filter(Boolean)
     const kept = [u.skip.length === 1 ? 'The one you kept' : u.skip.length ? 'The ' + u.skip.length + ' you kept' : '', u.kept ? (u.skip.length ? 'your own ' : 'Your own ') + u.kept : ''].filter(Boolean)
     const stays = kept.length ? ' ' + kept.join(' and ') + (u.skip.length + u.kept === 1 ? ' stays as it is.' : ' stay as they are.') : ''
-    text = `Applied. ${repo.name} has ${entry.name} ${u.to} now: ${parts.length ? parts.join(' and ') : 'nothing changed'}, ${where}.${stays} Publish opens a pull request.`
+    text = `Applied. ${name} has ${entry.name} ${u.to} now: ${parts.length ? parts.join(' and ') : 'nothing changed'}, ${where}.${stays} Publish opens a pull request.`
   } else if (origin.kind === 'library') {
     const entry = libraryEntry(origin.id)
-    text = `Applied${modes && modes.length > 1 ? ', with ' + (origin.themes === 'default' ? modes[0] + ' and ' + modes[1] : 'all ' + modes.length + ' themes') : ''}. ${repo.name} has its first version: ${plural(tokens, 'token')} from ${entry.name}, ${where}. Change anything now; Publish opens a pull request.`
+    text = `Applied${modes && modes.length > 1 ? ', with ' + (origin.themes === 'default' ? modes[0] + ' and ' + modes[1] : 'all ' + modes.length + ' themes') : ''}. ${name} has its first version: ${plural(tokens, 'token')} from ${entry.name}, ${where}. Change anything now; Publish opens a pull request.`
   } else {
-    text = `Applied. ${repo.name} has its first version: ${plural(tokens, 'token')}${modes && modes.length > 1 ? ' in ' + modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : ''}, ${where}. Publish opens a pull request.`
+    text = `Applied. ${name} has its first version: ${plural(tokens, 'token')}${modes && modes.length > 1 ? ' in ' + modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : ''}, ${where}. Publish opens a pull request.`
   }
   const messages: ChatMessage[] = [
     ...(say ? [{ role: 'user' as const, text: say }] : []),

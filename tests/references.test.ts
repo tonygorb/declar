@@ -113,6 +113,17 @@ test('a follow-up revises the same draft, and applying writes the system and say
   assert.match(messages.at(-1)!.text, /^Applied\. redo has its first version: \d+ tokens in Light and Dark/)
 })
 
+// The reply names the system as the sidebar does, not its folder (QA 16 Dec 22:23: my-system-16 vs my-system-161)
+test('the applied reply names the system, not its folder, when the two differ', async () => {
+  const target = repo('folder-name')
+  await run(target, { text: 'Start from settings-dark.png.', references: [image] })
+  const proposal = store.workspace(target).proposals[0]
+  store.decideProposal(target, proposal.id, 'apply')
+  store.saveSettings(target, { name: 'Brand Kit' })
+  library.afterApply(target, proposal.id, 'Apply')
+  assert.match(store.threads(target)[0].messages.at(-1)!.text, /^Applied\. Brand Kit has its first version: /)
+})
+
 test('without references, an uninitialized repo still needs a system before an agent runs', async () => {
   const target = repo('none')
   await assert.rejects(() => run(target, { text: 'Hello' }), /Create a design system/)
