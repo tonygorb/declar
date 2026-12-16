@@ -348,7 +348,7 @@ try {
     if (!await page.locator('main').getByText('Needs you', { exact: true }).count()) failures.push('A draft from references: the Overview has no Needs you with the change')
     const pills = await page.evaluate(() => [...window.__pills])
     if (pills.includes('Radius') || !pills.includes('Radius and borders')) failures.push('References working stage: the areas read ' + JSON.stringify(pills) + ', not "Radius and borders"')
-    await page.locator('main').getByText('Color', { exact: true }).first().click()
+    await page.locator('main').getByText('Color', { exact: true }).locator('visible=true').first().click()
     await page.getByText('Draft', { exact: true }).first().waitFor()
     const row = page.locator('main [data-entry], main .tok').first()
     await (await row.count() ? row : page.locator('main').getByText(/^color\./).first()).click(); await page.waitForTimeout(500)
@@ -391,7 +391,7 @@ try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
     const colorOf = async name => {
       await page.goto(url + '/#/library'); await page.getByLabel('Open ' + name).click()
-      await page.locator('main').getByText('Color', { exact: true }).first().click(); await page.locator('.nz, .cgr').first().waitFor({ timeout: 10000 }).catch(() => {})
+      await page.locator('main').getByText('Color', { exact: true }).locator('visible=true').first().click(); await page.locator('.nz, .cgr').first().waitFor({ timeout: 10000 }).catch(() => {})
       await page.waitForTimeout(500)
     }
     await colorOf('Primer')
@@ -414,7 +414,7 @@ try {
     for (const [name, size] of [['Primer', 390], ['Primer', 360], ['Tailwind CSS', 390], ['Primer', 768], ['Primer', 1440]]) {
       const narrow = await browser.newPage({ viewport: { width: size, height: 844 } })
       await narrow.goto(url + '/#/library'); await narrow.getByLabel('Open ' + name).click(); await narrow.waitForTimeout(1500)
-      await narrow.getByText('Color', { exact: true }).first().click({ timeout: 10000 }).catch(() => {}); await narrow.locator('.nz, .cgr').first().waitFor({ timeout: 10000 }).catch(() => {})
+      await narrow.getByText('Color', { exact: true }).locator('visible=true').first().click({ timeout: 10000 }).catch(() => {}); await narrow.locator('.nz, .cgr').first().waitFor({ timeout: 10000 }).catch(() => {})
       await narrow.waitForTimeout(500)
       const got = await narrow.evaluate(() => { const line = document.querySelector('.d-ph p'), head = document.querySelector('.nz-h'), cell = document.querySelector('.ctb .ctr > :nth-child(2)'), value = document.querySelector('.ctb .hx span')
         const pane = document.querySelector('.body')
@@ -433,6 +433,8 @@ try {
       // sc-phone-library-color (Approved 14 Dec): names whole, each table and ramp scrolls in its own region, rows line up,
       // ramps keep 40px squares with the name sticky, the Light / Dark picker in the head, two-line group lines, no Duplicate
       if (name === 'Primer' && size < 600) {
+        // Fail with words, not a crash, when the Color page didn't open
+        if (!await narrow.locator('.ctb').count()) { failures.push(name + ' Color at ' + size + ': no color table'); await narrow.close(); continue }
         const ph = await narrow.evaluate(() => { const vis = e => !!e && e.getBoundingClientRect().width > 0
           const names = [...document.querySelectorAll('.ctb .ctr > :nth-child(2) span')], table = document.querySelector('.ctb'), xs = new Set([...table.querySelectorAll('.ctr > .hx')].map(e => Math.round(e.getBoundingClientRect().right)))
           const ramp = document.querySelector('.rp i'), nm = document.querySelector('.rp .nm'), line = document.querySelector('.oln'), pick = document.querySelector('.d-ph .acts button')
@@ -538,7 +540,7 @@ try {
     {
       const cp = await browser.newPage({ viewport: { width: 1440, height: 900 } })
       await cp.goto(url + '/#/library'); await cp.getByLabel('Open Primer').click(); await cp.waitForTimeout(1500)
-      await cp.locator('main').getByText('Color', { exact: true }).first().click(); await cp.waitForTimeout(1000)
+      await cp.locator('main').getByText('Color', { exact: true }).locator('visible=true').first().click(); await cp.waitForTimeout(1000)
       await cp.getByText('Contrast', { exact: true }).first().click(); await cp.locator('.gh').first().waitFor({ timeout: 15000 }).catch(() => {})
       await cp.getByText('Failing', { exact: true }).first().click(); await cp.waitForTimeout(800)
       const got = await cp.evaluate(() => {
@@ -563,7 +565,7 @@ try {
       for (const size of [390, 360]) {
         const ph = await browser.newPage({ viewport: { width: size, height: size === 360 ? 740 : 844 } })
         await ph.goto(url + '/#/library'); await ph.getByLabel('Open Primer').click(); await ph.waitForTimeout(1500)
-        await ph.getByText('Color', { exact: true }).first().click(); await ph.waitForTimeout(1000)
+        await ph.getByText('Color', { exact: true }).locator('visible=true').first().click(); await ph.waitForTimeout(1000)
         await ph.getByText('Contrast', { exact: true }).first().click(); await ph.locator('.gh').first().waitFor({ timeout: 15000 }).catch(() => {})
         await ph.getByText('Failing', { exact: true }).first().click(); await ph.waitForTimeout(800)
         const got = await ph.evaluate(() => { const btn = [...document.querySelectorAll('.d-tbar .d-btn')].find(b => /Show modes/.test(b.textContent)), body = document.querySelector('.phone .body'), pane = body

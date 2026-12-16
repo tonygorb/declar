@@ -77,9 +77,9 @@ try {
   // Check's own counts per tab, to say what each page's count should read (build questions 16 Dec 22:40)
   const perTab = Object.fromEntries((await page.locator('.ckf [role=tab]').allInnerTexts()).map(t => { const [, name, n] = /^(.*?)\s*(\d+)?$/.exec(t.replace(/\s+/g, ' ').trim()); return [name, Number(n ?? 0)] }))
   const words = n => n ? (n === 1 ? '1 finding' : n + ' findings') : 'No findings'
-  const label = { overview: words(perTab.All), color: words((perTab.Color ?? 0) + (perTab.Contrast ?? 0)), motion: words(perTab.Motion ?? 0) }
+  const label = { overview: words(perTab.All), color: words((perTab.Color ?? 0) + (perTab.Contrast ?? 0)), motion: words(perTab.Motion ?? 0), other: words(perTab.Other ?? 0) }
   if (!perTab.Color || perTab.Motion || perTab.All === perTab.Color) failures.push('the fixture needs Color findings, findings elsewhere and a clean Motion: ' + JSON.stringify(perTab))
-  for (const [where, want, width] of [['overview', 'All', 1440], ['color', 'Color', 1440], ['motion', 'All', 1440], ['overview', 'All', 390], ['color', 'Color', 390], ['motion', 'All', 390]]) {
+  for (const [where, want, width] of [['overview', 'All', 1440], ['color', 'Color', 1440], ['motion', 'All', 1440], ['other', 'All', 1440], ['overview', 'All', 390], ['color', 'Color', 390], ['motion', 'All', 390]]) {
     if (width !== (page.viewportSize()?.width)) await page.setViewportSize(width === 390 ? { width: 390, height: 844 } : { width: 1440, height: 900 })
     await page.goto(url + '/#/p/' + id + '/' + where); await page.waitForTimeout(1200)
     const count = page.locator('.fb .ck:visible').last()

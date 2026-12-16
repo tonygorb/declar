@@ -683,9 +683,10 @@ function App() {
       const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={compact ? null : publish} />
       let page: ReactNode
       // The findings count follows the page (build questions 16 Dec 22:40): an area page counts only its own findings, contrast
-      // with Color, and reads No findings when the area is clean; every other page keeps the whole system's count
+      // with Color, and reads No findings when the area is clean, Other included (design, 16 Dec 22:42); every other page keeps
+      // the whole system's count
       const ownFindings = (checker.run?.findings ?? []).filter(f => areaOfFinding(f) === area)
-      const areaChecks = !checker.run ? undefined : area === 'other' ? checker.label : ownFindings.length ? plural(ownFindings.length, 'finding') : 'No findings'
+      const areaChecks = !checker.run ? undefined : ownFindings.length ? plural(ownFindings.length, 'finding') : 'No findings'
       const fromWords = described === workspace.repo.id
       // A draft about to start here (the first run's or the References dialog's) shows its stage from the first frame, not the
       // empty Overview until the conversation has loaded and sent (QA 16 Dec 14:08: a flash before "Reading your references")
