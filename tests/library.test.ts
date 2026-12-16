@@ -78,7 +78,7 @@ test('Duplicate makes one pending change with one question, and cannot be applie
   const saved = JSON.parse(readFileSync(join(target.path, '.declar/system.json'), 'utf8'))
   assert.equal(saved.modes.length, 2)
   const messages = store.threads(target)[0].messages
-  assert.ok(!messages.some(m => m.question), 'answered, the question leaves the conversation (sc-library-proposal-ready)')
+  assert.equal(messages.at(-3)?.question?.answer, 'default')
   assert.equal(messages.at(-2)?.text, 'Light and Dark only')
   assert.match(messages.at(-1)!.text, /Applied, with Light and Dark\. target has its first version: 1,488 tokens from Primer/)
 })

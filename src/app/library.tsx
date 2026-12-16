@@ -117,6 +117,8 @@ export function QuestionCard({ workspace, question, onAnswer, asked, still }: { 
   const answered = question.answer
   // Once the change is applied or rejected the question is done: the thread shows the answer and what happened (library-applied)
   if (workspace.proposals.find(item => item.id === question.proposal)?.status !== 'pending') return null
+  // Answered, the card goes and the answer is the latest message (sc-library-proposal-ready, -ready-two)
+  if (answered) return null
   if (asked) return <div className="qcard"><span className="cnt">Question {question.index ?? 1} of {question.of ?? 1}</span><span className="q">{question.text}</span></div>
   return <div className="qcard">{still ? <span className="cnt">Still open: {question.text}</span> : <><span className="cnt">Question {question.index ?? 1} of {question.of ?? 1}</span><span className="q">{question.text}</span></>}
     <div className="opts">{question.options.map(option => <button key={option.value} className={cx('opt', answered === option.value && 'on')} disabled={!!answered || workspace.proposals.find(item => item.id === question.proposal)?.status !== 'pending'}

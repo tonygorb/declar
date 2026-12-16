@@ -219,8 +219,7 @@ export function answerLibrary(repo: Repo, proposalId: string, themes: 'all' | 'd
   const thread = threads(repo).find(item => item.id === origin.thread)
   if (thread) {
     const label = themes === 'all' ? 'All ' + entry.modes.length + ' themes' : entry.modes[0] + ' and ' + entry.modes[1] + ' only'
-    // Answered, the question leaves the conversation and the answer is the latest message (sc-library-proposal-ready)
-    const messages = thread.messages.map(message => message.question?.proposal === proposalId ? { ...message, question: undefined } : message)
+    const messages = thread.messages.map(message => message.question?.proposal === proposalId ? { ...message, question: { ...message.question, answer: themes } } : message)
     saveThread(repo, { ...thread, messages: [...messages, { role: 'user', text: label }] })
   }
   return next
