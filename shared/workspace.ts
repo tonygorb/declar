@@ -61,7 +61,8 @@ export type Boot = { appRepo?: string; current: Repo; openError?: string; recent
 // What a project card needs: the repo, and a glimpse of its system in its own values.
 /** pending: how many changes wait for review, drafts included; latest: the newest of them, for Home's line (D095) */
 export type Project = Repo & { title: string; initialized: boolean; colors: string[]; font?: string; pending: number; latest?: { id: string; title: string }; remote?: string
-  /** In Trash (D099): when it was removed and how many days Declar still keeps it */ removedAt?: string; daysLeft?: number }
+  /** In Trash (D099): when it was removed and how many days Declar still keeps it */ removedAt?: string; daysLeft?: number
+  /** In Trash: the apps connected to its system (apps.json), by folder name, which Delete now cuts off (sc-remove-project-connected) */ apps?: string[] }
 
 /** A system's version as Declar counts it: 1, plus one for each change applied on top of a system file (D065: "Has a system · version N") */
 export const versionOf = (proposals: { status: string; base: string }[]) => Math.max(1, 1 + proposals.filter(item => item.status === 'applied' && item.base !== 'empty').length)

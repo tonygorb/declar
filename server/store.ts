@@ -128,7 +128,9 @@ export function trashed(now = Date.now()): Project[] {
   // Trash keeps the newest first, so two removed in the same millisecond go in the order they were removed, then by folder
   const list = (settings().trash ?? []).map((item, index) => ({ item, index }))
     .sort((a, b) => a.item.removedAt.localeCompare(b.item.removedAt) || b.index - a.index || a.item.path.localeCompare(b.item.path)).map(({ item }) => item)
-  return list.map(item => ({ ...card(item), removedAt: item.removedAt, daysLeft: daysLeft(item.removedAt, now) }))
+  // Deleting forgets workspaces/<id>, apps.json with it, so the apps connected to the system stop getting it (build questions 16 Dec 21:30)
+  const apps = (id: string) => [...new Set(readData<{ path: string }[]>({ id } as Repo, 'apps.json', []).map(link => basename(link.path)))]
+  return list.map(item => ({ ...card(item), removedAt: item.removedAt, daysLeft: daysLeft(item.removedAt, now), apps: apps(item.id) }))
 }
 /** Drops a project from Projects and keeps Declar's data for it (a system that moved into its app, D074). */
 export function dropRepo(id: string) {

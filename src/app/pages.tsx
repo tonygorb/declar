@@ -291,7 +291,10 @@ export function Trash({ items, compact, onRestore, onDelete, onDeleteAll }: { it
 // ---------- Delete now (sc-remove-project, D099): the one step that asks first. It deletes only Declar's own data.
 export function DeleteProject({ project, count, close, onDelete }: { project?: Project; count?: number; close: () => void; onDelete: () => void }) {
   const title = project ? `Delete ${project.title} permanently?` : `Delete ${plural(count ?? 0, 'project')} permanently?`
-  const lede = project ? `Its conversations, pending changes and Check results are deleted. You can’t undo this. Your folder ${home(project.path)} isn’t touched.`
+  // A project whose system apps are connected to says they lose it (sc-remove-project-connected): its apps by name, 3 or more counted
+  const apps = project?.apps ?? []
+  const connected = !apps.length ? '' : ' ' + (apps.length > 2 ? apps.length + ' apps are' : apps.join(' and ') + (apps.length > 1 ? ' are' : ' is')) + ' connected to this system, so ' + (apps.length > 1 ? 'their' : 'its') + ' agents stop reading it.'
+  const lede = project ? `Its conversations, pending changes and Check results are deleted. You can’t undo this. Your folder ${home(project.path)} isn’t touched.${connected}`
     : 'Their conversations, pending changes and Check results are deleted. You can’t undo this. Their folders aren’t touched.'
   return <Dialog title={title} lede={lede} icon="trash" width={440} danger close={close}>
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn destroy" onClick={onDelete}>{project ? 'Delete' : 'Delete all'}</button></div>
