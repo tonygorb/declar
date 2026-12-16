@@ -114,6 +114,7 @@ export type Proposal = Draft & {
   // Where a change came from, when it is not a plain edit: a Library system duplicated into this repo (themes is unset until the question is answered),
   // or a system Declar drafted from the person's references. `thread` is the conversation it was made in.
   origin?: { kind: 'library'; id: string; thread: string; themes?: 'all' | 'default'; /** Onto a repo that has an older release (sc-library-replaces) */ update?: LibraryUpdate } | { kind: 'references'; thread: string }
+    | ({ kind: 'check'; thread: string } & import('./check.ts').FixOrigin)
     // Import from Figma or a tokens file: the questions it asks (all modes or the first two; hidden variables or not) and their answers
     | { kind: 'figma'; thread: string; asks: ('modes' | 'hidden')[]; answers: { modes?: 'all' | 'default'; hidden?: 'keep' | 'leave' }
       // The same Figma file again (D089): each name it spells another way, on Keep the system's (the default) or Use the file's

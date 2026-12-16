@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { codeTokensDraft, typeScaleDraft, type CodeArea } from '../shared/code-tokens.ts'
 import { chosenLabel, codeValues, fixFor, matchNote, missingSources, type Area, type CheckResult, type CheckStep, type CodeValues } from '../shared/check.ts'
-import { appliedLine, checkedLine, checkReply, runCheckSteps as runSteps, draftedLine, retried, type CheckEvent, type CheckRun } from '../shared/check-run.ts'
+import { appliedLine, checkedLine, checkReply, fixAllTurn, runCheckSteps as runSteps, draftedLine, retried, type CheckEvent, type CheckRun } from '../shared/check-run.ts'
 import { versionOf, type Repo, type Thread } from '../shared/workspace.ts'
 import { approveAll } from './review.ts'
 import { afterImportApplied, answerImport, importRun, sources } from './adopt.ts'
@@ -73,6 +73,21 @@ export function fixFinding(repo: Repo, id: string, choice?: 'disabled' | 'readab
     saveThread(repo, thread)
   }
   return proposal
+}
+
+/** D112 Fix all: one change for every finding shown that has one fix; Declar asks about the rest (shared/check-run.ts) */
+export function fixAll(repo: Repo, area?: Area) {
+  const run = lastCheck(repo)
+  if (!run) throw new Error('Run Check first.')
+  const turn = fixAllTurn(run, readSystem(repo).system, area)
+  const proposal = turn.draft ? draftProposal(repo, turn.draft, 'Declar', undefined, { kind: 'check', thread: run.thread ?? '', ...turn.origin }) : undefined
+  if (proposal) { run.fixAll = { proposal: proposal.id, findings: turn.fixed }; writeData(repo, file, run) }
+  const thread = threads(repo).find(t => t.id === run.thread)
+  if (thread) {
+    thread.messages.push({ role: 'user', text: turn.ask }, { role: 'assistant', text: turn.text, ...(proposal ? { proposals: [proposal.id] } : {}), ...(turn.next.length ? { next: turn.next } : {}) })
+    saveThread(repo, thread)
+  }
+  return { proposal }
 }
 
 /** After a change from Check or Import from code is applied or rejected, Declar says what happened in that thread. */

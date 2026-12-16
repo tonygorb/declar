@@ -237,6 +237,8 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
         : message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>{message.failed ? message.text : 'Declar couldn’t finish this answer.'}</span></div>
         : <div className="d-ans"><Reply text={message.text} system={system ?? workspace.system} onToken={onToken} /></div>}
       {failed && message.error && index === lastAssistant && !run ? null : message.bare ? null : message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} done={message.done} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
+      {/* A Fix all change (D112) sits above the question about what it left, as check-many-fixed draws it */}
+      {message.proposals?.map(id => { const item = find(id); return item?.origin?.kind === 'check' ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} preview={message.preview} note={cardNote(id, index)} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
       {extra?.(showsNext(messages, index, !!run) ? shownTurn(message, index) : { ...shownTurn(message, index), next: undefined }, 'after')}
       {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} preview={message.preview} note={cardNote(id, index)} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
     </div>

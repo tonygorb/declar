@@ -34,7 +34,9 @@ export const checkApi = {
     if (!run) throw new Error('Check stopped before it finished.')
     return run
   },
-  fix: (id: string, finding: string, choice?: string) => request<Proposal>(scope(id) + '/check-fix', { id: finding, ...(choice ? { choice } : {}) })
+  fix: (id: string, finding: string, choice?: string) => request<Proposal>(scope(id) + '/check-fix', { id: finding, ...(choice ? { choice } : {}) }),
+  /** D112: one change for every finding shown (or one area's) */
+  fixAll: (id: string, area?: string) => request<{ proposal?: Proposal }>(scope(id) + '/check-fix-all', area ? { area } : {})
 }
 
 export function useCheck(workspace: Workspace | undefined, show: (thread: Thread) => void, refresh: () => void) {
@@ -66,14 +68,24 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
     await showThread(run?.thread)
     return proposal
   }, [repo, refresh, showThread, run?.thread])
+  const fixAll = useCallback(async (area?: string) => {
+    if (!repo) throw new Error('Open a project first.')
+    const { proposal } = await checkApi.fixAll(repo, area)
+    setRun(await checkApi.last(repo))
+    refresh()
+    await showThread(run?.thread)
+    return proposal
+  }, [repo, refresh, showThread, run?.thread])
   const pendingFix = (finding: Finding) => {
     if (!run || !workspace) return undefined
     if (finding.fixedBy && workspace.proposals.some(p => p.id === finding.fixedBy && p.status === 'pending')) return finding.fixedBy
+    // A finding in a pending Fix all change (D112)
+    if (run.fixAll?.findings.includes(finding.id) && workspace.proposals.some(p => p.id === run.fixAll!.proposal && p.status === 'pending')) return run.fixAll.proposal
     const drafted = Object.entries(run.fixes).find(([id, f]) => f.id === finding.id && workspace.proposals.some(p => p.id === id && p.status === 'pending'))?.[0]
     // A contrast finding Declar drafted in the conversation (Make it readable with no passing step): its pending change
     return drafted ?? (finding.kind === 'contrast' && finding.token ? workspace.proposals.find(p => p.status === 'pending' && p.author === 'Declar' && p.changes.some(c => c.kind === 'token' && c.id === finding.token))?.id : undefined)
   }
-  return { run, running, steps, error, start, fix, pendingFix, label: run ? (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') : undefined }
+  return { run, running, steps, error, start, fix, fixAll, pendingFix, label: run ? (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') : undefined }
 }
 export type CheckState = ReturnType<typeof useCheck>
 
@@ -150,9 +162,20 @@ export function CheckPage({ workspace, state, onReview, onAsk }: { workspace: Wo
     setBusy(finding.id); setError('')
     try { const proposal = await state.fix(finding.id, choice); onReview(proposal.id) } catch (e) { setError((e as Error).message) } finally { setBusy('') }
   }
-  const line = (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') + ' · checked ' + (ago(run.at) === 'just now' ? 'just now' : ago(run.at)) + ' on version ' + run.version
+  // D112 Fix all: off while Check runs, while one is drafted, and while a Fix all change waits for review
+  const allPending = !!run.fixAll && workspace.proposals.some(p => p.id === run.fixAll!.proposal && p.status === 'pending')
+  const fixing = busy === 'fix-all'
+  const fixAll = async () => {
+    setBusy('fix-all'); setError('')
+    try { const proposal = await state.fixAll(area === 'All' ? undefined : area); if (proposal) onReview(proposal.id) } catch (e) { setError((e as Error).message) } finally { setBusy('') }
+  }
+  const inFix = run.findings.filter(f => state.pendingFix(f)).length
+  // Places in the code a fix rewrites; a type scale's sizes are one question, not places (sc-check-many-applied)
+  const places = run.findings.reduce((n, f) => n + (f.kind === 'type-scale' ? 0 : f.places?.length ?? 0), 0)
+  const acts = run.findings.length ? <>{again}<button className="d-btn primary" disabled={state.running || fixing || allPending} onClick={() => void fixAll()}>Fix all</button></> : again
+  const line = (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') + (inFix ? ' · ' + inFix.toLocaleString('en-US') + ' in a pending fix' : '') + (places ? ' · ' + plural(places, 'place') : '') + ' · checked ' + (ago(run.at) === 'just now' ? 'just now' : ago(run.at)) + ' on version ' + run.version
   return <>
-    <PageHead title="Check" up={up} line={state.running ? 'Checking…' : line} acts={again} />
+    <PageHead title="Check" up={up} line={state.running ? 'Checking…' : line} acts={acts} />
     <div className="body">
       <div className="ckf">
         {run.findings.length + failed.length > 0 && <span className="d-seg2" role="tablist">{['All', ...areas].map(a => <button key={a} role="tab" aria-selected={a === area} className={a === area ? 'on' : ''} onClick={() => setArea(a)}>{a}{(n => n > 0 || a === 'All' ? <small>{n}</small> : null)(a === 'All' ? run.findings.length : run.findings.filter(f => f.area === a).length)}</button>)}</span>}

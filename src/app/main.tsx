@@ -574,6 +574,7 @@ function App() {
         // D100: See findings opens the Check that ran after the import, it doesn't run another
         // Capture screens (design answer 13 Dec 23:17): the import's screens, later, with the same steps; it asks first
         else if (action === 'capture') { go({ page: 'project', id: workspace.repo.id, area: 'screens' }); void imports.again(undefined) }
+        else if (action === 'fix-all') void checker.fixAll().then(change => { if (change) review(change.id) }, e => toast((e as Error).message))
         else if (action === 'findings') go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' })
         else if (action === 'check') { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }
         // Add tokens on a blank system: Color › Tokens with Add token open (sc-add-token), since there are no rows yet
@@ -650,7 +651,7 @@ function App() {
       else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /><FloatBar checks={checker.label} /></>
       else if (entry?.origin?.kind === 'agent') page = <>{bar}<AgentDraft workspace={workspace} proposal={entry} onDecide={decide(entry.id)} checks={checker.label} onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} /></>
-      else if (entry && isCodeChange(entry)) page = <>{bar}<CodeChange key={entry.id} workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label} /></>
+      else if (entry && isCodeChange(entry) && entry.origin?.kind !== 'check') page = <>{bar}<CodeChange key={entry.id} workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label} /></>
       else if (area === 'overview' && lib) page = <>{bar}<PageHead title={workspace.system.name} line={libraryLine(lib)}
         acts={<a className="d-btn quiet" href={lib.source} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Source</a>} />
         <div className="body"><Overview workspace={workspace} onReview={review} shown={(['color', 'typography', 'spacing', 'radius', 'elevation', 'motion'] as Area[]).filter(a => n[a])} /></div>{compact && <div className="fb"><span className="fr">{publish}</span></div>}</>

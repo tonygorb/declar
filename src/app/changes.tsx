@@ -37,7 +37,8 @@ export const changesApi = {
 }
 
 /** A change Declar or you can review here: not an import, a Library duplicate, a references draft or a code-only Check fix (their own pages). */
-export const isPlainChange = (proposal: Proposal) => !proposal.origin && !(proposal.changes.length > 0 && proposal.changes.every(c => c.kind === 'code'))
+// A Fix all change (D112) is read on the change page, by area, whatever it holds
+export const isPlainChange = (proposal: Proposal) => proposal.origin?.kind === 'check' || !proposal.origin && !(proposal.changes.length > 0 && proposal.changes.every(c => c.kind === 'code'))
 
 // ---------- The specimen on a stage: the token in use, drawn with the system's own values
 function Specimen({ stage, side, small }: { stage: Stage; side: 'now' | 'after'; small?: boolean }) {
@@ -126,6 +127,27 @@ function rowDetail(workspace: Workspace, proposal: Proposal, change: Change, row
   return undefined
 }
 
+// ---------- D112 Fix all: the change's card lines, its page line, and its rows (sc-check-many-fixed, -color-fixed)
+type FixOrigin = Extract<NonNullable<Proposal['origin']>, { kind: 'check' }>
+const areaIcon: Record<string, string> = { Contrast: 'circle-half', Color: 'palette', Typography: 'text-aa', Spacing: 'arrows-out-line-horizontal', 'Radius and borders': 'corners-out' }
+export const fixOf = (proposal: Proposal) => proposal.origin?.kind === 'check' ? proposal.origin : undefined
+/** "9 tokens, 1,188 lines" */
+export const fixCounts = (fix: { tokens: number; lines: number }) => [fix.tokens ? plural(fix.tokens, 'token') : '', fix.lines ? plural(fix.lines, 'line') : ''].filter(Boolean).join(', ')
+/** "Contrast · 9 tokens", "Color · 31 values, 702 lines", and with one area, "... in 58 files" */
+export const fixLine = (fix: FixOrigin, area: FixOrigin['areas'][number]) => area.area + ' · ' + (area.lines ? plural(area.findings.length, 'value') + ', ' + plural(area.lines, 'line') + (fix.area ? ' in ' + plural(area.files, 'file') : '') : plural(area.tokens, 'token'))
+function FixRows({ fix }: { fix: FixOrigin }) {
+  const [open, setOpen] = useState('')
+  const one = !!fix.area && fix.areas.length === 1
+  const rows = one ? fix.areas[0].findings.map(f => ({ key: f.id, icon: areaIcon[fix.areas[0].area], title: f.title, sub: f.sub, items: [] as { id: string; title: string; sub: string }[] }))
+    : fix.areas.map(a => ({ key: a.area, icon: areaIcon[a.area], title: a.area + ' · ' + plural(a.findings.length, 'finding'), sub: a.lines ? plural(a.lines, 'line') + ' in ' + plural(a.files, 'file') + ' read their tokens' : plural(a.tokens, 'token') + (a.tokens === 1 ? ' gets a value' : ' get values') + ' that read in the modes they fail', items: a.findings }))
+  return <div className="pfl">
+    {rows.map(row => <div className="pfw" key={row.key}><div className="pf"><span className="pi"><Icon name={row.icon ?? 'warning'} size={14} /></span><b title={row.title}>{row.title}</b><small title={row.sub}>{row.sub}</small>
+      {row.items.length > 0 && <button className="cv cvb" aria-label={open === row.key ? 'Hide findings' : 'Show findings'} aria-expanded={open === row.key} onClick={() => setOpen(open === row.key ? '' : row.key)}><Icon name={open === row.key ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
+      {open === row.key && <div className="pfx"><div className="ckev">{row.items.map(item => <div className="row" key={item.id}><span>{item.title}</span><span /><span className="dim">{item.sub}</span></div>)}</div></div>}</div>)}
+    {fix.left.map(item => <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name={areaIcon[item.area] ?? 'warning'} size={14} /></span><b title={item.title}>Left for you: {item.title}</b><small>No single fix. Declar asked in the conversation</small></div></div>)}
+  </div>
+}
+
 // ---------- The change page: one page for every state (D042)
 export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, checks, you }: {
   workspace: Workspace; /** The person's own name (Settings): a change they made reads "by you", as change-applied draws it */ you?: string; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo: () => Promise<void>; onRevert: () => Promise<void>; onRedraft: () => void; checks?: string
@@ -146,7 +168,8 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   // One rule (recheck-93877f4, 2): the person is "you", by their name in Settings; an agent is Declar; anyone else by name
   const by = proposal.author === workspace.system.name || (!!you && proposal.author === you) ? 'you' : authorName(proposal)
   const when = applied && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)
-  const line = stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), when, applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
+  const fix = fixOf(proposal)
+  const line = stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : '', when, applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
   const stage = useMemo(() => stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
   const reverts = proposal.revertOf ? workspace.proposals.find(p => p.id === proposal.revertOf) : undefined
@@ -158,8 +181,8 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       {stale && <StaleBanner onRedraft={onRedraft} />}
       {stage && (stage.now || stage.after) && <CompareStage stage={stage} applied={applied} />}
       <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>
-      <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{touches(proposal)}</small></h2>
-        <ChangeRows workspace={workspace} proposal={proposal} applied={applied} /></div>
+      <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : touches(proposal)}</small></h2>
+        {fix ? <FixRows fix={fix} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
     {!bar && <FloatBar checks={checks} />}
@@ -255,7 +278,7 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
   const measured = stage?.after?.measured
   const ok = measured && measured.lo >= measured.need
   return <div className="d-change enter">
-    <div className="ch"><b>{stage ? stage.key : proposal.title}</b>{stage?.label && <span className="dim" style={{ marginLeft: 6 }}>{stage.label}</span>}<span className="sp" /></div>
+    <div className="ch"><b>{stage ? stage.key : proposal.title}</b>{stage?.label && <span className="dim" style={{ marginLeft: 6 }}>{stage.label}</span>}{fixOf(proposal) && <span className="dim" style={{ marginLeft: 6 }}>{fixCounts(fixOf(proposal)!)}</span>}<span className="sp" /></div>
     {stage?.role === 'ring' && !reverted && stage.now && stage.after ? <div className={cx('prev', !dark(stage.surface) && 'lt')} style={{ background: stage.surface }}>
       <div className="pv"><Specimen stage={stage} side="now" small /><small><b>{l1}</b> {stage.now.measured ? failRange(stage.now.measured) : ''}</small></div><Icon name="arrow-right" size={14} />
       <div className="pv"><Specimen stage={stage} side="after" small /><small><b>{l2}</b> {stage.after.measured ? failRange(stage.after.measured) : ''}</small></div></div>
@@ -263,9 +286,11 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
       <div className="vals"><div><small>{l1}</small><span>{stage.now.value}</span> <span className="dim">{stage.now.measured ? failRange(stage.now.measured) : ''}</span></div>
         <div><small>{l2}</small><span>{stage.after.value}</span> <span className="dim">{stage.after.measured ? failRange(stage.after.measured) : ''}</span></div></div></> : null}
     {/* A revert's Now and Reverted already name both values (sc-revert-drafted): no line under them */}
-    {!(reverted && stage?.kind === 'color' && stage.now?.css && stage.after?.css) && <div className="vline">{stage?.now && stage.after ? <>{stage.key} <s>{stage.now.value}</s> → {stage.after.value}</> : token ? token.name + ' · ' + token.what : preview && codeRule(proposal) || proposal.title + ' · ' + touches(proposal)}</div>}
+    {/* A Fix all change (D112): one line per area under its title */}
+    {fixOf(proposal) && fixOf(proposal)!.areas.map(a => <div className="vline" key={a.area}>{fixLine(fixOf(proposal)!, a)}</div>)}
+    {!fixOf(proposal) && !(reverted && stage?.kind === 'color' && stage.now?.css && stage.after?.css) && <div className="vline">{stage?.now && stage.after ? <>{stage.key} <s>{stage.now.value}</s> → {stage.after.value}</> : token ? token.name + ' · ' + token.what : preview && codeRule(proposal) || proposal.title + ' · ' + touches(proposal)}</div>}
     <div className="cf">
-      {preview && proposal.status === 'pending' ? <><Icon name="check" size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{preview}</span></> : measured ? <><Icon name={ok ? 'check' : reverted ? 'warning' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : <span>{touches(proposal)}</span>}
+      {preview && proposal.status === 'pending' ? <><Icon name="check" size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{preview}</span></> : measured ? <><Icon name={ok ? 'check' : reverted ? 'warning' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : fixOf(proposal) ? null : <span>{touches(proposal)}</span>}
       <span className="sp" />
       {/* Out of date at Apply (sc-change-stale): the card says so, wherever the change is open */}
       {proposal.status === 'pending' && note ? <span className="dim">{note}</span>

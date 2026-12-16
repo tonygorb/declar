@@ -1,0 +1,136 @@
+// Check, Fix all (design 4.4, D112): on a system whose code writes out colors where tokens fit and has font sizes with no type
+// scale. Check's header has Check again and Fix all; Fix all sends "Fix all N findings." and drafts one change, open on the
+// right, with a row per area and "Left for you" for the type scale; its card has a line per area and reads Pending; Check's
+// rows in it read Review fix and Fix all is off while it waits. Applied, Check finds only the type scale. With an area picked,
+// Fix all covers that area only, and Declar offers "Fix the other N findings". Runs the built app (npm run build:local
+// first). Needs Google Chrome.  node scripts/e2e-check.mjs
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium } from 'playwright-core'
+import { conversation as showConversation, sized } from './e2e-size.mjs'
+
+const root = new URL('..', import.meta.url).pathname
+const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-check-')))
+const home = join(temp, 'home')
+mkdirSync(home, { recursive: true })
+const hex = h => ({ colorSpace: 'srgb', components: [1, 3, 5].map(i => Number((parseInt(h.slice(i, i + 2), 16) / 255).toFixed(4))) })
+const color = (light, dark) => ({ type: 'color', value: hex(light), modes: { Dark: hex(dark) }, description: '' })
+const css = `.page { background: #f8f7f4; color: #1d211f; font-size: 11px; }
+.panel { background: #ffffff; color: #1d211f; font-size: 13px; }
+.title { color: #1d211f; font-size: 15px; }
+.lead { color: #1d211f; font-size: 18px; }
+.hero { color: #1d211f; font-size: 24px; }
+.big { color: #1d211f; font-size: 32px; }
+.link { color: #304ee2; }
+`
+const repo = name => {
+  const path = join(home, 'Projects', name)
+  mkdirSync(join(path, '.declar'), { recursive: true }); mkdirSync(join(path, 'src'), { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
+  writeFileSync(join(path, 'src/app.css'), css)
+  // The tokens as the code defines them: a value written out where one fits is a finding (shared/check.ts available)
+  writeFileSync(join(path, 'src/tokens.css'), ':root {\n  --surface-canvas: #f8f7f4;\n  --surface-panel: #ffffff;\n  --ink-primary: #1d211f;\n  --action-primary: #304ee2;\n}\n')
+  writeFileSync(join(path, '.declar/system.json'), JSON.stringify({ version: 2, name, description: '', modes: ['Light', 'Dark'], components: {}, guidelines: {}, tokens: {
+    'surface.canvas': color('#F8F7F4', '#1B1E1C'), 'surface.panel': color('#FFFFFF', '#232824'), 'ink.primary': color('#1D211F', '#F2F3EC'),
+    'action.primary': color('#304EE2', '#7C93FF') } }))
+  return path
+}
+const failures = []
+const browser = sized(await chromium.launch({ channel: 'chrome' }))
+const servers = []
+let port = 4540 + Math.floor(Math.random() * 40)
+async function serve() {
+  const p = port++, data = join(temp, 'data-' + p)
+  mkdirSync(data, { recursive: true })
+  writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
+  const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH: join(root, 'tests/fixtures/bin') + ':' + process.env.PATH }
+  const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(p)], { cwd: home, env, stdio: 'ignore' })
+  servers.push(server)
+  const url = 'http://127.0.0.1:' + p
+  for (let i = 0; i < 50; i++) { try { await fetch(url + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+  return url
+}
+const post = (url, path, body) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json())
+async function openCheck(url, name) {
+  const opened = await post(url, '/api/workspace/open', { path: repo(name) })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  await page.goto(url + '/#/p/' + opened.repo.id + '/overview/check'); await page.waitForTimeout(1200)
+  await page.getByRole('button', { name: 'Check', exact: true }).click()
+  await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 30000 })
+  await page.waitForTimeout(400)
+  return page
+}
+const headLine = page => page.locator('.d-ph p').first().innerText().then(t => t.replace(/\u00a0/g, ' ').trim())
+const expect = (ok, what) => { if (!ok) failures.push(what) }
+
+try {
+  const url = await serve()
+  // sc-check-many: Check again and Fix all in the header, the count of findings and places
+  const page = await openCheck(url, 'many')
+  const fixAll = page.getByRole('button', { name: 'Fix all', exact: true })
+  expect(await fixAll.isVisible() && await fixAll.isEnabled(), 'sc-check-many: no Fix all in Check’s header')
+  const line = await headLine(page)
+  const total = Number(/^(\d+) findings?/.exec(line)?.[1] ?? 0)
+  expect(total >= 3, 'sc-check-many: expected several findings, got “' + line + '”')
+  expect(/ · [\d,]+ places? · checked /.test(line), 'sc-check-many: the line counts places (' + line + ')')
+  const areas = await page.locator('.ckf [role="tab"]').allInnerTexts()
+
+  // sc-check-many-fixed: the change opens on the right, Pending, a row per area and the type scale left for you
+  await fixAll.click()
+  await page.locator('.d-ph h1', { hasText: /^Fix \d+ findings?$/ }).waitFor({ timeout: 15000 })
+  const fixed = Number(/^Fix (\d+)/.exec(await page.locator('.d-ph h1').innerText())[1])
+  expect(fixed > 0 && fixed < total, 'sc-check-many-fixed: the change fixes all but the type scale (' + fixed + ' of ' + total + ')')
+  const status = await headLine(page)
+  expect(/^Pending · .*lines? of code · by Declar/.test(status), 'sc-check-many-fixed: status line reads “' + status + '”')
+  const rows = await page.locator('.blk .pfl .pf b').allInnerTexts()
+  expect(rows.some(r => /^Color · \d+ findings?$/.test(r)), 'sc-check-many-fixed: no Color row (' + rows.join(' | ') + ')')
+  expect(rows.some(r => /^Left for you: .*font sizes?/.test(r)), 'sc-check-many-fixed: no “Left for you” row for the type scale (' + rows.join(' | ') + ')')
+  await showConversation(page)
+  const ask = page.locator('.d-you').last()
+  expect((await ask.innerText()).trim() === 'Fix all ' + total + ' findings.', 'sc-check-many-fixed: the sent message reads “' + (await ask.innerText()).trim() + '”')
+  const card = page.locator('.d-thread .d-change').last()
+  expect((await card.locator('.vline').allInnerTexts()).some(t => /^Color · \d+ values?, \d+ lines?$/.test(t)), 'sc-check-many-fixed: the card has no Color line')
+  expect((await card.locator('.cf').innerText()).trim() === 'Pending', 'sc-check-many-fixed: the card reads “' + (await card.locator('.cf').innerText()).trim() + '”')
+  const next = await page.locator('.d-next button').allInnerTexts()
+  expect(next.join('|') === 'Make a type scale|Keep them for now', 'sc-check-many-fixed: the question’s buttons are “' + next.join('|') + '”')
+
+  // Back on Check: the fixed rows read Review fix, the line counts them, and Fix all is off while the change waits
+  await page.goBack(); await page.waitForTimeout(800)
+  expect(await page.getByRole('button', { name: 'Review fix' }).count() >= fixed, 'Check: the fixed rows don’t read Review fix')
+  expect(new RegExp('· ' + fixed + ' in a pending fix').test(await headLine(page)), 'Check: the line doesn’t count the pending fix (' + await headLine(page) + ')')
+  expect(await fixAll.isDisabled(), 'Check: Fix all is on while its change is pending')
+
+  // sc-check-many-change, -applied: Applied · version 2, then Check finds only the type scale
+  await page.getByRole('button', { name: 'Review fix' }).first().click(); await page.waitForTimeout(600)
+  await page.getByRole('button', { name: 'Apply change' }).click()
+  await page.getByRole('button', { name: 'Revert' }).waitFor({ timeout: 15000 })
+  expect(/^Applied · version 2 · by you, just now · not published yet$/.test(await headLine(page)), 'sc-check-many-change: the line reads “' + await headLine(page) + '”')
+  await page.goBack(); await page.waitForTimeout(800)
+  await page.getByRole('button', { name: 'Check again' }).click(); await page.waitForTimeout(400)
+  await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 30000 }); await page.waitForTimeout(600)
+  const after = await headLine(page)
+  expect(/^1 finding · checked .* on version 2$/.test(after), 'sc-check-many-applied: the line reads “' + after + '”')
+  await page.close()
+
+  // sc-check-many-color, -color-fixed: an area picked, Fix all covers it alone, and Declar offers the rest
+  if (areas.some(a => a.startsWith('Color'))) {
+    const color = await openCheck(url, 'color')
+    await color.getByRole('tab', { name: /^Color/ }).click()
+    await color.getByRole('button', { name: 'Fix all', exact: true }).click()
+    await color.locator('.d-ph h1', { hasText: /^Fix \d+ Color findings?$/ }).waitFor({ timeout: 15000 })
+    const n = Number(/^Fix (\d+)/.exec(await color.locator('.d-ph h1').innerText())[1])
+    const sub = await color.locator('.blk h2 small').innerText()
+    expect(new RegExp('^' + n + ' findings? · \\d+ lines? in \\d+ files?$').test(sub.trim()), 'sc-check-many-color-fixed: What changes reads “' + sub + '”')
+    await showConversation(color)
+    const other = await color.locator('.d-next button').allInnerTexts()
+    expect(other.length === 1 && new RegExp('^Fix the other ' + (total - n) + ' findings?$').test(other[0]), 'sc-check-many-color-fixed: the next step is “' + other.join('|') + '”')
+    await color.close()
+  } else failures.push('sc-check-many: no Color filter (' + areas.join(' | ') + ')')
+} finally {
+  await browser.close()
+  for (const server of servers) server.kill()
+}
+if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
+console.log('Check, Fix all: one change for every finding shown, a row per area and the type scale left for you; Review fix and Fix all off while it waits; applied, one finding; one area, then the other findings')

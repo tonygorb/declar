@@ -7,7 +7,8 @@ import { blankPlace, createBlank, createFolder } from './blank.ts'
 import { pdfPage, readPdf } from './pdf.ts'
 import { clonePlace, cloneRepo, githubOwnerRepos, githubOwners, githubRepos, githubRepo } from './github.ts'
 import { addScreen, adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, removeScreen, restoreScreen, retryCapture, scan, startImport, stopImport, update as setCapture } from './adopt.ts'
-import { checkAfterImport, codeOf, draftCodeTokens, fixFinding, lastCheck, noteDecision, runCheckLive } from './check.ts'
+import type { Area } from '../shared/check.ts'
+import { checkAfterImport, codeOf, draftCodeTokens, fixAll, fixFinding, lastCheck, noteDecision, runCheckLive } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
 import { captureDir } from './capture.ts'
@@ -329,6 +330,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           return res.end()
         }
         if (action === 'code-tokens') return json(res, draftCodeTokens(repo, z.object({ area: z.enum(['elevation', 'radius', 'motion']) }).parse(payload).area))
+        // D112: one change for every finding shown, or the ones of one area
+        if (action === 'check-fix-all') { const input = z.object({ area: z.string().max(100).optional() }).parse(payload); return json(res, fixAll(repo, input.area as Area | undefined)) }
         if (action === 'check-fix') { const input = z.object({ id: z.string().max(2000), choice: z.enum(['disabled', 'readable']).optional() }).parse(payload); return json(res, fixFinding(repo, input.id, input.choice)) }
         if (action === 'reveal') {
           // Show in Finder: the platform's own file manager opens the repo folder.

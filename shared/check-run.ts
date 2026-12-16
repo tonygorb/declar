@@ -1,8 +1,9 @@
 // Check's run (D042), shared by the server and the browser demo: the steps, the run they make, and what Declar says about it.
-import { check, checkSteps, joinSteps, unsteppedAreas, type Area, type CheckResult, type CheckStep, type Finding, type Source } from './check.ts'
+import { check, checkSteps, fixAllDraft, joinSteps, unsteppedAreas, type Area, type CheckResult, type CheckStep, type Finding, type Source } from './check.ts'
 import { applyChanges, type Proposal, type System } from './system.ts'
 
 export type CheckRun = CheckResult & { at: string; seconds: number; revision: string; version: number; thread?: string; fixes: Record<string, Finding>
+  /** The last Fix all change (D112) and the findings it fixes: their rows read Review fix while it is pending */ fixAll?: { proposal: string; findings: string[] }
   /** Steps that couldn't run: never counted as findings, never clean, each with its reason and a Try again that re-runs only it */
   failed?: { label: string; areas: Area[]; reason: string }[] }
 /** What the work stage hears while Check runs (sc-check-working): a step starts, ends, or fails; then the run. */
@@ -45,7 +46,10 @@ export function* runCheckSteps(input: { system: System; code: Source[]; revision
     const fix = input.proposals.find(p => p.status === 'pending' && p.changes.some(c => c.kind === 'token') && (() => { try { return !check(applyChanges(system, p.changes), code).findings.some(g => g.id === finding.id) } catch { return false } })())
     if (fix) finding.fixedBy = fix.id
   }
-  return { ...result, ...(failed.length ? { failed } : {}), at: new Date().toISOString(), seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), revision, version: input.version, fixes: previous?.fixes ?? {}, thread: previous?.thread }
+  // A finding a pending Fix all change fixes (D112): Review fix too
+  const all = previous?.fixAll && input.proposals.find(p => p.id === previous.fixAll!.proposal && p.status === 'pending')
+  if (all) for (const finding of result.findings) if (!finding.fixedBy && previous!.fixAll!.findings.includes(finding.id)) finding.fixedBy = all.id
+  return { ...result, ...(failed.length ? { failed } : {}), at: new Date().toISOString(), seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), revision, version: input.version, fixes: previous?.fixes ?? {}, thread: previous?.thread, ...(previous?.fixAll ? { fixAll: previous.fixAll } : {}) }
 }
 /** Whether a run re-ran only the steps that failed (Try again) */
 export const retried = (previous: CheckRun | null, revision: string, retry?: boolean) => !!(retry && previous?.failed?.length && previous.revision === revision)
@@ -144,4 +148,26 @@ export function checkedLine(findings: Finding[], modes: string[] = [], oracle?: 
   else if (worst === 'type-scale') clause = 'font sizes written out with no type scale'
   else clause = count(of.reduce((n, f) => n + (f.tokens?.length ?? 1), 0), 'unused token', 'unused tokens')
   return 'Checked it: ' + (of.length === findings.length ? clause : count(findings.length, 'finding', 'findings') + ', the worst ' + clause) + '.' + (oracle ? ' ' + oracleLine(oracle) : '')
+}
+
+/** D112 Fix all, shared by the server and the browser demo: the findings shown (one area's with a filter on), the one change
+ *  for those with one fix, and the turn it makes: "Fix all N findings." and Declar's reply, which asks about the rest
+ *  (sc-check-many-fixed, -color-fixed) */
+export function fixAllTurn(run: CheckRun, system: System, area?: Area) {
+  const shown = run.findings.filter(f => !f.fixedBy && (!area || f.area === area))
+  if (!shown.length) throw new Error('Nothing to fix. Check again.')
+  const all = fixAllDraft(system, shown, run.version, area)
+  const fixed = all.origin.areas.reduce((n, a) => n + a.findings.length, 0)
+  const others = run.findings.filter(f => !f.fixedBy && !shown.includes(f)).length
+  const scale = all.left.find(f => f.kind === 'type-scale')
+  const sizes = scale && /^[\d,]+/.exec(scale.title)?.[0]
+  const rest = all.left.length - (scale ? 1 : 0)
+  const text = [!fixed ? '' : fixed === shown.length ? 'One change fixes all ' + fixed + ', open on the right' + (all.color ? ': every written-out color reads its token. Nothing looks different.' : '.')
+    : 'One change fixes ' + fixed + ' of the ' + plural(shown.length, 'finding') + ', open on the right.',
+    scale ? 'The ' + (sizes ? sizes + ' ' : '') + 'font sizes have no single answer: I can make a type scale of them, or you keep them as they are for now.' : '',
+    rest ? plural(rest, 'finding') + (rest === 1 ? ' has no single fix; Check keeps it.' : ' have no single fix; Check keeps them.') : ''].filter(Boolean).join(' ')
+  const next = scale ? [{ icon: 'check', label: 'Make a type scale', action: 'finding:' + scale.id }, { icon: 'arrow-right', label: 'Keep them for now', action: 'findings' }]
+    : others ? [{ icon: 'check', label: 'Fix the other ' + plural(others, 'finding'), action: 'fix-all' }] : []
+  return { draft: fixed ? all.draft : undefined, origin: all.origin, fixed: all.origin.areas.flatMap(a => a.findings.map(f => f.id)),
+    ask: 'Fix all ' + shown.length + (area ? ' ' + area : '') + (shown.length === 1 ? ' finding.' : ' findings.'), text, next }
 }

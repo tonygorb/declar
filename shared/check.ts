@@ -649,6 +649,66 @@ export function matchNote(system: System, draft: Draft, finding: Finding) {
 /** A contrast finding with no passing step on its scale goes to Declar in the conversation, the token attached (design thread,
  *  14 Dec 02:09): the person's line names the finding with its real numbers */
 export const readableAsk = (finding: Finding) => 'Make ' + finding.token + ' readable: ' + finding.title + ', ' + finding.sub.replace(/^Contrast · /, '') + '. No step on its scale passes on every surface.'
+const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
+
+// ---------- Fix all (D112): one change for every finding shown that has one fix; the others are left for you
+type Edit = { line: number; before: string; after: string }
+/** What a Fix all change holds, per area and per finding, for its card and its page (sc-check-many-fixed, -color-fixed) */
+export type FixOrigin = { version: number; area?: Area; total: number; tokens: number; lines: number; files: number
+  areas: { area: Area; tokens: number; lines: number; files: number; findings: { id: string; title: string; sub: string }[] }[]
+  left: { id: string; title: string; area: Area }[] }
+/** Two fixes on one line (a color and a spacing value): the second's replacement goes onto the first's result */
+function onto(done: Edit, next: Edit): Edit {
+  if (next.before !== done.before) return done
+  let start = 0
+  while (start < next.before.length && next.before[start] === next.after[start]) start++
+  let end = 0
+  while (end < next.before.length - start && next.before[next.before.length - 1 - end] === next.after[next.after.length - 1 - end]) end++
+  const from = next.before.slice(start, next.before.length - end), to = next.after.slice(start, next.after.length - end)
+  return from && done.after.includes(from) ? { ...done, after: done.after.replace(from, to) } : done
+}
+export function fixAllDraft(system: System, findings: Finding[], version: number, only?: Area): { draft: Draft; origin: FixOrigin; left: Finding[]; color: boolean } {
+  const left: Finding[] = [], areas: FixOrigin['areas'] = []
+  const other = new Map<string, Draft['changes'][number]>(), code = new Map<string, Map<number, Edit>>()
+  const tokens = new Set<string>(), areaFiles = new Map<Area, Set<string>>()
+  for (const finding of findings) {
+    // A finding with several answers (a type scale, text that may be disabled only) is a question, not part of the change
+    const draft = finding.kind === 'type-scale' || finding.asks ? undefined : fixFor(system, finding)
+    if (!draft) { left.push(finding); continue }
+    let area = areas.find(item => item.area === finding.area)
+    if (!area) areas.push(area = { area: finding.area, tokens: 0, lines: 0, files: 0, findings: [] })
+    let lines = 0
+    const files = new Set<string>(), own = new Set<string>()
+    for (const change of draft.changes) {
+      if (change.kind === 'code') {
+        const edits = code.get(change.id) ?? new Map<number, Edit>()
+        code.set(change.id, edits)
+        for (const edit of (change.value as { edits: Edit[] }).edits) { const done = edits.get(edit.line); edits.set(edit.line, done ? onto(done, edit) : edit); lines++ }
+        files.add(change.id)
+      } else { other.set(change.kind + ':' + change.id, change); if (change.kind === 'token') { own.add(change.id); tokens.add(change.id) } }
+    }
+    area.tokens += own.size; area.lines += lines
+    const seen = areaFiles.get(finding.area) ?? new Set<string>(); files.forEach(file => seen.add(file)); areaFiles.set(finding.area, seen); area.files = seen.size
+    area.findings.push({ id: finding.id, title: finding.title,
+      sub: lines ? plural(lines, 'line') + ' in ' + plural(files.size, 'file') + ' read ' + (finding.token ?? 'their tokens') : plural(own.size, 'token') + (own.size === 1 ? ' gets a value' : ' get values') + ' that read in the modes ' + (own.size === 1 ? 'it fails' : 'they fail') })
+  }
+  const changes = [...other.values(), ...[...code].map(([file, edits]) => ({ kind: 'code' as const, id: file, value: { edits: [...edits.values()].sort((a, b) => a.line - b.line) } }))]
+  const fixed = findings.length - left.length
+  const lines = [...code.values()].reduce((n, edits) => n + edits.size, 0)
+  // One area of written-out colors: the values stay the same (sc-check-many-color-fixed)
+  const color = !!only && only === 'Color' && areas.length === 1 && areas[0].tokens === 0
+  return {
+    left, color,
+    origin: { version, ...(only ? { area: only } : {}), total: findings.length, tokens: tokens.size, lines, files: code.size, areas, left: left.map(f => ({ id: f.id, title: f.title, area: f.area })) },
+    draft: {
+      title: 'Fix ' + fixed + (only ? ' ' + only : '') + (fixed === 1 ? ' finding' : ' findings'),
+      rationale: color ? 'Every written-out color Check found reads its token instead. The values are the same, so nothing looks different.'
+        : 'Check found ' + plural(findings.length, 'finding') + ' on version ' + version + '. ' + (left.length ? fixed + (fixed === 1 ? ' has' : ' have') + ' one fix each, so they come in this one change, grouped by area.' : 'Each has one fix, so they come in this one change, grouped by area.') + ' Open an area to see each finding and its lines.',
+      changes
+    }
+  }
+}
+
 export const handsOff = (finding: Finding) => finding.kind === 'contrast' && !!finding.token && !finding.action
 export const chosenLabel = (finding: Finding, choice?: 'disabled' | 'readable') => choice === 'disabled' ? 'Disabled only' : choice === 'readable' ? 'Make it readable' : finding.action
 

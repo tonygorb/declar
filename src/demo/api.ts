@@ -1,8 +1,8 @@
 // The browser demo's server (D085): the routes the app calls on Declar Starter, answered in this browser with the same
 // shared operations the local server uses (makeProposal, applyChanges, importTokens, Check's run). Everything that needs
 // the Mac (publishing, connecting, cloning, Import from code, folders) opens "This runs on your Mac" instead.
-import { appliedLine, checkReply, draftedLine, retried, runCheckSteps, type CheckEvent } from '../../shared/check-run.ts'
-import { chosenLabel, codeValues, fixFor, matchNote } from '../../shared/check.ts'
+import { appliedLine, checkReply, draftedLine, fixAllTurn, retried, runCheckSteps, type CheckEvent } from '../../shared/check-run.ts'
+import { chosenLabel, codeValues, fixFor, matchNote, type Area } from '../../shared/check.ts'
 import { typeScaleDraft } from '../../shared/code-tokens.ts'
 import { describe, revertDraft } from '../../shared/changes.ts'
 import { applyChanges, cardColors, importTokens, makeProposal, modesOf } from '../../shared/system.ts'
@@ -51,6 +51,7 @@ export function demoRequest(path: string, payload?: unknown): unknown {
     return item
   }
   if (action === 'decision') return decide(state, String(body.id), body.decision === 'apply' ? 'apply' : 'reject')
+  if (action === 'check-fix-all') return fixAllDemo(state, typeof body.area === 'string' ? body.area as Area : undefined)
   if (action === 'check-fix') return fix(state, String(body.id), body.choice === 'disabled' || body.choice === 'readable' ? body.choice : undefined)
   if (action === 'revert') return revert(state, String(body.id))
   if (action === 'undo') {
@@ -94,6 +95,19 @@ function fix(state: DemoState, id: string, choice?: 'disabled' | 'readable') {
   if (thread) thread.messages.push({ role: 'user', text: chosenLabel(finding, choice) ?? draft.title }, { role: 'assistant', text: draftedLine(finding, draft.title, matchNote(ws.system, draft, finding)), proposals: [proposal.id] })
   saveState(state)
   return proposal
+}
+
+// D112 Fix all, as the server does it (server/check.ts fixAll)
+function fixAllDemo(state: DemoState, area?: Area) {
+  if (!state.check) throw new Error('Run Check first.')
+  const ws = state.workspace
+  const turn = fixAllTurn(state.check, ws.system, area)
+  const proposal = turn.draft ? { ...makeProposal(turn.draft, ws.system, ws.revision, 'Declar'), origin: { kind: 'check' as const, thread: state.check.thread ?? '', ...turn.origin } } : undefined
+  if (proposal) { ws.proposals = [proposal, ...ws.proposals]; state.check.fixAll = { proposal: proposal.id, findings: turn.fixed } }
+  const thread = state.threads.find(t => t.id === state.check!.thread)
+  if (thread) thread.messages.push({ role: 'user', text: turn.ask }, { role: 'assistant', text: turn.text, ...(proposal ? { proposals: [proposal.id] } : {}), ...(turn.next.length ? { next: turn.next } : {}) })
+  saveState(state)
+  return { proposal }
 }
 
 // Revert drafts the opposite of an applied change, reviewed like any other (D031, server/store.ts draftRevert)

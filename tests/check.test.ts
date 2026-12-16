@@ -4,7 +4,7 @@ import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { check, checkSteps, declarations, fixFor, joinSteps, unsteppedAreas, type CheckStep } from '../shared/check.ts'
+import { check, checkSteps, declarations, fixAllDraft, fixFor, joinSteps, unsteppedAreas, type CheckStep } from '../shared/check.ts'
 import { cssToResolver } from '../shared/css-tokens.ts'
 import { applyChanges, importTokens, validateSystem, emptySystem, type System } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
@@ -723,4 +723,42 @@ test('Import from code reads a monorepo app’s styles and asks to run the root 
   assert.equal(found.file, 'apps/web/app/globals.css')
   assert.deepEqual(found.modes, ['Light', 'Dark'])
   assert.equal(found.dev, 'npm run dev')
+})
+
+test('Fix all drafts one change for every finding with one fix, grouped by area, and leaves the type scale to the person (D112)', () => {
+  const system = shadcnSystem()
+  const result = check(system, [{ path: 'app/globals.css', text: globals }, { path: 'app/app.css', text: appCss }])
+  const one = result.findings.filter(f => f.kind !== 'type-scale' && !f.asks && fixFor(system, f))
+  const all = fixAllDraft(system, result.findings, 1)
+  assert.equal(all.draft.title, 'Fix ' + one.length + (one.length === 1 ? ' finding' : ' findings'))
+  assert.equal(all.origin.areas.reduce((n, a) => n + a.findings.length, 0), one.length)
+  assert.equal(all.left.length, result.findings.length - one.length)
+  // Two fixes on one file are one code change; two on one line are one edit with both replacements
+  const code = all.draft.changes.filter(c => c.kind === 'code')
+  assert.equal(new Set(code.map(c => c.id)).size, code.length)
+  const after = applyChanges(system, all.draft.changes)
+  assert.ok(after)
+  // One area: "Fix N Color findings", and only that area
+  const color = fixAllDraft(system, result.findings.filter(f => f.area === 'Color'), 1, 'Color')
+  assert.match(color.draft.title, /^Fix \d+ Color findings?$/)
+  assert.deepEqual(color.origin.areas.map(a => a.area), color.origin.areas.length ? ['Color'] : [])
+})
+
+test('Fix all on a repo: one pending change, the turn in Check’s conversation, and the rows read Review fix (D112)', async () => {
+  const repo = shadcnRepo('fixall')
+  store.rememberRepo(repo)
+  store.decideProposal(repo, adopt.adopt(repo, 'Declar').id, 'apply')
+  const run = runCheck(repo, { thread: true })
+  const { fixAll } = await import('../server/check.ts')
+  const { proposal } = fixAll(repo)
+  assert.ok(proposal)
+  assert.equal(proposal.status, 'pending')
+  assert.equal(proposal.origin?.kind, 'check')
+  const thread = store.threads(repo).find(t => t.id === run.thread)!
+  const [ask, reply] = thread.messages.slice(-2)
+  assert.equal(ask.text, 'Fix all ' + run.findings.length + (run.findings.length === 1 ? ' finding.' : ' findings.'))
+  assert.deepEqual(reply.proposals, [proposal.id])
+  const again = runCheck(repo)
+  const fixed = proposal.origin!.kind === 'check' ? proposal.origin!.areas.flatMap(a => a.findings.map(f => f.id)) : []
+  assert.ok(again.findings.filter(f => fixed.includes(f.id)).every(f => f.fixedBy === proposal.id))
 })
