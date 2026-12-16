@@ -60,9 +60,17 @@ const appRepo = (name, github) => {
 }
 // A blank system in its own folder, opened on its page; then the app's repo, picked in Connect to an app from "On this Mac"
 const blank = async (url, name) => { const made = await post(url, '/api/blank', { path: join(home, 'Projects', name) }); if (!made.repo) throw new Error(JSON.stringify(made)); return made.repo.id }
+// Connect to an app: from the project menu (sc-project-menu-blank) where the conversation's name opens it, else the greeting's
+// own Connect to an app (compact widths)
+const menu = async page => { if (!(await page.locator('.pjn:visible').count())) await conversation(page); await page.locator('.pjn:visible').first().click() }
+const wide = () => (Number((process.env.E2E_SIZE || '1440').split('x')[0])) >= 1024
 const connect = async (page, app) => {
-  await page.locator('.pjn').first().click()
-  await page.getByRole('button', { name: 'Connect to an app…' }).click()
+  if (wide()) { await menu(page); await page.getByRole('button', { name: 'Connect to an app…' }).click() }
+  else {
+    const button = page.locator('.d-thread .d-next button:visible', { hasText: 'Connect to an app' })
+    if (!(await button.count())) await conversation(page)
+    await button.first().click()
+  }
   await page.locator('.d-dialog .repo button', { hasText: /^Choose$/ }).click()
   await page.locator('.srcm .it', { hasText: app }).first().click(); await page.waitForTimeout(1200)
 }
@@ -78,11 +86,12 @@ try {
     const said = await thread(page)
     expect(said.includes(greeting) && /Start from references\s+Add tokens\s+Connect to an app/.test(said), 'sc-connect-app: the greeting reads ' + JSON.stringify(said.slice(0, 300)))
     expect((await pageText(page)).includes('my-system is empty'), 'sc-connect-app: the page isn’t "my-system is empty"')
-    await conversation(page)
-    await page.locator('.pjn').first().click()
+    if (wide()) {
+    await menu(page)
     const items = (await page.locator('.d-menu .it').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim())
     expect(JSON.stringify(items) === JSON.stringify(['Rename', 'Project settings ⌘,', 'Connect to an app…', 'Show in Finder', 'Export…', 'Remove from Declar']), 'sc-project-menu-blank: the menu is ' + JSON.stringify(items))
     await page.keyboard.press('Escape'); await page.waitForTimeout(300)
+    }
     await connect(page, 'studio')
     const dialog = page.locator('.d-dialog')
     const move = dialog.getByRole('radio', { name: /Move it into studio/ })

@@ -15,6 +15,8 @@ async function reveal(locator) {
     const page = locator.page()
     const count = await locator.count().catch(() => 0)
     const inside = count ? await locator.first().evaluate((e, s) => !!e.closest(s), inConversation).catch(() => false) : true
+    // A dialog or a menu floats over both sides: a step in it moves nothing
+    if (count && await locator.first().evaluate(e => !!e.closest('.d-dialog, [role=dialog], .d-menu, .srcm')).catch(() => false)) return
     const open = await composer(page).isVisible().catch(() => false)
     if (inside && !open) await conversation(page)
     else if (!inside && open) await pageSide(page)
