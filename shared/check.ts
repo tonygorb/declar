@@ -710,7 +710,8 @@ export function fixAllDraft(system: System, findings: Finding[], version: number
 }
 
 export const handsOff = (finding: Finding) => finding.kind === 'contrast' && !!finding.token && !finding.action
-export const chosenLabel = (finding: Finding, choice?: 'disabled' | 'readable') => choice === 'disabled' ? 'Disabled only' : choice === 'readable' ? 'Make it readable' : finding.action
+// A type scale is asked as a sentence (sc-check-type-scale: "Make a type scale.")
+export const chosenLabel = (finding: Finding, choice?: 'disabled' | 'readable') => choice === 'disabled' ? 'Disabled only' : choice === 'readable' ? 'Make it readable' : finding.kind === 'type-scale' && finding.action ? finding.action + '.' : finding.action
 
 const words = (key: string) => key.split(/[.\-_/\s]+/).flatMap(part => part.split(/(?<=[a-z0-9])(?=[A-Z])/)).map(part => part.toLowerCase()).filter(Boolean)
 const states = new Set(['rest', 'hover', 'pressed', 'active', 'selected', 'checked', 'focus', 'disabled', 'visited'])

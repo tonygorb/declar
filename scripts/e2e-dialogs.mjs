@@ -224,7 +224,7 @@ try {
     const markPort = port + (colorScheme === 'light' ? 66 : 67), markUrl = 'http://127.0.0.1:' + markPort
     const markServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(markPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-mark-' + colorScheme) }, stdio: 'ignore' })
     for (let i = 0; i < 50; i++) { try { await fetch(markUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme })
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme, fixed: true })
     const paint = selector => page.evaluate(s => { const e = document.querySelector(s); if (!e) return 'missing'; const c = getComputedStyle(e); return c.backgroundColor + ' ' + c.color }, selector)
     await page.goto(url + '/#/'); await page.locator('.d-side .brand .mark, .d-rail .mark').first().waitFor({ timeout: 10000 })
     const side = await paint('.d-side .brand .mark, .d-rail .mark')
@@ -522,7 +522,7 @@ try {
       await page.locator('.obin .pk', { hasText: 'Start blank' }).click()
       await page.waitForURL(/#\/p\//, { timeout: 15000 }).catch(() => failures.push('Agent ask: never opened the project'))
       await page.waitForTimeout(1500)
-      await page.locator('.d-comp textarea').fill('Make it calm, with warm grays.'); await page.keyboard.press('Enter')
+      await showConversation(page); await page.locator('.d-comp textarea').fill('Make it calm, with warm grays.'); await page.keyboard.press('Enter')
       const ask = page.locator('.d-thread .d-turn', { hasText: 'Which agent should I use for this? I run the one you pick on your own plan.' })
       if (!await ask.waitFor({ timeout: 5000 }).then(() => true, () => false)) failures.push('Agent ask: Declar doesn’t ask which agent')
       else {

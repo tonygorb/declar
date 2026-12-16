@@ -111,6 +111,7 @@ const importRepo = async (page, name) => {
   // The dialog names the repo only; the files Declar read show in the import's result (sc-code-import, sc-new-project-existing)
   if (await page.locator('[role="dialog"] .pfiles').count()) failures.push(name + ': the Import from code dialog lists files')
   await page.getByRole('button', { name: 'Import', exact: true }).click()
+  await page.waitForTimeout(500); await showConversation(page)
   await page.getByRole('button', { name: 'Skip screens' }).waitFor({ timeout: 8000 })
   if (!(await page.getByText(/^Read \S+\.\w+$/).count())) failures.push(name + ': the import\u2019s result names no file it read')
 }

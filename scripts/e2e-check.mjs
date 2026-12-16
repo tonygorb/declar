@@ -76,6 +76,9 @@ try {
   expect(total >= 3, 'sc-check-many: expected several findings, got “' + line + '”')
   expect(/ · [\d,]+ places? · checked /.test(line), 'sc-check-many: the line counts places (' + line + ')')
   const areas = await page.locator('.ckf [role="tab"]').allInnerTexts()
+  await showConversation(page)
+  const said = (await page.locator('.d-turn .d-ans').last().innerText()).trim()
+  expect(said === total + ' findings, listed on the right, covering ' + /([\d,]+) places?/.exec(line)[1] + ' places in the code. Fix all drafts one change for every finding shown; pick an area first to fix only that one.', 'sc-check-many: Declar says “' + said + '”')
 
   // sc-check-many-fixed: the change opens on the right, Pending, a row per area and the type scale left for you
   await fixAll.click()
@@ -112,6 +115,39 @@ try {
   await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 30000 }); await page.waitForTimeout(600)
   const after = await headLine(page)
   expect(/^1 finding · checked .* on version 2$/.test(after), 'sc-check-many-applied: the line reads “' + after + '”')
+
+  // sc-check-type-scale, -applied: Make a type scale from the question, its change, then Applied · version 3
+  await showConversation(page)
+  await page.locator('.d-next button', { hasText: 'Make a type scale' }).last().click()
+  await page.locator('.d-ph h1', { hasText: /^Make a type scale of \d+ font sizes?$/ }).waitFor({ timeout: 15000 })
+  const sizes = Number(/of (\d+)/.exec(await page.locator('.d-ph h1').innerText())[1])
+  await showConversation(page)
+  const asked = (await page.locator('.d-you').last().innerText()).trim()
+  expect(asked === 'Make a type scale.', 'sc-check-type-scale: the sent message reads “' + asked + '”')
+  const drafted = (await page.locator('.d-turn .d-ans').last().innerText()).trim()
+  expect(drafted === 'Drafted the type scale: ' + sizes + ' font sizes become tokens in Typography, and each place in the code reads its token. It’s one change on the right.', 'sc-check-type-scale: Declar says “' + drafted + '”')
+  const scaleCard = page.locator('.d-thread .d-change').last()
+  const scaleHead = (await scaleCard.locator('.ch').innerText()).replace(/\s+/g, ' ').trim()
+  expect(new RegExp('^Make a type scale of ' + sizes + ' font sizes ' + sizes + ' tokens, \\d+ lines?$').test(scaleHead), 'sc-check-type-scale: the card head reads “' + scaleHead + '”')
+  const scaleLines = await scaleCard.locator('.vline').allInnerTexts()
+  expect(scaleLines.length === 1 && new RegExp('^Typography · ' + sizes + ' tokens, \\d+ lines? in \\d+ files?$').test(scaleLines[0]), 'sc-check-type-scale: the card lines read ' + JSON.stringify(scaleLines))
+  const scaleStatus = await headLine(page)
+  expect(new RegExp('^Pending · ' + sizes + ' tokens, \\d+ lines? of code · by Declar$').test(scaleStatus), 'sc-check-type-scale: the status reads “' + scaleStatus + '”')
+  const scaleRows = await page.locator('.blk .pfl .pf b').allInnerTexts()
+  expect(scaleRows.length === 2 && scaleRows[0] === sizes + ' new tokens in Typography' && /^\d+ lines? in \d+ files?$/.test(scaleRows[1]), 'sc-check-type-scale: the rows read ' + JSON.stringify(scaleRows))
+  expect(!(await page.locator('main .cmp').count()), 'sc-check-type-scale: the page draws a Now/After stage')
+  await page.getByRole('button', { name: 'Apply change' }).click()
+  await page.getByRole('button', { name: 'Revert' }).waitFor({ timeout: 15000 })
+  expect(await headLine(page) === 'Applied · version 3 · by you, just now · not published yet', 'sc-check-type-scale-applied: the line reads “' + await headLine(page) + '”')
+
+  // sc-check-clean: no findings, the empty state, and no Fix all
+  await page.goBack(); await page.waitForTimeout(800)
+  await page.getByRole('button', { name: 'Check again' }).click(); await page.waitForTimeout(400)
+  await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 30000 }); await page.waitForTimeout(600)
+  const clean = await headLine(page)
+  expect(clean === 'No findings · checked just now on version 3', 'sc-check-clean: the line reads “' + clean + '”')
+  expect(!(await page.getByRole('button', { name: 'Fix all', exact: true }).count()), 'sc-check-clean: Fix all shows with nothing to fix')
+  expect(/^Nothing found in /.test((await page.locator('.body').first().innerText()).trim()), 'sc-check-clean: no “Nothing found in …” line')
   await page.close()
 
   // sc-check-many-color, -color-fixed: an area picked, Fix all covers it alone, and Declar offers the rest
@@ -133,4 +169,4 @@ try {
   for (const server of servers) server.kill()
 }
 if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
-console.log('Check, Fix all: one change for every finding shown, a row per area and the type scale left for you; Review fix and Fix all off while it waits; applied, one finding; one area, then the other findings')
+console.log('Check, Fix all: one change for every finding shown, a row per area and the type scale left for you; Review fix and Fix all off while it waits; applied, one finding; the type scale, then clean; one area, then the other findings')

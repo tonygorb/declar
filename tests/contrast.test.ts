@@ -389,7 +389,8 @@ test('Contrast is counted the same way in Check’s reply and the after-Apply li
   assert.equal(contrastFails(findings, modes), '3 contrast fails, all in Dark dimmed')
   const oracle = { name: 'Primer', pairs: 192 }
   const reply = checkReply({ findings, clean: [], files: 0, tokens: 0, modes, oracle, at: '', seconds: 0, revision: '', version: 1, fixes: {} } as never).text
-  assert.match(reply, /3 contrast fails, all in Dark dimmed; 1 duplicate/)
+  // Past two findings the reply says what Fix all does, as sc-check-many draws it (design 4.4); the after-Apply line still counts
+  assert.match(reply, /^3 findings, listed on the right\. Fix all drafts one change for every finding shown/)
   assert.equal(reply.split('Checked against Primer’s own 192 contrast pairs.').length, 2)
   const applied = checkedLine(findings, modes, oracle)
   assert.equal(applied, 'Checked it: 3 findings, the worst 3 contrast fails, all in Dark dimmed. Checked against Primer’s own 192 contrast pairs.')

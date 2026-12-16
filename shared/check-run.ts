@@ -103,6 +103,9 @@ function found(run: CheckRun) {
   const ordered = fixable(run)
   if (ordered.length) return plural(run.findings.length, 'finding') + ', listed on the right. ' + ordered.map((f, i) => said(f, i > 0) + question(f)).join(' ')
     + (ordered.some(f => f.asks) ? ' Nothing changes until you pick one and apply it.' : ordered.length === 1 ? ' Its fix is below. Nothing changes until you apply it.' : ' Each has its fix below. Nothing changes until you apply one.')
+  // Many findings (sc-check-many): how many places, and what Fix all does
+  const places = run.findings.reduce((n, f) => n + (f.kind === 'type-scale' ? 0 : f.places?.length ?? 0), 0)
+  if (run.findings.length > 2) return plural(run.findings.length, 'finding') + ', listed on the right' + (places ? ', covering ' + plural(places, 'place') + ' in the code' : '') + '. Fix all drafts one change for every finding shown; pick an area first to fix only that one.'
   return plural(run.findings.length, 'finding') + ', listed on the right: ' + kinds.map(([n, one, many]) => one === 'contrast' ? contrastFails(run.findings, run.modes) : n + ' ' + (n === 1 ? one : many ?? one + 's')).join('; ') + '.'
     + (fixed.length ? ' ' + fixed.map(f => f.token + (f.pairs?.[0]?.mode ? ' in ' + [...new Set(f.pairs.map(p => p.mode))].join(' and ') : '')).join(' and ') + ' already ' + (fixed.length === 1 ? 'has a pending fix.' : 'have pending fixes.') : '')
     + (first ? ' “' + first.action + '” drafts one change for ' + (first.places!.length === 1 ? 'the one place.' : 'all ' + first.places!.length + ' places.') : '') + ' Nothing changes until you apply it.'
@@ -110,6 +113,9 @@ function found(run: CheckRun) {
 
 /** What Declar says once a finding's change is drafted */
 export function draftedLine(finding: Finding, title: string, note = '') {
+  // sc-check-type-scale: what becomes tokens, and that the code reads them
+  const sizes = finding.kind === 'type-scale' && /of ([\d,]+ font sizes?)$/.exec(title)?.[1]
+  if (sizes) return 'Drafted the type scale: ' + sizes + (sizes.startsWith('1 ') ? ' becomes a token' : ' become tokens') + ' in Typography, and each place in the code reads its token. It’s one change on the right.'
   const lines = finding.kind === 'hard-coded' ? finding.places?.length : 0
   return lines
     ? 'Drafted it: ' + (lines === 1 ? 'the place that writes ' : 'the ' + lines + ' places that write ') + finding.literal + ' would read ' + finding.token + '.' + (finding.sub.includes('Dark') ? '' : ' Nothing would look different; the values already match.') + (finding.left?.count ? ' I left ' + finding.left.count + ' other ' + finding.literal + ' values alone and say why on the right.' : '')
