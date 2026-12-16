@@ -67,9 +67,11 @@ export function SettingsPage({ tab, connections, profile, saveProfile, setTheme,
     Usage: () => <Usage connections={connections} onOpenChange={onOpenChange} />,
     'Outside agents': () => outside,
     Appearance: () => {
-      const theme = (value: Profile['theme'], label: ReactNode) => <button className={profile.theme === value ? 'on' : ''} aria-pressed={profile.theme === value} onClick={() => setTheme(value)}>{label}</button>
-      return <Rows><Row name="Theme" line="Declar follows your Mac unless you pick one"
-        act={<span className="two">{theme('light', <><Icon name="sun" size={14} />Light</>)}{theme('dark', <><Icon name="moon" size={14} />Dark</>)}{theme('system', 'System')}</span>} /></Rows>
+      // Theme: three preview cards, the picked one outlined in ink (sc-settings-appearance, -appearance-dark; 16 Dec 22:30)
+      const theme = (value: Profile['theme'], label: string) => <button className={cx(profile.theme === value && 'on')} aria-pressed={profile.theme === value} onClick={() => setTheme(value)}>
+        <span className="thv">{value !== 'dark' && <ThemePreview dark={false} />}{value !== 'light' && <ThemePreview dark />}</span>{label}</button>
+      return <Rows><Row name="Theme" line="Declar follows your Mac unless you pick one" />
+        <div className="thm">{theme('light', 'Light')}{theme('dark', 'Dark')}{theme('system', 'System')}</div></Rows>
     },
     About: () => <><div className="who"><span className="av app"><img src="./app-icon.svg" alt="" /></span><div><b>Declar</b><small>Version {version}</small></div></div>
       <Rows>
@@ -82,6 +84,13 @@ export function SettingsPage({ tab, connections, profile, saveProfile, setTheme,
 }
 
 // ---------- Profile (sc-settings, sc-settings-profile; D063): a name and photo kept on this computer; GitHub is optional
+/** A small picture of Declar in a theme: a sidebar and a card, in that theme's own grays (as the design draws it) */
+function ThemePreview({ dark }: { dark: boolean }) {
+  const [page, side, strong, soft] = dark ? ['#121212', '#1d1d1d', '#3a3a3a', '#2a2a2a'] : ['#ffffff', '#f2f2f2', '#d6d6d6', '#e4e4e4']
+  return <span className="thp" style={{ background: page }}>
+    <span className="thb" style={{ background: side }}><i style={{ background: strong, width: '60%' }} /><i style={{ background: soft }} /><i style={{ background: soft, width: '70%' }} /></span>
+    <span className="thc"><i style={{ background: strong, width: '44%', height: 5 }} /><span className="thw" style={{ background: side }}><i style={{ background: soft }} /><i style={{ background: soft, width: '56%' }} /></span></span></span>
+}
 /** A photo the person picks, cut to a 128px square in the browser, so only a small image is kept. */
 async function squarePhoto(file: File) {
   const bitmap = await createImageBitmap(file)
@@ -93,6 +102,8 @@ async function squarePhoto(file: File) {
 function ProfileTab({ profile, saveProfile, github, refresh }: { profile: Profile; saveProfile: (next: Profile) => void; github?: ProviderState; refresh: () => void }) {
   const [name, setName] = useState(profile.name)
   const [error, setError] = useState('')
+  // A photo Declar can't read says so in place of the caption under the name (sc-settings-photo-error); GitHub's errors stay below
+  const [photoError, setPhotoError] = useState('')
   const [busy, setBusy] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   useEffect(() => setName(profile.name), [profile.name])
@@ -102,7 +113,8 @@ function ProfileTab({ profile, saveProfile, github, refresh }: { profile: Profil
   const pick = async (picked?: File) => {
     if (!picked) return
     setError('')
-    try { saveProfile({ ...profile, photo: await squarePhoto(picked) }) } catch { setError('Declar couldn’t read that image. Try a PNG or JPEG.') }
+    setPhotoError('')
+    try { saveProfile({ ...profile, photo: await squarePhoto(picked) }) } catch { setPhotoError('Declar couldn’t read that image. Try a PNG or JPEG.') }
   }
   // Disconnect stops Declar using GitHub (Publish waits); gh stays signed in for everything else. Connect turns it back on,
   // or opens GitHub's own sign-in when gh isn't signed in.
@@ -141,7 +153,7 @@ function ProfileTab({ profile, saveProfile, github, refresh }: { profile: Profil
     : undefined
   return <>
     <div className="who"><span className={cx('av', !photo && profile.name && 'on')}>{photo ? <img src={photo} alt="" referrerPolicy="no-referrer" /> : profile.name ? initialOf(profile.name) : <Icon name="user" size={28} />}</span>
-      <div><b className={cx(!profile.name && 'dim')}>{profile.name || 'No name yet'}</b><small>{connected && github?.account ? '@' + github.account + ' on GitHub' : 'Shown next to the changes you make'}</small></div>
+      <div><b className={cx(!profile.name && 'dim')}>{profile.name || 'No name yet'}</b>{photoError ? <small style={{ color: 'var(--danger)' }}>{photoError}</small> : <small>{connected && github?.account ? '@' + github.account + ' on GitHub' : 'Shown next to the changes you make'}</small>}</div>
       <span className="sp" /><button className="d-btn" onClick={() => file.current?.click()}>{photo ? 'Change photo' : 'Add photo'}</button>
       <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={event => { void pick(event.target.files?.[0]); event.target.value = '' }} /></div>
     <Rows><Row name="Name" line={connected ? 'Shown next to your changes, kept on this computer' : 'Kept on this computer'}
@@ -169,7 +181,7 @@ function when(iso: string) {
   return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 const WEEKS = 40
-function Heat({ runs }: { runs: Run[] }) {
+function Heat({ runs, summary }: { runs: Run[]; summary: string }) {
   const { cols, labels } = useMemo(() => {
     const day = (d: Date) => d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate()
     const count = new Map<string, number>()
@@ -192,7 +204,8 @@ function Heat({ runs }: { runs: Run[] }) {
   }, [runs])
   return <div className="heat"><div className="hm">{labels.map(l => <small key={l.at} style={{ left: l.at.toFixed(2) + '%' }}>{l.text}</small>)}</div>
     <div className="hg">{cols.map((col, i) => <span key={i}>{col.map((level, j) => <i key={j} className={level} />)}</span>)}</div>
-    <div className="hl"><span className="sp" /><small>Less</small><i className="l0" /><i className="l1" /><i className="l2" /><i className="l3" /><small>More</small></div></div>
+    {/* The summary sits in the legend row, on the left (22:22), as GitHub's contribution graph footer */}
+    <div className="hl"><small>{summary}</small><span className="sp" /><small>Less</small><i className="l0" /><i className="l1" /><i className="l2" /><i className="l3" /><small>More</small></div></div>
 }
 
 function Usage({ connections, onOpenChange }: { connections?: Connections; onOpenChange: (project: string, proposal: string) => void }) {
@@ -224,8 +237,7 @@ function Usage({ connections, onOpenChange }: { connections?: Connections; onOpe
   const since = Date.now() - WEEKS * 7 * 86_400_000
   const recent = (runs ?? []).filter(run => Date.parse(run.at) >= since)
   return <>{tabs}
-    <div className="uh"><small>{!runs ? ' ' : (recent.length === 1 ? '1 run' : recent.length + ' runs') + ' in the last ' + WEEKS + ' weeks' + (recent.length ? ' · ' + took(recent.reduce((n, run) => n + run.seconds, 0)) + ' in all' : '')}</small></div>
-    <Heat runs={recent} />
+    <Heat runs={recent} summary={!runs ? ' ' : (recent.length === 1 ? '1 run' : recent.length + ' runs') + ' in the last ' + WEEKS + ' weeks' + (recent.length ? ' · ' + took(recent.reduce((n, run) => n + run.seconds, 0)) + ' in all' : '')} />
     {!runs && <div aria-busy="true" aria-label="Reading the runs">{held && <div className="skel"><i /><i /><i /></div>}</div>}
     {runs && held && <div className="skel"><i /><i /><i /></div>}
     {runs && !held && (runs.length ? <div className="utab"><div className="ut hd"><span>Run</span><span>Agent</span><span className="nm">Took</span><span className="nm">When</span><span /></div>

@@ -17,11 +17,21 @@ export const Photo = ({ account }: { account: Account }) => !account ? null
 export const cx = (...names: (string | false | undefined | null)[]) => names.filter(Boolean).join(' ')
 
 // ---------- Outside a project (D027, Surf): the open sidebar
-export function Sidebar({ on, projects, current, account, accountOpen, onAccount, onAddName, onSearch, onContext, context }: {
+/** The sidebar row's name as a field (sc-sidebar-rename): the name selected; Enter or leaving saves, Esc cancels */
+function SideRename({ project, done }: { project: Project; done: (name?: string) => void }) {
+  const ended = useRef(false)
+  const end = (name?: string) => { if (ended.current) return; ended.current = true; done(name === undefined || !name.trim() || name.trim() === project.title ? undefined : name.trim()) }
+  return <input className="pjt" defaultValue={project.title} aria-label={'Name of ' + project.title} maxLength={120} spellCheck={false} autoFocus
+    onFocus={event => event.currentTarget.select()} onBlur={event => end(event.currentTarget.value)}
+    onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); end(event.currentTarget.value) } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); end() } }} />
+}
+export function Sidebar({ on, projects, current, account, accountOpen, onAccount, onAddName, onSearch, onContext, context, renaming, onRenamed }: {
   on: 'home' | 'projects' | 'library' | 'search' | ''; projects: Project[]; current?: string; account: Account
   accountOpen: boolean; onAccount: () => void; onAddName: () => void; onSearch: () => void
   /** The project menu for a row (sc-project-context): right-click or ctrl-click at the pointer, the context-menu key or Shift+F10 under the row */
   onContext?: (project: Project, at: { x: number; y: number }, row: HTMLElement) => void; context?: string
+  /** The row being renamed: it becomes the field in place, its size unchanged; Enter saves, Esc cancels (sc-sidebar-rename) */
+  renaming?: string; onRenamed?: (project: Project, name?: string) => void
 }) {
   const nv = (key: string, icon: string, text: string, to?: string, action?: () => void) =>
     <a className={cx('nv', on === key && 'on')} href={to} onClick={action ? e => { e.preventDefault(); action() } : undefined}><Icon name={icon} />{text}</a>
@@ -34,7 +44,10 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
     {nv('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
     {!!projects.length && <span className="lbl">Projects</span>}
     {/* A long list scrolls between the fixed top and Library, so nothing below it moves (11:11, a window shorter than the list) */}
-    <div className="pjs">{projects.map(project => <a key={project.id} className={cx('pj', project.id === current && 'on', project.id === context && 'is-ctx')} href={href({ page: 'project', id: project.id, area: 'overview' })}
+    <div className="pjs">{projects.map(project => project.id === renaming ? <div key={project.id} className="pj is-ren">
+      <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} /><SideRename project={project} done={name => onRenamed?.(project, name)} />
+      {project.pending > 0 && <span className="badge" title={project.pending + ' pending'}>{project.pending}</span>}</div>
+      : <a key={project.id} className={cx('pj', project.id === current && 'on', project.id === context && 'is-ctx')} href={href({ page: 'project', id: project.id, area: 'overview' })}
       aria-haspopup={onContext ? 'menu' : undefined} aria-expanded={onContext ? project.id === context : undefined}
       {...(onContext ? rowMenu(project) : {})}
       onClick={onContext && (event => { if (event.ctrlKey && !event.metaKey) { event.preventDefault(); onContext(project, { x: event.clientX, y: event.clientY }, event.currentTarget) } })}

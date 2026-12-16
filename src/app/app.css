@@ -330,6 +330,9 @@ button.d-tk { border: 0; cursor: pointer; }
 
 /* sc-project-context (redrawn, approved): the row whose menu is open takes the hover fill and ink text, no outline (13 Dec 21:29) */
 .d-side .pj.is-ctx { background: var(--window); color: var(--ink); }
+/* Rename in place (sc-sidebar-rename): the row is the field, its size unchanged; page fill and an ink-3 inset line */
+.d-side .pj.is-ren { background: var(--page); color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink-3); cursor: text; }
+.d-side .pj.is-ren input.pjt { flex: 1; min-width: 0; height: auto; padding: 0; border: 0; background: none; font: inherit; color: inherit; outline: none; }
 
 /* sc-library-replaces (approved 13 Dec 21:28), as the frame draws it */
 .lupd .lead { max-width: 640px; margin: 0 0 32px; font: var(--type-body); color: var(--ink-2); } .lupd .lead b { color: var(--ink); font-weight: 500; }

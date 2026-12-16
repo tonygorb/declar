@@ -95,6 +95,36 @@ try {
     expect(saved.name === 'Declar UI' && saved.description === 'Kept.', at('sc-projects-renamed: system.json has the name and keeps the rest, ' + JSON.stringify([saved.name, saved.description])))
     if (width === 1440) expect(await page.locator('nav').getByText('Declar UI', { exact: true }).count() > 0, at('sc-projects-renamed: the sidebar takes the new name'))
 
+    if (width === 1440) {
+      // sc-sidebar-rename, -renamed (16 Dec 22:30): the sidebar row becomes the field in place; nothing moves, Enter saves, Esc cancels
+      step = 'sc-sidebar-rename'
+      await page.goto(url + '/#/projects'); await page.waitForTimeout(1000)
+      const row = page.locator('nav .pjs > .pj', { hasText: 'Declar UI' })
+      const rowBoxes = () => page.evaluate(() => [...document.querySelectorAll('nav .pjs > .pj, nav .lbl, nav .nv')].map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(n => Math.round(n * 10) / 10) }))
+      const sideBefore = await rowBoxes(), hashBefore = await page.evaluate(() => location.hash)
+      await row.click({ button: 'right' }); await page.locator('.d-menu .it', { hasText: 'Rename' }).click()
+      const sideField = page.locator('nav .pj.is-ren input')
+      await sideField.waitFor({ timeout: 5000 })
+      const sideSel = await sideField.evaluate(i => [i.selectionStart, i.selectionEnd, i.value, document.activeElement === i])
+      expect(JSON.stringify(sideSel) === JSON.stringify([0, 9, 'Declar UI', true]), at('sc-sidebar-rename: the field focused, the name selected, ' + JSON.stringify(sideSel)))
+      expect(same(sideBefore, await rowBoxes()), at('sc-sidebar-rename: starting a rename moves something in the sidebar'))
+      expect(await page.evaluate(() => location.hash) === hashBefore, at('sc-sidebar-rename: the page changed'))
+      await page.keyboard.press('Escape'); await sideField.waitFor({ state: 'detached' })
+      expect(same(sideBefore, await rowBoxes()), at('sc-sidebar-rename: Esc moved something'))
+      step = 'sc-sidebar-renamed'
+      await row.click({ button: 'right' }); await page.locator('.d-menu .it', { hasText: 'Rename' }).click()
+      await sideField.waitFor(); await page.keyboard.type('Side Name'); await page.keyboard.press('Enter')
+      await page.locator('nav .pjs > .pj', { hasText: 'Side Name' }).waitFor({ timeout: 5000 }).catch(() => failures.push(at('sc-sidebar-renamed: the row doesn’t read Side Name')))
+      expect(JSON.parse(readFileSync(join(home, 'Projects', 'declar-' + asked, '.declar/system.json'), 'utf8')).name === 'Side Name', at('sc-sidebar-renamed: system.json has no new name'))
+      expect(same(sideBefore, await rowBoxes()) && await page.evaluate(() => location.hash) === hashBefore, at('sc-sidebar-renamed: something moved, or the page changed'))
+      // sc-sidebar-export (22:30): Export… opens the dialog over the page you're on, no navigation
+      step = 'sc-sidebar-export'
+      await page.locator('nav .pjs > .pj', { hasText: 'Side Name' }).click({ button: 'right' }); await page.locator('.d-menu .it', { hasText: 'Export…' }).click()
+      await page.locator('[role="dialog"]').getByText('Export', { exact: false }).first().waitFor({ timeout: 5000 }).catch(() => failures.push(at('sc-sidebar-export: no Export dialog')))
+      expect(await page.evaluate(() => location.hash) === hashBefore, at('sc-sidebar-export: Export… left the page, ' + await page.evaluate(() => location.hash)))
+      await page.keyboard.press('Escape')
+    }
+
     step = 'sc-overview-screens'
     // A captured, approved screen: Overview gains the Screens card after Guidelines (desktop), or a Screens row (phone)
     const dir = join(data, 'workspaces', id)

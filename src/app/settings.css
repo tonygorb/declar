@@ -18,6 +18,7 @@
 .sl .r { display: flex; align-items: center; gap: 12px; min-height: 64px; border-top: 1px solid var(--line); } .sl .r:first-child { border-top: 0; }
 .sl .mk { width: 32px; height: 32px; border-radius: var(--r-inner); background: var(--window); display: grid; place-items: center; color: var(--ink-2); flex: none; }
 .sl .mk:has(.ft2) { width: auto; height: auto; background: none; }
+/* Brand marks at 20px in ink, like the Agents rows (16 Dec 22:30) */ .sl .mk svg.brand { width: 20px; height: 20px; color: var(--ink); }
 .sl .tx { display: grid; gap: 2px; min-width: 0; } .sl .tx b { font: var(--type-body-strong); } .sl .tx small { font: var(--type-label); color: var(--ink-3); }
 .sl .sp { flex: 1; } .sl .st { display: inline-flex; align-items: center; gap: 6px; font: var(--type-label-strong); color: var(--ink); white-space: nowrap; }
 .sl .st.mu { color: var(--ink-3); } .sl .st .i { color: var(--positive); } .sl .st.w .i { color: var(--warn); }
@@ -35,26 +36,37 @@
 .spane .d-err { margin: 12px 0 0; }
 /* Appearance */
 
-.spane .two { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--window); }
-.spane .two button { height: 26px; padding: 0 12px; border-radius: var(--r-pill); display: inline-flex; align-items: center; gap: 6px; font: var(--type-label-strong); color: var(--ink-3); }
-.spane .two button:hover:not(.on) { color: var(--ink); } .spane .two button.on { background: var(--object); color: var(--ink); box-shadow: var(--elev-card); }
+/* Theme cards (16 Dec 22:30): 148x92 previews, a hairline; the picked one gets a 2px ink outline and an ink label */
+.thm { display: flex; flex-wrap: wrap; gap: var(--space-4); padding: var(--space-1) 0 var(--space-4); }
+.thm button { display: grid; gap: var(--space-2); justify-items: start; padding: 0; background: none; font: var(--type-label-strong); color: var(--ink-3); }
+.thm .thv { position: relative; width: 148px; height: 92px; border-radius: var(--r-inner); overflow: hidden; }
+.thm .thv::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); }
+.thm button.on { color: var(--ink); } .thm button.on .thv { outline: 2px solid var(--ink); outline-offset: 2px; }
+.thm .thp { position: absolute; inset: 0; display: grid; grid-template-columns: 34px 1fr; } .thm .thp + .thp { clip-path: inset(0 0 0 50%); }
+.thm .thb { display: grid; align-content: start; gap: 5px; padding: 10px 7px; } .thm .thc { display: grid; align-content: start; gap: 8px; padding: 12px 10px; }
+.thm i { display: block; height: 4px; border-radius: 2px; } .thm .thw { display: grid; gap: 5px; padding: 8px; border-radius: 6px; height: 34px; align-content: start; }
 /* Usage: tabs, the header line with Refresh, limits as bars, Runs as activity squares and a table, a run opened in place */
-.utabs { display: inline-flex; flex-wrap: nowrap; gap: 2px; padding: 2px; margin-bottom: 16px; border-radius: var(--r-pill); background: var(--window); max-width: 100%; overflow-x: auto; }
+.utabs { display: inline-flex; flex-wrap: nowrap; gap: 2px; padding: 2px; margin-bottom: var(--space-5); border-radius: var(--r-pill); background: var(--window); max-width: 100%; overflow-x: auto; }
 .utabs button { height: 28px; padding: 0 10px; border-radius: var(--r-pill); display: inline-flex; align-items: center; gap: 6px; font: var(--type-label-strong); color: var(--ink-3); white-space: nowrap; flex: none; }
 .utabs button:hover:not(.on) { color: var(--ink); } .utabs button.on { background: var(--object); color: var(--ink); box-shadow: var(--elev-card); }
-.spane .uh { display: flex; align-items: center; margin: -8px 0 8px; } .spane .uh small { font: var(--type-label); color: var(--ink-3); } .spane .uh .sp { flex: 1; }
+.spane .uh { display: flex; align-items: center; margin: 0 0 var(--space-3); } .spane .uh small { font: var(--type-label); color: var(--ink-3); } .spane .uh .sp { flex: 1; }
 .sl .r.mt { min-height: 56px; } .sl .bar { width: 200px; height: 6px; border-radius: var(--r-pill); background: var(--inset); overflow: hidden; flex: none; }
 .sl .bar i { display: block; height: 100%; border-radius: inherit; background: var(--ink); }
 .sl .pc { width: 72px; text-align: right; font: var(--type-label-strong); font-variant-numeric: tabular-nums; color: var(--ink-2); flex: none; }
-.heat { margin: 8px 0 20px; } .hm { position: relative; height: 16px; } .hm small { position: absolute; top: 0; font: var(--type-label); color: var(--ink-3); }
+.heat { margin: 8px 0 20px; } .hm { position: relative; height: 16px; margin-bottom: var(--space-1-5); } .hm small { position: absolute; top: 0; font: var(--type-label); color: var(--ink-3); }
 .hg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; } .hg span { display: grid; gap: 3px; } .hg i { aspect-ratio: 1; }
 .heat i { display: block; width: auto; border-radius: 3px; background: var(--inset); } .heat .hl i { width: 11px; height: 11px; }
 .heat i.l1 { background: color-mix(in srgb, var(--ink) 35%, var(--inset)); } .heat i.l2 { background: color-mix(in srgb, var(--ink) 60%, var(--inset)); } .heat i.l3 { background: var(--ink); } .heat i.fut { background: transparent; }
 /* The heat map's legend only: a bare .hl is every table header's column label (areas-parts Table, sc-library-contrast) */
-.heat .hl { display: flex; align-items: center; gap: 4px; margin-top: 8px; } .heat .hl small { font: var(--type-label); color: var(--ink-3); } .heat .hl .sp { flex: 1; }
-.utab { display: grid; }
+.heat .hl { display: flex; align-items: center; gap: 4px; margin-top: var(--space-2-5); } .heat .hl small { font: var(--type-label); color: var(--ink-3); } .heat .hl .sp { flex: 1; }
+/* The .d-row pattern (4.16, build questions 16 Dec 22:30): rows padded 14px with the table pulled out 14px, so the text stays on
+   the page edge; inset hairlines; a run row's hover fills var(--window) with r-inner and hides the hairlines around it */
+.utab { display: grid; margin: var(--space-8) calc(-1 * var(--space-3-5)) 0; }
 .ut { display: grid; grid-template-columns: 1fr 132px 48px 88px 16px; gap: 12px; align-items: center; min-height: 52px; border-top: 1px solid var(--line); text-align: left; color: inherit; }
-button.ut { width: 100%; padding: 0; background: none; } button.ut:hover { background: color-mix(in srgb, var(--hover) 60%, transparent); }
+.utab > .ut { padding: 0 var(--space-3-5); border-top: 0; background: linear-gradient(var(--line), var(--line)) var(--space-3-5) 0 / calc(100% - 2 * var(--space-3-5)) 1px no-repeat; }
+button.ut { width: 100%; }
+.utab > .ut.hd, .utab > button.ut:hover + .ut { background: none; }
+.utab > button.ut:hover { background: var(--window); border-radius: var(--r-inner); } button.ut:hover .cv { color: var(--ink-2); }
 .ut.hd { min-height: 32px; border-top: 0; font: var(--type-label); color: var(--ink-3); } .ut b { display: block; font: var(--type-body-strong); } .ut small { font: var(--type-label); color: var(--ink-3); }
 .ut > span:first-child { min-width: 0; } .ut b, .ut small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ut .ag2 { display: inline-flex; align-items: center; gap: 6px; font: var(--type-label); color: var(--ink-2); } .ut .nm { text-align: right; font: var(--type-label); font-variant-numeric: tabular-nums; color: var(--ink-2); }
@@ -64,6 +76,7 @@ button.ut { width: 100%; padding: 0; background: none; } button.ut:hover { backg
 .spane .qt { margin: 8px 0 0; font: var(--type-body); color: var(--ink); }
 /* Guides' numbered steps are .st3 too: a run's step rows keep the .ut row, as sc-settings-usage-run draws it */
 .ut.st3 { grid-template-columns: 1fr auto; min-height: 40px; position: static; gap: 12px; padding-bottom: 0; } .ut.st3::after { content: none; } .ut.st3 > span:first-child { display: inline-flex; align-items: center; gap: 8px; font: var(--type-body); }
+/* A run's steps carry no hairlines (sc-settings-usage-run) */ .utab > .ut.st3 { background: none; }
 .ut.st3 .i { color: var(--positive); } .ut.st3.bad .i { color: var(--warn); }
 /* Keyboard shortcuts (sc-shortcuts, more.shortcut_cols): its own dialog, two columns, keycaps, no cards and no lines */
 .d-dialog.kdlg { width: 680px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow: auto; outline: none; }

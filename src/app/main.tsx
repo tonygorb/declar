@@ -116,6 +116,8 @@ function App() {
   const [context, setContext] = useState<{ id: string; name: string; at?: { x: number; y: number }; row: HTMLElement; card?: boolean }>()
   /** The Projects card whose name is edited in place (sc-projects-rename) */
   const [renaming, setRenaming] = useState<string>()
+  // A sidebar row being renamed in place (sc-sidebar-rename, 16 Dec 22:30)
+  const [sideRenaming, setSideRenaming] = useState<string>()
   /** Export from a Projects card: its dialog over Projects, which stays (build questions 16 Dec 21:45, sc-projects-export) */
   const [exporting, setExporting] = useState<Workspace>()
   // A menu item that needs the project open (Rename, Project settings, Export): it opens once that project has loaded
@@ -522,10 +524,10 @@ function App() {
     {overlay === 'project-context' && context && <ProjectMenu at={context.at}
       close={() => { setOverlay(o => o === 'project-context' ? '' : o); if (document.activeElement === document.body || !document.activeElement) context.row.focus() }}
       onOpen={() => go({ page: 'project', id: context.id, area: 'overview' })}
-      onRename={() => { if (context.card) { setRenaming(context.id); return } setAfter({ id: context.id, overlay: 'rename' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
+      onRename={() => context.card ? setRenaming(context.id) : setSideRenaming(context.id)}
       onSettings={() => { setAfter({ id: context.id, overlay: 'settings' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
       onReveal={() => void api.reveal(context.id)}
-      onExport={() => { if (context.card) { void api.workspace(context.id).then(setExporting, e => toast((e as Error).message)); return } setAfter({ id: context.id, overlay: 'export' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
+      onExport={() => void api.workspace(context.id).then(setExporting, e => toast((e as Error).message))}
       onRemove={() => void remove(context.id, context.name)} />}
   </>
   // Each way in opens its own first step (D043), which chooses its folder (#209, #210, 13 Dec): code and Check at the Import
@@ -544,6 +546,7 @@ function App() {
   const sideFor = (on: 'home' | 'projects' | 'library' | 'search' | '', current?: string) =>
     <Sidebar on={on} projects={projects} current={current} account={account} accountOpen={overlay === 'account'}
       context={overlay === 'project-context' && !context?.card ? context?.id : undefined}
+      renaming={sideRenaming} onRenamed={(project, name) => { setSideRenaming(undefined); if (name) void api.saveSettings(project.id, { name }).then(() => loadProjects(), e => toast((e as Error).message)) }}
       onContext={(project, at, row) => { setContext({ id: project.id, name: project.title, at: at!, row }); setOverlay('project-context') }}
       onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onAddName={() => openSettings('Profile')} onSearch={() => { setSheet(false); setOverlay('search') }} />
   let screen: ReactNode
