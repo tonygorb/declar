@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util'
 import { spawn } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { exportSystem } from '../shared/system.ts'
 import { getRepo, readSystem } from './store.ts'
 
@@ -17,7 +18,13 @@ try {
     // Opening outside a Git repo still opens Declar, which says why on Home; the other commands need the repo
     const folder = values.repo || process.cwd()
     let repo: ReturnType<typeof getRepo> | undefined
-    try { repo = getRepo(folder) } catch (error) { if (action !== 'open' && !(action === 'mcp' && !values.repo)) throw error }
+    try { repo = getRepo(folder) } catch (error) {
+      // A Library system's read-only copy lives in Declar's data folder, not a Git repo: its agent's tools serve it as it is
+      const library = action === 'mcp' && values.repo ? await import('./library.ts') : undefined
+      const id = library && resolve(values.repo!).startsWith(library.libraryRoot + '/') ? resolve(values.repo!).slice(library.libraryRoot.length + 1) : undefined
+      repo = id ? library!.libraryRepo(library!.libraryWorkspaceId(id)) : undefined
+      if (!repo && action !== 'open' && !(action === 'mcp' && !values.repo)) throw error
+    }
     if (action === 'mcp' && !values.repo) {
       // Codex's one global entry (D083): serve the system of the folder the agent works in, or say plainly that there is none
       const served = (await import('./agents.ts')).servedFrom(realpathSync(process.cwd()))

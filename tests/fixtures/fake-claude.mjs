@@ -21,6 +21,18 @@ if (mcp && !facts.length && (/focus/i.test(asks) || (process.env.FAKE_CLAUDE_CHO
   // FAKE_CLAUDE_CHOICE: Declar asks back with a closing choice before drafting (sc-change-question)
   if (process.env.FAKE_CLAUDE_CHOICE && !/Dark only|Light and Dark/.test(asks)) { out({ type: 'result', is_error: false, result: 'In Light it reads 4.6 to 5.1 and passes. In Dark it reads 2.1 to 2.7, below 3. Fix it in Dark only, or in both?\n\nOptions: Dark only | Light and Dark', session_id: session }); process.exit(0) }
   await fixFocus(); process.exit(0) }
+// Asked to change a Library system (sc-library-readonly): tries the change; Declar's tool says it's read-only
+if (mcp && /^Make the accent /i.test(asks)) try {
+  const client = new Client({ name: 'fake-claude', version: '0' })
+  await client.connect(new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...process.env } }))
+  const input = { title: 'Make the accent green', rationale: 'Asked for.', changes: [{ kind: 'token', id: 'fgColor.accent', value: { type: 'color', value: { colorSpace: 'srgb', components: [0.102, 0.498, 0.2157], hex: '#1a7f37' } } }] }
+  out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__declar__propose_change', input }] } })
+  const result = await client.callTool({ name: 'propose_change', arguments: input })
+  out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: !!result.isError, content: result.content[0].text }] } })
+  await client.close()
+  out({ type: 'result', is_error: false, result: result.isError ? 'Primer is read-only here, so I can’t change it. Duplicate it into your repo and ask again there: the accent is yours to change then.' : 'Drafted.', session_id: session })
+  process.exit(0)
+} catch (error) { out({ type: 'result', is_error: false, result: 'FAKE ERROR ' + error.message, session_id: session }); process.exit(0) }
 // Check's Make it readable (sc-check-readable-change): one value for the token, in the mode it fails, that reads everywhere
 const readable = /^Make (\S+) readable: .* too low (?:on .*? )?in (\S+?),/.exec(asks)
 if (mcp && readable) { await fixReadable(readable[1], readable[2]); process.exit(0) }

@@ -17,7 +17,7 @@ import { pagesOf } from './pdf.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { fixDraftContrast } from '../shared/check.ts'
 import { label, readLink } from './references.ts'
-import { isLibraryRepo } from './library.ts'
+import { isLibraryRepo, refusedMark } from './library.ts'
 import { closeProcess, command, jsonProcess } from './process.ts'
 import { stepOf, systemTool, toolSpecs } from './tools.ts'
 
@@ -548,6 +548,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   runs.set(id, controller)
   const answer = { role: 'assistant' as const, text: '', proposals: [] as string[], sources: [] as string[], error: false, next: undefined as ChatMessage['next'], log: [] as TurnStep[], seconds: 0, at: '', preview: undefined as string | undefined, bare: undefined as boolean | undefined }
   const started = Date.now()
+  if (isLibraryRepo(repo)) rmSync(refusedMark(repo), { force: true })
   const previous = thread.messages.slice(-8).map(message => ({ role: message.role, text: message.text.slice(0, 2500) }))
   // A follow-up on this conversation's pending draft revises that draft, in every conversation (D066, 13 Dec: a second take
   // on the same token is one change, not two)
@@ -726,6 +727,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     if (cwd) rmSync(cwd, { recursive: true, force: true })
     // The project was removed while this ran: its history is gone and stays gone
     if (controller.signal.reason === 'removed') return
+    // Asked to change a Library system: the agent says it's read-only, and the turn offers Duplicate (sc-library-readonly)
+    // A tool refused to change a Library system in this run (its mark, from any agent's process): the reply offers Duplicate
+    if (isLibraryRepo(repo) && existsSync(refusedMark(repo))) { rmSync(refusedMark(repo), { force: true }); if (!answer.error) answer.next = [{ icon: 'copy', label: 'Duplicate', action: 'duplicate' }] }
     // Only the latest draft keeps its next steps
     answer.seconds = Math.max(1, Math.round((Date.now() - started) / 1000))
     answer.at = new Date().toISOString() // when the run ended, for Settings › Usage's runs

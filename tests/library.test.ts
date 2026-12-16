@@ -78,7 +78,7 @@ test('Duplicate makes one pending change with one question, and cannot be applie
   const saved = JSON.parse(readFileSync(join(target.path, '.declar/system.json'), 'utf8'))
   assert.equal(saved.modes.length, 2)
   const messages = store.threads(target)[0].messages
-  assert.equal(messages.at(-3)?.question?.answer, 'default')
+  assert.ok(!messages.some(m => m.question), 'answered, the question leaves the conversation (sc-library-proposal-ready)')
   assert.equal(messages.at(-2)?.text, 'Light and Dark only')
   assert.match(messages.at(-1)!.text, /Applied, with Light and Dark\. target has its first version: 1,488 tokens from Primer/)
 })
@@ -216,6 +216,11 @@ test('Duplicate onto a repo with another Primer release opens Replaces; Keep cur
   const before = store.workspace(target).system.tokens['fgColor.danger']
   store.decideProposal(target, proposal.id, 'apply')
   const after = store.workspace(target).system
+  // The update's own reply (sc-library-applied-update): its rows' counts, never "has its first version"
+  library.afterApply(target, proposal.id)
+  const said = store.threads(target).find(t => t.id === (proposal.origin as { thread: string }).thread)!.messages.at(-1)!
+  assert.equal(said.text, 'Applied. older-primer has Primer 11.10.1 now: 36 tokens changed and 201 are new, written to .declar/system.json. The one you kept and your own 7 stay as they are. Publish opens a pull request.')
+  assert.deepEqual(said.next?.map(n => n.label), ['Publish version 2', 'Open Color'])
   // Apply applies the rest: the kept token stays as it was, the others take 11.10.1, and the record moves to 11.10.1
   assert.deepEqual(after.tokens['fgColor.danger'], before)
   assert.deepEqual(after.tokens['fgColor.success'], library.librarySystem('primer').system.tokens['fgColor.success'])

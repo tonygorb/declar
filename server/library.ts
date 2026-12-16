@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import type { Change, Draft, System } from '../shared/system.ts'
 import { modesOf, validateSystem } from '../shared/system.ts'
-import type { ChatMessage, Provider, Repo, Thread } from '../shared/workspace.ts'
+import { versionOf, type ChatMessage, type Provider, type Repo, type Thread } from '../shared/workspace.ts'
 import { dataPath, draftProposal, proposalsOf, readSystem, reviseProposal, updateProposal, saveThread, threads } from './store.ts'
 import { replaceRows, updatePlan } from '../shared/update.ts'
 
@@ -219,7 +219,8 @@ export function answerLibrary(repo: Repo, proposalId: string, themes: 'all' | 'd
   const thread = threads(repo).find(item => item.id === origin.thread)
   if (thread) {
     const label = themes === 'all' ? 'All ' + entry.modes.length + ' themes' : entry.modes[0] + ' and ' + entry.modes[1] + ' only'
-    const messages = thread.messages.map(message => message.question?.proposal === proposalId ? { ...message, question: { ...message.question, answer: themes } } : message)
+    // Answered, the question leaves the conversation and the answer is the latest message (sc-library-proposal-ready)
+    const messages = thread.messages.map(message => message.question?.proposal === proposalId ? { ...message, question: undefined } : message)
     saveThread(repo, { ...thread, messages: [...messages, { role: 'user', text: label }] })
   }
   return next
@@ -238,7 +239,15 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
   const modes = proposal.changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined
   const where = 'written to .declar/system.json'
   let text: string
-  if (origin.kind === 'library') {
+  if (origin.kind === 'library' && origin.update) {
+    // An update (sc-library-applied-update): what changed, from the update's own rows, and what stays
+    const entry = libraryEntry(origin.id), u = origin.update
+    const changed = u.replaces.length - u.skip.length
+    const parts = [changed ? plural(changed, 'token') + ' changed' : '', u.added ? u.added + (u.added === 1 ? ' is new' : ' are new') : ''].filter(Boolean)
+    const kept = [u.skip.length === 1 ? 'The one you kept' : u.skip.length ? 'The ' + u.skip.length + ' you kept' : '', u.kept ? (u.skip.length ? 'your own ' : 'Your own ') + u.kept : ''].filter(Boolean)
+    const stays = kept.length ? ' ' + kept.join(' and ') + (u.skip.length + u.kept === 1 ? ' stays as it is.' : ' stay as they are.') : ''
+    text = `Applied. ${repo.name} has ${entry.name} ${u.to} now: ${parts.length ? parts.join(' and ') : 'nothing changed'}, ${where}.${stays} Publish opens a pull request.`
+  } else if (origin.kind === 'library') {
     const entry = libraryEntry(origin.id)
     text = `Applied${modes && modes.length > 1 ? ', with ' + (origin.themes === 'default' ? modes[0] + ' and ' + modes[1] : 'all ' + modes.length + ' themes') : ''}. ${repo.name} has its first version: ${plural(tokens, 'token')} from ${entry.name}, ${where}. Change anything now; Publish opens a pull request.`
   } else {
@@ -246,7 +255,7 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
   }
   const messages: ChatMessage[] = [
     ...(say ? [{ role: 'user' as const, text: say }] : []),
-    { role: 'assistant', text, next: [{ icon: 'git-pull-request', label: 'Publish version 1', action: 'publish' }, { icon: 'palette', label: 'Open Color', action: 'open:color' }] }
+    { role: 'assistant', text, next: [{ icon: 'git-pull-request', label: 'Publish version ' + versionOf(proposalsOf(repo)), action: 'publish' }, { icon: 'palette', label: 'Open Color', action: 'open:color' }] }
   ]
   saveThread(repo, { ...thread, messages: [...thread.messages.map(message => message.next ? { ...message, next: undefined } : message), ...messages] })
 }
@@ -255,8 +264,11 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
 // ---------- A Library system opens as a read-only workspace (#147): the same pages, the conversation and the tools a project has.
 // Its folder lives in Declar's own data folder, not in a repo, so nothing here can be published or changed.
 const root = join(dataPath, 'library')
+export const libraryRoot = root
 export const libraryWorkspaceId = (id: string) => createHash('sha256').update('library:' + id).digest('hex').slice(0, 24)
 export const isLibraryRepo = (repo: Repo) => repo.path.startsWith(root + '/')
+/** Marked when a tool refused to change this Library system: the run's reply offers Duplicate */
+export const refusedMark = (repo: Repo) => join(repo.path, '.declar', 'refused')
 export const libraryOf = (repo: Repo) => isLibraryRepo(repo) ? repo.path.slice(root.length + 1) : undefined
 
 /** The greeting of a Library system's conversation, from the Library's own counts (the same the Duplicate dialog shows) */

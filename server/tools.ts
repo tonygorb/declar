@@ -15,7 +15,7 @@ import { agentNames, agentOf, recordCall } from './agents.ts'
 import { draftProposal, notePullRequest as noteOnChange, proposalsOf, readSystem, readVersion } from './store.ts'
 import { importRun, repoFiles } from './adopt.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
-import { isLibraryRepo } from './library.ts'
+import { isLibraryRepo, refusedMark } from './library.ts'
 
 const kind = z.enum(['token', 'component', 'guideline'])
 const format = z.enum(['json', 'resolver', 'css', 'md'])
@@ -63,7 +63,9 @@ type ToolContext = { author?: string; base?: string; pin?: number; guard?: strin
 export function systemTool(repo: Repo, name: string, data: unknown, context: ToolContext): unknown {
   const { system, revision } = context.pin ? readVersion(repo, context.pin) : readSystem(repo)
   const propose = (input: unknown) => {
-    if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only. Tell the person to duplicate it into their repo to change it.')
+    // The refusal leaves a mark in the Library copy's own folder (Declar's data, never a repo), so the run that asked, in
+    // whichever process its agent ran this tool, ends with Duplicate (sc-library-readonly)
+    if (isLibraryRepo(repo)) { writeFileSync(refusedMark(repo), ''); throw new Error('This is a Library system, which is read-only. Tell the person to duplicate it into their repo to change it.') }
     checkCode(repo, input, context.main)
     // A revision of a references draft keeps what the person didn't ask to change (shared/revision.ts): otherwise it goes back
     // to the agent with the reason, before anyone sees it
