@@ -156,13 +156,16 @@ export function checkedLine(findings: Finding[], modes: string[] = [], oracle?: 
   const worst = order.find(kind => findings.some(f => f.kind === kind))!
   const of = findings.filter(f => f.kind === worst)
   const count = (n: number, one: string, many: string) => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
+  // Every kind counted in the unit its clause uses (pairs that fail, places, sets, tokens), so the total is never smaller than
+  // the worst kind's count: "42 findings, the worst 199 contrast fails" was a finding count beside a pair count
+  const units = (f: Finding) => f.kind === 'contrast' ? f.pairs?.length || 1 : f.kind === 'hard-coded' ? f.places?.length ?? 1 : f.kind === 'unused' ? f.tokens?.length ?? 1 : 1
   let clause: string
   if (worst === 'contrast') clause = contrastFails(findings, modes)
   else if (worst === 'hard-coded') clause = count(of.reduce((n, f) => n + (f.places?.length ?? 1), 0), 'value written out instead of a token', 'values written out instead of tokens')
   else if (worst === 'duplicate') clause = count(of.length, 'set of near-duplicate tokens', 'sets of near-duplicate tokens')
   else if (worst === 'type-scale') clause = 'font sizes written out with no type scale'
   else clause = count(of.reduce((n, f) => n + (f.tokens?.length ?? 1), 0), 'unused token', 'unused tokens')
-  return 'Checked it: ' + (of.length === findings.length ? clause : count(findings.length, 'finding', 'findings') + ', the worst ' + clause) + '.' + (oracle ? ' ' + oracleLine(oracle) : '')
+  return 'Checked it: ' + (of.length === findings.length ? clause : count(findings.reduce((n, f) => n + units(f), 0), 'finding', 'findings') + ', the worst ' + clause) + '.' + (oracle ? ' ' + oracleLine(oracle) : '')
 }
 
 /** D112 Fix all, shared by the server and the browser demo: the findings shown (one area's with a filter on), the one change
