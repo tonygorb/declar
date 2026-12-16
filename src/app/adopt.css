@@ -66,3 +66,12 @@ a.sitem { display: block; color: inherit; }
 /* A text style or shadow row in an import draws its value (coordinator 14 Dec 02:07, as sc-library-replaces) */
 .hx2.pv i.pvt { width: auto; height: auto; box-shadow: none; border-radius: 0; font-style: normal; font-size: 15px; line-height: 1; color: var(--ink); }
 .hx2.pv i.pvs { background: var(--page); }
+.ws-line.still { animation: none; background: none; color: var(--ink); }
+/* The page being captured (sc-adopt): the skeleton sheen over the tile, its "Capturing" label the status line's shimmer */
+.tile.wait.now { position: relative; overflow: hidden; }
+.tile.wait.now::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, var(--hover), transparent); animation: d-sheen var(--shimmer) linear infinite; }
+.tile.wait.now .ph { background: linear-gradient(90deg, var(--ink-3) 0, var(--ink-3) 40%, var(--ink) 50%, var(--ink-3) 60%, var(--ink-3) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: d-shine var(--shimmer) linear infinite; }
+@media (prefers-reduced-motion: reduce) { .tile.wait.now::after, .tile.wait.now .ph { animation: none; } }
+/* Use a running URL (sc-adopt-url): the address field and Capture are both 36 px; the field in focus has the ink ring */
+.qcard .opt-url .d-btn { height: 36px; padding: 0 var(--space-4); }
+.qcard .opt-url input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--ink); }

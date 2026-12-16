@@ -552,6 +552,8 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
   delete run.ask; delete run.error; delete run.output
   if (url) {
     run.url = url.href
+    // sc-adopt-found: the address you gave is a step, as "Found the app already running" is
+    run.steps.push({ text: 'Using ' + url.origin + (url.pathname === '/' ? '' : url.pathname) + ', as you asked', value: url.port ? ':' + url.port : url.host })
     run.status = 'capturing'
     save(repo, run)
     void capture(repo, abort.signal)

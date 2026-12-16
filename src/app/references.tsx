@@ -172,11 +172,12 @@ export function ReferencesDialog({ initial, seed, close, onBack, onDraft }: { in
 // ---------- 2 · Declar at work (workstage): the page while the draft is made. Steps are the references Declar read, as it reads them.
 export type StagePill = { icon: string; label: string; state: '' | 'd' | 'n' | 'e' }
 /** The one quiet "Declar at work" stage (figma_import.py workstage), shared by every flow that works before a proposal exists. */
-export function WorkStage({ sources, line, meta, pills }: { sources: ReactNode[]; line: string; meta: ReactNode; pills: StagePill[] }) {
+export function WorkStage({ sources, line, meta, pills, still }: { sources: ReactNode[]; line: string; meta: ReactNode; pills: StagePill[]
+  /** Waiting on you or on the app, not working: no moving dot, the line in plain ink (sc-adopt-permission, sc-adopt-wont-start) */ still?: boolean }) {
   return <div className="ws"><div className="ws-flow"><div className="ws-src">{sources.map((source, i) => <span key={i}>{source}</span>)}</div>
-    <span className="ws-wire"><i /></span><span className="ws-dm"><Icon name="logo" size={20} /></span></div>
-    <p className="ws-line">{line}</p><div className="ws-meta">{meta}</div>
-    <div className="ws-steps">{pills.map((pill, i) => <span key={i} className={pill.state}>{pill.state === 'd' ? <span className="ck"><Icon name="check-circle" size={14} /></span> : pill.state === 'e' ? <Icon name="x-circle" size={14} /> : pill.state === 'n' ? <i className="spn" /> : <Icon name={pill.icon} size={14} />}{pill.label}</span>)}</div></div>
+    <span className="ws-wire">{!still && <i />}</span><span className="ws-dm"><Icon name="logo" size={20} /></span></div>
+    <p className={still ? 'ws-line still' : 'ws-line'}>{line}</p><div className="ws-meta">{meta}</div>
+    {!!pills.length && <div className="ws-steps">{pills.map((pill, i) => <span key={i} className={pill.state}>{pill.state === 'd' ? <span className="ck"><Icon name="check-circle" size={14} /></span> : pill.state === 'e' ? <Icon name="x-circle" size={14} /> : pill.state === 'n' ? <i className="spn" /> : <Icon name={pill.icon} size={14} />}{pill.label}</span>)}</div>}</div>
 }
 /** Whether the references show shadows: a link's own facts say so; until they are read, any link might; a picture measures a palette only. */
 export function showsShadows(references: Reference[], facts?: unknown[]) {

@@ -20,6 +20,7 @@ import { ChangeBar, Dialog, FloatBar, Mark, PageHead, Popover, cx, toast, useCom
 import { PreviewTile } from './library.tsx'
 import { TokenName } from './areas-parts.tsx'
 import { Empty } from './states.tsx'
+import { WorkStage } from './references.tsx'
 
 export type ImportDetail = {
   proposal: string; status: Proposal['status']; modes: string[]; newModes: string[]; source: ImportRun['source']
@@ -290,7 +291,8 @@ function Tile({ repo, run, item, to, state, onRetry }: { repo: string; run: Impo
     <div className="tile"><img className="shot" src={captureSrc(repo, item, run)} alt={item.name} /></div>
     <div className="meta"><b>{item.name}</b>{state && <span className={'d-status ' + stateLabel[state][0]}>{stateLabel[state][1]}</span>}
       {(!state || n > 0) && <span className={cx('f', n > 0 && 'has')}><Icon name={n ? 'warning' : 'check-circle'} size={14} />{findingsLine(n)}</span>}</div></a>
-  return <div className="sitem"><div className="tile wait"><div className="ph">
+  // The page being captured: the skeleton sheen, its label the status line's shimmer (rejections 23:55, sc-adopt)
+  return <div className="sitem"><div className={cx('tile wait', item.status === 'capturing' && 'now')}><div className="ph">
     {item.status === 'failed' ? <span className="phx"><Icon name="x-circle" size={16} /><span>{item.error}</span>
       {/* sc-adopt-capture-failed: the one page again, the rest stay as they are */}
       {onRetry && <button className="d-btn" disabled={busy(run)} onClick={onRetry}><Icon name="arrow-counter-clockwise" size={14} />Try again</button>}</span> : item.status === 'capturing' ? 'Capturing' : ''}
@@ -319,6 +321,7 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
   const goneCount = state.review?.gone.length ?? 0
   const waits = Object.values(states).filter(v => v === 'in-review' || v === 'new').length + goneCount
   const waiting = !run || run.status === 'asking' || run.status === 'wont-start' || run.status === 'starting' || (run.status === 'capturing' && !run.captures.length)
+  const asking = !!run && (run.status === 'asking' || run.status === 'wont-start') && !run.captures.length
   const failed = run?.captures.some(c => c.status === 'failed')
   const total = run ? new Set(run.captures.flatMap(c => c.marks?.findings.map(f => f.id) ?? [])).size : 0
   const tools = run && !waiting && run.captures.length > 0 && <div className="d-tbar">
@@ -326,7 +329,7 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
     <button className="d-btn" aria-label="Add screen" disabled={busy(run)} onClick={() => setAdding(true)}><Icon name="plus" size={14} /><span className="lt">Add screen</span></button>
     <button className="d-btn" aria-label="Capture again" disabled={busy(run)} onClick={() => void onAgain()}><Icon name="arrow-counter-clockwise" size={14} /><span className="lt">Capture again</span></button></div>
   return <>
-    <PageHead title="Screens" line={reviewed && !waiting && !busy(run) ? reviewLine(run, states, state.review?.gone.length ?? 0) : captureLine(run)} tools={tools || undefined} />
+    {!asking && <PageHead title="Screens" line={reviewed && !waiting && !busy(run) ? reviewLine(run, states, state.review?.gone.length ?? 0) : captureLine(run)} tools={tools || undefined} />}
     <div className="body">
       {/* sc-review-behind: commits made outside Declar since the last capture; Capture runs Capture again, which asks first (D029) */}
       {since && !waiting && !busy(run) && <div className="behind"><Icon name="git-commit" size={16} /><span>Your app changed since the last capture</span>
@@ -337,6 +340,8 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
         <small>Approve all keeps the new captures as the baseline{goneCount ? ' and removes the ' + goneCount + ' not found' : ''}.</small></div><span className="sp" />
         <button className="d-btn primary" disabled={approving} onClick={() => { setApproving(true); void reviewApi.approveAll(repo).then(() => state.load()).finally(() => setApproving(false)) }}>Approve all</button></div>}
       {!run ? <div className="d-empty"><Icon name="app-window" /><span>Declar captures your app’s pages when it imports from code.</span><span className="sp" /><button className="d-btn on-window" onClick={onImport}>Import from code</button></div>
+        // While it waits for your answer or for the app: the first run's quiet stage, not an empty tile grid (rejections 23:55)
+        : asking ? <WorkStage still sources={[<Icon key="app" name="app-window" />]} line={run.status === 'asking' ? 'Waiting for your answer' : 'Waiting for the app'} meta="Then Declar opens each page of your app and captures it" pills={[]} />
         : waiting && !run.captures.length ? <div className="sgrid">{[0, 1, 2, 3].map(i => <div className="sitem" key={i}><div className="tile wait"><div className="ph" /></div><div className="meta"><b>&nbsp;</b></div></div>)}</div>
         : !run.captures.length ? <div className="d-empty"><Icon name="app-window" /><span>{run.steps.some(s => s.text === 'Skipped screens') ? 'Screens were skipped for this import.' : 'No pages were captured.'}</span><span className="sp" /><button className="d-btn on-window" onClick={() => void onAgain()}>Capture again</button></div>
         // Nothing to show under a search or a filter: the app's Empty, as Tokens and Components (design answer 14 Dec 08:50)

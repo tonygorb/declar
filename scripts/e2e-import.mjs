@@ -7,13 +7,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { gunzipSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createServer } from 'node:http'
 import { chromium } from 'playwright-core'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-import-')))
 const home = join(temp, 'home'), data = join(temp, 'data')
 mkdirSync(data, { recursive: true })
-for (const name of ['apply-first', 'skip-first', 'deep-files']) {
+for (const name of ['apply-first', 'skip-first', 'deep-files', 'url-first']) {
   const path = join(home, 'Projects', name)
   mkdirSync(path, { recursive: true })
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
@@ -166,6 +167,35 @@ try {
     if (!banner.includes(text) || !banner.includes('Choose another way')) failures.push(name + ': the banner reads ' + JSON.stringify(banner))
     if (!(await page.getByRole('button', { name: 'Import', exact: true }).isDisabled())) failures.push(name + ': Import is on')
     await page.getByRole('button', { name: 'Cancel' }).click(); await page.waitForTimeout(300)
+  }
+  // Waiting, then a running URL (rejections 23:55; sc-adopt-permission, sc-adopt-url, sc-adopt-found, sc-adopt)
+  {
+    const app = createServer((req, res) => { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><title>App</title><h1>App</h1><a href="/b">B</a>') })
+    await new Promise(done => app.listen(0, '127.0.0.1', done))
+    const where = 'http://127.0.0.1:' + app.address().port
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await page.addInitScript(() => { window.__now = false; addEventListener('DOMContentLoaded', () => new MutationObserver(() => {
+      for (const tile of document.querySelectorAll('.tile.wait.now')) { const ph = tile.querySelector('.ph')
+        if (ph?.textContent === 'Capturing' && getComputedStyle(ph).animationName === 'd-shine' && getComputedStyle(tile, '::after').animationName === 'd-sheen') window.__now = true }
+    }).observe(document, { subtree: true, childList: true, attributes: true })) })
+    await codeDialog(page, 'url-first')
+    await page.getByRole('button', { name: 'Import', exact: true }).click()
+    await page.getByRole('button', { name: 'Skip screens' }).waitFor({ timeout: 8000 })
+    await page.goto(page.url().replace(/#.*/, '') + '#/p/' + (await (await fetch(url + '/api/repos')).json()).find(r => r.name === 'url-first').id + '/screens'); await page.waitForTimeout(1500)
+    const stage = await page.evaluate(() => ({ line: document.querySelector('.ws-line.still')?.textContent, meta: document.querySelector('.ws-meta')?.textContent, grid: !!document.querySelector('.sgrid'), head: !!document.querySelector('.d-ph h1'), dot: !!document.querySelector('.ws-wire i') }))
+    if (stage.line !== 'Waiting for your answer' || stage.meta !== 'Then Declar opens each page of your app and captures it' || stage.grid || stage.head || stage.dot) failures.push('Screens while it waits: ' + JSON.stringify(stage) + ', not sc-adopt-permission’s quiet stage')
+    const opt = page.getByRole('button', { name: /^Use a running URL/ })
+    if (await opt.count()) await opt.first().click()
+    const field = page.getByLabel('The app’s address'), go = page.locator('.qcard .opt-url .d-btn')
+    await field.fill(where)
+    const heights = [await field.evaluate(e => e.getBoundingClientRect().height), await go.evaluate(e => e.getBoundingClientRect().height)]
+    if (heights.join() !== '36,36') failures.push('Use a running URL: the field and Capture are ' + heights.join(' and ') + ' px, not 36 (sc-adopt-url)')
+    await go.click()
+    await page.getByText('Using ' + where + ', as you asked').first().waitFor({ timeout: 10000 }).catch(() => failures.push('Use a running URL: no "Using ' + where + ', as you asked" step (sc-adopt-found)'))
+    if (!(await page.locator('.d-steps li', { hasText: 'as you asked' }).filter({ hasText: ':' + app.address().port }).count())) failures.push('Use a running URL: the step has no :port')
+    await page.waitForTimeout(4000)
+    if (!(await page.evaluate(() => window.__now))) failures.push('Capturing: the page being captured has no sheen and shimmering "Capturing" label (sc-adopt)')
+    await page.close(); app.close()
   }
   // Skip screens first, then apply
   await importRepo(page, 'skip-first')
