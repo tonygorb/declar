@@ -279,7 +279,8 @@ export function agentsStatus(repo: Repo | undefined, toolNames: string[], app?: 
 }
 
 // ---------- Connected apps (sc-connect-app-cases): the apps whose agents read this system, kept in Declar's data for it
-type AppLink = { path: string; agent: AgentId; since: string }
+// Keep it separate links an app with no agent (16 Dec 16:25: agents are global since D106); older links name the agent that connected
+type AppLink = { path: string; agent?: AgentId; since: string }
 // pinned: the version the app's .declar/link.json names (D080); its agent reads only that version
 export type ConnectedApp = AppLink & { name: string; shown: string; found: boolean; pinned?: number; last?: { at: string; tool: string } }
 
@@ -329,11 +330,25 @@ function unpin(repo: Repo, app: string) {
 const links = (repo: Repo) => readData<AppLink[]>(repo, 'apps.json', [])
 export function connectedApps(repo: Repo): ConnectedApp[] {
   const calls = readCalls()[repo.path] ?? {}
-  return links(repo).map(link => ({ ...link, name: basename(link.path), shown: tilde(link.path), found: existsSync(link.path), ...(existsSync(link.path) && pinOf(link.path, repo.path) ? { pinned: pinOf(link.path, repo.path)!.version } : {}),
-    ...(calls[link.agent] ? { last: { at: calls[link.agent]!.last, tool: calls[link.agent]!.tool } } : {}) }))
+  // Each app once (sc-connect-app-cases), keyed by its path
+  return links(repo).filter((link, i, all) => all.findIndex(other => other.path === link.path) === i).map(link => ({ ...link, name: basename(link.path), shown: tilde(link.path), found: existsSync(link.path), ...(existsSync(link.path) && pinOf(link.path, repo.path) ? { pinned: pinOf(link.path, repo.path)!.version } : {}),
+    ...(link.agent && calls[link.agent] ? { last: { at: calls[link.agent]!.last, tool: calls[link.agent]!.tool } } : {}) }))
 }
 const link = (repo: Repo, path: string, agent: AgentId) => writeData(repo, 'apps.json', [...links(repo).filter(l => !(l.path === path && l.agent === agent)), { path, agent, since: new Date().toISOString() }])
 const unlink = (repo: Repo, path: string, agent?: AgentId) => writeData(repo, 'apps.json', links(repo).filter(l => !(l.path === path && (!agent || l.agent === agent))))
+/** Keep it separate (16 Dec 16:25): the app's .declar/link.json names this system at its version, and the system remembers
+ *  the app. No agent is set up here; agents are global (D106). */
+export function linkApp(repo: Repo, app: string) {
+  writeData(repo, 'apps.json', [...links(repo).filter(l => l.path !== app), { path: app, since: new Date().toISOString() }])
+  pin(repo, app)
+  return pinOf(app, repo.path)!.version
+}
+/** Disconnect: removes the app's .declar/link.json and nothing else (sc-connect-app-cases) */
+export function unlinkApp(repo: Repo, app: string) {
+  const path = existsSync(app) ? realpathSync(app) : app
+  if (existsSync(path)) unpin(repo, path)
+  unlink(repo, path)
+}
 /** A connected app that moved: Find it points the link at the folder the person picks; Remove forgets it. */
 export function moveApp(repo: Repo, from: string, to: string | undefined, toolNames: string[]) {
   const list = links(repo)

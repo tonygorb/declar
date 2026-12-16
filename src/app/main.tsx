@@ -127,7 +127,6 @@ function App() {
   const library = useLibrary()
   const [duplicating, setDuplicating] = useState<LibraryItem>()
   const [connecting, setConnecting] = useState('')  // the project whose Connect dialog is open (a project's menu, or Settings)
-  const [connectingApp, setConnectingApp] = useState('')  // Keep it separate (D074): the app whose agent connects in Settings
   const [homeInfo, setHomeInfo] = useState<HomeState>()  // where a system kept in its own folder lives (D074): its apps, a move in
   const [into, setInto] = useState<Repo>()  // the repo picked in New project, for the Library or references
   const [start, setStart] = useState<{ repo: string; references?: Reference[]; items?: Shown[]; brief?: string }>()
@@ -504,7 +503,7 @@ function App() {
     {overlay === 'references' && projectsRead && <ReferencesDialog initial={into} seed={seed} close={() => { setSeed([]); close() }} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
     {files.dialog && projectsRead && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
     {overlay === 'connect-app' && workspace && <ConnectApp workspace={workspace} thread={conversation.thread?.id} close={close} onExport={() => setOverlay('export')}
-      onSeparate={app => { setOverlay(''); setConnecting(workspace.repo.id); setConnectingApp(app); go({ page: 'settings', tab: 'outside-agents', sub: 'connect' }) }}
+      onLinked={() => { setOverlay(''); void conversation.reload(); loadHome() }} onSaid={() => { void conversation.reload(); loadHome() }}
       onMoved={project => { setOverlay(''); void loadProjects(); go({ page: 'project', id: project, area: 'overview' }) }}
       onChange={(project, proposal) => { setOverlay(''); void loadProjects(); go({ page: 'project', id: project, area: 'changes', view: 'all', entry: proposal }) }} />}
     {deleting && <DeleteProject project={deleting === 'all' ? undefined : deleting} count={deleting === 'all' ? trash?.length : undefined} close={() => setDeleting(undefined)} onDelete={() => void deleteNow()} />}
@@ -757,19 +756,11 @@ function App() {
     // Guides, Settings and the Library have no New project button (sc-guides, sc-guide, sc-settings, sc-library)
     const top = route.page === 'guides' || route.page === 'settings' || route.page === 'library' || (route.page === 'trash' && compact) ? undefined : <NewProjectButton onClick={() => openNew()} />
     let body: ReactNode
-    // Outside agents is the agents list itself (D082): the repo row, each agent with Connect, What agents can do. An app kept
-    // separate (Connect an app › Keep it separate, D074) is the same page with the app as its row (sc-connect-app-done).
+    // Outside agents is the agents list itself (D082): each agent with Connect, What agents can do.
     // Outside agents is global (D106): each agent set up once for every project on this Mac, with or without a project yet
     const outside = <ConnectDialog projects={projects} initial="" close={() => undefined}
       onDrafted={(id, proposal) => { void refresh(); go({ page: 'project', id, area: 'changes', view: 'all', entry: proposal }) }} />
-    if (route.page === 'settings' && route.tab === 'outside-agents' && route.sub === 'connect' && connectingApp) {
-      const repo = connecting && projects.some(p => p.id === connecting) ? connecting : projects[0]?.id
-      body = <SettingsPane title="Outside agents">
-        {repo ? <ConnectDialog key={repo + connectingApp} app={connectingApp || undefined} projects={projects} initial={repo} close={() => go({ page: 'settings', tab: 'outside-agents' })}
-          onDrafted={(id, proposal) => { void refresh(); go({ page: 'project', id, area: 'changes', view: 'all', entry: proposal }) }} />
-          : <p className="note">Open a project first. An agent’s config goes in a project’s repo.</p>}</SettingsPane>
-    }
-    else if (route.page === 'settings') body = <SettingsPage tab={settingsSlugs[route.tab]} connections={connections} profile={profile} saveProfile={saveProfile} setTheme={setTheme} refresh={loadConnections} version={boot?.version ?? ''}
+    if (route.page === 'settings') body = <SettingsPage tab={settingsSlugs[route.tab]} connections={connections} profile={profile} saveProfile={saveProfile} setTheme={setTheme} refresh={loadConnections} version={boot?.version ?? ''}
       onOpenChange={(project, proposal) => go({ page: 'project', id: project, area: 'changes', view: 'all', entry: proposal })}
       outside={outside} />
     else if (route.page === 'projects') body = <Projects projects={projects} trash={trash?.length} onNew={() => openNew()}

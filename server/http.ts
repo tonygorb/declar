@@ -1,4 +1,4 @@
-import { homeOf, homeState, moveIn, updateApp } from './home.ts'
+import { appCheck, homeOf, homeState, keepSeparate, moveIn, updateApp } from './home.ts'
 import { componentDoc, type Prop } from './props.ts'
 import { appTokens, draftMoveIn, incomingOf, pickMoveIn, runRenames, runRolePass } from './merge.ts'
 import { spawn } from 'node:child_process'
@@ -22,7 +22,7 @@ import { compose, connections, pickAgent, shownSchema, stopRun, stopRuns } from 
 import { foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, moveToMain, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMainInThread } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
-import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
+import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp, unlinkApp } from './agents.ts'
 import { outsideTools, usageOf } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
 import { githubSetup, installThenSignIn, reopenSignIn, signInGh } from './gh.ts'
@@ -285,6 +285,9 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           const input = z.object({ agent: z.enum(agentIds as [string, ...string[]]), app: z.string().min(1).max(4096).optional() }).parse(payload)
           return json(res, (action === 'agents-connect' ? connectAgent : disconnectAgent)(repo, input.agent as (typeof agentIds)[number], outsideTools.map(tool => tool.name), input.app))
         }
+        if (action === 'app-check') return json(res, await appCheck(repo, z.object({ app: z.string().min(1).max(4096) }).parse(payload).app))
+        if (action === 'keep-separate') { const input = z.object({ app: z.string().min(1).max(4096), thread: z.string().max(100).optional(), anyway: z.boolean().optional() }).parse(payload); return json(res, keepSeparate(repo, input.app, input.thread, input.anyway)) }
+        if (action === 'app-unlink') { unlinkApp(repo, z.object({ app: z.string().min(1).max(4096) }).parse(payload).app); return json(res, homeState(repo)) }
         if (action === 'agents-app-move') {
           const input = z.object({ from: z.string().min(1).max(4096), to: z.string().min(1).max(4096).optional() }).parse(payload)
           return json(res, moveApp(repo, input.from, input.to, outsideTools.map(tool => tool.name)))

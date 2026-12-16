@@ -153,6 +153,9 @@ export const api = {
   agentsInstall: (repo: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-install', {}),
   // Connect to an app (D074, D080): where the system lives, the move-in pull request, and each kept-separate app's pin
   home: (repo: string): Promise<HomeState> => request(scope(repo) + '/home'),
+  appCheck: (repo: string, app: string): Promise<{ noRemote: boolean; ownSystem: boolean; linked: boolean }> => request(scope(repo) + '/app-check', { app }),
+  keepSeparate: (repo: string, app: string, thread?: string, anyway?: boolean): Promise<HomeState> => request(scope(repo) + '/keep-separate', { app, thread, anyway }),
+  appUnlink: (repo: string, app: string): Promise<HomeState> => request(scope(repo) + '/app-unlink', { app }),
   moveIn: (repo: string, app: string, thread?: string): Promise<HomeState> => request(scope(repo) + '/move-in', { app, thread }),
   // A choice on a move-in change (D077): Keep, Use or Not a pair for one pair, or Set all to with no pair
   movePick: (repo: string, proposal: string, pick: 'keep' | 'use' | 'unpair', pair?: string): Promise<Workspace> => request(scope(repo) + '/move-pick', { proposal, pick, pair }),

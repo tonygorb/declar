@@ -107,7 +107,7 @@ test('Keep it separate pins the app to a version; its agent reads only that vers
   agents.connectAgent(sys, 'grok', tools, shop.path)
   assert.deepEqual(JSON.parse(readFileSync(join(shop.path, '.declar/link.json'), 'utf8')), { system: sys.path.replace(process.env.HOME!, '~'), version: 2 })
   // Another app connected: Move in is off
-  assert.equal(home.homeState(sys).moveOff, 'Move in is off: 1 app uses shared-system.')
+  assert.equal(home.homeState(sys).moveOff, 'Move is off: 1 app uses it.')
   apply(sys, 'accent', '#445566')
   const state = home.homeState(sys)
   assert.equal(state.version, 3)
@@ -155,4 +155,32 @@ test('Update merged: the app’s checkout takes the new pin; Disconnect removes 
   assert.equal(merged.apps[0].pinned, 2)
   agents.disconnectAgent(sys, 'grok', tools, blog.path)
   assert.equal(existsSync(join(blog.path, '.declar/link.json')), false)
+})
+
+test('Keep it separate writes only the link file and Declar says so; no remote turns Move off; own system asks; linked twice says so (16 Dec 16:10, 16:25)', async () => {
+  const sys = store.getRepo(createBlank({ path: join(root, 'linked-system') }).repo.path)
+  const studio = join(root, 'apps', 'studio'); mkdirSync(studio, { recursive: true }); git(studio, 'init', '-q', '-b', 'main')
+  // No GitHub remote: Move is off for this app (sc-connect-app-noremote)
+  assert.deepEqual(await home.appCheck(sys, studio), { noRemote: true, ownSystem: false, linked: false })
+  const thread = store.threads(sys)[0]?.id
+  home.keepSeparate(sys, studio, thread)
+  // Only .declar/link.json is written in the app, and no agent's settings (agents are global, D106)
+  assert.deepEqual(JSON.parse(readFileSync(join(studio, '.declar/link.json'), 'utf8')), { system: sys.path.replace(process.env.HOME!, '~'), version: 1 })
+  assert.equal(git(studio, 'status', '--porcelain', '--untracked-files=all'), '?? .declar/link.json')
+  const said = store.threads(sys).find(t => t.messages.some(m => m.text.startsWith('Linked studio')))!.messages.at(-1)!
+  assert.equal(said.text, 'Linked studio to linked-system, version 1. I wrote .declar/link.json in studio; commit it so the link travels with the repo.')
+  assert.deepEqual(home.homeState(sys).apps.map(a => [a.name, a.agent, a.pinned]), [['studio', undefined, 1]])
+  // The same app again: already uses it (sc-connect-app-cases)
+  assert.equal((await home.appCheck(sys, studio)).linked, true)
+  assert.throws(() => home.keepSeparate(sys, studio, thread), /^Error: studio already uses linked-system\.$/)
+  // An app with its own system asks first; Connect anyway links it and leaves its system file as it is
+  const own = join(root, 'own-app'); mkdirSync(join(own, '.declar'), { recursive: true }); git(own, 'init', '-q', '-b', 'main'); writeFileSync(join(own, '.declar/system.json'), '{}\n')
+  assert.equal((await home.appCheck(sys, own)).ownSystem, true)
+  assert.throws(() => home.keepSeparate(sys, own, thread), /own-app has its own system\./)
+  home.keepSeparate(sys, own, thread, true)
+  assert.equal(readFileSync(join(own, '.declar/system.json'), 'utf8'), '{}\n')
+  // Disconnect removes the link file and nothing else
+  agents.unlinkApp(sys, studio)
+  assert.ok(!existsSync(join(studio, '.declar/link.json')))
+  assert.deepEqual(home.homeState(sys).apps.map(a => a.name), ['own-app'])
 })

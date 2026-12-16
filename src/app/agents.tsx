@@ -18,21 +18,21 @@ import { ChangeBar, cx, Dialog, FloatBar, PageHead, Popover, useCompact } from '
 
 // Each agent's own install page, for "How to install" when it isn't on this computer
 const installUrl: Record<AgentId, string> = { 'claude-code': 'https://code.claude.com/docs/en/setup', codex: 'https://github.com/openai/codex', grok: 'https://docs.grok.com/build' }
-const lastLine = (agent: AgentStatus, forApp?: boolean) => agent.last ? 'Last call ' + ago(agent.last.at) + ': ' + agent.last.tool : forApp ? agent.how.replace(' the repo', ' your app’s folder') : agent.how
+const lastLine = (agent: AgentStatus) => agent.last ? 'Last call ' + ago(agent.last.at) + ': ' + agent.last.tool : agent.how
 
 // ---------- Connect an outside agent (sc-connect-agent, -claude-code, -codex, -agent-done)
 const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
 // Connect an app (sc-connect-app, -done, -cases, D056) is the same dialog with an app folder: the agent's settings go in the app's
 // folder and point at this system, so an app in any stack builds with it.
-/** Connect an outside agent opens in place inside Settings › Outside agents (D064: no dialog on a dialog); Connect an app (forApp) stays a dialog (D056). */
-export function ConnectDialog({ projects, initial, close, onDrafted, app: initialApp }: { projects: Project[]; initial: string; close: () => void; onDrafted: (repo: string, proposal: string) => void; app?: string }) {
-  const forApp = !!initialApp
+/** Connect an outside agent opens in place inside Settings › Outside agents (D064: no dialog on a dialog). Keep it separate writes
+ *  the app's link file in Connect to an app (16 Dec 16:25), so this page is global only (D106). */
+export function ConnectDialog({ projects, initial, close, onDrafted }: { projects: Project[]; initial: string; close: () => void; onDrafted: (repo: string, proposal: string) => void }) {
   // The agent's config goes in one repo, so the dialog names it first (Publish's repo row)
   const [repoId, setRepoId] = useState(initial)
   const [picking, setPicking] = useState(false)
   const project = projects.find(p => p.id === repoId)
   const [status, setStatus] = useState<AgentsStatus>()
-  const [open, setOpen] = useState<{ id: AgentId; mode: 'confirm' | 'hand' | 'off' }>()
+  const [open, setOpen] = useState<{ id: AgentId; mode: 'hand' | 'off' }>()
   // A connect that couldn't write the agent's settings: its row says why and offers the hand setup (sc-connect-agent-cases)
   const [failed, setFailed] = useState<{ id: AgentId; text: string }>()
   const [menu, setMenu] = useState<AgentId>()
@@ -40,12 +40,10 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
   const [error, setError] = useState('')
   const [copied, setCopied] = useState('')
   const [fold, setFold] = useState(false)
-  const [app, setApp] = useState<string | undefined>(initialApp)
-  const [anyway, setAnyway] = useState('')        // the app folder the person said to connect even though it has its own system
-  const load = useCallback(() => (forApp ? api.agents(repoId, app) : api.agentsGlobal()).then(setStatus).catch(e => setError((e as Error).message)), [repoId, app, forApp])
+  const load = useCallback(() => api.agentsGlobal().then(setStatus).catch(e => setError((e as Error).message)), [])
   useEffect(() => { setStatus(undefined); setOpen(undefined); setMenu(undefined); setFailed(undefined); void load() }, [load])
   // Waiting turns to Connected on the agent's first call, so the dialog keeps looking while an agent is set up
-  const looking = forApp ? !!app && !!status?.agents.some(agent => agent.state === 'waiting') : !!status?.agents.some(agent => agent.state !== 'off')
+  const looking = !!status?.agents.some(agent => agent.state !== 'off')
   useEffect(() => { if (!looking) return; const timer = setInterval(() => void load(), 2500); return () => clearInterval(timer) }, [looking, load])
 
   const act = async (key: string, run: () => Promise<AgentsStatus>) => {
@@ -57,12 +55,6 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
   }
 
   const systemName = project?.title || project?.name || ''
-  const place = forApp ? 'your app’s folder' : 'the repo', folder = forApp ? 'your app’s folder' : 'the repo’s folder'
-  const appName = status?.app?.name ?? ''
-  const pickApp = async () => {
-    setError('')
-    try { const picked = await api.chooseFolder('app'); if (picked.path) { setApp(picked.path); setOpen(undefined) } } catch (e) { setError((e as Error).message) }
-  }
   const row = (agent: AgentStatus) => {
     const mode = open?.id === agent.id ? open.mode : undefined
     const right = agent.state === 'connected'
@@ -76,36 +68,27 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
       : failed?.id === agent.id ? <button className="d-btn on-window" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}>Set up by hand</button>
       // An old Codex entry pinned to one repo (D083): its action is the hand setup, the snippet, not Connect
       : agent.other ? <button className="d-btn on-window" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}>Set up by hand</button>
-      // D106: Connect is one click (sc-settings-agents); Connect an app still shows what it writes first
-      : <button className="d-btn primary" disabled={!!working || !!agent.error || (forApp && (!app || (!!status?.app?.ownSystem && anyway !== app)))}
-        onClick={() => forApp ? setOpen(mode === 'confirm' ? undefined : { id: agent.id, mode: 'confirm' }) : void act('on:' + agent.id, () => api.agentConnectGlobal(agent.id))}>{working === 'on:' + agent.id ? 'Connecting…' : 'Connect'}</button>
+      // D106: Connect is one click (sc-settings-agents)
+      : <button className="d-btn primary" disabled={!!working || !!agent.error}
+        onClick={() => void act('on:' + agent.id, () => api.agentConnectGlobal(agent.id))}>{working === 'on:' + agent.id ? 'Connecting…' : 'Connect'}</button>
     const line = agent.error || (agent.state === 'off' && !agent.installed ? agent.name + ' isn’t on this Mac yet. Install it, then connect.'
       : agent.state === 'off' && agent.other ? agent.other
-      : forApp && agent.state !== 'off' && status?.app ? appName + '’s ' + agent.name + ' already uses ' + systemName + '.'
-      : lastLine(agent, forApp))
+      : lastLine(agent))
     // Disconnect asks in its row first: Declar removes only its own entry; drafts already in Changes stay
     const asking = mode === 'off'
     const fail = failed?.id === agent.id && !asking
     return <div className={cx('arow', mode && mode !== 'off' && 'open')} key={agent.id}>
       <div className="ah"><span className="btile"><AgentMark name={agent.name as AgentName} /></span>
-        <span className="tx"><b>{agent.name}</b>{asking ? <small>Disconnect {agent.name}? {forApp ? 'It stops reading ' + systemName + '’s system.' : 'It stops reading your systems.'}</small>
+        <span className="tx"><b>{agent.name}</b>{asking ? <small>Disconnect {agent.name}? It stops reading your systems.</small>
           : fail ? <small className="afail"><Icon name="x-circle" size={12} />{failed!.text}</small> : <small>{line}</small>}</span><span className="sp" />
         <span className="art">{asking ? <><button className="d-btn quiet" onClick={() => setOpen(undefined)}>Cancel</button>
-          <button className="d-btn danger" disabled={!!working} onClick={() => void act('off:' + agent.id, () => forApp ? api.agentDisconnect(repoId, agent.id, app) : api.agentDisconnectGlobal(agent.id))}>{working === 'off:' + agent.id && <span className="spn" />}Disconnect</button></> : right}</span>
+          <button className="d-btn danger" disabled={!!working} onClick={() => void act('off:' + agent.id, () => api.agentDisconnectGlobal(agent.id))}>{working === 'off:' + agent.id && <span className="spn" />}Disconnect</button></> : right}</span>
         <button className={cx('d-ib xt', mode === 'hand' && 'on')} title="Set up by hand" aria-label="Set up by hand" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}><Icon name={mode === 'hand' ? 'caret-up' : 'caret-down'} size={14} /></button></div>
       {mode === 'hand' && <div className="xbody">
         {/* Codex's entry is global (D083): it runs from anywhere */}
-        <small>{!forApp || agent.id === 'codex' ? 'Or run this once, from any folder' : 'Or run this in ' + folder}</small>
+        <small>Or run this once, from any folder</small>
         {/* One line, as sc-connect-codex draws it, so Copy pastes a command that runs */}<CodeBlock className="snip sc" text={agent.manual.replace(/ \\\n\s*/g, ' ')} lang="shell" />
         {agent.state !== 'off' && <div className="xacts"><button className="d-btn quiet" disabled={!!working} onClick={() => setOpen({ id: agent.id, mode: 'off' })}>Disconnect</button></div>}</div>}
-      {mode === 'confirm' && <div className="xbody">
-        {agent.steps.map((step, i) => <div key={i} style={{ display: 'grid', gap: 6 }}>
-          <small>{step.kind === 'install' ? 'Declar installs the declar command at ' + step.file + ', which runs it with your Node'
-            : step.kind === 'write' ? 'Declar writes ' + step.file + ' in ' + place + ', as ' + agent.name + ' would'
-            : 'Declar runs this in ' + folder + '. ' + agent.name + ' writes ' + step.file}</small>
-          <CodeBlock className="snip sc" text={step.kind === 'run' ? step.command : step.text.trimEnd()} lang={step.kind === 'run' ? 'shell' : undefined} /></div>)}
-        <div className="xacts"><button className="d-btn quiet" onClick={() => setOpen(undefined)}>Cancel</button>
-          <button className="d-btn primary" disabled={!!working} onClick={() => void act('on:' + agent.id, () => api.agentConnect(repoId, agent.id, forApp ? app : undefined))}>{working === 'on:' + agent.id && <span className="spn" />}{agent.steps.length > 1 ? 'Install and connect' : 'Connect'}</button></div></div>}
     </div>
   }
   // What agents can do is a row like the agents' (#185): the same caret button on the right, down closed, up on a gray fill open
@@ -115,21 +98,6 @@ export function ConnectDialog({ projects, initial, close, onDrafted, app: initia
     {fold && <div className="xbody"><div className="cando">
       {['Search the system', 'Read any entry', 'Export it', 'Draft changes into Changes'].map(text => <span key={text}><Icon name="check" size={12} />{text}</span>)}
       <span className="no"><Icon name="x" size={12} />Apply or publish</span></div></div>}</div>
-  // Keep it separate (connect-app-done, D074): the same page with the app as its row; the agent's settings go in the app's folder
-  // and read this system, pinned to its version (D080). Connected apps are listed in Connect to an app.
-  if (forApp) return <div className="cdpage"><p className="lede">Agents you already code with can use your system. Their drafts wait in Changes for you.</p>
-    <div className="repo"><span className="oi">{status?.app ? <Tile icon="app-window" color={tileColor.repo} /> : <RepoTile />}</span>
-      {status?.app ? <div><b>{status.app.name}</b><small>{status.app.shown} · its agent’s settings go here and read {systemName}</small></div> : <div><b>Your app’s folder</b><small>Its agent’s settings go here and read {systemName}</small></div>}
-      <button className="d-btn on-window" onClick={() => void pickApp()}>{app ? 'Change' : 'Choose folder'}</button></div>
-    {status?.app?.ownSystem && anyway !== app && <div className="d-banner"><Icon name="warning" size={14} /><span>{appName} has its own system. Its agent will use {systemName} instead.</span><span className="sp" />
-      <button className="d-btn quiet" onClick={() => setApp(undefined)}>Cancel</button><button className="d-btn on-window" onClick={() => setAnyway(app!)}>Connect anyway</button></div>}
-    <div className="alist" data-cdlg="1">{status ? status.agents.map(row) : <div className="d-banner"><span className="d-dots"><i /><i /><i /><i /></span><span>Looking…</span></div>}</div>
-    {status && !status.command.installed && !open && <div className="d-banner"><Icon name="terminal-window" size={14} />
-      <span>{status.command.exists ? 'The declar command points somewhere else.' : 'The declar command isn’t installed yet.'} Declar adds a small script that runs it with your Node, so agents opened from the Dock find it too.</span><span className="sp" />
-      <button className="d-btn on-window" disabled={!!working} onClick={() => void act('install', () => api.agentsInstall(repoId))}>{working === 'install' && <span className="spn" />}{status.command.exists ? 'Update command' : 'Install command'}</button></div>}
-    {can}
-    {error && <p className="d-err">{error}</p>}
-  </div>
   // D106 (sc-settings-agents): every agent set up once, for every project on this Mac; no repo row, nothing written into repos
   return <div className="cdpage"><p className="lede">Agents you already code with can use your systems, in every project. Their drafts wait in Changes for you.</p>
     <div className="alist" data-cdlg="1">{status ? status.agents.map(row) : <div className="d-banner"><span className="d-dots"><i /><i /><i /><i /></span><span>Looking…</span></div>}</div>

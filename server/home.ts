@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { command } from './process.ts'
-import { connectedApps, linkFile, pinText } from './agents.ts'
+import { connectedApps, linkApp, linkFile, pinText } from './agents.ts'
 import { reach, say, signedIn, slugOf } from './publish.ts'
 import { appTokens, draftMoveIn, runRolePass } from './merge.ts'
 import { dropRepo, getRepo, proposalsOf, readData, readSystem, rememberRepo, systemFile, threads, workspace, writeData } from './store.ts'
@@ -48,7 +48,8 @@ const appsOf = (repo: Repo) => new Set(connectedApps(repo).map(app => app.path))
 /** Why Move in is off, in the dialog's words, or nothing. */
 function moveOff(repo: Repo) {
   const apps = appsOf(repo), name = workspace(repo).system.name || repo.name
-  if (apps) return 'Move in is off: ' + plural(apps, 'app') + ' use' + (apps === 1 ? 's ' : ' ') + name + '.'
+  // sc-connect-app-cases: "Move is off: 2 apps use it."
+  if (apps) return 'Move is off: ' + plural(apps, 'app') + ' use' + (apps === 1 ? 's' : '') + ' it.'
   if (workspace(repo).proposals.some(item => item.status === 'pending')) return 'Apply or reject ' + name + '’s pending changes first.'
   return undefined
 }
@@ -136,6 +137,27 @@ export async function homeOf(repo: Repo): Promise<HomeState> {
   const move = await moveState(repo)
   await updatesState(repo)
   return { ...homeState(repo), ...(move.project ? { moved: move.project } : {}) }
+}
+
+/** The app picked in Connect to an app (16 Dec 16:10, 16:25): no GitHub remote turns Move off, an app with its own system asks
+ *  before linking, and an app already linked says so */
+export async function appCheck(repo: Repo, appPath: string) {
+  if (!existsSync(appPath)) throw new Error('Declar can’t find ' + tilde(appPath) + '.')
+  const app = getRepo(appPath)
+  return { noRemote: !(await slugOf(app)), ownSystem: existsSync(join(app.path, systemFile)), linked: connectedApps(repo).some(item => item.path === app.path) }
+}
+
+/** Keep it separate (16 Dec 16:25, sc-connect-app-linked): Connect writes the app's .declar/link.json and Declar says so */
+export function keepSeparate(repo: Repo, appPath: string, threadId?: string, anyway?: boolean) {
+  if (!existsSync(appPath)) throw new Error('Declar can’t find ' + tilde(appPath) + '.')
+  const app = getRepo(appPath)
+  if (app.path === repo.path) throw new Error('Choose your app’s folder, not the system’s own.')
+  const name = workspace(repo).system.name || repo.name
+  if (connectedApps(repo).some(item => item.path === app.path)) throw new Error(app.name + ' already uses ' + name + '.')
+  if (existsSync(join(app.path, systemFile)) && !anyway) throw new Error(app.name + ' has its own system.')
+  const version = linkApp(repo, app.path)
+  say(repo, threadId, [{ role: 'assistant', at: new Date().toISOString(), text: 'Linked ' + app.name + ' to ' + name + ', version ' + version + '. I wrote ' + linkFile + ' in ' + app.name + '; commit it so the link travels with the repo.' }], 'Connect ' + name + ' to ' + app.name)
+  return homeState(repo)
 }
 
 /** Move it into <app>: a branch from the app's latest main that adds .declar/system.json, pushed, and a pull request on it. */
