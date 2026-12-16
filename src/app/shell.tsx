@@ -112,11 +112,34 @@ export function useEdgeCut<T extends HTMLElement>(count: number) {
   }, [count])
   return [ref, cut || undefined] as const
 }
+// The bar never scrolls on a wide window (Components › Controls, build questions 15 Dec 23:05): All and the first six groups, then
+// "+N" with a caret, which opens the rest 6 px above, right edges aligned, with Find a group; a group picked there takes the
+// sixth place in the bar
+const SHOWN = 7
 function Seg({ seg, on, onSeg }: { seg: string[]; on?: string; onSeg?: (value: string) => void }) {
+  const [open, setOpen] = useState(false), [q, setQ] = useState('')
+  const close = useCallback(() => { setOpen(false); setQ('') }, [])
+  const shown = seg.length <= SHOWN ? seg : on && seg.indexOf(on) >= SHOWN ? [...seg.slice(0, SHOWN - 1), on] : seg.slice(0, SHOWN)
+  const rest = seg.filter(s => !shown.includes(s)), found = rest.filter(s => s.toLowerCase().includes(q.trim().toLowerCase()))
   const [ref, cut] = useEdgeCut<HTMLSpanElement>(seg.length)
+  const menu = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const down = (event: PointerEvent) => { const target = event.target as Element; if (!menu.current?.contains(target) && !target.closest?.('.seg .more')) close() }
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    document.addEventListener('pointerdown', down); document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
+  }, [open, close])
   // The picked group stays in view
   useEffect(() => { ref.current?.querySelector<HTMLElement>('button.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [on])
-  return <span className="seg" ref={ref} data-cut={cut}>{seg.map(s => <button key={s} className={s === on ? 'on' : ''} onClick={() => onSeg?.(s)}>{s}</button>)}</span>
+  return <span className="segw"><span className="seg" ref={ref} data-cut={cut}>{shown.map(s => <button key={s} className={s === on ? 'on' : ''} onClick={() => onSeg?.(s)}>{s}</button>)}
+    {!!rest.length && <button className={cx('more', open && 'on')} aria-expanded={open} onClick={() => open ? close() : setOpen(true)}>+{rest.length}<Icon name="caret-down" size={12} /></button>}</span>
+    {/* Placed by CSS on the bar (the figure's .segm), so it stays 6 px above as Find narrows the list */}
+    {open && <div className="d-menu segm" ref={menu}>
+      <label className="d-find"><Icon name="magnifying-glass" size={14} /><input autoFocus value={q} onChange={event => setQ(event.target.value)} placeholder="Find a group" aria-label="Find a group" /></label>
+      <div className="lst">{found.map(s => <button className="it" key={s} onClick={() => { onSeg?.(s); close() }}><span>{s}</span></button>)}</div>
+    </div>}
+  </span>
 }
 export function FloatBar({ seg, on, onSeg, checks, change }: { seg?: string[]; on?: string; onSeg?: (value: string) => void; checks?: string; change?: { title: string; onReview: () => void } }) {
   const ok = checks === 'No findings'

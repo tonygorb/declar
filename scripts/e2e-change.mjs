@@ -156,6 +156,32 @@ try {
     if (tray !== 'Claude Code isn’t signed in. Open Settings') failures.push('Not signed in: the composer says "' + tray + '"')
     await page.close()
   }
+  // The bottom bar with many groups (Components › Controls): All and six, then +N; Find a group; a pick takes the sixth place
+  {
+    const url = await serve()
+    const path = join(home, 'Projects', 'many-groups')
+    mkdirSync(join(path, '.declar'), { recursive: true })
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
+    const groups = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet', 'kilo', 'lima']
+    writeFileSync(join(path, '.declar/system.json'), JSON.stringify({ version: 2, name: 'many-groups', description: '', components: {}, guidelines: {}, tokens: Object.fromEntries(groups.map(g => [g + '.one', { type: 'color', value: hex('#336699'), description: '' }])) }))
+    const opened = await post(url, '/api/workspace/open', { path })
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await page.goto(url + '/#/p/' + opened.repo.id + '/color/tokens'); await page.waitForTimeout(1500)
+    const bar = async () => (await page.locator('.fb .seg button').allInnerTexts()).map(t => t.trim())
+    const first = await bar()
+    if (first.join() !== 'All,alpha,bravo,charlie,delta,echo,foxtrot,+6') failures.push('Many groups: the bar reads ' + JSON.stringify(first))
+    if (await page.evaluate(() => { const s = document.querySelector('.fb .seg'); return !s || s.scrollWidth > s.clientWidth + 1 })) failures.push('Many groups: the bar scrolls')
+    await page.locator('.fb .seg .more').click(); await page.waitForTimeout(300)
+    await page.getByLabel('Find a group').fill('ki')
+    const listed = (await page.locator('.segm .lst .it').allInnerTexts()).map(t => t.trim())
+    if (listed.join() !== 'kilo') failures.push('Many groups: Find a group "ki" lists ' + JSON.stringify(listed))
+    const menu = await page.locator('.segm').boundingBox(), more = await page.locator('.fb .seg').boundingBox()
+    if (!menu || !more || Math.abs(menu.x + menu.width - (more.x + more.width)) > 1.5 || Math.abs(more.y - (menu.y + menu.height) - 6) > 1.5) failures.push('Many groups: the list isn’t 6 px above the bar with right edges aligned (' + JSON.stringify({ menu, more }) + ')')
+    await page.locator('.segm .lst .it', { hasText: 'kilo' }).click(); await page.waitForTimeout(500)
+    const after = await bar()
+    if (after.join() !== 'All,alpha,bravo,charlie,delta,echo,kilo,+6' || !(await page.locator('.fb .seg button.on', { hasText: 'kilo' }).count())) failures.push('Many groups: after picking kilo the bar reads ' + JSON.stringify(after))
+    await page.close()
+  }
   // 7. The run fails: what failed in one sentence, "Nothing changed.", and Try again
   {
     const url = await serve({ FAKE_CLAUDE_FAIL: '1' })
