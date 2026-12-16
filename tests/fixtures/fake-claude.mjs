@@ -21,6 +21,9 @@ if (mcp && !facts.length && (/focus/i.test(asks) || (process.env.FAKE_CLAUDE_CHO
   // FAKE_CLAUDE_CHOICE: Declar asks back with a closing choice before drafting (sc-change-question)
   if (process.env.FAKE_CLAUDE_CHOICE && !/Dark only|Light and Dark/.test(asks)) { out({ type: 'result', is_error: false, result: 'In Light it reads 4.6 to 5.1 and passes. In Dark it reads 2.1 to 2.7, below 3. Fix it in Dark only, or in both?\n\nOptions: Dark only | Light and Dark', session_id: session }); process.exit(0) }
   await fixFocus(); process.exit(0) }
+// Check's Make it readable (sc-check-readable-change): one value for the token, in the mode it fails, that reads everywhere
+const readable = /^Make (\S+) readable: .* too low (?:on .*? )?in (\S+?),/.exec(asks)
+if (mcp && readable) { await fixReadable(readable[1], readable[2]); process.exit(0) }
 const brief = JSON.parse(/From Declar \(data\): (.*)/.exec(prompt)?.[1] || 'null')
 if (mcp && brief?.appUnpaired) { await pairByUse(); process.exit(0) }
 if (mcp && brief?.rename) { await renameUses(); process.exit(0) }
@@ -78,6 +81,43 @@ if (!mcp || !facts.length) {
 // "Focus rings are hard to see in dark mode. Fix it.": the steps a good agent takes, through Declar's real tools. It reads the
 // ring's token, measures it, picks the existing color that reads best on every surface (measured quietly, as an agent would
 // while thinking), measures that, and drafts one change. Each visible call becomes a line in "see what I did".
+async function fixReadable(id, mode) {
+  const client = new Client({ name: 'fake-claude', version: '0' })
+  await client.connect(new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...process.env } }))
+  let n = 0
+  const call = async (name, args, shown = true) => {
+    const tid = 't' + ++n
+    if (shown) out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: tid, name: 'mcp__declar__' + name, input: args }] } })
+    const result = await client.callTool({ name, arguments: args })
+    const text = result.content[0].text
+    if (shown) out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: tid, is_error: !!result.isError, content: text }] } })
+    try { return JSON.parse(text) } catch { return { error: text } }
+  }
+  const entry = await call('read_entry', { id, kind: 'token' })
+  const now = await call('measure_contrast', { id })
+  const worst = now.modes[mode]
+  const first = mode === Object.keys(now.modes)[0]
+  const was = first ? entry.value.value : entry.value.modes?.[mode]
+  const start = typeof was === 'string' ? was : '#' + was.components.map(c => Math.round(c * 255).toString(16).padStart(2, '0')).join('')
+  // Darker in steps until it reads everywhere in that mode
+  let pick, m
+  for (let k = 1; k <= 40 && !pick; k++) {
+    const hexed = '#' + [1, 3, 5].map(i => Math.max(0, Math.round(parseInt(start.slice(i, i + 2), 16) * (1 - k * 0.02))).toString(16).padStart(2, '0')).join('')
+    const tried = await call('measure_contrast', { id, candidate: hexed, mode }, false)
+    if (tried.modes?.[mode]?.lowest >= now.need) { pick = hexed; m = tried.modes[mode] }
+  }
+  const dtcg = h => ({ colorSpace: 'srgb', components: [1, 3, 5].map(i => Number((parseInt(h.slice(i, i + 2), 16) / 255).toFixed(4))), hex: h })
+  const low = worst.surfaces.slice().sort((a, b) => a.ratio - b.ratio)[0]
+  const proposal = await call('propose_change', {
+    title: id + ' readable in ' + mode,
+    rationale: id + ' reads ' + worst.lowest.toFixed(1) + ' on ' + low.surface + ' in ' + mode + ', and text needs ' + now.need + '. No step on its scale passes on every surface, so Declar picked a value that does.',
+    changes: [{ kind: 'token', id, value: first ? { ...entry.value, value: dtcg(pick) } : { ...entry.value, modes: { ...(entry.value.modes || {}), [mode]: dtcg(pick) } } }]
+  })
+  await client.close()
+  const said = id + ' in ' + mode + ' becomes ' + pick + ': ' + m.lowest.toFixed(1) + ' or more on every surface. ' + Object.keys(now.modes).filter(k => k !== mode).join(' and ') + ' is unchanged. It’s one change on the right.'
+  out({ type: 'result', is_error: !!proposal.error, result: proposal.error || said, session_id: session })
+}
+
 async function fixFocus() {
   const wait = () => new Promise(done => setTimeout(done, Number(process.env.FAKE_CLAUDE_STEP_MS || 0)))
   const client = new Client({ name: 'fake-claude', version: '0' })

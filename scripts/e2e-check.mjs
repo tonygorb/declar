@@ -25,6 +25,16 @@ const css = `.page { background: #f8f7f4; color: #1d211f; font-size: 11px; }
 .big { color: #1d211f; font-size: 32px; }
 .link { color: #304ee2; }
 `
+// A system whose subtle ink reads too low in Light, with no step on a scale to move to (sc-check-readable-running, -change)
+const readableRepo = name => {
+  const path = join(home, 'Projects', name)
+  mkdirSync(join(path, '.declar'), { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
+  writeFileSync(join(path, '.declar/system.json'), JSON.stringify({ version: 2, name, description: '', modes: ['Light', 'Dark'], components: {}, guidelines: {}, tokens: {
+    'surface.canvas': color('#F8F7F4', '#1B1E1C'), 'surface.panel': color('#FFFFFF', '#232824'), 'ink.primary': color('#1D211F', '#F2F3EC'),
+    'ink.subtle': color('#898F98', '#B8BDC4') } }))
+  return path
+}
 const repo = name => {
   const path = join(home, 'Projects', name)
   mkdirSync(join(path, '.declar'), { recursive: true }); mkdirSync(join(path, 'src'), { recursive: true })
@@ -179,6 +189,30 @@ try {
     expect(other.length === 1 && new RegExp('^Fix the other ' + (total - n) + ' findings?$').test(other[0]), 'sc-check-many-color-fixed: the next step is “' + other.join('|') + '”')
     await color.close()
   } else failures.push('sc-check-many: no Color filter (' + areas.join(' | ') + ')')
+
+  // sc-check-readable-running, -readable-change: Make it readable asks Declar, whose one-token change opens as a plain change page
+  {
+    const opened = await post(url, '/api/workspace/open', { path: readableRepo('readable') })
+    const read = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await read.goto(url + '/#/p/' + opened.repo.id + '/overview/check'); await read.waitForTimeout(1200)
+    await read.getByRole('button', { name: 'Check', exact: true }).click()
+    await read.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 30000 }); await read.waitForTimeout(400)
+    const row = read.locator('.ckl .pf', { hasText: 'ink.subtle' }).first()
+    await row.getByRole('button', { name: 'Make it readable' }).click()
+    await showConversation(read)
+    const ask = (await read.locator('.d-you').last().innerText()).trim()
+    expect(/^Make ink\.subtle readable: ink\.subtle too low (on \d+ surfaces )?in Light, [\d. to]+, text needs 4\.5\. No step on its scale passes on every surface\.$/.test(ask), 'sc-check-readable-running: the sent message reads “' + ask + '”')
+    await read.getByRole('button', { name: 'Stop' }).waitFor({ state: 'detached', timeout: 30000 })
+    await read.locator('.d-ph h1', { hasText: 'ink.subtle readable in Light' }).waitFor({ timeout: 15000 }).catch(() => {})
+    const title = await read.locator('.d-ph h1').innerText().catch(() => '')
+    expect(title === 'ink.subtle readable in Light', 'sc-check-readable-change: the change page is “' + title + '”')
+    const status = await headLine(read)
+    expect(status === 'Pending · 1 token · by Declar', 'sc-check-readable-change: the status reads “' + status + '”')
+    expect(await read.getByRole('button', { name: 'Apply change' }).isVisible(), 'sc-check-readable-change: no Apply change on the page')
+    const card = read.locator('.d-thread .d-change').last()
+    expect((await card.locator('.cf').innerText().catch(() => '')).trim().endsWith('Pending'), 'sc-check-readable-change: the card doesn’t read Pending')
+    await read.close()
+  }
 } finally {
   await browser.close()
   for (const server of servers) server.kill()
