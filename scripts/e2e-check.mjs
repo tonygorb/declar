@@ -136,7 +136,21 @@ try {
   await page.getByRole('button', { name: 'Revert' }).waitFor({ timeout: 15000 })
   expect(/^Applied · version 2 · by you, just now · not published yet$/.test(await headLine(page)), 'sc-check-many-change: the line reads “' + await headLine(page) + '”')
   await page.goBack(); await page.waitForTimeout(800)
-  await page.getByRole('button', { name: 'Check again' }).click(); await page.waitForTimeout(400)
+  // Check again is sent as a typed message is (16 Dec 12:34): his bubble first, then Declar's turn with the paced steps
+  // in its status line and Stop in the composer, then the answer in the same Check conversation
+  {
+    const youBefore = await page.locator('.d-thread .d-you').count()
+    await page.getByRole('button', { name: 'Check again' }).click()
+    const line = page.locator('.d-thread .d-status-line')
+    const seen = await line.waitFor({ timeout: 3000 }).then(() => true, () => false)
+    const during = seen ? { you: (await page.locator('.d-thread .d-you').last().innerText()).trim(), more: await page.locator('.d-thread .d-you').count() > youBefore,
+      stop: await page.locator('.d-comp').getByRole('button', { name: 'Stop' }).isVisible(), status: await page.waitForTimeout(500).then(() => line.innerText()).then(t => t.trim(), () => '') } : null
+    expect(!!during && during.you === 'Check the system.' && during.more && during.stop && during.status !== 'Working',
+      'Check again as a sent message: while it runs ' + JSON.stringify(during))
+    await line.waitFor({ state: 'detached', timeout: 30000 })
+    const answer = (await page.locator('.d-thread .d-turn .d-ans').last().innerText()).trim()
+    expect(answer.length > 0 && (await page.locator('.d-thread .d-you').last().innerText()).trim() === 'Check the system.', 'Check again: no answer after the sent message')
+  }
   await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 30000 }); await page.waitForTimeout(600)
   const after = await headLine(page)
   expect(/^1 finding · checked .* on version 2$/.test(after), 'sc-check-many-applied: the line reads “' + after + '”')

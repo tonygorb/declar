@@ -555,6 +555,17 @@ function App() {
       const entry = route.area === 'changes' && route.entry ? workspace.proposals.find(p => p.id === route.entry) : undefined
       // The demo's composer: "Check the system", typed, runs Check as its button does (design answer 3)
       const demoSend: typeof conversation.send = (text, context, references, provider) => asksCheck(text) ? Promise.resolve(nextStep('check')) : conversation.send(text, context, references, provider)
+      // Check and Check again (16 Dec 12:34): sent as if "Check the system." were typed and sent. The message arrives in
+      // the project's Check conversation, Declar's turn shows the paced steps, then the answer; the page updates alongside
+      const askCheck = () => {
+        go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); setPhoneTab('conv')
+        if (conversation.busy) { void checker.start(true); return }
+        const into = conversation.list.find(t => t.id === checker.run?.thread) ?? conversation.list.find(t => t.title === 'Check the system')
+        void conversation.send('Check the system.', [], undefined, undefined, undefined, undefined, undefined, undefined, { into, work: async update => {
+          const done = await checker.start(true, false, label => update({ type: 'activity', text: 'Check: ' + label }))
+          return done ? (await api.threads(workspace.repo.id)).find(t => t.id === done.thread) : undefined
+        } })
+      }
       const nextStep = (action: string) => {
         if (action === 'duplicate' && lib) { setDuplicating(lib); setOverlay('duplicate') }
         // A blank system's first turn (D056): describe it, start from references, or connect the app that will use it
@@ -577,7 +588,7 @@ function App() {
         else if (action === 'keep-sizes') void checker.keep().catch(e => toast((e as Error).message))
         else if (action === 'fix-all') void checker.fixAll().then(change => { if (change) review(change.id) }, e => toast((e as Error).message))
         else if (action === 'findings') go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' })
-        else if (action === 'check') { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }
+        else if (action === 'check') askCheck()
         // Add tokens on a blank system: Color › Tokens with Add token open (sc-add-token), since there are no rows yet
         else if (action === 'add-token:color') void ready().then(() => { go({ page: 'project', id: workspace.repo.id, area: 'color', view: 'tokens' }); areaUi.setDialog('add-token:color') })
         // sc-review-big: the app's styles changed since the last capture, so the system may be behind its code (D091: merges)
@@ -642,7 +653,7 @@ function App() {
       const fromWords = described === workspace.repo.id
       const refsRun = conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references' || fromWords)
       if (fileRun) page = <>{bar}<div className="body"><ImportWorking run={fileRun} /></div></>
-      else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onReview={review} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} /></>
+      else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onCheck={askCheck} onReview={review} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label} onRedo={redo} redoing={redoing === route.view}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)}
           onAgain={behind => { setOverlay(o => o === 'code-import' ? '' : o); // The import's own conversation stays as it was: with it open, Capture again opens its own
@@ -679,7 +690,7 @@ function App() {
           <h2>{(workspace.system.name || workspace.repo.name) + ' is empty'}</h2><p>Describe the look in the conversation and Declar drafts every area as one change.</p></div>
         <FloatBar checks="No findings" /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={homeLine(homeInfo, version(workspace)) ?? factsLine(workspace, isPublic)}
-        acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={() => { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }}><Icon name="list-checks" size={14} />Check</button><button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button></>} />
+        acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={askCheck}><Icon name="list-checks" size={14} />Check</button><button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button></>} />
         <div className={cx('body', arrive && 'arrive')} onAnimationEnd={e => { if (e.target === e.currentTarget) setArrive(false) }}><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><GitHubBanner connections={isPublic ? undefined : connections} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{<Overview workspace={workspace} onReview={review} findings={checker.run?.findings.length ? <FindingRows state={checker} onReview={review} /> : undefined}
             flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = f.area === 'Contrast' ? 'color' : (Object.keys(areas) as Area[]).find(key => areas[key].title === f.area); /* contrast findings are colors' (founder recheck aab2974) */ return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />}</div>
         <FloatBar checks={checker.label} /></>

@@ -22,6 +22,9 @@ import { Chips, PlusMenu, ShownItems, Tray, addWhatFits, capLine, isImage, pickA
 export const engines = providerNames
 
 type Step = { text: string; at: number }
+/** A turn sent as a typed one is, that Declar answers itself rather than an agent: Check and Check again (16 Dec 12:34).
+ *  into: the conversation it goes in (none: a new one); work: runs it, tells its steps, and gives back the saved conversation */
+export type LocalTurn = { into?: Thread; work: (update: (event: ComposerEvent) => void) => Promise<Thread | undefined> }
 type Run = { text: string; live: string; steps: Step[]; log: TurnStep[]; started: number; error?: string; stopped?: boolean; references?: Reference[]; items?: Shown[]; drafted: string[] }
 
 // onEnd: how each run ended, so the page can open the change it drafted (D069)
@@ -63,7 +66,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   // provider: the agent just picked for this message (D068), before the picked one reaches state
   // apart: a conversation of its own, so its draft is never folded into another's (a Check finding handed to Declar)
   // images: screenshots attached in the composer, as Declar measured them (D101)
-  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider, apart?: boolean, images?: (Extract<Reference, { kind: 'image' }> & { data?: string })[], redo?: string, items?: Shown[]) => {
+  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider, apart?: boolean, images?: (Extract<Reference, { kind: 'image' }> & { data?: string })[], redo?: string, items?: Shown[], local?: LocalTurn) => {
     if (!repo || !text.trim() || active.current || (isExample(repo) && !isPublic)) return
     const controller = new AbortController()
     active.current = controller
@@ -73,6 +76,8 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
     const fresh = !!references || !!apart
     let threadId = fresh ? '' : thread?.id || ''
     if (fresh) setThread(undefined)
+    // A turn Declar answers itself (Check): the message goes into the conversation it belongs to, or a new one
+    if (local) { threadId = local.into?.id || ''; setThread(local.into || undefined) }
     setRun(current); setLast(undefined)
     const update = (event: ComposerEvent) => {
       if (event.type === 'thread') { threadId = event.thread.id; setThread(event.thread); setList(items => [event.thread, ...items.filter(item => item.id !== event.thread.id)]) }
@@ -83,7 +88,10 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
       if (event.type === 'proposal') { if (!current.drafted.includes(event.id)) current = { ...current, drafted: [...current.drafted, event.id] }; refresh() }
       setRun(current)
     }
-    try { await api.compose(repo, { thread: fresh ? undefined : thread?.id, provider: provider ?? engine, text, useSystem: true, context, ...(references ? { references } : {}), ...(items ? { items } : {}), ...(images?.length ? { images } : {}), ...(redo ? { redo } : {}) }, update, controller.signal) }
+    try {
+      if (local) { const saved = await local.work(update); if (saved) { threadId = saved.id; setThread(saved); setList(list => [saved, ...list.filter(item => item.id !== saved.id)]) } }
+      else await api.compose(repo, { thread: fresh ? undefined : thread?.id, provider: provider ?? engine, text, useSystem: true, context, ...(references ? { references } : {}), ...(items ? { items } : {}), ...(images?.length ? { images } : {}), ...(redo ? { redo } : {}) }, update, controller.signal)
+    }
     catch (issue) { current = controller.signal.aborted ? { ...current, stopped: true } : { ...current, error: (issue as Error).message } }
     finally {
       active.current = null
@@ -126,6 +134,8 @@ export type ConversationState = ReturnType<typeof useConversation>
 // One plain line per tool (Behavior, Run: Status line)
 function statusLine(activity?: string) {
   if (!activity) return 'Working'
+  // Check, asked from its button or typed: the step it is on, in its own words (sc-check-working)
+  if (/^Check: /.test(activity)) return activity.slice(7)
   const tool = activity.replace(/^Using\s+/i, '').replace(/^mcp__declar__/, '')
   if (/search_system/.test(tool)) return 'Searching the system'
   if (/read_entry|read_source|Reading component code/.test(tool)) return 'Reading the system'

@@ -53,7 +53,8 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
   const revision = workspace?.revision
   useEffect(() => { setRun(undefined); if (live) void checkApi.last(repo!).then(setRun, () => setRun(null)) }, [repo, live])
   const showThread = useCallback(async (id?: string) => { if (!repo || !id) return; const t = (await api.threads(repo)).find(item => item.id === id); if (t) show(t) }, [repo, show])
-  const start = useCallback(async (thread: boolean, retry = false) => {
+  // tell: each step as it starts, after pacing, for the conversation's status line when Check was sent as a message
+  const start = useCallback(async (thread: boolean, retry = false, tell?: (label: string) => void): Promise<CheckRun | undefined> => {
     if (!repo) return
     setRunning(true); setError('')
     // Every step waits until the server says it started (sc-check-working: real progress). Try again shows only the steps it re-runs.
@@ -69,12 +70,14 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
       // Only a Check the person asked for is paced: the quiet re-check after a change shows no steps to watch
       else if (thread && since !== undefined && Date.now() - since < 600) { paced = true; await pause(600 - (Date.now() - since)) }
       setSteps(list => list.map(step => step.label === label ? { ...step, state } : step))
+      if (state === 'n') tell?.(label)
     }) }
     try {
       const next = await checkApi.run(repo, thread, onStep, retry)
       await chain
       if (paced) await pause(1500)
       setRun(next); if (thread) await showThread(next.thread)
+      return next
     } catch (e) { await chain; setError((e as Error).message) } finally { setRunning(false) }
   }, [repo, showThread, workspace, run?.failed])
   // The status stays true to the code: a system that changed since the last run is checked again, quietly
@@ -147,7 +150,7 @@ export function QuietPairs({ pairs }: { pairs: QuietPair[] }) {
   </div>
 }
 
-export function CheckPage({ workspace, state, onReview, onAsk }: { workspace: Workspace; state: CheckState; onReview: (id: string) => void
+export function CheckPage({ workspace, state, onReview, onAsk, onCheck }: { /** Check and Check again, sent into the conversation as a typed message is */ onCheck?: () => void; workspace: Workspace; state: CheckState; onReview: (id: string) => void
   /** A finding Declar drafts in the conversation, with its token attached (design thread, 14 Dec 02:09) */ onAsk: (text: string, context: string[]) => void }) {
   const { run } = state
   // Components (a source file that's gone) comes after the areas Check reads from the code
@@ -158,7 +161,7 @@ export function CheckPage({ workspace, state, onReview, onAsk }: { workspace: Wo
   const [error, setError] = useState('')
   const repo = workspace.repo.id
   const up = { text: 'Overview', to: href({ page: 'project', id: repo, area: 'overview' }) }
-  const again = <button className="d-btn quiet" disabled={state.running} onClick={() => void state.start(true)}><Icon name="arrows-clockwise" size={14} />{run ? 'Check again' : 'Check'}</button>
+  const again = <button className="d-btn quiet" disabled={state.running} onClick={() => void (onCheck ? onCheck() : state.start(true))}><Icon name="arrows-clockwise" size={14} />{run ? 'Check again' : 'Check'}</button>
   if (!workspace.initialized) return <><PageHead title="Check" up={up} line="Check reads the system file. Import from code or start a system first." /><div className="body" /></>
   // The shared work stage while Check runs (sc-check-working): what it reads, then what it checks, in order
   if (state.running) {
