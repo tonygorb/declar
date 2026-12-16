@@ -72,6 +72,18 @@ test('status, version and the Changes line follow what happened to each change',
   assert.equal(changesLine(list), '1 pending · 1 applied, not published · 1 merged · 1 rejected')
 })
 
+test('once everything applied is on GitHub, Changes names the version (sc-publish-focus-done, -merged, -up-to-date, -new-repo-done)', () => {
+  const at = (iso: string, extra: Partial<Proposal>) => ({ ...focus, id: iso, created: iso, ...extra }) as Proposal
+  const done = (state: 'open' | 'merged') => [at('2026-12-10', { status: 'rejected' }), at('2026-12-11', { status: 'applied', decided: '2026-12-11', published: { number: 2, url: 'u', state: 'merged' } }),
+    at('2026-12-12', { status: 'applied', decided: '2026-12-12', published: { number: 3, url: 'u', state } })]
+  assert.equal(changesLine(done('open')), 'Version 3 · published as PR #3')
+  assert.equal(changesLine(done('merged')), 'Version 3 · merged as PR #3')
+  assert.equal(changesLine(done('merged'), 'main'), 'Version 3 · merged as PR #3 · up to date with main')
+  assert.equal(changesLine([at('2026-12-12', { status: 'applied', base: 'empty', decided: '2026-12-12', published: { number: 0, url: 'https://github.com/tonygorb/my-system', state: 'merged' } })]), 'Version 1 · on GitHub as tonygorb/my-system')
+  // Anything still waiting keeps the counts
+  assert.equal(changesLine([...done('merged'), at('2026-12-13', { status: 'pending' })]), '1 pending · 2 merged · 1 rejected')
+})
+
 test('the stage carries what each area draws: a shadow as CSS, a duration and an easing as their resolved values', () => {
   const shadow = { type: 'shadow', value: { color: { colorSpace: 'srgb', components: [0, 0, 0], alpha: 0.2 }, offsetX: { value: 0, unit: 'px' }, offsetY: { value: 2, unit: 'px' }, blur: { value: 8, unit: 'px' }, spread: { value: 0, unit: 'px' } } }
   const big = { ...shadow, value: { ...shadow.value, blur: { value: 24, unit: 'px' } } }

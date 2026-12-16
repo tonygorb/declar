@@ -25,7 +25,7 @@ export const defaultProfile: Profile = { name: '', initials: '', theme: 'system'
 export const initialOf = (name: string) => [...name.trim()].find(c => /[\p{L}\p{N}]/u.test(c))?.toUpperCase() ?? ''
 
 export type Repo = { id: string; path: string; name: string; branch: string; opened?: string }
-export type Workspace = { repo: Repo; initialized: boolean; system: System; revision: string; proposals: Proposal[]; remote?: string; library?: string }
+export type Workspace = { repo: Repo; initialized: boolean; system: System; revision: string; proposals: Proposal[]; remote?: string; library?: string; /** The base branch this copy matched when Update from main brought Declar's merged pull request in (sc-publish-up-to-date) */ synced?: string }
 // What a turn can carry beyond its text: the steps Declar took, one question the person decides, and the next steps offered under the reply.
 export type TurnStep = { label: string; detail?: string; bad?: boolean }
 export type TurnQuestion = { proposal: string; text: string; options: { value: string; label: string; note?: string }[]; answer?: string; index?: number; of?: number; id?: string }

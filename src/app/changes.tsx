@@ -250,7 +250,7 @@ export function ChangesPage({ workspace, checks }: { workspace: Workspace; check
   }
   const pending = list.filter(item => item.status === 'pending'), earlier = list.filter(item => item.status !== 'pending')
   return <>
-    <PageHead title="Changes" line={changesLine(workspace.proposals)} tools={workspace.proposals.length ? <div className="d-tbar">
+    <PageHead title="Changes" line={changesLine(workspace.proposals, workspace.synced)} tools={workspace.proposals.length ? <div className="d-tbar">
       <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Search changes" aria-label="Search changes" /></label></div> : undefined} />
     <div className="body">
       {!workspace.proposals.length && <Empty icon="check" text="You’re caught up. New changes from you or an agent appear here." />}

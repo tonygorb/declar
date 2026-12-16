@@ -242,10 +242,20 @@ export function statusOf(proposals: Tracked[], item: Tracked): { label: string; 
   return { label: 'Applied' + (v ? ' · version ' + v : ''), cls: 'applied', icon: 'check-circle', group: 'applied' }
 }
 
-/** The line under Changes: "1 pending · 1 merged · 2 rejected". */
-export function changesLine(proposals: Tracked[]) {
+/** The line under Changes: "1 pending · 1 merged · 2 rejected". Once everything applied is on GitHub it names the version instead:
+ *  "Version 3 · published as PR #3", "Version 3 · merged as PR #3 · up to date with main" (synced: Update from main brought the
+ *  merge in, sc-publish-up-to-date), "Version 1 · on GitHub as tonygorb/my-system" (D073). */
+export function changesLine(proposals: Tracked[], synced?: string) {
   const count = (test: (item: Tracked) => boolean) => proposals.filter(test).length
   const unpublished = count(item => item.status === 'applied' && !item.published)
+  const at = (item: Tracked) => item.decided ?? item.created
+  const latest = proposals.filter(item => item.status === 'applied').sort((a, b) => at(b).localeCompare(at(a)))[0]
+  const out = latest?.published
+  if (!unpublished && !count(item => item.status === 'pending') && out && out.state !== 'closed') {
+    const v = 'Version ' + Math.max(1, 1 + count(item => item.status === 'applied' && item.base !== 'empty'))
+    if (!out.number) return v + ' · on GitHub as ' + out.url.replace(/^https:\/\/github\.com\//, '')
+    return [v, (out.state === 'merged' ? 'merged' : 'published') + ' as PR #' + out.number, out.state === 'merged' && synced ? 'up to date with ' + synced : ''].filter(Boolean).join(' · ')
+  }
   const parts = [count(item => item.status === 'pending') && count(item => item.status === 'pending') + ' pending',
     unpublished && unpublished + ' applied, not published',
     count(item => item.published?.state === 'open') && count(item => item.published?.state === 'open') + ' published',

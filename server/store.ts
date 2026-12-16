@@ -213,7 +213,8 @@ const proposals = (repo: Repo) => read<Proposal[]>(area(repo, 'proposals.json'),
 export function workspace(repo: Repo): Workspace {
   const source = readSystem(repo)
   const history = proposals(repo).map(item => item.status === 'pending' && item.appliedRevision === source.revision ? { ...item, status: 'applied' as const } : item)
-  return { repo, ...source, proposals: history }
+  const published = publicationState(repo)
+  return { repo, ...source, proposals: history, ...(published?.synced ? { synced: published.base } : {}) }
 }
 
 function assertCanonicalPath(repo: Repo) {
@@ -533,6 +534,6 @@ export function foldCheckThreads(repo: Repo, keep?: string) {
 }
 
 // Declar's last pull request: its branch, number and link, the conversation it was opened from, and whether it has merged
-type Publication = { branch: string; repo: string; base: string; revision: string; number?: number; url?: string; thread?: string; merged?: boolean }
+type Publication = { branch: string; repo: string; base: string; revision: string; number?: number; url?: string; thread?: string; merged?: boolean; /** Update from main matched the base after the merge (sc-publish-up-to-date) */ synced?: boolean }
 export const publicationState = (repo: Repo) => read<Publication | null>(area(repo, 'publication.json'), null)
 export const savePublication = (repo: Repo, state: ReturnType<typeof publicationState>) => write(area(repo, 'publication.json'), state)

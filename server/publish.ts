@@ -268,7 +268,19 @@ export async function updateFromMain(repo: Repo, threadId?: string, quiet = fals
   if (ours.length) await git(repo.path, 'stash', 'drop')
   const n = preview.behind
   let thread = threadId
-  if (!quiet) {
+  const after = await previewPublish(repo)
+  // Declar's own pull request was merged and main now has everything applied here: the pulled commits are that merge
+  // (sc-publish-up-to-date, build questions 16 Dec 00:15 item 2)
+  const last = publicationState(repo)
+  const merge = last?.merged && last.number && !after.files.length && !after.behind ? last : undefined
+  if (merge) savePublication(repo, { ...merge, synced: true })
+  if (!quiet && merge) {
+    const compare = 'https://github.com/' + preview.slug + '/compare/' + preview.head!.slice(0, 12) + '...' + preview.upstream!.slice(0, 12)
+    thread = say(repo, threadId, [{ role: 'user', text: 'Update from main.' }, {
+      role: 'assistant', seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), text: 'Pulled ' + plural(n, 'commit') + ' from ' + preview.base + ', PR #' + merge.number + ' among them. This copy now matches ' + preview.base + '.',
+      next: [{ icon: 'git-commit', label: 'See the ' + plural(n, 'commit'), action: 'url:' + compare }]
+    }], 'Update from main')
+  } else if (!quiet) {
     const touched = preview.touching
     const where = touched.length ? (n === 1 ? 'It edits ' : 'They edit ') + touched.join(' and ') + ' elsewhere, so your change still applies as reviewed.' : ours.length ? (n === 1 ? 'It doesn’t' : 'They don’t') + ' touch the files your change edits.' : ''
     const compare = 'https://github.com/' + preview.slug + '/compare/' + preview.head!.slice(0, 12) + '...' + preview.upstream!.slice(0, 12)
@@ -278,7 +290,7 @@ export async function updateFromMain(repo: Repo, threadId?: string, quiet = fals
       next: [...(preview.files.length ? [{ icon: 'git-pull-request', label: 'Publish', action: 'publish' }] : []), { icon: 'git-commit', label: 'See the ' + plural(n, 'commit'), action: 'url:' + compare }]
     }], 'Update from main')
   }
-  return { pulled: n, preview: await previewPublish(repo), thread }
+  return { pulled: n, preview: after, thread }
 }
 
 /** Update from main asked for in the conversation (build questions, 14 Dec 14:47): when it fails, nothing changes and Declar says
