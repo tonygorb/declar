@@ -7,7 +7,21 @@ export const size = process.env.E2E_SIZE ? Object.fromEntries(process.env.E2E_SI
 export function sized(browser) {
   if (!size) return browser
   const open = browser.newPage.bind(browser)
-  browser.newPage = (options = {}) => open({ ...options, viewport: size })
+  browser.newPage = async (options = {}) => {
+    const page = await open({ ...options, viewport: size })
+    // Typing to Declar opens the folded conversation first, wherever a script types to it
+    const byLabel = page.getByLabel.bind(page)
+    page.getByLabel = (label, opts) => {
+      const found = byLabel(label, opts)
+      if (label !== 'Message Declar' && label !== 'Ask a follow-up') return found
+      for (const name of ['fill', 'press', 'click', 'type', 'pressSequentially', 'focus']) {
+        const act = found[name].bind(found)
+        found[name] = async (...args) => { await conversation(page); return act(...args) }
+      }
+      return found
+    }
+    return page
+  }
   return browser
 }
 
