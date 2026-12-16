@@ -323,10 +323,16 @@ function App() {
       })
       await loadProjects()
       if (!started) { const id = (await api.open(repo.path)).repo.id; return leave({ page: 'project', id, area: 'overview' }) }
+      // Read in before the move, so the shell paints whole in one frame (16 Dec 15:14)
+      const opened = await api.open(repo.path); seen.set(opened.repo.id, opened)
       return leave({ page: 'project', id: started.repo.id, area: 'changes' })
     }
     if (to === 'blank' && repo && brought && 'brief' in brought) {
+      // Read in before the move, as references does: the project shell paints whole in its first frame, never the rail and
+      // page bar a frame ahead of the conversation (16 Dec 15:14)
+      const opened = await api.open(repo.path)
       await loadProjects()
+      seen.set(opened.repo.id, opened)
       setStart({ repo: repo.id, brief: brought.brief }); setDescribed(repo.id); setFirstDraft({ repo: repo.id, brief: brought.brief })
       return leave({ page: 'project', id: repo.id, area: 'overview' })
     }
@@ -408,6 +414,10 @@ function App() {
     setOverlay(''); setStart({ repo: opened.repo.id, references })
     go({ page: 'project', id: opened.repo.id, area: 'overview' })
   }
+  // Until the run starts, the conversation already shows the turn as it will be (your message, Declar working), never the
+  // empty system's opener for a few frames before it (16 Dec 15:14: the conversation jumped as the project opened)
+  const startRun = useMemo(() => start && { text: start.brief ?? startText(start.references || []), live: '', steps: [], log: [], drafted: [] as string[], started: Date.now(),
+    ...(start.references ? { references: start.references } : {}), ...(start.items ? { items: start.items } : {}) }, [start])
   useEffect(() => {
     if (!start || !workspace || workspace.repo.id !== start.repo || !conversation.loaded) return
     setStart(undefined)
@@ -645,7 +655,7 @@ function App() {
             <div className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div><div className="d-ans"><p>Which agent should I use for this? I run the one you pick on your own plan.</p></div>
               <div className="d-next">{providers.filter(id => connections?.[id]?.state === 'ready').map((id, i) => <button key={id} className={'d-btn ' + (i ? 'on-window' : 'primary')} onClick={() => answerAgent(id)}><AgentMark name={providerNames[id]} size={14} />{providerNames[id]}</button>)}</div></div>
           </>
-          : <Thread state={ending === 'question' ? quiet(conversation) : conversation} failed={failedLine ? { line: failedLine, retry: tryAgain } : undefined} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
+          : <Thread state={startRun && start?.repo === workspace.repo.id ? { ...conversation, thread: undefined, last: undefined, busy: true, run: startRun } : ending === 'question' ? quiet(conversation) : conversation} failed={failedLine ? { line: failedLine, retry: tryAgain } : undefined} workspace={workspace} shown={entry?.id} opener={startRun && start?.repo === workspace.repo.id ? undefined : first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
         </Conversation>
         <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} onAgentAsk={isPublic ? undefined : (text, chips, images) => { setAgentAsk({ repo: workspace.repo.id, text, chips, images }); setPhoneTab('conv') }} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : ending === 'question' ? 'Answer Declar' : asksBack ? 'Or type your answer' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample}
           onMention={() => setOverlay('search')} capped={capped} onCapped={setCapped} />
