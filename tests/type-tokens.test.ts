@@ -59,3 +59,14 @@ test('a shadow takes X, Y, Blur, Spread and Color, and reads as the elevation fr
   const easing = addTokenDraft(system, { key: 'easing.out', type: 'cubicBezier', description: '', values: { Light: '0.2, 0, 0, 1' } })
   assert.equal(row(easing), 'New · cubic-bezier(0.2, 0, 0, 1)')
 })
+
+test('tokens made from the code count places, not lines, and a short hex stays short', async () => {
+  const { placesOf, shadowText } = await import('../shared/changes.ts')
+  const { readValue } = await import('../shared/css-tokens.ts')
+  const read = readValue('8px 0 22px #2222')
+  assert.equal('type' in read && shadowText(read.value), '8px 0 22px #2222')
+  const changes = [{ kind: 'token' as const, id: 'border.1', value: { type: 'dimension' as const, value: { value: 1, unit: 'px' as const }, description: '' } },
+    { kind: 'code' as const, id: 'src/a.css', value: { edits: [{ line: 1, before: ':root {', after: ':root {\n  --border-1: 1px;' }, { line: 4, before: '.a { border: 1px solid #ddd; }', after: '.a { border: var(--border-1) solid #ddd; }' }] } }]
+  assert.equal(placesOf({ rationale: 'Each becomes a token and each place reads its token.', changes }), 1)
+  assert.equal(placesOf({ rationale: 'Something else.', changes }), undefined)
+})

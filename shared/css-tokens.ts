@@ -37,9 +37,10 @@ function color(text: string): unknown {
   if (alias) return alias
   // transparent is a CSS color: black at alpha 0 (CSS Color 4)
   if (/^transparent$/i.test(text)) return { colorSpace: 'srgb', components: [0, 0, 0], alpha: 0 }
-  let match = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(text)
+  // #rgb, #rgba, #rrggbb and #rrggbbaa (CSS Color 4; the elevation frames' 8px 0 22px #2222)
+  let match = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(text)
   if (match) {
-    const hex = match[1].length === 3 ? [...match[1]].map(c => c + c).join('') : match[1]
+    const hex = match[1].length <= 4 ? [...match[1]].map(c => c + c).join('') : match[1]
     const channels = hex.match(/.{2}/g)!.map(pair => parseInt(pair, 16) / 255)
     return { colorSpace: 'srgb', components: channels.slice(0, 3), ...(channels.length === 4 ? { alpha: channels[3] } : {}) }
   }

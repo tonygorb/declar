@@ -37,7 +37,10 @@ const browser = sized(await chromium.launch({ channel: 'chrome' }))
 const servers = []
 let port = 5100 + Math.floor(Math.random() * 180)
 async function serve() {
-  const p = port++, data = join(temp, 'data-' + p)
+  // A port a server from an earlier run still holds would answer with that run's code: skip it
+  let p = port++
+  while (await fetch('http://127.0.0.1:' + p + '/api/boot').then(() => true, () => false)) p = port++
+  const data = join(temp, 'data-' + p)
   mkdirSync(data, { recursive: true })
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
   const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, DECLAR_FONT_CATALOG: catalog, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH) }

@@ -104,7 +104,9 @@ export function shadowText(value: unknown, ref: (key: string) => string = key =>
     if (isAlias(layer)) return ref(layer.slice(1, -1))
     const s = layer as Record<string, unknown>
     const spread = isAlias(s.spread) || (s.spread as { value: number } | undefined)?.value ? length(s.spread) : ''
-    return [s.inset ? 'inset' : '', length(s.offsetX), length(s.offsetY), length(s.blur), spread, isAlias(s.color) ? ref(s.color.slice(1, -1)) : valueText('color', s.color, ref)].filter(Boolean).join(' ')
+    // A hex whose every pair is one digit twice reads short, as CSS writes it (#22222222 is #2222)
+    const color = isAlias(s.color) ? ref(s.color.slice(1, -1)) : valueText('color', s.color, ref).replace(/^#([0-9a-f]{6}|[0-9a-f]{8})$/i, (hex, d: string) => /^((.)\2)+$/.test(d) && d.match(/../g)!.every(p => p[0] === p[1]) ? '#' + d.match(/../g)!.map(p => p[0]).join('') : hex)
+    return [s.inset ? 'inset' : '', length(s.offsetX), length(s.offsetY), length(s.blur), spread, color].filter(Boolean).join(' ')
   }).join(', ')
 }
 /** A new token's row (4.12 Add token frames): a text style by its parts; a font by where it comes from; a value the Add dialog
@@ -122,6 +124,8 @@ function newLine(system: Pick<System, 'modes' | 'settings'>, token: Token, id: s
     return name + (source === 'mac' ? ', installed on this Mac · falls back to system-ui' : ', from ' + (source === 'google' ? 'Google Fonts' : 'Fontshare') + ' · the exported CSS loads it')
   }
   if (token.type === 'shadow' && !isAlias(value)) return shadowText(value)
+  // The linear curve reads as its CSS keyword (sc-change-motion: "New · linear")
+  if (token.type === 'cubicBezier' && Array.isArray(value) && value.join() === '0,0,1,1') return 'linear'
   const line = valuesLine(system, token, id), modes = modesOf(system)
   const perMode = areaOf(id, token) === 'Typography'
   return perMode && !isAlias(value) && modes.length > 1 && modes.every(m => shown(token, m) === shown(token, modes[0])) && line === shown(token, modes[0]) ? line + ' in ' + list(modes) : line
@@ -142,8 +146,17 @@ function valuesLine(system: Pick<System, 'modes' | 'settings'>, token: Token, id
 }
 
 /** "1 token, 1 line": what a change touches, counted the way its card and page say it. */
-export function touches(proposal: Pick<Proposal, 'changes'>) {
+/** Tokens made from the values the code writes out (shared/code-tokens.ts: "Make tokens from them"): how many places now read
+ *  a token, each line that swaps a value for var(--…); the lines that define the variables are not places (sc-change-borders,
+ *  -elevation, -motion: "2 tokens, 61 places", the token rows only) */
+export function placesOf(proposal: Pick<Proposal, 'changes' | 'rationale'>) {
+  if (!/each place reads its token/.test(proposal.rationale) || !proposal.changes.some(c => c.kind === 'code') || !proposal.changes.some(c => c.kind === 'token')) return undefined
+  return proposal.changes.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? change.value.edits.filter(edit => /var\(--/.test(edit.after) && !/var\(--/.test(edit.before) && !/^\s*--[\w-]+\s*:/m.test(edit.after)).length : 0), 0)
+}
+export function touches(proposal: Pick<Proposal, 'changes'> & { rationale?: string }) {
   const n = (kind: Change['kind']) => proposal.changes.filter(change => change.kind === kind).length
+  const places = proposal.rationale !== undefined ? placesOf(proposal as Pick<Proposal, 'changes' | 'rationale'>) : undefined
+  if (places !== undefined) return plural(n('token'), 'token') + ', ' + plural(places, 'place')
   const lines = proposal.changes.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? change.value.edits.length : 0), 0)
   // An import (a mode list or values kept as written come with it): the same count its card and message give, in founder words
   if (n('modes') || n('unread')) { const c = importCounts(proposal.changes); return [c.tokens.toLocaleString('en-US') + (c.tokens === 1 ? ' token' : ' tokens'), c.kept ? c.kept.toLocaleString('en-US') + ' kept as written' : '', c.modes > 1 ? plural(c.modes, 'mode') : '', lines ? plural(lines, 'line') : ''].filter(Boolean).join(' · ') }

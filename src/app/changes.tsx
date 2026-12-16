@@ -5,7 +5,7 @@
 import { DiffCode } from './code-block.tsx'
 import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, touches, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
+import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, touches, placesOf, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { request } from '../api.ts'
@@ -98,7 +98,8 @@ export function ChangeRows({ workspace, proposal, applied }: { workspace: Worksp
   const [around, setAround] = useState<Context[][]>()
   const hasCode = proposal.changes.some(c => c.kind === 'code')
   useEffect(() => { if (hasCode) void changesApi.context(workspace.repo.id, proposal.id).then(setAround, () => undefined) }, [hasCode, workspace.repo.id, proposal.id, proposal.status])
-  return <div className="pfl">{rows.map(row => {
+  const fromCode = placesOf(proposal) !== undefined
+  return <div className="pfl">{rows.filter(row => !fromCode || row.kind !== 'code').map(row => {
     const change = proposal.changes[row.index]
     const detail = rowDetail(workspace, proposal, change, row, applied, around?.[row.index])
     const on = open === row.index
