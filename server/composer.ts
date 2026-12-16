@@ -222,7 +222,7 @@ function claude(turn: Turn): Promise<void> {
         if (message.session_id) emit({ type: 'session', id: message.session_id })
         finish()
       }
-    }, error => finish(error || 'Claude Code exited without completing the turn.'))
+    }, (error, code) => finish(code ? exitLine('Claude Code', code) : error || 'Claude Code exited without completing the turn.'))
     signal.addEventListener('abort', abort, { once: true })
     if (signal.aborted) return abort()
     child.stdin.end(images.length ? JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }, ...images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.media, data: image.data } }))] }, parent_tool_use_id: null }) + '\n' : text)
@@ -307,7 +307,7 @@ function codex(turn: Turn): Promise<void> {
       else if (message.method === 'turn/completed') {
         finish(p.turn?.status === 'completed' ? undefined : p.turn?.error?.message || 'Codex did not complete the turn.')
       }
-    }, error => finish(error || 'Codex exited without completing the turn.'))
+    }, (error, code) => finish(code ? exitLine('Codex', code) : error || 'Codex exited without completing the turn.'))
     signal.addEventListener('abort', abort, { once: true })
     if (signal.aborted) return abort()
     void (async () => {
@@ -419,7 +419,7 @@ function grok(turn: Turn): Promise<void> {
         if (message.session_id) emit({ type: 'session', id: message.session_id })
         finish()
       }
-    }, error => finish(error || 'Grok Build exited without completing the turn.'), grokCompatOff)
+    }, (error, code) => finish(code ? exitLine('Grok Build', code) : error || 'Grok Build exited without completing the turn.'), grokCompatOff)
     signal.addEventListener('abort', abort, { once: true })
     if (signal.aborted) return abort()
     child.stdin.end(text)
@@ -464,7 +464,7 @@ function opencode(turn: Turn): Promise<void> {
         if (state.status === 'completed') toolDone(emit, key, state.input, state.output)
       }
       if (message.type === 'error') finish(message.error?.message || message.error?.data?.message || 'OpenCode could not finish the turn.')
-    }, error => finish(error), {
+    }, (error, code) => finish(code ? exitLine('OpenCode', code) : error), {
       OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_DISABLE_AUTOUPDATE: '1'
     })
     signal.addEventListener('abort', abort, { once: true })
@@ -510,6 +510,9 @@ export function pickAgent(repo: Repo, id: string, provider: Provider) {
   saveThread(repo, thread)
   return thread
 }
+
+// An agent that exits with an error: one sentence that names it and its exit code (sc-change-failed); what it printed stays out
+export const exitLine = (agent: string, code: number) => agent + ' stopped with an error (exit code ' + code + ')'
 
 export async function compose(repo: Repo, body: unknown, emit: Emit, disconnected: AbortSignal, brief?: string) {
   const input = inputSchema.parse(body)

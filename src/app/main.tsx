@@ -415,6 +415,9 @@ function App() {
   // ("Answer Declar"), or what failed, "Nothing changed.", and Try again. On a phone the Conversation tab opens on it.
   const [firstDraft, setFirstDraft] = useState<NonNullable<typeof start>>()
   const [ending, setEnding] = useState<'question' | 'failed'>()
+  // Declar asked back with choices (sc-change-question): the composer takes a typed answer too
+  const lastTurn = conversation.thread?.messages.at(-1)
+  const asksBack = !conversation.busy && lastTurn?.role === 'assistant' && !!lastTurn.next?.some(step => step.action.startsWith('ask:'))
   // Your first message with no agent picked (sc-blank-overview-agent-ask): it shows as yours, Declar asks which agent, and the
   // one you pick runs it (the blank turn's ways go once you have written, D108)
   const [agentAsk, setAgentAsk] = useState<{ repo: string; text: string; chips: string[]; images: NonNullable<Attached['image']>[] }>()
@@ -621,7 +624,7 @@ function App() {
           </>
           : <Thread state={ending === 'question' ? quiet(conversation) : conversation} failed={failedLine ? { line: failedLine, retry: tryAgain } : undefined} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
         </Conversation>
-        <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} onAgentAsk={isPublic ? undefined : (text, chips, images) => { setAgentAsk({ repo: workspace.repo.id, text, chips, images }); setPhoneTab('conv') }} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : ending === 'question' ? 'Answer Declar' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample}
+        <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} onAgentAsk={isPublic ? undefined : (text, chips, images) => { setAgentAsk({ repo: workspace.repo.id, text, chips, images }); setPhoneTab('conv') }} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : ending === 'question' ? 'Answer Declar' : asksBack ? 'Or type your answer' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample}
           onMention={() => setOverlay('search')} capped={capped} onCapped={setCapped} />
       </>
       const area = route.area

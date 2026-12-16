@@ -16,7 +16,7 @@ export function closeProcess(child: ChildProcessWithoutNullStreams) {
   child.once('close', () => clearTimeout(force))
 }
 
-export function jsonProcess(file: string, args: string[], cwd: string, onMessage: (message: any) => void, onExit: (message?: string) => void, env?: Record<string, string>) {
+export function jsonProcess(file: string, args: string[], cwd: string, onMessage: (message: any) => void, onExit: (message?: string, code?: number | null) => void, env?: Record<string, string>) {
   const child = spawn(file, args, { cwd, stdio: 'pipe', ...(env ? { env: { ...process.env, ...env } } : {}) })
   let errorOutput = ''
   child.stdin.on('error', () => {})
@@ -28,6 +28,6 @@ export function jsonProcess(file: string, args: string[], cwd: string, onMessage
     onMessage(message)
   })
   child.once('error', (error: NodeJS.ErrnoException) => onExit(error.code === 'ENOENT' ? file + ' is not installed.' : error.message))
-  child.once('close', code => onExit(code === 0 ? undefined : errorOutput.trim() || file + ' exited before finishing.'))
+  child.once('close', code => onExit(code === 0 ? undefined : errorOutput.trim() || file + ' exited before finishing.', code))
   return child
 }

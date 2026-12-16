@@ -167,6 +167,9 @@ function RunLine({ seconds, steps, log, done }: { seconds: number; steps: Step[]
 }
 
 // The simple card: an import's change (adopt.tsx) names what it touches. Declar's own drafts use changes.tsx's card.
+/** A failed run in one sentence (sc-change-failed): "I couldn’t finish: <what failed>. Nothing changed." */
+const couldnt = (error: string) => 'I couldn’t finish: ' + error.trim().replace(/\.$/, '') + '. Nothing changed.'
+
 export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposal; onReview: () => void; onReject: () => void }) {
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div></div>
   const code = proposal.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits.length] as const] : [])
@@ -204,6 +207,14 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
   const latest = run ? -1 : lastAssistant
   const still = latest >= 0 && !open(messages[latest].question) ? messages.slice(0, latest).map(m => m.question).filter(open).at(-1) : undefined
   const shownTurn = (message: ChatMessage, index: number): TurnShown => index === latest ? { ...message, still } : open(message.question) ? { ...message, asked: true } : message
+  // A pending card a follow-up revises (design 4.2, sc-change-revise-running, -revised, -redrafted): "Updating below" while it runs, and
+  // once its update is drawn under it, "Replaced by the update below" (by the redraft, when you asked Declar to redraft it)
+  const redraft = (text?: string) => !!text && /^Redraft “/.test(text)
+  const cardNote = (id: string, index: number) => {
+    const later = messages.findIndex((m, i) => i > index && m.role === 'assistant' && m.proposals?.includes(id))
+    if (later >= 0) return redraft(messages[later - 1]?.text) ? 'Replaced by the redraft below' : 'Replaced by the update below'
+    return run && index === lastAssistant && !redraft(run.text) ? 'Updating below' : undefined
+  }
   const turns: ReactNode[] = messages.map((message, index) => {
     // A sent message keeps the tokens it carried, as chips that can't be removed (sc-references-draft-revised)
     if (message.role === 'user') return <div className="d-you" key={index}>{!!message.attached?.length && <div className="yc">{message.attached.map(name => {
@@ -215,15 +226,18 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     const seconds = message.seconds ?? (showRun ? last.seconds : undefined)
     return <div className="d-turn" key={index}>
       {/* A run shows how long it took; a note Declar posts on its own, such as a merge, shows when (sc-after-pr: "just now") */}
-      <div className="d-meta"><Mark /><b>Declar</b>{seconds !== undefined ? <span className="dim">{duration(seconds)}</span> : message.at && <span className="dim">{ago(message.at)}</span>}</div>
+      <div className="d-meta"><Mark /><b>Declar</b>{message.error && !message.failed && message.text !== 'Stopped.' ? null : seconds !== undefined ? <span className="dim">{duration(seconds)}</span> : message.at && <span className="dim">{ago(message.at)}</span>}</div>
       {extra?.(shownTurn(message, index), 'before')}
       {failed && message.error && index === lastAssistant && !run ? <><div className="d-ans"><p>{failed.line}</p></div><div className="d-next"><button className="d-btn primary" onClick={failed.retry}>Try again</button></div></>
         : message.error && message.text === 'Stopped.' ? <div className="d-note dim">Stopped.</div>
+        // A run that failed (sc-change-failed): what failed in one sentence and "Nothing changed."; the latest turn offers Try again
+        : message.error && !message.failed && message.text ? <><div className="d-ans"><p>{couldnt(message.text)}</p></div>
+          {index === lastAssistant && !run && messages[index - 1]?.role === 'user' && <div className="d-next"><button className="d-btn primary" onClick={() => void state.send(messages[index - 1].text, [])}>Try again</button></div>}</>
         : message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>{message.failed ? message.text : 'Declar couldn’t finish this answer.'}</span></div>
         : <div className="d-ans"><Reply text={message.text} system={system ?? workspace.system} onToken={onToken} /></div>}
       {failed && message.error && index === lastAssistant && !run ? null : message.bare ? null : message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} done={message.done} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
       {extra?.(showsNext(messages, index, !!run) ? shownTurn(message, index) : { ...shownTurn(message, index), next: undefined }, 'after')}
-      {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} preview={message.preview} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
+      {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} preview={message.preview} note={cardNote(id, index)} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
     </div>
   })
   if (run) {
@@ -242,8 +256,8 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       {last.live && !failed && <div className="d-ans"><Reply text={last.live} system={system ?? workspace.system} /></div>}
       {failed ? <><div className="d-ans"><p>{failed.line}</p></div><div className="d-next"><button className="d-btn primary" onClick={failed.retry}>Try again</button></div></>
         : last.stopped ? <div className="d-note dim">Stopped.</div>
-        : <div className="d-note"><Icon name="x-circle" size={14} /><span>{last.error ? 'Declar stopped: ' + last.error.replace(/\.$/, '') + '. Nothing was saved.' : 'Declar couldn’t finish this answer.'}</span>
-          <button className="d-btn on-window" onClick={() => last.text && void state.send(last.text, [])}><Icon name="arrow-counter-clockwise" size={14} />Try again</button></div>}
+        : <><div className="d-ans"><p>{last.error ? couldnt(last.error) : 'Declar couldn’t finish this answer.'}</p></div>
+          <div className="d-next"><button className="d-btn primary" onClick={() => last.text && void state.send(last.text, [])}>Try again</button></div></>}
     </div>)
   }
   return <>{turns}</>

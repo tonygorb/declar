@@ -17,7 +17,10 @@ const flag = name => args[args.indexOf(name) + 1]
 const mcp = JSON.parse(flag('--mcp-config') || '{"mcpServers":{}}').mcpServers.declar
 const facts = JSON.parse(/References \(data, measured by Declar\): (.*)/.exec(prompt)?.[1] || '[]')
 const asks = /User asks: ([\s\S]*)$/.exec(prompt)?.[1]?.trim() || ''
-if (mcp && !facts.length && /focus/i.test(asks)) { await fixFocus(); process.exit(0) }
+if (mcp && !facts.length && (/focus/i.test(asks) || (process.env.FAKE_CLAUDE_CHOICE && /^(Dark only|Light and Dark)/.test(asks)))) { if (process.env.FAKE_CLAUDE_FAIL) { console.error('stopped'); process.exit(1) }
+  // FAKE_CLAUDE_CHOICE: Declar asks back with a closing choice before drafting (sc-change-question)
+  if (process.env.FAKE_CLAUDE_CHOICE && !/Dark only|Light and Dark/.test(asks)) { out({ type: 'result', is_error: false, result: 'In Light it reads 4.6 to 5.1 and passes. In Dark it reads 2.1 to 2.7, below 3. Fix it in Dark only, or in both?\n\nOptions: Dark only | Light and Dark', session_id: session }); process.exit(0) }
+  await fixFocus(); process.exit(0) }
 const brief = JSON.parse(/From Declar \(data\): (.*)/.exec(prompt)?.[1] || 'null')
 if (mcp && brief?.appUnpaired) { await pairByUse(); process.exit(0) }
 if (mcp && brief?.rename) { await renameUses(); process.exit(0) }

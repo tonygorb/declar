@@ -370,7 +370,8 @@ export function foldIntoDraft(repo: Repo, draftId: string, newerId: string) {
     if (!draft || draft.status !== 'pending' || !newer || newer.status !== 'pending') throw new Error('This draft has already been reviewed.')
     draft.revised = { at: new Date().toISOString(), previous: { title: draft.title, rationale: draft.rationale, changes: draft.changes, before: draft.before } }
     // The description follows the latest take, so it never disagrees with the rows (live re-test, 13 Dec)
-    draft.changes = newer.changes; draft.before = newer.before; draft.rationale = newer.rationale
+    // A redraft is made on the current system, so it is no longer out of date (sc-change-redrafted)
+    draft.changes = newer.changes; draft.before = newer.before; draft.rationale = newer.rationale; draft.base = newer.base
     write(area(repo, 'proposals.json'), all.filter(item => item.id !== newerId))
     return draft
   })

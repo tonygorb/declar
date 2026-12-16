@@ -238,8 +238,9 @@ export function codeRule(proposal: Proposal) {
   const selector = /^\s*([^{]+?)\s*\{/.exec(edit.after)?.[1]
   return change.id + ' · ' + (prop ? (selector ? selector + ' ' : '') + prop + ': ' + (was.has(prop) ? was.get(prop) + ' → ' : '') + now.get(prop) : 'line ' + edit.line)
 }
-export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, shown, preview }: { workspace: Workspace; proposal: Proposal; onReview: () => void; onReject: () => void; onUndo: () => void; shown?: boolean
-  /** A redo's draft (sc-review-redo): "Captured in a preview · back In review", reviewed on its screen, so the card says Pending */ preview?: string }) {
+export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, shown, preview, note }: { workspace: Workspace; proposal: Proposal; onReview: () => void; onReject: () => void; onUndo: () => void; shown?: boolean
+  /** A redo's draft (sc-review-redo): "Captured in a preview · back In review", reviewed on its screen, so the card says Pending */ preview?: string
+  /** What the conversation says of a pending card (design 4.2): "Updating below" while a follow-up runs, "Replaced by the update below" once one is drawn under it */ note?: string }) {
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" size={16} /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div>
     <span className="sp" /><button className="d-btn on-window" onClick={onUndo}>Undo</button></div>
   const applied = proposal.status === 'applied'
@@ -266,7 +267,10 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
     <div className="cf">
       {preview && proposal.status === 'pending' ? <><Icon name="check" size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{preview}</span></> : measured ? <><Icon name={ok ? 'check' : reverted ? 'warning' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : <span>{touches(proposal)}</span>}
       <span className="sp" />
-      {proposal.status === 'pending' && !shown && !preview ? <><button className="d-btn quiet" onClick={onReject}>Reject</button><button className="d-btn primary" onClick={onReview}>Review</button></>
+      {/* Out of date at Apply (sc-change-stale): the card says so, wherever the change is open */}
+      {proposal.status === 'pending' && note ? <span className="dim">{note}</span>
+        : proposal.status === 'pending' && proposal.base !== workspace.revision && proposal.base !== 'empty' ? <span className="d-status stale">Out of date</span>
+        : proposal.status === 'pending' && !shown && !preview ? <><button className="d-btn quiet" onClick={onReject}>Reject</button><button className="d-btn primary" onClick={onReview}>Review</button></>
         : proposal.status === 'pending' ? <span className={cx('d-status', st.cls)}>{st.label}</span> : <button className={cx('d-status', st.cls)} onClick={onReview} style={{ background: 'none' }}>{st.label}</button>}
     </div>
   </div>
