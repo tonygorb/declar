@@ -135,7 +135,8 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
     }
   }
   const fonts = readFonts(css, html, all)
-  for (const m of css.matchAll(/(?<![\w-])box-shadow\s*:\s*([^;}]+)/gi)) { const value = m[1].replace(/\s*!important\s*$/i, '').replace(/\s+/g, ' ').trim(); if (value && !/^(none|inherit|initial|unset|revert)$/i.test(value) && !/^var\(/i.test(value)) bump(shadows, value) }
+  // box-shadow found without a regex, as declarations() reads (f74e6c8): \s*!important\s*$ over a long run of spaces took 25 s
+  for (const value of boxShadows(css)) { if (value && !/^(none|inherit|initial|unset|revert)$/i.test(value) && !/^var\(/i.test(value)) bump(shadows, value) }
   for (const m of css.matchAll(/border-radius\s*:\s*(\d+(?:\.\d+)?(?:px|rem))/gi)) bump(radii, m[1])
   const lower = html.toLowerCase(), titleAt = lower.indexOf('<title'), titleOpen = titleAt === -1 ? -1 : lower.indexOf('>', titleAt), titleClose = titleOpen === -1 ? -1 : lower.indexOf('</title>', titleOpen)
   const title = titleClose === -1 ? undefined : html.slice(titleOpen + 1, titleClose).replace(/\s+/g, ' ').trim().slice(0, 120) || undefined
@@ -177,6 +178,26 @@ function declarations(body: string) {
     let value = decl.slice(at + 1).trim()
     if (value.toLowerCase().endsWith('!important')) value = value.slice(0, -10).trim()
     out.push({ prop: decl.slice(0, at).trim(), value })
+  }
+  return out
+}
+/** Every box-shadow value a stylesheet writes, found with indexOf: the text after "box-shadow:" up to the next ; or }, at most
+ *  2,000 characters, !important cut with endsWith, spaces collapsed. Linear on any input. */
+function boxShadows(css: string) {
+  const out: string[] = [], lower = css.toLowerCase()
+  for (let at = lower.indexOf('box-shadow'); at !== -1; at = lower.indexOf('box-shadow', at + 10)) {
+    const before = lower[at - 1]
+    if (before && /[\w-]/.test(before)) continue
+    let i = at + 10
+    while (i < css.length && i - at < 2000 && /\s/.test(css[i])) i++
+    if (css[i] !== ':') continue
+    // Looked for in the next 2,000 characters only, so many unclosed box-shadows can't each scan to the end
+    const window = css.slice(i + 1, i + 2002), semi = window.indexOf(';'), brace = window.indexOf('}')
+    const end = Math.min(semi === -1 ? Infinity : semi, brace === -1 ? Infinity : brace)
+    if (end === Infinity && i + 2002 < css.length) continue
+    let value = window.slice(0, end === Infinity ? window.length : end).trim()
+    if (value.toLowerCase().endsWith('!important')) value = value.slice(0, -10)
+    out.push(value.split(/\s+/).filter(Boolean).join(' '))
   }
   return out
 }

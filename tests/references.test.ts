@@ -323,3 +323,9 @@ test('the own-font line names each site’s fonts in one sentence, as sc-referen
   assert.equal(ownFontLine([{ font: 'OpenAI Sans', host: 'openai.com' }]), 'OpenAI Sans is openai.com’s own font, so you can’t use it in your app. Ask me to use an open font instead.')
   assert.equal(ownFontLine([{ font: 'Season Mix', host: 'studio.example' }, { font: 'Season Sans', host: 'studio.example' }]), 'Season Mix and Season Sans are studio.example’s own fonts, so you can’t use them in your app. Ask me to use an open font instead.')
 })
+
+test('a hostile box-shadow can’t make reading a page slow: a long run of spaces before a stray !, or many unclosed ones, is read in one pass', () => {
+  const started = Date.now()
+  extractFacts('https://example.com/', '', ['.s{box-shadow:0' + ' '.repeat(200_000) + '!}', '.t{box-shadow:' + '0 '.repeat(200_000) + '!importan}', 'box-shadow:'.repeat(200_000), 'box-shadow' + ' '.repeat(1_000_000)])
+  assert.ok(Date.now() - started < 1000, 'took ' + (Date.now() - started) + ' ms')
+})
