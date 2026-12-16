@@ -458,3 +458,11 @@ button.d-tk { border: 0; cursor: pointer; }
 .d-btn.destroy:disabled, .d-btn.destroy.is-disabled { background: var(--inset); color: var(--ink-4); filter: none; cursor: default; }
 /* A token row keeps its hover fill while its menu is open (sc-color-token-menu) */
 .pt .tr:has(> .rowmore[aria-expanded="true"]) { background: var(--hover); }
+
+/* Projects card name (sc-projects, sc-projects-rename, build questions 16 Dec 21:25 FINAL, @atlaskit/inline-edit): the name always
+   sits in a box with a transparent border, and the meta line is padded to stay aligned with it; renaming swaps in an input in the
+   same box that only colors the border, so nothing moves */
+.pgrid.prj .gcard > b, .pgrid.prj .gcard > .gname { margin: 6px 0 -4px; padding: 3px 6px; border: 1px solid transparent; border-radius: 6px; }
+.pgrid.prj .gcard > small { padding: 0 7px; }
+.pgrid.prj .gcard > .gname { font: var(--type-body-strong); color: var(--ink); background: transparent; border-color: var(--ink-3); outline: none; min-width: 0; width: auto; box-sizing: border-box; cursor: text; }
+.pgrid.prj .gcard > small > .d-status:empty { vertical-align: 1px; margin-right: 6px; }

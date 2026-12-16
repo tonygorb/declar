@@ -284,6 +284,17 @@ function reviewLine(run: ImportRun | null, states: Record<string, ScreenState>, 
     : count('approved') === done.length ? 'all approved' : plural(count('approved'), 'approved')}</>
 }
 
+/** The Overview's Screens card (build questions 16 Dec 21:05, tools/overview_screens.py): the first capture and Screens' own line,
+ *  "8 screens · all approved". None until the project has a capture. */
+export function screensCard(repo: string, state: ImportState) {
+  const { run } = state
+  const first = run?.captures.find(c => c.status === 'done' && c.file)
+  if (!run || !first) return undefined
+  const states = state.review?.states ?? {}
+  const reviewed = Object.keys(states).length > 0 || !!state.review?.known
+  return { src: captureSrc(repo, first, run), line: reviewed && !busy(run) ? reviewLine(run, states, state.review?.gone.length ?? 0) : captureLine(run) }
+}
+
 function Tile({ repo, run, item, to, state, onRetry }: { repo: string; run: ImportRun; item: Capture; to?: string; state?: ScreenState; onRetry?: () => void }) {
   const n = item.marks?.findings.length ?? 0
   // With a review state (D103) a tile shows its badge, and its findings only when there are some (sc-review-behind)

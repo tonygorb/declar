@@ -1,0 +1,115 @@
+// 4.14 Project (build questions 16 Dec 21:10, 21:25 FINAL): a Projects card with a pending change shows the status dot alone, and
+// Rename from the card's menu edits the name in place, the @atlaskit/inline-edit way: the name already sits in its box, so
+// starting and ending a rename moves nothing by even 1px (sc-projects-rename); Enter saves to the card and the sidebar
+// (sc-projects-renamed), Esc cancels. Runs the built app (npm run build:local first). Needs Google Chrome. node scripts/e2e-projects.mjs
+import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium } from 'playwright-core'
+import { sized } from './e2e-size.mjs'
+
+const root = new URL('..', import.meta.url).pathname
+const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-projects-')))
+const home = join(temp, 'home')
+mkdirSync(home, { recursive: true })
+const hex = h => ({ colorSpace: 'srgb', components: [1, 3, 5].map(i => Number((parseInt(h.slice(i, i + 2), 16) / 255).toFixed(4))) })
+const color = (light, dark) => ({ type: 'color', value: hex(light), ...(dark ? { modes: { Dark: hex(dark) } } : {}), description: '' })
+const ref = key => ({ type: 'color', value: '{' + key + '}', description: '' })
+const repo = name => {
+  const path = join(home, 'Projects', name)
+  mkdirSync(join(path, '.declar'), { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
+  writeFileSync(join(path, '.declar/system.json'), JSON.stringify({ version: 2, name: 'rename-me', description: 'Kept.', modes: ['Light', 'Dark'], components: {}, guidelines: {}, tokens: {
+    'surface.canvas': color('#F8F7F4', '#1B1E1C'), 'action.primary': color('#304EE2', '#7C93FF'), 'action.soft': color('#EEF0FF', '#2C3555'), 'action.focus': ref('action.primary'),
+    'ink.base': color('#1D211F', '#F2F3EC'), 'ink.a': ref('ink.base'), 'ink.b': ref('ink.base'), 'ink.c': ref('ink.base'), 'ink.d': ref('ink.base'),
+    'line.base': color('#DDDDDD', '#333333'), 'line.a': ref('line.base'), 'line.b': ref('line.base') } }))
+  return path
+}
+let step = '', shot
+const failures = [], expect = (ok, what) => { if (!ok) failures.push(what) }
+const browser = sized(await chromium.launch({ channel: 'chrome' }))
+const servers = []
+let port = 5100 + Math.floor(Math.random() * 180)
+async function serve() {
+  // A port a server from an earlier run still holds would answer with that run's code: skip it
+  let p = port++
+  while (await fetch('http://127.0.0.1:' + p + '/api/boot').then(() => true, () => false)) p = port++
+  const data = join(temp, 'data-' + p)
+  mkdirSync(data, { recursive: true })
+  writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
+  const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH) }
+  const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(p)], { cwd: home, env, stdio: 'ignore' })
+  servers.push(server)
+  const url = 'http://127.0.0.1:' + p
+  for (let i = 0; i < 50; i++) { try { await fetch(url + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+  return { url, data }
+}
+const post = (url, path, body) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json())
+
+try {
+  for (const width of [1440, 390]) {
+    const { url, data } = await serve()
+    const id = (await post(url, '/api/workspace/open', { path: repo('declar-' + width) })).repo.id
+    await post(url, '/api/workspace/' + id + '/draft', { title: 'Soft action', rationale: 'Softer.', changes: [{ kind: 'token', id: 'action.soft', value: color('#EEF0FF', '#333E66') }] })
+    const page = await browser.newPage({ viewport: width === 390 ? { width: 390, height: 844 } : { width: 1440, height: 900 } })
+    page.setDefaultTimeout(15000); shot = page
+    const at = what => what + ' at ' + width
+    await page.goto(url + '/#/projects'); await page.waitForTimeout(1500)
+    const card = page.locator('.gcard:not(.new)').first()
+
+    step = 'sc-projects'
+    const meta = await card.locator('small').evaluate(s => ({ text: s.textContent, dot: s.querySelector('.d-status') && [s.querySelector('.d-status').textContent, s.querySelector('.d-status').title] }))
+    expect(meta.dot && meta.dot[0] === '' && meta.dot[1] === '1 pending change' && !/pending/.test(meta.text), at('sc-projects: the dot alone, ' + JSON.stringify(meta)))
+
+    step = 'sc-projects-rename'
+    const boxes = () => card.evaluate(c => [c.querySelector('.gt'), c.querySelector(':scope > b, :scope > input'), c.querySelector(':scope > small')].map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(n => Math.round(n * 100) / 100) }))
+    const textAt = () => card.evaluate(c => { const e = c.querySelector(':scope > b, :scope > input'); const s = getComputedStyle(e); const r = e.getBoundingClientRect(); return [r.x + parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth), r.y + parseFloat(s.paddingTop) + parseFloat(s.borderTopWidth), s.fontSize, s.fontWeight, s.lineHeight] })
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+    const before = await boxes(), beforeText = await textAt()
+    await card.getByRole('button', { name: 'More for ' + 'rename-me' }).click()
+    await page.locator('.d-menu .it', { hasText: 'Rename' }).click()
+    const field = card.locator('input.gname')
+    await field.waitFor()
+    const during = await boxes(), duringText = await textAt()
+    expect(same(before, during), at('sc-projects-rename: starting a rename moves nothing, ' + JSON.stringify([before, during])))
+    expect(same(beforeText, duringText), at('sc-projects-rename: the name keeps its place and type, ' + JSON.stringify([beforeText, duringText])))
+    const sel = await field.evaluate(i => [i.selectionStart, i.selectionEnd, i.value.length, document.activeElement === i, getComputedStyle(i).borderTopColor])
+    const ink3 = await page.evaluate(() => { const x = document.createElement('div'); x.style.color = 'var(--ink-3)'; document.body.append(x); const c = getComputedStyle(x).color; x.remove(); return c })
+    expect(sel[0] === 0 && sel[1] === sel[2] && sel[3] && sel[4] === ink3, at('sc-projects-rename: focused, the name selected, the border ink-3, ' + JSON.stringify(sel)))
+    await page.keyboard.press('Escape')
+    await field.waitFor({ state: 'detached' })
+    expect(same(before, await boxes()) && (await card.locator(':scope > b').innerText()) === 'rename-me', at('sc-projects-rename: Esc cancels and moves nothing'))
+
+    step = 'sc-projects-renamed'
+    await card.click({ button: 'right', position: { x: 40, y: 40 } })
+    await page.locator('.d-menu .it', { hasText: 'Rename' }).click()
+    await field.waitFor()
+    await page.keyboard.type('Declar UI'); await page.keyboard.press('Enter')
+    await card.locator(':scope > b', { hasText: 'Declar UI' }).waitFor()
+    expect(same(before.slice(0, 1), (await boxes()).slice(0, 1)), at('sc-projects-renamed: nothing moves once saved'))
+    const saved = JSON.parse(readFileSync(join(home, 'Projects', 'declar-' + width, '.declar/system.json'), 'utf8'))
+    expect(saved.name === 'Declar UI' && saved.description === 'Kept.', at('sc-projects-renamed: system.json has the name and keeps the rest, ' + JSON.stringify([saved.name, saved.description])))
+    if (width === 1440) expect(await page.locator('nav').getByText('Declar UI', { exact: true }).count() > 0, at('sc-projects-renamed: the sidebar takes the new name'))
+
+    step = 'sc-overview-screens'
+    // A captured, approved screen: Overview gains the Screens card after Guidelines (desktop), or a Screens row (phone)
+    const dir = join(data, 'workspaces', id)
+    mkdirSync(join(dir, 'captures'), { recursive: true })
+    writeFileSync(join(dir, 'captures', 'p0-light.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64'))
+    writeFileSync(join(dir, 'import.json'), JSON.stringify({ thread: 't', started: new Date().toISOString(), status: 'done', steps: [], folder: join(home, 'Projects', 'declar-' + width), url: 'http://localhost:4999/',
+      captures: [{ id: 'p0-light', name: 'Overview', path: '/', mode: 'Light', status: 'done', file: 'p0-light.png', pixels: 'a'.repeat(64), marks: { title: 'Overview', tokens: [], components: [], findings: [] } }], questions: [], changes: [], source: { file: 'styles.css', kind: 'css', tokens: 0, colors: 0, modes: [] } }))
+    writeFileSync(join(home, 'Projects', 'declar-' + width, '.declar/review.json'), JSON.stringify({ version: 1, screens: [{ path: '/', mode: 'Light', approved: { pixels: 'a'.repeat(64), at: new Date().toISOString() } }] }))
+    await page.goto(url + '/#/p/' + id + '/overview'); await page.reload(); await page.waitForTimeout(1800)
+    if (width === 390) { const tab = page.getByRole('tab', { name: 'Page' }); if (await tab.count()) { await tab.click(); await page.waitForTimeout(400) } }
+    const cards = await page.evaluate(() => [...document.querySelectorAll('.ovg2.ovm .ovk')].filter(e => e.offsetParent).map(e => e.querySelector('b').textContent + '|' + e.querySelector('small').textContent))
+    const rows = await page.evaluate(() => [...document.querySelectorAll('.ova .pf')].filter(e => e.offsetParent).map(e => e.querySelector('b').textContent + '|' + e.querySelector('small').textContent + '|' + !!e.querySelector('.pi svg')))
+    if (width === 1440) expect(cards.at(-1) === 'Screens|1 screen · all approved' && cards.at(-2)?.startsWith('Guidelines|') && !rows.length, at('sc-overview-screens: Screens is the card after Guidelines, ' + JSON.stringify(cards.slice(-2))))
+    else expect(!cards.length && rows.at(-1) === 'Screens|1 screen · all approved|true' && rows[0]?.startsWith('Color|'), at('sc-phone-overview: Areas are list rows, ' + JSON.stringify(rows)))
+    await page.close()
+  }
+} catch (error) { failures.push(step + ': ' + error.message.split('\n')[0]); if (process.env.SHOT && shot) await shot.screenshot({ path: process.env.SHOT }).catch(() => {}) }
+finally { await browser.close(); for (const server of servers) server.kill() }
+if (failures.length) { console.error(failures.map(f => '✗ ' + f).join('\n')); process.exit(1) }
+console.log('Projects at 1440 and 390: a pending change is the dot alone, and Rename edits the name in place, moving nothing; Enter saves, Esc cancels')

@@ -100,11 +100,12 @@ export const NewProjectButton = ({ onClick }: { onClick: () => void }) =>
 // ---------- Projects (D027): New project first, then every project as the same card as the Library
 // A card's ... and a right-click on it open the project menu itself (sc-projects-context, approved 13 Dec 21:55): Open first,
 // Remove from Declar last; at the pointer for a right-click. The card keeps its hover look while its menu is open.
-export function Projects({ projects, trash = 0, onNew, context, onContext }: { projects: Project[]; /** In Trash: the header's quiet "Trash · N" button, only while there are any (D099, card 13 Dec 22:15) */ trash?: number; onNew: () => void
+export function Projects({ projects, trash = 0, onNew, context, onContext, renaming, onRenamed }: { projects: Project[];
+  /** The card whose name is being edited in place (sc-projects-rename), and its end: the new name, or undefined for Esc */ renaming?: string; onRenamed?: (project: Project, name?: string) => void; /** In Trash: the header's quiet "Trash · N" button, only while there are any (D099, card 13 Dec 22:15) */ trash?: number; onNew: () => void
   /** The project whose menu is open, and how to open it: at the pointer, or under the ... when at is left out */ context?: string; onContext: (project: Project, at: { x: number; y: number } | undefined, from: HTMLElement) => void }) {
   const head = <div className="prow"><h1>Projects</h1>{trash > 0 && <button className="d-btn quiet" onClick={() => go({ page: 'trash' })}><Icon name="trash" size={14} />Trash · {trash.toLocaleString('en-US')}</button>}</div>
   if (!projects.length) return <div className="ppage">{head}<Empty icon="folder-simple" text="No projects yet." action="New project" onAction={onNew} /></div>
-  return <div className="ppage">{head}<div className="pgrid">
+  return <div className="ppage">{head}<div className="pgrid prj">
     <button className="gcard new" onClick={onNew}><div className="gt"><Icon name="plus" size={20} /></div><b>New project</b><small>Blank, or from code, Figma, the Library or references</small></button>
     {projects.map(project => <div className={cx('gcard', context === project.id && 'is-hover')} key={project.id} style={{ position: 'relative' }}
       onContextMenu={event => { event.preventDefault(); onContext(project, { x: event.clientX, y: event.clientY }, event.currentTarget.querySelector<HTMLElement>('.gt') ?? event.currentTarget) }}>
@@ -114,9 +115,22 @@ export function Projects({ projects, trash = 0, onNew, context, onContext }: { p
       </a>
       <button className="d-ib more" aria-label={'More for ' + project.title} aria-haspopup="menu" aria-expanded={context === project.id}
         onClick={event => onContext(project, undefined, event.currentTarget)}><Icon name="dots-three" /></button>
-      <b title={project.title}>{project.title}</b><small title={home(project.path)}>{project.pending > 0 && <><span className="d-status">{project.pending} pending</span>{' · '}</>}{home(project.path)}{project.opened ? ' · ' + ago(project.opened) : ''}</small>
+      {renaming === project.id ? <RenameField project={project} done={name => onRenamed?.(project, name)} /> : <b title={project.title}>{project.title}</b>}
+      {/* A pending change is the status dot alone (build questions 16 Dec 21:10) */}
+      <small title={home(project.path)}>{project.pending > 0 && <span className="d-status" title={plural(project.pending, 'pending change')} />}{home(project.path)}{project.opened ? ' · ' + ago(project.opened) : ''}</small>
     </div>)}
   </div></div>
+}
+
+/** Rename in place (sc-projects-rename, 21:25 FINAL, the @atlaskit/inline-edit pattern): the name already sits in a box with a
+ *  transparent border, so editing only colors the border and selects the name; nothing moves. Enter saves, Esc cancels, and
+ *  leaving the field saves, as inline-edit confirms on blur. */
+function RenameField({ project, done }: { project: Project; done: (name?: string) => void }) {
+  const ended = useRef(false)
+  const end = (name?: string) => { if (ended.current) return; ended.current = true; done(name === undefined || !name.trim() || name.trim() === project.title ? undefined : name.trim()) }
+  return <input className="gname" defaultValue={project.title} aria-label={'Name of ' + project.title} maxLength={120} spellCheck={false} autoFocus
+    onFocus={event => event.currentTarget.select()} onBlur={event => end(event.currentTarget.value)}
+    onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); end(event.currentTarget.value) } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); end() } }} />
 }
 
 // ---------- Account menu (the account row): Settings, Guides, Keyboard shortcuts, Send feedback
@@ -285,7 +299,8 @@ export function DeleteProject({ project, count, close, onDelete }: { project?: P
 // `shown` picks the area cards, `heading` titles them and `to` links them: a Library system and a references draft reuse this page with their own.
 // empty: a blank system (sc-blank-overview), where every card says Nothing yet over its area's icon and counts 0
 export const emptyIcon: Record<string, string> = { color: 'palette', typography: 'text-aa', spacing: 'arrows-out-line-horizontal', radius: 'corners-out', elevation: 'stack', motion: 'wave-sine', components: 'squares-four', guidelines: 'book-open' }
-export function Overview({ workspace, onReview, findings, flagged, shown, heading = 'Areas', to, empty }: { workspace: Workspace; onReview: (id: string) => void; findings?: ReactNode; flagged?: Partial<Record<Area, number>>; shown?: Area[]; heading?: string | null; to?: (area: Area) => string; empty?: boolean }) {
+export function Overview({ workspace, onReview, findings, flagged, shown, heading = 'Areas', to, empty, screens }: { workspace: Workspace; onReview: (id: string) => void; findings?: ReactNode; flagged?: Partial<Record<Area, number>>; shown?: Area[]; heading?: string | null; to?: (area: Area) => string; empty?: boolean
+  /** The ninth card, after Guidelines, once the project has a capture (build questions 16 Dec 21:05) */ screens?: { src: string; line: ReactNode } }) {
   const { system, repo } = workspace
   const pending = workspace.proposals.filter(item => item.status === 'pending')
   const n = counts(workspace)
@@ -327,13 +342,21 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   }
   // Other shows only when the system keeps values no area takes (build questions, D072 part 1: "Other · 6 tokens")
   const cards = shown ?? (['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', ...(n.other ? ['other'] : []), 'components', 'guidelines'] as Area[])
+  const link = (area: Area) => to ? to(area) || undefined : href({ page: 'project', id: repo.id, area })
+  const warn = (area: Area) => !!flagged?.[area] && <span className="w"><Icon name="warning" size={14} />{plural(flagged[area]!, 'finding')}</span>
+  const summary = (area: Area) => <>{empty ? '0' : plural(n[area] || 0, label[area])}{!n[area] && !to && inCode[area] ? ' · ' + inCode[area] : ''}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</>
   return <>
     {(!!pending.length || !!findings) && <><h2 className="ovs">Needs you</h2><div className="pfl ovn">{pending.map(item =>
       <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{item.title}</b><small>Pending change · by {authorName(item)}, {ago(item.created)}</small>
         <button className="d-btn on-window" onClick={() => onReview(item.id)}>Review</button></div></div>)}{findings}</div></>}
     {heading !== null && <h2 className="ovs">{heading}</h2>}
-    <div className="ovg2">{cards.map(area => <a className="ovk" key={area} href={to ? to(area) || undefined : href({ page: 'project', id: repo.id, area })}>
-      <div className="t">{empty ? <span className="ove"><Icon name={emptyIcon[area]} size={22} /><em>Nothing yet</em></span> : spec[area]}</div><b>{areas[area].title}{!!flagged?.[area] && <span className="w"><Icon name="warning" size={14} />{plural(flagged[area]!, 'finding')}</span>}</b><small>{empty ? '0' : plural(n[area] || 0, label[area])}{!n[area] && !to && inCode[area] ? ' · ' + inCode[area] : ''}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</small></a>)}</div>
+    {/* sc-overview: a card per area; Screens last, once there is a capture */}
+    <div className={cx('ovg2', !to && 'ovm')}>{cards.map(area => <a className="ovk" key={area} href={link(area)}>
+      <div className="t">{empty ? <span className="ove"><Icon name={emptyIcon[area]} size={22} /><em>Nothing yet</em></span> : spec[area]}</div><b>{areas[area].title}{warn(area)}</b><small>{summary(area)}</small></a>)}
+      {screens && !to && <a className="ovk" href={href({ page: 'project', id: repo.id, area: 'screens' })}><div className="t ovs-shot"><img src={screens.src} alt="" /></div><b>Screens</b><small>{screens.line}</small></a>}</div>
+    {/* On a phone the Areas are list rows, as Needs you (build questions 16 Dec 21:10, tools/phone_overview_list.py) */}
+    {!to && <div className="pfl ovn ova">{cards.map(area => <div className="pfw" key={area}><a className="pf" href={link(area)}><span className="pi"><Icon name={emptyIcon[area] ?? 'dots-three'} size={14} /></span><b>{areas[area].title}</b><small>{summary(area)}</small><span className="tr">{warn(area)}<Icon name="caret-right" size={14} /></span></a></div>)}
+      {screens && <div className="pfw"><a className="pf" href={href({ page: 'project', id: repo.id, area: 'screens' })}><span className="pi"><Icon name="app-window" size={14} /></span><b>Screens</b><small>{screens.line}</small><span className="tr"><Icon name="caret-right" size={14} /></span></a></div>}</div>}
   </>
 }
 export { factsLine, version }

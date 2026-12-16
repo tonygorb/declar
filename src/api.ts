@@ -94,7 +94,7 @@ export const api = {
   // The browser demo has no Trash: it has one project and nothing to remove (D085)
   trashed: (): Promise<Project[]> => isPublic ? Promise.resolve([]) : request<Project[]>('/api/trash'),
   onboarded: () => request('/api/onboarded', {}),
-  saveSettings: (repo: string, input: { name: string; description: string; contrast: 'AA' | 'AAA' }) => request<Workspace>(scope(repo) + '/settings', input),
+  saveSettings: (repo: string, input: { name: string; description?: string; contrast?: 'AA' | 'AAA' }) => request<Workspace>(scope(repo) + '/settings', input),
   reveal: (repo: string) => request(scope(repo) + '/reveal', {}),
   /** Export into Downloads, and show it there (sc-export-done); not in the browser demo */
   saveExport: (name: string, text: string) => request<{ name: string; path: string }>('/api/export/save', { name, text }),

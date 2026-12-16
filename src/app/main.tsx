@@ -12,7 +12,7 @@ import { MoveInChange } from './move-in.tsx'
 import type { HomeState } from '../../server/home.ts'
 import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.tsx'
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
-import { ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, useImport } from './adopt.tsx'
+import { ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, screensCard, useImport } from './adopt.tsx'
 import { CodeImportDialog } from './code-import.tsx'
 import { CheckPage, CodeChange, FindingRows, shownFindings, busyNote, checkApi, isCodeChange, useCheck } from './check.tsx'
 import { readableAsk } from '../../shared/check.ts'
@@ -111,6 +111,8 @@ function App() {
   const [deleting, setDeleting] = useState<Project | 'all'>()
   // The project menu from a sidebar row (sc-project-context): which project, where, and the row focus returns to
   const [context, setContext] = useState<{ id: string; name: string; at?: { x: number; y: number }; row: HTMLElement; card?: boolean }>()
+  /** The Projects card whose name is edited in place (sc-projects-rename) */
+  const [renaming, setRenaming] = useState<string>()
   // A menu item that needs the project open (Rename, Project settings, Export): it opens once that project has loaded
   const [after, setAfter] = useState<{ id: string; overlay: Overlay }>()
   const [newWay, setNewWay] = useState<Way>()
@@ -514,7 +516,7 @@ function App() {
     {overlay === 'project-context' && context && <ProjectMenu at={context.at}
       close={() => { setOverlay(o => o === 'project-context' ? '' : o); if (document.activeElement === document.body || !document.activeElement) context.row.focus() }}
       onOpen={() => go({ page: 'project', id: context.id, area: 'overview' })}
-      onRename={() => { setAfter({ id: context.id, overlay: 'rename' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
+      onRename={() => { if (context.card) { setRenaming(context.id); return } setAfter({ id: context.id, overlay: 'rename' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
       onSettings={() => { setAfter({ id: context.id, overlay: 'settings' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
       onReveal={() => void api.reveal(context.id)}
       onExport={() => { setAfter({ id: context.id, overlay: 'export' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
@@ -719,7 +721,7 @@ function App() {
         <FloatBar checks="No findings" /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={homeLine(homeInfo, version(workspace)) ?? factsLine(workspace, isPublic)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized || conversation.busy} title={conversation.busy ? busyNote : undefined} onClick={askCheck}><Icon name="list-checks" size={14} />Check</button><button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button></>} />
-        <div className={cx('body', arrive && 'arrive')} onAnimationEnd={e => { if (e.target === e.currentTarget) setArrive(false) }}><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><GitHubBanner connections={isPublic ? undefined : connections} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{<Overview workspace={workspace} onReview={review} findings={shownFindings(checker).length ? <FindingRows state={checker} onReview={review} /> : undefined}
+        <div className={cx('body', arrive && 'arrive')} onAnimationEnd={e => { if (e.target === e.currentTarget) setArrive(false) }}><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><GitHubBanner connections={isPublic ? undefined : connections} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{<Overview workspace={workspace} onReview={review} screens={screensCard(workspace.repo.id, imports)} findings={shownFindings(checker).length ? <FindingRows state={checker} onReview={review} /> : undefined}
             flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = f.area === 'Contrast' ? 'color' : (Object.keys(areas) as Area[]).find(key => areas[key].title === f.area); /* contrast findings are colors' (founder recheck aab2974) */ return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />}</div>
         <FloatBar checks={checker.label} /></>
       else if (draft && draftArea) {
@@ -772,6 +774,7 @@ function App() {
       outside={outside} />
     else if (route.page === 'projects') body = <Projects projects={projects} trash={trash?.length} onNew={() => openNew()}
       context={overlay === 'project-context' && context?.card ? context.id : undefined}
+      renaming={renaming} onRenamed={(project, name) => { setRenaming(undefined); if (name) void api.saveSettings(project.id, { name }).then(() => loadProjects(), e => toast((e as Error).message)) }}
       onContext={(project, at, row) => { if (overlay === 'project-context' && context?.id === project.id && !at) { setOverlay(''); return } setContext({ id: project.id, name: project.title, at, row, card: true }); setOverlay('project-context') }} />
     else if (route.page === 'trash') body = <Trash items={trash} compact={compact} onRestore={p => void restoreFromTrash(p)} onDelete={p => setDeleting(p)} onDeleteAll={() => setDeleting('all')} />
     else if (route.page === 'guides') body = <GuidesPage guide={route.guide} />

@@ -496,12 +496,14 @@ function card(repo: Repo & { opened?: string }): Project {
 
 // Project settings: the system's name, description and contrast level, written to the repo's system file.
 export function saveSettings(repo: Repo, input: unknown) {
-  const next = z.object({ name: z.string().trim().min(1).max(120), description: z.string().trim().max(4000), contrast: z.enum(['AA', 'AAA']) }).parse(input)
+  // A rename in place (sc-projects-rename) sends the name alone: the description and contrast stay as they are
+  const next = z.object({ name: z.string().trim().min(1).max(120), description: z.string().trim().max(4000).optional(), contrast: z.enum(['AA', 'AAA']).optional() }).parse(input)
   withLock(area(repo, 'system.lock'), () => {
     assertCanonicalPath(repo)
     const source = readSource(repo)
     if (!source.initialized) throw new Error('Create a design system first.')
-    const updated = validateSystem({ ...source.system, name: next.name, description: next.description, contrast: next.contrast === 'AA' ? undefined : next.contrast })
+    const contrast = next.contrast ?? source.system.contrast ?? 'AA'
+    const updated = validateSystem({ ...source.system, name: next.name, description: next.description ?? source.system.description, contrast: contrast === 'AA' ? undefined : contrast })
     writeText(join(repo.path, systemFile), formatLike(updated, source.raw))
   })
   return workspace(repo)
