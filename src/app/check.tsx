@@ -39,6 +39,8 @@ export const checkApi = {
   fixAll: (id: string, area?: string) => request<{ proposal?: Proposal }>(scope(id) + '/check-fix-all', area ? { area } : {})
 }
 
+const pause = (ms: number) => new Promise(done => setTimeout(done, Math.max(0, ms)))
+
 export function useCheck(workspace: Workspace | undefined, show: (thread: Thread) => void, refresh: () => void) {
   const repo = workspace?.repo.id
   const [run, setRun] = useState<CheckRun | null>()
@@ -52,11 +54,25 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
   const start = useCallback(async (thread: boolean, retry = false) => {
     if (!repo) return
     setRunning(true); setError('')
-    // Every step waits until the server says it started (sc-check-working: real progress, never paced). Try again shows only the steps it re-runs.
+    // Every step waits until the server says it started (sc-check-working: real progress). Try again shows only the steps it re-runs.
     const failed = retry ? run?.failed?.map(f => f.label) : undefined
     setSteps(workspace ? checkSteps(workspace.system).filter(step => !failed?.length || failed.includes(step.label)).map(step => ({ label: step.label, state: '' })) : [])
-    const onStep = (label: string, state: StagePill['state']) => setSteps(list => list.map(step => step.label === label ? { ...step, state } : step))
-    try { const next = await checkApi.run(repo, thread, onStep, retry); setRun(next); if (thread) await showThread(next.thread) } catch (e) { setError((e as Error).message) } finally { setRunning(false) }
+    // Paced as the first run's setup is (16 Dec 11:32): a step shows at least 600 ms, and a list that had to wait holds
+    // 1.5 s before the results. A slow check takes its real time, with nothing added. Reduced motion keeps the timing.
+    const shown = new Map<string, number>()
+    let chain = Promise.resolve(), paced = false
+    const onStep = (label: string, state: StagePill['state']) => { chain = chain.then(async () => {
+      const since = shown.get(label)
+      if (state === 'n') shown.set(label, Date.now())
+      else if (since !== undefined && Date.now() - since < 600) { paced = true; await pause(600 - (Date.now() - since)) }
+      setSteps(list => list.map(step => step.label === label ? { ...step, state } : step))
+    }) }
+    try {
+      const next = await checkApi.run(repo, thread, onStep, retry)
+      await chain
+      if (paced) await pause(1500)
+      setRun(next); if (thread) await showThread(next.thread)
+    } catch (e) { await chain; setError((e as Error).message) } finally { setRunning(false) }
   }, [repo, showThread, workspace, run?.failed])
   // The status stays true to the code: a system that changed since the last run is checked again, quietly
   useEffect(() => { if (live && run && revision && run.revision !== revision && !running) void start(false) }, [live, run, revision, running, start])

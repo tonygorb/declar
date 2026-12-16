@@ -57,8 +57,23 @@ async function openCheck(url, name) {
   const opened = await post(url, '/api/workspace/open', { path: repo(name) })
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   await page.goto(url + '/#/p/' + opened.repo.id + '/overview/check'); await page.waitForTimeout(1200)
+  // Each step shows at least 600 ms, and the finished list holds before the results (16 Dec 11:32)
+  await page.evaluate(() => {
+    const seen = window.__steps = {}
+    const look = () => document.querySelectorAll('.ws-steps > span').forEach((pill, i) => {
+      const at = seen[i] ??= {}
+      if (pill.className === 'n' && at.n === undefined) at.n = performance.now()
+      if (pill.className === 'd' && at.d === undefined) at.d = performance.now()
+    })
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+  })
   await page.getByRole('button', { name: 'Check', exact: true }).click()
   await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 30000 })
+  const shown = await page.evaluate(() => ({ steps: Object.values(window.__steps), end: performance.now() }))
+  const short = shown.steps.filter(step => step.n === undefined || step.d === undefined || step.d - step.n < 580)
+  if (!shown.steps.length || short.length) failures.push(name + ': a Check step showed under 600 ms (' + JSON.stringify(shown.steps.map(step => step.n !== undefined && step.d !== undefined ? Math.round(step.d - step.n) : null)) + ')')
+  const last = Math.max(...shown.steps.map(step => step.d ?? 0))
+  if (shown.end - last < 1400) failures.push(name + ': the results came ' + Math.round(shown.end - last) + ' ms after the last step, not after the hold')
   await page.waitForTimeout(400)
   return page
 }
