@@ -276,6 +276,6 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, onR
     <div className="body">{question}{origin?.names?.length && detail ? <NameRows workspace={workspace} proposal={proposal} from={detail.name} onChanged={onChanged} /> : null}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {existing ? plural(ids.length - existing, 'new token') + ', ' + changed + ' changed' + (moded ? ', ' + moded + ' ' + (moded === 1 ? 'gets ' : 'get ') + (newModes.length === 1 ? 'a ' + newModes[0] : newModes.join(' and ')) + ' value' : '') : 'all new'}</small></div>
       <GroupList groups={groups} tokens={tokens} kept={kept} strip={group => group === firstColors}
         tag={group => hiddenAsk >= 0 && groups.find(([name]) => name === group)?.[1].some(id => hidden.has(id)) ? <span className="qq">Question {hiddenAsk + 1}</span> : null} /></div></div>
-    {compact && decide && <ChangeBar>{decide}</ChangeBar>}
+    {compact && (decide || revert) && <ChangeBar>{decide || revert}</ChangeBar>}
   </>
 }

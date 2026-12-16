@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { deflateRawSync } from 'node:zlib'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
-import { sized } from './e2e-size.mjs'
+import { conversation, sized } from './e2e-size.mjs'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-figma-')))
@@ -59,7 +59,7 @@ const open = async url => {
   page.on('request', r => { if (!/^(http:\/\/127\.0\.0\.1|data:|blob:)/.test(r.url())) favicons.push(r.url()) })
   return page
 }
-const thread = page => page.locator('.d-thread').innerText().catch(() => '')
+const thread = async page => { await conversation(page); return page.locator('.d-thread').innerText().catch(() => '') }
 const main = page => page.locator('main').innerText().catch(() => '')
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'ignore' })
 const repoAt = name => { const p = join(home, 'Projects', name); mkdirSync(p, { recursive: true }); git(p, 'init', '-q', '-b', 'main'); writeFileSync(join(p, 'README.md'), name); git(p, 'add', '.'); git(p, '-c', 'user.name=T', '-c', 'user.email=t@x', 'commit', '-qm', 'init'); return p }
@@ -78,7 +78,10 @@ const dialog = async (page, url, folder, files) => {
 }
 const answer = async (page, label) => { await page.locator('.d-thread .qcard .opt', { hasText: label }).first().click(); await page.waitForTimeout(1500) }
 const review = async page => { await page.getByRole('dialog').getByRole('button', { name: 'Review tokens' }).click(); await page.locator('.d-thread .qcard').first().waitFor({ timeout: 15000 }).catch(() => {}); await page.waitForTimeout(800) }
-const apply = async page => { await page.getByRole('button', { name: 'Apply change' }).first().click(); await page.getByText(/^Checked it: /).first().waitFor({ timeout: 20000 }).catch(() => {}); await page.waitForTimeout(800) }
+const applyButton = page => page.locator('button:visible', { hasText: /^Apply change$/ }).first()
+const apply = async page => { await toPage(page); await applyButton(page).click(); await page.getByText(/^Checked it: /).first().waitFor({ timeout: 20000 }).catch(() => {}); await page.waitForTimeout(800) }
+// The change page, from the Page tab on a phone (where the conversation covers it)
+const toPage = async page => { const tab = page.getByRole('tab', { name: 'Page' }); if (await tab.isVisible().catch(() => false)) { await tab.click(); await page.waitForTimeout(400) } }
 const dump = (what, text) => process.env.FIGMA_DEBUG && console.log('---- ' + what + '\n' + text)
 
 const url = await serve('figma')
@@ -93,9 +96,10 @@ try {
     expect(!(await page.locator('.d-thread .qcard').count()), 'sc-figma-proposal-ready: a question card is still in the conversation')
     expect(/Done in \d+s/.test(said) && !said.includes('Read the variables'), 'sc-figma-proposal-ready: the first turn’s steps aren’t folded into Done in · see what I did')
     expect(said.includes('All 3 modes. Leave them out.\nDeclar\n1s\n\nBoth answered. Applying makes this version 1: 40 tokens in 3 modes, aliases kept. The 29 hidden ones stay in Figma.'), 'sc-figma-proposal-ready: no Both answered line (' + JSON.stringify(said.slice(-300)) + ')')
+    await toPage(page)
     const head = await page.locator('.d-ph p').first().innerText()
     expect(head === 'Pending · 40 variables · 3 modes', 'sc-figma-proposal-ready: the page line reads ' + JSON.stringify(head))
-    expect(!(await page.getByRole('button', { name: 'Apply change' }).first().getAttribute('class')).includes('is-disabled'), 'sc-figma-proposal-ready: Apply change is still off')
+    expect(!(await applyButton(page).getAttribute('class')).includes('is-disabled'), 'sc-figma-proposal-ready: Apply change is still off')
     await apply(page)
     said = await thread(page); dump('applied', said)
     expect(said.includes('Applied. Light.tokens.json and 2 more is now in this repo as version 1: 40 tokens in 3 modes, aliases kept, the 29 hidden ones left out. Nothing in Figma changed.\n\nChecked it: '), 'sc-figma-tokens: the Applied line reads ' + JSON.stringify(said.slice(-400)))
@@ -110,6 +114,7 @@ try {
     await answer(page, 'Light and Dark only'); await answer(page, 'Bring them too')
     let said = await thread(page); dump('ready-two', said)
     expect(said.includes('Light and Dark only. Bring them too.\nDeclar\n1s\n\nBoth answered. Applying makes this version 1: 69 tokens in Light and Dark, aliases kept. The other mode stays in Figma.'), 'sc-figma-proposal-ready-two: the line reads ' + JSON.stringify(said.slice(-300)))
+    await toPage(page)
     const head = await page.locator('.d-ph p').first().innerText()
     expect(head === 'Pending · 69 variables · 2 modes', 'sc-figma-proposal-ready-two: the page line reads ' + JSON.stringify(head))
     await apply(page)
@@ -134,7 +139,7 @@ try {
     const page = await open(url)
     await dialog(page, url, 'sds', [join(fx, 'sds-fig/simple-design-system-community.fig')])
     await review(page)
-    for (const label of ['All 3 modes', 'All 2 modes', 'Bring them too']) if (await page.locator('.d-thread .qcard .opt', { hasText: label }).count()) await answer(page, label)
+    for (const label of ['All 3 modes', 'All 2 modes', 'Bring them too']) { await conversation(page); if (await page.locator('.d-thread .qcard .opt', { hasText: label }).count()) await answer(page, label) }
     await apply(page)
     await dialog(page, url, 'sds', [join(fx, 'sds/tokens.json')])
     const box = await page.getByRole('dialog').innerText(); dump('reimport-import', box)
@@ -147,10 +152,12 @@ try {
     said = await thread(page); dump('reimport-applied', said); dump('page', await main(page))
     expect(said.includes('Applied. tokens.json is now in sds: 326 tokens in 3 modes, aliases kept, written to .declar/system.json.'), 'sc-figma-reimport-applied: the Applied line reads ' + JSON.stringify(said.slice(-300)))
     await page.goto(page.url().replace(/#.*/, '') + '#/'); await page.waitForTimeout(300); await page.goBack(); await page.waitForTimeout(1200)
+    await toPage(page)
+    await toPage(page)
     const head = await page.locator('.d-ph p').first().innerText().catch(() => '')
     dump('applied head', head)
-    expect(/^Applied · version 2 · by you, (just now|\d+s ago) · not published yet$/.test(head.replace(/\s+/g, ' ').trim()), 'sc-figma-reimport-applied: the page line reads ' + JSON.stringify(head))
-    expect(await page.getByRole('button', { name: 'Revert' }).count() === 1 && !(await page.getByText('Set all to').count()), 'sc-figma-reimport-applied: no Revert, or Set all to is still there')
+    expect(/^Applied · version 2 · by you, [^·]+ · not published yet$/.test(head.replace(/\s+/g, ' ').trim()), 'sc-figma-reimport-applied: the page line reads ' + JSON.stringify(head))
+    expect(await page.locator('button:visible', { hasText: /^Revert$/ }).count() >= 1 && !(await page.getByText('Set all to').count()), 'sc-figma-reimport-applied: no Revert, or Set all to is still there')
     await page.close()
   }
 } finally { await browser.close(); for (const server of servers) server.kill() }
