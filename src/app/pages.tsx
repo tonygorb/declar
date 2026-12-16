@@ -114,7 +114,7 @@ export function Projects({ projects, trash = 0, onNew, context, onContext }: { p
       </a>
       <button className="d-ib more" aria-label={'More for ' + project.title} aria-haspopup="menu" aria-expanded={context === project.id}
         onClick={event => onContext(project, undefined, event.currentTarget)}><Icon name="dots-three" /></button>
-      <b>{project.title}</b><small>{project.pending > 0 && <><span className="d-status">{project.pending} pending</span>{' · '}</>}{home(project.path)}{project.opened ? ' · ' + ago(project.opened) : ''}</small>
+      <b title={project.title}>{project.title}</b><small title={home(project.path)}>{project.pending > 0 && <><span className="d-status">{project.pending} pending</span>{' · '}</>}{home(project.path)}{project.opened ? ' · ' + ago(project.opened) : ''}</small>
     </div>)}
   </div></div>
 }
@@ -254,7 +254,7 @@ export function Trash({ items, compact, onRestore, onDelete, onDeleteAll }: { it
           <button className="it danger" onClick={() => { close(); onDelete(item) }}><Icon name="trash" /><span>Delete now…</span></button>
         </Popover>}
       </div>
-      <b>{item.title}</b><small>{compact ? left(item) : left(item) + ' · ' + home(item.path)}</small>
+      <b title={item.title}>{item.title}</b><small title={home(item.path)}>{compact ? left(item) : left(item) + ' · ' + home(item.path)}</small>
     </div>)}</div>
     {shown.length > count && <div ref={end} style={{ height: 1 }} />}</>
   const empty = items && !items.length && <Empty icon="trash" text="Trash is empty." />
@@ -366,7 +366,7 @@ export function ProjectSettings({ workspace, close, saved, onAddMode, focusName,
   const row = (label: string, value: ReactNode) => <div className="psr"><span>{label}</span><span className="v">{value}</span></div>
   const save = () => api.saveSettings(repo.id, { name, description, contrast }).then(next => { saved(next); close() }).catch(e => setError(e.message))
   return <Dialog title="Project settings" lede="Saved in the repo, in .declar/system.json." close={close}>
-    <div className="repo"><span className="oi"><RepoTile /></span><div><b>{workspace.remote || repo.name}</b><small>{home(repo.path)} · {repo.branch}{workspace.remote ? ' · publishes as a pull request' : ''}</small></div>
+    <div className="repo"><span className="oi"><RepoTile /></span><div><b title={workspace.remote || repo.name}>{workspace.remote || repo.name}</b><small title={home(repo.path)}>{home(repo.path)} · {repo.branch}{workspace.remote ? ' · publishes as a pull request' : ''}</small></div>
       <button className="d-btn on-window" onClick={() => void api.reveal(repo.id)}>Show</button></div>
     <div className="pss">
       {row('Name', <input className="in" value={name} autoFocus={focusName} onChange={e => setName(e.target.value)} aria-label="Name" />)}
@@ -430,7 +430,7 @@ async function exportFormat(system: Workspace['system'], format: ExportFormat, m
 export function History({ threads, current, close, open }: { threads: Thread[]; current?: string; close: () => void; open: (id: string) => void }) {
   return <div style={{ position: 'absolute', left: 380, top: 50, transform: 'translateX(-100%)', zIndex: 5 }}>
     <Popover className="d-menu hist" close={close}>
-      {threads.length ? threads.map(item => <button key={item.id} className={cx('r', item.id === current && 'on')} onClick={() => { open(item.id); close() }}>
+      {threads.length ? threads.map(item => <button key={item.id} className={cx('r', item.id === current && 'on')} title={item.title} onClick={() => { open(item.id); close() }}>
         <b>{item.title}</b><small>{ago(item.created) || item.created} · {plural(item.messages.filter(m => m.role === 'user').length, 'message')}</small></button>)
         : <div className="r"><small>No conversations yet</small></div>}
     </Popover>

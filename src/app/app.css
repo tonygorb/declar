@@ -436,3 +436,13 @@ button.d-tk { border: 0; cursor: pointer; }
 .d-you .shown > span { display: inline-flex; align-items: center; gap: var(--space-1-5); }
 /* The conversation menu fits the window and scrolls, as other menus do (c-controls; 16 Dec 13:01) */
 .d-menu.hist { max-height: calc(100dvh - 66px); overflow-y: auto; }
+/* A conversation's title is one line, cut with an ellipsis inside the menu, the whole title on hover (16 Dec 13:30) */
+.hist { max-width: calc(100vw - 16px); }
+.hist .r { grid-template-columns: minmax(0, 1fr); }
+.hist .r b, .hist .r small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A project's or a Library system's name and folder stay on their card: one line each, cut with an ellipsis, the whole on
+   hover (long-name sweep, 16 Dec 13:30) */
+.gcard { min-width: 0; }
+.gcard > b, .gcard > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The repo row (project settings, publish): a long name or folder is one line, cut with an ellipsis (long-name sweep) */
+.repo { min-width: 0; } .repo b, .repo small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
