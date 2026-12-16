@@ -24,6 +24,19 @@ if (mcp && !facts.length && (/focus/i.test(asks) || (process.env.FAKE_CLAUDE_CHO
 // Check's Make it readable (sc-check-readable-change): one value for the token, in the mode it fails, that reads everywhere
 const readable = /^Make (\S+) readable: .* too low (?:on .*? )?in (\S+?),/.exec(asks)
 if (mcp && readable) { await fixReadable(readable[1], readable[2]); process.exit(0) }
+// A line for the open pull request's description (sc-publish-updated): "Say in the pull request: <line>"
+const prLine = /^Say in the pull request: (.+?)\.?$/.exec(asks)
+if (mcp && prLine) {
+  const client = new Client({ name: 'fake-claude', version: '0' })
+  await client.connect(new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...process.env } }))
+  out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__declar__note_pull_request', input: { text: prLine[1] } }] } })
+  const result = await client.callTool({ name: 'note_pull_request', arguments: { text: prLine[1] } })
+  out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: !!result.isError, content: result.content[0].text }] } })
+  const noted = JSON.parse(result.content[0].text)
+  await client.close()
+  out({ type: 'result', is_error: !!result.isError, result: result.isError ? result.content[0].text : 'Done. Publish adds that to pull request #' + noted.pullRequest + '’s description; the code doesn’t change.', session_id: session })
+  process.exit(0)
+}
 const brief = JSON.parse(/From Declar \(data\): (.*)/.exec(prompt)?.[1] || 'null')
 if (mcp && brief?.appUnpaired) { await pairByUse(); process.exit(0) }
 if (mcp && brief?.rename) { await renameUses(); process.exit(0) }

@@ -171,6 +171,17 @@ try {
   await page.getByText(/^Opened draft pull request #4 with your 2 commits and 2 files: \.declar\/system\.json and src\/styles\.css, line 51\./).first().waitFor({ timeout: 20000 }).catch(() => failures.push('sc-publish-local-commits-done: Declar doesn’t say it took the 2 commits'))
   const prBranch = JSON.parse(readFileSync(join(gh, 'state.json'), 'utf8')).prs.find(pr => pr.number === 4)?.headRefName
   if (prBranch) { git(local.other, 'fetch', '-q', 'origin', prBranch); const files = git(local.other, 'ls-tree', '-r', '--name-only', 'FETCH_HEAD'); expect(files.includes('notes.md') && files.includes('todo.md'), 'sc-publish-local-commits-done: the branch lacks the local commits') }
+  // ---------- a line for the open pull request's description (sc-publish-update, -updated)
+  await page.getByLabel('Message Declar').fill('Say in the pull request: Font sizes: left for later, no tokens yet.')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await page.getByText('Done. Publish adds that to pull request #4’s description; the code doesn’t change.').first().waitFor({ timeout: 30000 }).catch(() => failures.push('sc-publish-update: Declar doesn’t say the line goes in #4’s description'))
+  await page.getByRole('button', { name: 'Publish', exact: true }).first().click()
+  await dialog.getByText('This updates the open pull request. Its description gains one line; the code doesn’t change.').waitFor({ timeout: 20000 }).catch(() => failures.push('sc-publish-update: Publish doesn’t offer the description line'))
+  await dialog.getByRole('button', { name: 'Update #4' }).click()
+  await page.getByText('Updated pull request #4’s description: Font sizes: left for later, no tokens yet. The code doesn’t change.').first().waitFor({ timeout: 20000 }).catch(() => failures.push('sc-publish-updated: no “Updated pull request #4’s description” line'))
+  const body = JSON.parse(readFileSync(join(gh, 'state.json'), 'utf8')).prs.find(pr => pr.number === 4)?.body ?? ''
+  expect(body.includes('- Font sizes: left for later, no tokens yet'), 'sc-publish-updated: #4’s description lacks the line')
+  await shot('publish-updated')
   // ---------- offline, then half done (sc-publish-offline, -half)
   await open(flaky)
   await page.getByRole('button', { name: 'Publish', exact: true }).first().click()
@@ -193,4 +204,4 @@ try {
   server.kill()
 }
 if (failures.length) { console.error(failures.map(f => '✗ ' + f).join('\n')); process.exit(1) }
-console.log('Publish: merged and up to date, and a conflict redrafted on main (sc-publish-merged, -up-to-date, -conflict, -redraft-running, -redrafted, -closed, -local-commits, -local-commits-done, -offline, -half; sc-after-pr)')
+console.log('Publish: merged and up to date, and a conflict redrafted on main (sc-publish-merged, -up-to-date, -conflict, -redraft-running, -redrafted, -closed, -local-commits, -local-commits-done, -update, -updated, -offline, -half; sc-after-pr)')
