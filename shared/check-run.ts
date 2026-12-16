@@ -163,10 +163,10 @@ export function checkedLine(findings: Finding[], modes: string[] = [], oracle?: 
   else if (worst === 'type-scale') clause = 'font sizes written out with no type scale'
   else clause = count(of.reduce((n, f) => n + (f.tokens?.length ?? 1), 0), 'unused token', 'unused tokens')
   // Several kinds (design, 16 Dec 18:42): every number counts findings, so the total is Check's listed count; Check's own kind
-  // names, most findings first (Check's order on a tie), at most 3 named, then ", N more". "Checked it: 3 findings: 2 contrast, 1 duplicate."
+  // names in words ("hard-coded", "type scale", "missing source", design 16 Dec 19:10), most findings first (Check's order on a tie), at most 3 named, then ", N more". "Checked it: 3 findings: 2 contrast, 1 duplicate."
   const kinds = [...new Set(findings.map(f => f.kind))].map(kind => ({ kind, n: findings.filter(f => f.kind === kind).length }))
     .sort((a, b) => b.n - a.n || order.indexOf(a.kind) - order.indexOf(b.kind))
-  const named = kinds.slice(0, 3).map(k => k.n.toLocaleString('en-US') + ' ' + k.kind), rest = kinds.slice(3).reduce((n, k) => n + k.n, 0)
+  const named = kinds.slice(0, 3).map(k => k.n.toLocaleString('en-US') + ' ' + k.kind.replace('-', ' ').replace('hard coded', 'hard-coded')), rest = kinds.slice(3).reduce((n, k) => n + k.n, 0)
   const several = count(findings.length, 'finding', 'findings') + ': ' + named.join(', ') + (rest ? ', ' + rest.toLocaleString('en-US') + ' more' : '')
   return 'Checked it: ' + (of.length === findings.length ? clause : several) + '.' + (oracle ? ' ' + oracleLine(oracle) : '')
 }

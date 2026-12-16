@@ -26,6 +26,8 @@ test('The line names the worst finding in one clause, or says there is nothing t
   const line = checkedLine(many, ['Light', 'Dark', 'Dark dimmed'])
   assert.equal(line, 'Checked it: 11 findings: 4 duplicate, 3 hard-coded, 2 contrast, 2 more.')
   assert.equal(Number(/(\d+) findings/.exec(line)![1]), many.length)
+  // Kinds read as words, not ids (design 16 Dec 19:10)
+  assert.equal(checkedLine([f('type-scale', 0), f('missing-source', 0), f('missing-source', 1), f('hard-coded', 0)]), 'Checked it: 4 findings: 2 missing source, 1 hard-coded, 1 type scale.')
   assert.equal(checkedLine([]), 'Checked it: nothing to fix.')
 })
 
