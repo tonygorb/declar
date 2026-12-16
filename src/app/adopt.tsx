@@ -366,6 +366,7 @@ export function ScreenPage({ workspace, state, id, checks, onFix, onRedo, redoin
   const [drafting, setDrafting] = useState(false)
   const [error, setError] = useState('')
   const [menu, setMenu] = useState(false)
+  const compact = useCompact()
   const repo = workspace.repo.id
   const item = run?.captures.find(c => c.id === id)
   if (!run || !item) return <><PageHead title="Screens" up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={run === undefined ? '' : 'This capture is gone. Capture again.'} /><div className="body" /></>
@@ -394,7 +395,12 @@ export function ScreenPage({ workspace, state, id, checks, onFix, onRedo, redoin
       toast(<>Removed <b>{name}</b> from Screens.</>, { label: 'Undo', run: () => void importApi.restore(repo, path).then(() => state.load(), e => toast((e as Error).message)) })
     } catch (e) { setError((e as Error).message) }
   }
-  const acts = <>{marks.findings.length > 0 && <button className="d-btn primary" disabled={!canFix || drafting} title={canFix ? undefined : 'Apply the import first'} onClick={() => void fix()}>Draft {plural(marks.findings.length, 'fix', 'fixes')}</button>}
+  // sc-review-new (build questions 16 Dec 20:50): a New screen's one action is Approve, with no Draft fixes while it is New;
+  // approving keeps you on the page, now Approved (sc-review-new-approved)
+  const isNew = state.review?.states[item.id] === 'new'
+  const approve = () => { setDrafting(true); setError(''); void reviewApi.approve(repo, item.id).then(() => state.load(), e => setError((e as Error).message)).finally(() => setDrafting(false)) }
+  const acts = <>{isNew && <button className="d-btn primary" disabled={drafting} onClick={approve}>Approve</button>}
+    {!isNew && marks.findings.length > 0 && <button className="d-btn primary" disabled={!canFix || drafting} title={canFix ? undefined : 'Apply the import first'} onClick={() => void fix()}>Draft {plural(marks.findings.length, 'fix', 'fixes')}</button>}
     <span style={{ position: 'relative', display: 'inline-flex' }}>
       <button className="d-ib" aria-label={'More for ' + item.name} aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="dots-three" /></button>
       {menu && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', width: 220, zIndex: 5, textAlign: 'left' }} close={() => setMenu(false)}>
@@ -429,6 +435,8 @@ export function ScreenPage({ workspace, state, id, checks, onFix, onRedo, redoin
       </div>}
     </div>
     <FloatBar seg={siblings.length > 1 ? siblings.map(c => c.mode) : undefined} on={item.mode} onSeg={mode => { const next = siblings.find(c => c.mode === mode); if (next) location.hash = href({ page: 'project', id: repo, area: 'screens', view: next.id }) }} checks={checks} />
+    {/* On a phone the head has no actions; a New screen's Approve sits in the change bar, as a review's does (sc-phone-change) */}
+    {isNew && compact && <ChangeBar><button className="d-btn primary" disabled={drafting} onClick={approve}>Approve</button></ChangeBar>}
   </>
 }
 const reviewApi = {
