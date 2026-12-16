@@ -290,6 +290,16 @@ if (typeof document !== 'undefined') {
 export function Popover({ className, style, close, children, anchor, at, align }: { className: string; style?: React.CSSProperties; close: () => void; children: ReactNode; anchor?: HTMLElement | null; at?: { x: number; y: number }
   /** Which edge of the trigger it lines up with when the frame says so (D101: the +N list, right edges aligned); otherwise the nearer one */ align?: 'start' | 'end' }) {
   const box = useRef<HTMLDivElement>(null)
+  // A menu opened from a dialog floats over it, outside its scrolling middle (build questions 16 Dec 19:30): it moves beside the
+  // dialog's scrim, so the dialog never clips or stretches it. The trigger is found before it moves.
+  const [host, setHost] = useState<HTMLElement | null>(null)
+  const opener = useRef<HTMLElement | null>(null), prefersAbove = useRef(false)
+  useLayoutEffect(() => {
+    const menu = box.current, scrim = menu?.closest('.scrim')
+    if (host || !menu || !scrim?.parentElement) return
+    opener.current = menu.parentElement?.querySelector<HTMLElement>('[aria-expanded="true"]') ?? null
+    setHost(scrim.parentElement)
+  }, [host])
   useEffect(() => {
     const down = (event: PointerEvent) => { if (box.current && !box.current.contains(event.target as Node) && !(event.target as Element).closest?.('[aria-expanded="true"]')) close() }
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
@@ -303,11 +313,12 @@ export function Popover({ className, style, close, children, anchor, at, align }
     const menu = box.current
     const recent = lastTrigger?.isConnected && performance.now() - lastAt < 1000 ? lastTrigger : null
     const point = at && { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) }
-    const trigger = point ?? anchor ?? recent ?? menu?.parentElement?.querySelector<HTMLElement>('[aria-expanded="true"]')
+    const trigger = point ?? anchor ?? (opener.current?.isConnected ? opener.current : null) ?? recent ?? menu?.parentElement?.querySelector<HTMLElement>('[aria-expanded="true"]')
     if (!menu || !trigger) return
     // Where its own CSS puts it says which side it prefers (the engine menu opens upward); its width is kept as drawn
     menu.style.animation = 'none'
-    const first = menu.getBoundingClientRect(), preferAbove = first.bottom <= trigger.getBoundingClientRect().top + 2
+    // Which side its CSS prefers is read where it was drawn, before a dialog's menu moves out (above)
+    const first = menu.getBoundingClientRect(), preferAbove = host ? prefersAbove.current : (prefersAbove.current = first.bottom <= trigger.getBoundingClientRect().top + 2)
     menu.style.width = first.width + 'px'
     menu.style.animation = ''
     const place = () => {
@@ -336,9 +347,10 @@ export function Popover({ className, style, close, children, anchor, at, align }
     const frame = requestAnimationFrame(() => requestAnimationFrame(place))
     window.addEventListener('resize', place); window.addEventListener('scroll', place, true)
     return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
-  }, [anchor, at?.x, at?.y, align])
+  }, [anchor, at?.x, at?.y, align, host])
   useExit(box)
-  return <div ref={box} className={className} style={style} role="menu">{children}</div>
+  const menu = <div ref={box} className={className} style={style} role="menu">{children}</div>
+  return host ? createPortal(menu, host) : menu
 }
 
 // A dialog opens with its icon in a soft tile and a close button (screens._dialog_head), centered over a scrim.
@@ -373,7 +385,10 @@ export function Dialog({ title, lede, icon, width = 520, danger, close, children
   // On the app's root (.d, which carries the theme and the frame-scoped design styles), or on a phone the phone shell (its
   // dialogs are bottom sheets, phone.css), so a dialog opened from inside a page
   // centers on the window, as every dialog frame draws it (sc-review-add)
-  return createPortal(<div ref={scrim} className="scrim" onPointerDown={event => { if (event.target === event.currentTarget) close() }}>
+  return createPortal(<div ref={scrim} className="scrim" onPointerDown={event => {
+    // A click outside closes the topmost layer only: a menu open over the dialog closes, and the dialog stays (QA 16 Dec 19:51)
+    if (event.target === event.currentTarget && !scrim.current?.parentElement?.querySelector(':scope > [role="menu"]:not([aria-hidden="true"])')) close()
+  }}>
     <div ref={box} tabIndex={-1} className={cx('d-dialog', icon && 'has-head')} data-danger={danger ? '1' : undefined} style={{ width }} role="dialog" aria-modal="true" aria-label={title}>
       {head ?? <>
         {icon && <button className="dx" onClick={close} aria-label="Close"><Icon name="x" size={14} /></button>}

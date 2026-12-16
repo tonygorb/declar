@@ -62,7 +62,7 @@ export function SourceRow({ choice, plain, app, release }: { choice: RepoChoice;
     <button className={cx('d-btn on-window', menu && 'is-press')} aria-expanded={menu} onClick={() => setMenu(!menu)}>{repo || place ? 'Change' : 'Choose'}</button>
     {menu && <Popover className="d-menu srcm" style={{ width: 288 }} close={close}>
       {!!mac.length && <><div className="hd">On this Mac</div>
-        {mac.map(item => <button key={item.id} className={cx('it', item.id === repo?.id && 'on')} onClick={() => { close(); choice.pick(item) }}>
+        {mac.map(item => <button key={item.id} className={cx('it', item.id === repo?.id && 'on')} title={home(item.path)} onClick={() => { close(); choice.pick(item) }}>
           <Icon name="folder" /><span>{item.name}</span><span className="sp" style={{ flex: 1 }} /><small>{home(item.path)}</small></button>)}
         <div className="sep" /></>}
       <button className="it" onClick={() => { close(); void choice.choose() }}><Icon name="folder-open" /><span>Choose a folder…</span></button>
