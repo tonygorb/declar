@@ -181,6 +181,26 @@ try {
     await first.keyboard.press('Tab'); await first.keyboard.press('Shift+Tab')
     const tabbed = await ring()
     if (tabbed !== 'solid') failures.push('First run: a choice reached with Tab shows no ring (' + tabbed + ')')
+    // A reload on "How do you want to start?" stays on it, with your app answer still there (16 Dec 08:02)
+    {
+      const reloadPort = port + 69, reloadUrl = 'http://127.0.0.1:' + reloadPort
+      const reloadServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(reloadPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-reload') }, stdio: 'ignore' })
+      for (let i = 0; i < 50; i++) { try { await fetch(reloadUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+      const page = await ctx.newPage()
+      await page.goto(reloadUrl + '/'); await page.getByText('Get started').click({ timeout: 10000 }); await page.waitForTimeout(800)
+      await page.locator('.ob textarea').fill('Tester'); await page.keyboard.press('Enter')
+      await page.locator('.obin .pk:not(:disabled)').first().waitFor({ timeout: 15000 }); await page.waitForTimeout(1500)
+      await page.locator('.obin .pk:not(:disabled)').first().click(); await page.waitForTimeout(2500)
+      await page.locator('.obin .pk:not(:disabled)', { hasText: 'repo-' }).first().click()
+      await page.locator('.obin .pk', { hasText: 'Start blank' }).waitFor({ timeout: 15000 }); await page.waitForTimeout(1500)
+      const at = page.url(), answered = await page.locator('.ob .d-you').allInnerTexts()
+      await page.reload(); await page.waitForTimeout(3000)
+      if (!(await page.locator('.obin .pk', { hasText: 'Start blank' }).count())) failures.push('First run: a reload on "How do you want to start?" goes back to "' + (await page.locator('.ob .obturn').last().innerText()).slice(0, 60).replace(/\n/g, ' ') + '"')
+      if (page.url() !== at) failures.push('First run: a reload on "How do you want to start?" moves the address to ' + page.url().replace(/^.*#/, '#'))
+      const kept = await page.locator('.ob .d-you').allInnerTexts()
+      if (kept.join('|') !== answered.join('|')) failures.push('First run: after a reload the answers read ' + JSON.stringify(kept) + ', not ' + JSON.stringify(answered))
+      await page.close(); reloadServer.kill()
+    }
     // The service stops mid first run: no uncaught error, and what's said is a sentence, never "Failed to fetch" (stress scope, 15 Dec 23:23)
     {
       const stopPort = port + 68, stopUrl = 'http://127.0.0.1:' + stopPort

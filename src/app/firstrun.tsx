@@ -89,6 +89,11 @@ const starts: Record<Exclude<Start, 'starter'>, { title: string; line: string; m
 // The step lives in the address (#/first/1 to 5), so the browser's Back and Forward move between the questions, and a
 // reload keeps the answers it can: the name and the agent are the profile's, a repo has to be picked again.
 // Step -1 is the name (design first-name), 0 the agent, 1 the repo, 2 the way in, 3 the result.
+// The app answer, kept in this tab so a reload on the way question keeps it (sessionStorage: gone with the tab)
+type KeptApp = { path?: string; picked?: string; skipped?: boolean }
+const keepApp = (kept: KeptApp) => { try { sessionStorage.setItem('declar.firstrun.app', JSON.stringify(kept)) } catch { /* private mode: a reload asks again */ } }
+const keptApp = (): KeptApp | undefined => { try { return JSON.parse(sessionStorage.getItem('declar.firstrun.app') || 'null') ?? undefined } catch { return undefined } }
+
 export function FirstRun({ connections, provider, onProvider, you, onName, onEnd, at, go, noAgent, onSkipAgent, current, onRecheck, onFiles }: {
   /** D101: + > Add files on first run opens a .fig or tokens file as an import, as Home does */ onFiles?: (files: { file: File; path: string }[]) => void
   connections?: Connections; provider: Provider; onProvider: (provider: Provider, model?: string) => void; you: string; onName: (name: string) => unknown
@@ -179,7 +184,16 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   useEffect(() => {
     if (step >= 0 && !you.trim()) return back(1)
     if (step >= 1 && !agent) setAgent(noAgent ? 'none' : provider)
-    if (step >= 2 && !repo && !skipped && !busy) return back(3)
+    // A reload on "How do you want to start?" stays there with your app answer (16 Dec 08:02): the tab keeps which app you
+    // picked, or that you skipped it, and opens it again
+    if (step >= 2 && !repo && !skipped && !busy) {
+      const kept = keptApp()
+      if (kept?.skipped) { setSkipped(true); return }
+      if (!kept?.path) return back(3)
+      setBusy(true); setPickedPath(kept.picked)
+      void api.open(kept.path).then(async opened => { setRepo(opened); setScan(await api.scan(opened.repo.id)) }).catch(() => back(3)).finally(() => setBusy(false))
+      return
+    }
     if (step >= 3 && start !== 'code') return back(4)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step])
@@ -194,7 +208,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     void api.signIn(id, state === 'unavailable')
   }
   const skipAgent = () => { setAgent('none'); onSkipAgent(); setStep(1); setError('') }
-  const lookAround = () => { setSkipped(true); setSetup(undefined); setError(''); setStep(2) }
+  const lookAround = () => { setSkipped(true); keepApp({ skipped: true }); setSetup(undefined); setError(''); setStep(2) }
   // Only real steps, in order, each shown when its work finishes; the list stays 400 ms (f-motion's minimum) before Home.
   // A step that fails says so here and Home does not open (build questions 15 Dec 15:42).
   /** The picked agent is still signed in (none picked: nothing to check) */
@@ -321,6 +335,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     setError(''); setBusy(true); setPickedPath(picked ? home(path) : undefined)
     try {
       const opened = await api.open(path)
+      keepApp({ path, picked: picked ? home(path) : undefined })
       setRepo(opened); setScan(await api.scan(opened.repo.id)); setStart(undefined); setResult(undefined); setStep(2)
     // The first run never says "Git" (rev 1002): a folder that isn't a repo asks for the app's project folder, as its row does
     } catch (e) { const message = (e as Error).message; setError(/Git repository/.test(message) ? `${path.split('/').filter(Boolean).pop()} isn’t an app’s project folder. Choose the folder that holds your app’s code.` : message) } finally { setBusy(false) }
