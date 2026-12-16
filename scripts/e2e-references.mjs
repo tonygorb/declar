@@ -105,6 +105,9 @@ try {
     await page.waitForTimeout(800)
     const draft = await thread(page)
     expect((await pageText(page)).includes('Draft from 3 references'), 'sc-references-draft: the pending change isn’t "Draft from 3 references"')
+    // sc-reply-plan (build questions 16 Dec 21:05): while the draft is pending the page is its Overview, not an empty project
+    const plan = await pageText(page)
+    expect(['No version yet · 1 pending change', 'Needs you', 'Pending change · by Declar', 'Apply', 'The draft', 'Color'].every(part => plan.includes(part)) && !plan.includes('Nothing yet'), 'sc-reply-plan: the page reads ' + JSON.stringify(plan.slice(0, 300)))
     await page.close()
   }
   // ---------- A link Declar can't read (sc-references-unread-working, -unread-draft)

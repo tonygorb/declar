@@ -85,6 +85,22 @@ try {
     expect(!await page.getByRole('button', { name: 'Approve', exact: true }).count(), at('sc-review-new-approved: Approve is gone'))
     await page.goto(url + '/#/p/' + id + '/screens'); await page.reload(); await page.waitForTimeout(1500)
     expect(await line() === '2 screens · all approved', at('sc-review-new-approved: Screens then reads ' + JSON.stringify(await line())))
+
+    if (width === 1440) {
+      step = 'sc-review-big-approved'
+      // Two New screens and one approved page the capture didn't reach: Approve all keeps both and drops the Not found one
+      writeFileSync(join(dir, 'captures', 'p2-light.png'), png)
+      writeFileSync(join(dir, 'import.json'), JSON.stringify({ thread: 't', started: new Date().toISOString(), status: 'done', steps: [], folder: join(home, 'Projects', 'rev-' + width), url: 'http://localhost:4999/',
+        captures: [capture('p0-light', 'Overview', '/', sha('a')), capture('p1-light', 'Settings, Connections', '/#/settings/connections', sha('c')), capture('p2-light', 'Library', '/#/library', sha('d'))], questions: [], changes: [], source: { file: 'styles.css', kind: 'css', tokens: 0, colors: 0, modes: [] } }))
+      writeFileSync(join(home, 'Projects', 'rev-' + width, '.declar/review.json'), JSON.stringify({ version: 1, screens: [{ path: '/', mode: 'Light', approved: { pixels: sha('a'), at: new Date().toISOString() } }, { path: '/#/gone', mode: 'Light', approved: { pixels: sha('e'), at: new Date().toISOString() } }] }))
+      await page.goto(url + '/#/p/' + id + '/screens'); await page.reload(); await page.waitForTimeout(1500)
+      const all = page.getByRole('button', { name: 'Approve all' })
+      expect(await all.count() === 1, at('sc-review-big: Approve all shows, ' + JSON.stringify(await line())))
+      await all.click()
+      await page.waitForFunction(() => !document.querySelector('.behind.many'))
+      await page.waitForTimeout(600)
+      expect(await line() === '3 screens · all approved' && !await page.getByText('Not found').count(), at('sc-review-big-approved: ' + JSON.stringify(await line())))
+    }
     await page.close()
   }
 } catch (error) { failures.push(step + ': ' + error.message.split('\n')[0]); if (process.env.SHOT && shot) await shot.screenshot({ path: process.env.SHOT }).catch(() => {}) }
