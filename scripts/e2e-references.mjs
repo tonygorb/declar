@@ -43,6 +43,7 @@ const browser = sized(await chromium.launch({ channel: 'chrome' }))
 const favicons = []  // any request a page sends off the machine
 const open = async url => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  page.setDefaultTimeout(30000)
   // Nothing leaves the machine: the app's favicons come from the server's stand-ins (boot's favicons in the safe env). No
   // page.route here: Chrome fails a /favicon.ico request under Playwright's routing, so requests are watched, not routed
   page.on('request', r => { if (!/^(http:\/\/127\.0\.0\.1|data:|blob:)/.test(r.url())) favicons.push(r.url()) })
@@ -77,14 +78,12 @@ try {
     await page.getByRole('button', { name: 'Draft a system' }).click()
     await page.waitForTimeout(1500)
     const working = await thread(page)
-    console.log('WORKING\n' + working)
     expect(/Start from vercel\.com, openai\.com\/codex and settings-dark\.png\./.test(working), 'sc-references-working: the message reads ' + JSON.stringify(working.slice(0, 120)))
     expect(/Read vercel\.com\s+a link\s+Read openai\.com\/codex\s+a link/.test(working) && /Looked at settings-dark\.png\s+1 × 1/.test(working), 'sc-references-working: the steps aren’t each reference with what Declar found (' + JSON.stringify(working.slice(0, 300)) + ')')
     expect(await page.locator('.ws-src img.fav').count() === 1, 'Favicons: the working stage’s sources show ' + await page.locator('.ws-src img.fav').count() + ' favicon(s), not vercel.com’s')
     await page.getByText('The draft', { exact: true }).waitFor({ timeout: 30000 })
     await page.waitForTimeout(800)
     const draft = await thread(page)
-    console.log('DRAFT\n' + draft)
     expect((await page.locator('main').innerText()).includes('Draft from 3 references'), 'sc-references-draft: the pending change isn’t "Draft from 3 references"')
     await page.close()
   }
@@ -97,7 +96,6 @@ try {
     await page.getByRole('button', { name: 'Draft a system' }).click()
     await page.waitForTimeout(1500)
     const working = await thread(page)
-    console.log('UNREAD WORKING\n' + working)
     expect(/Couldn’t read openai\.com\/codex\s+answered 403/.test(working), 'sc-references-unread-working: no step "Couldn’t read openai.com/codex · answered 403" (' + JSON.stringify(working.slice(0, 300)) + ')')
     await page.getByText('The draft', { exact: true }).waitFor({ timeout: 30000 }); await page.waitForTimeout(800)
     expect((await page.locator('main').innerText()).includes('Draft from 2 references'), 'sc-references-unread-draft: the pending change isn’t "Draft from 2 references"')
