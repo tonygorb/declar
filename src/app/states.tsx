@@ -1,4 +1,4 @@
-// States (design flow "States": sc-states, -2, -3, -4): the conditions the app can reach for real, drawn as the design draws them.
+// States (the States audit, build questions 16 Dec 23:00: each state is a full frame in its journey): the conditions the app can reach for real, drawn as the design draws them.
 // Empty, No results and All clear are one line with a mark and one action (.d-empty); everything that went wrong or
 // changed is a banner with its status icon and one action (.d-banner). Never color alone: every state carries an icon and words.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -15,7 +15,7 @@ export const Empty = ({ icon, text, action, onAction }: { icon: string; text: Re
 export const Banner = ({ icon, text, action, onAction, busy }: { icon: ReactNode; text: ReactNode; action?: string; onAction?: () => void; busy?: boolean }) =>
   <div className="d-banner">{typeof icon === 'string' ? <Icon name={icon} size={14} /> : icon}<span>{text}</span><span className="sp" />{action && <button className="d-btn on-window" disabled={busy} onClick={onAction}>{action}</button>}</div>
 
-// ---------- Loading: the page keeps its shape; rows fill in (sc-states-2)
+// ---------- Loading: the page keeps its shape; rows fill in (sc-color-tokens-loading)
 export function Loading({ id, area, view, bars }: { id: string; area: Area; view?: string; bars: boolean }) {
   const title = area === 'overview' ? '' : areas[area].title + (view === 'tokens' ? ' tokens' : '')
   return <>
@@ -25,20 +25,21 @@ export function Loading({ id, area, view, bars }: { id: string; area: Area; view
   </>
 }
 
-// ---------- Couldn't open: the reason in one sentence; the sidebar stays usable (sc-states). Also an invalid system file.
+// ---------- Couldn't open: the reason in one sentence; the sidebar stays usable (sc-couldnt-open). Also an invalid system file.
 export function reasonOf(message: string) {
   if (/existing Git repository|not a git repository|ENOENT|no such file/i.test(message)) return 'This folder isn’t a Git repo. Run declar open inside one.'
   return message
 }
 export function CouldntOpen({ message, onRetry }: { message: string; onRetry: () => void }) {
   const unreadable = message.startsWith('.declar/system.json')
-  return <div className="center" style={{ height: 'auto', flex: 1, padding: '0 32px 64px' }}><div style={{ maxWidth: 520 }}>
+  // In the middle of the page both ways, its lines balanced (sc-couldnt-open, build questions 16 Dec 23:10)
+  return <div className="center" style={{ height: 'auto', flex: 1, padding: '0 32px 64px' }}><div style={{ maxWidth: 520, textWrap: 'balance' }}>
     <b>{unreadable ? 'Couldn’t read the system file' : 'Couldn’t open Declar'}</b>
     {unreadable ? message.replace(/\.?$/, '.') + ' Fix the file in your editor, or restore it from Git. Declar changes nothing until it reads again.' : reasonOf(message)}
     <div style={{ marginTop: 12 }}><button className="d-btn" onClick={onRetry}>Try again</button></div></div></div>
 }
 
-// ---------- Engine not ready (sc-states-2): not installed offers the other engine; not signed in says what to run
+// ---------- Engine not ready (the composer tray says it on a filled project; this banner is a blank Overview's, 23:00): not installed offers the other engine; not signed in says what to run
 export function EngineBanner({ provider, connections, onSwitch, onSignIn }: {
   provider: Provider; connections?: Record<Provider, { state: string }>; onSwitch: (provider: Provider) => void; onSignIn: (tool: Provider) => void
 }) {
@@ -54,18 +55,12 @@ export function EngineBanner({ provider, connections, onSwitch, onSignIn }: {
   return <Banner icon="warning" text={name + ' isn’t signed in. Run ' + provider + ' once in a terminal, then try again.'} action="Sign in" onAction={() => onSignIn(provider)} />
 }
 
-// ---------- Signed out of GitHub (sc-states-3): everything works except Publish; the page says how to connect
-export function GitHubBanner({ connections, onSignIn }: { connections?: Record<'github', { state: string }>; onSignIn: (tool: 'github') => void }) {
-  if (connections?.github.state !== 'signed-out') return null
-  return <Banner icon={<span className="i" style={{ display: "inline-flex" }}><Brand name="github" size={14} /></span>} text="Not signed in to GitHub. Publish needs it." action="Connect GitHub" onAction={() => onSignIn('github')} />
-}
-
-// ---------- Out of date: the system changed since a change was drafted, so Apply is off until it is redrafted (sc-states)
+// ---------- Out of date: the system changed since a change was drafted, so Apply is off until it is redrafted (sc-change-stale)
 export function StaleBanner({ onRedraft, busy }: { onRedraft: () => void; busy?: boolean }) {
   return <div style={{ marginBottom: 24 }}><Banner icon="warning" text="The system changed since this was drafted." action="Ask Declar to redraft" onAction={onRedraft} busy={busy} /></div>
 }
 
-// ---------- What the open page watches (sc-states-3): the service answering, the system file on disk, an agent at work
+// ---------- What the open page watches (an agent at work: sc-overview-agent): the service answering, the system file on disk, an agent at work
 type Pulse = { revision: string; stamp?: string; problem?: string; agents: { id: string; name: string; recent: number; tool: string }[] }
 export type Watch = { offline: boolean; problem?: string; stamp?: string; changed: boolean; agents: Pulse['agents']; retry: () => void; reloaded: () => void }
 const every = 3000
@@ -105,20 +100,23 @@ export function useWatch(repoId: string, revision: string | undefined, active: b
 }
 
 // At the top of the page, above its bar: one notice at a time, the most important first
-export function Notices({ repoId, watch, onReload, onDisconnect }: { repoId: string; watch: Watch; onReload: () => Promise<unknown> | void; onDisconnect: (agent: string) => void }) {
+export function Notices({ repoId, watch, onReload }: { repoId: string; watch: Watch; onReload: () => Promise<unknown> | void }) {
   const [busy, setBusy] = useState(false)
   let note: ReactNode = null
   if (watch.offline) note = <Banner icon="x-circle" text="Declar stopped answering. Everything you applied is saved in the repo." action="Try again" onAction={watch.retry} />
   else if (watch.changed) note = <Banner icon="arrows-clockwise" text="The system file changed on disk. Reload to see it." action="Reload" busy={busy}
     onAction={() => { setBusy(true); void Promise.resolve(onReload()).finally(() => { setBusy(false); watch.reloaded() }) }} />
-  else if (watch.agents.length) {
-    const agent = watch.agents[0]
-    const drafting = /^propose/.test(agent.tool)
-    note = <Banner icon={<><Icon name="robot" size={14} /></>} action="Disconnect" onAction={() => onDisconnect(agent.id)}
-      text={<><span className="d-dots"><i /><i /><i /><i /></span> {agent.name} is {drafting ? 'drafting a change' : 'reading the system'}: {agent.recent === 1 ? '1 call' : agent.recent + ' calls'} so far</>} />
-  }
   if (!note) return null
   return <div className="d-notice" role="status" data-repo={repoId}>{note}</div>
 }
 
 export const disconnect = (repoId: string, agent: string) => api.agentDisconnect(repoId, agent as AgentId)
+
+// ---------- An outside agent at work: on the Overview, above Needs you (sc-overview-agent, build questions 16 Dec 23:00)
+export function AgentAtWork({ watch, onDisconnect }: { watch: Watch; onDisconnect: (agent: string) => void }) {
+  const agent = watch.agents[0]
+  if (!agent) return null
+  const drafting = /^propose/.test(agent.tool)
+  return <div style={{ marginBottom: 'var(--space-6)' }}><Banner icon={<Icon name="robot" size={14} />} action="Disconnect" onAction={() => onDisconnect(agent.id)}
+    text={<><span className="d-dots"><i /><i /><i /><i /></span> {agent.name} is {drafting ? 'drafting a change' : 'reading the system'}: {agent.recent === 1 ? '1 call' : agent.recent + ' calls'} so far</>} /></div>
+}

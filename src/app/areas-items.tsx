@@ -94,9 +94,10 @@ export function Components(p: AreaProps) {
   const shown = all.filter(([id, item]) => matches(q, id, item.name, item.description))
   const usages = new Map(all.map(([id, item]) => [id, usageOf(p, item.name, mode)]))
   const onScreens = p.run?.captures.some(c => c.status === 'done') ? [...usages.values()].filter(u => u?.count).length : undefined
-  const line = [plural(all.length, 'component'), onScreens !== undefined ? onScreens + ' on your screens' : '', modes.length > 1 ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const line = [plural(all.length, 'component'), onScreens !== undefined ? onScreens + ' on your screens' : '', all.length && modes.length > 1 ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  // With none, no mode to show them in: "0 components" and no picker (sc-components-empty, build questions 16 Dec 23:00)
   return <Frame p={p}>{p.bar}
-    <PageHeadShim title="Components" line={line} acts={<ModePick modes={modes} mode={mode} setMode={setMode} />}
+    <PageHeadShim title="Components" line={line} acts={all.length ? <ModePick modes={modes} mode={mode} setMode={setMode} /> : undefined}
       tools={all.length ? <Toolbar placeholder="Search components" q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setEditing('component:new')} add="Add component" /> : undefined} />
     <div className="body">{shown.length
       ? <div className="ctiles">{shown.map(([id, item]) => <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>

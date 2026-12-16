@@ -112,6 +112,22 @@ try {
   await page.locator('.fb .ck:visible').last().click(); await page.waitForTimeout(1200)
   const tabs = await page.locator('.ckf [role=tab]').allInnerTexts()
   if ((await tab()).trim() !== 'Contrast' || !await rows()) failures.push('contrast only, from Color: Check opens on ' + JSON.stringify((await tab()).trim()) + ' of ' + JSON.stringify(tabs.map(t => t.replace(/\s+/g, ' '))) + ' with ' + await rows() + ' rows')
+  // sc-components-empty (States audit, 16 Dec 23:00): with no components, "0 components" and no mode picker
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(url + '/#/p/' + id + '/components'); await page.reload(); await page.waitForTimeout(1500)
+  const comp = await page.evaluate(() => ({ line: document.querySelector('.d-ph p')?.textContent, acts: document.querySelector('.d-ph .acts')?.children.length ?? 0, empty: document.querySelector('.d-empty')?.textContent }))
+  if (comp.line !== '0 components' || comp.acts || comp.empty !== 'No components yet.Add component') failures.push('sc-components-empty: ' + JSON.stringify(comp))
+  // sc-overview-agent (23:00 update): an outside agent at work shows on the Overview, above Needs you, and nowhere else
+  const now = new Date().toISOString()
+  writeFileSync(join(dataOf.get(url), 'agents.json'), JSON.stringify({ [join(home, 'Projects', 'count')]: { 'claude-code': { since: now, last: now, tool: 'read_system', count: 2, recent: [now, now] } } }))
+  await page.goto(url + '/#/p/' + id + '/overview'); await page.reload(); await page.waitForTimeout(4000)
+  const agentLine = await page.evaluate(() => { const b = [...document.querySelectorAll(".d-banner")].find(e => /so far/.test(e.textContent)); const needs = [...document.querySelectorAll('h2')].find(h => h.textContent === 'Needs you')
+    return b ? { text: b.innerText.replace(/\s+/g, ' ').trim(), inBody: !!b.closest('.body'), aboveNeeds: needs ? !!(b.compareDocumentPosition(needs) & Node.DOCUMENT_POSITION_FOLLOWING) : 'no Needs you' } : null })
+  if (!agentLine || agentLine.text !== 'Claude Code is reading the system: 2 calls so far Disconnect' || !agentLine.inBody || agentLine.aboveNeeds !== true) failures.push('sc-overview-agent: ' + JSON.stringify(agentLine))
+  for (const where of ['changes', 'color']) {
+    await page.goto(url + '/#/p/' + id + '/' + where); await page.waitForTimeout(3500)
+    if (await page.getByText(/calls? so far/).count()) failures.push('sc-overview-agent: the agent line also shows on ' + where)
+  }
 } catch (error) { failures.push(error.message.split('\n')[0]) }
 finally { await browser.close(); for (const server of servers) server.kill() }
 if (failures.length) { console.error(failures.map(f => '✗ ' + f).join('\n')); process.exit(1) }

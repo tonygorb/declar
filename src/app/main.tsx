@@ -30,7 +30,7 @@ import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf,
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, StartBlank, Overview, ProjectMenu, ProjectSettings, Projects, DeleteProject, Search, Trash, type Way } from './pages.tsx'
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
 import { areas, go, href, parse, settingsSlugs, useRoute, type Area, type Route } from './route.ts'
-import { CouldntOpen, EngineBanner, GitHubBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
+import { AgentAtWork, CouldntOpen, EngineBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
 import { AppShell, AreaBar, Mark, cx, AreaMenu, Conversation, DraftHead, EnginePicker, FloatBar, OpenCheck, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts, toast } from './shell.tsx'
 import './hub/components.css'
 import './overlay-scroll.ts'
@@ -732,7 +732,7 @@ function App() {
         <FloatBar checks="No findings" /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={homeLine(homeInfo, version(workspace)) ?? factsLine(workspace, isPublic)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized || conversation.busy} title={conversation.busy ? busyNote : undefined} onClick={askCheck}><Icon name="list-checks" size={14} />Check</button><button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button></>} />
-        <div className={cx('body', arrive && 'arrive')} onAnimationEnd={e => { if (e.target === e.currentTarget) setArrive(false) }}><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><GitHubBanner connections={isPublic ? undefined : connections} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{<Overview workspace={workspace} onReview={review} screens={screensCard(workspace.repo.id, imports)} findings={shownFindings(checker).length ? <FindingRows state={checker} onReview={review} /> : undefined}
+        <div className={cx('body', arrive && 'arrive')} onAnimationEnd={e => { if (e.target === e.currentTarget) setArrive(false) }}><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><AgentAtWork watch={watch} onDisconnect={agent => void disconnect(workspace.repo.id, agent)} />{<Overview workspace={workspace} onReview={review} screens={screensCard(workspace.repo.id, imports)} findings={shownFindings(checker).length ? <FindingRows state={checker} onReview={review} /> : undefined}
             flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = areaOfFinding(f); return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />}</div>
         <FloatBar checks={checker.label} /></>
       else if (draft && draftArea) {
@@ -749,7 +749,7 @@ function App() {
       const checkOf: Partial<Record<Area, string>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion' }
       // Color holds contrast: its count opens on Color, or on Contrast when only contrast fails; a filter Check has no tab for opens on All
       const openCheck = () => { setCheckArea(area === 'color' && ownFindings.length && !ownFindings.some(f => f.area === 'Color') ? 'Contrast' : checkOf[area]); go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }) }
-      page = <OpenCheck.Provider value={openCheck}><Notices repoId={workspace.repo.id} watch={watch} onReload={() => refresh()} onDisconnect={agent => void disconnect(workspace.repo.id, agent)} />{page}</OpenCheck.Provider>
+      page = <OpenCheck.Provider value={openCheck}><Notices repoId={workspace.repo.id} watch={watch} onReload={() => refresh()} />{page}</OpenCheck.Provider>
       const projectOver = <>
         {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}
         {/* One menu, two triggers, each with its own open state (13 Dec 21:21): only the one that opened it shows pressed */}

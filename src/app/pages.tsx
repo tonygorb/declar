@@ -105,7 +105,7 @@ export function Projects({ projects, trash = 0, onNew, context, onContext, renam
   /** The project whose menu is open, and how to open it: at the pointer, or under the ... when at is left out */ context?: string; onContext: (project: Project, at: { x: number; y: number } | undefined, from: HTMLElement) => void }) {
   const rowMenu = useRowMenu<Project>((project, at, card) => onContext(project, at, card.querySelector<HTMLElement>('.gt') ?? card))
   const head = <div className="prow"><h1>Projects</h1>{trash > 0 && <button className="d-btn quiet" onClick={() => go({ page: 'trash' })}><Icon name="trash" size={14} />Trash · {trash.toLocaleString('en-US')}</button>}</div>
-  if (!projects.length) return <div className="ppage">{head}<Empty icon="folder-simple" text="No projects yet." action="New project" onAction={onNew} /></div>
+  // With none, the same grid holding only New project (sc-projects-empty, build questions 16 Dec 23:10)
   return <div className="ppage">{head}<div className="pgrid prj">
     <button className="gcard new" onClick={onNew}><div className="gt"><Icon name="plus" size={20} /></div><b>New project</b><small>Blank, or from code, Figma, the Library or references</small></button>
     {projects.map(project => <div className={cx('gcard', context === project.id && 'is-hover')} key={project.id} style={{ position: 'relative' }}

@@ -749,7 +749,24 @@ try {
     if (await homeless.locator('.d-side .lbl', { hasText: 'Projects' }).count()) failures.push('Fresh run: the sidebar shows a Projects label with no projects')
     await homeless.goto(skipUrl + '/#/projects'); await homeless.waitForTimeout(1500)
     const empty = await homeless.evaluate(() => document.querySelector('main')?.innerText ?? '')
-    if (/Declar Starter|Example/.test(empty) || !/No projects yet\./.test(empty) || !await homeless.locator('main .d-empty button', { hasText: 'New project' }).count()) failures.push('Projects with none: ' + JSON.stringify(empty.slice(0, 80)) + ', not "No projects yet." with New project')
+    // sc-projects-empty (23:10): no Empty line, the same grid holding only the New project card
+    const cards = await homeless.locator('main .pgrid .gcard').evaluateAll(cs => cs.map(c => c.classList.contains('new') ? 'new' : 'project'))
+    if (/Declar Starter|Example|No projects yet/.test(empty) || cards.join() !== 'new') failures.push('Projects with none: ' + JSON.stringify(empty.slice(0, 80)) + ' with cards ' + JSON.stringify(cards) + ', not the grid with New project alone')
+    // sc-couldnt-open (23:10): a system file Declar can't read, its message in the middle of the page both ways, lines balanced
+    const broken = join(temp, 'broken'); mkdirSync(join(broken, '.declar'), { recursive: true })
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: broken })
+    writeFileSync(join(broken, '.declar/system.json'), JSON.stringify({ version: 2, name: 'broken', description: '', components: {}, guidelines: {}, tokens: { 'space.1': { type: 'dimension', value: { value: 4, unit: 'px' }, description: '' } } }))
+    const brokenId = await fetch(skipUrl + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: broken }) }).then(r => r.json()).then(r => r.repo?.id).catch(() => undefined)
+    // Then it breaks, as an edit outside Declar would
+    writeFileSync(join(broken, '.declar/system.json'), '{ not json')
+    if (brokenId) {
+      await homeless.goto(skipUrl + '/#/p/' + brokenId + '/overview'); await homeless.reload(); await homeless.waitForTimeout(2000)
+      const box = await homeless.evaluate(() => { const c = [...document.querySelectorAll('.center')].find(e => /Couldn’t/.test(e.textContent)); const page = c?.closest('.page') ?? document.querySelector('main'); if (!c) return null
+        const inner = c.firstElementChild.getBoundingClientRect(), p = page.getBoundingClientRect(), bar = page.querySelector('.d-pbar')?.getBoundingClientRect()
+        const top = bar ? bar.bottom : p.top
+        return { dx: Math.round((inner.left + inner.right) / 2 - (p.left + p.right) / 2), dy: Math.round((inner.top + inner.bottom) / 2 - (top + p.bottom - 64) / 2), wrap: getComputedStyle(c.firstElementChild).textWrap || getComputedStyle(c.firstElementChild).textWrapStyle } })
+      if (!box || Math.abs(box.dx) > 2 || Math.abs(box.dy) > 2 || !/balance/.test(box.wrap)) failures.push('sc-couldnt-open: the message is not centered both ways with balanced lines, ' + JSON.stringify(box))
+    } else failures.push('sc-couldnt-open: the broken repo didn’t open')
     // Outside agents is global (D106, sc-settings-agents): no project needed, no repo row, each agent "for every project". Connect
     // is one click and writes the agent's user settings: here the stand-in claude under the scratch HOME, never a real one
     await homeless.goto(skipUrl + '/#/settings/outside-agents'); await homeless.waitForTimeout(2000)
