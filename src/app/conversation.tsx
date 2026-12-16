@@ -1,7 +1,7 @@
 // The conversation and the composer, two windows on the left of a project (D015). Markup follows the design's Conversation
 // components (tools/components.py conversation()): your message, Declar's turn with one status line while it works,
 // "Done in 7s · see what I did" when it ends, change cards under the answer, one plain sentence when it fails.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import type { Proposal, System } from '../../shared/system.ts'
 import { Linked, Reply } from './reply.tsx'
@@ -216,12 +216,12 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     return run && index === lastAssistant && !redraft(run.text) ? 'Updating below' : undefined
   }
   const turns: ReactNode[] = messages.map((message, index) => {
-    // A sent message keeps the tokens it carried, as chips that can't be removed (sc-references-draft-revised)
-    if (message.role === 'user') return <div className="d-you" key={index}>{!!message.attached?.length && <div className="yc">{message.attached.map(name => {
+    // A sent message keeps the tokens it carried inline, on the text line before the words (build questions 15 Dec 23:20)
+    if (message.role === 'user') return <div className="d-you" key={index}>{message.attached?.map(name => {
       // A color token's chip keeps its swatch, read from the system shown (the draft's, before it is applied)
       const shownSystem = system ?? workspace.system, swatch = shownSystem.tokens[name]?.type === 'color' ? css(shownSystem, name) : undefined
-      return <span className="d-chip" key={name}>{swatch && <span className="d-sw" style={{ background: swatch }} />}{name}</span>
-    })}</div>}{message.rejected && <><span className="d-status no" style={{ font: 'inherit' }}>{message.rejected}</span>: </>}{message.items ? <ShownItems items={message.items} /> : <Linked text={message.text} links={referenceLinks(thread?.references)} />}</div>
+      return <Fragment key={name}><span className="d-tk">{swatch && <span className="d-sw" style={{ background: swatch }} />}{name}</span> </Fragment>
+    })}{message.rejected && <><span className="d-status no" style={{ font: 'inherit' }}>{message.rejected}</span>: </>}{message.items ? <ShownItems items={message.items} /> : <Linked text={message.text} links={referenceLinks(thread?.references)} />}</div>
     const showRun = last && last.thread === thread?.id && index === lastAssistant && !run
     const seconds = message.seconds ?? (showRun ? last.seconds : undefined)
     return <div className="d-turn" key={index}>

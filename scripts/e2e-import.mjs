@@ -228,8 +228,8 @@ try {
     // Sent, the message keeps the chip and its swatch (sc-references-draft-revised)
     await page.getByLabel(/Ask a follow-up|Message Declar/).first().fill('Make it stand out more')
     await page.getByRole('button', { name: 'Send' }).click()
-    await page.locator('.d-you .yc .d-chip').first().waitFor({ timeout: 10000 }).catch(() => {})
-    if (!await page.locator('.d-you .yc .d-chip .d-sw').count()) failures.push('A message sent with a draft token: its chip shows no swatch')
+    await page.locator('.d-you .d-tk').first().waitFor({ timeout: 10000 }).catch(() => {})
+    if (!await page.locator('.d-you .d-tk .d-sw').count()) failures.push('A message sent with a draft token: its chip shows no swatch')
     // D111: Declar fixes contrast inside its own draft before it shows. The stand-in drafts ink.muted at 3.9 on the page in
     // Dark; applied, Check finds no contrast pair, and the reply names none
     await page.waitForFunction(() => !document.querySelector('.d-status-line'), null, { timeout: 20000 }).catch(() => {})
