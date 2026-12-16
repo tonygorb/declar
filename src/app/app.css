@@ -468,3 +468,6 @@ button.d-tk { border: 0; cursor: pointer; }
 .pgrid.prj .gcard > small > .d-status:empty { vertical-align: 1px; margin-right: 6px; }
 /* A menu opened at the pointer shows no shortcut hints (build questions 16 Dec 21:50) */
 .d-menu.ctx .it > small, .d-menu.ctx .it > .sp { display: none; }
+/* Export's Modes select (sc-export-many-modes): an inset pill with a caret, opening a menu with a check on the one picked */
+.psr .msel { display: inline-flex; align-items: center; gap: var(--space-1-5); height: 28px; padding: 0 var(--space-2-5) 0 var(--space-3); border: 0; border-radius: 999px; background: var(--inset); color: var(--ink); font: inherit; cursor: pointer; }
+.psr .msel:focus-visible { outline: none; box-shadow: var(--focus); }

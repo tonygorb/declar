@@ -414,38 +414,56 @@ export function Export({ workspace, close }: { workspace: Workspace; close: () =
   const modes = system.modes && system.modes.length > 1 ? system.modes : []
   const [format, setFormat] = useState<'dtcg' | 'css' | 'figma'>('dtcg')
   const [mode, setMode] = useState('All')
+  const [picking, setPicking] = useState(false)
   const pending = workspace.proposals.some(item => item.status === 'pending')
-  const n = counts(workspace)
-  const includes = [n.color && plural(n.color, 'color'), n.typography && plural(n.typography, 'type token'), n.spacing && n.spacing + ' spacing', n.radius && n.radius + ' radius', n.elevation && n.elevation + ' elevation', n.motion && n.motion + ' motion'].filter(Boolean).join(', ')
+  // Up to two modes are named, more are counted (build questions 16 Dec 21:35): "One file, 9 modes as sets"
+  const named = modes.length > 2 ? plural(modes.length, 'mode') : modes.join(' and ')
+  const rest = modes.slice(1)
   const rows = [
-    { id: 'dtcg' as const, title: 'DTCG JSON', line: modes.length ? `One file, ${modes.join(' and ')} as sets (DTCG 2025.10)` : 'One file (DTCG 2025.10)', mark: <Tile icon="brackets-curly" color={tileColor.tokens} /> },
-    { id: 'css' as const, title: 'CSS variables', line: modes.length ? `:root for ${modes[0]}, ${modes.slice(1).map(m => `[data-theme="${m.toLowerCase()}"]`).join(', ')} for ${modes.slice(1).join(', ')}` : ':root', mark: <Tile icon="file-css" color={tileColor.code} /> },
+    { id: 'dtcg' as const, title: 'DTCG JSON', line: modes.length ? `One file, ${named} as sets (DTCG 2025.10)` : 'One file (DTCG 2025.10)', mark: <Tile icon="brackets-curly" color={tileColor.tokens} /> },
+    { id: 'css' as const, title: 'CSS variables', line: !modes.length ? ':root' : rest.length > 1 ? `:root for ${modes[0]}, [data-theme] for the other ${rest.length}` : `:root for ${modes[0]}, [data-theme="${rest[0].toLowerCase()}"] for ${rest[0]}`, mark: <Tile icon="file-css" color={tileColor.code} /> },
     { id: 'figma' as const, title: 'Figma variables', line: 'One file per mode, ready for Figma’s Import', mark: <Brand name="figma-color" size={18} /> }
   ]
-  // The local app saves into Downloads and offers Show in Finder (sc-export-done); the browser demo downloads through the browser
-  const download = (name: string, data: string) => {
-    if (isPublic) { const url = URL.createObjectURL(new Blob([data], { type: 'application/json;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); toast(<>Exported <b>{name}</b></>); return }
-    void api.saveExport(name, data).then(saved => toast(<>Exported <b>{saved.name}</b> to Downloads</>, { label: 'Show in Finder', run: () => void api.revealExport(saved.name) }), error => toast((error as Error).message))
+  // A file name slugs the mode: declar.dark-dimmed.tokens.json (21:35)
+  const slugOfMode = (m: string) => m.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  // The local app saves into Downloads and offers Show in Finder (sc-export-done); the browser demo downloads through the browser.
+  // Several files make one toast, "Exported 2 files to Downloads", whose Show in Finder reveals the first (sc-export-figma-done)
+  const save = async (files: Promise<{ name: string; data: string }>[]) => {
+    try {
+      const ready = await Promise.all(files)
+      if (isPublic) {
+        for (const { name, data } of ready) { const url = URL.createObjectURL(new Blob([data], { type: 'application/json;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }
+        toast(<>Exported <b>{ready.length === 1 ? ready[0].name : ready.length + ' files'}</b></>); return
+      }
+      const saved: { name: string }[] = []
+      for (const { name, data } of ready) saved.push(await api.saveExport(name, data))
+      toast(<>Exported <b>{saved.length === 1 ? saved[0].name : saved.length + ' files'}</b> to Downloads</>, { label: 'Show in Finder', run: () => void api.revealExport(saved[0].name) })
+    } catch (error) { toast((error as Error).message) }
   }
   const run = () => {
     const one = mode === 'All' ? undefined : mode
     const slug = system.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tokens'
-    if (format === 'css') {
-      download(slug + (one ? '.' + one.toLowerCase() : '') + '.css', writeCss(system, one))
-    } else if (format === 'dtcg') {
-      if (one) void exportFormat(system, 'json', one).then(text => download(slug + '.' + one.toLowerCase() + '.tokens.json', text))
-      else void exportFormat(system, modes.length ? 'resolver' : 'json').then(text => download(slug + (modes.length ? '.resolver.json' : '.tokens.json'), text))
-    } else for (const m of one ? [one] : modes.length ? modes : [undefined]) void exportFormat(system, 'json', m).then(text => download(slug + (m ? '.' + m.toLowerCase() : '') + '.tokens.json', text))
+    const file = (name: string, data: Promise<string> | string) => Promise.resolve(data).then(text => ({ name, data: text }))
+    if (format === 'css') void save([file(slug + (one ? '.' + slugOfMode(one) : '') + '.css', writeCss(system, one))])
+    else if (format === 'dtcg') void save([one ? file(slug + '.' + slugOfMode(one) + '.tokens.json', exportFormat(system, 'json', one))
+      : file(slug + (modes.length ? '.resolver.json' : '.tokens.json'), exportFormat(system, modes.length ? 'resolver' : 'json'))])
+    else void save((one ? [one] : modes.length ? modes : [undefined]).map(m => file(slug + (m ? '.' + slugOfMode(m) : '') + '.tokens.json', exportFormat(system, 'json', m))))
     close()
   }
+  // Modes is a select whenever there are 2 or more (21:45): "All modes" or the mode's name, its menu All modes first, then each
+  // mode, scrolling past about seven rows. The whole system is exported, so there is no Includes row (21:52).
+  const pick = (m: string) => { setMode(m); setPicking(false) }
+  const option = (m: string) => <button key={m} className="it" role="menuitemradio" aria-checked={mode === m} onClick={() => pick(m)}><span>{m === 'All' ? 'All modes' : m}</span><span className="sp" />{mode === m ? <Icon name="check" /> : <span style={{ width: 14 }} />}</button>
   return <Dialog title={`Export ${system.name}`} lede={`A copy of version ${version(workspace)} for other tools. The repo stays the source.`} icon="export" close={close}>
     <div className="dlab">Format</div>
     <div className="np" role="radiogroup">{rows.map(r => <button key={r.id} role="radio" aria-checked={format === r.id} className={cx('np-o', format === r.id && 'on')} onClick={() => setFormat(r.id)}>
       <span className="oi">{r.mark}</span><div><b>{r.title}</b><small>{r.line}</small></div><span className="rd" /></button>)}</div>
-    <div className="pss">
-      {!!modes.length && <div className="psr"><span>Modes</span><span className="v"><span className="two">{['All', ...modes].map(m => <button key={m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{m === 'All' ? (modes.length === 2 ? 'Both' : 'All') : m}</button>)}</span></span></div>}
-      <div className="psr"><span>Includes</span><span className="v"><span className="in">{includes || plural(Object.keys(system.tokens).length, 'token')}</span></span></div>
-    </div>
+    {!!modes.length && <div className="pss">
+      <div className="psr"><span>Modes</span><span className="v"><span style={{ position: 'relative', display: 'inline-flex' }}>
+        <button className="msel" aria-label="Modes" aria-haspopup="menu" aria-expanded={picking} onClick={() => setPicking(!picking)}>{mode === 'All' ? 'All modes' : mode}<Icon name="caret-down" size={12} /></button>
+        {picking && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 34, zIndex: 5, width: 220, maxHeight: 236, overflow: 'auto' }} close={() => setPicking(false)}>
+          {option('All')}<div className="sep" />{modes.map(option)}</Popover>}</span></span></div>
+    </div>}
     <div className="acts">{pending && <span className="enote">The pending change isn’t included.</span>}<button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn primary" onClick={run}>Export…</button></div>
   </Dialog>
 }

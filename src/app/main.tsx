@@ -113,6 +113,8 @@ function App() {
   const [context, setContext] = useState<{ id: string; name: string; at?: { x: number; y: number }; row: HTMLElement; card?: boolean }>()
   /** The Projects card whose name is edited in place (sc-projects-rename) */
   const [renaming, setRenaming] = useState<string>()
+  /** Export from a Projects card: its dialog over Projects, which stays (build questions 16 Dec 21:45, sc-projects-export) */
+  const [exporting, setExporting] = useState<Workspace>()
   // A menu item that needs the project open (Rename, Project settings, Export): it opens once that project has loaded
   const [after, setAfter] = useState<{ id: string; overlay: Overlay }>()
   const [newWay, setNewWay] = useState<Way>()
@@ -508,6 +510,7 @@ function App() {
       onDuplicated={(repo, proposal) => { close(); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: proposal.id }) }} />}
     {overlay === 'references' && projectsRead && <ReferencesDialog initial={into} seed={seed} close={() => { setSeed([]); close() }} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
     {files.dialog && projectsRead && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
+    {exporting && <Export workspace={exporting} close={() => setExporting(undefined)} />}
     {overlay === 'connect-app' && workspace && <ConnectApp workspace={workspace} thread={conversation.thread?.id} close={close} onExport={() => setOverlay('export')}
       onLinked={() => { setOverlay(''); void conversation.reload(); loadHome() }} onSaid={() => { void conversation.reload(); loadHome() }}
       onMoved={project => { setOverlay(''); void loadProjects(); go({ page: 'project', id: project, area: 'overview' }) }}
@@ -519,7 +522,7 @@ function App() {
       onRename={() => { if (context.card) { setRenaming(context.id); return } setAfter({ id: context.id, overlay: 'rename' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
       onSettings={() => { setAfter({ id: context.id, overlay: 'settings' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
       onReveal={() => void api.reveal(context.id)}
-      onExport={() => { setAfter({ id: context.id, overlay: 'export' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
+      onExport={() => { if (context.card) { void api.workspace(context.id).then(setExporting, e => toast((e as Error).message)); return } setAfter({ id: context.id, overlay: 'export' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
       onRemove={() => void remove(context.id, context.name)} />}
   </>
   // Each way in opens its own first step (D043), which chooses its folder (#209, #210, 13 Dec): code and Check at the Import
