@@ -141,8 +141,9 @@ function FixRows({ fix }: { fix: FixOrigin }) {
   const rows = one ? fix.areas[0].findings.map(f => ({ key: f.id, icon: areaIcon[fix.areas[0].area], title: f.title, sub: f.sub, items: [] as { id: string; title: string; sub: string }[] }))
     : fix.areas.map(a => ({ key: a.area, icon: areaIcon[a.area], title: a.area + ' · ' + plural(a.findings.length, 'finding'), sub: a.lines ? plural(a.lines, 'line') + ' in ' + plural(a.files, 'file') + ' read their tokens' : plural(a.tokens, 'token') + (a.tokens === 1 ? ' gets a value' : ' get values') + ' that read in the modes they fail', items: a.findings }))
   return <div className="pfl">
-    {rows.map(row => <div className="pfw" key={row.key}><div className="pf"><span className="pi"><Icon name={row.icon ?? 'warning'} size={14} /></span><b title={row.title}>{row.title}</b><small title={row.sub}>{row.sub}</small>
-      {row.items.length > 0 && <button className="cv cvb" aria-label={open === row.key ? 'Hide findings' : 'Show findings'} aria-expanded={open === row.key} onClick={() => setOpen(open === row.key ? '' : row.key)}><Icon name={open === row.key ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
+    {/* A collapsible row toggles anywhere on it; the chevron shows the state (build questions 16 Dec 19:25) */}
+    {rows.map(row => <div className="pfw" key={row.key}><div className={cx('pf', row.items.length > 0 && 'tap')} onClick={row.items.length > 0 ? () => setOpen(open === row.key ? '' : row.key) : undefined}><span className="pi"><Icon name={row.icon ?? 'warning'} size={14} /></span><b title={row.title}>{row.title}</b><small title={row.sub}>{row.sub}</small>
+      {row.items.length > 0 && <button className="cv cvb" aria-label={open === row.key ? 'Hide findings' : 'Show findings'} aria-expanded={open === row.key} onClick={event => { event.stopPropagation(); setOpen(open === row.key ? '' : row.key) }}><Icon name={open === row.key ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
       {open === row.key && <div className="pfx"><div className="ckev">{row.items.map(item => <div className="row" key={item.id}><span>{item.title}</span><span /><span className="dim">{item.sub}</span></div>)}</div></div>}</div>)}
     {fix.left.map(item => <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name={areaIcon[item.area] ?? 'warning'} size={14} /></span><b title={item.title}>Left for you: {item.title}</b><small>No single fix. Declar asked in the conversation</small></div></div>)}
   </div>
@@ -164,8 +165,8 @@ function ScaleRows({ scale, workspace, proposal, applied }: { scale: Scale; work
   const [first, last] = [scale.tokens[0], scale.tokens[scale.tokens.length - 1]]
   const rows = [{ key: 'tokens', icon: 'text-aa', title: plural(scale.tokens.length, 'new token') + ' in Typography', sub: first[0] + ' ' + dim(first[1]) + (scale.tokens.length > 1 ? ' to ' + last[0] + ' ' + dim(last[1]) : '') },
     { key: 'code', icon: 'code', title: plural(scale.lines, 'line') + ' in ' + plural(scale.files, 'file'), sub: 'Each font-size reads its token' }]
-  return <div className="pfl">{rows.map(row => <div className="pfw" key={row.key}><div className="pf"><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.title}</b><small title={row.sub}>{row.sub}</small>
-    <button className="cv cvb" aria-label={open === row.key ? 'Hide' : 'Show'} aria-expanded={open === row.key} onClick={() => setOpen(open === row.key ? '' : row.key)}><Icon name={open === row.key ? 'caret-up' : 'caret-down'} size={12} /></button></div>
+  return <div className="pfl">{rows.map(row => <div className="pfw" key={row.key}><div className="pf tap" onClick={() => setOpen(open === row.key ? '' : row.key)}><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.title}</b><small title={row.sub}>{row.sub}</small>
+    <button className="cv cvb" aria-label={open === row.key ? 'Hide' : 'Show'} aria-expanded={open === row.key} onClick={event => { event.stopPropagation(); setOpen(open === row.key ? '' : row.key) }}><Icon name={open === row.key ? 'caret-up' : 'caret-down'} size={12} /></button></div>
     {open === row.key && <div className="pfx"><ChangeRows workspace={workspace} proposal={{ ...proposal, changes: proposal.changes.filter(c => (c.kind === 'code') === (row.key === 'code')) }} applied={applied} /></div>}</div>)}</div>
 }
 
@@ -196,14 +197,18 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
   const stage = useMemo(() => scaleOf(proposal) ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
   const reverts = proposal.revertOf ? workspace.proposals.find(p => p.id === proposal.revertOf) : undefined
+  const one = proposal.changes.length === 1 && proposal.changes[0].kind === 'token' && !proposal.before[0] ? proposal.changes[0] : undefined
+  const added = !!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': ')
   return <>
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} acts={acts} />
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
     {bar && <ChangeBar>{acts}</ChangeBar>}
     <div className="body">
       {stale && <StaleBanner onRedraft={onRedraft} />}
-      {stage && (stage.now || stage.after) && <CompareStage stage={stage} applied={applied} />}
-      <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>
+      {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
+          -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value */}
+      {stage && stage.now !== undefined && (stage.now || stage.after) && <CompareStage stage={stage} applied={applied} />}
+      {!added && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
       <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : touches(proposal)}</small></h2>
         {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}

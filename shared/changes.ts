@@ -4,6 +4,8 @@
 import { contrastPairs, ratioText, roleOf, type Pair } from './contrast.ts'
 import { applyChanges, modesOf, resolveToken, tokenValue, valueIn, type Change, type Proposal, type System, type Token } from './system.ts'
 import { isAlias, valueText } from './tokens.ts'
+import { areaOf } from './check.ts'
+import { fontKey, type FontSource } from './edits.ts'
 
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 
@@ -44,7 +46,7 @@ export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: 
     if (change.kind === 'token') {
       const now = before as Token | null, next = change.value
       const icon = (next ?? now)?.type === 'color' ? 'circle-half' : (next ?? now)?.type === 'typography' || (next ?? now)?.type === 'fontFamily' ? 'text-aa' : 'square'
-      if (!now && next) return { icon, name: change.id, what: 'New · ' + valuesLine(system, next, change.id), kind: change.kind, index }
+      if (!now && next) return { icon, name: change.id, what: 'New · ' + newLine(system, next, change.id), kind: change.kind, index }
       if (now && !next) return { icon, name: change.id, what: 'Removed · was ' + valuesLine(system, now), kind: change.kind, index }
       if (!now || !next) return { icon, name: change.id, what: 'Nothing changes', kind: change.kind, index }
       const modes = modesOf(system)
@@ -95,6 +97,24 @@ export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: 
 export const list = (items: string[]) => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0] ?? ''
 /** What a token gets in modes new to the system: "a brand_b_light value", or a plain list "a value in white, g10, g90 and g100" (recheck 96b6286, 4) */
 export const modeValue = (newModes: string[]) => newModes.length === 1 ? 'a ' + newModes[0] + ' value' : newModes.length ? 'a value in ' + list(newModes) : 'a new mode value'
+/** A new token's row (4.12 Add token frames): a text style by its parts; a font by where it comes from; a value the Add dialog
+ *  took per mode and that is the same in each, "in Light and Dark" (sc-change-new-size); otherwise its values. */
+function newLine(system: Pick<System, 'modes' | 'settings'>, token: Token, id: string) {
+  const value = token.value as unknown
+  if (token.type === 'typography' && !isAlias(value)) {
+    const parts = value as Record<string, unknown>
+    const part = (type: Parameters<typeof valueText>[0], sub: unknown) => isAlias(sub) ? sub.slice(1, -1) : type === 'dimension' && (sub as { value: number }).value === 0 ? '0' : valueText(type, sub, key => key)
+    return [part('fontFamily', parts.fontFamily), part('dimension', parts.fontSize), part('fontWeight', parts.fontWeight), 'line height ' + part('number', parts.lineHeight), 'letter spacing ' + part('dimension', parts.letterSpacing)].join(', ')
+  }
+  const source = (token.extensions?.[fontKey] as { source?: FontSource } | undefined)?.source
+  if (token.type === 'fontFamily' && source && !isAlias(value)) {
+    const name = [value as string | string[]].flat()[0]
+    return name + (source === 'mac' ? ', installed on this Mac · falls back to system-ui' : ', from ' + (source === 'google' ? 'Google Fonts' : 'Fontshare') + ' · the exported CSS loads it')
+  }
+  const line = valuesLine(system, token, id), modes = modesOf(system)
+  const perMode = areaOf(id, token) === 'Typography'
+  return perMode && !isAlias(value) && modes.length > 1 && modes.every(m => shown(token, m) === shown(token, modes[0])) && line === shown(token, modes[0]) ? line + ' in ' + list(modes) : line
+}
 function valuesLine(system: Pick<System, 'modes' | 'settings'>, token: Token, id?: string) {
   const modes = modesOf(system)
   const one = modes.length < 2 || modes.every(m => shown(token, m) === shown(token, modes[0]))

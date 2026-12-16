@@ -294,3 +294,20 @@ a.ctile:hover { background: var(--inset); }
 .fb .segm .lst { max-height: 248px; overflow: auto; display: grid; gap: 1px; scrollbar-width: none; -webkit-mask-image: linear-gradient(#000 85%, transparent); mask-image: linear-gradient(#000 85%, transparent); }
 .phone .fb .segw { position: static; transform: none; min-width: 0; max-width: calc(100% - 132px); }
 .phone .fb .segw .seg { max-width: 100%; }
+
+/* 4.12 Typography Add token: the font family field (a button that opens the font picker), the sample line, and the picker
+   (Components › Overlays "Font picker"; sc-typography-add-family) */
+.d-dialog .fl2 .in.fbtn { width: 100%; border: 0; text-align: left; color: var(--ink); cursor: pointer; min-width: 0; }
+.d-dialog .fl2 .in.fbtn > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-dialog .fl2 .in .ph { color: var(--ink-3); } .d-dialog .fl2 .in .sp { flex: 1; }
+.d-dialog .fl2 .in.fbtn:focus-visible { outline: none; box-shadow: var(--focus); }
+.d-dialog .tsamp { border-radius: var(--r-inner); background: var(--window); padding: var(--space-3) var(--space-4); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--sans); }
+.d-picker.fpk .top input.q { border: 0; outline: 0; background: none; font: var(--type-body); color: var(--ink); min-width: 0; padding: 0; }
+.d-picker.fpk .top input.q::placeholder { color: var(--ink-4); }
+.d-picker.fpk .d-tabs { padding: var(--space-1-5) var(--space-1-5) 0; }
+.d-picker.fpk .d-tabs button { height: var(--control); padding: 0 12px; border: 0; background: none; border-radius: var(--r-pill); display: grid; place-items: center; font: var(--type-label-strong); color: var(--ink-3); cursor: pointer; }
+.d-picker.fpk .d-tabs button.on { background: var(--window); color: var(--ink); }
+.d-picker.fpk .list { max-height: 264px; overflow: auto; }
+.d-picker.fpk .it { width: 100%; border: 0; background: none; text-align: left; color: var(--ink); font: var(--type-body); cursor: pointer; }
+.d-picker.fpk .it:hover, .d-picker.fpk .it:focus-visible { background: var(--hover); outline: none; }
+.d-picker.fpk .it .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

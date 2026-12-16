@@ -57,6 +57,8 @@ const local = (repo: string) => isExample(repo) && !isPublic
 
 export const api = {
   boot: (): Promise<Boot> => request('/api/boot'),
+  /** The font picker's families: Google Fonts, Fontshare, this Mac (server/fonts.ts) */
+  fonts: (): Promise<{ google: string[]; fontshare: string[]; mac: string[]; load: boolean }> => request('/api/fonts'),
   workspace: (repo: string): Promise<Workspace> => local(repo) ? Promise.resolve(example()) : request(scope(repo)),
   open: (path: string) => request<Workspace>('/api/workspace/open', { path }),
   /** sc-library-duplicate-update: what Duplicate would update in a folder that holds an older release, or null */

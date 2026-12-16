@@ -104,7 +104,16 @@ export function editTokenDraft(system: System, key: string, edit: TokenEdit): Dr
   return draft
 }
 
-export type NewToken = { key: string; type: TokenType; description: string; values: Record<string, string> }
+/** Where a font family token's font comes from (build questions 16 Dec 17:45, 20:50 answer): kept in $extensions, so the
+ *  exported CSS loads a Google Fonts or Fontshare family; a Mac's own font is written with the system-ui fallback */
+export type FontSource = 'google' | 'fontshare' | 'mac'
+export const fontKey = 'org.declar.font'
+export const typographyParts = [['fontFamily', 'Font family', 'fontFamily'], ['fontSize', 'Font size', 'dimension'], ['fontWeight', 'Font weight', 'fontWeight'], ['lineHeight', 'Line height', 'number'], ['letterSpacing', 'Letter spacing', 'dimension']] as const
+export type NewToken = { key: string; type: TokenType; description: string; values: Record<string, string>
+  /** A text style's five parts, each a value or a {token} (typography: one value for every mode) */ parts?: Record<string, string>
+  /** A font family picked from Google Fonts, Fontshare or this Mac */ font?: FontSource
+  /** What a size or number is for in type (a font size named size.display is Typography whatever its name) */ role?: FontRole }
+export type FontRole = 'fontSize' | 'lineHeight' | 'letterSpacing'
 
 /** The draft for a new token. Every mode needs a value, or reads the first mode's when it is left empty. */
 export function addTokenDraft(system: System, input: NewToken): Draft {
@@ -113,12 +122,29 @@ export function addTokenDraft(system: System, input: NewToken): Draft {
   if (Object.hasOwn(system.tokens, key)) fail(key + ' already exists.')
   const values: Record<string, unknown> = {}
   const modes = modesOf(system).length ? modesOf(system) : ['']
+  // A text style: its five parts, the same in every mode (sc-typography-add-style)
+  if (input.type === 'typography') {
+    const value: Record<string, unknown> = {}
+    for (const [part, label, type] of typographyParts) {
+      const text = input.parts?.[part] ?? ''
+      try { value[part] = parseValue(type, text) } catch (error) { fail(label + ': ' + (text.trim() ? (error as Error).message : 'enter a value or a token.')) }
+      const ref = isAlias(value[part]) ? (value[part] as string).slice(1, -1) : undefined
+      if (ref && !system.tokens[ref]) fail(label + ': there is no token ' + ref + '.')
+    }
+    const token = { type: 'typography', value, description: input.description.trim() } as Token
+    const draft: Draft = { title: 'Add ' + key, rationale: key + ': ' + valueToText(token) + '.', changes: [{ kind: 'token', id: key, value: token }] }
+    applyChanges(system, draft.changes)
+    return draft
+  }
   for (const mode of modes) {
     const text = input.values[mode] ?? ''
     if (!text.trim() && mode !== modes[0]) continue
     try { values[mode] = parseValue(input.type, text) } catch (error) { fail((mode ? mode + ': ' : '') + (error as Error).message) }
   }
-  const token = withValues({ type: input.type, value: values[modes[0]], description: input.description.trim() } as Token, system, values)
+  // A font on this Mac only falls back to system-ui where the app doesn't ship it (sc-typography-add-family-mac-filled)
+  if (input.type === 'fontFamily' && input.font === 'mac') for (const mode of Object.keys(values)) values[mode] = [...[values[mode] as string | string[]].flat().filter(name => name !== 'system-ui'), 'system-ui']
+  const base = { type: input.type, value: values[modes[0]], description: input.description.trim(), ...(input.type === 'fontFamily' && input.font ? { extensions: { [fontKey]: { source: input.font } } } : input.role ? { extensions: { [fontKey]: { role: input.role } } } : {}) } as Token
+  const token = withValues(base, system, values)
   const draft: Draft = { title: 'Add ' + key, rationale: key + ': ' + modes.map(mode => (mode ? mode + ' ' : '') + valueToText(token, mode || undefined)).join(', ') + '.', changes: [{ kind: 'token', id: key, value: token }] }
   applyChanges(system, draft.changes)
   return draft

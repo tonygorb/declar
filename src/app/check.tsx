@@ -219,13 +219,15 @@ export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBus
         <button className="d-btn on-window" disabled={state.running} onClick={() => void state.start(false, true)}>Try again</button></div></div>)}{shown.map(f => {
         const pending = state.pendingFix(f)
         const label = pending ? 'Review fix' : f.action
-        return <div className="pfw fr" key={f.id}><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b title={f.title}>{f.title}</b><small title={f.sub}>{f.sub}</small>
+        // The whole row shows where, except a button in it (build questions 16 Dec 19:25)
+        const where = f.kind !== 'missing-source' ? (event: React.MouseEvent) => { if (!(event.target as Element).closest('button:not(.cv), a, input')) setOpen(open === f.id ? '' : f.id) } : undefined
+        return <div className="pfw fr" key={f.id}><div className={cx('pf', where && 'tap')} onClick={where}><span className="pi"><Icon name="warning" size={14} /></span><b title={f.title}>{f.title}</b><small title={f.sub}>{f.sub}</small>
           {/* Every contrast finding offers Make it readable first; Disabled only follows on de-emphasized text (design, 14 Dec 01:47) */}
           {f.kind === 'contrast' && !pending ? <><button className="d-btn on-window" disabled={busy === f.id} onClick={() => handsOff(f) ? onAsk(readableAsk(f), ['token:' + f.token]) : void act(f, 'readable')}>Make it readable</button>
             {f.asks && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f, 'disabled')}>Disabled only</button>}</>
             : label && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f)}>{label}</button>}
           {f.kind === 'missing-source' && <FindIt finding={f} workspace={workspace} onAsk={onAsk} />}
-          {f.kind !== 'missing-source' && <button className="cv cvb" aria-label={open === f.id ? 'Hide where' : 'Show where'} aria-expanded={open === f.id} onClick={() => setOpen(open === f.id ? '' : f.id)}><Icon name={open === f.id ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
+          {f.kind !== 'missing-source' && <button className="cv cvb" aria-label={open === f.id ? 'Hide where' : 'Show where'} aria-expanded={open === f.id} onClick={event => { event.stopPropagation(); setOpen(open === f.id ? '' : f.id) }}><Icon name={open === f.id ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
           {open === f.id && <div className="pfx"><Evidence finding={f} /></div>}</div>
       })}</div>}
       {(area === 'All' || area === 'Contrast') && <QuietPairs pairs={run.unconfirmed ?? []} />}

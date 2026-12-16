@@ -2,12 +2,14 @@
 // and Add mode dialogs. Saving never writes the repo: it drafts a pending change, the same proposal an agent's edit is, which the
 // person then applies in Changes.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { addModeDraft, addTokenDraft, componentDraft, editTokenDraft, guidelineDraft, isEditable, parseValue, valueToText, type ComponentFields } from '../../shared/edits.ts'
+import { addModeDraft, addTokenDraft, componentDraft, editTokenDraft, guidelineDraft, isEditable, parseValue, typographyParts, valueToText, type ComponentFields, type FontRole, type FontSource } from '../../shared/edits.ts'
+import { list } from '../../shared/changes.ts'
 import { contrastPairs, ratioText } from '../../shared/contrast.ts'
-import { applyChanges, cssName, modesOf, type Draft, type System, type Token } from '../../shared/system.ts'
-import { valueText } from '../../shared/tokens.ts'
+import { applyChanges, cssName, modesOf, resolveToken, type Draft, type System, type Token } from '../../shared/system.ts'
+import { valueText, type TokenType } from '../../shared/tokens.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
+import { FontField, ownFont } from './fonts.tsx'
 import { Icon } from './icons.tsx'
 import { emptyIcon } from './pages.tsx'
 import { Spotlight, type Shown } from './spotlight.tsx'
@@ -290,9 +292,14 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
   const { system } = workspace
   const modes = modesOf(system)
   const columns = modes.length ? modes : ['']
-  const types = area === 'color' ? ['color' as const] : area === 'typography' ? ['fontFamily' as const, 'fontWeight' as const] : ['dimension' as const]
+  // Typography takes six kinds (build questions 16 Dec 19:25, sc-typography-add-types): a text style first, then its parts
+  const types = area === 'color' ? ['color'] : area === 'typography' ? typeKinds.map(([kind]) => kind) : ['dimension']
   const groups = [...new Set(tokensIn(system, area).map(([key]) => key.includes('.') ? key.slice(0, key.indexOf('.')) : '').filter(Boolean))]
-  const [type, setType] = useState(types[0])
+  const [kind, setKind] = useState(types[0])
+  const [, type, role] = typeKinds.find(([k]) => k === kind) ?? [kind, kind as TokenType, undefined]
+  const [parts, setParts] = useState<Record<string, string>>({})
+  const [font, setFont] = useState<FontSource>()
+  const families = useMemo(() => Object.entries(system.tokens).filter(([, token]) => token.type === 'fontFamily').map(([k]) => k), [system])
   const [group, setGroup] = useState('')
   const [making, setMaking] = useState(false)  // typing a new group's name instead of picking one
   const [name, setName] = useState('')
@@ -301,14 +308,21 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
   const [busy, setBusy] = useState(false)
   const key = (group ? group + '.' : '') + name.trim()
   const attempt = useMemo(() => {
-    try { return { draft: addTokenDraft(system, { key, type, description: '', values }), error: '' } } catch (e) { return { draft: undefined, error: name.trim() || Object.values(values).some(Boolean) ? (e as Error).message : '' } }
-  }, [system, key, type, values, name])
+    try { return { draft: addTokenDraft(system, { key, type, description: '', values, parts, font, role }), error: '' } } catch (e) { return { draft: undefined, error: name.trim() || Object.values(values).some(Boolean) || Object.values(parts).some(Boolean) ? (e as Error).message : '' } }
+  }, [system, key, type, values, name, parts, font, role])
   // Say what is wrong once a value is in, or the name is taken; an empty form is not an error
-  const shownError = Object.values(values).some(value => value.trim()) || /already exists/.test(attempt.error) ? attempt.error : ''
+  const shownError = (type === 'typography' ? Object.values(parts).filter(v => v.trim()).length === typographyParts.length : Object.values(values).some(value => value.trim())) || /already exists/.test(attempt.error) ? attempt.error : ''
   const title = area === 'color' ? 'Add color token' : area === 'typography' ? 'Add typography token' : 'Add ' + area + ' token'
-  const holder = type === 'color' ? 'Pick a color or a token' : type === 'dimension' ? '12px' : type === 'fontWeight' ? '500' : 'Geist, system-ui'
+  const holder = type === 'color' ? 'Pick a color or a token' : role === 'letterSpacing' ? '0' : type === 'dimension' ? (role === 'fontSize' ? '16px' : '12px') : type === 'number' ? '1.5' : type === 'fontWeight' ? '500' : 'Geist, system-ui'
   const pick = (mode: string) => type === 'color' ? swatchOf(system, values[mode] ?? '', mode || undefined) : undefined
-  const pretty = (value: string) => ({ fontFamily: 'Font family', fontWeight: 'Font weight' } as Record<string, string>)[value] ?? value
+  const pretty = (value: string) => typeKinds.find(([k]) => k === value)?.[3] ?? value
+  // The sample line (sc-typography-add-style, -size, -family-filled): the font as it is drawn
+  const cssOf = (text: string | undefined, t: TokenType) => { const ref = /^\{(.+)\}$/.exec(text?.trim() ?? '')?.[1]; try { return ref ? valueText(t, resolveToken(system.tokens, ref).value, k => k, true) : text?.trim() ? valueText(t, parseValue(t, text), k => k, true) : undefined } catch { return undefined } }
+  const sample: React.CSSProperties | undefined = type === 'typography' ? { fontFamily: cssOf(parts.fontFamily, 'fontFamily') ?? 'var(--sans)', fontSize: cssOf(parts.fontSize, 'dimension'), fontWeight: cssOf(parts.fontWeight, 'fontWeight') as React.CSSProperties['fontWeight'], lineHeight: cssOf(parts.lineHeight, 'number'), letterSpacing: cssOf(parts.letterSpacing, 'dimension') }
+    : type === 'fontFamily' && values[columns[0]] ? { fontFamily: ownFont(values[columns[0]]), fontSize: 20 }
+    : role === 'fontSize' && cssOf(values[columns[0]], 'dimension') ? { fontSize: cssOf(values[columns[0]], 'dimension'), lineHeight: 1.1, maskImage: 'linear-gradient(90deg, #000 80%, transparent)', WebkitMaskImage: 'linear-gradient(90deg, #000 80%, transparent)' } : undefined
+  const fontNote = type === 'fontFamily' && values[columns[0]] && font ? font === 'mac' ? values[columns[0]] + ' is installed on this Mac, not served from the web. Your app shows it only where it ships the font files; elsewhere it falls back to system-ui.'
+    : 'From ' + (font === 'google' ? 'Google Fonts' : 'Fontshare') + '. Declar keeps the source, so the exported CSS loads it.' : undefined
   // Once a value is in, a text or ring color is measured on every surface, as in the panel
   const pairs = useMemo(() => { try { return attempt.draft && type === 'color' ? contrastPairs(applyChanges(system, attempt.draft.changes)).filter(pair => pair.fg === key) : [] } catch { return [] } }, [attempt.draft, system, key, type])
   const groupLabel = (g: string) => g[0].toUpperCase() + g.slice(1)
@@ -321,20 +335,34 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
           extra={{ label: 'New group…', onPick: () => { setMaking(true); setGroup('') } }} />}</div>
       <label className="fl2"><small>Name</small><div className="in">{group && <span className="pre">{group}.</span>}<input value={name} onChange={event => { setName(event.target.value); setError('') }} placeholder="name" aria-label="Name" spellCheck={false} /></div></label>
     </div>
-    {types.length > 1 && <div className="fl2"><small>Type</small><Select label="Type" value={type} onChange={value => { setType(value); setValues({}); setError('') }} options={types.map(t => ({ value: t, label: pretty(t) }))} /></div>}
-    <div className={cx('mv', columns.length === 1 ? 'n1' : 'nm')}>{columns.map(mode => <label className="fl2" key={mode}><small>{mode || 'Value'}</small>
+    {types.length > 1 && <div className="fl2"><small>Type</small><Select label="Type" value={kind} onChange={value => { setKind(value); setValues({}); setParts({}); setFont(undefined); setError('') }} options={types.map(t => ({ value: t, label: pretty(t) }))} /></div>}
+    {type === 'typography' ? <>{[[0, 2], [2, 4], [4, 5]].map(([from, to]) => <div className="mv" key={from}>{typographyParts.slice(from, to).map(([part, label]) => part === 'fontFamily'
+      ? <FontField key={part} label={label} placeholder="Pick a font or a token" tokens={families} value={parts.fontFamily ? /^\{(.+)\}$/.test(parts.fontFamily) ? { name: parts.fontFamily, token: parts.fontFamily.slice(1, -1) } : { name: parts.fontFamily } : undefined}
+        onPick={picked => { setParts({ ...parts, fontFamily: picked.token ? '{' + picked.token + '}' : picked.name }); setError('') }} />
+      : <label className="fl2" key={part}><small>{label}</small><div className="in"><input value={parts[part] ?? ''} aria-label={label} spellCheck={false} placeholder={({ fontSize: '16px', fontWeight: '400', lineHeight: '1.5', letterSpacing: '0' } as Record<string, string>)[part]}
+        onChange={event => { setParts({ ...parts, [part]: event.target.value }); setError('') }} /></div></label>)}{to - from === 1 && <span />}</div>)}</>
+    : <div className={cx('mv', columns.length === 1 ? 'n1' : 'nm')}>{columns.map((mode, index) => type === 'fontFamily'
+      ? <FontField key={mode} label={mode || 'Value'} placeholder={index ? 'Same as ' + columns[0] : 'Pick a font'} quiet={index > 0 && !values[mode]} value={values[mode] ? { name: values[mode] } : undefined}
+        onPick={picked => { setValues({ ...values, [mode]: picked.name }); if (!index) setFont(picked.source); setError('') }} />
+      : <label className="fl2" key={mode}><small>{mode || 'Value'}</small>
       <div className="in">{type === 'color' && <span className="esw" style={pick(mode) ? { background: pick(mode) } : undefined} />}
         <input value={values[mode] ?? ''} onChange={event => { setValues({ ...values, [mode]: event.target.value }); setError('') }} spellCheck={false} aria-label={mode || 'Value'}
-          placeholder={mode && mode !== columns[0] ? 'Same as ' + columns[0] : holder} /></div></label>)}</div>
+          placeholder={mode && mode !== columns[0] ? 'Same as ' + columns[0] : holder} /></div></label>)}</div>}
+    {sample && <div className="tsamp" style={sample}>{role === 'fontSize' ? 'The quick brown fox' : 'The quick brown fox jumps over the lazy dog'}</div>}
+    {type === 'typography' && <p className="note">Each part takes a value or a token. A text style is the same in {list(columns.filter(Boolean)) || 'every mode'}.</p>}
+    {fontNote && <p className="note">{fontNote}</p>}
     {pairs.length > 0 && <><div className="lbl" style={{ font: 'var(--type-label)', color: 'var(--ink-3)' }}>Contrast · {pairs[0].kind !== 'text' ? 'a ' + pairs[0].kind + ' needs 3' : 'text needs ' + pairs[0].need}</div>
       <div className="ctr2 cols" style={{ '--n': columns.length } as React.CSSProperties}><span className="h" />{columns.map(mode => <span className="h n" key={mode}>{mode}</span>)}
         {pairs.map(pair => <PairRow key={pair.bg} pair={pair} columns={columns} />)}</div></>}
-    <p className="note">{area === 'color' ? 'Contrast on each surface shows once a value is in. ' : ''}Saving makes a change you review.</p>
+    {area !== 'typography' && <p className="note">{area === 'color' ? 'Contrast on each surface shows once a value is in. ' : ''}Saving makes a change you review.</p>}
     {(error || shownError) && <p className="d-err">{error || shownError}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
       <button className="d-btn primary" disabled={!attempt.draft || busy} onClick={() => void save(workspace, attempt.draft, saved, setError, setBusy)}>Save as change</button></div>
   </Dialog>
 }
+
+const typeKinds: [string, TokenType, FontRole | undefined, string][] = [['style', 'typography', undefined, 'Text style'], ['family', 'fontFamily', undefined, 'Font family'], ['weight', 'fontWeight', undefined, 'Font weight'],
+  ['size', 'dimension', 'fontSize', 'Font size'], ['line', 'number', 'lineHeight', 'Line height'], ['letter', 'dimension', 'letterSpacing', 'Letter spacing']]
 
 // ---------- Add mode (more.add_mode): every token gets a value in the new mode, starting from another mode's
 export function AddModeDialog({ workspace, close, saved }: { workspace: Workspace; close: () => void; saved: (change?: string) => Promise<void> }) {

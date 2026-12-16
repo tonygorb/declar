@@ -47,8 +47,10 @@ export const isFontSizeKey = (key: string) => fontSizeName.test(key) || (/^typog
  *  CSS and Figma names write words: Root-Font-Size, outline-width); everything else is Other. One rule for every
  *  Overview, receipt, count and Check. When words of two areas are in one path, Typography wins, then Radius (letterSpacing is
  *  Typography, borderRadius is Radius). */
-export function areaOf(key: string, token: Pick<Token, 'type'>): Area {
+export function areaOf(key: string, token: Pick<Token, 'type'> & { extensions?: Token['extensions'] }): Area {
   if (token.type === 'color') return 'Color'
+  // A size, line height or letter spacing added as type keeps that in its $extensions (4.12, sc-typography-add-size)
+  if (token.extensions?.['org.declar.font']) return 'Typography'
   if (token.type === 'typography' || token.type === 'fontFamily' || token.type === 'fontWeight') return 'Typography'
   if (token.type === 'shadow') return 'Elevation'
   if (token.type === 'duration' || token.type === 'cubicBezier' || token.type === 'transition') return 'Motion'

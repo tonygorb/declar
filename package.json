@@ -40,6 +40,7 @@
     "react-docgen": "8.0.5",
     "react-dom": "^19.2.0",
     "react-markdown": "^10.1.0",
+    "unifont": "1.1.0",
     "zod": "^4.3.0"
   },
   "devDependencies": {

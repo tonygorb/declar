@@ -828,8 +828,8 @@ const block = (selector: string, lines: string[], indent = '') => indent + selec
  */
 export function writeCss(system: System, only?: string) {
   // One mode alone (Export): every token on :root with that mode's value
-  if (only) return block(':root', declarations(system, modesOf(system)[0] === only ? undefined : only, true)) + settingBlocks(system)
-  let css = block(':root', declarations(system))
+  if (only) return fontImports(system) + block(':root', declarations(system, modesOf(system)[0] === only ? undefined : only, true)) + settingBlocks(system)
+  let css = fontImports(system) + block(':root', declarations(system))
   for (const mode of modesOf(system).slice(1)) {
     const lines = declarations(system, mode)
     if (!lines.length) continue
@@ -837,6 +837,22 @@ export function writeCss(system: System, only?: string) {
     if (modeSlug(mode) === 'dark') css += '\n@media (prefers-color-scheme: dark) {\n' + block(':root:not([data-theme]), [data-theme="system"]', lines, '  ') + '}\n'
   }
   return css + settingBlocks(system)
+}
+// A font family picked from Google Fonts or Fontshare (its $extensions org.declar.font) is loaded by the exported CSS, first,
+// as @import must be (build questions 16 Dec 20:50 answer): Google's css2 API and Fontshare's v2 css API
+function fontImports(system: System) {
+  const lines = new Set<string>()
+  for (const token of Object.values(system.tokens)) {
+    const source = (token.extensions?.['org.declar.font'] as { source?: string } | undefined)?.source
+    if (token.type !== 'fontFamily' || (source !== 'google' && source !== 'fontshare')) continue
+    for (const value of [token.value, ...Object.values(token.modes ?? {})]) {
+      const name = [value as string | string[]].flat()[0]
+      if (typeof name !== 'string' || /^\{/.test(name)) continue
+      lines.add(source === 'google' ? '@import url("https://fonts.googleapis.com/css2?family=' + encodeURIComponent(name).replace(/%20/g, '+') + '&display=swap");'
+        : '@import url("https://api.fontshare.com/v2/css?f[]=' + name.toLowerCase().replace(/\s+/g, '-') + '@400&display=swap");')
+    }
+  }
+  return lines.size ? [...lines].join('\n') + '\n\n' : ''
 }
 // Each setting's context where its source applies it (D075; Primer: `@media (pointer: coarse)`), with the values it gives
 function settingBlocks(system: System) {
