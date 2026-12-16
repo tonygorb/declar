@@ -126,10 +126,9 @@ export function ImportDialog({ state, onStarted }: { state: FileImport; onStarte
     </div>
     {read && read.kind === 'fig' ? <Banner icon="x-circle" text="Declar can’t read this .fig file yet. Export the variables from Figma as JSON and drop that instead." action="Choose another file" onAction={() => picker.current?.click()} />
       : read && !read.tokens ? <Banner icon="x-circle" text={'Declar found no tokens in ' + read.name + ': nothing in it has a value Declar can read as a color, size or font.'} action="Choose another file" onAction={() => picker.current?.click()} />
-      : read && <p className="isum">{read.summary}</p>}
+      : null}
     <div className="dlab">Into</div>
     <SourceRow choice={choice} />
-    <div className="pnote"><Icon name="arrow-right" size={14} /><span>Next, you review every token. Nothing is saved until you apply.</span></div>
     {(error || choice.error) && <p className="d-err">{error || choice.error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={state.close}>Cancel</button>
       <button className="d-btn primary" disabled={!ready} onClick={() => void go()}>Review tokens</button></div>

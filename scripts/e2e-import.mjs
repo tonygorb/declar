@@ -3,7 +3,7 @@
 // and Skip screens first, then apply. Each after a reload too. Runs the built app (npm run build:local first) on a scratch
 // Mac with two repos that have CSS tokens and no dev script. Needs Google Chrome.  node scripts/e2e-import.mjs
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -53,6 +53,14 @@ for (const theme of ['white', 'g10', 'g90', 'g100']) for (const part of ['theme'
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, part + '.tokens.json'), JSON.stringify({ [part + '-' + theme + '-background']: { $type: 'color', $value: '#' + (theme.length * 111111).toString(16).slice(0, 6).padEnd(6, '0') } }))
 }
+// D110 and sc-code-import-nothing: a repo with only a Tailwind 3 config, and one with nothing Declar reads
+for (const [name, files] of [['shop', { 'tailwind.config.js': 'module.exports = { theme: { extend: {} } }\n' }], ['landing', { 'index.html': '<h1>Hi</h1>\n' }]]) {
+  const path = join(home, 'Projects', name)
+  mkdirSync(path, { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name }))
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(path, file), text)
+}
 writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
 const port = 4440 + Math.floor(Math.random() * 50)
 const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH: join(root, 'tests/fixtures/bin') + ':' + process.env.PATH }
@@ -73,11 +81,19 @@ const expectReply = async (page, label) => {
     if (!(await page.getByRole('button', { name: 'Publish version 1' }).count())) failures.push(where + ': no Publish version 1')
   }
 }
-const importRepo = async (page, name) => {
+const codeDialog = async (page, name) => {
+  // The folder list shows the six touched last (.git's time): bring this one to the top
+  const now = new Date(); utimesSync(join(home, 'Projects', name, '.git'), now, now)
   await page.goto(url + '/#/'); await page.waitForTimeout(800)
   await page.getByText('Import from code').first().click(); await page.waitForTimeout(600)
   if ((await page.locator('[role="dialog"] .repo b').innerText()) !== name) { await page.locator('[role="dialog"] .repo button').click(); await page.waitForTimeout(300); await page.getByRole('button', { name: new RegExp('^' + name) }).first().click() }
   await page.waitForTimeout(1200)
+  // No summary line and no helper note (build questions 23:35, 23:50): only a line that needs you
+  if (await page.locator('[role="dialog"] .pnote').count()) failures.push(name + ': the Import from code dialog has a helper note')
+}
+const importRepo = async (page, name) => {
+  await codeDialog(page, name)
+  if (await page.locator('[role="dialog"] .isum').count()) failures.push(name + ': the Import from code dialog has a summary line')
   // The dialog names the repo only; the files Declar read show in the import's result (sc-code-import, sc-new-project-existing)
   if (await page.locator('[role="dialog"] .pfiles').count()) failures.push(name + ': the Import from code dialog lists files')
   await page.getByRole('button', { name: 'Import', exact: true }).click()
@@ -134,6 +150,23 @@ try {
   if (!/I’d bring them in as/.test(await conversation(page))) failures.push('Applied with the question open: the import’s summary is missing')
   const said = await conversation(page)
   if (said.indexOf('I’d bring them in as') > said.indexOf('Applied, as version 1.')) failures.push('Applied with the question open: the summary comes after the Applied reply')
+  // sc-code-import-uptodate: Import into a system that already has every token is the dialog's red line
+  {
+    await codeDialog(page, 'apply-first')
+    await page.getByRole('button', { name: 'Import', exact: true }).click(); await page.waitForTimeout(1500)
+    const red = await page.locator('[role="dialog"] .isum.jerr').innerText().catch(() => '')
+    if (red.trim() !== 'The system already has every token in app.css.') failures.push('Up to date: the dialog reads ' + JSON.stringify(red) + ', not the red line sc-code-import-uptodate draws')
+    if (await page.locator('[role="dialog"] .d-err').count()) failures.push('Up to date: the dialog also shows a d-err line')
+    await page.getByRole('button', { name: 'Cancel' }).click(); await page.waitForTimeout(300)
+  }
+  // sc-code-import-tailwind (D110) and sc-code-import-nothing: the banner names the file or says nothing was found; Import stays off
+  for (const [name, text] of [['shop', 'tailwind.config.js isn’t read yet. Declar reads colors, sizes and fonts from CSS variables and tokens files.'], ['landing', 'Declar found no colors, sizes or fonts to bring in from this repo.']]) {
+    await codeDialog(page, name)
+    const banner = await page.locator('[role="dialog"] .d-banner').innerText().catch(() => '')
+    if (!banner.includes(text) || !banner.includes('Choose another way')) failures.push(name + ': the banner reads ' + JSON.stringify(banner))
+    if (!(await page.getByRole('button', { name: 'Import', exact: true }).isDisabled())) failures.push(name + ': Import is on')
+    await page.getByRole('button', { name: 'Cancel' }).click(); await page.waitForTimeout(300)
+  }
   // Skip screens first, then apply
   await importRepo(page, 'skip-first')
   await page.getByRole('button', { name: 'Skip screens' }).click(); await page.waitForTimeout(1500)
@@ -363,6 +396,7 @@ try {
       await dup.getByRole('button', { name: 'Duplicate' }).last().click(); await dup.locator('.d-dialog .dlab').first().waitFor({ timeout: 10000 }).catch(() => {})
       const weight = await dup.locator('.d-dialog .dlab').first().evaluate(e => getComputedStyle(e).fontWeight).catch(() => '')
       if (weight !== '500') failures.push('Duplicate dialog: "Into" is weight ' + weight + ', not 500 as sc-library-duplicate draws it')
+      if (await dup.locator('.d-dialog .dupsum, .d-dialog .dupnote').count()) failures.push('Duplicate dialog: a summary or helper note shows; sc-library-duplicate draws none')
       await dup.close()
     }
     // D108 (build questions 15 Dec 22:10): an open question Apply waits on keeps its text where it was asked, loses its buttons

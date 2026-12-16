@@ -4,7 +4,7 @@
 // doesn't have yet. It never suggests merging values, near-identical or not: those are Check's findings (D092). Everything Declar keeps about a run sits in its data folder.
 import { previewOf, type Preview } from '../shared/preview.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { check, typeSizesIn, type Finding } from '../shared/check.ts'
@@ -231,6 +231,7 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
 // A token with one mode Declar can't read is a token, that mode kept as written (D091): counted once, as importCounts counts it
 export const comeIn = (result: { tokens: Record<string, unknown>; unread?: Record<string, unknown> }) => Object.keys(result.tokens).length + Object.keys(result.unread ?? {}).filter(key => !(key in result.tokens)).length
 export type Scan = { /** A JavaScript tokens package and how its read went (D097): the dialog's sentence, or its red line with Try again */ js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string }
+  /** A Tailwind 3 config at the repo's root, when nothing else is read (D110) */ tailwind?: string
   file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string; summary?: string; /** The other files read, after the source */ files?: string[]
   /** What Check finds once the import is applied, for the first run's result (sc-first-run-done: "2 findings to look at in the project") */ findings?: number
   /** Every color value the source writes, each theme's too: the way step's "holds 39 colors" and the result's "Read <file> · 39 colors" */ colorValues?: number }
@@ -244,7 +245,9 @@ export function scan(repo: Repo): Scan {
   const missing = tried.find(item => !item.installed), failed = tried.find(item => item.installed && 'error' in item)
   const state: Scan['js'] = best?.kind === 'js' ? { name: best.js!.name, state: 'read' } : failed && failed.installed && 'error' in failed ? { name: failed.name, state: 'failed', reason: failed.error }
     : missing && !best ? { name: missing.name, state: 'missing' } : undefined
-  if (!best) return { colors: 0, tokens: 0, modes: [], issues: [], dev, ...(state ? { js: state } : {}), ...(state?.state === 'missing' ? { summary: 'Found ' + state.name + ', but it isn’t installed yet. Declar asks before installing it.' } : {}) }
+  // D110: a Tailwind 3 config isn't read yet; when nothing else is, the dialog names the file
+  const tailwind = best || state ? undefined : ['js', 'ts', 'cjs', 'mjs'].map(ext => 'tailwind.config.' + ext).find(name => existsSync(join(repo.path, name)))
+  if (!best) return { colors: 0, tokens: 0, modes: [], issues: [], dev, ...(tailwind ? { tailwind } : {}), ...(state ? { js: state } : {}), ...(state?.state === 'missing' ? { summary: 'Found ' + state.name + ', but it isn’t installed yet. Declar asks before installing it.' } : {}) }
   const { result } = importRead(best, {})
   const colors = Object.values(result.tokens).filter(token => token.type === 'color').length
   const modes = result.modes ?? best.modes

@@ -35,11 +35,11 @@ export function CodeImportDialog({ initial, close, onImport }: { initial?: Repo;
     {/* No source-file row here (sc-code-import, sc-new-project-existing): the files Declar read show in the import's result */}
     {/* D097: a JavaScript package that couldn't be read is one red line; anything else in the folder still comes in */}
     {scan?.js?.state === 'failed' && <p className="isum jerr"><Icon name="x-circle" size={14} /><span>Couldn’t read {scan.js.name}: {scan.js.reason}.</span></p>}
-    {scan && (scan.summary ? <p className="isum">{scan.summary}</p>
-      : scan.js?.state === 'failed' ? null : <Banner icon="warning" text="Declar found no colors, sizes or fonts to bring in from this repo." action="Choose another way" onAction={close} />)}
-    {!scan?.js && <div className="pnote"><Icon name="arrow-right" size={14} /><span>{repo?.held ? 'This repo has a system. Declar drafts the import as a change to version ' + repo.held + '; nothing is overwritten.'
-      : 'Next, Declar asks before it runs the app to capture its screens. Nothing is saved until you apply.'}</span></div>}
-    {error && <p className="d-err">{error}</p>}
+    {/* No summary line and no helper note (build questions 23:35, 23:50): only what needs you. The next step lists everything */}
+    {scan?.js?.state === 'missing' ? <p className="isum">{scan.js.name} isn’t installed yet.</p>
+      : scan && !scan.file && !scan.js && <Banner icon="warning" text={scan.tailwind ? scan.tailwind + ' isn’t read yet. Declar reads colors, sizes and fonts from CSS variables and tokens files.' : 'Declar found no colors, sizes or fonts to bring in from this repo.'} action="Choose another way" onAction={close} />}
+    {/* Nothing new (sc-code-import-uptodate): the dialog's red line, as D097's */}
+    {error && (/already has every token/.test(error) ? <p className="isum jerr"><Icon name="x-circle" size={14} /><span>{error}</span></p> : <p className="d-err">{error}</p>)}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
       {scan?.js?.state === 'failed' && !scan.file ? <button className="d-btn primary" onClick={() => setTries(n => n + 1)}>Try again</button>
         : <button className="d-btn primary" disabled={!repo || !(scan?.file || scan?.js?.state === 'missing') || busy} onClick={go}>Import</button>}</div>

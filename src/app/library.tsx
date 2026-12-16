@@ -12,7 +12,7 @@ import { api } from '../api.ts'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import './library.css'
 import { Icon, RepoTile, Tile, tileColor } from './icons.tsx'
-import { areaOf, counts, firstSummary, keptText, plural, type Kept } from './model.ts'
+import { areaOf, counts, keptText, plural, type Kept } from './model.ts'
 import type { Area } from './route.ts'
 import { Overview } from './pages.tsx'
 import { ChangeBar, Dialog, cx, useCompact, useEdgeCut } from './shell.tsx'
@@ -66,8 +66,6 @@ export function LibraryPage({ items, onDuplicate }: { items?: LibraryItem[]; onD
 export function DuplicateDialog({ entry, initial, close, onDuplicated }: { entry: LibraryEntry; initial?: Repo; close: () => void; onDuplicated: (repo: Repo, proposal: Proposal) => void }) {
   const choice = useRepoChoice(initial)
   const [busy, setBusy] = useState(false)
-  const { counts } = entry
-  const themes = entry.modes.length > 1 ? ' in ' + entry.modes.length + ' themes' : ''
   // A folder that already holds an older release of this system gets the update dialog (sc-library-duplicate-update, approved
   // 13 Dec 22:00): Update Primer in ui, what changes, Review update
   const [update, setUpdate] = useState<{ path: string; from: string; to: string; changes: number; added: number; unchanged: number }>()
@@ -101,9 +99,6 @@ export function DuplicateDialog({ entry, initial, close, onDuplicated }: { entry
     </>}>
     <div className="dlab">Into</div>
     <SourceRow choice={choice} release={up ? entry.name + ' ' + up.from : undefined} />
-    {up ? <p className="dupsum">{plural(up.changes, 'token')} {up.changes === 1 ? 'changes' : 'change'} and {up.added.toLocaleString('en-US')} {up.added === 1 ? 'is' : 'are'} new. {up.unchanged.toLocaleString('en-US')} stay the same.</p>
-      : <p className="dupsum">{firstSummary(counts, themes)} Only the tokens come along, not components.</p>}
-    <p className="dupnote">{up ? 'Next, you review each change and can keep any token as it is. Nothing is saved until you apply.' : 'Next, you review every token. Nothing is saved until you apply.'}</p>
     {choice.error && <p className="d-err">{choice.error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn primary" disabled={!choice.repo || busy} onClick={() => void run()}>{up ? 'Review update' : 'Duplicate'}</button></div>
   </Dialog>

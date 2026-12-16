@@ -25,6 +25,8 @@ const repo = name => {
     'action.primary': color('#304EE2', '#3452E2'), 'action.text': color('#2D47BD', '#AEBDFF'), 'action.focus': { type: 'color', value: '{action.primary}', description: '' } } }))
   return path
 }
+// E2E_SIZE=WxH runs every journey at another window size (the flow's stress pass)
+const size = process.env.E2E_SIZE ? Object.fromEntries(process.env.E2E_SIZE.split('x').map((v, i) => [i ? 'height' : 'width', Number(v)])) : { width: 1440, height: 900 }
 const failures = []
 const browser = await chromium.launch({ channel: 'chrome' })
 const servers = []
@@ -43,7 +45,7 @@ async function serve(extra = {}) {
 const post = (url, path, body) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json())
 async function open(url, name, area = 'color/tokens') {
   const opened = await post(url, '/api/workspace/open', { path: repo(name) })
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  const page = await browser.newPage({ viewport: size })
   await page.goto(url + '/#/p/' + opened.repo.id + '/' + area); await page.waitForTimeout(1200)
   return { page, id: opened.repo.id }
 }
@@ -166,7 +168,7 @@ try {
     const groups = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet', 'kilo', 'lima']
     writeFileSync(join(path, '.declar/system.json'), JSON.stringify({ version: 2, name: 'many-groups', description: '', components: {}, guidelines: {}, tokens: Object.fromEntries(groups.map(g => [g + '.one', { type: 'color', value: hex('#336699'), description: '' }])) }))
     const opened = await post(url, '/api/workspace/open', { path })
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const page = await browser.newPage({ viewport: size })
     await page.goto(url + '/#/p/' + opened.repo.id + '/color/tokens'); await page.waitForTimeout(1500)
     const bar = async () => (await page.locator('.fb .seg button').allInnerTexts()).map(t => t.trim())
     const first = await bar()

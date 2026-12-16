@@ -78,7 +78,7 @@ export const api = {
   installTools: () => request<{ opened: boolean }>('/api/install-tools', {}),
   models: (q: string) => request<{ opencode: string[]; ollama: string[]; providers?: string[] }>('/api/models?q=' + encodeURIComponent(q)),
   signIn: (tool: Provider | 'github', install?: boolean) => request<{ command: string; opened: boolean }>('/api/sign-in', { tool, ...(install ? { install } : {}) }),
-  scan: (repo: string) => request<{ file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[]; kind?: string; findings?: number; colorValues?: number; js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string } }>(scope(repo) + '/scan'),
+  scan: (repo: string) => request<{ tailwind?: string; file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[]; kind?: string; findings?: number; colorValues?: number; js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string } }>(scope(repo) + '/scan'),
   adopt: (repo: string) => request<Workspace['proposals'][number]>(scope(repo) + '/adopt', {}),
   forget: (id: string) => request('/api/forget', { id }),
   trash: (id: string) => request('/api/trash', { id }),
