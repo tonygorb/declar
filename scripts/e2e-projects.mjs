@@ -49,11 +49,13 @@ async function serve() {
 const post = (url, path, body) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json())
 
 try {
-  for (const width of [1440, 390]) {
+  for (const asked of [1440, 390]) {
     const { url, data } = await serve()
-    const id = (await post(url, '/api/workspace/open', { path: repo('declar-' + width) })).repo.id
+    const id = (await post(url, '/api/workspace/open', { path: repo('declar-' + asked) })).repo.id
     await post(url, '/api/workspace/' + id + '/draft', { title: 'Soft action', rationale: 'Softer.', changes: [{ kind: 'token', id: 'action.soft', value: color('#EEF0FF', '#333E66') }] })
-    const page = await browser.newPage({ viewport: width === 390 ? { width: 390, height: 844 } : { width: 1440, height: 900 } })
+    const page = await browser.newPage({ viewport: asked === 390 ? { width: 390, height: 844 } : { width: 1440, height: 900 } })
+    // Under E2E_SIZE a phone-sized window runs the phone flow: rows have no … menu there, and the layout is the phone's
+    const width = page.viewportSize().width < 600 ? 390 : asked
     page.setDefaultTimeout(15000); shot = page
     const at = what => what + ' at ' + width
     await page.goto(url + '/#/projects'); await page.waitForTimeout(1500)
@@ -89,7 +91,7 @@ try {
     await page.keyboard.type('Declar UI'); await page.keyboard.press('Enter')
     await card.locator(':scope > b', { hasText: 'Declar UI' }).waitFor()
     expect(same(before.slice(0, 1), (await boxes()).slice(0, 1)), at('sc-projects-renamed: nothing moves once saved'))
-    const saved = JSON.parse(readFileSync(join(home, 'Projects', 'declar-' + width, '.declar/system.json'), 'utf8'))
+    const saved = JSON.parse(readFileSync(join(home, 'Projects', 'declar-' + asked, '.declar/system.json'), 'utf8'))
     expect(saved.name === 'Declar UI' && saved.description === 'Kept.', at('sc-projects-renamed: system.json has the name and keeps the rest, ' + JSON.stringify([saved.name, saved.description])))
     if (width === 1440) expect(await page.locator('nav').getByText('Declar UI', { exact: true }).count() > 0, at('sc-projects-renamed: the sidebar takes the new name'))
 
@@ -98,9 +100,9 @@ try {
     const dir = join(data, 'workspaces', id)
     mkdirSync(join(dir, 'captures'), { recursive: true })
     writeFileSync(join(dir, 'captures', 'p0-light.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64'))
-    writeFileSync(join(dir, 'import.json'), JSON.stringify({ thread: 't', started: new Date().toISOString(), status: 'done', steps: [], folder: join(home, 'Projects', 'declar-' + width), url: 'http://localhost:4999/',
+    writeFileSync(join(dir, 'import.json'), JSON.stringify({ thread: 't', started: new Date().toISOString(), status: 'done', steps: [], folder: join(home, 'Projects', 'declar-' + asked), url: 'http://localhost:4999/',
       captures: [{ id: 'p0-light', name: 'Overview', path: '/', mode: 'Light', status: 'done', file: 'p0-light.png', pixels: 'a'.repeat(64), marks: { title: 'Overview', tokens: [], components: [], findings: [] } }], questions: [], changes: [], source: { file: 'styles.css', kind: 'css', tokens: 0, colors: 0, modes: [] } }))
-    writeFileSync(join(home, 'Projects', 'declar-' + width, '.declar/review.json'), JSON.stringify({ version: 1, screens: [{ path: '/', mode: 'Light', approved: { pixels: 'a'.repeat(64), at: new Date().toISOString() } }] }))
+    writeFileSync(join(home, 'Projects', 'declar-' + asked, '.declar/review.json'), JSON.stringify({ version: 1, screens: [{ path: '/', mode: 'Light', approved: { pixels: 'a'.repeat(64), at: new Date().toISOString() } }] }))
     await page.goto(url + '/#/p/' + id + '/overview'); await page.reload(); await page.waitForTimeout(1800)
     if (width === 390) { const tab = page.getByRole('tab', { name: 'Page' }); if (await tab.count()) { await tab.click(); await page.waitForTimeout(400) } }
     const cards = await page.evaluate(() => [...document.querySelectorAll('.ovg2.ovm .ovk')].filter(e => e.offsetParent).map(e => e.querySelector('b').textContent + '|' + e.querySelector('small').textContent))

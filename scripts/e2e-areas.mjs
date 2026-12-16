@@ -53,10 +53,12 @@ async function serve() {
 const post = (url, path, body) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json())
 
 try {
-  for (const width of [1440, 390]) {
+  for (const asked of [1440, 390]) {
     const url = await serve()
-    const id = (await post(url, '/api/workspace/open', { path: repo('type-' + width) })).repo.id
-    const page = await browser.newPage({ viewport: width === 390 ? { width: 390, height: 844 } : { width: 1440, height: 900 } })
+    const id = (await post(url, '/api/workspace/open', { path: repo('type-' + asked) })).repo.id
+    const page = await browser.newPage({ viewport: asked === 390 ? { width: 390, height: 844 } : { width: 1440, height: 900 } })
+    // Under E2E_SIZE a phone-sized window runs the phone flow: rows have no … menu there, and the layout is the phone's
+    const width = page.viewportSize().width < 600 ? 390 : asked
     page.setDefaultTimeout(15000); shot = page
     const at = what => what + ' at ' + width
     const dialog = page.locator('.d-dialog')

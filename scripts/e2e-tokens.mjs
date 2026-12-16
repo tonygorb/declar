@@ -49,10 +49,12 @@ async function serve() {
 const post = (url, path, body) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json())
 
 try {
-  for (const width of [1440, 390]) {
+  for (const asked of [1440, 390]) {
     const url = await serve()
-    const id = (await post(url, '/api/workspace/open', { path: repo('tok-' + width) })).repo.id
-    const page = await browser.newPage({ viewport: width === 390 ? { width: 390, height: 844 } : { width: 1440, height: 900 } })
+    const id = (await post(url, '/api/workspace/open', { path: repo('tok-' + asked) })).repo.id
+    const page = await browser.newPage({ viewport: asked === 390 ? { width: 390, height: 844 } : { width: 1440, height: 900 } })
+    // Under E2E_SIZE a phone-sized window runs the phone flow: rows have no … menu there, and the layout is the phone's
+    const width = page.viewportSize().width < 600 ? 390 : asked
     page.setDefaultTimeout(15000); shot = page
     const at = what => what + ' at ' + width
     const tokens = async () => { await page.goto(url + '/#/p/' + id + '/color/tokens'); await page.waitForTimeout(1200); if (width === 390) { const tab = page.getByRole('tab', { name: 'Page' }); if (await tab.count()) await tab.click() } }
@@ -90,7 +92,10 @@ try {
       expect((await swatches()).join() === '12,12', at('sc-change-edit-token: a 12px swatch before each color, ' + (await swatches()).join()))
       await tokens()
       const kept = await page.locator('.pt .tr', { has: page.locator('[title="action.soft"]') }).first().innerText()
-      expect(/2C3555/i.test(kept) && !/333E66/i.test(kept), at('sc-entry-edit: the table keeps the old value until applied, ' + JSON.stringify(kept)))
+      // Under 900px the table shows a pending edit inline, old struck through then new (33b95e8); wider, only the old value
+      const inline = page.viewportSize().width < 900
+      const struck = await page.locator('.pt .tr', { has: page.locator('[title="action.soft"]') }).first().locator('s, del, .rm, [style*="line-through"]').count()
+      expect(/2C3555/i.test(kept) && (inline ? /333E66/i.test(kept) : !/333E66/i.test(kept)), at('sc-entry-edit: the table keeps the old value until applied, ' + JSON.stringify(kept) + (inline ? ' (inline pending under 900px, ' + struck + ' struck)' : '')))
     }
 
     if (width === 390) {

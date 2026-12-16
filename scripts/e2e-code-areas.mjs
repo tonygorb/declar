@@ -65,7 +65,8 @@ try {
       await page.goto(url + '/#/p/' + id + '/' + area); await page.waitForTimeout(1200)
       if (width === 390) { const tab = page.getByRole('tab', { name: 'Page' }); if (await tab.count()) await tab.click() }
       await page.getByRole('button', { name: button }).click()
-      await page.getByRole('heading', { name: title }).waitFor()
+      // page.waitForFunction, not locator.waitFor: under E2E_SIZE a locator with no match yet would open the conversation
+      await page.waitForFunction(t => [...document.querySelectorAll('h1, h2, h3')].some(h => h.textContent.trim() === t), title, { timeout: 20000 })
       const read = async () => page.evaluate(() => ({
         why: document.querySelector('.why')?.innerText.trim(), count: document.querySelector('h2.s small')?.textContent,
         rows: [...document.querySelectorAll('.pfl .pf')].map(r => r.querySelector('b').textContent + ' ' + (r.querySelector('small').title || r.querySelector('small').textContent)),
@@ -76,7 +77,7 @@ try {
       expect(JSON.stringify(seen.rows) === JSON.stringify(rows), at(frame + ': rows ' + JSON.stringify(seen.rows)))
       step = frame + '-applied'
       await page.getByRole('button', { name: 'Apply change' }).first().click()
-      await page.getByRole('button', { name: 'Revert' }).first().waitFor()
+      await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Revert'), null, { timeout: 20000 })
       const done = await read(), line = await page.locator('.d-ph').innerText()
       expect(/Applied/.test(line) && /version \d+/.test(line) && /not published yet/.test(line), at(frame + '-applied: stays on the change page, Applied, ' + JSON.stringify(line)))
       expect(done.why === why && JSON.stringify(done.rows) === JSON.stringify(rows), at(frame + '-applied: the page still reads as before, ' + JSON.stringify(done.rows)))

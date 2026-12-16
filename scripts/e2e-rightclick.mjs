@@ -73,34 +73,46 @@ try {
     await page.mouse.click(x, y, { button: 'right' }); await page.waitForTimeout(350)
     const viaRight = await items(), where = await page.locator('.d-menu').last().boundingBox()
     expect(viaMore.length > 0 && JSON.stringify(viaMore) === JSON.stringify(viaRight), kind + ': the same items, ' + JSON.stringify([viaMore, viaRight]))
-    expect(Math.abs(where.x - x) <= 1 && Math.abs(where.y - y) <= 1, kind + ': at the pointer, ' + JSON.stringify([where.x, where.y, x, y]))
+    // A corner sits at the pointer: below and to the right, or flipped above or to the left where the window has no room
+    const near = (a, b) => Math.abs(a - b) <= 1
+    expect((near(where.x, x) || near(where.x + where.width, x)) && (near(where.y, y) || near(where.y + where.height, y)), kind + ': at the pointer, ' + JSON.stringify([where.x, where.y, where.width, where.height, x, y]))
     expect(await hints() === 0, kind + ': no shortcut hints')
     return async check => { await check?.(); await page.keyboard.press('Escape'); await page.waitForTimeout(200) }
   }
 
-  await page.goto(url + '/#/p/' + id + '/color/tokens'); await page.waitForTimeout(1200)
-  const token = page.locator('.pt .tr:visible', { has: page.locator('[title="action.soft"]') }).first()
-  await (await compare('token row', token, token.getByRole('button', { name: 'More for action.soft' })))(async () => {
-    expect(await token.evaluate(r => getComputedStyle(r).backgroundColor) === hover, 'token row: keeps its hover fill while the menu is open')
-  })
+  // Token rows have no … menu on a phone (the Table hides .rowmore there), so nothing to right-click under a phone-sized E2E_SIZE
+  const phone = page.viewportSize().width < 600
+  if (!phone) {
+    await page.goto(url + '/#/p/' + id + '/color/tokens'); await page.waitForTimeout(1200)
+    const token = page.locator('.pt .tr:visible', { has: page.locator('[title="action.soft"]') }).first()
+    await (await compare('token row', token, token.getByRole('button', { name: 'More for action.soft' })))(async () => {
+      expect(await token.evaluate(r => getComputedStyle(r).backgroundColor) === hover, 'token row: keeps its hover fill while the menu is open')
+    })
+  }
 
   await page.goto(url + '/#/projects'); await page.waitForTimeout(1200)
   const card = page.locator('.gcard:not(.new)', { has: page.locator('b', { hasText: /^tokens$/ }) })
   await (await compare('Projects card', card, card.getByRole('button', { name: /^More for / }), { x: 60, y: 0.3 }))()
-  const side = page.locator('nav .pj', { hasText: 'tokens' }).first()
-  step = 'sidebar project'
-  const sb = await side.boundingBox()
-  await side.click({ button: 'right', position: { x: 20, y: sb.height / 2 } }); await page.waitForTimeout(350)
-  const sideItems = await items(), sideAt = await page.locator('.d-menu').last().boundingBox()
-  expect(sideItems.includes('Rename') && Math.abs(sideAt.x - (sb.x + 20)) <= 1, 'sidebar project: its menu at the pointer, ' + JSON.stringify([sideItems, sideAt.x, sb.x + 20]))
-  await page.keyboard.press('Escape')
+  // A phone has no sidebar on screen: it is a drawer, opened from the head
+  if (!phone) {
+    const side = page.locator('nav .pj', { hasText: 'tokens' }).first()
+    step = 'sidebar project'
+    const sb = await side.boundingBox()
+    await side.click({ button: 'right', position: { x: 20, y: sb.height / 2 } }); await page.waitForTimeout(350)
+    const sideItems = await items(), sideAt = await page.locator('.d-menu').last().boundingBox()
+    expect(sideItems.includes('Rename') && Math.abs(sideAt.x - (sb.x + 20)) <= 1, 'sidebar project: its menu at the pointer, ' + JSON.stringify([sideItems, sideAt.x, sb.x + 20]))
+    await page.keyboard.press('Escape')
+  }
 
   // Trash: move "old" there, then its card
   const oldId = (await post(url, '/api/workspace/open', { path: join(home, 'Projects', 'old') })).repo.id
   await post(url, '/api/trash', { id: oldId })
   await page.goto(url + '/#/projects/trash'); await page.reload(); await page.waitForTimeout(1200)
-  const trashed = page.locator('.gcard').first()
-  await (await compare('Trash card', trashed, trashed.getByRole('button', { name: /^More for / }), { x: 60, y: 0.3 }))()
+  // A phone's Trash card opens its sheet on a tap and has no … (Trash in pages.tsx, compact)
+  if (!phone) {
+    const trashed = page.locator('.gcard').first()
+    await (await compare('Trash card', trashed, trashed.getByRole('button', { name: /^More for / }), { x: 60, y: 0.3 }))()
+  }
 
   step = 'move-in pair'
   expect(moved.pairs > 0, 'move-in pair: the fixture drafts a pair, ' + JSON.stringify(moved))

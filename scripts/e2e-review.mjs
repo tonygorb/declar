@@ -79,7 +79,8 @@ try {
 
     step = 'sc-review-new-approved'
     await approve.click()
-    await page.getByText('Approved', { exact: true }).first().waitFor()
+    // page.waitForFunction, not locator.waitFor: under E2E_SIZE a locator with no match yet would open the conversation
+    await page.waitForFunction(() => /^Approved/.test(document.querySelector('.d-ph p')?.textContent.trim() ?? ''), null, { timeout: 15000 })
     expect(/#\/p\/[^/]+\/screens\/p1-light$/.test(page.url()), at('sc-review-new-approved: stays on the page, ' + page.url()))
     expect(await line() === 'Approved · Light · No findings', at('sc-review-new-approved: the line ' + JSON.stringify(await line())))
     expect(!await page.getByRole('button', { name: 'Approve', exact: true }).count(), at('sc-review-new-approved: Approve is gone'))
