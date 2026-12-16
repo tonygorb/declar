@@ -58,29 +58,35 @@ execFileSync(process.execPath, ['--input-type=module', '-e', `
     { id: 'contrast|ink.primary', kind: 'contrast', area: 'Contrast', token: 'ink.primary', pairs: [], title: 'ink.primary on surface.panel too low', sub: 'Contrast · 1.0 to 1.4, text needs 4.5', action: 'Point ink.primary at color.moss.700' },
     { id: 'duplicate|ink.primary|' + t, kind: 'duplicate', area: 'Color', token: 'ink.primary', tokens: [t], title: t + ' and ink.primary are the same color', sub: 'Color · 2 tokens, 1 value', action: 'Point ' + t + ' at ink.primary' }] })`,
   join(root, 'server/store.ts'), join(root, 'server/check.ts'), path, longToken], { env: { ...process.env, HOME: home, DECLAR_DATA_DIR: data }, encoding: 'utf8' })
-const rows = () => [...document.querySelectorAll('.ovs')].filter(h => h.textContent === 'Needs you').flatMap(h => [...(h.nextElementSibling?.querySelectorAll('.pfw') ?? [])]).map(row => {
+const rows = check => (check ? [...document.querySelectorAll('.pfl.ckl .pfw')] : [...document.querySelectorAll('.ovs')].filter(h => h.textContent === 'Needs you').flatMap(h => [...(h.nextElementSibling?.querySelectorAll('.pfw') ?? [])])).map(row => {
   const lines = el => el ? Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight || '20')) : 0
   const b = row.querySelector('.pf b'), small = row.querySelector('.pf small'), button = row.querySelector('.pf .d-btn')
-  // sc-overview: the meta fills the row (flex: 1), so the button sits at the row's right edge, inside its padding
+  // sc-overview, sc-check (16 Dec 16:10): two lines, the meta under the title; the last control (the button, or Check's
+  // chevron) sits at the row's right edge, inside its padding
   const pf = row.querySelector('.pf'), inner = pf.getBoundingClientRect().right - parseFloat(getComputedStyle(pf).paddingRight)
-  const edge = button ? Math.abs(button.getBoundingClientRect().right - inner) : 99
-  return { edge, right: button ? Math.round(button.getBoundingClientRect().right) : 0, title: b?.textContent ?? '', titleLines: lines(b), metaLines: lines(small), button: button?.textContent ?? '', buttonLines: lines(button), tip: b?.getAttribute('title') ?? '' }
+  const last = [...pf.children].filter(el => getComputedStyle(el).display !== 'none').at(-1)
+  // A chevron's hit area reaches 4 px past it (margin: -4px); its visible edge is the box less that margin
+  const edge = last ? Math.abs(last.getBoundingClientRect().right + parseFloat(getComputedStyle(last).marginRight) - inner) : 99
+  const twoLine = !!b && !!small && small.getBoundingClientRect().top >= b.getBoundingClientRect().bottom - 1
+  return { twoLine, edge, right: last ? Math.round(last.getBoundingClientRect().right) : 0, title: b?.textContent ?? '', titleLines: lines(b), metaLines: lines(small), button: button?.textContent ?? '', buttonLines: lines(button), tip: b?.getAttribute('title') ?? '' }
 })
-const needsYou = async (page, size) => {
-  if (process.env.NY_SHOT) for (const scheme of ['light', 'dark']) {
+const needsYou = async (page, size, check) => {
+  const where = check ? 'Check' : 'Needs you'
+  if (process.env.NY_SHOT && !check) for (const scheme of ['light', 'dark']) {
     await page.evaluate(t => { document.documentElement.dataset.theme = t }, scheme); await page.waitForTimeout(300)
     await page.locator('.ovn').first().screenshot({ path: process.env.NY_SHOT + '-' + size + '-' + scheme + '.png' })
   }
   if (process.env.NY_SHOT) await page.evaluate(() => { document.documentElement.dataset.theme = 'light' })
-  const list = await page.evaluate(rows)
-  if (list.length !== 3) found.set(size + ' · Needs you · ' + list.length + ' row(s), not 3', true)
+  const list = await page.evaluate(rows, !!check)
+  if (list.length !== 3) found.set(size + ' · ' + where + ' · ' + list.length + ' row(s), not 3', true)
   for (const row of list) {
-    if (row.titleLines > 1 || row.metaLines > 1 || row.buttonLines > 1) found.set(size + ' · Needs you · “' + row.title.slice(0, 40) + '…” wraps (title ' + row.titleLines + ', meta ' + row.metaLines + ', button ' + row.buttonLines + ' lines)', true)
-    if (row.tip !== row.title) found.set(size + ' · Needs you · the title has no full-text tooltip', true)
+    if (row.titleLines > 1 || row.metaLines > 1 || row.buttonLines > 1) found.set(size + ' · ' + where + ' · “' + row.title.slice(0, 40) + '…” wraps (title ' + row.titleLines + ', meta ' + row.metaLines + ', button ' + row.buttonLines + ' lines)', true)
+    if (row.tip !== row.title) found.set(size + ' · ' + where + ' · the title has no full-text tooltip', true)
   }
-  for (const row of list) if (row.edge > 1) found.set(size + ' · Needs you · “' + row.title.slice(0, 40) + '…” button is ' + Math.round(row.edge) + 'px from the row’s right edge, not at it as sc-overview draws', true)
-  if (new Set(list.map(row => row.right)).size > 1) found.set(size + ' · Needs you · the buttons don’t line up: right edges ' + list.map(row => row.right).join(', '), true)
-  for (const contrast of list.filter(row => /too low/.test(row.title))) if (contrast.button !== 'Make it readable') found.set(size + ' · Needs you · the contrast button reads “' + contrast.button.slice(0, 60) + '…”, not Make it readable', true)
+  for (const row of list) if (!row.twoLine) found.set(size + ' · ' + where + ' · “' + row.title.slice(0, 40) + '…” isn’t two lines, title over meta', true)
+  for (const row of list) if (row.edge > 1) found.set(size + ' · ' + where + ' · “' + row.title.slice(0, 40) + '…” button is ' + Math.round(row.edge) + 'px from the row’s right edge, not at it as sc-overview draws', true)
+  if (new Set(list.map(row => row.right)).size > 1) found.set(size + ' · ' + where + ' · the buttons don’t line up: right edges ' + list.map(row => row.right).join(', '), true)
+  for (const contrast of list.filter(row => /too low/.test(row.title))) if (contrast.button !== 'Make it readable') found.set(size + ' · ' + where + ' · the contrast button reads “' + contrast.button.slice(0, 60) + '…”, not Make it readable', true)
 }
 
 // Every element with text of its own that runs past its box: clipped with no ellipsis, past the window, or past an ancestor
@@ -123,6 +129,7 @@ try {
     for (const place of ['overview', 'color/tokens', 'color/overview', 'color/contrast', 'typography/tokens', 'other', 'changes', 'overview/check', 'color/tokens/action.primary.background.hover.pressed.with.an.extremely.long.token.name.that.never.ends']) {
       await page.goto(base + place); await visit(page, place, size)
       if (place === 'overview') await needsYou(page, size)
+      if (place === 'overview/check') await needsYou(page, size, true)
     }
     // The conversation, its history menu, and the project menu
     await page.goto(base + 'overview'); await page.waitForTimeout(800)

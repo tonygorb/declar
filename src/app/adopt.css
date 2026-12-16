@@ -33,11 +33,6 @@ a.sitem { display: block; color: inherit; }
   .d .sptbl > div { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); }
   .d .sptbl > div > :nth-child(1), .d .sptbl > div > :nth-child(3) { display: none; }
   .d .ckf { flex-wrap: wrap; row-gap: 8px; }
-  /* finding rows: the title wraps and the action drops under it */
-  .d .ckl .pf { height: auto; min-height: 52px; flex-wrap: wrap; row-gap: 8px; padding: 10px; }
-  .d .ckl .pf b { flex: 1 1 calc(100% - 64px); white-space: normal; }
-  .d .ckl .pf small { display: none; }
-  .d .ckl .pf .d-btn { margin-left: 24px; }
 }
 .pt.scroll, .sptbl { overflow-x: auto; }
 /* The floating bar's filter as buttons (components.css draws it with spans) */
@@ -49,13 +44,19 @@ a.sitem { display: block; color: inherit; }
 .pfl > .pfw { min-width: 0; }
 .ckl .pf b, .pfw .pf b { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
 .ckl .pf small, .pfw .pf small { flex-shrink: 2; }
-/* Needs you rows (sc-overview): one line each. As the frame draws, the meta fills the row (flex: 1), so the button sits at its
-   right edge; from a zero basis it gives way first, and the title ellipsizes only once the meta is gone (16 Dec 15:25, 15:50) */
-.pfw.nyr .pf { min-width: 0; } .pfw.nyr .pf b { white-space: nowrap; flex: 0 1 auto; }
-.pfw.nyr .pf small { flex: 1 1 0; min-width: 0; }
-.pfw.nyr .pf .d-btn { flex: none; white-space: nowrap; max-width: 50%; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 28px; }
-/* On a phone the rows keep phone-overview's two lines (title, then meta), each one line, cut with an ellipsis */
-.phone .ovn .pfw.nyr .pf b, .phone .ovn .pfw.nyr .pf small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Needs you and Check rows (sc-overview, sc-check, sc-check-many; build questions 16 Dec 16:10): two lines on desktop and tablet,
+   the phone's grid. Title on line 1, meta on line 2, each one line cut with an ellipsis; the button (and the Check chevron) on the
+   right, centered across both lines. Copied from design, marked two-line */
+.pfl.ovn .pf, .pfl.ckl .pf { height: auto; min-height: 56px; padding: var(--space-2-5) var(--space-3); display: grid; grid-template-columns: 16px minmax(0, 1fr); grid-auto-columns: auto; column-gap: var(--space-2-5); row-gap: var(--space-0-5); align-items: center; }
+.pfl.ovn .pf .pi, .pfl.ckl .pf .pi { grid-row: 1; align-self: start; margin-top: var(--space-0-5); }
+.pfl.ovn .pf b, .pfl.ckl .pf b { grid-column: 2; grid-row: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pfl.ovn .pf small, .pfl.ckl .pf small { grid-column: 2; grid-row: 2; }
+.pfl.ovn .pf .d-btn, .pfl.ovn .pf .cv, .pfl.ckl .pf .d-btn, .pfl.ckl .pf .cv { grid-row: 1 / 3; }
+/* One line each, never wrapped (16 Dec 15:25): the full text is in a tooltip */
+.pfl.ovn .pf b, .pfl.ovn .pf small, .pfl.ckl .pf b, .pfl.ckl .pf small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* On a phone too, over phone.css's wrapping title (d815efa) */
+.phone .pfl.ovn .pf b, .phone .pfl.ovn .pf small, .phone .pfl.ckl.ovn .pf b, .phone .pfl.ckl.ovn .pf small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pfl.ovn .pf .d-btn, .pfl.ckl .pf .d-btn { white-space: nowrap; max-width: min(320px, 40vw); overflow: hidden; text-overflow: ellipsis; display: block; line-height: 28px; }
 
 /* D097: the install-only card, quiet Not now on the left, Install on the right */
 .qcard .acts { display: flex; justify-content: flex-end; gap: var(--space-2); }
