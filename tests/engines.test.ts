@@ -45,7 +45,7 @@ for (const [provider, cli, author] of [['grok', 'grok', 'Grok Build'], ['opencod
     assert.equal(draft.status, 'pending')
     assert.equal(draft.author, author, 'the draft is signed with the agent that made it')
     assert.equal(draft.origin?.kind, 'references')
-    assert.deepEqual(events.filter(event => event.type === 'step').map(event => event.step!.label), ['Searched the system for “color”', 'Drafted 1 change'])
+    assert.deepEqual(events.filter(event => event.type === 'step').map(event => event.step!.label), ['Looked at home.png', 'Searched the system for “color”', 'Drafted 1 change'], 'each reference is a step first (sc-references-working)')
     const thread = store.threads(target)[0]
     assert.equal(thread.provider, provider)
     assert.ok(thread.session, 'the agent’s session is kept for the next turn')
