@@ -89,9 +89,14 @@ else if (a === 'repo' && b === 'view') {
 }
 else if (a === 'repo' && b === 'clone') {
   const [slug, path] = args.slice(2)
+  // A repo in state.repos with a local `source` clones from that folder (a stand-in repo with files of its own)
+  const source = (state.repos ?? []).find(item => item.nameWithOwner === slug)?.source
+  if (source) { execFileSync('git', ['clone', '-q', source, path]); execFileSync('git', ['remote', 'set-url', 'origin', 'https://github.com/' + slug + '.git'], { cwd: path }) }
+  else {
   mkdirSync(path, { recursive: true })
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
   execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/' + slug + '.git'], { cwd: path })
   writeFileSync(join(path, 'README.md'), '# ' + slug + '\n')
+  }
 }
 else fail('fake gh: unknown command ' + args.join(' '))
