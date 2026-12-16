@@ -53,3 +53,17 @@ test('runs: each timed answer is a run, titled by the thread first and then by w
   assert.deepEqual(runs.map(r => [r.title, r.kind, r.seconds]), [['Why that color?', 'Ask', 3], ['Fix focus rings', 'Fix', 7]])
   assert.deepEqual(runs[1].made, [{ id: 'c1', title: 'Focus ring', line: '2 changes', status: 'pending' }])
 })
+
+// A run's Steps are its log, with no status in a step: "Drafted 1 change", not "· pending"; Made shows the live status (23:05)
+test('runs: a drafted step carries no status, and Made reads the change as it is now', () => {
+  const runs = runsOf([{
+    project: { id: 'p', title: 'declar' },
+    proposals: new Map([['c1', { title: 'Focus ring', status: 'applied', changes: 1 }]]),
+    thread: { id: 't', title: 'Fix focus rings', provider: 'claude', created: '2026-12-01T10:00:00Z', messages: [
+      { role: 'user', text: 'Focus rings are hard to see' },
+      { role: 'assistant', text: 'Done', seconds: 7, at: '2026-12-01T10:00:07Z', proposals: ['c1'], log: [{ label: 'Read .declar/system.json', detail: 'version 2' }, { label: 'Drafted 1 change', detail: 'pending' }] }
+    ] }
+  } as never])
+  assert.deepEqual(runs[0].steps, [{ label: 'Read .declar/system.json', detail: 'version 2' }, { label: 'Drafted 1 change' }])
+  assert.equal(runs[0].made[0].status, 'applied')
+})

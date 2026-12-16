@@ -27,9 +27,10 @@ export function runsOf(list: { project: { id: string; title: string }; thread: T
       const asked = [...thread.messages.slice(0, index)].reverse().find(m => m.role === 'user')?.text ?? ''
       const made = (message.proposals ?? []).flatMap(id => { const p = proposals.get(id); return p ? [{ id, title: p.title, line: p.changes === 1 ? '1 change' : p.changes + ' changes', status: p.status }] : [] })
       out.push({
+        // Steps are the run's log, with no status in a step ("Drafted 1 change", 23:05): Made shows the live status
         id: thread.id + ':' + index, project, title: first ? thread.title : short(asked) || thread.title,
         kind: thread.kind ? 'Import' : made.length ? 'Fix' : 'Ask', provider: thread.provider, seconds: message.seconds,
-        at: message.at ?? thread.created, asked, steps: message.log ?? [], made
+        at: message.at ?? thread.created, asked, steps: (message.log ?? []).map(({ detail, ...step }) => detail === 'pending' ? step : { ...step, detail }), made
       })
       first = false
     })
