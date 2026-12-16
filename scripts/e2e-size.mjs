@@ -62,8 +62,9 @@ async function pageSide(page) {
   const tab = page.getByRole('tab', { name: 'Page' })
   if (await tab.isVisible().catch(() => false)) { await tab.click(); await page.waitForTimeout(300); return }
   // Side by side, both are on screen: nothing to do
-  const left = await page.locator('.left').first().boundingBox().catch(() => null)
-  const main = await page.locator('main').first().boundingBox().catch(() => null)
+  // A page with no conversation (Home, a dialog over it) has no .left: don't wait for one
+  const left = await page.locator('.left').first().boundingBox({ timeout: 500 }).catch(() => null)
+  const main = await page.locator('main').first().boundingBox({ timeout: 500 }).catch(() => null)
   if (left && main && left.x + left.width <= main.x + 1) return
   const rail = page.getByRole('button', { name: 'Conversation', exact: true })
   if (await rail.isVisible().catch(() => false)) { await rail.click(); await page.waitForTimeout(300) }

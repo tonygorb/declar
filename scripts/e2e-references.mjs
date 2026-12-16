@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
-import { sized } from './e2e-size.mjs'
+import { conversation, sized } from './e2e-size.mjs'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-references-')))
@@ -50,6 +50,25 @@ const open = async url => {
   return page
 }
 const thread = page => page.locator('.d-thread').innerText().catch(() => '')
+// The draft's reply is in the conversation at every size (the page's heading is behind the Page tab on a phone)
+// The page's text, from the Page tab on a phone (the conversation covers it there; the page is .ppane, not main)
+const pageText = async page => {
+  const tab = page.getByRole('tab', { name: 'Page' })
+  if (await tab.isVisible().catch(() => false)) { await tab.click(); await page.waitForTimeout(400) }
+  const text = await page.locator('main:visible, .phone .ppane').first().evaluate(e => e.innerText, null, { timeout: 5000 }).catch(() => '')
+  if (!text && process.env.REF_SHOT) await page.screenshot({ path: process.env.REF_SHOT })
+  return text
+}
+const drafted = async page => {
+  // A folded conversation (the rail under 1120, the tab on a phone) is opened again until the reply is there
+  for (let t = 0; t < 45; t++) {
+    await conversation(page)
+    if (await page.locator('.d-thread .d-ans', { hasText: /A draft, shown on the right/ }).count()) return
+    await page.waitForTimeout(1000)
+  }
+  if (process.env.REF_SHOT) await page.screenshot({ path: process.env.REF_SHOT })
+  throw new Error('No draft reply in the conversation after 45s')
+}
 const start = async (page, url, folder, links, image = true) => {
   await page.goto(url + '/#/'); await page.waitForTimeout(1200)
   await page.getByRole('button', { name: /New project/ }).first().click(); await page.waitForTimeout(600)
@@ -80,11 +99,12 @@ try {
     const working = await thread(page)
     expect(/Start from vercel\.com, openai\.com\/codex and settings-dark\.png\./.test(working), 'sc-references-working: the message reads ' + JSON.stringify(working.slice(0, 120)))
     expect(/Read vercel\.com\s+a link\s+Read openai\.com\/codex\s+a link/.test(working) && /Looked at settings-dark\.png\s+1 × 1/.test(working), 'sc-references-working: the steps aren’t each reference with what Declar found (' + JSON.stringify(working.slice(0, 300)) + ')')
+    await pageText(page)
     expect(await page.locator('.ws-src img.fav').count() === 1, 'Favicons: the working stage’s sources show ' + await page.locator('.ws-src img.fav').count() + ' favicon(s), not vercel.com’s')
-    await page.getByText('The draft', { exact: true }).waitFor({ timeout: 30000 })
+    await drafted(page)
     await page.waitForTimeout(800)
     const draft = await thread(page)
-    expect((await page.locator('main').innerText()).includes('Draft from 3 references'), 'sc-references-draft: the pending change isn’t "Draft from 3 references"')
+    expect((await pageText(page)).includes('Draft from 3 references'), 'sc-references-draft: the pending change isn’t "Draft from 3 references"')
     await page.close()
   }
   // ---------- A link Declar can't read (sc-references-unread-working, -unread-draft)
@@ -97,8 +117,8 @@ try {
     await page.waitForTimeout(1500)
     const working = await thread(page)
     expect(/Couldn’t read openai\.com\/codex\s+answered 403/.test(working), 'sc-references-unread-working: no step "Couldn’t read openai.com/codex · answered 403" (' + JSON.stringify(working.slice(0, 300)) + ')')
-    await page.getByText('The draft', { exact: true }).waitFor({ timeout: 30000 }); await page.waitForTimeout(800)
-    expect((await page.locator('main').innerText()).includes('Draft from 2 references'), 'sc-references-unread-draft: the pending change isn’t "Draft from 2 references"')
+    await drafted(page); await page.waitForTimeout(800)
+    expect((await pageText(page)).includes('Draft from 2 references'), 'sc-references-unread-draft: the pending change isn’t "Draft from 2 references"')
     await page.close()
     execFileSync('rm', [join(sites, 'openai.com.status')])
   }
@@ -108,10 +128,10 @@ try {
     const page = await open(url)
     await start(page, url, 'ui', [])
     await page.getByRole('button', { name: 'Draft a system' }).click()
-    await page.getByText('The draft', { exact: true }).waitFor({ timeout: 30000 }); await page.waitForTimeout(800)
+    await drafted(page); await page.waitForTimeout(800)
     const said = await thread(page)
     expect(said.includes('Your screenshot doesn’t name a font, so the type is set in the system font for now. Tell me a font’s name, or ask for an open font.'), 'sc-references-no-font: the reply lacks the no-font line (' + JSON.stringify(said.slice(0, 400)) + ')')
-    expect((await page.locator('main').innerText()).includes('Draft from 1 reference'), 'sc-references-no-font: the pending change isn’t "Draft from 1 reference"')
+    expect((await pageText(page)).includes('Draft from 1 reference'), 'sc-references-no-font: the pending change isn’t "Draft from 1 reference"')
     await page.close()
   }
   // ---------- A site's own font, then an open font, then undo the revision (sc-references-own-font, -open-font, -undone)
@@ -120,7 +140,7 @@ try {
     const page = await open(url)
     await start(page, url, 'ui', ['openai.com/codex'], false)
     await page.getByRole('button', { name: 'Draft a system' }).click()
-    await page.getByText('The draft', { exact: true }).waitFor({ timeout: 30000 }); await page.waitForTimeout(800)
+    await drafted(page); await page.waitForTimeout(800)
     let said = await thread(page)
     expect(said.includes('OpenAI Sans is openai.com’s own font, so you can’t use it in your app. Ask me to use an open font instead.'), 'sc-references-own-font: no own-font line (' + JSON.stringify(said.slice(0, 400)) + ')')
     await page.getByLabel(/Ask a follow-up|Message Declar/).first().fill('Use an open font instead.')
@@ -146,9 +166,10 @@ try {
     await page.getByRole('button', { name: 'Draft a system' }).click()
     await page.getByRole('button', { name: 'Try again' }).waitFor({ timeout: 30000 }).catch(() => {})
     await page.waitForTimeout(800)
-    const said = await thread(page), main = await page.locator('main').innerText().catch(() => '')
+    const said = await thread(page), main = await pageText(page)
     expect(said.includes('I couldn’t draft from vercel.com, openai.com/codex and settings-dark.png: Claude Code stopped before it finished. Nothing changed.'), 'sc-references-failed: the line reads ' + JSON.stringify(said.slice(0, 300)))
-    expect(await page.getByRole('button', { name: 'Try again' }).count() === 1, 'sc-references-failed: no Try again')
+    await conversation(page)
+    expect(await page.locator('.d-thread').getByRole('button', { name: 'Try again' }).count() === 1, 'sc-references-failed: no Try again')
     expect(/^\S+ is empty$/m.test(main), 'sc-references-failed: the page isn’t “<project> is empty” (' + JSON.stringify(main.slice(0, 120)) + ')')
     await page.close()
   }
