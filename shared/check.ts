@@ -670,7 +670,7 @@ function onto(done: Edit, next: Edit): Edit {
 export function fixAllDraft(system: System, findings: Finding[], version: number, only?: Area): { draft: Draft; origin: FixOrigin; left: Finding[]; color: boolean } {
   const left: Finding[] = [], areas: FixOrigin['areas'] = []
   const other = new Map<string, Draft['changes'][number]>(), code = new Map<string, Map<number, Edit>>()
-  const tokens = new Set<string>(), areaFiles = new Map<Area, Set<string>>()
+  const tokens = new Set<string>(), areaFiles = new Map<Area, Set<string>>(), areaLines = new Map<Area, Set<string>>()
   for (const finding of findings) {
     // A finding with several answers (a type scale, text that may be disabled only) is a question, not part of the change
     const draft = finding.kind === 'type-scale' || finding.asks ? undefined : fixFor(system, finding)
@@ -683,11 +683,13 @@ export function fixAllDraft(system: System, findings: Finding[], version: number
       if (change.kind === 'code') {
         const edits = code.get(change.id) ?? new Map<number, Edit>()
         code.set(change.id, edits)
-        for (const edit of (change.value as { edits: Edit[] }).edits) { const done = edits.get(edit.line); edits.set(edit.line, done ? onto(done, edit) : edit); lines++ }
+        for (const edit of (change.value as { edits: Edit[] }).edits) { const done = edits.get(edit.line); edits.set(edit.line, done ? onto(done, edit) : edit); lines++
+          const at = areaLines.get(finding.area) ?? new Set<string>(); at.add(change.id + ':' + edit.line); areaLines.set(finding.area, at) }
         files.add(change.id)
       } else { other.set(change.kind + ':' + change.id, change); if (change.kind === 'token') { own.add(change.id); tokens.add(change.id) } }
     }
-    area.tokens += own.size; area.lines += lines
+    // A line two findings of one area both rewrite is one line (the card's and page's counts add up to the change's)
+    area.tokens += own.size; area.lines = areaLines.get(finding.area)?.size ?? 0
     const seen = areaFiles.get(finding.area) ?? new Set<string>(); files.forEach(file => seen.add(file)); areaFiles.set(finding.area, seen); area.files = seen.size
     area.findings.push({ id: finding.id, title: finding.title,
       sub: lines ? plural(lines, 'line') + ' in ' + plural(files.size, 'file') + ' read ' + (finding.token ?? 'their tokens') : plural(own.size, 'token') + (own.size === 1 ? ' gets a value' : ' get values') + ' that read in the modes ' + (own.size === 1 ? 'it fails' : 'they fail') })

@@ -736,6 +736,8 @@ test('Fix all drafts one change for every finding with one fix, grouped by area,
   // Two fixes on one file are one code change; two on one line are one edit with both replacements
   const code = all.draft.changes.filter(c => c.kind === 'code')
   assert.equal(new Set(code.map(c => c.id)).size, code.length)
+  // The areas' lines add up to the change's lines
+  assert.equal(all.origin.areas.reduce((n, a) => n + a.lines, 0), all.origin.lines)
   const after = applyChanges(system, all.draft.changes)
   assert.ok(after)
   // One area: "Fix N Color findings", and only that area
