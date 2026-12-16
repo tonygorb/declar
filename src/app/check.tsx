@@ -253,8 +253,11 @@ export function FindingRows({ state, onReview }: { state: CheckState; onReview: 
     if (pending) return onReview(pending)
     try { onReview((await state.fix(f.id)).id) } catch (e) { setError((e as Error).message) }
   }
-  return <>{shown.map(f => <div className="pfw" key={f.id}><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b><TokenName text={f.title} /></b><small>Finding · {f.sub.replace(/^[A-Z][a-z]+ · /, '')}</small>
-    <button className="d-btn on-window" onClick={() => void act(f)}>{state.pendingFix(f) ? 'Review' : <TokenName text={f.action ?? ''} />}</button></div></div>)}
+  // The button carries the short action, as on Check: a contrast finding's is Make it readable, never the fix's sentence, which
+  // the change itself shows (16 Dec 15:25; build questions 15:40). The title stays one line, its full text in a tooltip.
+  const label = (f: Finding) => f.kind === 'contrast' ? 'Make it readable' : f.action ?? ''
+  return <>{shown.map(f => <div className="pfw nyr" key={f.id}><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b title={f.title}>{f.title}</b><small title={f.sub}>Finding · {f.sub.replace(/^[A-Z][a-z]+ · /, '')}</small>
+    <button className="d-btn on-window" title={state.pendingFix(f) ? undefined : label(f)} onClick={() => void act(f)}>{state.pendingFix(f) ? 'Review' : label(f)}</button></div></div>)}
     {error && <p className="d-err">{error}</p>}</>
 }
 

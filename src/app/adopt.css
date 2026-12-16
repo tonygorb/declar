@@ -49,6 +49,12 @@ a.sitem { display: block; color: inherit; }
 .pfl > .pfw { min-width: 0; }
 .ckl .pf b, .pfw .pf b { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
 .ckl .pf small, .pfw .pf small { flex-shrink: 2; }
+/* Needs you rows (sc-overview): one line each. The title ellipsizes after the meta has; the button never wraps (16 Dec 15:25) */
+.pfw.nyr .pf { min-width: 0; } .pfw.nyr .pf b { white-space: nowrap; flex: 0 1 auto; }
+.pfw.nyr .pf small { flex: 0 1000 auto; min-width: 0; }
+.pfw.nyr .pf .d-btn { flex: none; white-space: nowrap; max-width: 50%; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 28px; }
+/* On a phone the rows keep phone-overview's two lines (title, then meta), each one line, cut with an ellipsis */
+.phone .ovn .pfw.nyr .pf b, .phone .ovn .pfw.nyr .pf small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* D097: the install-only card, quiet Not now on the left, Install on the right */
 .qcard .acts { display: flex; justify-content: flex-end; gap: var(--space-2); }

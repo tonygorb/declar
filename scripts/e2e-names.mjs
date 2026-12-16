@@ -46,6 +46,34 @@ writeFileSync(join(data, 'workspaces', id, 'threads.json'), JSON.stringify([
   { id: '00000000-0000-4000-8000-000000000002', title: 'Make action.primary.background.hover.pressed.with.an.extremely.long.token.name.that.never.ends readable', provider: 'claude', created: at(2), messages: [{ role: 'user', text: 'Make action.primary.background.hover.pressed.with.an.extremely.long.token.name.that.never.ends readable' }, { role: 'assistant', text: 'Done.' }] }
 ]))
 
+// Needs you rows (16 Dec 15:25): a contrast finding whose fix is a long sentence, and a duplicate whose action names a long
+// token. Each row stays one line: the button carries the short action (Make it readable for contrast), the title ellipsizes.
+const longToken = 'action.primary.background.hover.pressed.with.an.extremely.long.token.name.that.never.ends'
+execFileSync(process.execPath, ['--input-type=module', '-e', `
+  const s = await import(process.argv[1]); const c = await import(process.argv[2]); const r = s.getRepo(process.argv[3]); const t = process.argv[4]
+  const run = c.runCheck(r)
+  s.writeData(r, 'check.json', { ...run, findings: [
+    { id: 'contrast|' + t, kind: 'contrast', area: 'Contrast', token: t, pairs: [], title: t + ' too low on 3 surfaces in Dark', sub: 'Contrast · 2.1 to 2.9, text needs 4.5',
+      action: 'Point ' + t + ' at color.moss.700 in Light, and at color.moss.300 in Dark, so it reads 4.5 or more on every surface' },
+    { id: 'duplicate|ink.primary|' + t, kind: 'duplicate', area: 'Color', token: 'ink.primary', tokens: [t], title: t + ' and ink.primary are the same color', sub: 'Color · 2 tokens, 1 value', action: 'Point ' + t + ' at ink.primary' }] })`,
+  join(root, 'server/store.ts'), join(root, 'server/check.ts'), path, longToken], { env: { ...process.env, HOME: home, DECLAR_DATA_DIR: data }, encoding: 'utf8' })
+const rows = () => [...document.querySelectorAll('.ovs')].filter(h => h.textContent === 'Needs you').flatMap(h => [...(h.nextElementSibling?.querySelectorAll('.pfw') ?? [])]).map(row => {
+  const lines = el => el ? Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight || '20')) : 0
+  const b = row.querySelector('.pf b'), small = row.querySelector('.pf small'), button = row.querySelector('.pf .d-btn')
+  return { title: b?.textContent ?? '', titleLines: lines(b), metaLines: lines(small), button: button?.textContent ?? '', buttonLines: lines(button), tip: b?.getAttribute('title') ?? '' }
+})
+const needsYou = async (page, size) => {
+  if (process.env.NY_SHOT) await page.locator('.ovn').first().screenshot({ path: process.env.NY_SHOT + '-' + size + '.png' })
+  const list = await page.evaluate(rows)
+  if (list.length !== 2) found.set(size + ' · Needs you · ' + list.length + ' row(s), not 2', true)
+  for (const row of list) {
+    if (row.titleLines > 1 || row.metaLines > 1 || row.buttonLines > 1) found.set(size + ' · Needs you · “' + row.title.slice(0, 40) + '…” wraps (title ' + row.titleLines + ', meta ' + row.metaLines + ', button ' + row.buttonLines + ' lines)', true)
+    if (row.tip !== row.title) found.set(size + ' · Needs you · the title has no full-text tooltip', true)
+  }
+  const contrast = list.find(row => /too low/.test(row.title))
+  if (contrast && contrast.button !== 'Make it readable') found.set(size + ' · Needs you · the contrast button reads “' + contrast.button.slice(0, 60) + '…”, not Make it readable', true)
+}
+
 // Every element with text of its own that runs past its box: clipped with no ellipsis, past the window, or past an ancestor
 // that clips. Text in a box that scrolls only sideways is fine.
 const sweep = () => {
@@ -85,6 +113,7 @@ try {
     const base = url + '/#/p/' + id + '/'
     for (const place of ['overview', 'color/tokens', 'color/overview', 'color/contrast', 'typography/tokens', 'other', 'changes', 'overview/check', 'color/tokens/action.primary.background.hover.pressed.with.an.extremely.long.token.name.that.never.ends']) {
       await page.goto(base + place); await visit(page, place, size)
+      if (place === 'overview') await needsYou(page, size)
     }
     // The conversation, its history menu, and the project menu
     await page.goto(base + 'overview'); await page.waitForTimeout(800)
@@ -109,4 +138,4 @@ try {
   }
 } finally { await browser.close(); server.kill() }
 if (found.size) { console.error([...found.keys()].join('\n')); process.exit(1) }
-console.log('Long names: no text runs past its box at 1440 or 390 on the main pages, menus and settings')
+console.log('Long names: no text runs past its box at 1440 or 390 on the main pages, menus and settings; Needs you rows stay one line')

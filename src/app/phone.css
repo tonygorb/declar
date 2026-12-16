@@ -36,9 +36,9 @@
 .phone .ovn .pf small { grid-column: 2; grid-row: 2; white-space: normal; } .phone .ovn .pf .d-btn { grid-column: 3; grid-row: 1 / 3; }
 /* A token name in a title breaks between its words (TokenName), never in an ellipsis */
 .phone .ovn .pf b { overflow: visible; text-overflow: clip; }
-/* A long fix label ("Point fgColor.neutral at base.color.neutral.12 in Dark dimmed") wraps at its word boundaries inside the card,
-   so the title keeps its column; phone-overview draws short labels only (overnight decision 59) */
-.phone .ovn .pf .d-btn { white-space: normal; height: auto; min-height: var(--control); max-width: min(168px, 38vw); padding-block: 6px; line-height: 16px; text-align: center; }
+/* The button is one line: a short action, cut with an ellipsis if a token name makes it long, its full text in a tooltip
+   (16 Dec 15:25, build questions 15:40; it replaces overnight decision 59, which wrapped it) */
+.phone .ovn .pf .d-btn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: min(168px, 38vw); }
 .phone .ovg2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
 .phone .ovk .t { height: 104px; margin-bottom: 8px; transform-origin: center; grid-template-columns: minmax(0, 1fr); } .phone .ovk .t > * { transform: scale(.78); }
 .phone .list .li { grid-template-columns: 1fr auto; } .phone .list .li .c { display: none; }
