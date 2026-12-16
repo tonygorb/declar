@@ -2,6 +2,7 @@
 // only its body scrolls. Runs the built app (npm run build:local first) on a scratch Mac (HOME, data, a scripted gh with 200
 // repos across three organizations and 60 repos on disk) and checks Clone from GitHub, New project and Start blank at the
 // window sizes Declar covers. Needs Google Chrome.  node scripts/e2e-dialogs.mjs
+import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -31,7 +32,7 @@ const screensRepo = execFileSync(process.execPath, ['--input-type=module', '-e',
 // repo-2 holds a pending code change and a pending change an outside agent drafted, for their phone bars
 const changesRepo = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', "const s = await import(process.argv[1]); const r = s.getRepo(process.argv[2]); s.initSystem(r, { mode: 'starter' }); const sys = s.readSystem(r).system; const id = Object.keys(sys.tokens)[0]; const code = s.draftProposal(r, { title: 'Card edge', rationale: 'The card edge reads the token.', changes: [{ kind: 'code', id: 'src/styles.css', value: { edits: [{ line: 1, before: 'a', after: 'b' }] } }] }, 'agent'); const agent = s.draftProposal(r, { title: 'Agent draft', rationale: 'Described.', changes: [{ kind: 'token', id, value: { ...sys.tokens[id], description: 'Edited' } }] }, 'Claude Code', undefined, { kind: 'agent', agent: 'Claude Code', calls: [] }); console.log(JSON.stringify({ id: r.id, code: code.id, agent: agent.id }))", join(root, 'server/store.ts'), join(home, 'Projects', 'repo-2')], { env: { ...process.env, HOME: home, DECLAR_DATA_DIR: data } }).toString().trim())
 const port = 4390 + Math.floor(Math.random() * 50)
-const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, FAKE_GH_DIR: gh, PATH: join(root, 'tests/fixtures/bin') + ':' + process.env.PATH }
+const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, FAKE_GH_DIR: gh, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH) }
 const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: join(home, 'Projects', 'repo-0'), env, stdio: 'ignore' })
 const url = 'http://127.0.0.1:' + port
 for (let i = 0; i < 50; i++) { try { await fetch(url + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }

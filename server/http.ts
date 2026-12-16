@@ -25,6 +25,7 @@ import { afterUpload, answerUpload, importDetail as importFileDetail, pickUpload
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
 import { outsideTools, usageOf } from './tools.ts'
 import { installTools, modelsFor, versionsReady } from './machine.ts'
+import { githubSetup, installThenSignIn, reopenSignIn, signInGh } from './gh.ts'
 import { allRuns, limitsOf } from './usage.ts'
 import { crop, readPng } from './compare.ts'
 import { revealDownload, saveDownload } from './downloads.ts'
@@ -123,12 +124,19 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'GET' && url.pathname === '/api/machine') return json(res, { versions: versionsReady() })
       if (req.method === 'POST' && url.pathname === '/api/install-tools') return json(res, installTools())
       if (req.method === 'GET' && url.pathname === '/api/models') return json(res, await modelsFor(z.string().max(80).parse(url.searchParams.get('q') ?? '')))
+      // D115: Install gh and Connect GitHub from Publish, with no Terminal; the dialog follows the steps
+      if (req.method === 'GET' && url.pathname === '/api/github/setup') return json(res, githubSetup())
+      if (req.method === 'POST' && url.pathname === '/api/github/setup') {
+        const { action } = z.object({ action: z.enum(['install', 'connect', 'reopen']) }).parse(payload)
+        return json(res, action === 'install' ? installThenSignIn() : action === 'connect' ? signInGh() : reopenSignIn())
+      }
       if (req.method === 'POST' && url.pathname === '/api/sign-in') {
         // Sign-in happens in the tool itself, on the person's own account; Declar only opens it in a terminal.
         const { tool, install } = z.object({ tool: z.enum([...providers, 'github']), install: z.boolean().optional() }).parse(payload)
         const command = terminalCommand(tool, install)
-        if (process.platform === 'darwin') spawn('osascript', ['-e', `tell application "Terminal" to do script "${command}"`, '-e', 'tell application "Terminal" to activate'], { stdio: 'ignore', detached: true }).unref()
-        return json(res, { command, opened: process.platform === 'darwin' })
+        // Tests set DECLAR_OPEN_LOG: never open a real Terminal with a real sign-in there
+        if (process.platform === 'darwin' && !process.env.DECLAR_OPEN_LOG) spawn('osascript', ['-e', `tell application "Terminal" to do script "${command}"`, '-e', 'tell application "Terminal" to activate'], { stdio: 'ignore', detached: true }).unref()
+        return json(res, { command, opened: process.platform === 'darwin' && !process.env.DECLAR_OPEN_LOG })
       }
       if (req.method === 'POST' && url.pathname === '/api/tokens-read') return json(res, readUpload(uploads.parse(payload).files))
       if (req.method === 'POST' && url.pathname === '/api/onboarded') { setOnboarded(); return json(res, { onboarded: true }) }

@@ -5,6 +5,7 @@ import { defaultProfile, type Boot, type ComposerEvent, type Connections, type P
 import type { LibraryData, LibraryEntry } from '../server/library.ts'
 import type { AgentId, AgentsStatus, agentsOverview } from '../server/agents.ts'
 import type { Limits, Run } from '../server/usage.ts'
+import type { GithubSetup } from '../server/gh.ts'
 
 export const isPublic = import.meta.env.MODE === 'demo'
 const sampleRepo = { id: 'example', path: 'declar/example', name: 'declar/example', branch: 'main' }
@@ -69,6 +70,10 @@ export const api = {
   chooseFolder: (prompt?: 'repo' | 'system' | 'app') => request<{ path?: string }>('/api/choose-folder', { prompt }),
   // Clone from GitHub (frame clone-github)
   githubRepo: (q: string) => request<{ repo: { slug: string; private: boolean; local?: string; canPush?: boolean } | null }>('/api/github/repo?q=' + encodeURIComponent(q)),
+  /** D115: Install gh, Connect GitHub and Open GitHub again, from Publish */
+  githubSetup: (action?: 'install' | 'connect' | 'reopen') => action
+    ? request<GithubSetup>('/api/github/setup', { action })
+    : request<GithubSetup>('/api/github/setup'),
   githubOwners: () => request<{ state: 'ready'; login: string; owners: string[] } | { state: 'signed-out' | 'no-gh' | 'off' }>('/api/github/owners'),
   githubOwnerRepos: (owner: string, yours: boolean) => request<{ slug: string; private: boolean; local?: string }[]>('/api/github/owner-repos?owner=' + encodeURIComponent(owner) + (yours ? '&yours=1' : '')),
   githubRepos: () => request<{ state: 'ready'; login: string; repos: { slug: string; private: boolean; local?: string }[] } | { state: 'signed-out' | 'no-gh' | 'off' }>('/api/github/repos'),

@@ -32,7 +32,7 @@ export type PublishPreview = {
   /** Commits on this checkout's main that aren't on GitHub yet (sc-publish-local-commits): the pull request takes them along */
   ahead?: number
   /** D073: a system's own folder that isn't on GitHub yet. Publish creates the repo and pushes version 1. */
-  newRepo?: { owner: string; name: string }
+  newRepo?: { owner: string; name: string; /** D115: an app's repo with no remote: create it, push main, then the pull request */ app?: boolean }
 }
 
 /** owner/name from origin's URL as written in the repo's config (so a test can point it elsewhere with insteadOf). */
@@ -46,7 +46,7 @@ export async function signedIn(repo: Repo): Promise<Blocked | undefined> {
   if (getSettings().githubOff) return { reason: 'signed-out', text: 'GitHub is disconnected in Settings. Connect it to publish; your change stays saved here.' }
   try { await gh(repo, ['api', 'user', '--jq', '.login'], 10000); return undefined }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { reason: 'no-gh', text: 'Declar opens pull requests with GitHub’s own command-line tool, gh, which isn’t on this computer. Your change stays saved here.' }
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { reason: 'no-gh', text: 'Declar opens pull requests with GitHub’s own tool, gh, which isn’t on this computer. Your change stays saved here.' }
     if (unreachable(error)) throw new Error('Couldn’t reach GitHub. Your change is saved here.')
     return { reason: 'signed-out', text: 'Declar opens pull requests with your own sign-in. Your change stays saved here.' }
   }
@@ -118,6 +118,7 @@ export async function publishNewRepo(repo: Repo, input: { owner: string; name: s
     const preview = await previewPublish(repo)
     if (!preview.newRepo) throw new Error(preview.blocked?.text ?? repo.name + ' is already on GitHub.')
     if (preview.digest !== input.digest) throw new Error('Something changed since you opened this. The files are updated; review them, then publish.')
+    if (preview.newRepo.app) return await appRepo(repo, input, preview)
     if (!/^[\w.-]+$/.test(input.owner) || !/^[\w.-]+$/.test(input.name) || /^\.+$/.test(input.name)) throw new Error('A repo name can use letters, numbers, ., - and _.')
     const slug = input.owner + '/' + input.name
     const paths = preview.files.map(file => file.path)
@@ -148,11 +149,15 @@ export async function previewPublish(repo: Repo): Promise<PublishPreview> {
   const slug = await slugOf(repo)
   if (!slug) {
     const noRemote = { ...empty, blocked: { reason: 'no-remote' as const, text: 'This repo has no GitHub remote. Add one as origin, then publish.' } }
-    if (!madeStandalone(repo)) return noRemote
-    // D073: a system's own folder (Start blank, references) isn't on GitHub yet: Publish creates the repo with your sign-in
+    // D073: a system's own folder (Start blank, references) isn't on GitHub yet: Publish creates the repo with your sign-in.
+    // D115: an app's repo with no remote is the same dialog: create it, push main, then open the pull request
     const blocked = await signedIn(repo)
     if (blocked) return { ...empty, blocked }
     const owner = (await gh(repo, ['api', 'user', '--jq', '.login'])).trim()
+    if (!madeStandalone(repo)) {
+      const head = await git(repo.path, 'rev-parse', '--verify', '-q', 'HEAD').catch(() => '')
+      return head ? { ...empty, newRepo: { owner, name: repo.name, app: true } } : noRemote
+    }
     const first = await versionOne(repo)
     return { ...empty, files: first, digest: digest(JSON.stringify(contents(repo, first))), newRepo: { owner, name: repo.name } }
   }
@@ -354,7 +359,7 @@ function body(items: Proposal[], files: PublishFile[]) {
 }
 
 /** Opens a draft pull request with every applied change, or adds them to Declar's open one (mode "update"). */
-export async function publish(repo: Repo, input: { title: string; digest: string; mode: 'new' | 'update'; update?: boolean; thread?: string }) {
+export async function publish(repo: Repo, input: { title: string; digest: string; mode: 'new' | 'update'; update?: boolean; thread?: string }, lead = '') {
   if (active.has(repo.id)) throw new Error('Publish is already running for this project.')
   active.add(repo.id)
   const started = Date.now()
@@ -419,11 +424,29 @@ export async function publish(repo: Repo, input: { title: string; digest: string
       : (update ? 'Updated pull request #' + number + ' with ' : 'Opened draft pull request #' + number + ' with ') + (!update && preview.ahead ? 'your ' + plural(preview.ahead, 'commit') + ' and ' : '') + filesSentence(files) + (notes.length ? ', and its description' : '') + '. Nothing changes on ' + preview.base + ' until you merge it.'
     const thread = say(repo, input.thread, [{ role: 'user', text: 'Publish it.' }, {
       // How long Publish took, beside Declar's name like a run's (sc-publish-focus-done: "9s")
-      role: 'assistant', text, seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), next: [{ icon: 'arrow-square-out', label: 'Open on GitHub', action: 'url:' + url }, ...(update ? [] : [{ icon: 'git-pull-request', label: 'Ready for review', action: 'ready:' + number }])]
+      role: 'assistant', text: lead + text, seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), next: [{ icon: 'arrow-square-out', label: 'Open on GitHub', action: 'url:' + url }, ...(update ? [] : [{ icon: 'git-pull-request', label: 'Ready for review', action: 'ready:' + number }])]
     }], title)
     savePublication(repo, { branch, repo: preview.slug!, base: preview.base!, revision: readSystem(repo).revision, number, url, thread })
     return { number, url, updated: !!update, thread }
   } finally { active.delete(repo.id) }
+}
+
+/** D115 (sc-publish-no-remote-done): an app's repo goes on GitHub as it is on main, then the applied changes open pull request #1
+ *  as usual. The repo is created with your sign-in; nothing is committed on main here. */
+async function appRepo(repo: Repo, input: { owner: string; name: string; visibility: 'private' | 'public'; thread?: string }, preview: PublishPreview) {
+  if (!/^[\w.-]+$/.test(input.owner) || !/^[\w.-]+$/.test(input.name) || /^\.+$/.test(input.name)) throw new Error('A repo name can use letters, numbers, ., - and _.')
+  const slug = input.owner + '/' + input.name
+  const branch = await git(repo.path, 'rev-parse', '--abbrev-ref', 'HEAD')
+  await reach(() => gh(repo, ['repo', 'create', slug, input.visibility === 'public' ? '--public' : '--private', '--source', repo.path, '--remote', 'origin', '--push'], 120000))
+  const created = 'Created ' + slug + ' on GitHub, ' + (input.visibility === 'public' ? 'public' : 'private') + ', and pushed ' + branch + '. '
+  active.delete(repo.id)
+  const next = await previewPublish(repo)
+  if (!next.files.length) {
+    const thread = say(repo, input.thread, [{ role: 'user', text: 'Publish it.' }, { role: 'assistant', text: created.trim(), next: [{ icon: 'arrow-square-out', label: 'Open on GitHub', action: 'url:https://github.com/' + slug }] }], 'Publish to GitHub')
+    return { url: 'https://github.com/' + slug, slug, thread }
+  }
+  const opened = await publish(repo, { title: preview.title, digest: next.digest, mode: 'new', thread: input.thread }, created)
+  return { url: opened.url, slug, thread: opened.thread }
 }
 
 /** Ready for review: the draft pull request becomes a normal one, on GitHub. */

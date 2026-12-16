@@ -4,6 +4,7 @@
 // rows in it read Review fix and Fix all is off while it waits. Applied, Check finds only the type scale. With an area picked,
 // Fix all covers that area only, and Declar offers "Fix the other N findings". Runs the built app (npm run build:local
 // first). Needs Google Chrome.  node scripts/e2e-check.mjs
+import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -55,7 +56,7 @@ async function serve() {
   const p = port++, data = join(temp, 'data-' + p)
   mkdirSync(data, { recursive: true })
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
-  const env = { ...process.env, FAKE_CLAUDE_READABLE_MS: '2500', HOME: home, DECLAR_DATA_DIR: data, PATH: join(root, 'tests/fixtures/bin') + ':' + process.env.PATH }
+  const env = { ...process.env, FAKE_CLAUDE_READABLE_MS: '2500', HOME: home, DECLAR_DATA_DIR: data, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH) }
   const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(p)], { cwd: home, env, stdio: 'ignore' })
   servers.push(server)
   const url = 'http://127.0.0.1:' + p

@@ -1,10 +1,12 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createInterface } from 'node:readline'
+import { ghBin } from './gh.ts'
 
 const exec = promisify(execFile)
 export async function command(file: string, args: string[], cwd?: string, timeout = 10000) {
-  return (await exec(file, args, { cwd, timeout, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' })).stdout.trim()
+  // gh is the one Install gh put in Declar's folder when there is one (D115)
+  return (await exec(file === 'gh' ? ghBin() : file, args, { cwd, timeout, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' })).stdout.trim()
 }
 
 export function closeProcess(child: ChildProcessWithoutNullStreams) {

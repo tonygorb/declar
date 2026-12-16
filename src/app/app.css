@@ -446,3 +446,5 @@ button.d-tk { border: 0; cursor: pointer; }
 .gcard > b, .gcard > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The repo row (project settings, publish): a long name or folder is one line, cut with an ellipsis (long-name sweep) */
 .repo { min-width: 0; } .repo b, .repo small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* In a dialog the row's line wraps, as the frames draw it (sc-publish-blocked, -no-gh, -blocked-signin: two lines) */
+.d-dialog .repo > div { min-width: 0; } .d-dialog .repo small { white-space: normal; }

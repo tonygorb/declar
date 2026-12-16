@@ -3,6 +3,7 @@
 // nothing on the stage moves (no layout shift). Needs you never shows without a row (QA 16 Dec 14:10): a Check whose
 // findings have nothing to do leaves the Overview without it. Runs the built app (npm run build:local first). Needs Google
 // Chrome.  node scripts/e2e-flash.mjs
+import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,7 +17,7 @@ const failures = []
 const browser = await chromium.launch({ channel: 'chrome' })
 async function serve(data, cwd, extra = {}) {
   const port = 4500 + Math.floor(Math.random() * 300), url = 'http://127.0.0.1:' + port
-  const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH: join(root, 'tests/fixtures/bin') + ':' + process.env.PATH, ...extra }
+  const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH), ...extra }
   const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd, env, stdio: 'ignore' })
   for (let i = 0; i < 50; i++) { try { await fetch(url + '/api/boot'); break } catch { await new Promise(d => setTimeout(d, 200)) } }
   return { url, server }

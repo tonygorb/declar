@@ -2,7 +2,7 @@
 // $FAKE_GH_DIR/state.json. Set $FAKE_GH_DIR/signed-out to answer like gh with no sign-in. Tests mark a pull request merged by
 // writing its state there.
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const dir = process.env.FAKE_GH_DIR || join(process.cwd(), '.fake-gh')
@@ -14,6 +14,17 @@ const state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { next
 const save = () => writeFileSync(file, JSON.stringify(state, null, 2))
 const flag = name => args[args.indexOf(name) + 1]
 const fail = message => { process.stderr.write(message + '\n'); process.exit(1) }
+// gh auth login --web with no TTY (D115): prints the one-time code and the device page, then waits until the test writes
+// $FAKE_GH_DIR/approve (the person pasting the code on GitHub); then it's signed in
+if (args[0] === 'auth' && args[1] === 'login') {
+  process.stderr.write('! One-time code (WDJB-MJHT) copied to clipboard\nOpen this URL to continue in your web browser: https://github.com/login/device\n')
+  const until = Date.now() + 120000
+  while (!existsSync(join(dir, 'approve')) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+  if (!existsSync(join(dir, 'approve'))) fail('authentication timed out')
+  rmSync(join(dir, 'approve'), { force: true }); rmSync(join(dir, 'signed-out'), { force: true })
+  process.stderr.write('✓ Authentication complete.\n✓ Logged in as tester\n')
+  process.exit(0)
+}
 if (existsSync(join(dir, 'signed-out'))) fail('You are not logged into any GitHub hosts. To log in, run: gh auth login')
 const [a, b] = args
 // state.delayMs: answer as slowly as a real gh on a big account (Clone's timing check, 13 Dec)

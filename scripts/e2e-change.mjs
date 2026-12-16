@@ -4,6 +4,7 @@
 // says "Updating below" while the follow-up runs and "Replaced by the update below" after. The run fails: one sentence and Try
 // again. Out of date at Apply: the card says Out of date, "Ask Declar to redraft" keeps the change page, and the old card reads
 // "Replaced by the redraft below". Runs the built app (npm run build:local first). Needs Google Chrome.  node scripts/e2e-change.mjs
+import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -36,7 +37,7 @@ async function serve(extra = {}) {
   const p = port++, data = join(temp, 'data-' + p)
   mkdirSync(data, { recursive: true })
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
-  const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH: join(root, 'tests/fixtures/bin') + ':' + process.env.PATH, ...extra }
+  const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH), ...extra }
   const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(p)], { cwd: home, env, stdio: 'ignore' })
   servers.push(server)
   const url = 'http://127.0.0.1:' + p

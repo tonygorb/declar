@@ -79,3 +79,28 @@ test('signed out of gh, it asks for the sign-in first', async () => {
   assert.equal(preview.newRepo, undefined)
   assert.equal(preview.blocked?.reason, 'signed-out')
 })
+
+test('an app’s repo with no remote gets the same dialog: create the repo, push main, then open the pull request (D115)', async () => {
+  const app = join(root, 'shop')
+  mkdirSync(join(app, '.declar'), { recursive: true }); git(app, 'init', '-q', '-b', 'main')
+  writeFileSync(join(app, '.declar/system.json'), readFileSync(new URL('../.declar/system.json', import.meta.url)))
+  writeFileSync(join(app, 'index.html'), '<p>shop</p>\n')
+  git(app, 'add', '.'); git(app, '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'Initial')
+  const repo = store.getRepo(app)
+  const draft = store.draftProposal(repo, { title: 'Focus ring in dark', rationale: 'In Dark it reads below 3.',
+    changes: [{ kind: 'token', id: 'ring', value: { type: 'color', value: '{black.a8}', description: 'The ring around objects and focus.', modes: { Dark: '{white.a12}' } } }] }, 'Declar')
+  store.decideProposal(repo, draft.id, 'apply')
+  const preview = await publish.previewPublish(repo)
+  assert.deepEqual(preview.newRepo, { owner: 'tester', name: 'shop', app: true })
+  assert.deepEqual(preview.files.map(file => file.path), ['.declar/system.json'])
+  const head = git(app, 'rev-parse', 'HEAD')
+  const result = await publish.publishNewRepo(repo, { owner: 'tester', name: 'shop', visibility: 'private', digest: preview.digest })
+  assert.deepEqual(ghState().created.at(-1), { slug: 'tester/shop', private: true })
+  // main went up as it was; the change went out as a pull request, not a commit on main
+  assert.equal(git(join(root, 'gh/remotes/tester/shop.git'), 'rev-parse', 'main'), head)
+  assert.equal(git(app, 'rev-parse', 'HEAD'), head)
+  const pr = ghState().prs.at(-1)
+  assert.equal(result.url, pr.url)
+  const said = store.threads(repo).find(thread => thread.id === result.thread)?.messages.at(-1)?.text
+  assert.equal(said, 'Created tester/shop on GitHub, private, and pushed main. Opened draft pull request #' + pr.number + ' with 1 file: .declar/system.json. Nothing changes on main until you merge it.')
+})

@@ -29,7 +29,7 @@ test('the flat symbol and the wordmark are the design’s paths', () => {
 })
 
 test('the fixtures match the design, where the design is here', (t) => {
-  const hub = join(process.env.HOME ?? '', 'Projects/design/brand/logo')
+  const hub = join(process.env.DECLAR_HUB_HOME ?? process.env.HOME ?? '', 'Projects/design/brand/logo')
   if (!existsSync(hub)) return t.skip('no design on this machine')
   for (const name of ['declar-app-icon.svg', 'declar-symbol-black.svg', 'declar-wordmark-black.svg']) assert.equal(hash(fixture(name)), hash(readFileSync(join(hub, name))), name)
 })
@@ -80,7 +80,7 @@ test('two projects with one title each add their folder, and only then', () => {
 })
 
 test('the favicon files are the design’s, where the design is here (D102)', (t) => {
-  const hub = join(process.env.HOME ?? '', 'Projects/design/brand/favicon')
+  const hub = join(process.env.DECLAR_HUB_HOME ?? process.env.HOME ?? '', 'Projects/design/brand/favicon')
   if (!existsSync(hub)) return t.skip('no design on this machine')
   for (const name of ['favicon.svg', 'favicon.ico', 'favicon-16.png', 'favicon-32.png', 'favicon-48.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'site.webmanifest']) assert.equal(hash(readFileSync(join(root, 'public', name))), hash(readFileSync(join(hub, name))), name)
 })

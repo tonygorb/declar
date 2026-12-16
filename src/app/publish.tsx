@@ -4,6 +4,7 @@
 import { DiffCode } from './code-block.tsx'
 import { useEffect, useState } from 'react'
 import type { PublishFile, PublishPreview } from '../../server/publish.ts'
+import type { GithubSetup } from '../../server/gh.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Brand, Icon } from './icons.tsx'
@@ -41,6 +42,20 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
   const load = () => changesApi.preview(repo).then(next => { setPreview(next); setTitle(t => t || next.title) }, e => setError((e as Error).message))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load() }, [repo])
+  // D115: Install gh, then the sign-in, followed here until gh is signed in; then Publish reads the repo again (sc-publish-connected)
+  const [setup, setSetup] = useState<GithubSetup>()
+  const waiting = setup?.step === 'installing' || setup?.step === 'signing-in'
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setInterval(() => void api.githubSetup().then(next => {
+      if (next.step === 'done') { setSetup(undefined); void load() }
+      else if (next.step === 'failed') { setSetup(undefined); setError(next.error ?? 'GitHub isn’t connected yet.') }
+      else setSetup(next)
+    }, () => undefined), 1000)
+    return () => clearInterval(timer)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting])
+  const startSetup = (action: 'install' | 'connect') => { setError(''); void api.githubSetup(action).then(setSetup, e => setError((e as Error).message)) }
   const update = !!preview?.open && !fresh
   // Update #N shows what differs from that pull request's branch; a new one, what differs from main
   const files = !preview ? [] : update ? preview.openFiles ?? preview.files : preview.files
@@ -62,9 +77,16 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
   if (!preview) lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{workspace.remote || workspace.repo.name}</b><small>{kind ? 'Reading the repo…' : error || 'Reading the repo…'}</small></div></div>
   else if (b) {
     const gh = b.reason === 'no-gh' || b.reason === 'signed-out'
-    lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{gh ? 'GitHub isn’t connected' : b.reason === 'no-remote' ? 'No GitHub remote' : b.reason === 'diverged' ? 'Not on the latest main' : 'GitHub can’t find the repo'}</b><small>{b.text}</small></div></div>
-    action = b.reason === 'signed-out' ? <button className="d-btn primary" onClick={() => void api.signIn('github').then(() => setError('Sign in with gh in Terminal, then open Publish again.'))}><Brand name="github" size={14} />Connect GitHub</button>
-      : b.reason === 'no-gh' ? <a className="d-btn primary" href="https://cli.github.com" target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Get GitHub’s gh</a> : null
+    // D115: Install gh keeps GitHub's own release in Declar's folder, then the sign-in runs in the browser, with no Terminal
+    const signing = setup?.step === 'signing-in' && !!setup.code
+    const row = setup?.step === 'installing' ? ['Installing gh', 'GitHub’s own release, kept in Declar’s folder. Then you sign in once.']
+      : signing ? ['Finish signing in on GitHub', 'Code ' + setup!.code + ' is copied. Paste it on the page that opened; this goes on by itself.'] : undefined
+    lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{row ? row[0] : gh ? 'GitHub isn’t connected' : b.reason === 'no-remote' ? 'No GitHub remote' : b.reason === 'diverged' ? 'Not on the latest main' : 'GitHub can’t find the repo'}</b><small>{row ? row[1] : b.text}</small></div>
+      {row && <span className="d-dots" style={{ marginLeft: 'auto' }}><i /><i /><i /><i /></span>}</div>
+    action = setup?.step === 'installing' ? null
+      : signing ? <button className="d-btn on-window" onClick={() => void api.githubSetup('reopen')}><Icon name="arrow-square-out" size={14} />Open GitHub again</button>
+      : b.reason === 'signed-out' ? <button className="d-btn primary" disabled={waiting} aria-busy={waiting || undefined} onClick={() => startSetup('connect')}>{waiting ? <span className="spn" /> : <Icon name="github-logo" size={14} />}Connect GitHub</button>
+      : b.reason === 'no-gh' ? <button className="d-btn primary" onClick={() => startSetup('install')}><Icon name="download-simple" size={14} />Install gh</button> : null
   } else if (update) {
     lead = <div className="repo"><span className="oi"><Icon name="git-pull-request" size={18} /></span><div><b>#{preview.open!.number} {preview.open!.title}</b><small>Open · {preview.slug} · into {preview.base}</small></div></div>
     // sc-publish-update: lines asked for in the pull request go into its description; the code may not change at all
@@ -117,7 +139,8 @@ function NewRepo({ workspace, preview, thread, close, done, reload }: { workspac
     <button role="radio" aria-checked={visibility === id} className={cx('np-o', visibility === id && 'on')} onClick={() => setVisibility(id)}>
       <span className="oi"><Icon name={icon} size={18} /></span><div><b>{title}</b><small>{line}</small></div><span className="rd" /></button>
   return <Dialog title="Publish to GitHub" icon="git-pull-request" close={close} width={520}
-    lede={workspace.repo.name + ' isn’t on GitHub yet. Declar creates the repo with your GitHub sign-in, then pushes version 1.'}>
+    lede={preview.newRepo!.app ? workspace.repo.name + ' has no GitHub remote yet. Declar creates the repo with your GitHub sign-in, pushes main, then opens the pull request.'
+      : workspace.repo.name + ' isn’t on GitHub yet. Declar creates the repo with your GitHub sign-in, then pushes version 1.'}>
     <div className="dlab">New repository</div>
     {editing ? <div className="repo nrepo" style={{ position: 'relative' }}><span className="oi"><Brand name="github" size={18} /></span>
       <button className={cx('d-btn on-window', menu && 'is-press')} aria-label="Owner" aria-expanded={menu} onClick={() => setMenu(!menu)}>{owner}<Icon name="caret-down" size={12} /></button>
@@ -133,7 +156,7 @@ function NewRepo({ workspace, preview, thread, close, done, reload }: { workspac
       {choice('public', 'globe-simple', 'Public', 'Anyone can see it; only you change it')}</div>
     <div className="dlab">{plural(preview.files.length, 'file')}</div>
     <div className="pfl">{preview.files.map(file => <FileRow key={file.path} file={file} />)}</div>
-    <p className="pnote2">Later changes open pull requests, as usual.</p>
+    {!preview.newRepo!.app && <p className="pnote2">Later changes open pull requests, as usual.</p>}
     {error && <p className="d-err">{error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
       <button className="d-btn primary" disabled={busy || !preview.files.length || !valid} aria-busy={busy || undefined} onClick={() => void go()}>{busy ? <span className="spn" /> : <Icon name="github-logo" size={14} />}Create repo and publish</button></div>
