@@ -121,7 +121,7 @@ function TokenEditor({ workspace, id, close, saved, onReview, onSpot }: { worksp
 type Crop = { x: number; y: number; w: number; h: number }
 type TokenUsage = { screens: { screen: string; path: string; count: number; file?: string; boxes?: { crop: Crop; el: string; prop: string }[] }[] }
 /** Where the app uses a token, from the latest capture (sc-color-usage): the screens in order, each with its count */
-function useUsage(repo: string, id: string) {
+export function useUsage(repo: string, id: string) {
   const [usage, setUsage] = useState<TokenUsage | null>(null)
   useEffect(() => {
     let live = true; setUsage(null)

@@ -15,7 +15,7 @@ import { Empty } from './states.tsx'
 import { css, cssFlat, keptIn, keptText, modesLine, plural, sameText, settingLabel, settingLine, tokensIn, variesBy, type Kept, type Varies } from './model.ts'
 import { areas, go, type Area, type Route } from './route.ts'
 import { Dialog, PageHead, cx } from './shell.tsx'
-import { AddModeDialog, AddTokenDialog, Editor } from './editor.tsx'
+import { AddModeDialog, AddTokenDialog, Editor, useUsage } from './editor.tsx'
 import { MotionCard, motionOf, ShadowCard, shadowOf, systemDuration, Tile } from './previews.tsx'
 import { ComponentPage, Components, GuidelinePage, Guidelines } from './areas-items.tsx'
 import { BorderTiles, EmptyRow, MotionTiles, ShadowTiles, bordersEmpty, elevationEmpty, motionEmpty, motionIn, shadowsIn } from './areas-code.tsx'
@@ -165,7 +165,7 @@ function withKept(groups: { name: string; rows: TableRow[]; labels?: string[] }[
 const keptMenu = (p: AreaProps, kept: Kept, key: string, close: () => void) => <>
   <button className="it" onClick={() => { close(); p.ui.setEditing('token:' + key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
   <button className="it" onClick={() => { close(); copy(keptText(kept.value)) }}><Icon name="copy" /><span>Copy value</span></button>
-  <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
+  <div className="sep" /><button className="it danger" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
 
 // ---------- Other: tokens and groups no area takes (Primer's control sizes), and those kept as written (its viewport ranges)
 function OtherPage(p: AreaProps) {
@@ -185,7 +185,7 @@ function OtherPage(p: AreaProps) {
   const menu = (key: string, close: () => void) => system.tokens[key] ? <>
     <button className="it" onClick={() => { close(); p.ui.setEditing('token:' + key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
     <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key])) }}><Icon name="copy" /><span>Copy value</span></button>
-    <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></> : keptMenu(p, system.unread![key], key, close)
+    <div className="sep" /><button className="it danger" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></> : keptMenu(p, system.unread![key], key, close)
   // On a phone a tap opens the token's sheet; its action adds it to the composer (sc-phone-token)
   const onSelect = (key: string) => { if (p.route.entry !== key) go({ ...p.route, entry: key }); if (p.compact && p.workspace.system.tokens[key]) p.ui.setEditing('token:' + key); else p.onEntry('token:' + key) }
   const editable = !(p.readOnly || p.workspace.library)
@@ -292,7 +292,7 @@ function TokensPage(p: AreaProps & { area: 'color' | 'typography' }) {
   const menu = (key: string, close: () => void) => <>
     <button className="it" onClick={() => { close(); set(key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
     <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key], modes[0])) }}><Icon name="copy" /><span>Copy value</span></button>
-    <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
+    <div className="sep" /><button className="it danger" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
   // Long lists load 50 rows at a time; search covers all of them (sc-states-3, Long list)
   const [more, setMore] = useState(1)
   const visible = groups.filter(g => compact || filter === 'All' || g.name === filter)
@@ -365,7 +365,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const menu = (key: string, close: () => void) => <>
     <button className="it" onClick={() => { close(); set(key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
     <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key])) }}><Icon name="copy" /><span>Copy value</span></button>
-    <div className="sep" /><button className="it" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
+    <div className="sep" /><button className="it danger" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
   const rad = area === 'radius' && corners.length > 0 && <div className="rads">{corners.map(([key]) => { const size = px(key); return size === undefined ? null :
     <div key={key} style={{ display: 'grid', gap: 10, justifyItems: 'start' }}><span className="rad" style={{ borderRadius: size }} />
       <span><b style={{ font: 'var(--type-body-strong)', display: 'block' }}>{system.tokens[key].name ?? key}</b><small style={{ font: 'var(--type-label)', color: 'var(--ink-3)' }}>{size}px</small></span></div> })}</div>
@@ -547,19 +547,27 @@ export function AreaOver({ workspace, route, ui, refresh, onReview, compact, onA
     {dialogKind === 'remove-token' && <RemoveToken workspace={workspace} id={dialogArg} close={() => ui.setDialog('')} saved={done} />}
   </>
 }
-function RemoveToken({ workspace, id, close, saved }: { workspace: Workspace; id: string; close: () => void; saved: () => Promise<void> }) {
+function RemoveToken({ workspace, id, close, saved }: { workspace: Workspace; id: string; close: () => void; saved: (change?: string) => Promise<void> }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const { system } = workspace
   const users = Object.entries(system.tokens).filter(([, token]) => JSON.stringify(token).includes('{' + id + '}')).map(([key]) => key)
+  // Where the app uses it, from the same /usage call the token panel makes: it goes in the change's why (build questions 16 Dec 20:30)
+  const usage = useUsage(workspace.repo.id, id)
   const save = async () => {
     setBusy(true)
+    const token = system.tokens[id]
+    const places = usage?.screens.reduce((sum, s) => sum + s.count, 0) ?? 0
+    const lose = !token ? 'this value' : token.type === 'color' ? 'this color' : token.type === 'typography' ? 'this style' : 'this value'
+    const why = 'Removes ' + id + '.' + (places ? ' It is used in ' + plural(places, 'place') + ' on ' + plural(usage!.screens.length, 'screen') + ', and they lose ' + lose + ' once this is applied.' : '')
     // A value kept as written is removed as itself (D072)
-    const draft = system.tokens[id] ? removeTokenDraft(system, id) : { title: 'Remove ' + id, rationale: 'Removed ' + id + '.', changes: [{ kind: 'unread' as const, id, value: null }] }
-    try { await api.draft(workspace.repo.id, draft); await saved() } catch (e) { setError((e as Error).message); setBusy(false) }
+    const draft = token ? { ...removeTokenDraft(system, id), rationale: why } : { title: 'Remove ' + id, rationale: why, changes: [{ kind: 'unread' as const, id, value: null }] }
+    try { const change = await api.draft(workspace.repo.id, draft); await saved(change.id) } catch (e) { setError((e as Error).message); setBusy(false) }
   }
-  return <Dialog title={'Remove ' + id} lede={users.length ? plural(users.length, 'token') + ' still refer to it: ' + users.slice(0, 3).join(', ') + (users.length > 3 ? ' and more' : '') + '. Change those first.' : 'This makes a change you review. Nothing is removed until you apply it.'} icon="trash" danger close={close}>
+  // Blocked while another token refers to it (sc-remove-token-blocked): one by name, two or three by name, more as the first three and N more
+  const named = users.length > 3 ? users.slice(0, 3).join(', ') + ' and ' + (users.length - 3) + ' more' : users.length > 1 ? users.slice(0, -1).join(', ') + ' and ' + users[users.length - 1] : users[0]
+  return <Dialog title={'Remove ' + id} lede={users.length ? named + ' still ' + (users.length === 1 ? 'refers' : 'refer') + ' to it. Change ' + (users.length === 1 ? 'it' : 'those') + ' first.' : 'This makes a change you review. Nothing is removed until you apply it.'} width={460} close={close}>
     {error && <p className="d-err">{error}</p>}
-    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn primary" disabled={busy || users.length > 0} onClick={() => void save()}>Save as change</button></div>
+    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn destroy" disabled={busy || users.length > 0} onClick={() => void save()}>Remove</button></div>
   </Dialog>
 }

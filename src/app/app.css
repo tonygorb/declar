@@ -453,3 +453,8 @@ button.d-tk { border: 0; cursor: pointer; }
 .fb button.ck { border: 0; color: inherit; cursor: pointer; }
 .fb button.ck:hover { background: var(--hover); }
 .fb button.ck:focus-visible { outline: none; box-shadow: var(--focus), var(--elev-float); }
+
+/* A destructive button that can't act yet reads as primary does then: the inset fill, ink-4 (build questions 16 Dec 20:15) */
+.d-btn.destroy:disabled, .d-btn.destroy.is-disabled { background: var(--inset); color: var(--ink-4); filter: none; cursor: default; }
+/* A token row keeps its hover fill while its menu is open (sc-color-token-menu) */
+.pt .tr:has(> .rowmore[aria-expanded="true"]) { background: var(--hover); }

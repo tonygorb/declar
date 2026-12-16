@@ -91,6 +91,15 @@ export function CompareStage({ stage, applied }: { stage: Stage; applied: boolea
 }
 
 // ---------- "What changes": one row per change; a row opens to its values or its diff
+// A change row's line (build questions 16 Dec 20:15, 20:30): a color value has a 12px swatch before it, inline, and reads in
+// capitals as the Tokens table does; "Removed" is in --danger
+const isColor = (change: Proposal['changes'][number] | undefined, before: unknown) => change?.kind === 'token' && ((change.value as { type?: string } | null)?.type ?? (before as { type?: string } | null)?.type) === 'color'
+function RowWhat({ what, color }: { what: string; color: boolean }) {
+  const removed = /^Removed\b/.test(what)
+  const rest = removed ? what.slice('Removed'.length) : what
+  const parts = color ? rest.split(/(#[0-9a-f]{6}(?:[0-9a-f]{2})?\b)/i) : [rest]
+  return <>{removed && <span className="rmv">Removed</span>}{parts.map((part, i) => i % 2 ? <span key={i}><span className="d-sw rsw" style={{ background: part }} />{part.toUpperCase()}</span> : part)}</>
+}
 export function ChangeRows({ workspace, proposal, applied }: { workspace: Workspace; proposal: Proposal; applied: boolean }) {
   const [open, setOpen] = useState<number | undefined>(proposal.changes.findIndex(c => c.kind === 'code') >= 0 ? proposal.changes.findIndex(c => c.kind === 'code') : undefined)
   const rows = describe(workspace.system, proposal)
@@ -105,7 +114,7 @@ export function ChangeRows({ workspace, proposal, applied }: { workspace: Worksp
     const on = open === row.index
     const toggle = () => setOpen(on ? undefined : row.index)
     // The whole row opens it, not only the chevron (live re-test, 13 Dec); the chevron stays the keyboard's way in
-    return <div className="pfw" key={row.index}><div className={cx('pf', !!detail && 'tap')} onClick={detail ? toggle : undefined}><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.name}</b><small title={row.what}>{row.what}</small>
+    return <div className="pfw" key={row.index}><div className={cx('pf', !!detail && 'tap')} onClick={detail ? toggle : undefined}><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.name}</b><small title={row.what}><RowWhat what={row.what} color={isColor(change, proposal.before[row.index])} /></small>
       {detail && <button className="cv cvb" aria-expanded={on} aria-label={on ? 'Hide' : 'Show'} onClick={event => { event.stopPropagation(); toggle() }}><Icon name={on ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
       {on && detail && <div className="pfx">{detail}</div>}</div>
   })}</div>
@@ -185,7 +194,9 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const run = (action: () => Promise<void>) => { setBusy(true); setError(''); action().catch(e => setError((e as Error).message)).finally(() => setBusy(false)) }
   // Apply stays off until the change is redrafted when the system moved on after it was drafted (sc-states, Out of date)
   const stale = proposal.status === 'pending' && proposal.base !== workspace.revision && proposal.base !== 'empty'
-  const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn primary', stale && 'is-disabled')} aria-disabled={stale} disabled={busy} onClick={() => { if (!stale) run(() => onDecide('apply')) }}>Apply change</button></>
+  // Removing is destructive: its Apply change is red, as Delete permanently (build questions 16 Dec 20:15)
+  const removes = proposal.changes.length > 0 && proposal.changes.every(c => (c.kind === 'token' || c.kind === 'unread') && c.value === null)
+  const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn', removes ? 'destroy' : 'primary', stale && 'is-disabled')} aria-disabled={stale} disabled={busy} onClick={() => { if (!stale) run(() => onDecide('apply')) }}>Apply change</button></>
     : applied ? (proposal.published?.state === 'merged' ? undefined : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>)
     : <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
   const bar = compact && proposal.status !== 'rejected' && !!acts
@@ -208,7 +219,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       {stale && <StaleBanner onRedraft={onRedraft} />}
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value */}
-      {stage && stage.now !== undefined && (stage.now || stage.after) && <CompareStage stage={stage} applied={applied} />}
+      {stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} />}
       {!added && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
       <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : touches(proposal)}</small></h2>
         {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>

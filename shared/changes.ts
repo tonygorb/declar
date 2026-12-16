@@ -47,7 +47,7 @@ export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: 
       const now = before as Token | null, next = change.value
       const icon = (next ?? now)?.type === 'color' ? 'circle-half' : (next ?? now)?.type === 'typography' || (next ?? now)?.type === 'fontFamily' ? 'text-aa' : 'square'
       if (!now && next) return { icon, name: change.id, what: 'New · ' + newLine(system, next, change.id), kind: change.kind, index }
-      if (now && !next) return { icon, name: change.id, what: 'Removed · was ' + valuesLine(system, now), kind: change.kind, index }
+      if (now && !next) return { icon, name: change.id, what: 'Removed · ' + valuesLine(system, now), kind: change.kind, index }
       if (!now || !next) return { icon, name: change.id, what: 'Nothing changes', kind: change.kind, index }
       const modes = modesOf(system)
       const touched = changedModes(system, now, next)
