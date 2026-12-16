@@ -12,8 +12,7 @@ export type LinkFacts = {
   variables: Record<string, string>
   /** The theme each variable is declared for, where its rule names one */
   themes?: Record<string, string>
-  /** own: the site serves the font itself (@font-face from its own host or a paid service): never adopted */
-  fonts: { name: string; uses: number; own?: true }[]
+  fonts: Font[]
   /** The day Declar read the page */
   read?: string
   radii: { value: string; uses: number }[]
@@ -21,6 +20,11 @@ export type LinkFacts = {
   shadows?: { value: string; uses: number }[]
   note?: string
 }
+
+/** A font a page sets. own: no open license (the site's own files, or a paid service such as Adobe Fonts): the person can't use it
+ *  in their app. role: what the site sets it for, from its custom property or element (--font-display, h1, code). generic: the
+ *  generic family its stack falls back to, which the closest open font matches. source: where it is set, as the site writes it. */
+export type Font = { name: string; uses: number; own?: true; role?: 'display' | 'body' | 'mono'; generic?: 'serif' | 'sans-serif' | 'monospace'; source?: string }
 
 // #rgb and #rgba double each digit (Linear's --mask-ease #0003 is black, not #0003)
 const hex6 = (hex: string) => '#' + (hex.length === 4 || hex.length === 5 ? [...hex.slice(1, 4)].map(c => c + c).join('') : hex.slice(1, 7)).toLowerCase()
@@ -86,7 +90,7 @@ export function cssRules(css: string) {
 /** The colors, custom properties, fonts and radii a page's HTML and stylesheets write out. Pure, so it is tested without a network. */
 export function extractFacts(url: string, html: string, sheets: string[]): LinkFacts {
   const css = withoutComments([...styleBlocks(html), ...sheets].join('\n'))
-  const colors = new Map<string, number>(), fonts = new Map<string, number>(), radii = new Map<string, number>(), shadows = new Map<string, number>()
+  const colors = new Map<string, number>(), radii = new Map<string, number>(), shadows = new Map<string, number>()
   const sources = new Map<string, string>()
   const variables: Record<string, string> = {}
   const declared = new Map<string, string>()  // custom property -> hex
@@ -127,21 +131,7 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
       for (const m of value.matchAll(/var\(\s*(--[\w-]+)/g)) { const hex = declared.get(m[1]); if (hex) bump(colors, hex) }
     }
   }
-  // The fonts the site serves itself (@font-face not from Google Fonts or another open host) are its own, unless the family is
-  // one Google Fonts publishes under an open license (shared/open-fonts.json): Linear self-hosts "Inter Variable", which is Inter
-  const own = new Set<string>()
-  for (const face of all.filter(rule => /^@font-face$/i.test(rule.selector))) {
-    const family = /font-family\s*:\s*["']?([^;"']+)/i.exec(face.body)?.[1].trim()
-    const src = /src\s*:([^;]*)/i.exec(face.body)?.[1] ?? ''
-    if (family && !openFont(family) && !/fonts\.gstatic\.com|fonts\.googleapis\.com|fonts\.bunny\.net|fontsource/i.test(src)) own.add(family.toLowerCase())
-  }
-  for (const m of css.matchAll(/font-family\s*:\s*([^;}]+)/gi)) {
-    const first = m[1].split(',')[0].trim().replace(/^["']|["']$/g, '')
-    if (first && !/^(inherit|initial|var\(|-apple-system|system-ui|ui-|sans-serif|serif|monospace)/i.test(first)) bump(fonts, openFont(first) ?? first)
-  }
-  for (const m of html.matchAll(/fonts\.googleapis\.com\/css2?\?family=([^&"'>]+)/gi)) {
-    for (const family of decodeURIComponent(m[1]).split('|')) bump(fonts, family.split(':')[0].replace(/\+/g, ' '))
-  }
+  const fonts = readFonts(css, html, all)
   for (const m of css.matchAll(/(?<![\w-])box-shadow\s*:\s*([^;}]+)/gi)) { const value = m[1].replace(/\s*!important\s*$/i, '').replace(/\s+/g, ' ').trim(); if (value && !/^(none|inherit|initial|unset|revert)$/i.test(value) && !/^var\(/i.test(value)) bump(shadows, value) }
   for (const m of css.matchAll(/border-radius\s*:\s*(\d+(?:\.\d+)?(?:px|rem))/gi)) bump(radii, m[1])
   const lower = html.toLowerCase(), titleAt = lower.indexOf('<title'), titleOpen = titleAt === -1 ? -1 : lower.indexOf('>', titleAt), titleClose = titleOpen === -1 ? -1 : lower.indexOf('</title>', titleOpen)
@@ -151,8 +141,88 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
     url, ...(title ? { title } : {}), ...(themeColor ? { themeColor } : {}),
     colors: top(colors, 16).map(([hex, uses]) => ({ hex, uses, ...(sources.has(hex) ? { source: sources.get(hex) } : {}), ...(themes[sources.get(hex) ?? ''] ? { theme: themes[sources.get(hex)!] } : {}) })), variables,
     ...(Object.keys(variables).some(name => themes[name]) ? { themes: Object.fromEntries(Object.keys(variables).filter(name => themes[name]).map(name => [name, themes[name]])) } : {}),
-    fonts: top(fonts, 5).map(([name, uses]) => ({ name, uses, ...(own.has(name.toLowerCase()) ? { own: true as const } : {}) })), radii: top(radii, 5).map(([value, uses]) => ({ value, uses })), shadows: top(shadows, 5).map(([value, uses]) => ({ value, uses }))
+    fonts, radii: top(radii, 5).map(([value, uses]) => ({ value, uses })), shadows: top(shadows, 5).map(([value, uses]) => ({ value, uses }))
   }
+}
+
+// Not a family: the generic keywords, and the system UI font, which a page asks for by these names (it is kept as system-ui)
+const keywords = /^(sans-serif|serif|monospace|cursive|fantasy|math|inherit|initial|unset|revert|revert-layer|ui-serif|ui-monospace|ui-rounded|[\w -]*emoji|segoe ui symbol)$/i
+const systemUi = /^(-apple-system[\w-]*|blinkmacsystemfont|system-ui|ui-sans-serif)$/i
+// Fonts that come with the person's computer: a stack that names one sets a real family, but not one the site owns
+const systemFonts = /^(arial( narrow)?|helvetica( neue)?|georgia|times( new roman)?|verdana|tahoma|trebuchet ms|courier( new)?|segoe ui( variable)?|sf pro( text| display| rounded)?|sf mono|sfmono-regular|menlo|monaco|consolas|lucida grande|avenir( next)?|futura|gill sans|optima|palatino( linotype)?|baskerville|didot|hoefler text|system-ui)$/i
+// Icon fonts draw icons, not text
+const iconFont = /icons?\b|symbols|awesome|fontello|icomoon|glyphicons|^slick$/i
+const openHost = /fonts\.gstatic\.com|fonts\.googleapis\.com|fonts\.bunny\.net|fontsource/i
+const familiesOf = (stack: string) => stack.split(',').map(one => one.trim().replace(/^["']|["']$/g, '').trim()).filter(Boolean)
+const genericOf = (stack: string): Font['generic'] => {
+  const names = familiesOf(stack).map(name => name.toLowerCase())
+  return names.some(name => name === 'monospace' || name === 'ui-monospace') ? 'monospace' : names.includes('serif') || names.includes('ui-serif') ? 'serif' : names.some(name => ['sans-serif', 'system-ui', 'ui-sans-serif', '-apple-system'].includes(name)) ? 'sans-serif' : undefined
+}
+// A role is read from a custom property's name (--font-display), or from a rule for one plain element (h1, body, code)
+const roleOf = (where: string): Font['role'] =>
+  /mono|code|(^|[^\w-])(pre|kbd|samp)(?![\w-])/i.test(where) ? 'mono'
+  : /display|heading|headline|title|(^|[^\w-])h[1-6](?![\w-])/i.test(where) ? 'display'
+  : /body|text|copy|base|sans|primary|regular|default|main|font-?family$|(^|[^\w-])(html|body|:root|p)(?![\w-])/i.test(where) ? 'body' : undefined
+
+/** The font families a page sets, the most used first, up to 5. A family counts each time a rule sets it, directly or through a
+ *  custom property: studio.example writes font-family:var(--font-display) 30 times and "Season Mix" once, inside --font-display.
+ *  The families an @font-face rule declares are not uses. */
+function readFonts(css: string, html: string, all: { selector: string; body: string }[]): Font[] {
+  const faces = all.filter(rule => /^@font-face$/i.test(rule.selector)), rules = all.filter(rule => !/^@/.test(rule.selector) || /^@(media|supports|layer|container)/i.test(rule.selector))
+  // Custom properties that hold a font stack (--font-body: "Season Sans", ui-sans-serif, sans-serif)
+  const stacks = new Map<string, string>()
+  for (const { body } of rules) for (const m of body.matchAll(/(--[\w-]*(?:font|family|typeface)[\w-]*)\s*:\s*([^;}]+)/gi)) {
+    if (!/size|weight|feature|variation|leading|tracking|line|style|smooth|optical|stretch/i.test(m[1]) && !stacks.has(m[1])) stacks.set(m[1], m[2].replace(/\s*!important\s*$/i, '').trim())
+  }
+  // A stack read through its custom properties, a few levels deep; the property that names the family is its source
+  const resolve = (stack: string, depth = 0): { stack: string; via?: string } => {
+    const m = /^var\(\s*(--[\w-]+)\s*(?:,\s*([^]*))?\)\s*(,[^]*)?$/i.exec(stack.trim())
+    if (!m || depth > 3) return { stack }
+    const inner = stacks.get(m[1])
+    const found = inner ? resolve(inner, depth + 1) : m[2] ? resolve(m[2], depth + 1) : { stack: '' }
+    return { stack: found.stack, via: found.via ?? (inner ? m[1] : undefined) }
+  }
+  const found = new Map<string, Font>(), byName = new Set<string>()
+  const use = (rawStack: string, where: string) => {
+    const { stack, via } = resolve(rawStack)
+    const listed = familiesOf(stack)[0], first = listed && systemUi.test(listed) ? 'system-ui' : listed
+    if (!first || /^var\(|[<>\\]/i.test(first) || keywords.test(first) || iconFont.test(first)) return
+    const name = openFont(first) ?? first, key = name.toLowerCase()
+    const font = found.get(key) ?? { name, uses: 0 }
+    font.uses++
+    // A custom property's name says the role better than the first rule that happens to set the family
+    const role = via ? roleOf(via) : /^(html|body|:root|p|h[1-6]|code|pre|kbd|samp)$/i.test(where) ? roleOf(where) : undefined
+    if (role && (!font.role || (via && !byName.has(key)))) { font.role = role; if (via) byName.add(key) }
+    font.generic ??= genericOf(stack)
+    font.source ??= (via ?? where).slice(0, 60)
+    found.set(key, font)
+  }
+  for (const { selector, body } of rules) {
+    // KaTeX and MathJax set their own math fonts: a library's, not the site's
+    if (decoration.test(selector) || /katex|mathjax|mjx-/i.test(selector)) continue
+    const where = selector.split(',')[0].trim()
+    for (const decl of body.split(';')) {
+      const at = decl.indexOf(':'), prop = decl.slice(0, at).trim().toLowerCase(), value = decl.slice(at + 1).replace(/\s*!important\s*$/i, '').trim()
+      if (at === -1) continue
+      if (prop === 'font-family') use(value, where)
+      // The font shorthand: the family follows the size (font: 500 16px/1.5 "Inter", sans-serif)
+      else if (prop === 'font') { const m = /(?:^|\s)[\d.]+(?:px|rem|em|%|pt|vw|vh)(?:\s*\/\s*[\w.%]+)?\s+(.+)$/i.exec(value) ?? /^(var\(--[^)]*\))$/i.exec(value); if (m) use(m[1], where) }
+    }
+  }
+  // Google Fonts links name their families in the URL: css2 repeats family= for each one, the old css API joins them with |
+  for (const m of (html + '\n' + css).matchAll(/fonts\.googleapis\.com\/css2?\?[^"'\s)>]+/gi)) {
+    for (const param of m[0].replaceAll('&amp;', '&').split(/[?&]/).filter(part => /^family=/i.test(part))) {
+      for (const family of decodeURIComponent(param.slice(7)).split('|')) {
+        const name = openFont(family.split(':')[0].replace(/\+/g, ' ')) ?? family.split(':')[0].replace(/\+/g, ' ')
+        if (name && !found.has(name.toLowerCase())) found.set(name.toLowerCase(), { name, uses: 1, source: 'Google Fonts link' })
+      }
+    }
+  }
+  // Open to use: a family Google Fonts publishes under an open license (Linear self-hosts "Inter Variable", which is Inter), or one
+  // an @font-face loads from an open host. Any other family is the site's own or licensed privately (Adobe Fonts, a foundry).
+  const openServed = new Set(faces.filter(face => openHost.test(/src\s*:([^;]*)/i.exec(face.body)?.[1] ?? '')).map(face => familiesOf(/font-family\s*:\s*([^;]+)/i.exec(face.body)?.[1] ?? '')[0]?.toLowerCase()))
+  return [...found.values()].sort((a, b) => b.uses - a.uses).slice(0, 5)
+    .map(font => ({ name: font.name, uses: font.uses, ...(!openFont(font.name) && !openServed.has(font.name.toLowerCase()) && !systemFonts.test(font.name) ? { own: true as const } : {}), ...(font.role ? { role: font.role } : {}), ...(font.generic ? { generic: font.generic } : {}), ...(font.source ? { source: font.source } : {}) }))
 }
 
 const openByName = new Map(Object.keys(openFonts.fonts).map(name => [name.toLowerCase(), name]))
@@ -161,7 +231,9 @@ const openByName = new Map(Object.keys(openFonts.fonts).map(name => [name.toLowe
 export function openFont(name: string): string | undefined {
   let current = name.trim().replace(/^["']|["']$/g, '')
   for (;;) {
-    const found = openByName.get(current.toLowerCase())
+    // Adobe Fonts and some sites write the family in kebab case: source-code-pro is Source Code Pro
+    // and some in camel case: SourceCodePro is Source Code Pro (only when that is a family: polySans is not Poly)
+    const found = openByName.get(current.toLowerCase()) ?? openByName.get(current.toLowerCase().replace(/[-_]+/g, ' ')) ?? openByName.get(current.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase())
     if (found) return found
     const base = current.replace(/[\s_-]+(variable|vf|display)$/i, '')
     if (base === current) return undefined

@@ -35,7 +35,7 @@ test('what a page writes out is read as colors, fonts, radii and custom properti
   assert.equal(facts.colors.find(c => c.hex === '#4f46e5')?.uses, 1, 'an inline style is not a source')
   assert.equal(facts.colors.find(c => c.hex === '#0b0b0b')?.source, '--bg')
   assert.ok(!facts.colors.some(c => c.hex === '#000000'), 'a translucent color is not a palette color')
-  assert.deepEqual(facts.fonts, [{ name: 'Inter', uses: 2 }])
+  assert.deepEqual(facts.fonts, [{ name: 'Inter', uses: 2, role: 'body', generic: 'sans-serif', source: 'body' }])
   assert.deepEqual(facts.radii[0], { value: '12px', uses: 2 })
 })
 
@@ -128,6 +128,7 @@ test('a draft that uses a site’s own font is named in the reply; an open font 
   // The agent is told to record each value's source and to leave a site's own font out
   assert.match(referenceInstructions, /"<host> · <source> · <day>"/)
   assert.match(referenceInstructions, /A font marked own is the site’s own font/)
+  assert.match(referenceInstructions, /still draft it as the site sets it/)
 })
 
 test('a hostile page can’t make reading it slow: unclosed tags, comments and braces are read in one pass', () => {
@@ -287,4 +288,37 @@ test('the exact redo: less Linear, the warm Are.na feel, keep everything else', 
   const last = store.threads(target)[0].messages.at(-1)!
   assert.equal(last.text, 'The draft is unchanged. I couldn’t do that without also changing ink.muted, which you asked to keep.')
   assert.deepEqual(last.next?.map(step => step.label), ['Apply', 'Redo colors', 'Redo type'])
+})
+
+// 16 Dec: studio.example's draft came back in a font the site doesn't use. Its fonts are set through custom properties
+// (font-family:var(--font-display) 30 times; "Season Mix" once, in --font-display), so each family is read through them, with
+// the role and the generic fallback the site gives it. @font-face rules declare fonts; they are not uses.
+test('a site’s fonts are read through its custom properties, with their role and generic family', () => {
+  const css = `@font-face{font-family:Season Mix;src:url(/fonts/SeasonMix-Regular.woff2)format("woff2")} @font-face{font-family:Season Sans;src:url(/fonts/SeasonSans-Regular.woff2)}
+    @font-face{font-family:Season Sans;src:url(/fonts/SeasonSans-Medium.woff2)} @font-face{font-family:IBM Plex Mono;src:url(/_astro/ibm-plex-mono.woff2)}
+    :root{--font-body:"Season Sans", ui-sans-serif, system-ui, sans-serif;--font-display:"Season Mix", Georgia, "Times New Roman", serif;--font-mono:"IBM Plex Mono", ui-monospace, monospace;--font-size-lg:18px}
+    body{font-family:var(--font-body)} h1{font-family:var(--font-display)} .hero h2{font-family:var(--font-display)} .tag{font:500 12px/16px var(--font-mono)}
+    .katex{font-family:KaTeX_Main,serif} .icon:before{font-family:Material Symbols Outlined} .a{font-family:-apple-system,sans-serif} .b{font-family:inherit}`
+  const facts = extractFacts('https://studio.example/', '', [css])
+  assert.deepEqual(facts.fonts, [
+    { name: 'Season Mix', uses: 2, own: true, role: 'display', generic: 'serif', source: '--font-display' },
+    { name: 'Season Sans', uses: 1, own: true, role: 'body', generic: 'sans-serif', source: '--font-body' },
+    { name: 'IBM Plex Mono', uses: 1, role: 'mono', generic: 'monospace', source: '--font-mono' },
+    { name: 'system-ui', uses: 1, generic: 'sans-serif', source: '.a' }
+  ])
+})
+
+test('every family a Google Fonts link names is read; Adobe Fonts are licensed, a computer’s own fonts are not the site’s', () => {
+  const html = '<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz@0,8..60&amp;family=DM+Sans:wght@400&amp;display=swap" rel="stylesheet">'
+  const css = '@font-face{font-family:"proxima-nova";src:url(https://use.typekit.net/af/x.woff2)} @font-face{font-family:"source-code-pro";src:url(https://use.typekit.net/af/y.woff2)} body{font-family:proxima-nova,sans-serif} code{font-family:source-code-pro,monospace} .x{font-family:Avenir,Helvetica,sans-serif} .y{font-family:SourceCodePro} .z{font-family:polySans}'
+  const fonts = Object.fromEntries(extractFacts('https://example.com/', html, [css]).fonts.map(font => [font.name, !!font.own]))
+  assert.deepEqual(fonts, { 'proxima-nova': true, 'Source Code Pro': false, Avenir: false, polySans: true, 'Source Serif 4': false })
+  const both = extractFacts('https://example.com/', html, []).fonts.map(font => font.name)
+  assert.deepEqual(both, ['Source Serif 4', 'DM Sans'])
+})
+
+test('the own-font line names each site’s fonts in one sentence, as sc-references-own-font draws it', async () => {
+  const { ownFontLine } = await import('../server/composer.ts')
+  assert.equal(ownFontLine([{ font: 'OpenAI Sans', host: 'openai.com' }]), 'OpenAI Sans is openai.com’s own font, so you can’t use it in your app. Ask me to use an open font instead.')
+  assert.equal(ownFontLine([{ font: 'Season Mix', host: 'studio.example' }, { font: 'Season Sans', host: 'studio.example' }]), 'Season Mix and Season Sans are studio.example’s own fonts, so you can’t use them in your app. Ask me to use an open font instead.')
 })
