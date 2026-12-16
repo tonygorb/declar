@@ -542,14 +542,15 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
   const modes = detail.modes
   const pending = proposal.status === 'pending'
   const decide = (d: 'apply' | 'reject') => onDecide(d).catch(e => setError((e as Error).message))
-  // Applied, it stays on this page as a change does (sc-adopt-reimport-applied, as change-applied): Revert, until it's merged
+  // Applied, it stays on this page as a change does (sc-adopt-reimport-applied, as change-applied): Revert, until it's merged.
+  // A first import makes version 1 (sc-adopt-js-applied)
   const revert = proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert
     && <button className="d-btn" onClick={() => void onRevert().catch(e => setError((e as Error).message))}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
   const acts = revert || pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button>
     <button className={cx('d-btn primary', open.length > 0 && 'is-disabled')} disabled={open.length > 0} title={open.length ? 'Answer the ' + plural(open.length, 'question') + ' first' : undefined} onClick={() => void decide('apply')}>Apply change</button></>
   const st = statusOf(workspace.proposals, proposal)
   const status = proposal.status === 'applied' ? <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span>
-    <span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), 'by you, ' + ago(proposal.decided ?? proposal.created), proposal.published ? '' : 'not published yet'].filter(Boolean).join(' · ')}</span></>
+    <span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · ') || (proposal.base === 'empty' ? 'version 1' : ''), 'by you, ' + ago(proposal.decided ?? proposal.created), proposal.published ? '' : 'not published yet'].filter(Boolean).join(' · ')}</span></>
     : <><span className={cx('d-status', proposal.status !== 'pending' && proposal.status)}>{proposal.status === 'pending' ? 'Pending' : 'Rejected'}</span>
     <span className="dim">&nbsp;· {pending && open.length ? plural(open.length, 'question') + ' before you can apply' : pending && run.questions.length ? 'ready to apply as version ' + (1 + workspace.proposals.filter(p => p.status === 'applied').length) : plural(importCounts(proposal.changes).total, 'token') + ' from ' + detail.source.file + ' · by ' + proposal.author}</span></>
   const kept = c.keptColors

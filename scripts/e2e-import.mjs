@@ -3,7 +3,7 @@
 // and Skip screens first, then apply. Each after a reload too. Runs the built app (npm run build:local first) on a scratch
 // Mac with two repos that have CSS tokens and no dev script. Needs Google Chrome.  node scripts/e2e-import.mjs
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -54,6 +54,15 @@ for (const theme of ['white', 'g10', 'g90', 'g100']) for (const part of ['theme'
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, part + '.tokens.json'), JSON.stringify({ [part + '-' + theme + '-background']: { $type: 'color', $value: '#' + (theme.length * 111111).toString(16).slice(0, 6).padEnd(6, '0') } }))
 }
+// sc-adopt-js-*: an app with @fluentui/tokens installed and no dev script (tools/js_journeys.py's fluent-app)
+{
+  const path = join(home, 'Projects', 'fluent-app')
+  mkdirSync(path, { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'fluent-app', dependencies: { '@fluentui/tokens': '1.0.0-alpha.25' } }))
+  writeFileSync(join(path, 'package-lock.json'), '{}')
+  cpSync(join(root, 'tests/fixtures/packages/fluentui-tokens'), join(path, 'node_modules/@fluentui/tokens'), { recursive: true })
+}
 // D110 and sc-code-import-nothing: a repo with only a Tailwind 3 config, and one with nothing Declar reads
 for (const [name, files] of [['shop', { 'tailwind.config.js': 'module.exports = { theme: { extend: {} } }\n' }], ['landing', { 'index.html': '<h1>Hi</h1>\n' }]]) {
   const path = join(home, 'Projects', name)
@@ -85,7 +94,8 @@ const expectReply = async (page, label) => {
 const codeDialog = async (page, name) => {
   // The folder list shows the six touched last (.git's time): bring this one to the top
   const now = new Date(); utimesSync(join(home, 'Projects', name, '.git'), now, now)
-  await page.goto(url + '/#/'); await page.waitForTimeout(800)
+  // A fresh load reads the folder list again (the app keeps the last read for the next dialog)
+  await page.goto('about:blank'); await page.goto(url + '/#/'); await page.waitForTimeout(1200)
   await page.getByText('Import from code').first().click(); await page.waitForTimeout(600)
   if ((await page.locator('[role="dialog"] .repo b').innerText()) !== name) { await page.locator('[role="dialog"] .repo button').click(); await page.waitForTimeout(300); await page.getByRole('button', { name: new RegExp('^' + name) }).first().click() }
   await page.waitForTimeout(1200)
@@ -215,6 +225,25 @@ try {
     await page.getByRole('button', { name: 'Apply change' }).click(); await page.waitForTimeout(2000)
     const after = await page.evaluate(() => ({ status: document.querySelector('.d-ph p')?.textContent?.replace(/\s+/g, ' ').trim(), revert: [...document.querySelectorAll('.d-ph button')].some(b => b.textContent.trim() === 'Revert'), url: location.hash }))
     if (!/^Applied · version 2 · by you, just now · not published yet$/.test(after.status ?? '') || !after.revert || after.url !== seen.url) failures.push('Re-import applied: ' + JSON.stringify(after) + ', not sc-adopt-reimport-applied')
+  }
+  // The JavaScript package's journey to the end (sc-adopt-js-ask, -proposal, -applied): its two steps, the no-dev-script card,
+  // Skip screens, the change page with Declar's line, then Applied · version 1 with Revert
+  {
+    await codeDialog(page, 'fluent-app')
+    await page.getByRole('button', { name: 'Import', exact: true }).click()
+    await page.getByRole('button', { name: 'Skip screens' }).waitFor({ timeout: 15000 }).catch(() => {})
+    const said = await conversation(page)
+    for (const text of ['JavaScript · @fluentui/tokens 1.0.0-alpha.25 · 7 themes', 'Found 7 themes in @fluentui/tokens, each one a mode', 'This repo has no dev script in package.json. Is the app running somewhere?'])
+      if (!said.includes(text)) failures.push('JavaScript package: the conversation has no "' + text + '"')
+    await page.getByRole('button', { name: 'Skip screens' }).click().catch(() => {})
+    await page.getByRole('button', { name: 'Review', exact: true }).last().click({ timeout: 10000 }).catch(() => {})
+    await page.getByRole('button', { name: 'Apply change' }).waitFor({ timeout: 10000 }).catch(() => {})
+    const line = await page.evaluate(() => document.querySelector('.d-ph p')?.textContent?.replace(/\s+/g, ' ').trim())
+    if (!/^Pending · \d+ tokens from @fluentui\/tokens · by Declar$/.test(line ?? '')) failures.push('JavaScript package: the change page reads ' + JSON.stringify(line) + ' (sc-adopt-js-proposal)')
+    await page.getByRole('button', { name: 'Apply change' }).click().catch(() => {})
+    await page.getByRole('button', { name: 'Revert' }).waitFor({ timeout: 20000 }).catch(() => {})
+    const done = await page.evaluate(() => ({ line: document.querySelector('.d-ph p')?.textContent?.replace(/\s+/g, ' ').trim(), revert: [...document.querySelectorAll('.d-ph button')].some(b => b.textContent.trim() === 'Revert') }))
+    if (done.line !== 'Applied · version 1 · by you, just now · not published yet' || !done.revert) failures.push('JavaScript package applied: ' + JSON.stringify(done) + ' (sc-adopt-js-applied)')
   }
   // Skip screens first, then apply
   await importRepo(page, 'skip-first')

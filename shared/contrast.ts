@@ -90,7 +90,13 @@ const textWords = new Set(['ink', 'text', 'fg', 'foreground'])
 export type Role = 'surface' | 'text' | 'ring' | 'on'
 // Role words are matched after splitting camelCase and dropping a trailing number: Foreground1, Background2 and Stroke3 read as
 // foreground, background and stroke (build questions, contrast follow-ups (d), 14 Dec 00:15)
-const words = (segment: string) => [segment.toLowerCase(), ...segment.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[ _-]+/).map(word => word.replace(/(?<=[a-z])\d+$/, '')).filter(Boolean)]
+// Read once per name: a big system's Check asks for the same names millions of times (Fluent's 484 tokens took 86 s, all here)
+const wordsSeen = new Map<string, string[]>()
+const words = (segment: string) => {
+  let found = wordsSeen.get(segment)
+  if (!found) { found = [segment.toLowerCase(), ...segment.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[ _-]+/).map(word => word.replace(/(?<=[a-z])\d+$/, '')).filter(Boolean)]; wordsSeen.set(segment, found) }
+  return found
+}
 /** The fill an on-token names: "action" for ink.onAction, "brand" for On-Brand-Secondary, "emphasis" for fgColor.onEmphasis */
 export function onFill(key: string) {
   const last = key.split('.').pop()!
@@ -127,7 +133,12 @@ export function roleOf(key: string, token: Token): Role | undefined {
 // 2. text named on-X, where X names no fill in the system (Carbon's text-on-color), goes only on fills with a colored role
 //    word, never on plain background, layer, surface or field fills, and never on text, icon, border or focus tokens.
 // A pair these rules don't make is not counted, as a pass or a fail.
-const nameWords = (key: string) => key.split('.').flatMap(segment => words(segment).slice(1))
+const nameWordsSeen = new Map<string, string[]>()
+const nameWords = (key: string) => {
+  let found = nameWordsSeen.get(key)
+  if (!found) { found = key.split('.').flatMap(segment => words(segment).slice(1)); nameWordsSeen.set(key, found) }
+  return found
+}
 // Fluent spells it inverted (colorNeutralForegroundInverted on colorNeutralBackgroundInverted)
 const isInverse = (key: string) => nameWords(key).some(word => word === 'inverse' || word === 'inverted')
 const isStatic = (key: string) => nameWords(key).includes('static')
@@ -178,7 +189,9 @@ function familyFor(system: System) {
     const fill = roleOf(key, system.tokens[key]) === 'surface'
     return (fill ? sides.text : sides.fill).has(found.family) ? found.family : ''
   }
-  const raw = (key: string): { family: string; roleFirst?: boolean } | undefined => {
+  const rawSeen = new Map<string, { family: string; roleFirst?: boolean } | undefined>()
+  const raw = (key: string) => { if (!rawSeen.has(key)) rawSeen.set(key, rawOf(key)); return rawSeen.get(key) }
+  const rawOf = (key: string): { family: string; roleFirst?: boolean } | undefined => {
     // Declar's own roles (ink.*, action.text, feedback.*) are global, as scopeOf has them; surface.* reads by the role-first rule
     // like any fill, so surface.purple is of the family purple (build questions 14 Dec 16:05, 1)
     if (['ink', 'action', 'feedback'].includes(key.split('.')[0].toLowerCase())) return { family: '' }
