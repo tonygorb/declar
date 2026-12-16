@@ -507,7 +507,8 @@ export function summary(read: Read) {
   const kinds = countsOf(read.tokens)
   const skipped = read.skipped.reduce((sum, s) => sum + s.count, 0)
   if (read.kind === 'figma') {
-    const out = [`${plural(read.variables, 'variable')}${modes}: ${list(kinds)}.`]
+    // Nothing Declar reads as a color, size or font: no list after the colon ("2 variables: .", build questions 16 Dec 14:35)
+    const out = [`${plural(read.variables, 'variable')}${modes}${kinds.length ? ': ' + list(kinds) : ''}.`]
     if (skipped) out.push(`${list(read.skipped.map(s => plural(s.count, s.what.replace(/s$/, ''), s.what)))} stay in Figma; Declar doesn’t hold those yet.`)
     const unread = Object.keys(keptWhole(read)).length
     if (unread) out.push(`${plural(unread, 'value')} Declar can’t read yet ${unread === 1 ? 'comes' : 'come'} in as written.`)

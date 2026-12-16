@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { modesOf, type Proposal, type Token } from '../../shared/system.ts'
 import { howChanged } from '../../shared/reimport.ts'
-import { importLine } from '../../shared/changes.ts'
+import { importCounts, importLine, statusOf, versionOf as versionAt } from '../../shared/changes.ts'
+import { ago } from './pages.tsx'
 import type { Repo, Shown, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import { Brand, Icon, Tile, tileColor } from './icons.tsx'
@@ -124,8 +125,9 @@ export function ImportDialog({ state, onStarted }: { state: FileImport; onStarte
       <button className="d-btn on-window" onClick={() => picker.current?.click()}>{files ? 'Replace' : 'Choose'}</button>
       <input ref={picker} type="file" multiple hidden accept=".json,.zip,.fig,application/json" onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) void take(list.map(file => ({ file, path: file.name }))) }} />
     </div>
-    {read && read.kind === 'fig' ? <Banner icon="x-circle" text="Declar can’t read this .fig file yet. Export the variables from Figma as JSON and drop that instead." action="Choose another file" onAction={() => picker.current?.click()} />
-      : read && !read.tokens ? <Banner icon="x-circle" text={'Declar found no tokens in ' + read.name + ': nothing in it has a value Declar can read as a color, size or font.'} action="Choose another file" onAction={() => picker.current?.click()} />
+    {/* Nothing to bring in (sc-figma-import-fig, -import-empty): one line, and Replace is the way out */}
+    {read && read.kind === 'fig' ? <Banner icon="x-circle" text="This file has no variables. Export them from Figma and drop the export instead." />
+      : read && !read.tokens ? <Banner icon="x-circle" text={'Declar found no colors, sizes or fonts in ' + read.name + '.'} />
       : null}
     <div className="dlab">Into</div>
     <SourceRow choice={choice} />
@@ -206,11 +208,12 @@ function NameRows({ workspace, proposal, from, onChanged }: { workspace: Workspa
   const lines = edited.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? change.value.edits.length : 0), 0)
   return <div className="sec" aria-busy={busy || undefined}>
     <div className="mvh"><span>{app} has</span><span>{from} has</span>
-      <span className="sa">Set all to<span style={{ position: 'relative' }}>
+      {/* Applied, the pairs are read-only and Set all to goes (sc-figma-reimport-applied) */}
+      <span className="sa">{pending && <>Set all to<span style={{ position: 'relative' }}>
         <button className="d-btn on-window" disabled={!pending || busy} aria-expanded={setAll} onClick={() => setSetAll(!setAll)}>{allUse ? useLabel : keepLabel}<Icon name="caret-down" size={12} /></button>
         {setAll && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 4px)', width: 220, zIndex: 5 }} close={() => setSetAll(false)}>
           <button className="it" onClick={() => void pick('keep')}><span>{keepLabel}</span></button>
-          <button className="it" onClick={() => void pick('use')}><span>{useLabel}</span></button></Popover>}</span></span></div>
+          <button className="it" onClick={() => void pick('use')}><span>{useLabel}</span></button></Popover>}</span></>}</span></div>
     {single.map(row)}
     {groups.map(([collection, items]) => {
       const open = opened[collection] ?? items.length <= 3
@@ -229,7 +232,7 @@ function NameRows({ workspace, proposal, from, onChanged }: { workspace: Workspa
   </div>
 }
 
-export function FileImportProposal({ workspace, proposal, onApply, onReject, question, onChanged }: { workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void; question?: ReactNode; onChanged?: (next: Workspace) => void }) {
+export function FileImportProposal({ workspace, proposal, onApply, onReject, onRevert, question, onChanged }: { workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void; onRevert?: () => Promise<void>; question?: ReactNode; onChanged?: (next: Workspace) => void }) {
   const compact = useCompact()
   const origin = proposal.origin?.kind === 'figma' ? proposal.origin : undefined
   const [detail, setDetail] = useState<Detail>()
@@ -256,13 +259,20 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, que
   const waiting = proposal.status === 'pending' && open.length > 0
   // Everything the file has, its total first, so nothing reads as missing (build questions, usability rerun 7c80981): "337 from
   // the file · 325 tokens · 12 kept as written"; the kept part only when there is one
-  const counted = importLine(proposal.changes, 'from the file').replace(/ · \d+ modes$/, '')
+  // A Figma file names its variables (sc-figma-proposal-ready: "1,006 variables · 9 modes"); a tokens file its counts
+  const counts = importCounts(proposal.changes)
+  const counted = detail?.kind === 'figma' && !counts.kept ? plural(counts.total, 'variable') : importLine(proposal.changes, 'from the file').replace(/ · \d+ modes$/, '')
+  // Applied, it stays here as a change does, with Revert until it's merged (sc-figma-reimport-applied, as adopt's)
+  const st = statusOf(workspace.proposals, proposal)
+  const revert = proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert
+    && <button className="d-btn" onClick={() => void onRevert()}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
   const decide = proposal.status === 'pending' && <><button className="d-btn danger" onClick={onReject}>Reject</button>
     <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? (open.length === 1 ? 'Answer the question first' : 'Answer the ' + open.length + ' questions first') : undefined} onClick={() => { if (!waiting) onApply() }}>Apply change</button></>
   return <>
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
-      <div className="row"><h1>{proposal.title}</h1><div className="acts">{decide}</div></div>
-      <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {counted}{modes.length > 1 ? ' · ' + modes.length + ' modes' : ''}</p></div>
+      <div className="row"><h1>{proposal.title}</h1><div className="acts">{decide || revert}</div></div>
+      {proposal.status === 'applied' ? <p><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · ') || 'version ' + (versionAt(workspace.proposals, proposal.id) ?? 1), 'by you, ' + ago(proposal.decided ?? proposal.created), proposal.published ? '' : 'not published yet'].filter(Boolean).join(' · ')}</span></p>
+        : <p><span className={cx('d-status', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {counted}{modes.length > 1 ? ' · ' + modes.length + ' modes' : ''}</p>}</div>
     <div className="body">{question}{origin?.names?.length && detail ? <NameRows workspace={workspace} proposal={proposal} from={detail.name} onChanged={onChanged} /> : null}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {existing ? plural(ids.length - existing, 'new token') + ', ' + changed + ' changed' + (moded ? ', ' + moded + ' ' + (moded === 1 ? 'gets ' : 'get ') + (newModes.length === 1 ? 'a ' + newModes[0] : newModes.join(' and ')) + ' value' : '') : 'all new'}</small></div>
       <GroupList groups={groups} tokens={tokens} kept={kept} strip={group => group === firstColors}
         tag={group => hiddenAsk >= 0 && groups.find(([name]) => name === group)?.[1].some(id => hidden.has(id)) ? <span className="qq">Question {hiddenAsk + 1}</span> : null} /></div></div>

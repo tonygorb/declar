@@ -137,7 +137,10 @@ test('the import is one pending change: its questions, then Apply writes the sys
   assert.throws(() => store.decideProposal(r, proposal.id, 'apply'), /Answer the questions first/)
   const answered = answerUpload(r, proposal.id, 'modes', 'default')
   assert.deepEqual(answered.changes[0], { kind: 'modes', id: 'modes', value: ['Light', 'Dark'] })
-  assert.equal(store.threads(r)[0].messages.at(-1)?.text, 'Light and Dark only.')
+  // The answer, then what applying makes (sc-figma-proposal-ready); the question goes and the steps fold into the run line
+  const said = store.threads(r)[0].messages
+  assert.deepEqual(said.slice(-2).map(m => m.text), ['Light and Dark only.', 'Answered. Applying makes this version 1: 441 tokens in Light and Dark. The other mode stays in color-palette.json.'])
+  assert.ok(!said.some(m => m.question) && said[1].log?.length && !said[1].steps, 'no question left; the steps are the run’s log')
   const done = store.decideProposal(r, proposal.id, 'apply')
   afterUpload(r, proposal.id)
   assert.equal(Object.keys(done.system.tokens).length, 441)

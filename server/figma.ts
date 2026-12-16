@@ -4,13 +4,13 @@ import { randomUUID } from 'node:crypto'
 import { modesOf, orderAfter, resolveToken, valueIn, type Change, type Draft, type Proposal, type System, type Token, keptWhole } from '../shared/system.ts'
 import { isAlias, referencesIn } from '../shared/tokens.ts'
 import { aliasCount, readDropped, summary, type Read, type TokenFile } from '../shared/figma.ts'
-import type { ChatMessage, Provider, Repo, Shown, Thread, TurnQuestion } from '../shared/workspace.ts'
+import { versionOf, type ChatMessage, type Provider, type Repo, type Shown, type Thread, type TurnQuestion } from '../shared/workspace.ts'
 import { draftProposal, proposalsOf, readData, readSystem, saveThread, threads, updateProposal, writeData } from './store.ts'
 import { figVariables, readCanvas, readFig } from './fig.ts'
 import { isZip, unzip } from './zip.ts'
 import { keepNames, nameRows, useNames, type NameRow } from '../shared/figma-names.ts'
 import { lookOf, renameEdits } from '../shared/merge.ts'
-import { mergeToken } from '../shared/reimport.ts'
+import { howChanged, mergeToken } from '../shared/reimport.ts'
 import { sources } from './adopt.ts'
 
 export type Upload = { name: string; data: string; path?: string }
@@ -155,6 +155,7 @@ function questions(read: Stored, proposal: string, asks: Ask[]): TurnQuestion[] 
 
 /** The import as one pending change and the conversation that explains it. Steps are what was read, counted from the files. */
 export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, author: string, items?: Shown[]) {
+  const started = Date.now()
   const { files, fig, title } = decodeUploads(uploads)
   if (fig) throw new Error('This file has no variables Declar can bring in. Export the variables from Figma and drop those files.')
   if (!files.length) throw new Error('Drop a Figma variables export, or a DTCG, Tokens Studio or Spectrum tokens file.')
@@ -189,7 +190,7 @@ export function startUpload(repo: Repo, uploads: Upload[], provider: Provider, a
   thread.messages = [
     { role: 'user', text: read.kind === 'figma' ? 'Import our Figma variables.' : 'Import ' + read.title + '.', ...(items ? { items } : {}) },
     {
-      role: 'assistant', steps,
+      role: 'assistant', steps, seconds: Math.max(1, Math.round((Date.now() - started) / 1000)),
       text: `Everything comes in as one change on the right${aliases ? ', with aliases kept as aliases' : ''}.${unreadCount ? ' ' + plural(unreadCount, 'value') + ' Declar can’t read yet ' + (unreadCount === 1 ? 'comes' : 'come') + ' in as written.' : ''}${skipped ? ' ' + list(read.skipped.map(s => plural(s.count, s.what.replace(/s$/, ''), s.what))) + ' stay in Figma; Declar doesn’t hold those yet.' : ''} ${read.issues.slice(0, 2).map(issue => issue + ' ').join('')}${asks.length === 2 ? 'Two things are yours to decide.' : asks.length ? 'One thing is yours to decide.' : 'Review it, then apply.'}`,
       ...(asked.length ? { question: asked[0] } : {})
     }
@@ -259,11 +260,44 @@ export function answerUpload(repo: Repo, proposalId: string, ask: Ask, value: st
     let messages: ChatMessage[] = thread.messages.map(message => message.question?.proposal === proposalId ? { ...message, question: remaining[0] ?? { ...asked[asked.length - 1], answer: (answers as Record<string, string>)[asked[asked.length - 1].id!] } } : message)
     if (!remaining.length) {
       const said = asked.map(q => q.options.find(option => option.value === (answers as Record<string, string>)[q.id!])!.label)
-      messages = [...messages, { role: 'user', text: said.join('. ') + '.' }]
+      // Answered (sc-figma-proposal-ready): the questions go, the steps fold into "Done in · see what I did", and Declar says what
+      // applying makes, as the 4.3 import does (adopt-proposal-ready)
+      messages = messages.map(message => message.question?.proposal === proposalId ? { ...message, question: undefined, steps: undefined, log: message.steps ?? message.log } : message)
+      messages = [...messages, { role: 'user', text: said.join('. ') + '.' }, { role: 'assistant', text: readyLine(repo, read, next, answers, asked.length), seconds: 1, bare: true }]
     }
     saveThread(repo, { ...thread, messages })
   }
   return next
+}
+
+/** What applying makes once every question is answered (sc-figma-proposal-ready, -ready-two, -reimport-ready):
+ *  "Both answered. Applying makes this version 1: 1,006 tokens in 9 modes, aliases kept. The 174 hidden ones stay in Figma." A
+ *  system that has tokens already hears what changes: "brand_b_light comes in as a third mode and 6 tokens get new values." */
+function readyLine(repo: Repo, read: Stored, proposal: Proposal, answers: Answers, asked: number) {
+  const { system } = readSystem(repo)
+  const version = versionOf(proposalsOf(repo)) + (Object.keys(system.tokens).length ? 1 : 0)
+  const lead = (asked === 1 ? 'Answered.' : asked === 2 ? 'Both answered.' : 'All ' + asked + ' answered.') + ' Applying makes this version ' + version + ': '
+  const modes = (proposal.changes.find(change => change.kind === 'modes')?.value as string[] | undefined) ?? modesOf(system)
+  const tokens = proposal.changes.filter(change => change.kind === 'token' && change.value)
+  const where = read.kind === 'figma' ? 'Figma' : read.name
+  const left = [
+    answers.modes === 'default' && read.modes.length > 2 ? (read.modes.length === 3 ? 'The other mode stays in ' : 'The other ' + (read.modes.length - 2) + ' modes stay in ') + where + '.' : '',
+    answers.hidden === 'leave' ? 'The ' + plural(read.hidden.length, 'hidden one') + (read.hidden.length === 1 ? ' stays' : ' stay') + ' in ' + where + '.' : ''].filter(Boolean)
+  if (!Object.keys(system.tokens).length) {
+    const inModes = modes.length === 2 ? ' in ' + list(modes) : modes.length > 2 ? ' in ' + modes.length + ' modes' : ''
+    return lead + plural(tokens.length, 'token') + inModes + (aliasCount(read.tokens) ? ', aliases kept' : '') + '.' + (left.length ? ' ' + left.join(' ') : '')
+  }
+  // Into a system that has tokens: its new modes, and only real changes counted (D091, the page's What comes in)
+  const had = modesOf(system), added = modes.filter(mode => !had.includes(mode))
+  const ordinal = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
+  const changed = proposal.changes.filter((change, i) => change.kind === 'token' && change.value && proposal.before[i] && howChanged(proposal.before[i] as Token, change.value as Token, had) === 'value').length
+  const fresh = proposal.changes.filter((change, i) => change.kind === 'token' && change.value && !proposal.before[i]).length
+  const parts = [added.length === 1 ? added[0] + ' comes in as a ' + (ordinal[modes.indexOf(added[0])] ?? 'new') + ' mode' : added.length ? list(added) + ' come in as new modes' : '',
+    changed ? (changed === 1 ? '1 token gets a new value' : changed + ' tokens get new values') : '', fresh ? plural(fresh, 'token') + (fresh === 1 ? ' is new' : ' are new') : ''].filter(Boolean)
+  const names = proposal.origin?.kind === 'figma' ? proposal.origin.names ?? [] : []
+  const renamed = names.filter(row => row.pick === 'use').length
+  const named = !names.length ? '' : renamed ? ' ' + plural(renamed, 'name') + ' change to ' + read.name + '’s.' : ' Every name stays as ' + repo.name + ' has it.'
+  return lead + (parts.length ? list(parts) : 'nothing changes') + '.' + named + (left.length ? ' ' + left.join(' ') : '')
 }
 
 /** A name row's choice (D089), or every row's (Set all to): the change is drawn again from the files. Use on a variable the
@@ -301,6 +335,11 @@ export function afterUpload(repo: Repo, proposalId: string) {
   const tokens = proposal.changes.filter(change => change.kind === 'token' && change.value).length
   const modes = modesOf(readSystem(repo).system)
   const left = origin.answers.hidden === 'leave' ? `, the ${plural(read.hidden.length, 'hidden one')} left out` : ''
-  const text = `Applied. ${read.name} is now in ${repo.name}: ${plural(tokens, 'token')}${modes.length > 1 ? ' in ' + modes.length + ' modes' : ''}${aliasCount(read.tokens) ? ', aliases kept' : ''}${left}, written to .declar/system.json.${read.kind === 'figma' ? ' Nothing in Figma changed.' : ''}`
+  // A Figma file (sc-figma-tokens, -tokens-two): "Primer is now in this repo as version 1: 1,180 tokens in Light and Dark, aliases
+  // kept. Nothing in Figma changed." A tokens file (sc-figma-reimport-applied) names the repo and the file it was written to
+  const version = versionOf(proposalsOf(repo))
+  const text = read.kind === 'figma'
+    ? `Applied. ${read.name} is now in this repo as version ${version}: ${plural(tokens, 'token')}${modes.length === 2 ? ' in ' + list(modes) : modes.length > 2 ? ' in ' + modes.length + ' modes' : ''}${aliasCount(read.tokens) ? ', aliases kept' : ''}${left}. Nothing in Figma changed.`
+    : `Applied. ${read.name} is now in ${repo.name}: ${plural(tokens, 'token')}${modes.length > 1 ? ' in ' + modes.length + ' modes' : ''}${aliasCount(read.tokens) ? ', aliases kept' : ''}${left}, written to .declar/system.json.`
   saveThread(repo, { ...thread, messages: [...thread.messages, { role: 'assistant', text, next: [{ icon: 'palette', label: 'Open Color', action: 'open:color' }, { icon: 'git-pull-request', label: 'Publish', action: 'publish' }] }] })
 }
