@@ -14,7 +14,7 @@ import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.t
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
 import { ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, useImport } from './adopt.tsx'
 import { CodeImportDialog } from './code-import.tsx'
-import { CheckPage, CodeChange, FindingRows, busyNote, checkApi, isCodeChange, useCheck } from './check.tsx'
+import { CheckPage, CodeChange, FindingRows, shownFindings, busyNote, checkApi, isCodeChange, useCheck } from './check.tsx'
 import { readableAsk } from '../../shared/check.ts'
 import { addWhatFits, readImage, type Attached } from './composer-parts.tsx'
 import { ChangePage, allMerged, ChangesPage, changesApi, isPlainChange, useMergedCheck } from './changes.tsx'
@@ -331,6 +331,7 @@ function App() {
     if (to === 'references' && repo && brought && 'references' in brought) {
       const opened = await api.open(repo.path)
       await loadProjects()
+      seen.set(opened.repo.id, opened)
       setStart({ repo: opened.repo.id, references: brought.references, items: brought.items }); setFirstDraft({ repo: opened.repo.id, references: brought.references, items: brought.items })
       return leave({ page: 'project', id: opened.repo.id, area: 'overview' })
     }
@@ -401,6 +402,7 @@ function App() {
   const draftFrom = async (repo: Repo, references: Reference[]) => {
     const opened = await api.open(repo.path)
     await loadProjects()
+    seen.set(opened.repo.id, opened)
     setOverlay(''); setStart({ repo: opened.repo.id, references })
     go({ page: 'project', id: opened.repo.id, area: 'overview' })
   }
@@ -409,6 +411,10 @@ function App() {
     setStart(undefined)
     void (start.brief ? conversation.send(start.brief, [], undefined, undefined, true) : conversation.send(startText(start.references || []), [], start.references, undefined, undefined, undefined, undefined, start.items))
   }, [start, workspace, conversation])
+  // The run that drafted has ended but the project hasn't read its change yet: the stage stays until it has, so the empty
+  // Overview never paints for a frame between the stage and the draft (QA 16 Dec 14:08)
+  const settling = (ws: Workspace) => !conversation.busy && !!conversation.last?.drafted?.length && conversation.last.thread === conversation.thread?.id
+    && (conversation.thread?.kind === 'references' || described === ws.repo.id) && !ws.proposals.some(p => conversation.last!.drafted!.includes(p.id))
   // The described draft's stage lasts its one run
   // A first-run draft that ends without a change (build questions 15 Dec 20:45; sc-first-run-typed-question, -refs-failed): the
   // stage closes, the empty Overview stays, and the conversation is where you are: Declar's question with the composer focused
@@ -653,7 +659,10 @@ function App() {
       const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={compact ? null : publish} />
       let page: ReactNode
       const fromWords = described === workspace.repo.id
-      const refsRun = conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references' || fromWords)
+      // A draft about to start here (the first run's or the References dialog's) shows its stage from the first frame, not the
+      // empty Overview until the conversation has loaded and sent (QA 16 Dec 14:08: a flash before "Reading your references")
+      const starting = start?.repo === workspace.repo.id || settling(workspace)
+      const refsRun = starting || conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references' || fromWords)
       if (fileRun) page = <>{bar}<div className="body"><ImportWorking run={fileRun} /></div></>
       else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onCheck={askCheck} agentBusy={conversation.busy} onReview={review} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label} onRedo={redo} redoing={redoing === route.view}
@@ -669,9 +678,9 @@ function App() {
       else if (area === 'overview' && lib) page = <>{bar}<PageHead title={workspace.system.name} line={libraryLine(lib)}
         acts={<a className="d-btn quiet" href={lib.source} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Source</a>} />
         <div className="body"><Overview workspace={workspace} onReview={review} shown={(['color', 'typography', 'spacing', 'radius', 'elevation', 'motion'] as Area[]).filter(a => n[a])} /></div>{compact && <div className="fb"><span className="fr">{publish}</span></div>}</>
-      else if (area === 'overview' && refsRun) page = <>{bar}<div className="body">{fromWords ? <ReferencesWorking described references={[]} drafting line={conversation.run?.steps.at(-1)?.text || 'Drafting the system'} />
-        : <ReferencesWorking references={conversation.run?.references || conversation.thread?.references || []} facts={conversation.thread?.facts} drafting={!!conversation.run?.steps.some(step => /Drafting/.test(step.text))}
-        line={conversation.run?.steps.some(step => /Drafting/.test(step.text)) ? 'Drafting the system' : 'Reading your references'} />}</div></>
+      else if (area === 'overview' && refsRun) page = <>{bar}<div className="body">{fromWords ? <ReferencesWorking described references={[]} drafting line={(conversation.run ?? conversation.last)?.steps.at(-1)?.text || 'Drafting the system'} />
+        : <ReferencesWorking references={conversation.run?.references || conversation.thread?.references || start?.references || []} facts={conversation.thread?.facts} drafting={!!(conversation.run ?? conversation.last)?.steps.some(step => /Drafting/.test(step.text))}
+        line={(conversation.run ?? conversation.last)?.steps.some(step => /Drafting/.test(step.text)) ? 'Drafting the system' : 'Reading your references'} />}</div></>
       // The draft opens as its change page too (D045, sc-references-draft): it was blank there (walkthrough B1, finding 5)
       else if (draft && (area === 'overview' || (area === 'changes' && entry?.id === draft.id))) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={draftLine(workspace)}
         acts={<button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button>} />
@@ -693,7 +702,7 @@ function App() {
         <FloatBar checks="No findings" /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={homeLine(homeInfo, version(workspace)) ?? factsLine(workspace, isPublic)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized || conversation.busy} title={conversation.busy ? busyNote : undefined} onClick={askCheck}><Icon name="list-checks" size={14} />Check</button><button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button></>} />
-        <div className={cx('body', arrive && 'arrive')} onAnimationEnd={e => { if (e.target === e.currentTarget) setArrive(false) }}><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><GitHubBanner connections={isPublic ? undefined : connections} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{<Overview workspace={workspace} onReview={review} findings={checker.run?.findings.length ? <FindingRows state={checker} onReview={review} /> : undefined}
+        <div className={cx('body', arrive && 'arrive')} onAnimationEnd={e => { if (e.target === e.currentTarget) setArrive(false) }}><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><GitHubBanner connections={isPublic ? undefined : connections} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{<Overview workspace={workspace} onReview={review} findings={shownFindings(checker).length ? <FindingRows state={checker} onReview={review} /> : undefined}
             flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = f.area === 'Contrast' ? 'color' : (Object.keys(areas) as Area[]).find(key => areas[key].title === f.area); /* contrast findings are colors' (founder recheck aab2974) */ return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />}</div>
         <FloatBar checks={checker.label} /></>
       else if (draft && draftArea) {
@@ -768,7 +777,8 @@ function App() {
     route.page === 'project' && route.area === 'overview' && route.view === 'check' && checker.running && 'f-check-working',
     // Screens while the import waits (sc-adopt-permission, sc-adopt-wont-start) draw the same stage; frames.css carries it under figma-working
     route.page === 'project' && route.area === 'screens' && !route.view && (imports.run?.status === 'asking' || imports.run?.status === 'wont-start') && 'f-figma-working',
-    route.page === 'project' && workspace && conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references' || described === workspace.repo.id) && 'f-references-working',
+    // the same test as the page's stage, a draft about to start included, so the stage never paints a frame without its class
+    route.page === 'project' && workspace && (start?.repo === workspace.repo.id || settling(workspace) || conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references' || described === workspace.repo.id)) && 'f-references-working',
     (overlay === 'settings' || overlay === 'rename') && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', overlay === 'duplicate' && 'f-library-duplicate', (overlay === 'connect-app' || (route.page === 'settings' && route.tab === 'outside-agents')) && 'f-connect-agent', areaFrames(route, areaUi)].filter(Boolean).join(' ')
   return <div className={'d ' + frames + (isPublic ? ' demo-on' : '')}>
     <style>{themeCss}</style>

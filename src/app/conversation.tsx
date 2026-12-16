@@ -34,7 +34,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   const [list, setList] = useState<Thread[]>([])
   const [thread, setThread] = useState<Thread>()
   const [run, setRun] = useState<Run>()
-  const [last, setLast] = useState<{ seconds: number; steps: Step[]; thread: string; error?: string; stopped?: boolean; text?: string; live?: string; items?: Shown[] }>()
+  const [last, setLast] = useState<{ seconds: number; steps: Step[]; thread: string; error?: string; stopped?: boolean; text?: string; live?: string; items?: Shown[]; /** The changes the run drafted */ drafted?: string[] }>()
   const [engine, setEngine] = useState<Provider>(provider)
   const [loaded, setLoaded] = useState('')
   const active = useRef<AbortController | null>(null)
@@ -95,7 +95,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
     catch (issue) { current = controller.signal.aborted ? { ...current, stopped: true } : { ...current, error: (issue as Error).message } }
     finally {
       active.current = null
-      setLast({ seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), steps: current.steps, thread: threadId, error: current.error, stopped: current.stopped, text: current.text, live: current.live, items: current.items })
+      setLast({ seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), steps: current.steps, thread: threadId, error: current.error, stopped: current.stopped, text: current.text, live: current.live, items: current.items, drafted: current.drafted })
       setRun(undefined)
       refresh()
       ended.current?.({ repo, thread: threadId, drafted: current.drafted, stopped: current.stopped, error: current.error, ...(redo ? { redo } : {}) })

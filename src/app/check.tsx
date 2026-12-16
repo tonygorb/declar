@@ -241,10 +241,13 @@ export const FindIt = ({ finding, workspace, onAsk }: { finding: Finding; worksp
   <button className="d-btn on-window" onClick={() => onAsk(findSourceAsk(finding, workspace.system.components[finding.component!]?.name ?? finding.component!), ['component:' + finding.component])}>Find it</button>
 
 // ---------- Needs you, on the Overview: findings after the pending changes, each with its one action
+/** The findings Needs you shows: the ones with an action or a fix waiting, three at most. Needs you shows only when there is a
+ *  pending change or one of these (QA 16 Dec 14:10: the heading over an empty row when every finding had no action) */
+export const shownFindings = (state: CheckState) => (state.run?.findings ?? []).filter(f => f.action || state.pendingFix(f)).slice(0, 3)
 export function FindingRows({ state, onReview }: { state: CheckState; onReview: (id: string) => void }) {
   const [error, setError] = useState('')
-  if (!state.run?.findings.length) return null
-  const shown = state.run.findings.filter(f => f.action || state.pendingFix(f)).slice(0, 3)
+  const shown = shownFindings(state)
+  if (!shown.length) return null
   const act = async (f: Finding) => {
     const pending = state.pendingFix(f)
     if (pending) return onReview(pending)
