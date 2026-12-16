@@ -78,6 +78,8 @@ const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--
 const url = 'http://127.0.0.1:' + port
 for (let i = 0; i < 50; i++) { try { await fetch(url + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
 
+// E2E_SHOTS=<folder> keeps a picture of each new surface for the frame pass
+const shot = (page, name) => process.env.E2E_SHOTS ? page.screenshot({ path: join(process.env.E2E_SHOTS, name + '.png') }) : undefined
 const failures = []
 const browser = await chromium.launch({ channel: 'chrome' })
 const conversation = async page => (await page.locator('.d-turn').allInnerTexts()).join('\n')
@@ -176,6 +178,7 @@ try {
     const banner = await page.locator('[role="dialog"] .d-banner').innerText().catch(() => '')
     if (!banner.includes(text) || !banner.includes('Choose another way')) failures.push(name + ': the banner reads ' + JSON.stringify(banner))
     if (!(await page.getByRole('button', { name: 'Import', exact: true }).isDisabled())) failures.push(name + ': Import is on')
+    await shot(page, 'sc-code-import-' + name)
     await page.getByRole('button', { name: 'Cancel' }).click(); await page.waitForTimeout(300)
   }
   // Waiting, then a running URL (rejections 23:55; sc-adopt-permission, sc-adopt-url, sc-adopt-found, sc-adopt)
@@ -194,13 +197,16 @@ try {
     await page.goto(page.url().replace(/#.*/, '') + '#/p/' + (await (await fetch(url + '/api/repos')).json()).find(r => r.name === 'url-first').id + '/screens'); await page.waitForTimeout(1500)
     const stage = await page.evaluate(() => ({ line: document.querySelector('.ws-line.still')?.textContent, meta: document.querySelector('.ws-meta')?.textContent, grid: !!document.querySelector('.sgrid'), head: !!document.querySelector('.d-ph h1'), dot: !!document.querySelector('.ws-wire i'), drawn: document.querySelector('.ws-dm') && getComputedStyle(document.querySelector('.ws-dm')).width }))
     if (stage.line !== 'Waiting for your answer' || stage.meta !== 'Then Declar opens each page of your app and captures it' || stage.grid || stage.head || stage.dot || stage.drawn !== '56px') failures.push('Screens while it waits: ' + JSON.stringify(stage) + ', not sc-adopt-permission’s quiet stage')
+    await shot(page, 'sc-adopt-permission')
     const opt = page.getByRole('button', { name: /^Use a running URL/ })
     if (await opt.count()) await opt.first().click()
     const field = page.getByLabel('The app’s address'), go = page.locator('.qcard .opt-url .d-btn')
     await field.fill(where)
     const heights = [await field.evaluate(e => e.getBoundingClientRect().height), await go.evaluate(e => e.getBoundingClientRect().height)]
     if (heights.join() !== '36,36') failures.push('Use a running URL: the field and Capture are ' + heights.join(' and ') + ' px, not 36 (sc-adopt-url)')
+    await shot(page, 'sc-adopt-url')
     await go.click()
+    await page.waitForTimeout(1500); await shot(page, 'sc-adopt-found')
     await page.getByText('Using ' + where + ', as you asked').first().waitFor({ timeout: 10000 }).catch(() => failures.push('Use a running URL: no "Using ' + where + ', as you asked" step (sc-adopt-found)'))
     if (!(await page.locator('.d-steps li', { hasText: 'as you asked' }).filter({ hasText: ':' + app.address().port }).count())) failures.push('Use a running URL: the step has no :port')
     await page.waitForTimeout(4000)
@@ -243,6 +249,7 @@ try {
     await page.getByRole('button', { name: 'Apply change' }).click().catch(() => {})
     await page.getByRole('button', { name: 'Revert' }).waitFor({ timeout: 20000 }).catch(() => {})
     const done = await page.evaluate(() => ({ line: document.querySelector('.d-ph p')?.textContent?.replace(/\s+/g, ' ').trim(), revert: [...document.querySelectorAll('.d-ph button')].some(b => b.textContent.trim() === 'Revert') }))
+    await shot(page, 'sc-adopt-js-applied')
     if (done.line !== 'Applied · version 1 · by you, just now · not published yet' || !done.revert) failures.push('JavaScript package applied: ' + JSON.stringify(done) + ' (sc-adopt-js-applied)')
   }
   // Skip screens first, then apply
