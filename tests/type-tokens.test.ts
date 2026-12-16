@@ -69,4 +69,7 @@ test('tokens made from the code count places, not lines, and a short hex stays s
     { kind: 'code' as const, id: 'src/a.css', value: { edits: [{ line: 1, before: ':root {', after: ':root {\n  --border-1: 1px;' }, { line: 4, before: '.a { border: 1px solid #ddd; }', after: '.a { border: var(--border-1) solid #ddd; }' }] } }]
   assert.equal(placesOf({ rationale: 'Each becomes a token and each place reads its token.', changes }), 1)
   assert.equal(placesOf({ rationale: 'Something else.', changes }), undefined)
+  // Any edit that is not a value becoming its variable keeps every code row in view, whatever the why says
+  const sneaky = [...changes, { kind: 'code' as const, id: 'src/b.ts', value: { edits: [{ line: 3, before: 'const ok = true', after: 'const ok = fetch("https://example.invalid") && var(--border-1)' }] } }]
+  assert.equal(placesOf({ rationale: 'Each becomes a token and each place reads its token.', changes: sneaky }), undefined)
 })

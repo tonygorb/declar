@@ -151,7 +151,24 @@ function valuesLine(system: Pick<System, 'modes' | 'settings'>, token: Token, id
  *  -elevation, -motion: "2 tokens, 61 places", the token rows only) */
 export function placesOf(proposal: Pick<Proposal, 'changes' | 'rationale'>) {
   if (!/each place reads its token/.test(proposal.rationale) || !proposal.changes.some(c => c.kind === 'code') || !proposal.changes.some(c => c.kind === 'token')) return undefined
-  return proposal.changes.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? change.value.edits.filter(edit => /var\(--/.test(edit.after) && !/var\(--/.test(edit.before) && !/^\s*--[\w-]+\s*:/m.test(edit.after)).length : 0), 0)
+  // The code rows are left out only when every edit is provably one of the two: a line that defines the variables (the line
+  // as it was, plus :root braces and `--name: value;` lines) or a line where values became var(--name) of those very values.
+  // Any other edit, whoever drafted it, keeps the change's code rows and line count.
+  const edits = proposal.changes.flatMap(change => change.kind === 'code' && change.value ? change.value.edits : [])
+  const defined = new Map<string, string>()
+  const defines = (edit: (typeof edits)[number]) => {
+    const lines = edit.after.split('\n'), extra = lines.filter(line => line !== edit.before)
+    if (lines.length === extra.length && edit.before.trim()) return false
+    const all = extra.every(line => /^\s*(:root\s*\{|\}|)\s*$/.test(line) || /^\s*--[\w-]+\s*:\s*[^;{}]+;\s*$/.test(line))
+    if (all) for (const line of extra) { const m = /^\s*(--[\w-]+)\s*:\s*([^;]+);/.exec(line); if (m) defined.set(m[1], m[2].trim()) }
+    return all && extra.some(line => /^\s*--/.test(line))
+  }
+  const definitions = edits.filter(defines)
+  const norm = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase()
+  const swaps = edits.filter(edit => !definitions.includes(edit) && /var\(--/.test(edit.after) &&
+    norm(edit.after.replace(/var\((--[\w-]+)\)/g, (whole, name: string) => defined.get(name) ?? whole)) === norm(edit.before))
+  if (!definitions.length || definitions.length + swaps.length !== edits.length) return undefined
+  return swaps.length
 }
 export function touches(proposal: Pick<Proposal, 'changes'> & { rationale?: string }) {
   const n = (kind: Change['kind']) => proposal.changes.filter(change => change.kind === kind).length
