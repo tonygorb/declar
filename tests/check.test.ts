@@ -764,3 +764,34 @@ test('Fix all on a repo: one pending change, the turn in Check’s conversation,
   const fixed = proposal.origin!.kind === 'check' ? proposal.origin!.areas.flatMap(a => a.findings.map(f => f.id)) : []
   assert.ok(again.findings.filter(f => fixed.includes(f.id)).every(f => f.fixedBy === proposal.id))
 })
+
+test('Check against the last check in its conversation (build questions 16 Dec 13:05): same, fixed, new, both, clean', async () => {
+  const { sinceLast, checkReply } = await import('../shared/check-run.ts')
+  const f = (id: string) => ({ id, kind: 'duplicate', area: 'Color', title: id, sub: '' })
+  const run = (...ids: string[]) => ({ findings: ids.map(f), clean: [], modes: [], tokens: 3, files: 1 }) as never
+  assert.equal(sinceLast(run('a', 'b', 'c', 'd'), run('a', 'b', 'c', 'd'))!.same, 'Same 4 findings as the last check. Nothing changed since.')
+  assert.equal(sinceLast(run('a'), run('a'))!.same, 'Same 1 finding as the last check. Nothing changed since.')
+  assert.equal(sinceLast(run('a', 'b', 'c'), run('a', 'b', 'c', 'd'))!.lead, '1 fixed since the last check, 3 left.')
+  assert.equal(sinceLast(run('a', 'b', 'c'), run('a'))!.lead, '2 new since the last check.')
+  assert.equal(sinceLast(run('a', 'c', 'd'), run('a', 'b'))!.lead, '1 fixed and 2 new since the last check.')
+  assert.equal(sinceLast(run(), run('a')), undefined)
+  assert.equal(sinceLast(run('a'), undefined), undefined)
+  assert.equal(checkReply(run('a', 'b', 'c', 'd'), run('a', 'b', 'c', 'd')).text, 'Same 4 findings as the last check. Nothing changed since.')
+  assert.match(checkReply(run('a', 'b', 'c'), run('a')).text, /^2 new since the last check\. 3 findings/)
+})
+
+test('Projects from older builds: one-ask Check conversations fold into the Check conversation, oldest first (coordinator 16 Dec 13:01)', () => {
+  const repo = shadcnRepo('fold')
+  const pair = (at: string, text: string) => ({ id: crypto.randomUUID(), title: 'Check the system', provider: 'claude' as const, created: at, messages: [{ role: 'user' as const, text: 'Check the system.' }, { role: 'assistant' as const, text }] })
+  const a = pair('2026-12-16T11:30:00.000Z', 'one'), b = pair('2026-12-16T11:31:00.000Z', 'two')
+  const main = { ...pair('2026-12-16T11:56:00.000Z', 'three'), messages: [...pair('', 'three').messages, { role: 'user' as const, text: 'Check the system.' }, { role: 'assistant' as const, text: 'four' }] }
+  const other = { id: crypto.randomUUID(), title: 'Colors', provider: 'claude' as const, created: '2026-12-16T11:40:00.000Z', messages: [{ role: 'user' as const, text: 'Hi.' }] }
+  for (const t of [a, b, other, main]) store.saveThread(repo, t)
+  store.foldCheckThreads(repo, main.id)
+  const left = store.threads(repo)
+  assert.deepEqual(left.filter(t => t.title === 'Check the system').map(t => t.id), [main.id])
+  assert.deepEqual(left.find(t => t.id === main.id)!.messages.filter(m => m.role === 'assistant').map(m => m.text), ['one', 'two', 'three', 'four'])
+  assert.ok(left.some(t => t.id === other.id))
+  store.foldCheckThreads(repo, main.id)
+  assert.equal(store.threads(repo).find(t => t.id === main.id)!.messages.length, 8)
+})

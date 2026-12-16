@@ -177,7 +177,7 @@ async function check(thread: boolean, retry: boolean, tell: (event: CheckEvent) 
   for (let next = steps.next(); ; next = steps.next()) {
     if (!next.done) { tell(next.value); await tick(); continue }
     const run = next.value
-    const reply = checkReply(run)
+    const reply = checkReply(run, thread && state.check?.thread && state.threads.some(t => t.id === state.check!.thread) ? state.check : undefined)
     const askedAgain = retried(state.check, revision, retry) && run.thread ? state.threads.find(t => t.id === run.thread) : undefined
     if (askedAgain) askedAgain.messages.push({ role: 'user', text: 'Try again.' }, reply)
     else if (thread) {

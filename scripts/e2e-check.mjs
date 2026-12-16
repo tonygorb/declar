@@ -60,8 +60,10 @@ async function serve() {
   servers.push(server)
   const url = 'http://127.0.0.1:' + p
   for (let i = 0; i < 50; i++) { try { await fetch(url + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+  dataOf.set(url, data)
   return url
 }
+const dataOf = new Map()
 const post = (url, path, body) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json())
 async function openCheck(url, name) {
   const opened = await post(url, '/api/workspace/open', { path: repo(name) })
@@ -261,6 +263,31 @@ try {
     const card = read.locator('.d-thread .d-change').last()
     expect((await card.locator('.cf').innerText().catch(() => '')).trim().endsWith('Pending'), 'sc-check-readable-change: the card doesn’t read Pending')
     await read.close()
+  }
+
+  // A project from an older build (16 Dec 13:01): a one-ask "Check the system" conversation for every Check folds into
+  // one on load; the conversation menu fits the window and scrolls; a short message is never cut off
+  {
+    const opened = await post(url, '/api/workspace/open', { path: readableRepo('older') })
+    const at = i => new Date(Date.UTC(2026, 11, 16, 11, 0, i)).toISOString()
+    const one = i => ({ id: '00000000-0000-4000-8000-' + String(i).padStart(12, '0'), title: 'Check the system', provider: 'claude', created: at(i), messages: [{ role: 'user', text: 'Check the system.' }, { role: 'assistant', text: 'Pass ' + i + '.' }] })
+    const others = Array.from({ length: 30 }, (_, i) => ({ id: '10000000-0000-4000-8000-' + String(i).padStart(12, '0'), title: 'Colors ' + i, provider: 'claude', created: at(100 + i), messages: [{ role: 'user', text: 'Hi.' }] }))
+    mkdirSync(join(dataOf.get(url), 'workspaces', opened.repo.id), { recursive: true })
+    writeFileSync(join(dataOf.get(url), 'workspaces', opened.repo.id, 'threads.json'), JSON.stringify([...Array.from({ length: 23 }, (_, i) => one(i)), ...others]))
+    const old = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await old.goto(url + '/#/p/' + opened.repo.id + '/overview'); await old.waitForTimeout(1500)
+    await old.getByRole('button', { name: 'Conversations' }).click(); await old.waitForTimeout(400)
+    const menu = old.locator('.d-menu.hist')
+    const rows = await menu.locator('.r b').allInnerTexts()
+    expect(rows.filter(t => t === 'Check the system').length === 1, 'older project: ' + rows.filter(t => t === 'Check the system').length + ' Check conversations in the menu')
+    const box = await menu.boundingBox()
+    const fits = await menu.evaluate(el => ({ scrolls: el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto', bottom: el.getBoundingClientRect().bottom, height: innerHeight }))
+    expect(box && fits.bottom <= fits.height && fits.scrolls, 'the conversation menu runs past the window: ' + JSON.stringify(fits))
+    await menu.locator('.r', { hasText: 'Check the system' }).first().click(); await old.waitForTimeout(500)
+    const bubble = old.locator('.d-thread .d-you').first()
+    const cut = await bubble.evaluate(el => ({ text: el.innerText, cut: el.scrollWidth > el.clientWidth + 1 || getComputedStyle(el).textOverflow === 'ellipsis' }))
+    expect(cut.text.trim() === 'Check the system.' && !cut.cut && (await old.locator('.d-thread .d-turn .d-ans').count()) === 23, 'the folded Check conversation: ' + JSON.stringify(cut))
+    await old.close()
   }
 } finally {
   await browser.close()

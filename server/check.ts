@@ -31,7 +31,9 @@ function* steps(repo: Repo, options: CheckOptions): Generator<CheckEvent, CheckR
   const run = yield* runSteps({ system, code: sources(repo), revision, version: versionOf(ws.proposals), proposals: ws.proposals, previous }, options)
   // A component whose source file is gone is a finding too (design answer, 14 Dec 09:45); a path outside the repo counts as gone
   run.findings.push(...missingSources(system, path => { const at = resolve(repo.path, path); return at.startsWith(resolve(repo.path) + sep) && existsSync(at) }))
-  const reply = checkReply(run)
+  // Said against the last Check when it ran in the conversation this one goes into
+  const inThread = !!options.thread && !!previous?.thread && threads(repo).some(t => t.id === previous.thread)
+  const reply = checkReply(run, inThread ? previous : undefined)
   const asked = retried(previous, revision, options.retry) && run.thread ? threads(repo).find(t => t.id === run.thread) : undefined
   if (asked) saveThread(repo, { ...asked, messages: [...asked.messages, { role: 'user', text: 'Try again.' }, reply] })
   else if (options.thread) {

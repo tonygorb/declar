@@ -514,6 +514,24 @@ export function saveThread(repo: Repo, thread: Thread) {
   })
 }
 
+/** Projects from builds before one Check conversation (658cdd3) kept a "Check the system" conversation for every Check.
+ *  Each one that holds only one ask and its answer folds into the project's Check conversation, oldest first (coordinator
+ *  16 Dec 13:01). keep: the conversation the last Check used, if any */
+export function foldCheckThreads(repo: Repo, keep?: string) {
+  const all = threads(repo).filter(t => t.title === 'Check the system')
+  const lone = (t: Thread) => t.messages.length === 2 && t.messages[0].role === 'user' && t.messages[0].text === 'Check the system.' && t.messages[1].role === 'assistant' && !t.messages[1].proposals?.length
+  const main = all.find(t => t.id === keep) ?? all.find(t => !lone(t)) ?? all[0]
+  const loose = all.filter(t => t !== main && lone(t))
+  if (!main || !loose.length) return
+  const byTime = (a: Thread, b: Thread) => a.created.localeCompare(b.created)
+  const before = loose.filter(t => t.created <= main.created).sort(byTime), after = loose.filter(t => t.created > main.created).sort(byTime)
+  const folded: Thread = { ...main, created: before[0]?.created ?? main.created, messages: [...before.flatMap(t => t.messages), ...main.messages, ...after.flatMap(t => t.messages)] }
+  const gone = new Set(loose.map(t => t.id))
+  withLock(area(repo, 'threads.lock'), () => {
+    write(area(repo, 'threads.json'), threads(repo).filter(t => !gone.has(t.id)).map(t => t.id === main.id ? folded : t))
+  })
+}
+
 // Declar's last pull request: its branch, number and link, the conversation it was opened from, and whether it has merged
 type Publication = { branch: string; repo: string; base: string; revision: string; number?: number; url?: string; thread?: string; merged?: boolean }
 export const publicationState = (repo: Repo) => read<Publication | null>(area(repo, 'publication.json'), null)

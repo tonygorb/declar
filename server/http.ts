@@ -19,7 +19,7 @@ import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import { providers, terminalCommand, type Repo } from '../shared/workspace.ts'
 import { compose, connections, pickAgent, shownSchema, stopRun, stopRuns } from './composer.ts'
-import { proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMainInThread } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
@@ -173,7 +173,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'POST' && libraryOf(repo) && action !== 'compose' && action !== 'stop') return json(res, { error: 'A Library system is read-only. Duplicate it to change it.' }, 403)
       if (req.method === 'GET') {
         if (!action) return json(res, { ...workspace(repo), remote: remoteOf(repo), ...(libraryOf(repo) ? { library: libraryOf(repo) } : {}) })
-        if (action === 'threads') return json(res, threads(repo))
+        if (action === 'threads') { foldCheckThreads(repo, lastCheck(repo)?.thread); return json(res, threads(repo)) }
         if (action === 'pulse') {
           // What the page watches while it is open: the system file's revision (or why it can't be read) and any agent at work
           let revision = '', problem: string | undefined

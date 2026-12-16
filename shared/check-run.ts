@@ -54,7 +54,16 @@ export function* runCheckSteps(input: { system: System; code: Source[]; revision
 /** Whether a run re-ran only the steps that failed (Try again) */
 export const retried = (previous: CheckRun | null, revision: string, retry?: boolean) => !!(retry && previous?.failed?.length && previous.revision === revision)
 /** Declar's reply to a run, with Try again when a step couldn't run */
-export const checkReply = (run: CheckRun) => ({ role: 'assistant' as const, text: answer(run), ...(run.failed?.length ? { next: [{ icon: 'arrows-clockwise', label: 'Try again', action: 'check-retry' }] } : fixNexts(run).length ? { next: fixNexts(run) } : {}) })
+/** Against the last Check in the same conversation (build questions, 16 Dec 13:05): the same findings say so in one line;
+ *  findings fixed or new since lead the usual reply with one sentence; nothing left is the clean reply. Counts findings. */
+export function sinceLast(run: CheckRun, last?: CheckRun | null) {
+  if (!last || last.failed?.length || run.failed?.length || !run.findings.length) return undefined
+  const was = new Set(last.findings.map(f => f.id)), now = new Set(run.findings.map(f => f.id))
+  const fixed = [...was].filter(id => !now.has(id)).length, added = [...now].filter(id => !was.has(id)).length
+  if (!fixed && !added) return { same: 'Same ' + plural(run.findings.length, 'finding') + ' as the last check. Nothing changed since.' }
+  return { lead: fixed && added ? fixed + ' fixed and ' + added + ' new since the last check.' : fixed ? fixed + ' fixed since the last check, ' + run.findings.length + ' left.' : added + ' new since the last check.' }
+}
+export const checkReply = (run: CheckRun, last?: CheckRun | null) => ({ role: 'assistant' as const, text: (since => since?.same ?? (since?.lead ? since.lead + ' ' : '') + answer(run))(sinceLast(run, last)), ...(run.failed?.length ? { next: [{ icon: 'arrows-clockwise', label: 'Try again', action: 'check-retry' }] } : fixNexts(run).length ? { next: fixNexts(run) } : {}) })
 /** With one or two findings, the next steps are their own fixes, contrast first (build questions, "Demo Check reply with 2
  *  findings", 13 Dec 20:20) */
 const fixable = (run: CheckRun) => run.findings.length <= 2 && run.findings.every(f => (f.action || f.asks || f.kind === 'contrast') && !f.fixedBy) ? [...run.findings].sort((a, b) => Number(b.kind === 'contrast') - Number(a.kind === 'contrast')) : []
