@@ -19,7 +19,13 @@ test('The line names the worst finding in one clause, or says there is nothing t
   const contrast = { id: 'contrast|fg.muted', kind: 'contrast' as const, area: 'Contrast' as const, title: '', sub: '', pairs: [pair('Dark dimmed'), pair('Dark dimmed'), pair('Dark dimmed'), pair('Dark dimmed')] }
   assert.equal(checkedLine([contrast], ['Light', 'Dark', 'Dark dimmed']), 'Checked it: 4 contrast fails, all in Dark dimmed.')
   const unused = { id: 'unused|Color', kind: 'unused' as const, area: 'Color' as const, title: '', sub: '', tokens: ['a', 'b'] }
-  assert.equal(checkedLine([unused, contrast], ['Light', 'Dark', 'Dark dimmed']), 'Checked it: 2 findings, the worst 4 contrast fails, all in Dark dimmed.')
+  assert.equal(checkedLine([unused, contrast], ['Light', 'Dark', 'Dark dimmed']), 'Checked it: 2 findings: 1 contrast, 1 unused.')
+  // Several kinds (design, 16 Dec 18:42): counts of findings, most first, 3 named then the rest; the total is Check's count
+  const f = (kind: string, i: number) => ({ id: kind + i, kind, area: 'Color', title: '', sub: '', tokens: ['x', 'y'], places: [{}, {}, {}] }) as never
+  const many = [contrast, contrast, ...[0, 1, 2].map(i => f('hard-coded', i)), ...[0, 1, 2, 3].map(i => f('duplicate', i)), f('unused', 0), f('type-scale', 0)]
+  const line = checkedLine(many, ['Light', 'Dark', 'Dark dimmed'])
+  assert.equal(line, 'Checked it: 11 findings: 4 duplicate, 3 hard-coded, 2 contrast, 2 more.')
+  assert.equal(Number(/(\d+) findings/.exec(line)![1]), many.length)
   assert.equal(checkedLine([]), 'Checked it: nothing to fix.')
 })
 

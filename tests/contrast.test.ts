@@ -393,8 +393,8 @@ test('Contrast is counted the same way in Check’s reply and the after-Apply li
   assert.match(reply, /^3 findings, listed on the right\. Fix all drafts one change for every finding shown/)
   assert.equal(reply.split('Checked against Primer’s own 192 contrast pairs.').length, 2)
   const applied = checkedLine(findings, modes, oracle)
-  assert.equal(applied, 'Checked it: 3 findings, the worst 3 contrast fails, all in Dark dimmed. Checked against Primer’s own 192 contrast pairs.')
-  assert.equal(checkedLine(findings, modes), 'Checked it: 3 findings, the worst 3 contrast fails, all in Dark dimmed.')
+  assert.equal(applied, 'Checked it: 3 findings: 2 contrast, 1 duplicate. Checked against Primer’s own 192 contrast pairs.')
+  assert.equal(checkedLine(findings, modes), 'Checked it: 3 findings: 2 contrast, 1 duplicate.')
 })
 
 test('Text levels after a role word are global, fills read by the same rule, and a recorded collection is not part of a name (14 Dec 15:30, 16:05): Lightspark’s Figma export', async () => {

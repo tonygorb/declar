@@ -136,8 +136,8 @@ export function appliedLine(finding: Finding, version: number) {
   return 'Applied, as version ' + version + '.'
 }
 
-/** D100: the line an applied import ends with. "Checked it: 4 contrast fails, all in Dark dimmed." The worst finding kind
- *  leads (contrast, then values written out instead of tokens, near-duplicates, the type scale, unused tokens); none: "nothing to fix". */
+/** D100: the line an applied import ends with. One kind: "Checked it: 4 contrast fails, all in Dark dimmed."; several: each kind's
+ *  count of findings; none: "nothing to fix". */
 /** Contrast as D100 counts it, the same words in every reply (founder recheck 9ca4a63): failing pairs per mode, "29 contrast
  *  fails, all in Dark dimmed". Findings stay findings. */
 export function contrastFails(findings: Finding[], modes: string[] = []) {
@@ -162,7 +162,13 @@ export function checkedLine(findings: Finding[], modes: string[] = [], oracle?: 
   else if (worst === 'duplicate') clause = count(of.length, 'set of near-duplicate tokens', 'sets of near-duplicate tokens')
   else if (worst === 'type-scale') clause = 'font sizes written out with no type scale'
   else clause = count(of.reduce((n, f) => n + (f.tokens?.length ?? 1), 0), 'unused token', 'unused tokens')
-  return 'Checked it: ' + (of.length === findings.length ? clause : count(findings.length, 'finding', 'findings') + ', the worst ' + clause) + '.' + (oracle ? ' ' + oracleLine(oracle) : '')
+  // Several kinds (design, 16 Dec 18:42): every number counts findings, so the total is Check's listed count; Check's own kind
+  // names, most findings first (Check's order on a tie), at most 3 named, then ", N more". "Checked it: 3 findings: 2 contrast, 1 duplicate."
+  const kinds = [...new Set(findings.map(f => f.kind))].map(kind => ({ kind, n: findings.filter(f => f.kind === kind).length }))
+    .sort((a, b) => b.n - a.n || order.indexOf(a.kind) - order.indexOf(b.kind))
+  const named = kinds.slice(0, 3).map(k => k.n.toLocaleString('en-US') + ' ' + k.kind), rest = kinds.slice(3).reduce((n, k) => n + k.n, 0)
+  const several = count(findings.length, 'finding', 'findings') + ': ' + named.join(', ') + (rest ? ', ' + rest.toLocaleString('en-US') + ' more' : '')
+  return 'Checked it: ' + (of.length === findings.length ? clause : several) + '.' + (oracle ? ' ' + oracleLine(oracle) : '')
 }
 
 /** D112 Fix all, shared by the server and the browser demo: the findings shown (one area's with a filter on), the one change
