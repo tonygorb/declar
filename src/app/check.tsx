@@ -160,6 +160,7 @@ export function QuietPairs({ pairs }: { pairs: QuietPair[] }) {
 export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBusy }: { /** An agent turn is running: Check waits, as Send does */ agentBusy?: boolean; /** Check and Check again, sent into the conversation as a typed message is */ onCheck?: () => void; workspace: Workspace; state: CheckState; onReview: (id: string) => void
   /** A finding Declar drafts in the conversation, with its token attached (design thread, 14 Dec 02:09) */ onAsk: (text: string, context: string[]) => void }) {
   const { run } = state
+  const compact = useCompact()
   // Components (a source file that's gone) comes after the areas Check reads from the code
   const at = (a: Area) => (i => i < 0 ? checkAreas.length : i)(checkAreas.indexOf(a))
   const [area, setArea] = useState('All')
@@ -179,7 +180,7 @@ export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBus
     return <div className="body"><WorkStage sources={[<RepoTile />]} line={now ? 'Checking ' + now.label.charAt(0).toLowerCase() + now.label.slice(1) : ''}
       meta={<>{workspace.repo.name} · version {version(workspace)} · nothing changes while Declar checks</>} pills={pills} /></div>
   }
-  if (!run) return <><PageHead title="Check" up={up} line={state.running ? 'Checking…' : state.error || 'Not checked yet'} acts={again} /><div className="body" /><FloatBar /></>
+  if (!run) return <><PageHead title="Check" up={up} line={state.running ? 'Checking…' : state.error || 'Not checked yet'} acts={again} />{compact && <ChangeBar label="Check actions">{again}</ChangeBar>}<div className="body" />{!compact && <FloatBar />}</>
   // An area that couldn't be checked keeps its filter and shows one row (never a finding, never clean)
   const failed = run.failed ?? []
   const areas = [...new Set([...run.findings.map(f => f.area), ...failed.flatMap(f => f.areas)])].sort((a, b) => at(a) - at(b))
@@ -206,13 +207,15 @@ export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBus
   const line = (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') + (inFix ? ' · ' + inFix.toLocaleString('en-US') + ' in a pending fix' : '') + (places ? ' · ' + plural(places, 'place') : '') + ' · checked ' + (ago(run.at) === 'just now' ? 'just now' : ago(run.at)) + ' on version ' + run.version
   return <>
     <PageHead title="Check" up={up} line={state.running ? 'Checking…' : line} acts={acts} />
+    {/* On a phone the head has no actions: Check again and Fix all sit in the bottom bar (sc-phone-check, 16 Dec 13:45) */}
+    {compact && <ChangeBar label="Check actions">{acts}</ChangeBar>}
     <div className="body">
       <div className="ckf">
         {run.findings.length + failed.length > 0 && <span className="d-seg2" role="tablist">{['All', ...areas].map(a => <button key={a} role="tab" aria-selected={a === area} className={a === area ? 'on' : ''} onClick={() => setArea(a)}>{a}{(n => n > 0 || a === 'All' ? <small>{n}</small> : null)(a === 'All' ? run.findings.length : run.findings.filter(f => f.area === a).length)}</button>)}</span>}
         {run.findings.length + failed.length > 0 && clean.length > 0 && <span className="ckc"><Icon name="check-circle" size={14} />{cleanLine(clean)}</span>}
       </div>
       {run.findings.length + failed.length === 0 && <Empty icon="check-circle" text={nothingFound(workspace, run.paths)} />}
-      {shown.length + notChecked.length > 0 && <div className="pfl ckl">{notChecked.map(f => <div className="pfw fr" key={'failed|' + f.label}><div className="pf"><span className="pi"><Icon name="x-circle" size={14} /></span><b>{f.label} wasn’t checked</b><small title={f.reason}>{f.reason}</small>
+      {shown.length + notChecked.length > 0 && <div className={cx('pfl ckl', compact && 'ovn')}>{notChecked.map(f => <div className="pfw fr" key={'failed|' + f.label}><div className="pf"><span className="pi"><Icon name="x-circle" size={14} /></span><b>{f.label} wasn’t checked</b><small title={f.reason}>{f.reason}</small>
         <button className="d-btn on-window" disabled={state.running} onClick={() => void state.start(false, true)}>Try again</button></div></div>)}{shown.map(f => {
         const pending = state.pendingFix(f)
         const label = pending ? 'Review fix' : f.action
@@ -228,7 +231,8 @@ export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBus
       {(area === 'All' || area === 'Contrast') && <QuietPairs pairs={run.unconfirmed ?? []} />}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
-    <FloatBar checks={state.label} />
+    {/* The frame draws the bottom bar alone on a phone: the findings pill would sit on it */}
+    {!compact && <FloatBar checks={state.label} />}
   </>
 }
 

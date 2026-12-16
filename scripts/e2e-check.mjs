@@ -265,6 +265,39 @@ try {
     await read.close()
   }
 
+  // sc-phone-check (approved 16 Dec 13:45): at 390 the head has no actions; Check again (a third) and Fix all (primary, two
+  // thirds) sit in the bottom bar; the clean line drops under the filter; findings are the phone rows with no caret; Check
+  // again goes through the composer's send, and the Conversation tab opens on his message
+  {
+    const opened = await post(url, '/api/workspace/open', { path: repo('phone') })
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, fixed: true })
+    await phone.goto(url + '/#/p/' + opened.repo.id + '/overview/check'); await phone.waitForTimeout(1200)
+    const first = phone.locator('.d-cbar').getByRole('button', { name: 'Check', exact: true })
+    const firstOk = await first.isVisible().catch(() => false)
+    expect(firstOk, 'sc-phone-check: no Check in the bottom bar before the first run')
+    if (firstOk) {
+      await first.click()
+      await phone.locator('.d-cbar').getByRole('button', { name: 'Check again' }).waitFor({ timeout: 30000 }).catch(() => {})
+      await phone.getByRole('tab', { name: 'Page' }).click().catch(() => {}); await phone.waitForTimeout(600)
+    }
+    const look = await phone.evaluate(() => {
+      const bar = document.querySelector('.d-cbar'), btns = bar ? [...bar.querySelectorAll('button')] : []
+      const seg = document.querySelector('.ckf .d-seg2')?.getBoundingClientRect(), clean = document.querySelector('.ckf .ckc')?.getBoundingClientRect()
+      const row = document.querySelector('.ckl .pf'), small = row?.querySelector('small'), cv = row?.querySelector('.cv')
+      return { head: [...document.querySelectorAll('.d-ph .acts button')].filter(b => b.getBoundingClientRect().width > 0).length,
+        bar: btns.map(b => b.textContent.trim() + (b.classList.contains('primary') ? ' (primary)' : '')), wide: btns.map(b => Math.round(b.getBoundingClientRect().width)),
+        under: !!seg && !!clean && clean.top >= seg.bottom, rows: !!document.querySelector('.ckl.ovn'), small: !!small && getComputedStyle(small).display !== 'none',
+        caret: !!cv && getComputedStyle(cv).display !== 'none', fits: !!bar && bar.getBoundingClientRect().bottom <= innerHeight }
+    })
+    expect(look.head === 0 && JSON.stringify(look.bar) === JSON.stringify(['Check again', 'Fix all (primary)']) && look.wide.length === 2 && Math.abs(look.wide[1] / look.wide[0] - 2) < 0.25
+      && look.under && look.rows && look.small && !look.caret && look.fits, 'sc-phone-check: ' + JSON.stringify(look))
+    if (process.env.E2E_SHOTS) await phone.screenshot({ path: process.env.E2E_SHOTS + '/app-phone-check.png' })
+    await phone.locator('.d-cbar').getByRole('button', { name: 'Check again' }).click().catch(() => {})
+    const sent = await phone.locator('.d-thread .d-you', { hasText: 'Check the system.' }).last().isVisible({ timeout: 3000 }).catch(() => false)
+    expect(sent, 'sc-phone-check: Check again doesn’t open the conversation on his message')
+    await phone.close()
+  }
+
   // A project from an older build (16 Dec 13:01): a one-ask "Check the system" conversation for every Check folds into
   // one on load; the conversation menu fits the window and scrolls; a short message is never cut off
   {

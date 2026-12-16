@@ -480,6 +480,6 @@ export function Toasts() {
 
 /** A change page's actions on a phone (sc-phone-change, approved 13 Dec): a bar pinned to the bottom, Reject at a third and
  *  Apply change at two thirds, or one full-width Revert once applied; a rejected change shows none. */
-export function ChangeBar({ children }: { children: ReactNode }) {
-  return <div className="d-cbar" role="group" aria-label="Change actions">{children}</div>
+export function ChangeBar({ children, label = 'Change actions' }: { children: ReactNode; /** Check's bar (sc-phone-check) */ label?: string }) {
+  return <div className="d-cbar" role="group" aria-label={label}>{children}</div>
 }

@@ -134,3 +134,11 @@
 .phone .d-dialog.d-editor .body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-5) !important; }
 .phone .d-dialog.d-editor .lbl:first-child { margin-top: 0; }
 .phone .d-dialog.d-editor .acts { flex: none; margin: 0; padding: var(--space-4) var(--space-5) 0; }
+/* Check on a phone (sc-phone-check, approved 16 Dec 13:45): the filter wraps and the clean line drops under it; findings are
+   the phone list rows (.ovn, as Needs you): title and detail wrap, the row's button sits right, no caret */
+.phone .ckf { flex-wrap: wrap; row-gap: var(--space-2); } .phone .ckc { margin-left: 0; }
+.phone .ckl.ovn .pf { flex-wrap: nowrap; }
+.phone .ckl.ovn .pf b { overflow: visible; white-space: normal; }
+.phone .ckl.ovn .pf small { display: block; }
+.phone .ckl.ovn .pf .d-btn { margin-left: 0; }
+.phone .ckl.ovn .pf .cv { display: none; }
