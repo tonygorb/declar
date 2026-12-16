@@ -55,7 +55,7 @@ async function serve() {
   const p = port++, data = join(temp, 'data-' + p)
   mkdirSync(data, { recursive: true })
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
-  const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH: join(root, 'tests/fixtures/bin') + ':' + process.env.PATH }
+  const env = { ...process.env, FAKE_CLAUDE_READABLE_MS: '2500', HOME: home, DECLAR_DATA_DIR: data, PATH: join(root, 'tests/fixtures/bin') + ':' + process.env.PATH }
   const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(p)], { cwd: home, env, stdio: 'ignore' })
   servers.push(server)
   const url = 'http://127.0.0.1:' + p
@@ -136,6 +136,21 @@ try {
   await page.getByRole('button', { name: 'Revert' }).waitFor({ timeout: 15000 })
   expect(/^Applied · version 2 · by you, just now · not published yet$/.test(await headLine(page)), 'sc-check-many-change: the line reads “' + await headLine(page) + '”')
   await page.goBack(); await page.waitForTimeout(800)
+  // Stop during a Check sent as a message (coordinator 16 Dec 12:45): the pacing ends, the turn reads Stopped., the page keeps
+  // its last results
+  {
+    const before = await headLine(page)
+    await page.getByRole('button', { name: 'Check again' }).click()
+    await page.locator('.d-thread .d-status-line').waitFor({ timeout: 3000 })
+    await page.waitForTimeout(300)
+    const clicked = Date.now()
+    await page.locator('.d-comp').getByRole('button', { name: 'Stop' }).click()
+    await page.locator('.d-thread .d-status-line').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
+    const took = Date.now() - clicked
+    await page.waitForTimeout(500)
+    const stopped = { took, turn: (await page.locator('.d-thread .d-turn').last().innerText()).trim(), line: await headLine(page), stop: await page.locator('.d-comp').getByRole('button', { name: 'Stop' }).count() }
+    expect(took < 1500 && /Stopped\.$/.test(stopped.turn) && stopped.line === before && stopped.stop === 0, 'Stop during Check: ' + JSON.stringify({ ...stopped, before }))
+  }
   // Check again is sent as a typed message is (16 Dec 12:34): his bubble first, then Declar's turn with the paced steps
   // in its status line and Stop in the composer, then the answer in the same Check conversation
   {
@@ -232,6 +247,10 @@ try {
     await showConversation(read)
     const ask = (await read.locator('.d-you').last().innerText()).trim()
     expect(/^Make ink\.subtle readable: ink\.subtle too low (on \d+ surfaces )?in Light, [\d. to]+, text needs 4\.5\. No step on its scale passes on every surface\.$/.test(ask), 'sc-check-readable-running: the sent message reads “' + ask + '”')
+    // While Declar's agent works, Check waits as Send does, with the composer's busy line (coordinator 16 Dec 12:45)
+    const again = read.getByRole('button', { name: 'Check again' })
+    const waits = { disabled: await again.isDisabled().catch(() => null), title: await again.getAttribute('title').catch(() => null) }
+    expect(waits.disabled === true && waits.title === 'Declar is still working here. Send opens when it ends.', 'Check while Declar works: ' + JSON.stringify(waits))
     await read.getByRole('button', { name: 'Stop' }).waitFor({ state: 'detached', timeout: 30000 })
     await read.locator('.d-ph h1', { hasText: 'ink.subtle readable in Light' }).waitFor({ timeout: 15000 }).catch(() => {})
     const title = await read.locator('.d-ph h1').innerText().catch(() => '')

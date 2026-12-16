@@ -14,7 +14,7 @@ import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.t
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
 import { ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, useImport } from './adopt.tsx'
 import { CodeImportDialog } from './code-import.tsx'
-import { CheckPage, CodeChange, FindingRows, isCodeChange, useCheck } from './check.tsx'
+import { CheckPage, CodeChange, FindingRows, busyNote, checkApi, isCodeChange, useCheck } from './check.tsx'
 import { readableAsk } from '../../shared/check.ts'
 import { addWhatFits, readImage, type Attached } from './composer-parts.tsx'
 import { ChangePage, allMerged, ChangesPage, changesApi, isPlainChange, useMergedCheck } from './changes.tsx'
@@ -559,10 +559,12 @@ function App() {
       // the project's Check conversation, Declar's turn shows the paced steps, then the answer; the page updates alongside
       const askCheck = () => {
         go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); setPhoneTab('conv')
-        if (conversation.busy) { void checker.start(true); return }
+        if (conversation.busy) return
         const into = conversation.list.find(t => t.id === checker.run?.thread) ?? conversation.list.find(t => t.title === 'Check the system')
-        void conversation.send('Check the system.', [], undefined, undefined, undefined, undefined, undefined, undefined, { into, work: async update => {
-          const done = await checker.start(true, false, label => update({ type: 'activity', text: 'Check: ' + label }))
+        void conversation.send('Check the system.', [], undefined, undefined, undefined, undefined, undefined, undefined, { into, work: async (update, signal) => {
+          const done = await checker.start(true, false, label => update({ type: 'activity', text: 'Check: ' + label }), signal)
+          // Stop: the turn reads "Stopped." as any stopped turn does, and the last results stay (coordinator 16 Dec 12:45)
+          if (signal.aborted) return (await checkApi.stop(workspace.repo.id)).thread ?? undefined
           return done ? (await api.threads(workspace.repo.id)).find(t => t.id === done.thread) : undefined
         } })
       }
@@ -653,7 +655,7 @@ function App() {
       const fromWords = described === workspace.repo.id
       const refsRun = conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references' || fromWords)
       if (fileRun) page = <>{bar}<div className="body"><ImportWorking run={fileRun} /></div></>
-      else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onCheck={askCheck} onReview={review} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} /></>
+      else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage workspace={workspace} state={checker} onCheck={askCheck} agentBusy={conversation.busy} onReview={review} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label} onRedo={redo} redoing={redoing === route.view}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)}
           onAgain={behind => { setOverlay(o => o === 'code-import' ? '' : o); // The import's own conversation stays as it was: with it open, Capture again opens its own
@@ -690,7 +692,7 @@ function App() {
           <h2>{(workspace.system.name || workspace.repo.name) + ' is empty'}</h2><p>Describe the look in the conversation and Declar drafts every area as one change.</p></div>
         <FloatBar checks="No findings" /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={homeLine(homeInfo, version(workspace)) ?? factsLine(workspace, isPublic)}
-        acts={<><button className="d-btn quiet" disabled={!workspace.initialized} onClick={askCheck}><Icon name="list-checks" size={14} />Check</button><button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button></>} />
+        acts={<><button className="d-btn quiet" disabled={!workspace.initialized || conversation.busy} title={conversation.busy ? busyNote : undefined} onClick={askCheck}><Icon name="list-checks" size={14} />Check</button><button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button></>} />
         <div className={cx('body', arrive && 'arrive')} onAnimationEnd={e => { if (e.target === e.currentTarget) setArrive(false) }}><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><GitHubBanner connections={isPublic ? undefined : connections} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{<Overview workspace={workspace} onReview={review} findings={checker.run?.findings.length ? <FindingRows state={checker} onReview={review} /> : undefined}
             flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = f.area === 'Contrast' ? 'color' : (Object.keys(areas) as Area[]).find(key => areas[key].title === f.area); /* contrast findings are colors' (founder recheck aab2974) */ return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />}</div>
         <FloatBar checks={checker.label} /></>

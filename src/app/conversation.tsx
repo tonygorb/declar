@@ -24,7 +24,7 @@ export const engines = providerNames
 type Step = { text: string; at: number }
 /** A turn sent as a typed one is, that Declar answers itself rather than an agent: Check and Check again (16 Dec 12:34).
  *  into: the conversation it goes in (none: a new one); work: runs it, tells its steps, and gives back the saved conversation */
-export type LocalTurn = { into?: Thread; work: (update: (event: ComposerEvent) => void) => Promise<Thread | undefined> }
+export type LocalTurn = { into?: Thread; work: (update: (event: ComposerEvent) => void, signal: AbortSignal) => Promise<Thread | undefined> }
 type Run = { text: string; live: string; steps: Step[]; log: TurnStep[]; started: number; error?: string; stopped?: boolean; references?: Reference[]; items?: Shown[]; drafted: string[] }
 
 // onEnd: how each run ended, so the page can open the change it drafted (D069)
@@ -89,7 +89,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
       setRun(current)
     }
     try {
-      if (local) { const saved = await local.work(update); if (saved) { threadId = saved.id; setThread(saved); setList(list => [saved, ...list.filter(item => item.id !== saved.id)]) } }
+      if (local) { const saved = await local.work(update, controller.signal); if (saved) { threadId = saved.id; setThread(saved); setList(list => [saved, ...list.filter(item => item.id !== saved.id)]) } if (controller.signal.aborted) current = { ...current, stopped: true } }
       else await api.compose(repo, { thread: fresh ? undefined : thread?.id, provider: provider ?? engine, text, useSystem: true, context, ...(references ? { references } : {}), ...(items ? { items } : {}), ...(images?.length ? { images } : {}), ...(redo ? { redo } : {}) }, update, controller.signal)
     }
     catch (issue) { current = controller.signal.aborted ? { ...current, stopped: true } : { ...current, error: (issue as Error).message } }
@@ -232,7 +232,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       const shownSystem = system ?? workspace.system, swatch = shownSystem.tokens[name]?.type === 'color' ? css(shownSystem, name) : undefined
       return <Fragment key={name}><span className="d-tk">{swatch && <span className="d-sw" style={{ background: swatch }} />}{name}</span> </Fragment>
     })}{message.rejected && <><span className="d-status no" style={{ font: 'inherit' }}>{message.rejected}</span>: </>}{message.items ? <ShownItems items={message.items} /> : <Linked text={message.text} links={referenceLinks(thread?.references)} />}</div>
-    const showRun = last && last.thread === thread?.id && index === lastAssistant && !run
+    const showRun = last && last.thread === thread?.id && index === lastAssistant && !run && !(message.error && message.text === 'Stopped.')
     const seconds = message.seconds ?? (showRun ? last.seconds : undefined)
     return <div className="d-turn" key={index}>
       {/* A run shows how long it took; a note Declar posts on its own, such as a merge, shows when (sc-after-pr: "just now") */}

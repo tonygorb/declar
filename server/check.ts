@@ -44,8 +44,25 @@ function* steps(repo: Repo, options: CheckOptions): Generator<CheckEvent, CheckR
     run.thread = thread.id
     }
   }
+  if (options.thread && !asked) {
+    const into = threads(repo).find(t => t.id === run.thread)
+    if (into) asked_before.set(repo.path, { run: previous, thread: run.thread!, messages: into.messages.slice(0, -2) })
+  }
   writeData(repo, file, run)
   return run
+}
+/** What a Check sent from the conversation replaced, so Stop can put it back (coordinator 16 Dec 12:45) */
+const asked_before = new Map<string, { run: CheckRun | null; thread: string; messages: Thread['messages'] }>()
+/** Stop on a Check sent as a message: the last results stay, and the turn reads "Stopped." as any stopped turn does */
+export function stopCheck(repo: Repo) {
+  const before = asked_before.get(repo.path)
+  asked_before.delete(repo.path)
+  const thread = before && threads(repo).find(t => t.id === before.thread)
+  if (!before || !thread) return { thread: null }
+  writeData(repo, file, before.run)
+  const saved: Thread = { ...thread, messages: [...before.messages, { role: 'user', text: 'Check the system.' }, { role: 'assistant', text: 'Stopped.', error: true }] }
+  saveThread(repo, saved)
+  return { thread: saved }
 }
 export function runCheck(repo: Repo, options: CheckOptions = {}): CheckRun {
   const run = steps(repo, options)

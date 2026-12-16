@@ -93,6 +93,8 @@ async function fixReadable(id, mode) {
     if (shown) out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: tid, is_error: !!result.isError, content: text }] } })
     try { return JSON.parse(text) } catch { return { error: text } }
   }
+  // FAKE_CLAUDE_READABLE_MS: a turn that takes a while, so a test can see the page while Declar works
+  await new Promise(done => setTimeout(done, Number(process.env.FAKE_CLAUDE_READABLE_MS || 0)))
   const entry = await call('read_entry', { id, kind: 'token' })
   const now = await call('measure_contrast', { id })
   const worst = now.modes[mode]

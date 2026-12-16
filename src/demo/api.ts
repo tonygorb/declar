@@ -1,7 +1,7 @@
 // The browser demo's server (D085): the routes the app calls on Declar Starter, answered in this browser with the same
 // shared operations the local server uses (makeProposal, applyChanges, importTokens, Check's run). Everything that needs
 // the Mac (publishing, connecting, cloning, Import from code, folders) opens "This runs on your Mac" instead.
-import { appliedLine, checkReply, draftedLine, fixAllTurn, keepSizesTurn, retried, runCheckSteps, type CheckEvent } from '../../shared/check-run.ts'
+import { appliedLine, checkReply, draftedLine, fixAllTurn, keepSizesTurn, retried, runCheckSteps, type CheckEvent, type CheckRun } from '../../shared/check-run.ts'
 import { chosenLabel, codeValues, fixFor, matchNote, type Area } from '../../shared/check.ts'
 import { typeScaleDraft } from '../../shared/code-tokens.ts'
 import { describe, revertDraft } from '../../shared/changes.ts'
@@ -10,6 +10,8 @@ import type { ComposerEvent, Connections, Profile, Project, Provider, Thread } f
 import { MacOnly, macEvent } from './mac.ts'
 import { composeTurn } from './script.ts'
 import { demoRepo, readProfile, readState, saveProfile, saveState, type DemoState } from './store.ts'
+/** What the last Check sent as a message replaced, for its Stop */
+let checkBefore: { run: CheckRun | null; thread: string; messages: Thread['messages'] } | undefined
 
 const onMac = (): never => { dispatchEvent(new CustomEvent(macEvent)); throw new MacOnly() }
 
@@ -51,6 +53,15 @@ export function demoRequest(path: string, payload?: unknown): unknown {
     return item
   }
   if (action === 'decision') return decide(state, String(body.id), body.decision === 'apply' ? 'apply' : 'reject')
+  // Stop on a Check sent as a message: the last results stay, and the turn reads "Stopped." (coordinator 16 Dec 12:45)
+  if (action === 'check-stop') {
+    const before = checkBefore; checkBefore = undefined
+    const into = before && state.threads.find(t => t.id === before.thread)
+    if (!before || !into) return { thread: null }
+    state.check = before.run
+    into.messages = [...before.messages, { role: 'user', text: 'Check the system.' }, { role: 'assistant', text: 'Stopped.', error: true }]
+    saveState(state); return { thread: into }
+  }
   if (action === 'check-keep') {
     const thread = state.threads.find(t => t.id === state.check?.thread)
     if (!thread) throw new Error('Run Check first.')
@@ -179,6 +190,7 @@ async function check(thread: boolean, retry: boolean, tell: (event: CheckEvent) 
       run.thread = made.id
       }
     }
+    if (thread && !askedAgain) { const into = state.threads.find(t => t.id === run.thread); if (into) checkBefore = { run: state.check ?? null, thread: into.id, messages: into.messages.slice(0, -2) } }
     state.check = run
     saveState(state)
     tell({ type: 'done', run })

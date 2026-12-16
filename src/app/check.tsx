@@ -23,6 +23,8 @@ import { Empty } from './states.tsx'
 const scope = (id: string) => '/api/workspace/' + id
 export const checkApi = {
   last: (id: string) => request<CheckRun | null>(scope(id) + '/check'),
+  /** Stop on a Check sent as a message: the last results come back, and the turn reads Stopped. */
+  stop: (id: string) => request<{ thread: Thread | null }>(scope(id) + '/check-stop', {}),
   /** Runs Check, telling each step as it starts and ends; resolves with the run */
   async run(id: string, thread: boolean, onStep: (label: string, state: StagePill['state']) => void, retry = false) {
     let run: CheckRun | undefined
@@ -41,7 +43,10 @@ export const checkApi = {
   fixAll: (id: string, area?: string) => request<{ proposal?: Proposal }>(scope(id) + '/check-fix-all', area ? { area } : {})
 }
 
-const pause = (ms: number) => new Promise(done => setTimeout(done, Math.max(0, ms)))
+// Stop ends the pacing at once (coordinator 16 Dec 12:45)
+/** The composer's busy line, the same words on Check while an agent turn runs (coordinator 16 Dec 12:45) */
+export const busyNote = 'Declar is still working here. Send opens when it ends.'
+const pause = (ms: number, signal?: AbortSignal) => new Promise<void>(done => { if (signal?.aborted) return done(); const t = setTimeout(done, Math.max(0, ms)); signal?.addEventListener('abort', () => { clearTimeout(t); done() }, { once: true }) })
 
 export function useCheck(workspace: Workspace | undefined, show: (thread: Thread) => void, refresh: () => void) {
   const repo = workspace?.repo.id
@@ -54,7 +59,7 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
   useEffect(() => { setRun(undefined); if (live) void checkApi.last(repo!).then(setRun, () => setRun(null)) }, [repo, live])
   const showThread = useCallback(async (id?: string) => { if (!repo || !id) return; const t = (await api.threads(repo)).find(item => item.id === id); if (t) show(t) }, [repo, show])
   // tell: each step as it starts, after pacing, for the conversation's status line when Check was sent as a message
-  const start = useCallback(async (thread: boolean, retry = false, tell?: (label: string) => void): Promise<CheckRun | undefined> => {
+  const start = useCallback(async (thread: boolean, retry = false, tell?: (label: string) => void, signal?: AbortSignal): Promise<CheckRun | undefined> => {
     if (!repo) return
     setRunning(true); setError('')
     // Every step waits until the server says it started (sc-check-working: real progress). Try again shows only the steps it re-runs.
@@ -68,14 +73,16 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
       const since = shown.get(label)
       if (state === 'n') shown.set(label, Date.now())
       // Only a Check the person asked for is paced: the quiet re-check after a change shows no steps to watch
-      else if (thread && since !== undefined && Date.now() - since < 600) { paced = true; await pause(600 - (Date.now() - since)) }
+      else if (thread && since !== undefined && Date.now() - since < 600) { paced = true; await pause(600 - (Date.now() - since), signal) }
       setSteps(list => list.map(step => step.label === label ? { ...step, state } : step))
-      if (state === 'n') tell?.(label)
+      if (state === 'n' && !signal?.aborted) tell?.(label)
     }) }
     try {
       const next = await checkApi.run(repo, thread, onStep, retry)
       await chain
-      if (paced) await pause(1500)
+      if (paced) await pause(1500, signal)
+      // Stopped: the page stays on its last results
+      if (signal?.aborted) { setRun(await checkApi.last(repo)); return undefined }
       setRun(next); if (thread) await showThread(next.thread)
       return next
     } catch (e) { await chain; setError((e as Error).message) } finally { setRunning(false) }
@@ -150,7 +157,7 @@ export function QuietPairs({ pairs }: { pairs: QuietPair[] }) {
   </div>
 }
 
-export function CheckPage({ workspace, state, onReview, onAsk, onCheck }: { /** Check and Check again, sent into the conversation as a typed message is */ onCheck?: () => void; workspace: Workspace; state: CheckState; onReview: (id: string) => void
+export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBusy }: { /** An agent turn is running: Check waits, as Send does */ agentBusy?: boolean; /** Check and Check again, sent into the conversation as a typed message is */ onCheck?: () => void; workspace: Workspace; state: CheckState; onReview: (id: string) => void
   /** A finding Declar drafts in the conversation, with its token attached (design thread, 14 Dec 02:09) */ onAsk: (text: string, context: string[]) => void }) {
   const { run } = state
   // Components (a source file that's gone) comes after the areas Check reads from the code
@@ -161,7 +168,7 @@ export function CheckPage({ workspace, state, onReview, onAsk, onCheck }: { /** 
   const [error, setError] = useState('')
   const repo = workspace.repo.id
   const up = { text: 'Overview', to: href({ page: 'project', id: repo, area: 'overview' }) }
-  const again = <button className="d-btn quiet" disabled={state.running} onClick={() => void (onCheck ? onCheck() : state.start(true))}><Icon name="arrows-clockwise" size={14} />{run ? 'Check again' : 'Check'}</button>
+  const again = <button className="d-btn quiet" disabled={state.running || agentBusy} title={agentBusy ? busyNote : undefined} onClick={() => void (onCheck ? onCheck() : state.start(true))}><Icon name="arrows-clockwise" size={14} />{run ? 'Check again' : 'Check'}</button>
   if (!workspace.initialized) return <><PageHead title="Check" up={up} line="Check reads the system file. Import from code or start a system first." /><div className="body" /></>
   // The shared work stage while Check runs (sc-check-working): what it reads, then what it checks, in order
   if (state.running) {
