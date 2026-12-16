@@ -342,7 +342,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     if (ways && text.trim()) { const brief = text.trim(); setText(''); return describe(brief) }
     const value = text.trim(); if (!value) return
     setText('')
-    if (step === -1) { onName(value.slice(0, 70)); setStep(0); setError('') }
+    // A name that can't be saved (the service stopped) says so in the turn's error line, never as an uncaught error
+    if (step === -1) { setError(''); void Promise.resolve(onName(value.slice(0, 70))).catch(e => setError((e as Error).message)); setStep(0) }
     else if (step === 0) {
       setError(''); setKeyFor(undefined)
       // A typed agent passes the same check as its row: one that isn't ready gets its Install (or Sign in) row

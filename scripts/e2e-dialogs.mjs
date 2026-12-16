@@ -181,6 +181,19 @@ try {
     await first.keyboard.press('Tab'); await first.keyboard.press('Shift+Tab')
     const tabbed = await ring()
     if (tabbed !== 'solid') failures.push('First run: a choice reached with Tab shows no ring (' + tabbed + ')')
+    // The service stops mid first run: no uncaught error, and what's said is a sentence, never "Failed to fetch" (stress scope, 15 Dec 23:23)
+    {
+      const stopPort = port + 68, stopUrl = 'http://127.0.0.1:' + stopPort
+      const stopServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(stopPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-stop') }, stdio: 'ignore' })
+      for (let i = 0; i < 50; i++) { try { await fetch(stopUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+      const page = await ctx.newPage(), lost = []; page.on('pageerror', e => lost.push(e.message))
+      await page.goto(stopUrl + '/'); await page.getByText('Get started').click({ timeout: 10000 }); await page.waitForTimeout(800)
+      await new Promise(done => { stopServer.once('exit', done); stopServer.kill() })
+      await page.locator('.ob textarea').fill('Tester'); await page.keyboard.press('Enter'); await page.waitForTimeout(2500)
+      if (lost.length) failures.push('First run with the service stopped: an uncaught error, "' + lost[0].slice(0, 80) + '"')
+      if (/Failed to fetch|NetworkError|TypeError/.test(await page.locator('body').innerText())) failures.push('First run with the service stopped: a raw network error shows')
+      await page.close()
+    }
     await ctx.close(); firstServer.kill()
   }
   // A server that shares its port with the next one must be gone before that one starts (else /api/boot answers from the old one)
