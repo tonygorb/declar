@@ -64,7 +64,8 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
     const onStep = (label: string, state: StagePill['state']) => { chain = chain.then(async () => {
       const since = shown.get(label)
       if (state === 'n') shown.set(label, Date.now())
-      else if (since !== undefined && Date.now() - since < 600) { paced = true; await pause(600 - (Date.now() - since)) }
+      // Only a Check the person asked for is paced: the quiet re-check after a change shows no steps to watch
+      else if (thread && since !== undefined && Date.now() - since < 600) { paced = true; await pause(600 - (Date.now() - since)) }
       setSteps(list => list.map(step => step.label === label ? { ...step, state } : step))
     }) }
     try {
