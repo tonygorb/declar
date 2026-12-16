@@ -163,7 +163,7 @@ export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBus
   const compact = useCompact()
   // Components (a source file that's gone) comes after the areas Check reads from the code
   const at = (a: Area) => (i => i < 0 ? checkAreas.length : i)(checkAreas.indexOf(a))
-  const [area, setArea] = useState(initialArea ?? 'All')
+  const [picked, setArea] = useState(initialArea ?? 'All')
   const [open, setOpen] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -184,6 +184,8 @@ export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBus
   // An area that couldn't be checked keeps its filter and shows one row (never a finding, never clean)
   const failed = run.failed ?? []
   const areas = [...new Set([...run.findings.map(f => f.area), ...failed.flatMap(f => f.areas)])].sort((a, b) => at(a) - at(b))
+  // A filter with no tab here (the color page's count while only contrast fails, QA 16 Dec 22:23) opens on All, never on nothing
+  const area = areas.includes(picked as Area) ? picked : 'All'
   const shown = run.findings.filter(f => area === 'All' || f.area === area)
   const notChecked = failed.filter(f => area === 'All' || f.areas.includes(area as Area))
   const clean = run.clean

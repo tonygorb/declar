@@ -68,6 +68,7 @@ const opened = await post(url, '/api/workspace/open', { path: repo('count') })
 const id = opened.repo.id
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 page.setDefaultTimeout(15000)
+const rows = () => page.locator('.ckl .pfw:visible').count()
 const tab = () => page.locator('.ckf [role=tab][aria-selected=true]').first().evaluate(e => e.firstChild?.textContent ?? '').catch(() => '')
 try {
   await page.goto(url + '/#/p/' + id + '/overview/check')
@@ -89,8 +90,20 @@ try {
     await count.click(); await page.waitForTimeout(1200)
     if (!/\/overview\/check$/.test(page.url())) failures.push(where + ' at ' + width + ': clicking the count stays on ' + page.url().split('#')[1])
     else if ((await tab()).trim() !== want) failures.push(where + ' at ' + width + ': Check opens on ' + (await tab()).trim() + ', not ' + want)
+    else if (!await rows()) failures.push(where + ' at ' + width + ': Check opens on ' + want + ' with no rows')
   }
+  // Only a contrast finding: the Color page's count has no Color tab to open on, so Check opens on All with its row
+  // (QA 16 Dec 22:23: it opened with no tab picked and an empty list)
+  const solo = (await post(url, '/api/workspace/open', { path: readableRepo('solo') })).repo.id
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(url + '/#/p/' + solo + '/overview/check'); await page.reload(); await page.waitForTimeout(1200)
+  await page.getByRole('button', { name: 'Check', exact: true }).click()
+  await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 30000 })
+  await page.goto(url + '/#/p/' + solo + '/color'); await page.waitForTimeout(1200)
+  await page.locator('.fb .ck:visible').last().click(); await page.waitForTimeout(1200)
+  const tabs = await page.locator('.ckf [role=tab]').allInnerTexts()
+  if ((await tab()).trim() !== 'All' || !await rows()) failures.push('contrast only, from Color: Check opens on ' + JSON.stringify((await tab()).trim()) + ' of ' + JSON.stringify(tabs.map(t => t.replace(/\s+/g, ' '))) + ' with ' + await rows() + ' rows')
 } catch (error) { failures.push(error.message.split('\n')[0]) }
 finally { await browser.close(); for (const server of servers) server.kill() }
 if (failures.length) { console.error(failures.map(f => '✗ ' + f).join('\n')); process.exit(1) }
-console.log('The findings count opens Check at 1440 and 390: on All from Overview, on Color from the Color page')
+console.log('The findings count opens Check at 1440 and 390: on All from Overview, on Color from the Color page, each with its rows; with only contrast failing, the Color page opens it on All')
