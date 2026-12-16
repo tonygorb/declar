@@ -1,7 +1,7 @@
 // The browser demo's server (D085): the routes the app calls on Declar Starter, answered in this browser with the same
 // shared operations the local server uses (makeProposal, applyChanges, importTokens, Check's run). Everything that needs
 // the Mac (publishing, connecting, cloning, Import from code, folders) opens "This runs on your Mac" instead.
-import { appliedLine, checkReply, draftedLine, fixAllTurn, retried, runCheckSteps, type CheckEvent } from '../../shared/check-run.ts'
+import { appliedLine, checkReply, draftedLine, fixAllTurn, keepSizesTurn, retried, runCheckSteps, type CheckEvent } from '../../shared/check-run.ts'
 import { chosenLabel, codeValues, fixFor, matchNote, type Area } from '../../shared/check.ts'
 import { typeScaleDraft } from '../../shared/code-tokens.ts'
 import { describe, revertDraft } from '../../shared/changes.ts'
@@ -51,6 +51,12 @@ export function demoRequest(path: string, payload?: unknown): unknown {
     return item
   }
   if (action === 'decision') return decide(state, String(body.id), body.decision === 'apply' ? 'apply' : 'reject')
+  if (action === 'check-keep') {
+    const thread = state.threads.find(t => t.id === state.check?.thread)
+    if (!thread) throw new Error('Run Check first.')
+    thread.messages = [...thread.messages.map(m => m.next ? { ...m, next: undefined } : m), ...keepSizesTurn]
+    saveState(state); return { ok: true }
+  }
   if (action === 'check-fix-all') return fixAllDemo(state, typeof body.area === 'string' ? body.area as Area : undefined)
   if (action === 'check-fix') return fix(state, String(body.id), body.choice === 'disabled' || body.choice === 'readable' ? body.choice : undefined)
   if (action === 'revert') return revert(state, String(body.id))

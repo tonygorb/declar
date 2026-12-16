@@ -172,8 +172,13 @@ export function fixAllTurn(run: CheckRun, system: System, area?: Area) {
     : 'One change fixes ' + fixed + ' of the ' + plural(shown.length, 'finding') + ', open on the right.',
     scale ? 'The ' + (sizes ? sizes + ' ' : '') + 'font sizes have no single answer: I can make a type scale of them, or you keep them as they are for now.' : '',
     rest ? plural(rest, 'finding') + (rest === 1 ? ' has no single fix; Check keeps it.' : ' have no single fix; Check keeps them.') : ''].filter(Boolean).join(' ')
-  const next = scale ? [{ icon: 'check', label: 'Make a type scale', action: 'finding:' + scale.id }, { icon: 'arrow-right', label: 'Keep them for now', action: 'findings' }]
+  const next = scale ? [{ icon: 'check', label: 'Make a type scale', action: 'finding:' + scale.id }, { icon: 'arrow-right', label: 'Keep them for now', action: 'keep-sizes' }]
     : others ? [{ icon: 'check', label: 'Fix the other ' + plural(others, 'finding'), action: 'fix-all' }] : []
   return { draft: fixed ? all.draft : undefined, origin: all.origin, fixed: all.origin.areas.flatMap(a => a.findings.map(f => f.id)),
     ask: 'Fix all ' + shown.length + (area ? ' ' + area : '') + (shown.length === 1 ? ' finding.' : ' findings.'), text, next }
 }
+
+/** Keep them for now (D108, design 16 Dec 12:30): an answer to the type scale question. The question's buttons go, the
+ *  change stays as it is, and Declar says the sizes stay */
+export const keepSizesTurn = [{ role: 'user' as const, text: 'Keep them for now.' },
+  { role: 'assistant' as const, text: 'The font sizes stay as they are. Check still lists them, so you can make a type scale later.' }]

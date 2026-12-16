@@ -187,6 +187,14 @@ try {
     await showConversation(color)
     const other = await color.locator('.d-next button').allInnerTexts()
     expect(other.length === 1 && new RegExp('^Fix the other ' + (total - n) + ' findings?$').test(other[0]), 'sc-check-many-color-fixed: the next step is “' + other.join('|') + '”')
+    // Keep them for now is an answer (D108; design 16 Dec 12:30): it is sent, Declar says one line, no buttons, the change stays Pending
+    await color.locator('.d-next button').first().click(); await color.waitForTimeout(1500)
+    await showConversation(color)
+    await color.locator('.d-next button', { hasText: 'Keep them for now' }).last().click(); await color.waitForTimeout(1200)
+    const kept = { you: (await color.locator('.d-you').last().innerText()).trim(), said: (await color.locator('.d-turn .d-ans').last().innerText()).trim(), next: await color.locator('.d-next button').count() }
+    expect(kept.you === 'Keep them for now.' && kept.said === 'The font sizes stay as they are. Check still lists them, so you can make a type scale later.' && kept.next === 0,
+      'sc-check-many-fixed, Keep them for now: ' + JSON.stringify(kept))
+    expect((await color.locator('.d-thread .d-change .cf').last().innerText()).trim().endsWith('Pending'), 'Keep them for now: the change no longer reads Pending')
     await color.close()
   } else failures.push('sc-check-many: no Color filter (' + areas.join(' | ') + ')')
 

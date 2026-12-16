@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { codeTokensDraft, typeScaleDraft, type CodeArea } from '../shared/code-tokens.ts'
 import { chosenLabel, codeValues, fixFor, matchNote, missingSources, type Area, type CheckResult, type CheckStep, type CodeValues } from '../shared/check.ts'
-import { appliedLine, checkedLine, checkReply, fixAllTurn, runCheckSteps as runSteps, draftedLine, retried, type CheckEvent, type CheckRun } from '../shared/check-run.ts'
+import { appliedLine, checkedLine, checkReply, fixAllTurn, keepSizesTurn, runCheckSteps as runSteps, draftedLine, retried, type CheckEvent, type CheckRun } from '../shared/check-run.ts'
 import { versionOf, type Repo, type Thread } from '../shared/workspace.ts'
 import { approveAll } from './review.ts'
 import { afterImportApplied, answerImport, importRun, sources } from './adopt.ts'
@@ -88,6 +88,15 @@ export function fixAll(repo: Repo, area?: Area) {
     saveThread(repo, thread)
   }
   return { proposal }
+}
+
+/** Keep them for now: the answer goes into Check's conversation, and the question's buttons go (D108) */
+export function keepSizes(repo: Repo) {
+  const run = lastCheck(repo)
+  const thread = run && threads(repo).find(t => t.id === run.thread)
+  if (!thread) throw new Error('Run Check first.')
+  saveThread(repo, { ...thread, messages: [...thread.messages.map(m => m.next ? { ...m, next: undefined } : m), ...keepSizesTurn] })
+  return { ok: true }
 }
 
 /** After a change from Check or Import from code is applied or rejected, Declar says what happened in that thread. */

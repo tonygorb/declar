@@ -36,6 +36,8 @@ export const checkApi = {
   },
   fix: (id: string, finding: string, choice?: string) => request<Proposal>(scope(id) + '/check-fix', { id: finding, ...(choice ? { choice } : {}) }),
   /** D112: one change for every finding shown (or one area's) */
+  /** Keep them for now: the answer to the type scale question (D108) */
+  keep: (id: string) => request<{ ok: boolean }>(scope(id) + '/check-keep', {}),
   fixAll: (id: string, area?: string) => request<{ proposal?: Proposal }>(scope(id) + '/check-fix-all', area ? { area } : {})
 }
 
@@ -93,6 +95,7 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
     await showThread(run?.thread)
     return proposal
   }, [repo, refresh, showThread, run?.thread])
+  const keep = useCallback(async () => { if (!repo) return; await checkApi.keep(repo); await showThread(run?.thread) }, [repo, showThread, run?.thread])
   const pendingFix = (finding: Finding) => {
     if (!run || !workspace) return undefined
     if (finding.fixedBy && workspace.proposals.some(p => p.id === finding.fixedBy && p.status === 'pending')) return finding.fixedBy
@@ -102,7 +105,7 @@ export function useCheck(workspace: Workspace | undefined, show: (thread: Thread
     // A contrast finding Declar drafted in the conversation (Make it readable with no passing step): its pending change
     return drafted ?? (finding.kind === 'contrast' && finding.token ? workspace.proposals.find(p => p.status === 'pending' && p.author === 'Declar' && p.changes.some(c => c.kind === 'token' && c.id === finding.token))?.id : undefined)
   }
-  return { run, running, steps, error, start, fix, fixAll, pendingFix, label: run ? (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') : undefined }
+  return { run, running, steps, error, start, fix, fixAll, keep, pendingFix, label: run ? (run.findings.length ? plural(run.findings.length, 'finding') : 'No findings') : undefined }
 }
 export type CheckState = ReturnType<typeof useCheck>
 

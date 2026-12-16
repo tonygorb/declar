@@ -42,7 +42,7 @@ test('every route the app calls is answered in the browser or opens “This runs
   const files = ['src/api.ts', ...readdirSync('src/app').filter(f => /\.tsx?$/.test(f)).map(f => 'src/app/' + f)]
   const actions = new Set<string>()
   for (const file of files) for (const m of readFileSync(file, 'utf8').matchAll(/scope\((?:repo|id)\) \+ '\/([a-z-]+)/g)) actions.add(m[1])
-  const local = ['threads', 'check', 'code', 'code-context', 'stop', 'import', 'draft', 'decision', 'check-fix', 'check-fix-all', 'revert', 'undo', 'compose']
+  const local = ['threads', 'check', 'code', 'code-context', 'stop', 'import', 'draft', 'decision', 'check-fix', 'check-fix-all', 'check-keep', 'revert', 'undo', 'compose']
   const mac = [...actions].filter(a => !local.includes(a))
   assert.ok(mac.includes('publish') && mac.includes('move-in') && mac.includes('import-start') && mac.includes('figma'), mac.join(' '))
   for (const action of mac) assert.throws(() => demoRequest(ws + '/' + action, {}), MacOnly, action)

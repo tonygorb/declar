@@ -574,6 +574,7 @@ function App() {
         // D100: See findings opens the Check that ran after the import, it doesn't run another
         // Capture screens (design answer 13 Dec 23:17): the import's screens, later, with the same steps; it asks first
         else if (action === 'capture') { go({ page: 'project', id: workspace.repo.id, area: 'screens' }); void imports.again(undefined) }
+        else if (action === 'keep-sizes') void checker.keep().catch(e => toast((e as Error).message))
         else if (action === 'fix-all') void checker.fixAll().then(change => { if (change) review(change.id) }, e => toast((e as Error).message))
         else if (action === 'findings') go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' })
         else if (action === 'check') { go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }); void checker.start(true) }
