@@ -35,9 +35,14 @@ function* steps(repo: Repo, options: CheckOptions): Generator<CheckEvent, CheckR
   const asked = retried(previous, revision, options.retry) && run.thread ? threads(repo).find(t => t.id === run.thread) : undefined
   if (asked) saveThread(repo, { ...asked, messages: [...asked.messages, { role: 'user', text: 'Try again.' }, reply] })
   else if (options.thread) {
+    // One "Check the system" conversation for the project: each Check adds its ask and answer to it (design 16 Dec 12:30)
+    const kept = threads(repo).find(t => t.id === previous?.thread) || threads(repo).find(t => t.title === 'Check the system')
+    if (kept) { saveThread(repo, { ...kept, messages: [...kept.messages, { role: 'user', text: 'Check the system.' }, reply] }); run.thread = kept.id }
+    else {
     const thread: Thread = { id: randomUUID(), title: 'Check the system', provider: getSettings().profile.provider, created: run.at, messages: [{ role: 'user', text: 'Check the system.' }, reply] }
     saveThread(repo, thread)
     run.thread = thread.id
+    }
   }
   writeData(repo, file, run)
   return run

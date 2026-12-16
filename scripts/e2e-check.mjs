@@ -140,6 +140,14 @@ try {
   await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 30000 }); await page.waitForTimeout(600)
   const after = await headLine(page)
   expect(/^1 finding · checked .* on version 2$/.test(after), 'sc-check-many-applied: the line reads “' + after + '”')
+  // One "Check the system" conversation for the project: Check again adds its ask and answer to it (design 16 Dec 12:30)
+  {
+    const checks = await page.evaluate(async () => { const id = /\/p\/([^/]+)/.exec(location.hash)[1]; const r = await fetch('/api/workspace/' + id + '/threads'); return r.json() }).catch(() => null)
+    const list = Array.isArray(checks) ? checks : checks?.threads || []
+    const mine = list.filter(t => t.title === 'Check the system')
+    const asks = mine[0]?.messages?.filter(m => m.role === 'user' && m.text === 'Check the system.').length
+    expect(mine.length === 1 && asks >= 2, 'Check again: ' + mine.length + ' Check conversations, ' + asks + ' asks in the first')
+  }
 
   // sc-check-type-scale, -applied: Make a type scale from the question, its change, then Applied · version 3
   await showConversation(page)

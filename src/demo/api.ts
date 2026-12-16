@@ -170,9 +170,14 @@ async function check(thread: boolean, retry: boolean, tell: (event: CheckEvent) 
     const askedAgain = retried(state.check, revision, retry) && run.thread ? state.threads.find(t => t.id === run.thread) : undefined
     if (askedAgain) askedAgain.messages.push({ role: 'user', text: 'Try again.' }, reply)
     else if (thread) {
+      // One "Check the system" conversation: each Check adds to it (design 16 Dec 12:30)
+      const kept = state.threads.find(t => t.id === state.check?.thread) || state.threads.find(t => t.title === 'Check the system')
+      if (kept) { kept.messages = [...kept.messages, { role: 'user', text: 'Check the system.' }, reply]; run.thread = kept.id }
+      else {
       const made: Thread = { id: crypto.randomUUID(), title: 'Check the system', provider: readProfile().provider, created: run.at, messages: [{ role: 'user', text: 'Check the system.' }, reply] }
       state.threads = [made, ...state.threads]
       run.thread = made.id
+      }
     }
     state.check = run
     saveState(state)
