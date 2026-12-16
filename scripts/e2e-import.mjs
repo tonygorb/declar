@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { chromium } from 'playwright-core'
+import { conversation as showConversation, sized } from './e2e-size.mjs'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-import-')))
@@ -81,7 +82,7 @@ for (let i = 0; i < 50; i++) { try { await fetch(url + '/api/boot'); break } cat
 // E2E_SHOTS=<folder> keeps a picture of each new surface for the frame pass
 const shot = (page, name) => process.env.E2E_SHOTS ? page.screenshot({ path: join(process.env.E2E_SHOTS, name + '.png') }) : undefined
 const failures = []
-const browser = await chromium.launch({ channel: 'chrome' })
+const browser = sized(await chromium.launch({ channel: 'chrome' }))
 const conversation = async page => (await page.locator('.d-turn').allInnerTexts()).join('\n')
 const expectReply = async (page, label) => {
   for (const reload of [false, true]) {

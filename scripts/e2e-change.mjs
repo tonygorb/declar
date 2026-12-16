@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
+import { conversation as showConversation, sized } from './e2e-size.mjs'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-change-')))
@@ -28,7 +29,7 @@ const repo = name => {
 // E2E_SIZE=WxH runs every journey at another window size (the flow's stress pass)
 const size = process.env.E2E_SIZE ? Object.fromEntries(process.env.E2E_SIZE.split('x').map((v, i) => [i ? 'height' : 'width', Number(v)])) : { width: 1440, height: 900 }
 const failures = []
-const browser = await chromium.launch({ channel: 'chrome' })
+const browser = sized(await chromium.launch({ channel: 'chrome' }))
 const servers = []
 let port = 4500 + Math.floor(Math.random() * 40)
 async function serve(extra = {}) {
@@ -50,6 +51,7 @@ async function open(url, name, area = 'color/tokens') {
   return { page, id: opened.repo.id }
 }
 async function send(page, text) {
+  await showConversation(page)
   await page.getByLabel('Message Declar').fill(text)
   await page.getByRole('button', { name: 'Send' }).click(); await page.waitForTimeout(400)
   const pick = page.getByRole('menuitemradio', { name: /Claude Code/ }).or(page.getByRole('menuitem', { name: /Claude Code/ }))

@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
+import { conversation as showConversation, sized } from './e2e-size.mjs'
 import { makePdf } from '../tests/fixtures/make-pdf.mjs'
 
 const root = new URL('..', import.meta.url).pathname
@@ -49,7 +50,7 @@ const dialogs = {
   'Publish (⌘⇧P)': async page => { await page.goto(url + '/#/p/' + seeded + '/overview'); await page.waitForTimeout(800); await page.keyboard.press('ControlOrMeta+Shift+P') },
 }
 const failures = []
-const browser = await chromium.launch({ channel: 'chrome' })
+const browser = sized(await chromium.launch({ channel: 'chrome' }))
 try {
   for (const [width, height] of sizes) for (const [name, open] of Object.entries(dialogs)) {
     const page = await browser.newPage({ viewport: { width, height } })
