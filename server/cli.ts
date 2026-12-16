@@ -8,7 +8,7 @@ import { getRepo, readSystem } from './store.ts'
 try {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     repo: { type: 'string' }, dev: { type: 'boolean' }, 'no-browser': { type: 'boolean' },
-    port: { type: 'string' }, author: { type: 'string' }, revision: { type: 'string' }, guard: { type: 'string' }
+    port: { type: 'string' }, author: { type: 'string' }, revision: { type: 'string' }, guard: { type: 'string' }, main: { type: 'string' }
   } })
   const [action = 'open', format] = positionals
   if (action === 'help') {
@@ -28,7 +28,7 @@ try {
       if (!repo) throw new Error('This folder isn’t a Git repo.')
       // Run for a kept-separate app (its agent starts it in the app's folder): only the version the app pins (D080)
       const pinned = values.repo ? (await import('./agents.ts')).pinOf(process.cwd(), repo.path)?.version : undefined
-      await (await import('./tools.ts')).startMcp(repo, { author: values.author, base: values.revision, ...(pinned ? { pin: pinned } : {}), ...(values.guard ? { guard: values.guard } : {}) })
+      await (await import('./tools.ts')).startMcp(repo, { author: values.author, base: values.revision, ...(pinned ? { pin: pinned } : {}), ...(values.guard ? { guard: values.guard } : {}), ...(values.main ? { main: values.main } : {}) })
     } else if (action === 'export' && format && Object.hasOwn(exportSystem, format)) {
       if (!repo) throw new Error('This folder isn’t a Git repo.')
       const state = readSystem(repo)

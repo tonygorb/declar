@@ -20,7 +20,7 @@ import { exportSystem, importTokens, modesOf, type ExportFormat } from '../share
 import { providers, terminalCommand, type Repo } from '../shared/workspace.ts'
 import { compose, connections, pickAgent, shownSchema, stopRun, stopRuns } from './composer.ts'
 import { foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
-import { markReady, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMainInThread } from './publish.ts'
+import { markReady, moveToMain, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMainInThread } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp } from './agents.ts'
 import { outsideTools, usageOf } from './tools.ts'
@@ -345,6 +345,9 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'draft') return json(res, draftProposal(repo, payload, getSettings().profile.name || 'You'))
         if (action === 'decision') {
           const input = z.object({ id: z.uuid(), decision: z.enum(['apply', 'reject']), say: z.string().max(80).optional() }).parse(payload)
+          // D114: a redraft made on main's files moves this copy to main before it applies
+          const drafted = input.decision === 'apply' ? workspace(repo).proposals.find(item => item.id === input.id) : undefined
+          if (drafted?.main && drafted.status === 'pending') await moveToMain(repo, drafted)
           const next = decideProposal(repo, input.id, input.decision)
           noteDecision(repo, input.id, input.decision)
           if (input.decision === 'apply') { afterApply(repo, input.id, input.say); afterUpload(repo, input.id); checkAfterImport(repo, input.id) }

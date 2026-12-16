@@ -135,6 +135,24 @@ async function fixFocus() {
   }
   const found = await call('search_system', { query: 'focus', kind: 'token' })
   const ring = found.matches.find(m => /(^|\.)focus$|(^|\.)ring$/.test(m.id) && m.type === 'color')?.id
+  // D114: a redraft from Publish's conflict, on main's lines (Declar gives main's line in its brief): the same token, and the line
+  // main now has, pointed at the token (sc-publish-redrafted)
+  const onMain = /(\S+)’s (\S+) line (\d+) reads: (.*)/.exec(prompt)
+  if (onMain && ring) {
+    const [, base, path, n, line] = onMain
+    const entry = await call('read_entry', { id: ring, kind: 'token' })
+    const now = await call('measure_contrast', { id: ring })
+    const [mode, m] = Object.entries(now.modes).sort((a, b) => a[1].lowest - b[1].lowest)[0]
+    const used = /var\(--[\w-]+\)/.exec(line)?.[0] ?? ''
+    const after = line.replace(/var\(--[\w-]+\)/, 'var(--' + ring.replace(/\./g, '-') + ')')
+    const target = String(entry.value.modes?.[mode] ?? entry.value.value).replace(/[{}]/g, '')
+    const proposal = await call('propose_change', { title: /Redraft “(.+)” on/.exec(asks)?.[1] ?? 'Focus ring in ' + mode.toLowerCase(),
+      rationale: base + ' now draws the ring on line ' + n + ' of ' + path + ' with ' + used + '. This redraft points that line at ' + ring + ', as the applied change does.',
+      changes: [{ kind: 'code', id: path, value: { edits: [{ line: Number(n), before: line, after }] } }] })
+    await client.close()
+    out({ type: 'result', is_error: !!proposal.error, result: proposal.error || base + ' now draws the ring on line ' + n + ' of ' + path + ' with ' + used + '. Pointing ' + ring + ' at ' + target + ' in ' + mode + ' still fixes all ' + m.surfaces.length + ' ' + mode.toLowerCase() + ' surfaces; this redraft edits ' + base + '’s line.', session_id: session })
+    return
+  }
   if (!ring) { out({ type: 'result', is_error: false, result: 'This system has no focus ring color token to fix.', session_id: session }); return client.close() }
   const entry = await call('read_entry', { id: ring, kind: 'token' })
   const now = await call('measure_contrast', { id: ring })

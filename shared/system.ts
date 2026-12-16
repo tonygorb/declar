@@ -137,6 +137,9 @@ export type Proposal = Draft & {
   /** Lines for the pull request's description, not the code (sc-publish-update): "Font sizes: left for later, no tokens yet".
    *  The person asks Declar to say something in the pull request; Publish adds the lines its body doesn't have yet. */
   prNotes?: string[]
+  /** D114: drafted on main's version of the files main changed on the same lines (a redraft from Publish's conflict), main's
+   *  commit. Applying it moves this copy to main first. */
+  main?: string
   // A pending draft revised in the conversation (D066): the follow-up folded into the same change; `previous` is what Undo revision restores
   revised?: { at: string; previous: Pick<Proposal, 'title' | 'rationale' | 'changes' | 'before'> }
 }

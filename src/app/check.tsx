@@ -276,7 +276,7 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, che
   const acts = pending ? <><button className="d-btn quiet" disabled={busy} onClick={() => decide('reject')}>Reject</button><button className="d-btn primary" disabled={busy} onClick={() => decide('apply')}>Apply change</button></>
     : proposal.status === 'rejected' && onUndo ? <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button> : undefined
   const status = <><span className={cx('d-status', !pending && proposal.status)}>{pending ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</span>
-    <span className="dim">&nbsp;· {plural(edits.length, 'line')} of code{proposal.status === 'applied' ? ' · version ' + (1 + workspace.proposals.filter(p => p.status === 'applied' && p.created <= proposal.created).length) : ''} · by {proposal.author}</span></>
+    <span className="dim">&nbsp;· {plural(edits.length, 'line')} of code{proposal.status === 'applied' ? ' · version ' + (1 + workspace.proposals.filter(p => p.status === 'applied' && p.created <= proposal.created).length) : ''} · by {proposal.author}, {ago(proposal.created)}</span></>
   const places = new Map((finding?.places ?? []).map(p => [p.file + ':' + p.line, p]))
   const literal = finding?.literal
   const token = finding?.token

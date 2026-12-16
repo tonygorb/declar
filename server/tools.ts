@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { fixDraftContrast } from '../shared/check.ts'
 import { failRange, surfacesLine } from '../shared/changes.ts'
@@ -58,12 +59,12 @@ export function summarize(system: System, entry: ReturnType<typeof searchSystem>
 }
 
 // pin: the version a kept-separate app reads (D080, its .declar/link.json); reading tools serve only that version
-type ToolContext = { author?: string; base?: string; pin?: number; guard?: string; origin?: Proposal['origin']; onProposal?: (id: string) => void; onSource?: (key: string) => void }
+type ToolContext = { author?: string; base?: string; pin?: number; guard?: string; /** D114: a redraft on main: code edits read main's lines (this commit) */ main?: string; origin?: Proposal['origin']; onProposal?: (id: string) => void; onSource?: (key: string) => void }
 export function systemTool(repo: Repo, name: string, data: unknown, context: ToolContext): unknown {
   const { system, revision } = context.pin ? readVersion(repo, context.pin) : readSystem(repo)
   const propose = (input: unknown) => {
     if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only. Tell the person to duplicate it into their repo to change it.')
-    checkCode(repo, input)
+    checkCode(repo, input, context.main)
     // A revision of a references draft keeps what the person didn't ask to change (shared/revision.ts): otherwise it goes back
     // to the agent with the reason, before anyone sees it
     if (context.guard && existsSync(context.guard)) {
@@ -245,7 +246,7 @@ export function readStyles(repo: Repo, source: string, name: string) {
   return { file: code.file, classes, sheets, ...(cut ? { truncated: true } : {}), ...(!sheets.length ? { note: 'No stylesheet in the repo has a rule for these class names.' } : {}) }
 }
 /** An agent's code edits: only to a stylesheet in the repo, and every line must read today as the edit says it does. */
-function checkCode(repo: Repo, input: unknown) {
+function checkCode(repo: Repo, input: unknown, main?: string) {
   const changes = (input as { changes?: { kind?: string; id?: string; value?: { edits?: { line: number; before: string }[] } | null }[] })?.changes
   if (!Array.isArray(changes)) return
   const root = realpathSync(repo.path)
@@ -256,7 +257,8 @@ function checkCode(repo: Repo, input: unknown) {
     let real: string
     try { real = realpathSync(resolve(root, file)) } catch { throw new Error(file + ' isn’t in this repo.') }
     if (real !== resolve(root, file) || !real.startsWith(root + sep)) throw new Error(file + ' isn’t a file in this repo.')
-    const lines = readFileSync(real, 'utf8').split(/\r?\n/)
+    // A redraft on main (D114) edits main's version of the file, as Declar gave it in the brief
+    const lines = (main && /^[0-9a-f]{40}$/.test(main) ? execFileSync('git', ['show', main + ':' + file], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }) : readFileSync(real, 'utf8')).split(/\r?\n/)
     for (const edit of change.value?.edits ?? []) {
       const was = String(edit.before ?? '').split('\n').length
       if (lines.slice(edit.line - 1, edit.line - 1 + was).join('\n') !== edit.before) throw new Error(file + ' line ' + edit.line + ' doesn’t read as your edit says. Read it again with read_styles and copy the line exactly.')

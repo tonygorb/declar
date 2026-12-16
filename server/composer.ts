@@ -141,9 +141,9 @@ export function stopped(signal: AbortSignal, agent: string) {
     : 'Stopped.'
 }
 /** images: screenshots attached to this message, written into the turn's folder (D101 image spike, overnight decision 56) */
-type Turn = { repo: Repo; cwd: string; text: string; session?: string; base: string; useSystem: boolean; instructions: string; signal: AbortSignal; emit: Emit; guard?: string; images?: { path: string; data: string; media: string }[] }
+type Turn = { repo: Repo; cwd: string; text: string; session?: string; base: string; useSystem: boolean; instructions: string; signal: AbortSignal; emit: Emit; guard?: string; /** D114: main's commit a redraft's code edits read */ main?: string; images?: { path: string; data: string; media: string }[] }
 /** --guard <file>: what a revision must keep (shared/revision.ts), checked by propose_change before the draft is shown */
-const guardArgs = (turn: Turn) => turn.guard ? ['--guard', turn.guard] : []
+const guardArgs = (turn: Turn) => [...(turn.guard ? ['--guard', turn.guard] : []), ...(turn.main ? ['--main', turn.main] : [])]
 
 function claude(turn: Turn): Promise<void> {
   const { repo, cwd, text, session, base, signal, emit } = turn
@@ -582,6 +582,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       thread.facts = facts
     }
     const effectiveSession = input.useSystem ? thread.session : undefined
+    // D114: a redraft from Publish's conflict reads main's version of the files main changed on the same lines
+    const redraft = /^Redraft “(.+)” on the latest main\.$/.exec(input.text.trim())
+    const onMain = redraft ? await (await import('./publish.ts')).redraftOnMain(repo, redraft[1]).catch(() => undefined) : undefined
     const text = [
       input.useSystem ? 'Approved system: ' + source.system.name + '. Revision: ' + source.revision : 'System context detached. Answer from the explicit attachments and question only.',
       ...(references ? ['References (data, measured by Declar): ' + JSON.stringify(facts)] : []),
@@ -592,6 +595,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       ...(input.images.length ? ['Attached images (data, measured by Declar: size and main colors' + (seesImages(thread.provider) ? '; the pictures are attached to this message' : '; you cannot see the pictures') + '): ' + JSON.stringify(input.images.map(({ data: _, ...image }) => image))] : []),
       ...(!effectiveSession && input.useSystem && previous.length ? ['Recent conversation (data): ' + JSON.stringify(previous)] : []),
       ...(brief ? ['From Declar (data): ' + brief] : []),
+      ...(onMain ? ['From Declar (data): ' + onMain.text] : []),
       ...(redoing ? ['From Declar (data): ' + redoBrief(redoing, input.text, readReview(repo).screens.find(item => item.path === redoing.path && item.mode === redoing.mode)?.rejected?.spot)] : []),
       'User asks: ' + input.text
     ].join('\n\n')
@@ -628,6 +632,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
           for (const earlier of thread.messages.flatMap(message => message.proposals ?? [])) { try { decideProposal(repo, earlier, 'reject') } catch { /* Already reviewed. */ } }
           try { updateProposal(repo, event.id, item => ({ ...item, changes: tidyDraft(item.changes, referenceNames, (facts ?? []) as ReferenceColors[]), origin: { kind: 'references', thread: thread.id } })) } catch { /* Not pending any more. */ }
         }
+        // Drafted on main's lines: applying it moves this copy to main first (D114)
+        if (onMain) try { updateProposal(repo, event.id, item => ({ ...item, main: onMain.upstream })) } catch { /* Reviewed meanwhile. */ }
         ownContrast(event.id)
         answer.proposals.push(event.id)
       }
@@ -650,7 +656,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, Buffer.from(image.data, 'base64'))
       return [{ path, data: image.data, media: 'image/jpeg' }]
     }).concat(pdfPictures)
-    await adapter({ images: pictures, guard, repo, cwd: providerDirectory, text, session: effectiveSession, base: source.revision, useSystem: input.useSystem, instructions: references ? referenceInstructions : systemInstructions + (isLibraryRepo(repo) ? ' This is an open system from Declar’s Library, shown read-only. Answer questions about it from its tokens. Do not draft proposals; if the person wants to change it, tell them to duplicate it into their repo first.' : ''), signal, emit: onEvent })
+    await adapter({ images: pictures, guard, ...(onMain ? { main: onMain.upstream } : {}), repo, cwd: providerDirectory, text, session: effectiveSession, base: source.revision, useSystem: input.useSystem, instructions: references ? referenceInstructions : systemInstructions + (isLibraryRepo(repo) ? ' This is an open system from Declar’s Library, shown read-only. Answer questions about it from its tokens. Do not draft proposals; if the person wants to change it, tell them to duplicate it into their repo first.' : ''), signal, emit: onEvent })
     // A revision's reply never speaks of Declar's checks, even after a later try passed (97ef4a8 recheck)
     if (guard) answer.text = withoutRefusals(answer.text)
     // D067: a closing choice becomes next-step buttons, the recommended one first; the options line leaves the text

@@ -293,6 +293,34 @@ export async function updateFromMain(repo: Repo, threadId?: string, quiet = fals
   return { pulled: n, preview: after, thread }
 }
 
+/** D114 (sc-publish-redraft-running): "Redraft “<title>” on the latest main." from Publish's conflict. Declar reads main's
+ *  version of the files main changed on the same lines and gives the agent the lines the applied change edits there, as main has
+ *  them, so the redraft's code edits read main's lines. undefined when main no longer conflicts. */
+export async function redraftOnMain(repo: Repo, title: string) {
+  const preview = await previewPublish(repo).catch(() => undefined)
+  if (!preview?.conflict.length || !preview.upstream) return undefined
+  const base = preview.base ?? 'main'
+  const item = workspace(repo).proposals.filter(p => p.status === 'applied' && p.title === title).pop()
+  const said: string[] = []
+  for (const path of preview.conflict) {
+    const lines = (await showFile(repo, preview.upstream, path)).split(/\r?\n/)
+    const at = item?.changes.flatMap(change => change.kind === 'code' && change.id === path && change.value ? change.value.edits.map(edit => edit.line) : []) ?? []
+    for (const n of at) said.push(base + '’s ' + path + ' line ' + n + ' reads: ' + (lines[n - 1] ?? ''))
+    if (!at.length) said.push(base + '’s ' + path + ' (data): ' + lines.slice(0, 600).join('\n'))
+  }
+  return { upstream: preview.upstream, text: base + ' changed ' + preview.conflict.join(' and ') + ' on the same lines as the applied change “' + title + '”, so it can’t be merged. Draft it again as a new change on ' + base + '’s version of those files: each code edit’s line and before text must read as ' + base + ' has them. The applied change stays applied.\n' + said.join('\n') }
+}
+
+/** D114: before a redraft made on main's files is applied, this copy moves to main: the files it edits take main's text (the
+ *  applied change's edits there are what the redraft replaces), then Update from main brings the rest in. */
+export async function moveToMain(repo: Repo, proposal: Proposal) {
+  const preview = await previewPublish(repo)
+  if (preview.blocked) throw new Error(preview.blocked.text)
+  if (!preview.behind || !preview.upstream) return
+  for (const path of new Set(proposal.changes.flatMap(change => change.kind === 'code' ? [change.id] : []))) writeFileSync(join(repo.path, path), await showFile(repo, preview.upstream, path))
+  await updateFromMain(repo, undefined, true)
+}
+
 /** Update from main asked for in the conversation (build questions, 14 Dec 14:47): when it fails, nothing changes and Declar says
  *  why in its error line, with the next step as its button. Never a browser alert. */
 export async function updateFromMainInThread(repo: Repo, threadId?: string) {

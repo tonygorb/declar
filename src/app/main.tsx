@@ -271,13 +271,15 @@ function App() {
   // D069, The page and Declar's work. While a run works, any move of the page counts: another place (area, view, entry),
   // the editor panel, a dialog, typing outside the conversation. One that drafted a change opens it when it ends, unless
   // the page was moved; the run's card then reads Pending, since the change is on the page. Back returns to where you were.
-  const watching = useRef<{ before: string[]; touched: boolean } | null>(null)
+  const watching = useRef<{ before: string[]; touched: boolean; place: string } | null>(null)
   const [follow, setFollow] = useState('')
-  useEffect(() => {
-    if (conversation.busy) watching.current = { before: (workspace?.proposals ?? []).filter(p => p.status === 'pending').map(p => p.id), touched: false }
-  }, [conversation.busy])
   const place = location.hash + '|' + overlay + '|' + areaUi.editing + '|' + areaUi.dialog
-  useEffect(() => { if (watching.current) watching.current.touched = true; setFollow('') }, [place])
+  useEffect(() => {
+    if (conversation.busy) watching.current = { before: (workspace?.proposals ?? []).filter(p => p.status === 'pending').map(p => p.id), touched: false, place }
+  }, [conversation.busy])
+  // Moving somewhere after the run began means you went elsewhere; the move that sent it (Publish closing on Ask Declar to
+  // redraft, sc-publish-redraft-running) is where the run starts, not a move away
+  useEffect(() => { if (watching.current && watching.current.place !== place) watching.current.touched = true; setFollow('') }, [place])
   useEffect(() => {
     const typed = (event: Event) => { if (watching.current && !(event.target as Element | null)?.closest?.('.d-comp, .d-thread')) watching.current.touched = true }
     document.addEventListener('input', typed, true)
