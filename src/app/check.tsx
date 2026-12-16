@@ -157,13 +157,13 @@ export function QuietPairs({ pairs }: { pairs: QuietPair[] }) {
   </div>
 }
 
-export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBusy }: { /** An agent turn is running: Check waits, as Send does */ agentBusy?: boolean; /** Check and Check again, sent into the conversation as a typed message is */ onCheck?: () => void; workspace: Workspace; state: CheckState; onReview: (id: string) => void
+export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBusy, initialArea }: { /** Opened from an area page's findings count: filtered to that area (16 Dec 17:05) */ initialArea?: string; /** An agent turn is running: Check waits, as Send does */ agentBusy?: boolean; /** Check and Check again, sent into the conversation as a typed message is */ onCheck?: () => void; workspace: Workspace; state: CheckState; onReview: (id: string) => void
   /** A finding Declar drafts in the conversation, with its token attached (design thread, 14 Dec 02:09) */ onAsk: (text: string, context: string[]) => void }) {
   const { run } = state
   const compact = useCompact()
   // Components (a source file that's gone) comes after the areas Check reads from the code
   const at = (a: Area) => (i => i < 0 ? checkAreas.length : i)(checkAreas.indexOf(a))
-  const [area, setArea] = useState('All')
+  const [area, setArea] = useState(initialArea ?? 'All')
   const [open, setOpen] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')

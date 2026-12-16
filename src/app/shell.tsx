@@ -141,12 +141,16 @@ function Seg({ seg, on, onSeg }: { seg: string[]; on?: string; onSeg?: (value: s
     </div>}
   </span>
 }
+/** The findings count opens Check (build questions 16 Dec 17:05): the project page provides where it goes */
+export const OpenCheck = createContext<(() => void) | undefined>(undefined)
 export function FloatBar({ seg, on, onSeg, checks, change }: { seg?: string[]; on?: string; onSeg?: (value: string) => void; checks?: string; change?: { title: string; onReview: () => void } }) {
   const ok = checks === 'No findings'
+  const open = useContext(OpenCheck)
   return <div className="fb">
     {change && <button className="ck fchg" onClick={change.onReview}><Icon name="chat-teardrop-text" size={14} /><span className="t">{change.title}</span><span className="dim">· ready</span><b>Review</b></button>}
     {seg && <Seg seg={seg} on={on} onSeg={onSeg} />}
-    <span className="fr">{checks && <span className="ck"><Icon name={ok ? 'check-circle' : 'warning'} size={14} />{checks}</span>}</span>
+    <span className="fr">{checks && (open ? <button type="button" className="ck" onClick={open}><Icon name={ok ? 'check-circle' : 'warning'} size={14} />{checks}</button>
+      : <span className="ck"><Icon name={ok ? 'check-circle' : 'warning'} size={14} />{checks}</span>)}</span>
   </div>
 }
 

@@ -448,3 +448,8 @@ button.d-tk { border: 0; cursor: pointer; }
 .repo { min-width: 0; } .repo b, .repo small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* In a dialog the row's line wraps, as the frames draw it (sc-publish-blocked, -no-gh, -blocked-signin: two lines) */
 .d-dialog .repo > div { min-width: 0; } .d-dialog .repo small { white-space: normal; }
+
+/* The findings count is a button: it opens Check (build questions 16 Dec 17:05). The same pill; hover fills var(--hover) */
+.fb button.ck { border: 0; color: inherit; cursor: pointer; }
+.fb button.ck:hover { background: var(--hover); }
+.fb button.ck:focus-visible { outline: none; box-shadow: var(--focus), var(--elev-float); }
