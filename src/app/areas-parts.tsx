@@ -5,7 +5,7 @@ import { applyChanges, type System } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { Icon } from './icons.tsx'
 import type { Route } from './route.ts'
-import { FloatBar, Popover, cx } from './shell.tsx'
+import { FloatBar, Popover, cx, useCompact, useRowMenu } from './shell.tsx'
 import { plural } from './model.ts'
 import type { CheckState } from './check.tsx'
 
@@ -55,7 +55,12 @@ export function TokenName({ text }: { text: string }) {
 
 export function Table({ cols, labels, groups, selected, onSelect, onEdit, menu, empty }: TableProps) {
   const [open, setOpen] = useState('')
-  const close = useCallback(() => setOpen(''), [])
+  // Where a right-click or long-press opened the row's menu; none when its … did (build questions 16 Dec 21:50)
+  const [at, setAt] = useState<{ x: number; y: number }>()
+  const close = useCallback(() => { setOpen(''); setAt(undefined) }, [])
+  // A phone's rows have no … (the token is a read-only sheet), so no right-click menu either
+  const compact = useCompact()
+  const rowMenu = useRowMenu<string>((key, point) => { setOpen(key); setAt(point) })
   const keys = (event: React.KeyboardEvent<HTMLDivElement>, key: string) => {
     if (event.target !== event.currentTarget) return
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect?.(key) }
@@ -73,10 +78,10 @@ export function Table({ cols, labels, groups, selected, onSelect, onEdit, menu, 
       const sel = selected === row.key
       return <div key={row.key} className={cx('tr', sel && 'sel')} tabIndex={onSelect ? 0 : undefined} role={onSelect ? 'button' : undefined} aria-pressed={onSelect ? sel : undefined}
         onClick={onSelect ? () => onSelect(row.key) : undefined} onKeyDown={onSelect ? event => keys(event, row.key) : undefined}
-        onDoubleClick={onEdit ? () => onEdit(row.key) : undefined} title={onEdit ? 'Double-click to edit' : undefined}>
+        onDoubleClick={onEdit ? () => onEdit(row.key) : undefined} title={onEdit ? 'Double-click to edit' : undefined} {...(menu && !compact ? rowMenu(row.key) : {})}>
         {row.cells}
-        {menu && <><button className="rowmore" aria-label={'More for ' + row.key} aria-expanded={open === row.key} onClick={event => { event.stopPropagation(); setOpen(open === row.key ? '' : row.key) }}><Icon name="dots-three" /></button>
-          {open === row.key && <div style={{ position: 'absolute', right: 8, top: 'calc(100% - 4px)', zIndex: 6 }} onClick={event => event.stopPropagation()}><Popover className="d-menu" style={{ width: 200 }} close={close}>{menu(row.key, close)}</Popover></div>}</>}
+        {menu && <><button className="rowmore" aria-label={'More for ' + row.key} aria-expanded={open === row.key} onClick={event => { event.stopPropagation(); setAt(undefined); setOpen(open === row.key ? '' : row.key) }}><Icon name="dots-three" /></button>
+          {open === row.key && <div style={{ position: 'absolute', right: 8, top: 'calc(100% - 4px)', zIndex: 6 }} onClick={event => event.stopPropagation()}><Popover key={at ? at.x + ',' + at.y : 'more'} className="d-menu" style={{ width: 200 }} close={close} at={at}>{menu(row.key, close)}</Popover></div>}</>}
       </div>
     })}
   </Fragment>)}</div>

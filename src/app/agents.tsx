@@ -14,7 +14,7 @@ import { plural } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
 import { StaleBanner } from './states.tsx'
-import { ChangeBar, cx, Dialog, FloatBar, PageHead, Popover, useCompact } from './shell.tsx'
+import { ChangeBar, cx, Dialog, FloatBar, PageHead, Popover, useCompact, useRowMenu } from './shell.tsx'
 
 // Each agent's own install page, for "How to install" when it isn't on this computer
 const installUrl: Record<AgentId, string> = { 'claude-code': 'https://code.claude.com/docs/en/setup', 'claude-desktop': 'https://claude.ai/download', codex: 'https://github.com/openai/codex', grok: 'https://docs.grok.com/build', opencode: 'https://opencode.ai' }
@@ -36,6 +36,9 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
   // A connect that couldn't write the agent's settings: its row says why and offers the hand setup (sc-connect-agent-cases)
   const [failed, setFailed] = useState<{ id: AgentId; text: string }>()
   const [menu, setMenu] = useState<AgentId>()
+  // Right-click or long-press on a connected agent's row opens its … menu at the pointer (build questions 16 Dec 21:50)
+  const [at, setAt] = useState<{ x: number; y: number }>()
+  const rowMenu = useRowMenu<AgentId>((id, point) => { setMenu(id); setAt(point) })
   const [working, setWorking] = useState('')
   const [error, setError] = useState('')
   const [copied, setCopied] = useState('')
@@ -59,8 +62,8 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
     const mode = open?.id === agent.id ? open.mode : undefined
     const right = agent.state === 'connected'
       ? <><span className="cst2"><Icon name="check-circle" size={14} />Connected</span>
-        <span style={{ position: 'relative' }}><button className="d-ib" aria-label="More" aria-expanded={menu === agent.id} onClick={() => setMenu(menu === agent.id ? undefined : agent.id)}><Icon name="dots-three" /></button>
-          {menu === agent.id && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 34, width: 180, zIndex: 3 }} close={() => setMenu(undefined)}>
+        <span style={{ position: 'relative' }}><button className="d-ib" aria-label="More" aria-expanded={menu === agent.id} onClick={() => { setAt(undefined); setMenu(menu === agent.id ? undefined : agent.id) }}><Icon name="dots-three" /></button>
+          {menu === agent.id && <Popover key={at ? at.x + ',' + at.y : 'more'} className="d-menu" style={{ position: 'absolute', right: 0, top: 34, width: 180, zIndex: 3 }} close={() => { setMenu(undefined); setAt(undefined) }} at={at}>
             <button className="it" onClick={() => { setMenu(undefined); setOpen({ id: agent.id, mode: 'off' }) }}><Icon name="x-circle" /><span>Disconnect</span></button></Popover>}</span></>
       : agent.state === 'waiting' ? <span className="cst2"><span className="d-dots"><i /><i /><i /><i /></span>Waiting for its first call</span>
       // Not installed keeps Install instead of Connect; the others still work (sc-connect-agent-cases)
@@ -77,7 +80,7 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
     const asking = mode === 'off'
     const fail = failed?.id === agent.id && !asking
     return <div className={cx('arow', mode && mode !== 'off' && 'open')} key={agent.id}>
-      <div className="ah"><span className="btile"><AgentMark name={agent.name as AgentName} /></span>
+      <div className={cx('ah', menu === agent.id && 'is-hover')} {...(agent.state === 'connected' ? rowMenu(agent.id) : {})}><span className="btile"><AgentMark name={agent.name as AgentName} /></span>
         <span className="tx"><b>{agent.name}</b>{asking ? <small>Disconnect {agent.name}? It stops reading your systems.</small>
           : fail ? <small className="afail"><Icon name="x-circle" size={12} />{failed!.text}</small> : <small>{line}</small>}</span><span className="sp" />
         <span className="art">{asking ? <><button className="d-btn quiet" onClick={() => setOpen(undefined)}>Cancel</button>

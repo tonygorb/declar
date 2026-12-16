@@ -8,7 +8,7 @@ import type { Proposal } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Icon } from './icons.tsx'
-import { ChangeBar, PageHead, Popover, cx, useCompact } from './shell.tsx'
+import { ChangeBar, PageHead, Popover, cx, useCompact, useRowMenu } from './shell.tsx'
 import { href } from './route.ts'
 import { diffRows } from './check.tsx'
 
@@ -32,6 +32,9 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [menu, setMenu] = useState<string>()
+  // Right-click or long-press on a pair opens its … menu at the pointer (build questions 16 Dec 21:50)
+  const [at, setAt] = useState<{ x: number; y: number }>()
+  const rowMenu = useRowMenu<string>((app, point) => { setMenu(app); setAt(point) })
   const [setAll, setSetAll] = useState(false)
   const app = workspace.repo.name, from = origin.from
   const pending = proposal.status === 'pending'
@@ -66,14 +69,14 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
           const blocked = pair.elsewhere.length > 0 && !pair.agentEdits && !agentReady
           const renaming = pair.renaming === 'running', failed = typeof pair.renaming === 'object' ? pair.renaming.failed : undefined
           const why = blocked ? 'Renaming needs an agent to edit the code' : failed || pair.reason
-          return <div className="mvr" key={pair.app}>
+          return <div className={cx('mvr', menu === pair.app && 'is-hover')} key={pair.app} {...(pending ? rowMenu(pair.app) : {})}>
             {side(pair.look.app, pair.app)}
             {side(pair.look.incoming, pair.incoming)}
             <span className="mvs"><span className="two mvseg" role="radiogroup" aria-label={pair.app}>
               <button role="radio" aria-checked={pair.pick === 'keep'} className={cx(pair.pick === 'keep' && 'on')} disabled={!pending || busy} onClick={() => void pick('keep', pair.app)}>Keep {app}’s</button>
               <button role="radio" aria-checked={pair.pick === 'use'} className={cx(pair.pick === 'use' && 'on')} disabled={!pending || busy || blocked || renaming} onClick={() => void pick('use', pair.app)}>Use {from}’s</button></span>
-              {pending && <span className="mvmore" style={{ position: 'relative' }}><button className="d-ib" title="More" aria-label="More" aria-expanded={menu === pair.app} onClick={() => setMenu(menu === pair.app ? undefined : pair.app)}><Icon name="dots-three" /></button>
-                {menu === pair.app && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 34, width: 180, zIndex: 5 }} close={() => setMenu(undefined)}>
+              {pending && <span className="mvmore" style={{ position: 'relative' }}><button className="d-ib" title="More" aria-label="More" aria-expanded={menu === pair.app} onClick={() => { setAt(undefined); setMenu(menu === pair.app ? undefined : pair.app) }}><Icon name="dots-three" /></button>
+                {menu === pair.app && <Popover key={at ? at.x + ',' + at.y : 'more'} className="d-menu" style={{ position: 'absolute', right: 0, top: 34, width: 180, zIndex: 5 }} close={() => { setMenu(undefined); setAt(undefined) }} at={at}>
                   <button className="it" onClick={() => void pick('unpair', pair.app)}><Icon name="x-circle" /><span>Not a pair</span></button></Popover>}</span>}</span>
             {/* The row's reason line: why a role pair pairs, or why Use is off, or how the agent's rename went */}
             {renaming ? <span className="mvy d-status-line" role="status" aria-live="polite"><span className="shine">Renaming in the code</span></span> : why && <span className="mvy">{why}</span>}

@@ -466,3 +466,5 @@ button.d-tk { border: 0; cursor: pointer; }
 .pgrid.prj .gcard > small { padding: 0 7px; }
 .pgrid.prj .gcard > .gname { font: var(--type-body-strong); color: var(--ink); background: transparent; border-color: var(--ink-3); outline: none; min-width: 0; width: auto; box-sizing: border-box; cursor: text; }
 .pgrid.prj .gcard > small > .d-status:empty { vertical-align: 1px; margin-right: 6px; }
+/* A menu opened at the pointer shows no shortcut hints (build questions 16 Dec 21:50) */
+.d-menu.ctx .it > small, .d-menu.ctx .it > .sp { display: none; }

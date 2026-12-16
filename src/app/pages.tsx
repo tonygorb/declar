@@ -9,7 +9,7 @@ import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { authorName, counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
 import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
-import { Dialog, Popover, cx, toast, useExit } from './shell.tsx'
+import { Dialog, Popover, cx, toast, useExit, useRowMenu } from './shell.tsx'
 import { droppedFiles, hasFiles } from './figma.tsx'
 import { Chips, PlusMenu, Tray, addWhatFits, capLine, isImage, pickAccept, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
 import { Empty } from './states.tsx'
@@ -103,12 +103,13 @@ export const NewProjectButton = ({ onClick }: { onClick: () => void }) =>
 export function Projects({ projects, trash = 0, onNew, context, onContext, renaming, onRenamed }: { projects: Project[];
   /** The card whose name is being edited in place (sc-projects-rename), and its end: the new name, or undefined for Esc */ renaming?: string; onRenamed?: (project: Project, name?: string) => void; /** In Trash: the header's quiet "Trash · N" button, only while there are any (D099, card 13 Dec 22:15) */ trash?: number; onNew: () => void
   /** The project whose menu is open, and how to open it: at the pointer, or under the ... when at is left out */ context?: string; onContext: (project: Project, at: { x: number; y: number } | undefined, from: HTMLElement) => void }) {
+  const rowMenu = useRowMenu<Project>((project, at, card) => onContext(project, at, card.querySelector<HTMLElement>('.gt') ?? card))
   const head = <div className="prow"><h1>Projects</h1>{trash > 0 && <button className="d-btn quiet" onClick={() => go({ page: 'trash' })}><Icon name="trash" size={14} />Trash · {trash.toLocaleString('en-US')}</button>}</div>
   if (!projects.length) return <div className="ppage">{head}<Empty icon="folder-simple" text="No projects yet." action="New project" onAction={onNew} /></div>
   return <div className="ppage">{head}<div className="pgrid prj">
     <button className="gcard new" onClick={onNew}><div className="gt"><Icon name="plus" size={20} /></div><b>New project</b><small>Blank, or from code, Figma, the Library or references</small></button>
     {projects.map(project => <div className={cx('gcard', context === project.id && 'is-hover')} key={project.id} style={{ position: 'relative' }}
-      onContextMenu={event => { event.preventDefault(); onContext(project, { x: event.clientX, y: event.clientY }, event.currentTarget.querySelector<HTMLElement>('.gt') ?? event.currentTarget) }}>
+      {...rowMenu(project)}>
       <a className="gt" href={href({ page: 'project', id: project.id, area: 'overview' })} aria-label={'Open ' + project.title}>
         <span className="gm"><span style={{ font: `500 40px/1 ${project.font || 'Geist'}, system-ui`, letterSpacing: '-.03em', color: 'currentColor' }}>Aa</span></span>
         {!!project.colors.length && <span className="gs">{project.colors.map((color, i) => <i key={i} style={{ background: color }} />)}</span>}
@@ -239,7 +240,10 @@ export function Trash({ items, compact, onRestore, onDelete, onDeleteAll }: { it
   const [count, setCount] = useState(trashPage)
   const [sheet, setSheet] = useState<Project>()
   const end = useRef<HTMLDivElement>(null)
-  const close = useCallback(() => setMenu(''), [])
+  const [at, setAt] = useState<{ x: number; y: number }>()
+  const close = useCallback(() => { setMenu(''); setAt(undefined) }, [])
+  // Right-click or long-press on a card opens its … menu at the pointer (build questions 16 Dec 21:50)
+  const rowMenu = useRowMenu<string>((id, point) => { setMenu(id); setAt(point) })
   const q = query.trim().toLowerCase()
   const shown = (items ?? []).filter(item => !q || (item.title + ' ' + item.path).toLowerCase().includes(q))
   useEffect(() => {
@@ -255,14 +259,14 @@ export function Trash({ items, compact, onRestore, onDelete, onDeleteAll }: { it
   const search = <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={query} onChange={event => { setQuery(event.target.value); setCount(trashPage) }}
     placeholder={'Search ' + plural(items?.length ?? 0, 'project') + ' in Trash'} aria-label="Search Trash" /></label>
   const grid = <>{q && !shown.length && <p className="lnone">No project matches.</p>}
-    <div className="pgrid">{shown.slice(0, count).map(item => <div className="gcard" key={item.id} style={{ position: 'relative' }}>
+    <div className="pgrid">{shown.slice(0, count).map(item => <div className={cx('gcard', menu === item.id && 'is-hover')} key={item.id} style={{ position: 'relative' }} {...(compact ? {} : rowMenu(item.id))}>
       <div className="gt">
         {compact && <button className="gl" aria-label={item.title} onClick={() => setSheet(item)} />}
         <span className="gm"><span style={{ font: `500 40px/1 ${item.font || 'Geist'}, system-ui`, letterSpacing: '-.03em', color: 'currentColor' }}>Aa</span></span>
         {!!item.colors.length && <span className="gs">{item.colors.map((color, i) => <i key={i} style={{ background: color }} />)}</span>}
-        {!compact && <><button className="d-ib more" aria-label={'More for ' + item.title} aria-expanded={menu === item.id} onClick={() => setMenu(menu === item.id ? '' : item.id)}><Icon name="dots-three" /></button>
+        {!compact && <><button className="d-ib more" aria-label={'More for ' + item.title} aria-expanded={menu === item.id} onClick={() => { setAt(undefined); setMenu(menu === item.id ? '' : item.id) }}><Icon name="dots-three" /></button>
           <button className="d-btn primary rst" onClick={() => onRestore(item)}>Restore</button></>}
-        {menu === item.id && <Popover className="d-menu" style={{ position: 'absolute', right: 10, top: 46, width: 184, zIndex: 5 }} close={close}>
+        {menu === item.id && <Popover key={at ? at.x + ',' + at.y : 'more'} className="d-menu" style={{ position: 'absolute', right: 10, top: 46, width: 184, zIndex: 5 }} close={close} at={at}>
           <button className="it" onClick={() => { close(); onRestore(item) }}><Icon name="arrow-counter-clockwise" /><span>Restore</span></button>
           <div className="sep" />
           <button className="it danger" onClick={() => { close(); onDelete(item) }}><Icon name="trash" /><span>Delete now…</span></button>

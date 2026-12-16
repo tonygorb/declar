@@ -26,6 +26,7 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
   const nv = (key: string, icon: string, text: string, to?: string, action?: () => void) =>
     <a className={cx('nv', on === key && 'on')} href={to} onClick={action ? e => { e.preventDefault(); action() } : undefined}><Icon name={icon} />{text}</a>
   const folders = clashingFolders(projects)
+  const rowMenu = useRowMenu<Project>((project, at, row) => onContext?.(project, at, row))
   return <nav className="d-side" aria-label="Declar">
     <a className="brand" href={href({ page: 'home' })} aria-label="Declar, Home"><span className="mark"><Logo size={14} /></span><Wordmark /></a>
     {nv('search', 'magnifying-glass', 'Search', '#', onSearch)}
@@ -35,7 +36,7 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
     {/* A long list scrolls between the fixed top and Library, so nothing below it moves (11:11, a window shorter than the list) */}
     <div className="pjs">{projects.map(project => <a key={project.id} className={cx('pj', project.id === current && 'on', project.id === context && 'is-ctx')} href={href({ page: 'project', id: project.id, area: 'overview' })}
       aria-haspopup={onContext ? 'menu' : undefined} aria-expanded={onContext ? project.id === context : undefined}
-      onContextMenu={onContext && (event => { event.preventDefault(); onContext(project, { x: event.clientX, y: event.clientY }, event.currentTarget) })}
+      {...(onContext ? rowMenu(project) : {})}
       onClick={onContext && (event => { if (event.ctrlKey && !event.metaKey) { event.preventDefault(); onContext(project, { x: event.clientX, y: event.clientY }, event.currentTarget) } })}
       onKeyDown={onContext && (event => { if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onContext(project, { x: r.left, y: r.bottom + 6 }, event.currentTarget) } })}>
       <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} /><span className="pjt">{project.title}{folders.has(project.id) && <span className="pjf">{' · ' + folders.get(project.id)}</span>}</span>
@@ -291,6 +292,29 @@ if (typeof document !== 'undefined') {
 }
 
 /** A menu at its trigger, or at a point (a right-click opens it at the pointer: sc-project-context) */
+/** Right-click on a row or card opens the same menu its … opens, at the pointer (build questions 16 Dec 21:50, Components ›
+ *  Overlays "Right-click on a row"); on touch a long-press does. One hook for every row: `bind(key)` goes on the row, and `open`
+ *  is the row's own menu state, called with the key and the point. Page-level … buttons don't use it. */
+export function useRowMenu<K>(open: (key: K, at: { x: number; y: number }, row: HTMLElement) => void) {
+  const press = useRef<{ timer: number; x: number; y: number } | undefined>(undefined)
+  const clear = () => { if (press.current) { clearTimeout(press.current.timer); press.current = undefined } }
+  return (key: K) => ({
+    onContextMenu: (event: React.MouseEvent) => {
+      // A field inside the row keeps the browser's own menu (copy, paste)
+      if ((event.target as Element).closest?.('input, textarea, [contenteditable="true"]')) return
+      event.preventDefault(); event.stopPropagation(); clear(); open(key, { x: event.clientX, y: event.clientY }, event.currentTarget as HTMLElement)
+    },
+    onPointerDown: (event: React.PointerEvent) => {
+      if (event.pointerType !== 'touch') return
+      clear()
+      const { clientX: x, clientY: y } = event, row = event.currentTarget as HTMLElement
+      press.current = { x, y, timer: window.setTimeout(() => { press.current = undefined; open(key, { x, y }, row) }, 500) }
+    },
+    onPointerMove: (event: React.PointerEvent) => { if (press.current && Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > 8) clear() },
+    onPointerUp: clear, onPointerCancel: clear
+  })
+}
+
 export function Popover({ className, style, close, children, anchor, at, align }: { className: string; style?: React.CSSProperties; close: () => void; children: ReactNode; anchor?: HTMLElement | null; at?: { x: number; y: number }
   /** Which edge of the trigger it lines up with when the frame says so (D101: the +N list, right edges aligned); otherwise the nearer one */ align?: 'start' | 'end' }) {
   const box = useRef<HTMLDivElement>(null)
@@ -353,7 +377,8 @@ export function Popover({ className, style, close, children, anchor, at, align }
     return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
   }, [anchor, at?.x, at?.y, align, host])
   useExit(box)
-  const menu = <div ref={box} className={className} style={style} role="menu">{children}</div>
+  // Opened at the pointer (a right-click or long-press on a row), it shows no shortcut hints (build questions 16 Dec 21:50)
+  const menu = <div ref={box} className={cx(className, at && 'ctx')} style={style} role="menu">{children}</div>
   return host ? createPortal(menu, host) : menu
 }
 

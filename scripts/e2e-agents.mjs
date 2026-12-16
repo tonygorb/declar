@@ -87,6 +87,18 @@ try {
       await row('Claude Desktop').getByText('Connected').waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'Claude Desktop: not Connected after its first call'))
       expect(/^Last call .+: read_entry$/.test(await line('Claude Desktop')), at + 'sc-connect-claude-desktop-done reads “' + await line('Claude Desktop') + '”')
 
+      // Right-click on a connected agent's row opens the same menu as its …, at the pointer (build questions 16 Dec 21:50)
+      if (width >= 768) {
+        const items = () => page.locator('.d-menu').last().evaluate(m => [...m.children].map(c => c.classList.contains('sep') ? '—' : c.innerText.replace(/\s+/g, ' ').trim()))
+        await row('Claude Desktop').getByRole('button', { name: 'More' }).click(); const viaMore = await items(); await page.keyboard.press('Escape')
+        const box = await row('Claude Desktop').locator('.ah').boundingBox()
+        const x = Math.round(box.x + 60), y = Math.round(box.y + box.height / 2)
+        await page.mouse.click(x, y, { button: 'right' })
+        await page.waitForTimeout(350); const viaRight = await items(), where = await page.locator('.d-menu').last().boundingBox()
+        expect(JSON.stringify(viaMore) === JSON.stringify(viaRight) && Math.abs(where.x - x) <= 1 && Math.abs(where.y - y) <= 1, at + 'right-click on an agent row: ' + JSON.stringify([viaMore, viaRight, where, x, y]))
+        await page.keyboard.press('Escape')
+      }
+
       // OpenCode: Connect, manage, disconnect (sc-connect-agent-manage, -disconnect)
       await row('OpenCode').getByRole('button', { name: 'Connect', exact: true }).click()
       await row('OpenCode').getByText('Waiting for its first call').waitFor().catch(() => failures.push(at + 'OpenCode: no Waiting for its first call'))
