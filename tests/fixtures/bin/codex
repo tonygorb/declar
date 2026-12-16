@@ -1,0 +1,3 @@
+#!/bin/sh
+# A stand-in for the codex CLI in tests: mcp add|remove under the scratch HOME only. Never reaches OpenAI.
+exec node "$(dirname "$0")/../fake-codex.mjs" "$@"

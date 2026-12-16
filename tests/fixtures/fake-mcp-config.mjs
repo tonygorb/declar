@@ -1,5 +1,5 @@
-// `<agent> mcp add|remove` for the stand-in claude and grok CLIs: writes the agent's user settings the way the real tool does
-// (Claude Code: ~/.claude.json mcpServers; Grok Build: ~/.grok/config.toml), always under $HOME. A stand-in run with the real
+// `<agent> mcp add|remove` for the stand-in claude, grok and codex CLIs: writes the agent's user settings the way the real tool does
+// (Claude Code: ~/.claude.json mcpServers; Grok Build: ~/.grok/config.toml; Codex: ~/.codex/config.toml), always under $HOME. A stand-in run with the real
 // home folder refuses, so a test can never touch a person's own agent settings.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
@@ -24,7 +24,10 @@ export async function mcpConfig(agent, args) {
     writeFileSync(file, JSON.stringify(json, null, 2) + '\n')
     return
   }
-  const file = join(home, '.grok', 'config.toml')
+  // Codex keeps its servers in $CODEX_HOME/config.toml (~/.codex by default), as Grok Build's, and has no project scope
+  const codexHome = process.env.CODEX_HOME || join(home, '.codex')
+  if (agent === 'codex' && !codexHome.startsWith(home + '/')) { console.error('stand-in codex: refusing to write settings outside the scratch home'); process.exit(1) }
+  const file = agent === 'codex' ? join(codexHome, 'config.toml') : join(home, '.grok', 'config.toml')
   mkdirSync(dirname(file), { recursive: true })
   let text = existsSync(file) ? readFileSync(file, 'utf8') : ''
   const start = text.search(new RegExp('^\\[mcp_servers\\.' + name + '\\]', 'm'))
