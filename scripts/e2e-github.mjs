@@ -128,6 +128,23 @@ try {
   await signInThenPublish('no-gh', 2)
   expect(existsSync(join(data, 'bin', 'gh')) && readFileSync(join(data, 'bin', 'gh'), 'utf8') === standIn, 'sc-publish-gh-installing: gh isn’t in Declar’s folder')
 
+  // ---------- Settings with no gh (sc-settings-no-gh, -gh-installing): Install gh, as Publish does, then the sign-in, then Connected
+  rmSync(join(data, 'bin', 'gh')); writeFileSync(join(gh, 'signed-out'), '')
+  await page.goto(url + '/#/settings/profile'); await page.reload()
+  const ghRow = () => page.locator('.sl .r').filter({ has: page.locator('.mk') }).first().innerText().then(text => text.replace(/\s+/g, ' ').trim()).catch(() => '')
+  await page.getByRole('button', { name: 'Install gh' }).waitFor({ timeout: 15000 }).catch(() => failures.push('sc-settings-no-gh: no Install gh'))
+  expect(await ghRow() === 'GitHub Publish needs GitHub’s own tool, gh, which isn’t on this computer Not installed Install gh', 'sc-settings-no-gh: the row reads “' + await ghRow() + '”')
+  await shot('settings-no-gh')
+  await page.getByRole('button', { name: 'Install gh' }).click()
+  await page.getByText('Installing gh…').waitFor({ timeout: 10000 }).catch(() => failures.push('sc-settings-gh-installing: no “Installing gh…”'))
+  expect(await ghRow() === 'GitHub GitHub’s own release, kept in Declar’s folder. Then you sign in once. Installing gh…', 'sc-settings-gh-installing: the row reads “' + await ghRow() + '”')
+  await shot('settings-gh-installing')
+  await page.getByText('Finish signing in on GitHub').waitFor({ timeout: 20000 }).catch(() => failures.push('sc-settings-gh-installing: no sign-in after the install'))
+  writeFileSync(join(gh, 'approve'), '')
+  await page.getByText('Connected', { exact: true }).waitFor({ timeout: 20000 }).catch(() => failures.push('sc-settings-gh-installing: not Connected after the sign-in'))
+  expect(/^Signed in as \S+ Publish opens pull requests from this account Connected Disconnect$/.test(await ghRow()), 'sc-settings-gh-installing: after the sign-in the row reads “' + await ghRow() + '”')
+  expect(existsSync(join(data, 'bin', 'gh')), 'sc-settings-gh-installing: gh isn’t in Declar’s folder')
+
   // ---------- no GitHub remote (sc-publish-no-remote, -no-remote-done)
   await open(noremote)
   await page.getByRole('button', { name: 'Publish', exact: true }).first().click()
@@ -144,4 +161,4 @@ try {
 } catch (error) { failures.push('Stopped: ' + (error.message ?? error).split('\n').slice(0, 3).join(' ')); await shot('stopped').catch(() => undefined) }
 finally { await browser.close(); server.kill(); release.close(); if (!process.env.E2E_KEEP) rmSync(temp, { recursive: true, force: true }) }
 if (failures.length) { for (const failure of failures) console.error('✗ ' + failure); process.exit(1) }
-console.log('Publish setup: Connect GitHub, Install gh and a new repo for the app (sc-publish-blocked, -blocked-signin, -connected, -connected-done, -no-gh, -gh-installing, -no-remote, -no-remote-done)')
+console.log('Publish setup: Connect GitHub, Install gh and a new repo for the app (sc-publish-blocked, -blocked-signin, -connected, -connected-done, -no-gh, -gh-installing, -no-remote, -no-remote-done); Settings Install gh (sc-settings-no-gh, -gh-installing)')

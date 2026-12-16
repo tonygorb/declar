@@ -7,6 +7,7 @@ import { href, settingsSlugs, slugOf, type SettingsSlug } from './route.ts'
 import { initialOf, providerNames, providers, type Connections, type Profile, type Provider, type ProviderState } from '../../shared/workspace.ts'
 import type { Limits, Run } from '../../server/usage.ts'
 import { api } from '../api.ts'
+import type { GithubSetup } from '../../server/gh.ts'
 import { AgentMark, Brand, Icon, Tile } from './icons.tsx'
 import { useSkeleton } from './skeleton.ts'
 import { ago } from './pages.tsx'
@@ -112,6 +113,32 @@ function ProfileTab({ profile, saveProfile, github, refresh }: { profile: Profil
       if (on && next.github.state !== 'ready') await api.signIn('github')
     } catch (e) { setError((e as Error).message) } finally { setBusy(false); refresh() }
   }
+  // gh missing (sc-settings-no-gh): Install gh, as Publish does (D115): GitHub's own release in Declar's folder, then the
+  // sign-in, then Connected (sc-settings-gh-installing). The sign-in row is Publish's own (sc-publish-blocked-signin).
+  const [setup, setSetup] = useState<GithubSetup>()
+  const waiting = setup?.step === 'installing' || setup?.step === 'signing-in'
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setInterval(() => void api.githubSetup().then(next => {
+      if (next.step === 'done') { setSetup(undefined); refresh() }
+      else if (next.step === 'failed') { setSetup(undefined); setError(next.error ?? 'GitHub isn’t connected yet.'); refresh() }
+      else setSetup(next)
+    }, () => undefined), 1000)
+    return () => clearInterval(timer)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting])
+  const install = async () => {
+    setError('')
+    try { await api.github(false); setSetup(await api.githubSetup('install')) } catch (e) { setError((e as Error).message) }
+  }
+  const signing = setup?.step === 'signing-in' && !!setup.code
+  const ghRow = setup?.step === 'installing'
+    ? <Row mark={<Brand name="github" size={18} />} name="GitHub" line="GitHub’s own release, kept in Declar’s folder. Then you sign in once." state={muted('Installing gh…')} />
+    : signing ? <Row mark={<Brand name="github" size={18} />} name="Finish signing in on GitHub" line={'Code ' + setup!.code + ' is copied. Paste it on the page that opened; this goes on by itself.'}
+      act={<button className="d-btn" onClick={() => void api.githubSetup('reopen')}><Icon name="arrow-square-out" size={14} />Open GitHub again</button>} />
+    : github?.state === 'unavailable' ? <Row mark={<Brand name="github" size={18} />} name="GitHub" line="Publish needs GitHub’s own tool, gh, which isn’t on this computer" state={muted('Not installed')}
+      act={<button className="d-btn" disabled={waiting} onClick={() => void install()}>Install gh</button>} />
+    : undefined
   return <>
     <div className="who"><span className={cx('av', !photo && profile.name && 'on')}>{photo ? <img src={photo} alt="" referrerPolicy="no-referrer" /> : profile.name ? initialOf(profile.name) : <Icon name="user" size={28} />}</span>
       <div><b className={cx(!profile.name && 'dim')}>{profile.name || 'No name yet'}</b><small>{connected && github?.account ? '@' + github.account + ' on GitHub' : 'Shown next to the changes you make'}</small></div>
@@ -120,11 +147,11 @@ function ProfileTab({ profile, saveProfile, github, refresh }: { profile: Profil
     <Rows><Row name="Name" line={connected ? 'Shown next to your changes, kept on this computer' : 'Kept on this computer'}
       act={<input className="d-field nm" value={name} placeholder="Your name" aria-label="Name" maxLength={70} onChange={event => setName(event.target.value)} onBlur={commit} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />} /></Rows>
     <h4>{connected ? 'GitHub' : 'GitHub · optional'}</h4>
-    <Rows>{connected
+    <Rows>{ghRow ?? (connected
       ? <Row mark={<Brand name="github" size={18} />} name={'Signed in as ' + (github?.account ?? '')} line="Publish opens pull requests from this account" state={ok('Connected')}
         act={<button className="d-btn" disabled={busy} onClick={() => void setGithub(false)}>Disconnect</button>} />
       : <Row mark={<Brand name="github" size={18} />} name="GitHub" line="Only Publish needs it, to open pull requests" state={muted(github ? 'Not connected' : 'Checking…')}
-        act={<button className="d-btn" disabled={busy || !github || github.state === 'unavailable'} title={github?.state === 'unavailable' ? 'Declar connects through GitHub’s gh command, which isn’t installed' : undefined} onClick={() => void setGithub(true)}>Connect</button>} />}</Rows>
+        act={<button className="d-btn" disabled={busy || !github} onClick={() => void setGithub(true)}>Connect</button>} />)}</Rows>
     <p className="note">{connected ? 'Disconnect and your changes stay in your folder; Publish waits until you connect again.' : 'Without GitHub, applied changes stay in your folder. Commit them yourself, or Export the system.'}</p>
     {error && <p className="d-err">{error}</p>}
   </>
