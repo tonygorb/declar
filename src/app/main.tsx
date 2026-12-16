@@ -25,7 +25,7 @@ import { AgentMark, Icon } from './icons.tsx'
 import { GuidesPage } from './guides.tsx'
 import { CloneDialog } from './source.tsx'
 import { DuplicateDialog, LibraryPage, LibraryProposal, QuestionCard, libraryLine, turnExtras, useLibrary, type LibraryItem } from './library.tsx'
-import { counts, css, factsLine, followTo, isBlank, opener, version, type RunEnd } from './model.ts'
+import { counts, css, factsLine, followTo, isBlank, opener, plural, version, type RunEnd } from './model.ts'
 import { DraftOverview, ReferencesDialog, ReferencesWorking, draftLine, draftOf, draftStatus, draftWorkspace, setFaviconBase, startText } from './references.tsx'
 import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, StartBlank, Overview, ProjectMenu, ProjectSettings, Projects, DeleteProject, Search, Trash, type Way } from './pages.tsx'
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
@@ -44,6 +44,9 @@ import './hub/frames.css'
 import './app.css'
 import './agents.css'
 import './phone.css'
+
+/** The area a Check finding belongs to: contrast findings are colors' (founder recheck aab2974) */
+const areaOfFinding = (f: { area: string }): Area | undefined => f.area === 'Contrast' ? 'color' : (Object.keys(areas) as Area[]).find(key => areas[key].title === f.area)
 
 // What needs Declar on the Mac (D085, flow Browser demo): in the browser demo these open the one dialog instead
 const macOnly: Overlay[] = ['new', 'blank', 'clone', 'references', 'duplicate', 'code-import', 'publish', 'connect', 'connect-app']
@@ -679,6 +682,10 @@ function App() {
       canPublish.current = !draftArea && !lib && workspace.initialized && !sample && !allMerged(workspace)
       const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={compact ? null : publish} />
       let page: ReactNode
+      // The findings count follows the page (build questions 16 Dec 22:40): an area page counts only its own findings, contrast
+      // with Color, and reads No findings when the area is clean; every other page keeps the whole system's count
+      const ownFindings = (checker.run?.findings ?? []).filter(f => areaOfFinding(f) === area)
+      const areaChecks = !checker.run ? undefined : area === 'other' ? checker.label : ownFindings.length ? plural(ownFindings.length, 'finding') : 'No findings'
       const fromWords = described === workspace.repo.id
       // A draft about to start here (the first run's or the References dialog's) shows its stage from the first frame, not the
       // empty Overview until the conversation has loaded and sent (QA 16 Dec 14:08: a flash before "Reading your references")
@@ -725,7 +732,7 @@ function App() {
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={homeLine(homeInfo, version(workspace)) ?? factsLine(workspace, isPublic)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized || conversation.busy} title={conversation.busy ? busyNote : undefined} onClick={askCheck}><Icon name="list-checks" size={14} />Check</button><button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button></>} />
         <div className={cx('body', arrive && 'arrive')} onAnimationEnd={e => { if (e.target === e.currentTarget) setArrive(false) }}><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><GitHubBanner connections={isPublic ? undefined : connections} onSignIn={tool => void api.signIn(tool).then(loadConnections)} />{<Overview workspace={workspace} onReview={review} screens={screensCard(workspace.repo.id, imports)} findings={shownFindings(checker).length ? <FindingRows state={checker} onReview={review} /> : undefined}
-            flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = f.area === 'Contrast' ? 'color' : (Object.keys(areas) as Area[]).find(key => areas[key].title === f.area); /* contrast findings are colors' (founder recheck aab2974) */ return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />}</div>
+            flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = areaOfFinding(f); return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />}</div>
         <FloatBar checks={checker.label} /></>
       else if (draft && draftArea) {
         const concept = draftWorkspace(workspace, draft)
@@ -733,13 +740,14 @@ function App() {
           <AreaPage readOnly workspace={concept} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh} /></DraftHead.Provider>
       }
       else if (isAreaPage(area)) page = <AreaPage workspace={workspace} run={imports.run} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onPicture={file => void onPicture(file)} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh}
-        checks={checker.run ? (checker.run.findings.length ? 'Checked · ' + checker.label : 'No findings') : undefined}
+        checks={areaChecks}
         check={checker} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} />
       else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar checks={checker.label} /></>
       if (watch.problem) page = <><div className="d-pbar" /><CouldntOpen message={watch.problem} onRetry={() => { watch.retry(); void refresh() }} /></>
       // The findings count opens Check; from an area page, filtered to that area (build questions 16 Dec 17:05)
       const checkOf: Partial<Record<Area, string>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion' }
-      const openCheck = () => { setCheckArea(checkOf[area]); go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }) }
+      // Color holds contrast: its count opens on Color, or on Contrast when only contrast fails; a filter Check has no tab for opens on All
+      const openCheck = () => { setCheckArea(area === 'color' && ownFindings.length && !ownFindings.some(f => f.area === 'Color') ? 'Contrast' : checkOf[area]); go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }) }
       page = <OpenCheck.Provider value={openCheck}><Notices repoId={workspace.repo.id} watch={watch} onReload={() => refresh()} onDisconnect={agent => void disconnect(workspace.repo.id, agent)} />{page}</OpenCheck.Provider>
       const projectOver = <>
         {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}

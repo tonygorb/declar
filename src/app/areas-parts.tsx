@@ -16,7 +16,7 @@ export type AreaProps = {
   onEntry: (key: string) => void; /** Adds a picture to the composer as a chip, as a dropped screenshot (D101) */ onPicture?: (file: File) => void; onExport: () => void; onReview: (id: string) => void; onRefresh: () => Promise<void>
   /** A draft's area, before Apply (sc-references-draft-color): values only, no way to add or edit */
   readOnly?: boolean
-  /** The last Check, as the footer says it: "Checked · 4 findings" (D100, sc-figma-tokens) */
+  /** The footer count for this area page: its own findings, "1 finding" or "No findings" (build questions 16 Dec 22:40) */
   checks?: string
   /** The app's captures, for components as they really appear (sc-components, sc-component) */
   run?: ImportRun | null

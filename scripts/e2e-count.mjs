@@ -74,12 +74,19 @@ try {
   await page.goto(url + '/#/p/' + id + '/overview/check')
   await page.waitForTimeout(1200); await page.getByRole('button', { name: 'Check', exact: true }).click()
   await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 30000 }); await page.waitForTimeout(400)
-  for (const [where, want, width] of [['overview', 'All', 1440], ['color', 'Color', 1440], ['overview', 'All', 390], ['color', 'Color', 390]]) {
+  // Check's own counts per tab, to say what each page's count should read (build questions 16 Dec 22:40)
+  const perTab = Object.fromEntries((await page.locator('.ckf [role=tab]').allInnerTexts()).map(t => { const [, name, n] = /^(.*?)\s*(\d+)?$/.exec(t.replace(/\s+/g, ' ').trim()); return [name, Number(n ?? 0)] }))
+  const words = n => n ? (n === 1 ? '1 finding' : n + ' findings') : 'No findings'
+  const label = { overview: words(perTab.All), color: words((perTab.Color ?? 0) + (perTab.Contrast ?? 0)), motion: words(perTab.Motion ?? 0) }
+  if (!perTab.Color || perTab.Motion || perTab.All === perTab.Color) failures.push('the fixture needs Color findings, findings elsewhere and a clean Motion: ' + JSON.stringify(perTab))
+  for (const [where, want, width] of [['overview', 'All', 1440], ['color', 'Color', 1440], ['motion', 'All', 1440], ['overview', 'All', 390], ['color', 'Color', 390], ['motion', 'All', 390]]) {
     if (width !== (page.viewportSize()?.width)) await page.setViewportSize(width === 390 ? { width: 390, height: 844 } : { width: 1440, height: 900 })
     await page.goto(url + '/#/p/' + id + '/' + where); await page.waitForTimeout(1200)
     const count = page.locator('.fb .ck:visible').last()
     if (width === 390) { await page.getByRole('tab', { name: 'Page' }).click(); await page.waitForTimeout(600) }
     if (!await count.count()) { failures.push(where + ' at ' + width + ': no findings count'); continue }
+    const reads = (await count.innerText()).trim()
+    if (reads !== label[where]) failures.push(where + ' at ' + width + ': the count reads ' + JSON.stringify(reads) + ', not ' + JSON.stringify(label[where]))
     const tag = await count.evaluate(e => e.tagName)
     if (tag !== 'BUTTON') failures.push(where + ' at ' + width + ': the findings count is a ' + tag.toLowerCase() + ', not a button')
     await count.hover(); await page.waitForTimeout(250)
@@ -92,7 +99,7 @@ try {
     else if ((await tab()).trim() !== want) failures.push(where + ' at ' + width + ': Check opens on ' + (await tab()).trim() + ', not ' + want)
     else if (!await rows()) failures.push(where + ' at ' + width + ': Check opens on ' + want + ' with no rows')
   }
-  // Only a contrast finding: the Color page's count has no Color tab to open on, so Check opens on All with its row
+  // Only a contrast finding: it counts with Color, and the Color page's count opens Check on Contrast with its row
   // (QA 16 Dec 22:23: it opened with no tab picked and an empty list)
   const solo = (await post(url, '/api/workspace/open', { path: readableRepo('solo') })).repo.id
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -100,10 +107,12 @@ try {
   await page.getByRole('button', { name: 'Check', exact: true }).click()
   await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 30000 })
   await page.goto(url + '/#/p/' + solo + '/color'); await page.waitForTimeout(1200)
+  const soloCount = (await page.locator('.fb .ck:visible').last().innerText()).trim()
+  if (soloCount !== '1 finding') failures.push('contrast only: the Color page reads ' + JSON.stringify(soloCount) + ', contrast counting with Color')
   await page.locator('.fb .ck:visible').last().click(); await page.waitForTimeout(1200)
   const tabs = await page.locator('.ckf [role=tab]').allInnerTexts()
-  if ((await tab()).trim() !== 'All' || !await rows()) failures.push('contrast only, from Color: Check opens on ' + JSON.stringify((await tab()).trim()) + ' of ' + JSON.stringify(tabs.map(t => t.replace(/\s+/g, ' '))) + ' with ' + await rows() + ' rows')
+  if ((await tab()).trim() !== 'Contrast' || !await rows()) failures.push('contrast only, from Color: Check opens on ' + JSON.stringify((await tab()).trim()) + ' of ' + JSON.stringify(tabs.map(t => t.replace(/\s+/g, ' '))) + ' with ' + await rows() + ' rows')
 } catch (error) { failures.push(error.message.split('\n')[0]) }
 finally { await browser.close(); for (const server of servers) server.kill() }
 if (failures.length) { console.error(failures.map(f => '✗ ' + f).join('\n')); process.exit(1) }
-console.log('The findings count opens Check at 1440 and 390: on All from Overview, on Color from the Color page, each with its rows; with only contrast failing, the Color page opens it on All')
+console.log('The findings count follows the page at 1440 and 390: the whole system on Overview, the area’s own on Color, No findings on a clean area; it opens Check on All, Color, or All, each with its rows; with only contrast failing, Color opens it with its row')
