@@ -118,7 +118,9 @@ export const matches = (q: string, ...texts: string[]) => !q.trim() || texts.som
 
 
 export const Frame = ({ p, children, seg, on, onSeg }: { p: AreaProps; children: ReactNode; seg?: string[]; on?: string; onSeg?: (value: string) => void }) => {
-  return <>{children}{!p.readOnly && <FloatBar seg={seg} on={on} onSeg={onSeg} checks={p.checks} />}</>
+  // A pending change shows in the bottom bar with Review (sc-change-tokens-proposed: "Focus ring in dark · ready")
+  const pending = p.workspace.proposals.filter(item => item.status === 'pending')
+  return <>{children}{!p.readOnly && <FloatBar seg={seg} on={on} onSeg={onSeg} checks={p.checks} change={changeOf(pending, p.onReview)} />}</>
 }
 
 

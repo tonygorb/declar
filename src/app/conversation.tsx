@@ -229,7 +229,8 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       <div className="d-meta"><Mark /><b>Declar</b>{message.error && !message.failed && message.text !== 'Stopped.' ? null : seconds !== undefined ? <span className="dim">{duration(seconds)}</span> : message.at && <span className="dim">{ago(message.at)}</span>}</div>
       {extra?.(shownTurn(message, index), 'before')}
       {failed && message.error && index === lastAssistant && !run ? <><div className="d-ans"><p>{failed.line}</p></div><div className="d-next"><button className="d-btn primary" onClick={failed.retry}>Try again</button></div></>
-        : message.error && message.text === 'Stopped.' ? <div className="d-note dim">Stopped.</div>
+        // Stopped (sc-change-stopped): the steps done before Stop stay, then "Stopped."
+        : message.error && message.text === 'Stopped.' ? <>{!!message.log?.length && <ul className="d-steps">{message.log.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}<div className="d-note dim">Stopped.</div></>
         // A run that failed (sc-change-failed): what failed in one sentence and "Nothing changed."; the latest turn offers Try again
         : message.error && !message.failed && message.text ? <><div className="d-ans"><p>{couldnt(message.text)}</p></div>
           {index === lastAssistant && !run && messages[index - 1]?.role === 'user' && <div className="d-next"><button className="d-btn primary" onClick={() => void state.send(messages[index - 1].text, [])}>Try again</button></div>}</>

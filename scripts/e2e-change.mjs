@@ -68,6 +68,18 @@ try {
     if (!(await page.locator('.d-you .d-chip', { hasText: 'action.focus' }).count())) failures.push('From a token: the sent message has no action.focus chip')
     const shown = await foot(cards(page).last())
     if (!/Pending$/.test(shown) || /Review/.test(shown)) failures.push('From a token: with its change open, the card reads "' + shown + '", not Pending (D113)')
+    // The area page while the change is pending (sc-change-tokens-proposed)
+    const changeAt = page.url()
+    await page.goto(changeAt.replace(/\/changes.*$/, '/color/tokens')); await page.waitForTimeout(1200)
+    const line = await page.locator('.d-ph p').first().innerText()
+    if (!/ · 1 pending change$/.test(line)) failures.push('From a token: Color tokens says "' + line + '", not "… · 1 pending change"')
+    const bar = await page.locator('.fb .fchg').first().evaluate(b => [...b.childNodes].map(n => n.textContent.trim()).filter(Boolean).join(' ')).catch(() => '')
+    if (bar !== 'Focus ring in dark · ready Review') failures.push('From a token: the bottom bar reads "' + bar + '", not "Focus ring in dark · ready Review"')
+    await page.getByRole('button', { name: /Show pending/ }).click(); await page.waitForTimeout(500)
+    if (!(await page.getByRole('button', { name: 'Showing 1 pending' }).count())) failures.push('From a token: Show pending doesn’t read "Showing 1 pending"')
+    const note = await page.locator('.pendnote').innerText().catch(() => '')
+    if (note !== 'Showing the group with the pending change. The other 3 tokens are unchanged.') failures.push('From a token: the note reads "' + note + '"')
+    await page.goto(changeAt); await page.waitForTimeout(1200)
     await page.getByRole('button', { name: 'Apply change' }).first().click(); await page.waitForTimeout(2000)
     const after = await foot(cards(page).last())
     if (!/Applied · version \d+$/.test(after)) failures.push('From a token: once applied the card reads "' + after + '", not "Applied · version N"')
@@ -109,6 +121,32 @@ try {
     await page.getByRole('heading', { name: 'Focus ring in dark' }).waitFor({ timeout: 20000 }).catch(() => failures.push('Asks back: answering Dark only drafted no change'))
     await page.close()
   }
+  // 5. Only an answer: no card, no Apply, the run folded into "Done in" (sc-change-answer)
+  {
+    const url = await serve()
+    const { page } = await open(url, 'answer')
+    await send(page, 'Why does action.text look so different in Dark?')
+    await idle(page); await page.waitForTimeout(800)
+    const turn = page.locator('.d-turn').last()
+    if (await turn.locator('.d-change').count()) failures.push('Only an answer: a change card shows')
+    if (!/Done in \d+s/.test(await turn.innerText())) failures.push('Only an answer: no "Done in …" line')
+    await page.close()
+  }
+  // 8 and 10. A second message while Declar works waits with its note (sc-change-busy); Stop ends the run with its steps kept (sc-change-stopped)
+  {
+    const url = await serve({ FAKE_CLAUDE_STEP_MS: '3000' })
+    const { page } = await open(url, 'stopping')
+    await send(page, 'Focus rings are hard to see in dark mode. Fix it.')
+    await page.locator('.stopb').waitFor({ timeout: 10000 }); await page.getByText('Searched the system').first().waitFor({ timeout: 10000 })
+    await page.getByLabel('Message Declar').fill('Also check the hover color')
+    const busy = await page.locator('.busy-note').innerText().catch(() => '')
+    if (busy !== 'Declar is still working here. Send opens when it ends.') failures.push('A second message: the note reads "' + busy + '"')
+    await page.locator('.stopb').click({ timeout: 5000 }); await page.waitForTimeout(1500)
+    const turn = (await page.locator('.d-turn').last().innerText()).replace(/\s+/g, ' ')
+    if (!/Stopped\.$/.test(turn.trim())) failures.push('Stop: the turn ends "' + turn.slice(-80) + '", not "Stopped."')
+    if (!(await page.locator('.d-turn').last().locator('.d-steps li').count())) failures.push('Stop: the steps done before Stop are gone ("' + turn.slice(0, 120) + '")')
+    await page.close()
+  }
   // 7. The run fails: what failed in one sentence, "Nothing changed.", and Try again
   {
     const url = await serve({ FAKE_CLAUDE_FAIL: '1' })
@@ -147,4 +185,4 @@ try {
   for (const server of servers) server.kill()
 }
 if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
-console.log('Make a change: from a token to Applied, revise, a failed run, and out of date to redrafted, each card as the frames draw it')
+console.log('Make a change: from a token to Applied with the area page and bottom bar, revise, asks back, only an answer, busy, stop, a failed run, and out of date to redrafted, as the frames draw them')
