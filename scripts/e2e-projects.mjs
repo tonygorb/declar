@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
-import { sized } from './e2e-size.mjs'
+import { conversation, sized } from './e2e-size.mjs'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-projects-')))
@@ -132,6 +132,8 @@ try {
     step = 'sc-phone-ask'
     {
       const touch = width === 390 ? await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }) : page
+      // Where the window folds the conversation (E2E_SIZE under 1120), open it to measure its header
+      if (touch === page) await conversation(page)
       if (touch !== page) { await touch.goto(url + '/#/p/' + id); await touch.waitForTimeout(1500); const tab = touch.getByRole('tab', { name: 'Conversation' }); if (await tab.count()) await tab.click(); await touch.waitForTimeout(500) }
       const head = await touch.locator('.d-wh').first().evaluate(h => { const bs = [...h.querySelectorAll(':scope > .d-ib')].map(b => b.getBoundingClientRect()), icons = [...h.querySelectorAll(':scope > .d-ib .i')].map(i => i.getBoundingClientRect())
         const ink2 = (() => { const x = document.createElement('div'); x.style.color = 'var(--ink-2)'; document.body.append(x); const c = getComputedStyle(x).color; x.remove(); return c })()

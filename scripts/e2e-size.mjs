@@ -5,24 +5,22 @@
 export const size = process.env.E2E_SIZE ? Object.fromEntries(process.env.E2E_SIZE.split('x').map((v, i) => [i ? 'height' : 'width', Number(v)])) : undefined
 
 let busy = false
+/** The pages opened at E2E_SIZE */
+const resized = new WeakSet()
 const inConversation = '.left, .d-thread, .d-comp'
 const composer = page => page.locator('.d-comp textarea').first()
 /** Brings the part of the window a locator's element is in to the front, before a step on it */
-async function reveal(locator, read = false) {
+async function reveal(locator) {
   if (busy) return
   busy = true
   try {
     const page = locator.page()
     // From 1120 the conversation and the page are both on screen: nothing to bring to the front
     if ((page.viewportSize()?.width ?? 0) >= 1120) return
-    // An element that isn't there yet says nothing about which side it will be on: wait briefly for it, and move nothing if it
-    // doesn't come (a wait for the Contrast page's rows on a phone opened the conversation over it, 17 Dec)
-    let count = await locator.count().catch(() => 0)
-    // A read (a wait, innerText) doesn't wait here: what it reads can be gone in a moment (a reply shown just before the page
-    // moves on), so it moves the window only for an element already there
-    if (!count && !read) { await locator.first().waitFor({ state: 'attached', timeout: 3000 }).catch(() => {}); count = await locator.count().catch(() => 0) }
-    if (!count) return
-    const inside = await locator.first().evaluate((e, s) => !!e.closest(s), inConversation).catch(() => false)
+    // A page the script opened at a size of its own (a phone at 390) runs that size's own flow, as it does without E2E_SIZE
+    if (!resized.has(page)) return
+    const count = await locator.count().catch(() => 0)
+    const inside = count ? await locator.first().evaluate((e, s) => !!e.closest(s), inConversation).catch(() => false) : true
     // A dialog or a menu floats over both sides: a step in it moves nothing
     if (count && await locator.first().evaluate(e => !!e.closest('.d-dialog, [role=dialog], .d-menu, .srcm')).catch(() => false)) return
     const open = await composer(page).isVisible().catch(() => false)
@@ -30,16 +28,14 @@ async function reveal(locator, read = false) {
     else if (!inside && open) await pageSide(page)
   } finally { busy = false }
 }
-const reads = ['waitFor']
 let patched = false
 function patch(page) {
   if (patched) return
   patched = true
   const proto = Object.getPrototypeOf(page.locator('body'))
-  // innerText reads hidden text too, so a read of the text moves nothing (it could fold away a reply the page shows only briefly)
-  for (const name of ['click', 'fill', 'press', 'type', 'pressSequentially', 'check', 'hover', 'waitFor']) {
+  for (const name of ['click', 'fill', 'press', 'type', 'pressSequentially', 'check', 'hover', 'waitFor', 'innerText', 'allInnerTexts']) {
     const act = proto[name]
-    proto[name] = async function (...args) { await reveal(this, reads.includes(name)); return act.apply(this, args) }
+    proto[name] = async function (...args) { await reveal(this); return act.apply(this, args) }
   }
 }
 
@@ -52,6 +48,8 @@ export function sized(browser) {
     const { fixed, ...rest } = options
     const usual = !fixed && (!rest.viewport || rest.viewport.width === 1440 && rest.viewport.height === 900)
     const page = await open(usual ? { ...rest, viewport: size } : rest)
+    // Opened at E2E_SIZE, by the harness or by a script that reads E2E_SIZE itself (e2e-change)
+    if (usual || !fixed && rest.viewport?.width === size.width && rest.viewport?.height === size.height) resized.add(page)
     patch(page)
     return page
   }
