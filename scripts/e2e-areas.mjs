@@ -63,7 +63,20 @@ try {
     const width = page.viewportSize().width < 600 ? 390 : asked
     page.setDefaultTimeout(15000); shot = page
     const at = what => what + ' at ' + width
-    const dialog = page.locator('.d-dialog')
+    const dialog = page.locator('.d-dialog:not([data-dc])')
+    // Discard changes? (build questions 17 Dec 12:55, sc-add-token-discard): Esc on an Add dialog with typed edits asks first;
+    // Keep editing has the focus and Esc means it; Discard closes both
+    const discard = async what => {
+      await page.keyboard.press('Escape')
+      const ask = page.locator('.d-dialog[data-dc]')
+      await ask.waitFor()
+      const seen = await ask.evaluate(d => ({ h: d.querySelector('h3').textContent, p: d.querySelector('p').textContent, focus: document.activeElement?.textContent, acts: [...d.querySelectorAll('.acts button')].map(b => b.textContent + ':' + b.className) }))
+      expect(seen.h === 'Discard changes?' && seen.p === 'Your edits to ' + what + ' won’t be saved.' && seen.focus === 'Keep editing' && seen.acts.join() === 'Keep editing:d-btn quiet,Discard:d-btn destroy', at('sc-add-token-discard: ' + JSON.stringify(seen)))
+      await page.keyboard.press('Escape'); await ask.waitFor({ state: 'detached' })
+      expect(await dialog.count() === 1, at('sc-add-token-discard: Esc keeps editing'))
+      await page.keyboard.press('Escape'); await ask.waitFor()
+      await ask.getByRole('button', { name: 'Discard' }).click(); await dialog.waitFor({ state: 'detached' })
+    }
     const open = async (where = 'typography/tokens') => {
       await page.goto(url + '/#/p/' + id + '/' + where); await page.waitForTimeout(1000)
       await page.locator('button', { has: page.locator('.lt', { hasText: 'Add token' }) }).first().click()
@@ -86,7 +99,7 @@ try {
       await field.click(); await page.keyboard.type('16')
       const kept = await field.evaluate(input => [document.activeElement === input, input.value, input.getAttribute('aria-label')])
       expect(kept[0] && kept[1] === '16', at('add-token focus: typing in ' + where + ' ' + (kind ?? '') + ' stays in ' + kept[2] + ', ' + JSON.stringify(kept)))
-      await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' })
+      await discard('this token')
     }
     // The same on an area with no tokens yet, opened from its empty state
     if (width === 1440) {
@@ -103,7 +116,7 @@ try {
         await field.click(); await page.keyboard.type('1'); await page.waitForTimeout(3000); await page.keyboard.type('6')
         const kept = await field.evaluate(input => [document.activeElement === input, input.value, input.getAttribute('aria-label'), document.activeElement?.getAttribute('aria-label')])
         expect(kept[0] && kept[1] === '16', at('add-token focus: on an empty ' + where + ' typing stays in ' + kept[2] + ', ' + JSON.stringify(kept)))
-        await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' })
+        await discard('this token')
       }
     }
 
@@ -170,7 +183,7 @@ try {
         const add = await dialog.evaluate(d => ({ title: d.querySelector('h3').textContent, group: d.querySelector('[aria-label="Group"]')?.innerText.trim(), type: d.querySelector('[aria-label="Type"]')?.innerText.trim(),
           tiles: [...d.querySelectorAll('.ovk')].map(k => k.querySelector('b').textContent + ' ' + k.querySelector('small').textContent + ' ' + getComputedStyle(k.querySelector('.opc')).opacity) }))
         expect(add.title === 'Add opacity token' && add.group === 'Opacity' && add.type === 'Number' && add.tiles.join('|') === 'opacity.low 0.3 0.3|opacity.medium · new 0.65 0.65', at('sc-opacity-add: ' + JSON.stringify(add)))
-        await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' })
+        await discard('opacity.medium')
         step = 'sc-layout-add'
         await page.goto(url + '/#/p/' + fid + '/layout'); await page.getByText('layout.gutter').first().waitFor()
         await page.getByRole('button', { name: 'Add token' }).first().click(); await dialog.waitFor()
@@ -180,7 +193,7 @@ try {
         await page.locator('.d-smenu').getByRole('option', { name: 'Breakpoints' }).click()
         const lay = await dialog.evaluate(d => ({ title: d.querySelector('h3').textContent, pre: d.querySelector('.pre')?.textContent, type: d.querySelector('[aria-label="Type"]')?.innerText.trim() }))
         expect(lay.title === 'Add layout token' && lay.pre === 'layout.breakpoint.' && lay.type === 'Dimension', at('sc-layout-add: ' + JSON.stringify(lay)))
-        await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' })
+        await discard('this token')
       }
     }
 
@@ -301,7 +314,7 @@ try {
       await page.locator('.ovg2 button.ovk', { hasText: 'elevation.9' }).click()
       const panel = page.locator('.dock [data-te]'); await panel.waitFor()
       const labels = await panel.locator('[data-sec]').nth(1).locator('[data-h], [data-r] > span:first-child').allInnerTexts()
-      expect(labels.join('/') === 'Value/X/Y/Blur/Spread/Color' && (await panel.getByLabel('Blur', { exact: true }).inputValue()) === '60px', at('sc-elevation-edit: the Add dialog’s fields, ' + JSON.stringify(labels)))
+      expect(labels.join('/') === 'Mode/X/Y/Blur/Spread/Color' && (await panel.getByLabel('Blur', { exact: true }).inputValue()) === '60px', at('sc-elevation-edit: the Add dialog’s fields, ' + JSON.stringify(labels)))
       await panel.getByLabel('Blur', { exact: true }).fill('24px')
       await panel.getByRole('button', { name: 'Save', exact: true }).click(); await panel.waitFor({ state: 'detached' }); await page.waitForTimeout(800)
       const saved = JSON.parse(readFileSync(join(home, 'Projects', 'type-' + asked, '.declar/system.json'), 'utf8')).tokens['elevation.9'].value
@@ -345,7 +358,8 @@ try {
     expect((await picker.locator('[role=group]').first().getAttribute('aria-label')) === 'Tokens', at('sc-typography-add-style: the picker lists the font tokens first'))
     await picker.getByRole('option', { name: 'font.ui' }).click()
     for (const [label, value] of [['Font size', '15px'], ['Font weight', '400'], ['Line height', '1.5'], ['Letter spacing', '0']]) await dialog.getByLabel(label, { exact: true }).fill(value)
-    expect((await dialog.innerText()).includes('Each part takes a value or a token. A text style is the same in Light and Dark.'), at('sc-typography-add-style: the note'))
+    // Info tips (17 Dec 14:15): no note under the fields; the first value's label carries the (i)
+    expect(!(await dialog.innerText()).includes('Each part takes') && await dialog.locator('.fl2', { hasText: 'Font family' }).locator('.d-info[aria-label="Every mode starts with this value. Give a mode its own in Edit."]').count() === 1, at('sc-typography-add-style: the tip on Font family, no note'))
     const style = await dialog.locator('.tsamp').evaluate(e => [getComputedStyle(e).fontFamily, getComputedStyle(e).fontSize, getComputedStyle(e).lineHeight])
     expect(/Geist/.test(style[0]) && style[1] === '15px' && style[2] === '22.5px', at('sc-typography-add-style: the sample is drawn in the style, ' + style.join(' ')))
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '-style-' + width + '.png' })
@@ -354,8 +368,9 @@ try {
     step = 'sc-typography-add-family'
     // sc-typography-add-family: the picker over the dialog, its source tabs and groups, names in their own font
     await open(); await type('Font family'); await named('font.display')
-    expect(await dialog.locator('.fl2', { hasText: 'Dark' }).innerText().then(t => t.includes('Same as Light')), at('sc-typography-add-family: Dark reads Same as Light'))
-    await dialog.getByRole('button', { name: 'Light' }).click(); await picker.waitFor()
+    // Mode values FINAL v2 (17 Dec 14:00): one Value that every mode starts with
+    expect(await dialog.getByRole('button', { name: 'Dark' }).count() === 0 && await dialog.locator('.d-info[aria-label="Every mode starts with this value. Give a mode its own in Edit."]').count() === 1, at('sc-typography-add-family: one Value with the tip, no Dark field'))
+    await dialog.getByRole('button', { name: 'Value', exact: true }).click(); await picker.waitFor()
     const shape = await picker.evaluate(p => {
       const list = p.querySelector('.list'), r = p.getBoundingClientRect(), d = document.querySelector('.d-dialog').getBoundingClientRect()
       return { width: Math.round(r.width), inside: !!p.closest('.d-dialog'), max: getComputedStyle(list).maxHeight, scrolls: list.scrollHeight > list.clientHeight,
@@ -370,7 +385,7 @@ try {
     expect(shape.own, at('sc-typography-add-family: each name is drawn in its own font'))
     await picker.getByRole('textbox', { name: 'Search fonts' }).fill('Inter')
     await picker.getByRole('option', { name: 'Inter', exact: true }).click()
-    const field = await dialog.getByRole('button', { name: 'Light' }).evaluate(b => [b.innerText.trim(), b.querySelector('span').style.fontFamily, !!b.querySelector('.d-alias')])
+    const field = await dialog.getByRole('button', { name: 'Value', exact: true }).evaluate(b => [b.innerText.trim(), b.querySelector('span').style.fontFamily, !!b.querySelector('.d-alias')])
     expect(field[0] === 'Inter' && /Inter/.test(field[1]) && !field[2], at('sc-typography-add-family-filled: the field shows only the name in its own font, ' + JSON.stringify(field)))
     expect((await dialog.innerText()).includes('From Google Fonts. Declar keeps the source, so the exported CSS loads it.'), at('sc-typography-add-family-filled: the note'))
     await save(); await changeSays('New · Inter, from Google Fonts · the exported CSS loads it', 'sc-change-new-family')
@@ -378,7 +393,7 @@ try {
     step = 'sc-typography-add-family-mac'
     // sc-typography-add-family-mac: one source's tab, a font on this Mac and what that means
     await open(); await type('Font family'); await named('font.brand')
-    await dialog.getByRole('button', { name: 'Light' }).click(); await picker.waitFor()
+    await dialog.getByRole('button', { name: 'Value', exact: true }).click(); await picker.waitFor()
     await picker.getByRole('tab', { name: 'On this Mac' }).click()
     const only = await picker.locator('[role=group]').evaluateAll(gs => gs.map(g => g.getAttribute('aria-label')))
     expect(only.join('|') === 'On this Mac', at('sc-typography-add-family-mac: the tab shows only that source, ' + JSON.stringify(only)))
@@ -391,7 +406,7 @@ try {
     step = 'sc-typography-add-size'
     // sc-typography-add-size: drawn at its real size on one line, fading at the edge
     await open(); await type('Font size'); await named('size.display')
-    await dialog.getByLabel('Light', { exact: true }).fill('72px')
+    await dialog.getByLabel('Value', { exact: true }).fill('72px')
     const size = await dialog.locator('.tsamp').evaluate(e => [e.textContent, getComputedStyle(e).fontSize, getComputedStyle(e).whiteSpace, getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage])
     expect(size[0] === 'The quick brown fox' && size[1] === '72px' && size[2] === 'nowrap' && /linear-gradient/.test(size[3]), at('sc-typography-add-size: the sample, ' + JSON.stringify(size)))
     await save(); await changeSays('New · 72px in Light and Dark', 'sc-change-new-size')
@@ -458,7 +473,8 @@ try {
     expect(cards.join('|') === 'easing.linear / linear / linear|easing.out · new / cubic-bezier(0.2, 0, 0, 1) / cubic-bezier(0.2, 0, 0, 1)', at('sc-motion-add: tiles ' + JSON.stringify(cards)))
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '-motion-' + width + '.png' })
     const said = await dialog.innerText()
-    expect(said.includes('Drag the handles or type the four values.') && said.includes('Both run 0.9s, the duration you have, so you see only the easing.'), at('sc-motion-add: the notes'))
+    // Info tips (17 Dec 14:15): no notes; the Curve label carries the tip
+    expect(!said.includes('Drag the handles') && !said.includes('Both run') && await dialog.locator('.d-info[aria-label="Every mode starts with this value. Give a mode its own in Edit."]').count() === 1, at('sc-motion-add: no notes, the tip on Curve'))
     await save(); await changeSays('New · cubic-bezier(0.2, 0, 0, 1)', 'sc-change-new-easing')
     await page.close()
   }

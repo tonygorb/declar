@@ -8,7 +8,7 @@ import { Brand, Icon } from './icons.tsx'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import { authorName, plural } from './model.ts'
 import { href, type Area } from './route.ts'
-import { Dialog, cx } from './shell.tsx'
+import { Dialog, cx, useDiscard } from './shell.tsx'
 import { WebLink } from './reply.tsx'
 import { api } from '../api.ts'
 
@@ -151,10 +151,12 @@ export function ReferencesDialog({ initial, seed, close, onBack, onDraft }: { in
     setBusy(true); setError('')
     try { const repo = await choice.target(); if (repo) await onDraft(repo, all.map(item => item.reference)) } catch (e) { setError((e as Error).message); setBusy(false) }
   }
+  // Discard changes? (12:55): typed text or added references
+  const { leave, confirm } = useDiscard(!!text.trim() || items.length > 0, close, 'these references')
   // Open with the folder row final: wait for the repos read at start (readRepos), never "Looking for repos…" swapping in
   if (!choice.searched) return null
   if (choice.cloning) return <CloneDialog close={() => choice.setCloning(false)} onDone={choice.cloned} />
-  return <Dialog title="Start from references" icon="image" close={close}
+  return <><Dialog title="Start from references" icon="image" close={leave}
     lede="Add links, screenshots or PDFs you like. Declar drafts one system from them, as a change you review.">
     <div className={cx('rfs', drop && 'drop')} onDragOver={event => { event.preventDefault(); setDrop(true) }} onDragLeave={() => setDrop(false)}
       onDrop={event => { event.preventDefault(); setDrop(false); void addImages([...event.dataTransfer.files]) }}>
@@ -181,7 +183,7 @@ export function ReferencesDialog({ initial, seed, close, onBack, onDraft }: { in
     {(error || choice.error) && <p className="d-err">{error || choice.error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={onBack}>Back</button>
       <button className="d-btn primary" disabled={!(choice.repo || choice.place) || !(items.length || typed) || busy} onClick={() => void draft()}>Draft a system</button></div>
-  </Dialog>
+  </Dialog>{confirm}</>
 }
 
 // ---------- 2 · Declar at work (workstage): the page while the draft is made. Steps are the references Declar read, as it reads them.

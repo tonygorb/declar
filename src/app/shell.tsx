@@ -455,8 +455,9 @@ function splitActs(children: ReactNode) {
   walk(children)
   return { body, acts, own }
 }
-export function Dialog({ title, lede, icon, width = 520, danger, close, children, head }: {
+export function Dialog({ title, lede, icon, width = 520, danger, close, children, head, dc }: {
   title: string; lede?: ReactNode; icon?: string; width?: number; danger?: boolean; close: () => void; children: ReactNode; head?: ReactNode
+  /** Discard changes? (sc-add-token-discard): the close button, no tile */ dc?: boolean
 }) {
   const box = useRef<HTMLDivElement>(null), scrim = useRef<HTMLDivElement>(null)
   useExit(scrim)
@@ -468,7 +469,7 @@ export function Dialog({ title, lede, icon, width = 520, danger, close, children
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') closing.current() }
     document.addEventListener('keydown', key)
     // A field takes focus; otherwise the dialog itself, so no ring shows before the keyboard is used
-    const field = box.current?.querySelector<HTMLElement>('input, textarea')
+    const field = box.current?.querySelector<HTMLElement>('[data-autofocus], input, textarea')
     if (field) field.focus(); else box.current?.focus()
     return () => document.removeEventListener('keydown', key)
   }, [])
@@ -479,9 +480,9 @@ export function Dialog({ title, lede, icon, width = 520, danger, close, children
     // A click outside closes the topmost layer only: a menu open over the dialog closes, and the dialog stays (QA 16 Dec 19:51)
     if (event.target === event.currentTarget && !scrim.current?.parentElement?.querySelector(':scope > [role="menu"]:not([aria-hidden="true"])')) close()
   }}>
-    <div ref={box} tabIndex={-1} className={cx('d-dialog', icon && 'has-head')} data-danger={danger ? '1' : undefined} style={{ width }} role="dialog" aria-modal="true" aria-label={title}>
+    <div ref={box} tabIndex={-1} className={cx('d-dialog', (icon || dc) && 'has-head')} data-danger={danger ? '1' : undefined} data-dc={dc ? '' : undefined} style={{ width }} role="dialog" aria-modal="true" aria-label={title}>
       {head ?? <>
-        {icon && <button className="dx" onClick={close} aria-label="Close"><Icon name="x" size={14} /></button>}
+        {(icon || dc) && <button className="dx" onClick={close} aria-label="Close"><Icon name="x" size={14} /></button>}
         {icon && <span className="dtile"><Icon name={icon} size={20} /></span>}
         <div><h3>{title}</h3>{lede && <p>{lede}</p>}</div>
       </>}
@@ -490,6 +491,30 @@ export function Dialog({ title, lede, icon, width = 520, danger, close, children
       {(() => { const { body, acts, own } = splitActs(children); return <>{own ? body : <div className="dbody">{body}</div>}{acts}</> })()}
     </div>
   </div>, document.querySelector('.d .phone') ?? document.querySelector('.d') ?? document.body)
+}
+
+/** Discard changes? (build questions 17 Dec 12:55; Apple HIG sheets, Cloudscape unsaved changes): a surface holding typed edits
+ *  behind an explicit Save asks before X, Esc, a click outside, Cancel or leaving throws them away. `leave` is the surface's close
+ *  with the question in front when it is dirty; `confirm` is the dialog to render: Keep editing (focused, and Esc) or Discard. */
+export function useDiscard(dirty: boolean | (() => boolean), close: () => void, what: string) {
+  const [asking, setAsking] = useState(false)
+  // `dirty` may be a function a child keeps current while it renders: read at the moment of leaving, so a key pressed right
+  // after typing finds the edit even before the page has drawn again
+  const latest = useRef({ dirty, close }); latest.current = { dirty, close }
+  const isDirty = () => { const now = latest.current.dirty; return typeof now === 'function' ? now() : now }
+  const leave = useCallback(() => { if (isDirty()) setAsking(true); else latest.current.close() }, [])  // eslint-disable-line react-hooks/exhaustive-deps
+  // Closing the tab or reloading asks the browser's own question (Primer Saving: beforeunload)
+  useEffect(() => {
+    if (!dirty) return
+    const unload = (event: BeforeUnloadEvent) => { if (isDirty()) event.preventDefault() }
+    window.addEventListener('beforeunload', unload)
+    return () => window.removeEventListener('beforeunload', unload)
+  }, [dirty])
+  const confirm = asking ? <Dialog title="Discard changes?" lede={<>Your edits to {what} won’t be saved.</>} width={400} dc close={() => setAsking(false)}>
+    <div className="acts"><button className="d-btn quiet" data-autofocus="" onClick={() => setAsking(false)}>Keep editing</button>
+      <button className="d-btn destroy" onClick={() => { setAsking(false); latest.current.close() }}>Discard</button></div>
+  </Dialog> : null
+  return { leave, confirm, asking }
 }
 
 

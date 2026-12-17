@@ -585,6 +585,40 @@
         ]
       }
     },
+    "elev.tip": {
+      "type": "shadow",
+      "value": {
+        "color": {
+          "colorSpace": "srgb",
+          "components": [
+            0,
+            0,
+            0
+          ],
+          "alpha": 0
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 0,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 0,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "description": "Tooltips: none in Light, the float shadow in Dark",
+      "modes": {
+        "Dark": "{elev.float}"
+      }
+    },
     "focus": {
       "type": "shadow",
       "value": [
@@ -1094,6 +1128,22 @@
         "unit": "s"
       },
       "description": ""
+    },
+    "tip": {
+      "type": "color",
+      "value": "{ink}",
+      "description": "Tooltip fill: an ink bubble in Light, a raised gray in Dark (Primer; 17 Dec 14:40)",
+      "modes": {
+        "Dark": "{gray.800}"
+      }
+    },
+    "tip-ink": {
+      "type": "color",
+      "value": "{page}",
+      "description": "Text on a tooltip",
+      "modes": {
+        "Dark": "{ink}"
+      }
     },
     "size.16": {
       "type": "dimension",

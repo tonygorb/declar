@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { applyChanges, cardColors, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
+import { applyChanges, cardColors, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, initialOf, providers, versionOf, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import { formatLike } from './format.ts'
@@ -390,13 +390,31 @@ export function saveOwnEdit(repo: Repo, input: unknown, author: string) {
     const text = formatLike(updated, readSource(repo).raw)
     const id = joins ? latest.id : item.id
     const rest = all.filter(p => p.id !== id)
-    const titled = ownTitle(source.system, version.changes, version.before)
+    // A rename (13:35) names itself, and lists the code that still uses the old CSS name; Declar edits no app code
+    const gone = item.changes.find((change, i) => change.kind === 'token' && change.value === null && item.before[i])
+    const titled = gone && 'id' in gone
+      ? { title: joins ? ownTitle(source.system, version.changes, version.before).title : item.title, rationale: [item.rationale + '\n' + codeUses(repo, gone.id), joins ? latest.rationale : ''].filter(Boolean).join('\n') }
+      : ownTitle(source.system, version.changes, version.before)
     const next: Proposal | undefined = version.changes.length ? { ...(joins ? latest : item), ...titled, ...version, id, status: 'applied', own: true, decided: new Date().toISOString(), appliedRevision: digest(text) } : undefined
     write(area(repo, 'proposals.json'), next ? [next, ...rest] : rest)
     writeText(join(repo.path, systemFile), text)
     if (next) saveVersion(repo)
     return { version: next?.id, undo }
   })
+}
+/** Where the repo and the apps connected to it still write var(--<old name>) (13:35): "Code that still uses var(--x):
+ *  src/app.css:3, src/Button.tsx:9", or that none does. Read with git grep, tracked and untracked files, no app file changed. */
+function codeUses(repo: Repo, id: string) {
+  const name = cssName(id), hits: string[] = []
+  const folders = [repo.path, ...readData<{ path: string }[]>(repo, 'apps.json', []).map(link => link.path)]
+  for (const folder of [...new Set(folders)]) {
+    let found = ''
+    try { found = gitSync(folder, 'grep', '-n', '-I', '--untracked', '-F', '-e', 'var(' + name + ')', '-e', 'var(' + name + ',', '-e', 'var(' + name + ' ', '--', '.', ':!.declar', ':!node_modules') } catch { continue }
+    const where = folder === repo.path ? '' : basename(folder) + '/'
+    for (const line of found.split('\n').filter(Boolean)) { const [file, at] = line.split(':'); hits.push(where + file + ':' + at) }
+  }
+  const shown = hits.slice(0, 20)
+  return hits.length ? 'Code that still uses var(' + name + '): ' + shown.join(', ') + (hits.length > shown.length ? ' and ' + (hits.length - shown.length) + ' more' : '') + '.' : 'No code uses var(' + name + ').'
 }
 function ownTitle(system: System, changes: Change[], before: Proposal['before']) {
   const ids = changes.map(change => (change as { id?: string }).id ?? change.kind)

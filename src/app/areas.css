@@ -446,3 +446,11 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 /* Phone rows (lay-ph): name left, value right */
 [data-lr]{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-3);padding:var(--space-3) 0;border-top:1px solid var(--line)}[data-lr] b{font:var(--type-body-strong)}[data-lr] small{font:var(--type-body);color:var(--ink-2)}[data-lh]{display:flex;align-items:baseline;gap:var(--space-2);font:var(--type-heading);margin:var(--space-6) 0 var(--space-2)}[data-lh] small{font:var(--type-label);color:var(--ink-3)}
 .opc { display: block; width: 96px; height: 64px; border-radius: var(--radius-10); background: var(--ink); }
+/* Edit = Add, Mode values FINAL v2 (build questions 17 Dec 13:58, 14:00): every label on top, as the Add dialog; the design's /*tl*/ */
+[data-te] [data-r]{grid-template-columns:minmax(0,1fr);align-items:stretch;gap:var(--space-1-5);min-height:0}[data-te] [data-sec]{gap:var(--space-3)}
+/* the (i) after a label shows whole (/*it*/) */
+[data-te] [data-r]>span:first-child{overflow:visible}
+/* The CSS row is the code component (15:00; the design's /*cd*/): one line in the code font, sideways scroll, copy on hover */
+[data-te] .snip[data-cd]{display:block;padding:var(--space-3) 44px var(--space-3) var(--space-3-5);font:400 13px/20px var(--code-font);color:var(--ink);gap:0;white-space:nowrap;overflow-x:auto}
+[data-te] .snip[data-cd] span{flex:none;overflow:visible}
+[data-te] .fbtn{width:100%;border:0;text-align:left;cursor:pointer}

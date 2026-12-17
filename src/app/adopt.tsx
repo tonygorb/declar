@@ -16,7 +16,7 @@ import { ChangeCard } from './conversation.tsx'
 import { Icon } from './icons.tsx'
 import { css, duration, plural, totalsAfter } from './model.ts'
 import { href } from './route.ts'
-import { ChangeBar, Dialog, FloatBar, Mark, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
+import { ChangeBar, Dialog, FloatBar, Mark, PageHead, Popover, cx, toast, useCompact, useDiscard } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
 import { TokenName } from './areas-parts.tsx'
 import { Empty } from './states.tsx'
@@ -509,15 +509,17 @@ function ScreenCompare({ repo, run, item, compare: compared, checks, onDone, onR
   // A redo's After is Declar's draft, as the preview copy captured it, or why it couldn't (design answer 14 Dec 09:20, 1)
   const shot = redo ? (redo.file ? <img className="shot" src={scope(repo) + '/capture?file=' + redo.file + '&v=' + encodeURIComponent(redo.at)} alt={item.name + ', Declar’s draft'} /> : <div className="tile wait"><div className="ph">Couldn’t preview this draft: {redo.unpreviewed}</div></div>)
     : <img className="shot" src={captureSrc(repo, item, run)} alt={item.name} />
+  // Discard changes? (12:55): a typed reject note asks before Cancel or Esc throw it away
+  const { leave: noteLeave, confirm: noteConfirm } = useDiscard(!!note.trim(), () => { setSpot(undefined); setNote('') }, 'this note')
   const after = <div className="cc"><div className="cl"><b>After</b><small>{redo ? 'Declar’s draft' : compare.commit?.short ?? 'Not committed'}</small></div><div className="cv2"><div className={cx('frame', rejecting && 'picking')} onClick={place}>{shot}{chg}
     {rejected?.spot && !spot && <><span className="npin" style={{ left: rejected.spot.x * 100 + '%', top: rejected.spot.y * 100 + '%' }} />
       <div className="note" style={{ left: 'clamp(0px, calc(' + rejected.spot.x * 100 + '% - 136px), calc(100% - 272px))', top: 'calc(' + rejected.spot.y * 100 + '% + 14px)' }}><div className="hd">Your note<small>{ago(rejected.at)}</small></div><div style={{ font: 'var(--type-body)' }}>{rejected.note}</div></div></>}
     {spot && <><span className="npin" style={{ left: spot.x + '%', top: spot.y + '%' }} />
       <div className="note" style={{ left: 'clamp(0px, calc(' + spot.x + '% - 136px), calc(100% - 272px))', top: 'calc(' + spot.y + '% + 14px)' }}><div className="hd">Why reject it?</div>
-        <textarea className="ta" autoFocus value={note} maxLength={2000} placeholder="What should change" aria-label="Why reject it?" onChange={e => setNote(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setSpot(undefined) }} />
-        <div className="acts"><button className="d-btn" disabled={busy} onClick={() => { setSpot(undefined); setNote('') }}>Cancel</button><button className="d-btn primary" disabled={busy || !note.trim()} onClick={() => void reject(note, { x: spot.x / 100, y: spot.y / 100 })}>Reject</button></div></div></>}
+        <textarea className="ta" autoFocus value={note} maxLength={2000} placeholder="What should change" aria-label="Why reject it?" onChange={e => setNote(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') noteLeave() }} />
+        <div className="acts"><button className="d-btn" disabled={busy} onClick={noteLeave}>Cancel</button><button className="d-btn primary" disabled={busy || !note.trim()} onClick={() => void reject(note, { x: spot.x / 100, y: spot.y / 100 })}>Reject</button></div></div></>}
   </div></div><div className="cf">{compare.after}</div></div>
-  return <>
+  return <>{noteConfirm}
     <PageHead title={item.name} up={{ text: 'Screens', to: href({ page: 'project', id: repo, area: 'screens' }) }} line={line} acts={acts} />
     <div className="body">
       {compact && <div className="vsw"><span className="seg">{['Before', 'After'].map(item => <button key={item} className={cx(item === view && 'on')} aria-pressed={item === view} onClick={() => setView(item)}>{item}</button>)}</span></div>}
@@ -540,12 +542,13 @@ function AddScreen({ repo, run, close, onAdded }: { repo: string; run: ImportRun
   const [url, setUrl] = useState(''), [name, setName] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const example = run.url ? new URL('/settings', run.url).href : 'http://localhost:3000/settings'
   const add = async () => { setBusy(true); setError(''); try { await importApi.add(repo, url, name); await onAdded(); close() } catch (e) { setError((e as Error).message) } finally { setBusy(false) } }
-  return <Dialog title="Add a screen" icon="app-window" width={460} close={close} lede="Declar finds pages by following links from your first page. Add the ones it can’t reach, like a page behind a menu.">
+  const { leave, confirm } = useDiscard(!!url.trim() || !!name.trim(), close, name.trim() || 'this screen')
+  return <><Dialog title="Add a screen" icon="app-window" width={460} close={leave} lede="Declar finds pages by following links from your first page. Add the ones it can’t reach, like a page behind a menu.">
     <label className="fl2"><small>Address</small><div className="in"><input value={url} placeholder={example} aria-label="Address" onChange={e => { setUrl(e.target.value); setError('') }} onKeyDown={e => { if (e.key === 'Enter' && url.trim()) void add() }} /></div></label>
     <label className="fl2"><small>Name</small><div className="in"><input value={name} placeholder="Settings" aria-label="Name" maxLength={120} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && url.trim()) void add() }} /></div></label>
     {error && <p className="d-err">{error}</p>}
-    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn primary" disabled={busy || !url.trim()} onClick={() => void add()}>Add and capture</button></div>
-  </Dialog>
+    <div className="acts"><button className="d-btn quiet" onClick={leave}>Cancel</button><button className="d-btn primary" disabled={busy || !url.trim()} onClick={() => void add()}>Add and capture</button></div>
+  </Dialog>{confirm}</>
 }
 
 // ---------- The import's proposal: one change, grouped by area; questions only where Declar can't decide

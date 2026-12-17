@@ -73,10 +73,12 @@ export function FontPicker({ value, tokens, close, onPick }: { value?: string; t
 }
 
 /** A font family field: the name in its own font (no chip, 19:25), or a token's chip; its caret opens the picker */
-export function FontField({ label, value, placeholder, tokens, quiet, onPick }: { label: string; value?: Picked; placeholder: string; tokens?: string[]; quiet?: boolean; onPick: (picked: Picked) => void }) {
+export function FontField({ label, value, placeholder, tokens, quiet, bare, tip, onPick }: { label: string; value?: Picked; placeholder: string; tokens?: string[]; quiet?: boolean
+  /** An info tip after the label (17 Dec 14:15) */ tip?: React.ReactNode
+  /** In the token panel: the field alone, its label in the panel's row (Edit = Add, 17 Dec 13:20) */ bare?: boolean; onPick: (picked: Picked) => void }) {
   const [open, setOpen] = useState(false)
-  return <div className="fl2" style={{ position: 'relative' }}><small>{label}</small>
-    <button type="button" className="in fbtn" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>
+  return <div className={bare ? undefined : 'fl2'} style={{ position: 'relative', minWidth: 0 }}>{!bare && <small>{label}{tip}</small>}
+    <button type="button" className={bare ? 'd-field fbtn' : 'in fbtn'} aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>
       {value ? value.token ? <span className="d-alias">{value.token}</span> : <span style={{ fontFamily: ownFont(value.name) }}>{value.name === 'system-ui' ? 'System font' : value.name}</span> : <span className="ph">{placeholder}</span>}
       <span className="sp" />{!quiet && <Icon name="caret-down" size={14} />}</button>
     {open && <FontPicker value={value?.token ?? value?.name} tokens={tokens} close={() => setOpen(false)} onPick={onPick} />}

@@ -208,7 +208,8 @@ test('the area rule splits Primer, Tailwind, SDS and Starter the same everywhere
   assert.deepEqual(count(systems.primer), [1205, 60, 50, 46, 13, 30, 12, 15, 0, 57])
   assert.deepEqual(count(systems.tailwind), [288, 38, 1, 9, 24, 11, 18, 0, 0, 30])
   assert.deepEqual(count(systems.sds), [226, 28, 18, 6, 0, 0, 0, 0, 0, 48])
-  assert.deepEqual(count(systems.starter), [49, 11, 19, 7, 5, 5, 0, 0, 0, 15])
+  // Starter's 51 colors and 6 elevations count tip, tip-ink and elev.tip (tooltip tokens, design questions 17 Dec 14:40)
+  assert.deepEqual(count(systems.starter), [51, 11, 19, 7, 6, 5, 0, 0, 0, 15])
   // A segment or a camelCase part (or a part between hyphens or underscores, as CSS and Figma names write words: SDS's
   // Responsive.Root-Font-Size, Primer's focus.outline-width); Typography before Radius before Spacing
   const dim = { type: 'dimension' as const }

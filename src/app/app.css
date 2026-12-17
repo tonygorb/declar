@@ -490,3 +490,10 @@ button.d-tk { border: 0; cursor: pointer; }
 /* The row's … (17 Dec 12:32): as .d-ib, no fill at rest; on its own hover var(--hover), which stacks over the hovered row's */
 .pt .tr .rowmore { background: transparent; }
 .pt .tr .rowmore:hover, .pt .tr .rowmore[aria-expanded="true"] { background: var(--hover); }
+/* Tooltips take their own role tokens (build questions 17 Dec 14:40): an ink bubble in Light, a raised gray in Dark */
+.d-tip { background: var(--tip); color: var(--tip-ink); box-shadow: var(--elev-tip); }
+/* Info tip (14:15; design components.css .d-info): an (i) after a label; its tip is placed by info-tip.tsx, fixed to the window */
+.d-info { position: relative; display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: var(--space-1); vertical-align: -3px; color: var(--ink-3); cursor: help; border-radius: 50%; }
+.d-info > svg { width: 14px; height: 14px; }
+.d-info:is(:hover, :focus-visible, .is-open) { color: var(--ink); }
+.d-tip[data-info-tip] { position: fixed; left: 0; top: 0; z-index: 1000; display: block; height: auto; min-height: 26px; padding: var(--space-1-5) var(--space-2-5); width: max-content; max-width: 240px; white-space: normal; line-height: 1.4; text-align: left; pointer-events: none; }

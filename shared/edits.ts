@@ -77,7 +77,9 @@ export function summary(key: string, before: Token, after: Token, system: System
 }
 
 export type TokenEdit = { description: string; values: Record<string, string>
-  /** A shadow's or a text style's fields, as its Add dialog has them, keyed by mode as `values` (sc-elevation-edit) */ parts?: Record<string, Record<string, string>> }
+  /** A shadow's or a text style's fields, as its Add dialog has them, keyed by mode as `values` (sc-elevation-edit) */ parts?: Record<string, Record<string, string>>
+  /** A new name: the token moves to it and every alias to it follows (build questions 17 Dec 13:35) */ name?: string
+  /** A font family picked from Google Fonts, Fontshare or this Mac, as in its Add dialog */ font?: FontSource }
 
 /** The fields of a one-layer shadow or a text style as they are typed, references as {name}; undefined for any other value */
 export function partsOf(token: Token, mode?: string): Record<string, string> | undefined {
@@ -117,18 +119,55 @@ export function editTokenDraft(system: System, key: string, edit: TokenEdit): Dr
       try { values[mode] = parseValue(before.type, text) } catch (error) { fail((mode ? mode + ': ' : '') + (error as Error).message) }
     }
   }
-  // A shadow takes a value per mode, a text style one for every mode, each from its Add dialog's fields
+  // A shadow or a text style takes a value per mode from its Add dialog's fields, as every type does (Mode values FINAL v2,
+  // 17 Dec 14:00); a later mode with no field typed follows the first
   const composite = !!edit.parts && !!partsOf(before)
-  if (composite) for (const mode of before.type === 'typography' || !before.modes || !Object.keys(before.modes).length ? [modesOf(system)[0] ?? ''] : modesOf(system).length ? modesOf(system) : ['']) {
+  if (composite) for (const mode of modesOf(system).length ? modesOf(system) : ['']) {
     const typed = edit.parts![mode]
     if (typed && Object.values(typed).some(text => text.trim())) values[mode] = fromParts(before, mode || undefined, typed)
     else if (mode === (modesOf(system)[0] ?? '')) values[mode] = valueIn(before)
   }
+  // A font from this Mac falls back to system-ui, and where it comes from is kept, as Add does (sc-typography-add-family-mac-filled)
+  if (before.type === 'fontFamily' && edit.font === 'mac') for (const mode of Object.keys(values)) values[mode] = [...[values[mode] as string | string[]].flat().filter(name => name !== 'system-ui'), 'system-ui']
+  const sourced = before.type === 'fontFamily' && edit.font ? { extensions: { ...before.extensions, [fontKey]: { ...(before.extensions?.[fontKey] as object | undefined), source: edit.font } } } : {}
   const after = isEditable(before.type) || composite
-    ? withValues({ ...before, description: edit.description.trim() }, system, values)
+    ? withValues({ ...before, ...sourced, description: edit.description.trim() }, system, values)
     : { ...before, description: edit.description.trim() }
+  const name = (edit.name ?? key).trim()
+  if (name !== key) return renameDraft(system, key, name, before, after)
   if (same(after, before)) return undefined
   const draft: Draft = { title: 'Edit ' + key, rationale: summary(key, before, after, system) || 'Edited ' + key + '.', changes: [{ kind: 'token', id: key, value: after }] }
+  applyChanges(system, draft.changes)
+  return draft
+}
+
+/** Every alias to `from` in a value pointed at `to`, the rest as written */
+function realias(value: unknown, from: string, to: string): unknown {
+  if (typeof value === 'string') return value === '{' + from + '}' ? '{' + to + '}' : value
+  if (Array.isArray(value)) return value.map(part => realias(part, from, to))
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, part]) => [k, realias(part, from, to)]))
+  return value
+}
+
+/** A rename from the Edit panel (build questions 17 Dec 13:35, card "Yes, and references follow"): one change that moves
+ *  the token to its new name, with any edit made with it, and rewrites every alias to it in the system. Code that uses the old
+ *  CSS name is the saver's to list (saveOwnEdit); Declar edits no app code. */
+export function renameDraft(system: System, key: string, name: string, before: Token, after: Token): Draft {
+  if (!name) fail('Name the token.')
+  if (!/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(name)) fail('A name uses letters, digits, - and _, in parts split by dots.')
+  if (Object.hasOwn(system.tokens, name) || system.unread?.[name]) fail(name + ' already exists.')
+  if (Object.keys(system.tokens).some(other => other.startsWith(name + '.')) || Object.keys(system.tokens).some(other => other !== key && name.startsWith(other + '.'))) fail(name + ' is a group of other tokens.')
+  const moved = realias(after, key, name) as Token
+  const changes: Change[] = [{ kind: 'token', id: key, value: null }, { kind: 'token', id: name, value: moved }]
+  for (const [id, token] of Object.entries(system.tokens)) {
+    if (id === key) continue
+    const next = realias(token, key, name) as Token
+    if (!same(next, token)) changes.push({ kind: 'token', id, value: next })
+  }
+  const follows = changes.length - 2
+  const edited = summary(name, before, after, system)
+  const rationale = 'Renamed ' + key + ' to ' + name + (follows ? '; ' + follows + (follows === 1 ? ' reference follows' : ' references follow') : '') + '.' + (edited ? '\n' + edited : '')
+  const draft: Draft = { title: 'Rename ' + key + ' to ' + name, rationale, changes }
   applyChanges(system, draft.changes)
   return draft
 }

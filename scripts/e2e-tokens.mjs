@@ -106,14 +106,18 @@ try {
       const box = await panel.evaluate(p => { const r = p.getBoundingClientRect(); return { top: Math.round(r.top), right: Math.round(innerWidth - r.right), bottom: Math.round(innerHeight - r.bottom), width: Math.round(r.width),
         head: p.querySelector('.top b').textContent, secs: [...p.querySelectorAll('[data-sec]')].map(s => [...s.querySelectorAll('[data-r] > span:first-child, [data-h]')].map(e => e.textContent).join('/')) } })
       expect(box.top === 8 && box.right === 8 && box.bottom === 8 && box.width === 320 && box.head === 'Edit token', at('sc-entry-edit: the panel is fixed 8px from top, right and bottom, 320 wide, ' + JSON.stringify(box)))
-      expect(box.secs.join('|') === 'Name/Description|Values/Light/Dark|CSS', at('sc-entry-edit: Name and Description, Values per mode, CSS, ' + JSON.stringify(box.secs)))
+      // Mode values FINAL v2 (17 Dec 14:00): a Mode select above that mode's Value, labels on top (sc-entry-edit)
+      expect(box.secs.join('|') === 'Name/Description|Mode/Value|CSS', at('sc-entry-edit: Name and Description, Mode and its Value, CSS, ' + JSON.stringify(box.secs)))
+      const modePick = async name => { await panel.getByRole('button', { name: 'Mode', exact: true }).click(); await page.locator('.d-smenu [role=option]', { hasText: name }).click() }
+      expect(await panel.getByRole('button', { name: 'Mode', exact: true }).innerText() === 'Light' && await panel.getByLabel('Value', { exact: true }).inputValue() === '#eef0ff', at('sc-entry-edit: it opens on the first mode, its value in the field, ' + JSON.stringify([await panel.getByRole('button', { name: 'Mode', exact: true }).innerText(), await panel.getByLabel('Value', { exact: true }).inputValue()])))
+      await modePick('Dark')
       expect(await table() === before, at('sc-entry-edit: the page doesn’t move, ' + before + ' then ' + await table()))
       step = 'sc-entry-edit-picker'
-      await panel.getByRole('button', { name: 'Pick a color for Dark' }).click()
+      await panel.getByRole('button', { name: 'Pick a color for Value' }).click()
       const picker = page.locator('[data-cp]')
       await picker.waitFor()
       const placed = await page.evaluate(() => { const c = document.querySelector('[data-cp]').getBoundingClientRect(), p = document.querySelector('.dock [data-te]').getBoundingClientRect()
-        const f = document.querySelector('.dock [data-te] button[aria-label="Pick a color for Dark"]').parentElement.getBoundingClientRect()
+        const f = document.querySelector('.dock [data-te] button[aria-label="Pick a color for Value"]').parentElement.getBoundingClientRect()
         return { gap: Math.round(p.left - c.right), top: Math.round(c.top - f.top), width: Math.round(c.width), tabs: [...document.querySelectorAll('[data-cp] .d-tabs button')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '')).join() } })
       expect(placed.gap === 8 && placed.top === 0 && placed.width === 248 && placed.tabs === 'Colors*,Custom', at('sc-entry-edit-picker: to the left, 8px apart, level with the value, Colors first, ' + JSON.stringify(placed)))
       expect(await picker.locator('[data-cpr]', { hasText: 'action.primary' }).count() === 1 && await picker.locator('[data-cpr]', { hasText: 'action.soft' }).count() === 0, at('sc-entry-edit-picker: the system’s colors, not the token itself'))
@@ -133,7 +137,7 @@ try {
       await page.keyboard.press('Escape'); await picker.waitFor({ state: 'detached' })
       expect(await panel.count() === 1, at('sc-entry-edit-picker: Esc closes the picker, not the panel'))
       step = 'sc-entry-saved'
-      await panel.getByLabel('Dark', { exact: true }).fill('#333E66')
+      await panel.getByLabel('Value', { exact: true }).fill('#333E66')
       await panel.getByRole('button', { name: 'Save', exact: true }).click()
       await panel.waitFor({ state: 'detached' })
       const toastLine = page.locator('.d-toast', { hasText: 'Saved' })
@@ -148,6 +152,47 @@ try {
       expect(/2C3555/i.test(await valueIn()) && !/333E66/i.test(await valueIn()), at('sc-entry-saved: Undo puts the value back, ' + JSON.stringify(await valueIn())))
       const after = await (await fetch(url + '/api/workspace/' + id + '/publish')).json()
       expect(after.proposals.length === 0, at('sc-entry-saved: after Undo nothing is left to publish, ' + after.proposals.length))
+
+      // Discard changes? (build questions 17 Dec 12:55, sc-entry-edit-discard): edits not saved ask before Esc or X throws them away
+      step = 'sc-entry-edit-discard'
+      {
+        const tokenRow = key => page.locator('.pt .tr', { has: page.locator('[title="' + key + '"]') }).first()
+        await tokenRow('action.soft').dblclick(); await panel.waitFor()
+        step = 'sc-entry-edit-discard ask'
+        await panel.getByLabel('Description', { exact: true }).fill('Soft fills')
+        await page.keyboard.press('Escape')
+        const ask = page.locator('.d-dialog[data-dc]')
+        await ask.waitFor(); await page.waitForTimeout(400)
+        const seen = await ask.evaluate(d => ({ h: d.querySelector('h3').textContent, p: d.querySelector('p').textContent, focus: document.activeElement?.textContent, width: Math.round(d.getBoundingClientRect().width) }))
+        expect(seen.h === 'Discard changes?' && seen.p === 'Your edits to action.soft won’t be saved.' && seen.focus === 'Keep editing' && seen.width === 400, at('sc-entry-edit-discard: ' + JSON.stringify(seen)))
+        await page.keyboard.press('Escape'); await ask.waitFor({ state: 'detached' })
+        expect(await panel.count() === 1 && await panel.getByLabel('Description', { exact: true }).inputValue() === 'Soft fills', at('sc-entry-edit-discard: Keep editing keeps the panel and the text'))
+        await panel.getByRole('button', { name: 'Close' }).click(); await ask.waitFor()
+        await ask.getByRole('button', { name: 'Discard' }).click(); await panel.waitFor({ state: 'detached' }); await ask.waitFor({ state: 'detached' })
+
+        // Info tips (17 Dec 14:15, 14:40): the Mode label's (i) shows the tip fixed above it, never clipped, in the tip tokens
+        step = 'info tip'
+        await tokenRow('action.soft').dblclick(); await panel.waitFor()
+        const info = panel.locator('.d-info').first()
+        await info.hover(); const tip = page.locator('[data-info-tip]'); await tip.waitFor()
+        const t = await page.evaluate(() => { const e = document.querySelector('[data-info-tip]'), r = e.getBoundingClientRect(), i = document.querySelector('.dock .d-info').getBoundingClientRect(), cs = getComputedStyle(e)
+          const probe = document.createElement('div'); probe.style.background = 'var(--tip)'; probe.style.color = 'var(--tip-ink)'; document.querySelector('.d').append(probe); const want = [getComputedStyle(probe).backgroundColor, getComputedStyle(probe).color]; probe.remove()
+          return { text: e.textContent, pos: cs.position, gap: Math.round(i.top - r.bottom), left: Math.round(r.left), right: Math.round(innerWidth - r.right), colors: [cs.backgroundColor, cs.color], want } })
+        expect(t.text === 'A field left empty uses its Light value.' && t.pos === 'fixed' && t.gap === 6 && t.left >= 8 && t.right >= 8 && t.colors.join() === t.want.join(), at('info tip: ' + JSON.stringify(t)))
+        await page.mouse.move(5, 5); await tip.waitFor({ state: 'detached' })
+
+        // Rename from Edit (17 Dec 13:35): Save moves the token to its new name in one change; Undo puts the old name back
+        step = 'sc-entry-edit rename'
+        await panel.getByLabel('Name', { exact: true }).fill('action.subtle')
+        await panel.getByRole('button', { name: 'Save', exact: true }).click(); await panel.waitFor({ state: 'detached' })
+        const renamed = page.locator('.d-toast', { hasText: 'Saved action.subtle' })
+        await renamed.waitFor()
+        expect(await tokenRow('action.subtle').count() === 1 && await page.locator('.pt [title="action.soft"]').count() === 0, at('sc-entry-edit rename: the row moves to action.subtle'))
+        const shown = await (await fetch(url + '/api/workspace/' + id + '/publish')).json()
+        expect(shown.proposals.length === 1 && shown.title === 'Rename action.soft to action.subtle', at('sc-entry-edit rename: one change, ' + JSON.stringify([shown.title, shown.proposals.length])))
+        await renamed.getByRole('button', { name: 'Undo' }).click(); await page.waitForTimeout(1200)
+        expect(await tokenRow('action.soft').count() === 1, at('sc-entry-edit rename: Undo brings action.soft back'))
+      }
 
       // Closing the panel (QA 17 Dec 12:29; WAI-ARIA dialog pattern): after a mouse close the edited row looks like any
       // other row; after a keyboard close focus is back on the row and only :focus-visible draws its ring

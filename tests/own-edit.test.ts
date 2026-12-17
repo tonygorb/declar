@@ -94,3 +94,47 @@ test('A shadow and a text style are edited by the fields of their Add dialog', (
   // Left as they are, nothing changes
   assert.equal(editTokenDraft(system, 'elevation.2', { description: '', values: {}, parts: { Light: partsOf(system.tokens['elevation.2'])! } }), undefined)
 })
+
+test('Mode values v2 (17 Dec 14:00): a text style takes its own value in a later mode, and an empty mode follows the first', () => {
+  const repo = repoWith('modes-v2')
+  const { system } = store.workspace(repo)
+  const light = partsOf(system.tokens['text.body'])!
+  const draft = editTokenDraft(system, 'text.body', { description: '', values: {}, parts: { Light: light, Dark: { ...light, fontWeight: '500' } } })!
+  const token = (draft.changes[0] as { value: { modes?: Record<string, { fontWeight: number }> } }).value
+  assert.equal(token.modes?.Dark.fontWeight, 500)
+  assert.equal(editTokenDraft(system, 'text.body', { description: '', values: {}, parts: { Light: light, Dark: {} } }), undefined)
+})
+
+test('Rename from Edit (17 Dec 13:35): one change moves the token, every alias follows, and the code still using the old name is listed', () => {
+  const repo = repoWith('rename')
+  const raw = fileOf(repo)
+  raw.tokens['focus.ring'] = { type: 'color', value: '{action.soft}', description: '' }
+  writeFileSync(join(repo.path, '.declar/system.json'), JSON.stringify(raw, null, 2))
+  mkdirSync(join(repo.path, 'src'))
+  writeFileSync(join(repo.path, 'src/app.css'), '.a{color:red}\n.b{background:var(--action-soft)}\n')
+  const { system } = store.workspace(repo)
+  const draft = editTokenDraft(system, 'action.soft', { description: '', values: { Light: '#EEF0FF', Dark: '#2C3555' }, name: 'action.subtle' })!
+  assert.equal(draft.title, 'Rename action.soft to action.subtle')
+  const saved = store.saveOwnEdit(repo, draft, 'Tom')
+  const file = fileOf(repo)
+  assert.equal(file.tokens['action.soft'], undefined)
+  assert.equal(valueToText(file.tokens['action.subtle'], 'Dark').toUpperCase(), '#2C3555')
+  assert.equal(file.tokens['focus.ring'].value, '{action.subtle}')
+  const version = store.workspace(repo).proposals.find(item => item.id === saved.version)!
+  assert.match(version.rationale, /Renamed action\.soft to action\.subtle; 1 reference follows\./)
+  assert.match(version.rationale, /Code that still uses var\(--action-soft\): src\/app\.css:2\./)
+  // The app's file is not edited
+  assert.match(readFileSync(join(repo.path, 'src/app.css'), 'utf8'), /var\(--action-soft\)/)
+  // Undo puts the old name back
+  store.saveOwnEdit(repo, saved.undo, 'Tom')
+  assert.equal(fileOf(repo).tokens['focus.ring'].value, '{action.soft}')
+  assert.ok(fileOf(repo).tokens['action.soft'])
+})
+
+test('A rename to a name that is taken, or not a token name, says why', () => {
+  const { system } = store.workspace(repoWith('rename-bad'))
+  const values = { Light: '#EEF0FF', Dark: '#2C3555' }
+  assert.throws(() => editTokenDraft(system, 'action.soft', { description: '', values, name: 'ink.primary' }), /ink\.primary already exists/)
+  assert.throws(() => editTokenDraft(system, 'action.soft', { description: '', values, name: 'action soft' }), /letters, digits/)
+  assert.throws(() => editTokenDraft(system, 'action.soft', { description: '', values, name: 'ink' }), /group of other tokens/)
+})

@@ -185,6 +185,20 @@ try {
         await sheet.getByRole('button', { name: 'Cancel' }).click().catch(() => undefined); await page.waitForTimeout(300)
         expect(await page.evaluate(() => location.hash) === from && await page.locator(sel).count() === 1 && !(await page.locator('[role="dialog"]').count()), at('sc-sidebar-settings: Cancel left ' + where + ', ' + await page.evaluate(() => location.hash)))
       }
+      // Discard changes? (17 Dec 12:55): an edited name asks before Cancel throws it away; Keep editing keeps it
+      step = 'sc-properties discard'
+      await page.locator('nav .pjs > .pj', { hasText: 'Side Name' }).click({ button: 'right' }); await page.locator('.d-menu .it', { hasText: 'Project settings' }).click()
+      const settings = page.locator('[role="dialog"]', { hasText: 'Contrast' })
+      await settings.waitFor()
+      await settings.getByLabel('Name', { exact: true }).fill('Side Name 2')
+      await settings.getByRole('button', { name: 'Cancel' }).click()
+      const ask = page.locator('.d-dialog[data-dc]')
+      await ask.waitFor()
+      expect((await ask.innerText()).includes('Your edits to the project settings won’t be saved.'), at('sc-properties discard: ' + JSON.stringify(await ask.innerText())))
+      await ask.getByRole('button', { name: 'Keep editing' }).click(); await ask.waitFor({ state: 'detached' })
+      expect(await settings.getByLabel('Name', { exact: true }).inputValue() === 'Side Name 2', at('sc-properties discard: Keep editing keeps the name'))
+      await page.keyboard.press('Escape'); await ask.waitFor()
+      await ask.getByRole('button', { name: 'Discard' }).click(); await settings.waitFor({ state: 'detached' })
     }
 
     step = 'sc-overview-screens'

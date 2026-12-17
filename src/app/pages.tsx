@@ -9,7 +9,7 @@ import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { authorName, counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
 import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
-import { Dialog, Popover, cx, toast, useCompact, useExit, useRowMenu } from './shell.tsx'
+import { Dialog, Popover, cx, toast, useCompact, useDiscard, useExit, useRowMenu } from './shell.tsx'
 import { droppedFiles, hasFiles } from './figma.tsx'
 import { Chips, PlusMenu, Tray, addWhatFits, capLine, isImage, pickAccept, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
 import { Empty } from './states.tsx'
@@ -402,7 +402,8 @@ export function ProjectSettings({ workspace, close, saved, onAddMode, focusName,
   const modes = system.modes && system.modes.length ? system.modes : []
   const row = (label: string, value: ReactNode) => <div className="psr"><span>{label}</span><span className="v">{value}</span></div>
   const save = () => api.saveSettings(repo.id, { name, description, contrast }).then(next => { saved(next); close() }).catch(e => setError(e.message))
-  return <Dialog title="Project settings" lede="Saved in the repo, in .declar/system.json." close={close}>
+  const { leave, confirm } = useDiscard(name !== system.name || description !== system.description || contrast !== (system.contrast || 'AA'), close, 'the project settings')
+  return <><Dialog title="Project settings" lede="Saved in the repo, in .declar/system.json." close={leave}>
     <div className="repo"><span className="oi"><RepoTile /></span><div><b title={workspace.remote || repo.name}>{workspace.remote || repo.name}</b><small title={home(repo.path)}>{home(repo.path)} · {repo.branch}{workspace.remote ? ' · publishes as a pull request' : ''}</small></div>
       <button className="d-btn on-window" onClick={() => void api.reveal(repo.id)}>Show</button></div>
     <div className="pss">
@@ -414,8 +415,8 @@ export function ProjectSettings({ workspace, close, saved, onAddMode, focusName,
       {row('Contrast checks', <span className="two">{(['AA', 'AAA'] as const).map(level => <button key={level} className={contrast === level ? 'on' : ''} onClick={() => setContrast(level)}>{level}</button>)}</span>)}
     </div>
     {error && <p className="d-err">{error}</p>}
-    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn primary" disabled={!name.trim()} onClick={() => void save()}>Save</button></div>
-  </Dialog>
+    <div className="acts"><button className="d-btn quiet" onClick={leave}>Cancel</button><button className="d-btn primary" disabled={!name.trim()} onClick={() => void save()}>Save</button></div>
+  </Dialog>{confirm}</>
 }
 
 // ---------- Export (D049): one dialog, from the project menu. The repo stays the source.

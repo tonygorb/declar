@@ -1,7 +1,7 @@
 // Editing in the app (design: sc-entry, sc-add-token, sc-add-mode): the docked panel (Figma's Edit variable, D042), and the Add token
 // and Add mode dialogs. Saving never writes the repo: it drafts a pending change, the same proposal an agent's edit is, which the
 // person then applies in Changes.
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { addModeDraft, addTokenDraft, componentDraft, editTokenDraft, guidelineDraft, isEditable, parseValue, partsOf, shadowParts, typographyParts, valueToText, type ComponentFields, type FontRole, type FontSource } from '../../shared/edits.ts'
 import { list } from '../../shared/changes.ts'
 import { contrastPairs, ratioText } from '../../shared/contrast.ts'
@@ -13,11 +13,12 @@ import { FontField, ownFont } from './fonts.tsx'
 import { BezierEditor, BorderLines, curveOf, curves, MotionCard, motionOf, neighbors, RadiusTiles, ShadowCard, shadowOf, sizes, SpacingBars, systemDuration, Tile } from './previews.tsx'
 import { isCorner } from './specimens.tsx'
 import { Icon } from './icons.tsx'
+import { InfoTip } from './info-tip.tsx'
 import { emptyIcon } from './pages.tsx'
 import { Spotlight, type Shown } from './spotlight.tsx'
 import { isBreakpoint, areaOf, css, plural, tokensIn } from './model.ts'
 import type { Area } from './route.ts'
-import { Dialog, Popover, Select, cx, toast } from './shell.tsx'
+import { Dialog, Popover, Select, cx, toast, useDiscard } from './shell.tsx'
 
 const kinds: Record<string, string> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion', layout: 'Layout', 'z-index': 'Z-index', opacity: 'Opacity' }
 
@@ -41,18 +42,24 @@ async function save(workspace: Workspace, draft: Draft | undefined, saved: (chan
 export function Editor({ workspace, entry, close, saved, onReview, onAsk, onSpot }: { workspace: Workspace; entry: string; close: (how?: 'outside') => void; saved: (change?: string) => Promise<void>; onReview: (id: string) => void
   /** On a phone a token opens read-only, with this as its one action (sc-phone-token) */ onAsk?: (entry: string) => void
   /** Ask Declar about a screen opened from a token's Used on: the token and the screen's picture go into the composer */ onSpot?: (entry: string, picture: File) => void }) {
+  const [kind, id] = [entry.slice(0, entry.indexOf(':')), entry.slice(entry.indexOf(':') + 1)]
+  // Discard changes? (12:55): the token panel with edits asks before X, Esc, Cancel or a click outside throws them away
+  // The panel keeps `edited` current as it draws, so Esc right after a keystroke still finds the edit
+  const edited = useRef(() => false)
+  const how = useRef<'outside' | undefined>(undefined)
+  const { leave, confirm } = useDiscard(() => edited.current(), useCallback(() => close(how.current), [close]), id)
   useEffect(() => {
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) { how.current = undefined; leave() } }
     document.addEventListener('keydown', key)
     // A click outside the panel closes it, as the frames say (sc-entry-edit: "a click outside closes it"); menus, the picker,
     // toasts and dialogs it opens are inside
-    const outside = (event: PointerEvent) => { if (event.target instanceof Element && !event.target.closest('.dock, [data-cp], .d-menu, .d-smenu, .d-toast, .d-dialog, .scrim')) close('outside') }
+    const outside = (event: PointerEvent) => { if (event.target instanceof Element && !event.target.closest('.dock, [data-cp], .d-menu, .d-smenu, .d-toast, .d-dialog, .scrim, [data-info-tip]')) { how.current = 'outside'; leave() } }
     document.addEventListener('pointerdown', outside)
     return () => { document.removeEventListener('keydown', key); document.removeEventListener('pointerdown', outside) }
-  }, [close])
-  const [kind, id] = [entry.slice(0, entry.indexOf(':')), entry.slice(entry.indexOf(':') + 1)]
+  }, [leave])
+  const shut = useCallback(() => { how.current = undefined; leave() }, [leave])
+  if (kind === 'token' && workspace.system.tokens[id] && !onAsk) return <><TokenEditor workspace={workspace} id={id} close={shut} saved={saved} onReview={onReview} onSpot={onSpot} edited={edited} moved={() => close()} />{confirm}</>
   if (kind === 'token' && workspace.system.tokens[id] && onAsk) return <TokenSheet workspace={workspace} id={id} close={close} onAsk={() => { onAsk(entry); close() }} onSpot={onSpot} />
-  if (kind === 'token' && workspace.system.tokens[id]) return <TokenEditor workspace={workspace} id={id} close={close} saved={saved} onReview={onReview} onSpot={onSpot} />
   if (kind === 'token' && workspace.system.unread?.[id] && !workspace.system.tokens[id]) return <KeptEditor workspace={workspace} id={id} close={close} saved={saved} />
   if (kind === 'component') return <ComponentEditor workspace={workspace} id={id} close={close} saved={saved} />
   if (kind === 'guideline') return <GuidelineEditor workspace={workspace} id={id} close={close} saved={saved} />
@@ -67,101 +74,142 @@ function Shell({ title, small, close, menu, children, foot }: { title: string; s
   </div>
 }
 
-/** The token panel (QA batch 1, approved 17 Dec; sc-entry-edit, -tablet, -picker, -picker-custom, sc-elevation-edit): Figma's Edit
- *  variable layout (help.figma.com 15145852043927) in a panel fixed 8px from the window's top, right and bottom, over the page,
- *  which never moves. Sections split by hairlines: Name and Description; Values, one row per mode (a shadow or text style takes
- *  its Add dialog's fields, an easing its curve editor); CSS. A color's swatch opens the picker to the panel's left, level with
- *  the value. Save applies the edit at once, joining the person's version, with Undo (sc-entry-saved); Publish lists it. */
-function TokenEditor({ workspace, id, close, saved, onReview, onSpot }: { workspace: Workspace; id: string; close: () => void; saved: (change?: string) => Promise<void>; onReview: (id: string) => void; onSpot?: (entry: string, picture: File) => void }) {
+/** The label the panel's header gives a token: its type as its Add dialog names it (sc-spacing-edit "Dimension", sc-radius-edit
+ *  "Radius", sc-elevation-edit "Elevation", sc-motion-edit "Easing", sc-typography-edit-style "Text style") */
+export function typeLabel(id: string, token: Token) {
+  const area = areaOf(id, token)
+  if (token.type === 'shadow') return 'Elevation'
+  if (token.type === 'cubicBezier') return 'Easing'
+  if (token.type === 'typography') return 'Text style'
+  if (area === 'radius' && token.type === 'dimension') return isCorner(id) ? 'Radius' : 'Border width'
+  if (area === 'typography' && (token.type === 'dimension' || token.type === 'number')) return /line/i.test(id) || token.type === 'number' ? 'Line height' : /letter|tracking/i.test(id) ? 'Letter spacing' : 'Font size'
+  return ({ color: 'Color', dimension: 'Dimension', number: 'Number', duration: 'Duration', fontWeight: 'Font weight', fontFamily: 'Font family' } as Record<string, string>)[token.type] ?? token.type
+}
+
+/** The token panel (QA batch 1, approved 17 Dec; Edit = Add, build questions 17 Dec 13:20; Mode values FINAL v2, 14:00; info tips
+ *  14:15; the CSS row is the code component, 15:00): Figma's Edit variable in a panel fixed 8px from the window's top, right and
+ *  bottom, over the page, which never moves. Labels on top. Name (a new name renames the token and every reference to it,
+ *  13:35) and Description; a Mode select, when the system has more than one mode, above that mode's fields, which are the type's
+ *  Add dialog fields; later modes show "Same as <first>" and a field left empty uses the first mode's value; CSS. A color's swatch
+ *  opens the picker to the panel's left, level with the value. Save applies the edit at once, with Undo (sc-entry-saved). */
+function TokenEditor({ workspace, id, close, saved, onReview, onSpot, mode: viewing, edited, moved }: { workspace: Workspace; id: string; close: () => void; saved: (change?: string) => Promise<void>; onReview: (id: string) => void; onSpot?: (entry: string, picture: File) => void
+  /** The mode the page is viewing: the panel opens on it (14:00) */ mode?: string; /** Whether the panel holds edits not saved (Discard changes?, 12:55), kept current as it draws */ edited?: { current: () => boolean }
+  /** Closes the panel without asking: a saved rename (13:35) leaves no entry under the old name */ moved?: () => void }) {
   const { system } = workspace
   const token = system.tokens[id]
   const modes = modesOf(system)
   const columns = modes.length ? modes : ['']
-  const editable = isEditable(token.type)
+  const first = columns[0]
   const composite = !!partsOf(token)
-  // A text style is one value for every mode; a shadow has one per mode, as Color (build questions 17 Dec 11:30, round 6)
-  // A shadow with no values of its own per mode keeps one value (the example's elevation tokens)
-  const partModes = token.type === 'typography' || !token.modes || !Object.keys(token.modes).length ? [columns[0]] : columns
+  const editable = isEditable(token.type) || composite
+  const own = (mode: string) => mode === first || !!token.modes && mode in token.modes
+  const [mode, setMode] = useState(viewing && columns.includes(viewing) ? viewing : first)
+  const [name, setName] = useState(id)
   const [description, setDescription] = useState(token.description)
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(columns.map(mode => [mode, valueToText(token, mode || undefined)])))
-  const [parts, setParts] = useState<Record<string, Record<string, string>>>(() => composite ? Object.fromEntries(partModes.map(mode => [mode, partsOf(token, mode || undefined)!])) : {})
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(columns.map(m => [m, own(m) ? valueToText(token, m || undefined) : ''])))
+  const [parts, setParts] = useState<Record<string, Record<string, string>>>(() => composite ? Object.fromEntries(columns.map(m => [m, own(m) ? partsOf(token, m || undefined)! : {}])) : {})
+  const [font, setFont] = useState<FontSource>()
+  const [curve, setCurve] = useState(() => { const typed = valueToText(token, first || undefined).split(',').map(n => Number(n.trim())); return typed.length === 4 && typed.every(Number.isFinite) ? curveOf(typed) : 'custom' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [focused, setFocused] = useState('')  // the value being typed: a reference reads as its chip until then
   const [picking, setPicking] = useState<{ mode: string; top: number }>()
   const mid = useRef<HTMLDivElement>(null)
+  const usage = useUsage(workspace.repo.id, id)
+  // A later mode's parts left empty use the first mode's; one typed part takes the rest from the first mode
+  const sentParts = useMemo(() => composite ? Object.fromEntries(Object.entries(parts).map(([m, typed]) => [m, m === first || !Object.values(typed).some(text => text.trim()) ? typed
+    : Object.fromEntries(Object.keys(parts[first] ?? {}).map(part => [part, typed[part]?.trim() ? typed[part] : parts[first][part] ?? '']))])) : undefined, [parts, composite, first])
   const result = useMemo(() => {
-    try { return { draft: editTokenDraft(system, id, { description, values, ...(composite ? { parts } : {}) }), error: '' } } catch (e) { return { draft: undefined, error: (e as Error).message } }
-  }, [system, id, description, values, parts, composite])
+    try { return { draft: editTokenDraft(system, id, { description, values, ...(sentParts ? { parts: sentParts } : {}), name, font }), error: '' } } catch (e) { return { draft: undefined, error: (e as Error).message } }
+  }, [system, id, description, values, sentParts, name, font])
+  const saving = useRef(false)
+  if (edited) edited.current = () => !saving.current && (!!result.draft || !!result.error)
   const next = useMemo(() => { try { return result.draft ? applyChanges(system, result.draft.changes) : system } catch { return system } }, [system, result.draft])
   const pending = workspace.proposals.filter(item => item.status === 'pending' && item.changes.some(change => change.kind === 'token' && change.id === id))
-  const area = areaOf(id, token)
-  const usage = useUsage(workspace.repo.id, id)
   // The picker follows its value as the middle scrolls, and closes with the panel
   useEffect(() => { const el = mid.current; if (!el || !picking) return; const on = () => setPicking(undefined); el.addEventListener('scroll', on); return () => el.removeEventListener('scroll', on) }, [picking])
-  const pick = (mode: string, field: HTMLElement) => {
-    if (picking?.mode === mode) { setPicking(undefined); return }
+  const pick = (key: string, field: HTMLElement) => {
+    if (picking?.mode === key) { setPicking(undefined); return }
     const dock = field.closest('.dock')?.getBoundingClientRect()
-    setPicking({ mode, top: field.getBoundingClientRect().top - (dock?.top ?? 0) })
+    setPicking({ mode: key, top: field.getBoundingClientRect().top - (dock?.top ?? 0) })
   }
   const saveNow = async () => {
     if (!result.draft) return
     setBusy(true)
     try {
       const { undo } = await api.ownEdit(workspace.repo.id, result.draft)
+      saving.current = true
+      if (name.trim() !== id) moved?.()
       await saved()
-      toast(<>Saved <b>{id}</b> · not published yet</>, { label: 'Undo', run: () => void api.ownEdit(workspace.repo.id, undo).then(() => saved(), e => toast((e as Error).message)) })
+      // A rename moves the token: its old entry is gone, so the panel closes on the saved toast, with nothing to discard
+      if (name.trim() === id) { setBusy(false); saving.current = false }
+      toast(<>Saved <b>{name.trim() || id}</b> · not published yet</>, { label: 'Undo', run: () => void api.ownEdit(workspace.repo.id, undo).then(() => saved(), e => toast((e as Error).message)) })
     } catch (e) { setError((e as Error).message); setBusy(false) }
   }
-  const row = (label: string, field: ReactNode, key?: string) => <div data-r="" key={key ?? label}><span title={label}>{label}</span>{field}</div>
-  const colorField = (mode: string, text: string, set: (text: string) => void, label: string) => {
-    const swatch = swatchOf(system, text, mode || undefined)
+  const same = mode !== first ? 'Same as ' + first : ''
+  const row = (label: ReactNode, field: ReactNode, key: string) => <div data-r="" key={key}><span>{label}</span>{field}</div>
+  const colorField = (text: string, set: (text: string) => void, label: string, placeholder: string) => {
+    const swatch = swatchOf(system, text || (mode !== first ? values[first] ?? '' : ''), mode || undefined)
     const ref = /^\{([^{}]+)\}$/.exec(text.trim())?.[1]
     const chip = ref && focused !== label
-    return <div className={cx('d-field', picking?.mode === label && 'is-focus')}>
-      <button type="button" className="d-sw" aria-label={'Pick a color for ' + label} aria-expanded={picking?.mode === label} style={swatch ? { background: swatch } : undefined}
-        onClick={event => pick(label, event.currentTarget.parentElement!)} />
+    const key = mode + '|' + label
+    return <div className={cx('d-field', picking?.mode === key && 'is-focus')}>
+      <button type="button" className="d-sw" aria-label={'Pick a color for ' + label} aria-expanded={picking?.mode === key} style={swatch ? { background: swatch } : undefined}
+        onClick={event => pick(key, event.currentTarget.parentElement!)} />
       {chip && <span className="d-alias" onClick={event => (event.currentTarget.nextElementSibling as HTMLInputElement | null)?.focus()}>{ref}</span>}
-      <input value={text} aria-label={label} spellCheck={false} placeholder={mode && mode !== columns[0] ? 'Same as ' + columns[0] : ''}
+      <input value={text} aria-label={label} spellCheck={false} placeholder={placeholder}
         style={chip ? { position: 'absolute', opacity: 0, width: 0, pointerEvents: 'none' } : undefined} onFocus={() => setFocused(label)} onBlur={() => setFocused('')}
         onChange={event => { set(event.target.value); setError('') }} />
     </div>
   }
   const textField = (label: string, text: string, set: (text: string) => void, placeholder = '') =>
     <label className="d-field"><input value={text} aria-label={label} spellCheck={false} placeholder={placeholder} onChange={event => { set(event.target.value); setError('') }} /></label>
-  const setPart = (mode: string, part: string, text: string) => setParts({ ...parts, [mode]: { ...parts[mode], [part]: text } })
-  const fields = token.type === 'shadow' ? shadowParts : typographyParts
-  const pickedMode = picking ? (picking.mode.includes('|') ? picking.mode.split('|')[0] : picking.mode) : ''
-  const pickedText = picking ? (picking.mode.includes('|') ? parts[pickedMode]?.color ?? '' : values[picking.mode] ?? '') : ''
-  const setPicked = (text: string) => { if (!picking) return; if (picking.mode.includes('|')) setPart(pickedMode, 'color', text); else setValues({ ...values, [picking.mode]: text }); setError('') }
-  const bezier = token.type === 'cubicBezier' ? (() => { const typed = (values[columns[0]] ?? '').split(',').map(n => Number(n.trim())); return typed.length === 4 && typed.every(Number.isFinite) ? typed : undefined })() : undefined
+  const setValue = (text: string) => setValues({ ...values, [mode]: text })
+  const setPart = (part: string, text: string) => setParts({ ...parts, [mode]: { ...parts[mode], [part]: text } })
+  const families = useMemo(() => Object.entries(system.tokens).filter(([, t]) => t.type === 'fontFamily').map(([k]) => k), [system])
+  const fieldsFor = (): ReactNode => {
+    if (!editable) return <>{row('Value', <div className="d-field ro">{valueToText(token, mode || undefined)}</div>, 'v')}
+      <small className="ro" style={{ font: 'var(--type-label)' }}>Declar edits this kind of value through the conversation. Ask it for the change.</small></>
+    if (token.type === 'typography') return typographyParts.map(([part, label]) => row(label, part === 'fontFamily'
+      ? <FontField bare label={label} placeholder={same || 'Pick a font or a token'} tokens={families} value={parts[mode]?.fontFamily ? /^\{(.+)\}$/.test(parts[mode].fontFamily) ? { name: parts[mode].fontFamily, token: parts[mode].fontFamily.slice(1, -1) } : { name: parts[mode].fontFamily } : undefined}
+        onPick={picked => { setPart('fontFamily', picked.token ? '{' + picked.token + '}' : picked.name); setError('') }} />
+      : textField(label, parts[mode]?.[part] ?? '', text => setPart(part, text), same), part))
+    if (token.type === 'shadow') return shadowParts.map(([part, label]) => row(label, part === 'color'
+      ? colorField(parts[mode]?.color ?? '', text => setPart('color', text), label, same)
+      : textField(label, parts[mode]?.[part] ?? '', text => setPart(part, text), same), part))
+    if (token.type === 'color') return row('Value', colorField(values[mode] ?? '', setValue, 'Value', same), 'v')
+    if (token.type === 'fontFamily') return row('Value', <FontField bare label="Value" placeholder={same || 'Pick a font'} value={values[mode] ? { name: values[mode] } : undefined}
+      onPick={picked => { setValue(picked.name); if (mode === first) setFont(picked.source); setError('') }} />, 'v')
+    if (token.type === 'cubicBezier') {
+      const typed = (values[mode] || values[first] || '').split(',').map(n => Number(n.trim())), bezier = typed.length === 4 && typed.every(Number.isFinite) ? typed : undefined
+      return <>{row('Curve', <Select label="Curve" value={curve} options={curves.map(([value, label]) => ({ value, label }))}
+          onChange={value => { setCurve(value); const preset = curves.find(([v]) => v === value)?.[2]; if (preset) setValue(preset.join(', ')); setError('') }} />, 'c')}
+        {row('Values', textField('Values', values[mode] ?? '', text => { setValue(text); const n = text.split(',').map(x => Number(x.trim())); if (n.length === 4 && n.every(Number.isFinite)) setCurve(curveOf(n)) }, same), 'v')}
+        <div className="bzr te"><BezierEditor value={bezier ?? [0.2, 0, 0, 1]} onChange={nextCurve => { setValue(nextCurve.join(', ')); setCurve(curveOf(nextCurve)); setError('') }} /></div></>
+    }
+    return row('Value', textField('Value', values[mode] ?? '', setValue, same), 'v')
+  }
+  const pickedKey = picking?.mode ?? ''
+  const pickedMode = pickedKey.slice(0, pickedKey.indexOf('|'))
+  const pickedText = !picking ? '' : composite ? parts[pickedMode]?.color ?? '' : values[pickedMode] ?? ''
+  const setPicked = (text: string) => { if (!picking) return; if (composite) setParts({ ...parts, [pickedMode]: { ...parts[pickedMode], color: text } }); else setValues({ ...values, [pickedMode]: text }); setError('') }
   return <>
     <div className="d-editor" data-te="" role="dialog" aria-label="Edit token">
-      <div className="top"><b>Edit token</b><small>{area ? kinds[area] : token.type}</small><button className="d-ib" aria-label="Close" title="Close" onClick={close}><Icon name="x" /></button></div>
+      <div className="top"><b>Edit token</b><small>{typeLabel(id, token)}</small><button className="d-ib" aria-label="Close" title="Close" onClick={close}><Icon name="x" /></button></div>
       <div data-mid="" ref={mid}>
         <div data-sec="">
-          {row('Name', <div className="d-field ro" title="A name is how code refers to the token, so it stays">{id}</div>)}
-          {row('Description', textField('Description', description, setDescription, 'How to use this token'))}
+          {row('Name', <label className="d-field"><input value={name} aria-label="Name" spellCheck={false} onChange={event => { setName(event.target.value); setError('') }} /></label>, 'n')}
+          {row('Description', textField('Description', description, setDescription, 'How to use this token'), 'd')}
         </div>
-        {composite ? partModes.map(mode => <div data-sec="" key={'p' + mode}>
-          <div data-h="">{partModes.length > 1 ? mode : 'Value'}</div>
-          {fields.map(([part, label]) => row(label, part === 'color'
-            ? colorField(mode, parts[mode]?.color ?? '', text => setPart(mode, 'color', text), mode + '|color')
-            : textField(partModes.length > 1 ? mode + ' ' + label : label, parts[mode]?.[part] ?? '', text => setPart(mode, part, text)), mode + part))}
-        </div>)
-        : <div data-sec="">
-          <div data-h="">{columns.length > 1 ? 'Values' : 'Value'}</div>
-          {token.type === 'cubicBezier' && editable && <div className="bzr te"><BezierEditor value={bezier ?? [0.2, 0, 0, 1]} onChange={nextCurve => { setValues({ ...values, [columns[0]]: nextCurve.join(', ') }); setError('') }} /></div>}
-          {editable ? columns.map(mode => row(mode || 'Value', token.type === 'color'
-            ? colorField(mode, values[mode] ?? '', text => setValues({ ...values, [mode]: text }), mode || 'Value')
-            : textField(mode || 'Value', values[mode] ?? '', text => setValues({ ...values, [mode]: text }), mode && mode !== columns[0] ? 'Same as ' + columns[0] : ''), mode))
-          : <>{columns.map(mode => row(mode || 'Value', <div className="d-field ro">{valueToText(token, mode || undefined)}</div>, mode))}
-            <small className="ro" style={{ font: 'var(--type-label)' }}>Declar edits this kind of value through the conversation. Ask it for the change.</small></>}
-        </div>}
+        <div data-sec="">
+          {columns.length > 1 && row(<>Mode<InfoTip text={'A field left empty uses its ' + first + ' value.'} /></>,
+            <Select label="Mode" value={mode} options={columns.map(m => ({ value: m, label: m }))} onChange={value => { setMode(value); setPicking(undefined) }} />, 'm')}
+          {fieldsFor()}
+        </div>
         {pending.length > 0 && <div data-sec=""><div className="d-banner" style={{ margin: 0 }}><Icon name="git-diff" size={14} /><span>Pending: {pendingText(system, pending[0], id) || pending[0].title}</span><span className="sp" style={{ flex: 1 }} />
           <button className="d-btn on-window" onClick={() => onReview(pending[0].id)}>Review</button></div></div>}
         <UsedOn usage={usage} workspace={workspace} id={id} onSpot={onSpot} />
-        <div data-sec="">{row('CSS', <span data-cd=""><span>var({cssName(id)})</span><button className="d-ib" title="Copy" aria-label="Copy" onClick={() => void navigator.clipboard?.writeText('var(' + cssName(id) + ')')}><Icon name="copy" size={14} /></button></span>)}</div>
+        <div data-sec="">{row('CSS', <CssSnip name={cssName(id)} />, 'css')}</div>
       </div>
       <div className="foot">{(error || result.error) && <span className="perr">{error || result.error}</span>}
         <button className="d-btn quiet" onClick={close}>Cancel</button>
@@ -169,6 +217,13 @@ function TokenEditor({ workspace, id, close, saved, onReview, onSpot }: { worksp
     </div>
     {picking && <ColorPicker system={next} id={id} mode={pickedMode || undefined} text={pickedText} top={picking.top} set={setPicked} close={() => setPicking(undefined)} />}
   </>
+}
+
+/** The CSS row (build questions 17 Dec 15:00): Declar's one code component (D105 .snip), `var` in the function color, the
+ *  parentheses in punctuation, the custom property in ink, copy on hover; one line, sideways scroll when long */
+function CssSnip({ name }: { name: string }) {
+  return <div className="snip" data-cd=""><span className="sy-at">var</span><span className="sy-pu">(</span>{name}<span className="sy-pu">)</span>
+    <button className="d-ib cp" title="Copy" aria-label="Copy" onClick={() => void navigator.clipboard?.writeText('var(' + name + ')')}><Icon name="copy" size={14} /></button></div>
 }
 
 /** The color picker (sc-entry-edit-picker, -custom; D018, Figma's: the system's colors first, a custom color second). To the
@@ -429,9 +484,12 @@ function GuidelineEditor({ workspace, id, close, saved }: { workspace: Workspace
 export function AddTokenDialog({ workspace, area, close, saved }: { workspace: Workspace; area: Area; close: () => void; saved: (change?: string) => Promise<void> }) {
   const { system } = workspace
   const modes = modesOf(system)
-  // Spacing, radius, elevation and motion take one value for every mode (sc-spacing-add, -radius-add, -elevation-add, -motion-add)
-  const single = area !== 'color' && area !== 'typography'
-  const columns = single ? [''] : modes.length ? modes : ['']
+  // Every type takes one value that every mode starts with (Mode values FINAL v2, build questions 17 Dec 14:00); a mode gets its
+  // own in Edit
+  const single = true
+  const columns = ['']
+  // The first value's label carries the info tip (14:15), when the system has modes to start
+  const tip = modes.length > 1 ? <InfoTip text="Every mode starts with this value. Give a mode its own in Edit." /> : null
   // Typography takes six kinds (build questions 16 Dec 19:25, sc-typography-add-types): a text style first, then its parts;
   // Radius and borders a radius or a border width, Motion a duration or an easing (19:45)
   const kindsOf = area === 'typography' ? typeKinds : area === 'radius' ? radiusKinds : area === 'motion' ? motionKinds : area === 'elevation' ? shadowKinds : area === 'layout' ? layoutKinds : area === 'z-index' || area === 'opacity' ? numberKinds : []
@@ -484,7 +542,10 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
   const groupLabel = (g: string) => layoutGroups?.get(g) ?? g[0].toUpperCase() + g.slice(1)
   const bezier = type === 'cubicBezier' ? (() => { const typed = (values[''] ?? '').split(',').map(n => Number(n.trim())); return typed.length === 4 && typed.every(Number.isFinite) ? typed : undefined })() : undefined
   const preview = useMemo(() => newPreview(system, area, kind, key, attempt.draft), [system, area, kind, key, attempt.draft])
-  return <Dialog title={title} icon={area === 'color' ? 'palette' : undefined} width={460} close={close}>
+  // Discard changes? (12:55): anything typed or picked since it opened
+  const dirty = !!name.trim() || Object.values(values).some(v => v.trim()) || Object.values(parts).some(v => v.trim()) || picked !== undefined || making || kind !== types[0]
+  const { leave, confirm } = useDiscard(dirty, close, name.trim() ? key : 'this token')
+  return <><Dialog title={title} icon={area === 'color' ? 'palette' : undefined} width={460} close={leave}>
     <div className="mv">
       <div className="fl2"><small>Group</small>{making
         ? <div className="in"><input autoFocus value={group} onChange={event => { setGroup(event.target.value.toLowerCase().replace(/[^a-z0-9.-]/g, '')); setError('') }} placeholder="New group" aria-label="New group" spellCheck={false} />
@@ -495,41 +556,39 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
     </div>
     {(types.length > 1 || area === 'z-index' || area === 'opacity') && <div className="fl2"><small>Type</small><Select label="Type" value={kind} onChange={value => { setKind(value); setValues({}); setParts({}); setFont(undefined); setError('') }} options={types.map(t => ({ value: t, label: pretty(t) }))} /></div>}
     {type === 'typography' ? <>{[[0, 2], [2, 4], [4, 5]].map(([from, to]) => <div className="mv" key={from}>{typographyParts.slice(from, to).map(([part, label]) => part === 'fontFamily'
-      ? <FontField key={part} label={label} placeholder="Pick a font or a token" tokens={families} value={parts.fontFamily ? /^\{(.+)\}$/.test(parts.fontFamily) ? { name: parts.fontFamily, token: parts.fontFamily.slice(1, -1) } : { name: parts.fontFamily } : undefined}
+      ? <FontField key={part} label={label} tip={tip} placeholder="Pick a font or a token" tokens={families} value={parts.fontFamily ? /^\{(.+)\}$/.test(parts.fontFamily) ? { name: parts.fontFamily, token: parts.fontFamily.slice(1, -1) } : { name: parts.fontFamily } : undefined}
         onPick={picked => { setParts({ ...parts, fontFamily: picked.token ? '{' + picked.token + '}' : picked.name }); setError('') }} />
       : <label className="fl2" key={part}><small>{label}</small><div className="in"><input value={parts[part] ?? ''} aria-label={label} spellCheck={false} placeholder={({ fontSize: '16px', fontWeight: '400', lineHeight: '1.5', letterSpacing: '0' } as Record<string, string>)[part]}
         onChange={event => { setParts({ ...parts, [part]: event.target.value }); setError('') }} /></div></label>)}{to - from === 1 && <span />}</div>)}</>
     : type === 'shadow' ? <>{[[0, 2], [2, 4]].map(([from, to]) => <div className="mv" key={from}>{shadowParts.slice(from, to).map(([part, label]) =>
-      <label className="fl2" key={part}><small>{label}</small><div className="in"><input value={parts[part] ?? ''} aria-label={label} spellCheck={false} placeholder={part === 'offsetY' ? '4px' : part === 'blur' ? '12px' : '0'}
+      <label className="fl2" key={part}><small>{label}{part === 'offsetX' && tip}</small><div className="in"><input value={parts[part] ?? ''} aria-label={label} spellCheck={false} placeholder={part === 'offsetY' ? '4px' : part === 'blur' ? '12px' : '0'}
         onChange={event => { setParts({ ...parts, [part]: event.target.value }); setError('') }} /></div></label>)}</div>)}
       <label className="fl2"><small>Color</small><div className="in"><span className="esw" style={swatchOf(system, parts.color ?? '') ? { background: swatchOf(system, parts.color ?? '') } : undefined} />
         <input value={parts.color ?? ''} aria-label="Color" spellCheck={false} placeholder="#00000029" onChange={event => { setParts({ ...parts, color: event.target.value }); setError('') }} /></div></label></>
     : type === 'cubicBezier' ? <>
-      <div className="fl2"><small>Curve</small><Select label="Curve" value={curve} options={curves.map(([value, label]) => ({ value, label }))}
+      <div className="fl2"><small>Curve{tip}</small><Select label="Curve" value={curve} options={curves.map(([value, label]) => ({ value, label }))}
         onChange={value => { setCurve(value); const preset = curves.find(([v]) => v === value)?.[2]; if (preset) setValues({ '': preset.join(', ') }); setError('') }} /></div>
       <div className="bzr"><BezierEditor value={bezier ?? [0.2, 0, 0, 1]} onChange={next => { setValues({ '': next.join(', ') }); setCurve(curveOf(next)); setError('') }} />
         <div className="bzv"><label className="fl2"><small>Values</small><div className="in"><input value={values[''] ?? ''} aria-label="Values" spellCheck={false} placeholder={holder}
           onChange={event => { setValues({ '': event.target.value }); const typed = event.target.value.split(',').map(n => Number(n.trim())); if (typed.length === 4 && typed.every(Number.isFinite)) setCurve(curveOf(typed)); setError('') }} /></div></label>
-          <p className="note">Drag the handles or type the four values.</p></div></div></>
+</div></div></>
     : <div className={cx('mv', columns.length === 1 ? 'n1' : 'nm')}>{columns.map((mode, index) => type === 'fontFamily'
-      ? <FontField key={mode} label={mode || 'Value'} placeholder={index ? 'Same as ' + columns[0] : 'Pick a font'} quiet={index > 0 && !values[mode]} value={values[mode] ? { name: values[mode] } : undefined}
+      ? <FontField key={mode} label={mode || 'Value'} tip={tip} placeholder={index ? 'Same as ' + columns[0] : 'Pick a font'} quiet={index > 0 && !values[mode]} value={values[mode] ? { name: values[mode] } : undefined}
         onPick={picked => { setValues({ ...values, [mode]: picked.name }); if (!index) setFont(picked.source); setError('') }} />
-      : <label className="fl2" key={mode}><small>{mode || 'Value'}</small>
+      : <label className="fl2" key={mode}><small>{mode || 'Value'}{tip}</small>
       <div className="in">{type === 'color' && <span className="esw" style={pick(mode) ? { background: pick(mode) } : undefined} />}
         <input value={values[mode] ?? ''} onChange={event => { setValues({ ...values, [mode]: event.target.value }); setError('') }} spellCheck={false} aria-label={mode || 'Value'}
           placeholder={mode && mode !== columns[0] ? 'Same as ' + columns[0] : holder} /></div></label>)}</div>}
     {preview}
     {sample && <div className="tsamp" style={sample}>{role === 'fontSize' ? 'The quick brown fox' : 'The quick brown fox jumps over the lazy dog'}</div>}
-    {type === 'typography' && <p className="note">Each part takes a value or a token. A text style is the same in {list(columns.filter(Boolean)) || 'every mode'}.</p>}
     {fontNote && <p className="note">{fontNote}</p>}
     {pairs.length > 0 && <><div className="lbl" style={{ font: 'var(--type-label)', color: 'var(--ink-3)' }}>Contrast · {pairs[0].kind !== 'text' ? 'a ' + pairs[0].kind + ' needs 3' : 'text needs ' + pairs[0].need}</div>
-      <div className="ctr2 cols" style={{ '--n': columns.length } as React.CSSProperties}><span className="h" />{columns.map(mode => <span className="h n" key={mode}>{mode}</span>)}
-        {pairs.map(pair => <PairRow key={pair.bg} pair={pair} columns={columns} />)}</div></>}
-    {area === 'color' && <p className="note">Contrast on each surface shows once a value is in. Saving makes a change you review.</p>}
+      <div className="ctr2 cols" style={{ '--n': (modes.length || 1) } as React.CSSProperties}><span className="h" />{(modes.length ? modes : ['']).map(mode => <span className="h n" key={mode}>{mode}</span>)}
+        {pairs.map(pair => <PairRow key={pair.bg} pair={pair} columns={modes.length ? modes : ['']} />)}</div></>}
     {(error || shownError) && <p className="d-err">{error || shownError}</p>}
-    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
+    <div className="acts"><button className="d-btn quiet" onClick={leave}>Cancel</button>
       <button className="d-btn primary" disabled={!attempt.draft || busy} onClick={() => void save(workspace, attempt.draft, saved, setError, setBusy)}>Save as change</button></div>
-  </Dialog>
+  </Dialog>{confirm}</>
 }
 
 const radiusKinds: [string, TokenType, FontRole | undefined, string][] = [['radius', 'dimension', undefined, 'Radius'], ['border', 'dimension', undefined, 'Border width']]
@@ -579,7 +638,7 @@ function newPreview(system: System, area: Area, kind: string, key: string, draft
     const seconds = runs && type === 'cubicBezier' ? runs.seconds : 0.3
     return <><div className="ovg2 dlg">{[near, fresh].filter(Boolean).map(item => <Tile key={item!.key} name={item!.key + (item!.key === key ? ' · new' : '')} small={item!.text}>
       <MotionCard seconds={item!.seconds ?? seconds} easing={item!.easing ?? 'linear'} /></Tile>)}</div>
-      {type === 'cubicBezier' && near && runs && <p className="note">Both run {runs.text}, {Object.values(after.tokens).filter(t => t.type === 'duration').length === 1 ? 'the duration you have' : 'as ' + runs.key + ' does'}, so you see only the easing.</p>}</>
+      {/* No note under the tiles: the helper paragraphs left the Add dialogs (info tips, 17 Dec 14:15; sc-motion-add) */}</>
   }
   return null
 }
@@ -601,13 +660,14 @@ export function AddModeDialog({ workspace, close, saved }: { workspace: Workspac
   const attempt = useMemo(() => {
     try { return { draft: addModeDraft(system, { name, from: modes.length ? from : undefined, first: modes.length ? undefined : first }), error: '' } } catch (e) { return { draft: undefined, error: name.trim() ? (e as Error).message : '' } }
   }, [system, name, from, first, modes.length])
-  return <Dialog title="Add mode" icon="circle-half" lede="Every token gets a value in the new mode. They start as copies, so nothing looks different until you change them." width={440} close={close}>
+  const { leave, confirm } = useDiscard(!!name.trim() || from !== (modes[0] ?? '') || first !== 'Light', close, name.trim() ? 'the ' + name.trim() + ' mode' : 'this mode')
+  return <><Dialog title="Add mode" icon="circle-half" lede="Every token gets a value in the new mode. They start as copies, so nothing looks different until you change them." width={440} close={leave}>
     <label className="fl2"><small>Name</small><div className="in"><input value={name} onChange={event => { setName(event.target.value); setError('') }} placeholder="High contrast" aria-label="Name" /></div></label>
     {modes.length > 0
       ? <div className="fl2"><small>Start from</small><Select label="Start from" value={from} onChange={setFrom} options={modes.map(m => ({ value: m, label: m }))} /></div>
       : <label className="fl2"><small>What this system’s values are called now</small><div className="in"><input value={first} onChange={event => { setFirst(event.target.value); setError('') }} aria-label="Current mode" /></div></label>}
     {(error || attempt.error) && <p className="d-err">{error || attempt.error}</p>}
-    <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>
+    <div className="acts"><button className="d-btn quiet" onClick={leave}>Cancel</button>
       <button className="d-btn primary" disabled={!attempt.draft || busy} onClick={() => void save(workspace, attempt.draft, saved, setError, setBusy)}>Save as change</button></div>
-  </Dialog>
+  </Dialog>{confirm}</>
 }
