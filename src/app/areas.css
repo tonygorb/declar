@@ -70,14 +70,6 @@ a.ctile:hover { background: var(--inset); }
 .prose { max-width: 620px; }
 .glist2 .tr .m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 
-/* Type specimens fit their card */
-.tyg { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
-.tyc { min-width: 0; }
-.tys { display: grid; border-radius: var(--r-object); background: var(--window); padding: 4px 16px; margin-top: 12px; }
-.tys .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; min-height: 52px; }
-.tys .row + .row { box-shadow: inset 0 1px 0 var(--line); }
-.tys .row .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
-.tys .row small { font: var(--type-label); color: var(--ink-3); white-space: nowrap; }
 .body > .rads { display: flex; flex-wrap: wrap; gap: 24px 40px; margin: 0 0 40px; }
 
 /* Contrast */
@@ -432,3 +424,17 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 .phone [data-te] [data-scroll] { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .phone [data-te] .top small { font: var(--type-label); color: var(--ink-3); }
 .phone [data-te] .acts { padding: var(--space-3) var(--space-5) var(--space-6); border-top: 1px solid var(--line); }
+/* Typography Overview = type-scale specimen (sc-typography, sc-typography-scale, -tablet, sc-phone-typography; ty-ov, build questions 17 Dec 11:45) */
+[data-ty]{display:grid;gap:var(--space-8)}
+[data-ty] h3{display:flex;align-items:baseline;gap:var(--space-2);margin:0 0 var(--space-1);font:var(--type-heading);color:var(--ink)}
+[data-ty] h3 small{font:var(--type-label);color:var(--ink-3)}
+[data-tr]{display:grid;grid-template-columns:minmax(0,1fr) 180px 260px;gap:var(--space-4);align-items:baseline;padding:var(--space-4) 0;border-top:1px solid var(--line)}
+[data-tr] [data-s]{min-width:0;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-tr] [data-n]{font:var(--type-body-strong);color:var(--ink)}
+[data-tr] [data-v]{font:var(--type-body);color:var(--ink-2)}
+[data-ty] [data-add]{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-4) 0;border-top:1px solid var(--line);font:var(--type-body);color:var(--ink-3)}
+@media (max-width: 1119px){[data-tr]{grid-template-columns:minmax(0,1fr) 160px 230px}}
+.phone [data-ty]{margin-top:var(--space-5)}
+.phone [data-tr]{grid-template-columns:1fr;gap:var(--space-1)}
+.phone [data-tr] [data-n],.phone [data-tr] [data-v]{font:var(--type-label)}
+.phone [data-tr] [data-n]{color:var(--ink)}

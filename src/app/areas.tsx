@@ -75,6 +75,17 @@ export function typeSpec(system: System, key: string, mode?: string) {
 // Hex colors read in capitals, as the design draws them
 const hex = (text: string) => /^#[0-9a-f]{6,8}$/i.test(text) ? text.toUpperCase() : text
 const weightText = (weight: unknown) => String(weight)
+// A weight's name as the type scale reads it (sc-typography-scale: "Geist · Medium · 40 / 55")
+const weightNames: Record<number, string> = { 100: 'Thin', 200: 'Extra light', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' }
+const weightName = (weight: unknown) => typeof weight === 'number' ? weightNames[weight] ?? String(weight) : typeof weight === 'string' ? weight.charAt(0).toUpperCase() + weight.slice(1).replace(/-/g, ' ') : ''
+// The first family a CSS font-family names, without quotes
+const familyName = (family: string | undefined) => family?.split(',')[0]?.trim().replace(/^['"]|['"]$/g, '') ?? ''
+// A text style's label: its own name, else its key without the group, as words ("text.title.large" reads "Title large")
+const styleLabel = (key: string, name?: string) => {
+  if (name && name !== key) return name
+  const words = key.split('.').slice(key.includes('.') ? 1 : 0).join(' ').replace(/[-_]/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
 const cssWeight = (weight: unknown) => typeof weight === 'number' ? weight : ({ thin: 100, hairline: 100, 'extra-light': 200, light: 300, normal: 400, regular: 400, book: 400, medium: 500, 'semi-bold': 600, bold: 700, 'extra-bold': 800, black: 900, heavy: 900 } as Record<string, number>)[String(weight)] ?? 400
 
 const Alias = ({ name, color }: { name: string; color?: string }) =>
@@ -432,22 +443,26 @@ function TypographyOverview(p: AreaProps) {
   const entries = tokensIn(system, 'typography')
   const families = entries.filter(([, token]) => token.type === 'fontFamily')
   const styles = entries.filter(([, token]) => token.type === 'typography')
-  const sample = 'The quick brown fox jumps over the lazy dog 0123456789'
+  const editable = !(p.readOnly || p.workspace.library)
+  // sc-typography, sc-typography-scale (build questions 17 Dec 11:45, after Primer's typography page and Material 3's type scale):
+  // Families, then one row per text style in the system's order, its label set in its real family, size, line height and weight
   return <Frame p={p}>{p.bar}
     <PageHead title="Typography" line={[plural(entries.length, 'token'), pendingLine(pending.list.length)].filter(Boolean).join(' · ')} />
     <div className="body">
-      {!!families.length && <div className="tyg">{families.map(([key, token]) => {
-        const family = css(system, key)
-        const names = [concrete(system, key)?.value].flat().filter(Boolean).map(String)
-        return <div className="tyc" key={key}><span className="big" style={{ fontFamily: family }}>Aa</span><span className="abc" style={{ fontFamily: family }}>{sample}</span>
-          <div className="ft"><b>{token.name ?? key}</b><small>{[names[0], token.description].filter(Boolean).join(' · ')}</small></div></div>
-      })}</div>}
-      {!!styles.length && <div className="tys">{styles.map(([key]) => {
-        const spec = typeSpec(system, key)
-        return spec && <div className="row" key={key}><span className="s" style={{ fontFamily: spec.family, fontWeight: cssWeight(spec.weight), fontSize: Math.min(spec.size ?? 13, 32), lineHeight: 1.3 }}>{system.tokens[key].name ?? key}</span>
-          <small>{weightText(spec.weight)} · {spec.size}px / {spec.lineHeight}</small></div>
-      })}</div>}
-      {!entries.length && <Empty icon="text-aa" text="No typography tokens yet." action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:typography')} />}
+      {entries.length ? <div data-ty="">
+        <section><h3>Families<small>{families.length}</small></h3>{families.map(([key, token]) => {
+          const names = [concrete(system, key)?.value].flat().filter(Boolean).map(String)
+          return <div data-tr="" key={key}><span data-s="" style={{ fontFamily: css(system, key), fontSize: 24, lineHeight: '32px' }}>Aa Bb Cc 0123456789</span>
+            <span data-n="">{key}</span><span data-v="">{[names[0], token.description].filter(Boolean).join(' · ')}</span></div>
+        })}</section>
+        <section><h3>Text styles<small>{styles.length}</small></h3>{styles.length ? styles.map(([key, token]) => {
+          const spec = typeSpec(system, key)
+          if (!spec) return null
+          const line = spec.size !== undefined && typeof spec.lineHeight === 'number' ? Math.round(spec.size * spec.lineHeight * 10) / 10 : undefined
+          return <div data-tr="" key={key}><span data-s="" style={{ fontFamily: spec.family, fontSize: spec.size, lineHeight: line === undefined ? undefined : line + 'px', fontWeight: cssWeight(spec.weight) }}>{styleLabel(key, token.name)}</span>
+            <span data-n="">{key}</span><span data-v="">{[familyName(spec.family), weightName(spec.weight), spec.size !== undefined ? spec.size + (line === undefined ? '' : ' / ' + line) : ''].filter(Boolean).join(' · ')}</span></div>
+        }) : <div data-add=""><span>No text styles yet.</span>{editable && <button className="d-btn" onClick={() => p.ui.setDialog('add-token:typography')}>Add style</button>}</div>}</section>
+      </div> : <Empty icon="text-aa" text="No typography tokens yet." action={editable ? 'Add token' : undefined} onAction={() => p.ui.setDialog('add-token:typography')} />}
     </div></Frame>
 }
 
