@@ -37,12 +37,27 @@ export function textDiff(now: unknown, next: unknown): { field: string; before: 
 }
 
 /** A change Add mode drafted (shared/edits.ts addModeDraft): the mode it adds and the mode its values start as a copy of,
- *  read from its mode list and its why ("Every token has a value in High contrast, starting from Light.") */
-export function newModeOf(proposal: Pick<Proposal, 'changes'> & { rationale?: string }) {
-  const modes = proposal.changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined
+ *  read from its why ("Every token has a value in High contrast, starting from Light."). Shown as one row only when every
+ *  change is that copy and nothing else: the mode list gains just that mode, and each token change keeps the token as it was,
+ *  adding only that mode's value, the source mode's own. Anything more falls back to a row per change, so an agent's draft
+ *  can't hide an edit behind the one row (security review of 6f75a8c). */
+export function newModeOf(proposal: Pick<Proposal, 'changes' | 'before'> & { rationale?: string }) {
   const said = proposal.rationale?.match(/^Every token has a value in (.+), starting from (.+)\.$/)
-  if (!modes || !said || modes[modes.length - 1] !== said[1] || !proposal.changes.every(change => change.kind === 'modes' || change.kind === 'token')) return undefined
-  return { mode: said[1], from: said[2] }
+  if (!said) return undefined
+  const [, mode, from] = said
+  const at = proposal.changes.findIndex(change => change.kind === 'modes')
+  const was = (proposal.before[at] as string[] | null | undefined) ?? []
+  const modes = proposal.changes[at]?.value as string[] | null | undefined
+  if (at < 0 || !was.length || !was.includes(from) || was.includes(mode) || JSON.stringify(modes) !== JSON.stringify([...was, mode])) return undefined
+  const json = (value: unknown) => JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v)
+  const copies = proposal.changes.every((change, index) => {
+    if (index === at) return true
+    if (change.kind !== 'token') return false
+    const now = proposal.before[index] as Token | null | undefined, next = change.value
+    if (!now || !next) return false
+    return json(next) === json({ ...now, modes: { ...now.modes, [mode]: valueIn(now, was[0] === from ? undefined : from) } })
+  })
+  return copies ? { mode, from } : undefined
 }
 
 export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: Pick<Proposal, 'changes' | 'before'> & { rationale?: string }): Row[] {

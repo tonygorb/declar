@@ -109,6 +109,20 @@ test('a new mode reads as one row on its change page, the copy it starts from na
     assert.deepEqual(newModeOf(proposal), { mode: 'High contrast', from })
     assert.deepEqual(describe(system, proposal).map(row => [row.icon, row.name, row.what]), [['circle-half', 'High contrast', 'New mode · every token starts as a copy of ' + from]])
   }
+  // A draft that says it adds a mode but also edits a value, or drops a mode, shows every change (security review of 6f75a8c)
+  const honest = makeProposal(addModeDraft(system, { name: 'High contrast', from: 'Dark' }), structuredClone(system), 'r1', 'agent')
+  const edited = structuredClone(honest)
+  const token = edited.changes.find(c => c.kind === 'token')!
+  token.value = { ...(token.value as object), description: 'changed on the side' } as typeof token.value
+  const dropped = structuredClone(honest)
+  dropped.changes[0].value = ['Light', 'High contrast']
+  const extra = makeProposal(addModeDraft(system, { name: 'High contrast', from: 'Light' }), structuredClone(system), 'r1', 'agent')
+  extra.changes.push({ kind: 'token', id: 'surface.panel', value: color('#000000') })
+  extra.before.push(system.tokens['surface.panel'])
+  for (const p of [edited, dropped, extra]) {
+    assert.equal(newModeOf(p), undefined)
+    assert.ok(describe(system, p).length > 1)
+  }
 })
 
 test('a system with one implicit mode names it when it gains a second', () => {
