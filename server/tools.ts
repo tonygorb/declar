@@ -11,7 +11,7 @@ import { contrastPairs, contrastRatio, measure, needed, ratioText, roleOf, toRgb
 import type { Repo, TurnStep } from '../shared/workspace.ts'
 import type { Change, Proposal } from '../shared/system.ts'
 import { revisionIssues, type RevisionAsk } from '../shared/revision.ts'
-import { agentNames, agentOf, recordCall } from './agents.ts'
+import { agentNames, agentOf, readOnlyTools, recordCall } from './agents.ts'
 import { draftProposal, notePullRequest as noteOnChange, proposalsOf, readSystem, readVersion } from './store.ts'
 import { importRun, repoFiles } from './adopt.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
@@ -364,7 +364,7 @@ export async function startMcp(repo: Repo, context: ToolContext = {}) {
   const mcp = new McpServer({ name: 'Declar', version: '0.1.0' })
   const calls: string[] = []
   for (const tool of context.author ? toolSpecs : outsideTools) {
-    mcp.registerTool(tool.name, { description: tool.description, inputSchema: tool.input }, (data: unknown) => {
+    mcp.registerTool(tool.name, { description: tool.description, inputSchema: tool.input, ...(readOnlyTools.includes(tool.name) ? { annotations: { readOnlyHint: true } } : {}) }, (data: unknown) => {
       try {
         // Declar's own conversation passes --author; an outside agent doesn't, so Declar names it from what it announces
         // (Cursor, Claude Code, Codex) and counts its calls, which is how Connect knows it is connected.
