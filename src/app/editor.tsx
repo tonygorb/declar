@@ -450,7 +450,10 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
   const [parts, setParts] = useState<Record<string, string>>({})
   const [font, setFont] = useState<FontSource>()
   const families = useMemo(() => Object.entries(system.tokens).filter(([, token]) => token.type === 'fontFamily').map(([k]) => k), [system])
-  const [group, setGroup] = useState('')
+  // Layout, Z-index and Opacity open on the area's first group, as sc-layout-add, sc-z-index-add and sc-opacity-add draw it
+  // (until the person picks one: the system can still be loading when the dialog opens)
+  const [picked, setGroup] = useState<string>()
+  const group = picked ?? (area === 'layout' || area === 'z-index' || area === 'opacity' ? groups[0] ?? '' : '')
   const [making, setMaking] = useState(false)  // typing a new group's name instead of picking one
   const [name, setName] = useState('')
   const [values, setValues] = useState<Record<string, string>>({})
@@ -550,12 +553,12 @@ function newPreview(system: System, area: Area, kind: string, key: string, draft
     const items = neighbors(shown, { ...fresh, fresh: true })
     return area === 'spacing' ? <SpacingBars items={items} /> : kind === 'border' ? <BorderLines items={items} /> : <RadiusTiles items={items} />
   }
-  // Opacity (17 Dec 12:20, the Elevation and Motion pattern): the nearest existing step and the new one, each a 96x64 ink card at its opacity
+  // Opacity (17 Dec 12:20, the Elevation and Motion pattern): the nearest existing step (a tie to the lower) and the new one, each a 96x64 ink card at its opacity
   if (area === 'opacity') {
     const all = keys.map(k => ({ key: k, value: Number(valueIn(after.tokens[k])) })).filter(item => Number.isFinite(item.value))
     const fresh = all.find(item => item.key === key)
     if (!fresh) return null
-    const near = all.filter(item => item.key !== key).sort((a, b) => Math.abs(a.value - fresh.value) - Math.abs(b.value - fresh.value))[0]
+    const near = all.filter(item => item.key !== key).sort((a, b) => (Math.round(Math.abs(a.value - fresh.value) * 1e6) - Math.round(Math.abs(b.value - fresh.value) * 1e6)) || a.value - b.value)[0]
     return <div className="ovg2 dlg">{[near, fresh].filter(Boolean).sort((a, b) => a!.value - b!.value).map(item => <Tile key={item!.key} name={item!.key + (item!.key === key ? ' · new' : '')} small={String(item!.value)}>
       <span className="opc" style={{ opacity: item!.value }} /></Tile>)}</div>
   }

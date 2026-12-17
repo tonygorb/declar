@@ -33,6 +33,8 @@ const repo = name => {
 }
 let step = '', shot
 const failures = [], expect = (ok, what) => { if (!ok) failures.push(what) }
+// E2E_TRACE=1 prints the running step every 15 s, to find a step that hangs
+if (process.env.E2E_TRACE) setInterval(() => console.error(new Date().toISOString().slice(11, 19), step), 15000).unref()
 const browser = sized(await chromium.launch({ channel: 'chrome' }))
 const servers = []
 let port = 5100 + Math.floor(Math.random() * 180)
@@ -67,7 +69,8 @@ try {
       await page.locator('button', { has: page.locator('.lt', { hasText: 'Add token' }) }).first().click()
       await dialog.waitFor()
       // A phone's sheet slides in: measure once it has settled
-      await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => undefined))))
+      // Only animations that end: a looping one (Motion's previews) never finishes, and waiting on it hung the run (17 Dec)
+      await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().endTime !== Infinity).map(a => a.finished.catch(() => undefined))))
     }
     const type = async label => { await dialog.getByRole('button', { name: 'Type', exact: true }).click(); await page.locator('.d-smenu').getByRole('option', { name: label, exact: true }).click() }
     const named = async name => dialog.getByLabel('Name', { exact: true }).fill(name)
@@ -123,7 +126,8 @@ try {
         swatch: (s => s && getComputedStyle(s.firstElementChild).opacity)(document.querySelector('.opsw')), empty: document.querySelector('.d-empty')?.innerText }))
       const show = async (id, where, want) => { await page.goto(url + '/#/p/' + id + '/' + where); await page.getByText(want).first().waitFor({ timeout: 15000 }).catch(() => {}); return read() }
       let got = await show(fid, 'layout', 'layout.gutter')
-      if (width === 390) expect(got.phone.join('|') === 'Breakpoints2|layout.breakpoint.sm 320px|layout.breakpoint.md 672px|Grid2|layout.columns.sm 4|layout.gutter 32px', at('sc-phone-layout: rows ' + JSON.stringify(got.phone)))
+      if (width === 390) { await page.locator('[data-lh]').first().waitFor(); got = await read() }
+      if (width === 390) expect(got.phone.join('|') === 'Breakpoints 2|layout.breakpoint.sm 320px|layout.breakpoint.md 672px|Grid 2|layout.columns.sm 4|layout.gutter 32px', at('sc-phone-layout: rows ' + JSON.stringify(got.phone)))
       else expect(got.head === '4 tokens' && got.tables.join(' ; ') === 'Breakpoints2/Min width: layout.breakpoint.sm=320px, layout.breakpoint.md=672px ; Grid2/Value: layout.columns.sm=4, layout.gutter=32px' && got.end === 'end', at('sc-layout: two tables, values at the end, ' + JSON.stringify(got)))
       // Measured against sc-layout at 1440: 40px rows, the value's right edge on the page's, 40px between the two tables; the same at 1024
       if (width === 1440) for (const [w, h] of [[1440, 900], [1024, 768]]) {
@@ -132,13 +136,15 @@ try {
           return { row: Math.round(R(row).height), right: Math.round(R(v).right), page: Math.round(R(document.querySelector('.d-ph p')).right), gap: Math.round(R(t[1]).top - R(t[0]).bottom) } })
         expect(geo.row === 40 && Math.abs(geo.right - geo.page) <= 1 && geo.gap === 40, at('sc-layout geometry at ' + w + ': ' + JSON.stringify(geo)))
       }
-      await page.setViewportSize({ width: 1440, height: 900 })
+      // Back to the run's own size (the 390 run went on at 1440 before, 17 Dec)
+      if (width === 1440) await page.setViewportSize({ width: 1440, height: 900 })
       step = 'sc-z-index'
       got = await show(fid, 'z-index', 'z-index.tooltip')
       if (width !== 390) expect(got.tables.join() === 'Z-index3/Value: z-index.base=0, z-index.tooltip=800, z-index.toast-notification=900' && got.end === 'end', at('sc-z-index: ' + JSON.stringify(got)))
       step = 'sc-opacity'
       got = await show(fid, 'opacity', 'opacity.low')
-      if (width === 390) expect(got.phone.join('|') === 'Opacity2|opacity.low 0.3|opacity.base 1', at('sc-phone-opacity: ' + JSON.stringify(got.phone)))
+      if (width === 390) { await page.locator('[data-lh]', { hasText: 'Opacity' }).waitFor(); got = await read() }
+      if (width === 390) expect(got.phone.join('|') === 'Opacity 2|opacity.low 0.3|opacity.base 1', at('sc-phone-opacity: ' + JSON.stringify(got.phone)))
       else expect(got.tables.join() === 'Opacity2/Value/: opacity.low=0.3=, opacity.base=1=' && got.swatch === '0.3' && got.end !== 'end', at('sc-opacity: a value column and the swatch, ' + JSON.stringify(got)))
       for (const [where, text] of [['layout', 'No layout tokens yet. Add your breakpoints, then grid values such as columns, gutter and margin.'], ['z-index', 'No z-index tokens yet. Add one per layer, from the page to the top.'], ['opacity', 'No opacity tokens yet. Add the steps your app uses, from 0 to 1.']]) {
         step = 'sc-' + where + '-empty'
@@ -149,7 +155,8 @@ try {
         step = 'sc-area-menu'
         await page.goto(url + '/#/p/' + fid + '/color'); await page.locator('.d-sub').first().click()
         const menu = await page.locator('.d-menu').first().evaluate(m => [...m.querySelectorAll('.it')].map(i => i.innerText.replace(/\s+/g, ' ').trim()))
-        expect(menu.slice(menu.indexOf('Motion 0') + 1, menu.indexOf('Motion 0') + 4).join('|') === 'Layout 4|Z-index 3|Opacity 2', at('sc-area-menu: Layout, Z-index, Opacity after Motion, ' + JSON.stringify(menu)))
+        const m = menu.findIndex(row => row.startsWith('Motion'))
+        expect(menu.slice(m + 1, m + 4).join('|') === 'Layout 4|Z-index 3|Opacity 2', at('sc-area-menu: Layout, Z-index, Opacity after Motion, ' + JSON.stringify(menu)))
         await page.keyboard.press('Escape')
         step = 'sc-overview'
         await page.goto(url + '/#/p/' + eid + '/overview'); await page.locator('.ovk').first().waitFor()
@@ -193,7 +200,8 @@ try {
           vars: cs && ['canvas', 'primary', 'on', 'r2', 's5'].map(v => cs.getPropertyValue('--p-' + v).trim()), note: document.querySelector('[data-note]')?.innerText.replace(/\n/g, ' '),
           cap: document.querySelector('[data-cap]')?.innerText.replace(/\n/g, ' '), uses: [...document.querySelectorAll('[data-uses] > div')].map(r => r.innerText.replace(/\s+/g, ' ').trim()),
           st: st && R(st), cols: st && [...st.children].map(R), mtw: (m => m && R(m))(document.querySelector('[data-mtw]')) } })
-      const show = async (id, want) => { await page.goto(url + '/#/p/' + id + '/preview'); await page.locator('[data-st]').waitFor(); await page.getByText(want).first().waitFor({ timeout: 15000 }).catch(() => {}); await page.waitForTimeout(300); return read() }
+      // Wait for this project's page: a hash change keeps the last project's Preview on screen until the new system loads
+      const show = async (id, want) => { await page.goto(url + '/#/p/' + id + '/preview'); await page.waitForFunction(() => !/Reading/.test(document.querySelector('.d-ph p')?.textContent ?? '')); await page.locator('[data-st]').waitFor(); await page.getByText(want).first().waitFor({ timeout: 15000 }).catch(() => {}); await page.waitForTimeout(300); return read() }
       let got = await show(full, 'What it uses')
       const on = got.theme === 'dark' ? 'Dark' : 'Light'
       expect(got.cap === 'What it uses 20 of your tokens' && got.uses.join('|') === 'Page surface.canvas|Cards and fields surface.panel|Quiet fill surface.quiet|Hover surface.hover|Text ink.primary|Quiet text ink.muted|Lines line.subtle|Primary action.primary|On primary Picked for contrast|Selected action.soft · action.text|Success · Danger feedback.success · feedback.danger|Font font.ui|Corners radius.control · radius.panel|Gaps spacing.1 · 2 · 3 · 4 · 6',
@@ -201,6 +209,7 @@ try {
       expect(got.tabs.join() === ['Light', 'Dark'].map(m => m + (m === on ? '*' : '')).join() && got.vars.join() === (on === 'Light' ? '#F8F7F4,#304EE2,#FFFFFF,12px,24px' : '#1D1D1D,#3452E2,#FFFFFF,12px,24px'), at('sc-preview: opens in Declar’s mode ' + JSON.stringify(got)))
       if (width === 390) {
         // sc-phone-preview: tabs under the title, one column of six cards, 24px from the tabs to the canvas
+        await page.locator('[data-mtw]').waitFor()
         const geo = await page.evaluate(() => { const R = e => e.getBoundingClientRect(), st = document.querySelector('[data-st]'), m = document.querySelector('[data-mtw]')
           return { st: [Math.round(R(st).x), Math.round(R(st).width)], cards: [...st.children].map(c => Math.round(R(c).x) + '/' + Math.round(R(c).width)), gap: Math.round(R(st).top - R(m).bottom) } })
         expect(got.line === 'Sample screens drawn only with your tokens' && geo.st.join() === '20,350' && geo.cards.join() === Array(6).fill('32/326').join() && geo.gap === 24, at('sc-phone-preview: ' + JSON.stringify([got.line, geo])))
@@ -211,6 +220,11 @@ try {
           await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(300)
           const geo = await read()
           expect([geo.st[0], geo.st[2]].join() === st && geo.cols.map(c => c[0] + '/' + c[2]).join() === cols, at('sc-preview geometry at ' + w + ': ' + JSON.stringify([geo.st, geo.cols])))
+          // The canvas starts at the header's left edge; the tabs are 26px pills ending at the canvas's right edge; cards have no outline
+          const edge = await page.evaluate(() => { const R = e => e?.getBoundingClientRect(), st = R(document.querySelector('[data-st]')), mt = R(document.querySelector('[data-mt]')), h1 = R(document.querySelector('.d-ph h1'))
+            if (!st || !mt || !h1) return { missing: [!st && 'canvas', !mt && 'tabs', !h1 && 'title'].filter(Boolean) }
+            return { h1: Math.round(h1.left - st.left), tabs: [Math.round(mt.height), Math.round(mt.right - st.right)], card: getComputedStyle(document.querySelector('[data-st] [data-x~=c]')).boxShadow } })
+          expect(edge.h1 === 0 && edge.tabs.join() === '26,0' && edge.card === 'none', at('sc-preview edges at ' + w + ': ' + JSON.stringify(edge)))
         }
         await page.setViewportSize({ width: 1440, height: 900 })
         const other = on === 'Light' ? 'Dark' : 'Light'
@@ -306,12 +320,12 @@ try {
     const kinds = (await page.locator('.d-smenu').getByRole('option').allInnerTexts()).map(t => t.trim())
     expect(kinds.join('|') === 'Text style|Font family|Font weight|Font size|Line height|Letter spacing', at('sc-typography-add-types: the types are ' + JSON.stringify(kinds)))
     // A select's menu in a dialog is as wide as its field (at least 200), never the window (QA 17 Dec 11:33, the Group menu)
-    const fit = await page.evaluate(async () => { const el = document.querySelector('.d-smenu'); await Promise.all(document.getAnimations().map(a => a.finished.catch(() => undefined))); const m = el.getBoundingClientRect(), t = document.querySelector('.d-dialog [aria-expanded="true"]').getBoundingClientRect(); return { m: el.offsetWidth, t: Math.round(t.width), left: Math.round(m.left - t.left) } })
+    const fit = await page.evaluate(async () => { const el = document.querySelector('.d-smenu'); await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().endTime !== Infinity).map(a => a.finished.catch(() => undefined))); const m = el.getBoundingClientRect(), t = document.querySelector('.d-dialog [aria-expanded="true"]').getBoundingClientRect(); return { m: el.offsetWidth, t: Math.round(t.width), left: Math.round(m.left - t.left) } })
     expect(Math.abs(fit.m - Math.max(fit.t, 200)) <= 1 && Math.abs(fit.left) <= 1, at('the Type menu is ' + fit.m + 'px wide at ' + fit.left + 'px from its ' + fit.t + 'px field'))
     // Scrolling in the menu leaves it as it is: no reopening motion, same place (QA 17 Dec 12:01, the Group menu flickered)
     const still = await page.evaluate(async () => {
       const el = document.querySelector('.d-smenu')
-      await Promise.all(document.getAnimations().map(a => a.finished.catch(() => undefined)))
+      await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().endTime !== Infinity).map(a => a.finished.catch(() => undefined)))
       const before = el.getBoundingClientRect()
       let starts = 0; el.addEventListener('animationstart', () => starts++)
       const frame = () => new Promise(r => requestAnimationFrame(() => r()))
