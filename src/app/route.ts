@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom'
 export const areas = {
   overview: { title: 'Overview' }, screens: { title: 'Screens' }, changes: { title: 'Changes' },
   color: { title: 'Color' }, typography: { title: 'Typography' }, spacing: { title: 'Spacing' }, radius: { title: 'Radius and borders' },
-  elevation: { title: 'Elevation' }, motion: { title: 'Motion' }, other: { title: 'Other' }, components: { title: 'Components' }, guidelines: { title: 'Guidelines' }
+  elevation: { title: 'Elevation' }, motion: { title: 'Motion' }, layout: { title: 'Layout' }, 'z-index': { title: 'Z-index' }, opacity: { title: 'Opacity' }, other: { title: 'Other' }, components: { title: 'Components' }, guidelines: { title: 'Guidelines' }
 } as const
 export type Area = keyof typeof areas
 // An area's views sit centered in the bar (components.VIEWS)

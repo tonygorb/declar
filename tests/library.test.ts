@@ -126,7 +126,7 @@ test('Duplicate onto a project that already has tokens opens the move-in change 
 })
 
 test('every token of Primer and Tailwind, readable or kept as written, is on some area page', () => {
-  const areas = ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'other'] as const
+  const areas = ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity', 'other'] as const
   for (const id of ['primer', 'tailwind']) {
     const { system } = library.librarySystem(id)
     const shown = areas.flatMap(area => [...tokensIn(system, area), ...keptIn(system, area)].map(([key]) => key))

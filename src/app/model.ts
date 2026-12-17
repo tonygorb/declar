@@ -11,7 +11,7 @@ type Entry = [string, Token]
 export function areaOf(key: string, token: Token): Area | undefined {
   return areaIds[sharedAreaOf(key, token)]
 }
-const areaIds: Record<ReturnType<typeof sharedAreaOf>, Area | undefined> = { Color: 'color', Typography: 'typography', Spacing: 'spacing', 'Radius and borders': 'radius', Elevation: 'elevation', Motion: 'motion', Contrast: undefined, Other: undefined, Components: 'components' }
+const areaIds: Record<ReturnType<typeof sharedAreaOf>, Area | undefined> = { Color: 'color', Typography: 'typography', Spacing: 'spacing', 'Radius and borders': 'radius', Elevation: 'elevation', Motion: 'motion', Layout: 'layout', 'Z-index': 'z-index', Opacity: 'opacity', Contrast: undefined, Other: undefined, Components: 'components' }
 // A value kept as written (D072) sits in its own group, in the area that group's other tokens are in; a group no area takes is Other.
 // The nearest enclosing group with tokens decides, by the area most of them are in.
 export type Kept = NonNullable<System['unread']>[string]
@@ -21,6 +21,10 @@ export function keptArea(system: System, key: string): Area {
   const own = system.unread?.[key]
   const typed = own ? areaOf(key, { type: own.type, value: own.value } as Token) : undefined
   if (typed) return typed
+  // A kept value named by a Layout, Z-index or Opacity word goes there whatever its type (PRD d072 area rule, 17 Dec 11:50:
+  // Primer's viewportRange.* are Layout)
+  const named = areaOf(key, { type: 'dimension', value: '' } as Token)
+  if (named === 'layout' || named === 'z-index' || named === 'opacity') return named
   const parts = key.split('.')
   for (let n = parts.length - 1; n > 0; n--) {
     const prefix = parts.slice(0, n).join('.') + '.'
@@ -90,7 +94,7 @@ export function counts(workspace: Workspace): Partial<Record<Area, number>> {
   return {
     changes: pending || undefined, color: all('color'), typography: all('typography'),
     spacing: all('spacing'), radius: all('radius'),
-    elevation: all('elevation'), motion: all('motion'), other: all('other') || undefined,
+    elevation: all('elevation'), motion: all('motion'), layout: all('layout'), 'z-index': all('z-index'), opacity: all('opacity'), other: all('other') || undefined,
     components: Object.keys(system.components).length, guidelines: Object.keys(system.guidelines).length
   }
 }

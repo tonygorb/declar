@@ -10,8 +10,8 @@ import { isAlias, weightNumbers } from './tokens.ts'
 import { contrastPairs, highContrast } from './contrast.ts'
 
 export type Source = { path: string; text: string }
-export type Area = 'Contrast' | 'Color' | 'Typography' | 'Spacing' | 'Radius and borders' | 'Elevation' | 'Motion' | 'Other' | 'Components'
-export const checkAreas: Area[] = ['Contrast', 'Color', 'Typography', 'Spacing', 'Radius and borders', 'Elevation', 'Motion', 'Other']
+export type Area = 'Contrast' | 'Color' | 'Typography' | 'Spacing' | 'Radius and borders' | 'Elevation' | 'Motion' | 'Layout' | 'Z-index' | 'Opacity' | 'Other' | 'Components'
+export const checkAreas: Area[] = ['Contrast', 'Color', 'Typography', 'Spacing', 'Radius and borders', 'Elevation', 'Motion', 'Layout', 'Z-index', 'Opacity', 'Other']
 // Check reads values from the code for these areas; Elevation and Motion have no check of their own yet, so they are never reported clean
 const notChecked: Area[] = ['Other', 'Elevation', 'Motion']
 export type Place = { file: string; line: number; selector: string; property: string; value: string; before: string; after: string }
@@ -60,6 +60,11 @@ export function areaOf(key: string, token: Pick<Token, 'type'> & { extensions?: 
     const has = (list: string[]) => list.some(word => words.has(word))
     if (has(['font', 'fontsize', 'text', 'lineheight', 'lineboxheight', 'letterspacing'])) return 'Typography'
     if (has(['radius', 'radii', 'rounded', 'corner', 'border', 'stroke', 'outline'])) return 'Radius and borders'
+    // Z-index, then Opacity, then Layout words, all before Spacing (PRD d072 area rule, updated 17 Dec 11:50): Codex's z-index-* and
+    // opacity-*, Primer's breakpoint.* and viewportRange.*, Tailwind's screens.md, layout.md.margin and grid.gutter
+    if (has(['zindex']) || (words.has('z') && words.has('index'))) return 'Z-index'
+    if (has(['opacity'])) return 'Opacity'
+    if (has(['layout', 'breakpoint', 'breakpoints', 'screen', 'screens', 'viewport', 'viewportrange', 'grid', 'column', 'columns', 'container'])) return 'Layout'
     if (has(['space', 'spacing', 'spacer', 'gap', 'gutter', 'inset', 'padding', 'margin'])) return 'Spacing'
   }
   return 'Other'

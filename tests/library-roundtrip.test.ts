@@ -166,9 +166,9 @@ test('The receipt (sc-library-proposal): totals and the deprecated and own-type 
   assert.equal(aliasCount(system), 1031)
   assert.equal(receiptLine(system, 'Primer'), '60 deprecated colors and 2 deprecated dimensions come in marked as deprecated. Also kept as written: 3 box shadows and 6 viewport ranges in Primer’s own types, listed in Tokens.')
   const n = counts({ system, proposals: [] } as never)
-  // The cards count by Declar's areas: colors 1,205 (PRD), 13 shadows and 30 motion values as the frame; Primer's sizes, layers,
-  // breakpoints and text values Declar's areas don't take yet are Other (build question: the frame groups them by Primer's files)
-  assert.deepEqual([n.color, n.typography, n.spacing, n.radius, n.elevation, n.motion, n.other], [1205, 60, 50, 46, 13, 30, 84])
+  // The cards count by Declar's areas: colors 1,205 (PRD), 13 shadows and 30 motion values as the frame; breakpoints and viewport
+  // ranges are Layout and layers Z-index (area rule, 17 Dec 11:50); Primer's sizes and text values no area takes are Other
+  assert.deepEqual([n.color, n.typography, n.spacing, n.radius, n.elevation, n.motion, n.layout, n['z-index'], n.opacity, n.other], [1205, 60, 50, 46, 13, 30, 12, 15, 0, 57])
   assert.equal(receiptLine(tailwind.convert().system, 'Tailwind CSS'), '')
 })
 
@@ -204,14 +204,19 @@ test('the area rule splits Primer, Tailwind, SDS and Starter the same everywhere
   const systems = {
     primer: (await import('../scripts/library/primer.ts')).convert().system, tailwind: (await import('../scripts/library/tailwind.ts')).convert().system, sds, starter: starterSystem
   }
-  const count = (system: System) => (['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'other'] as const).map(area => tokensIn(system, area).length + keptIn(system, area).length)
-  assert.deepEqual(count(systems.primer), [1205, 60, 50, 46, 13, 30, 84])
-  assert.deepEqual(count(systems.tailwind), [288, 38, 1, 9, 24, 11, 48])
-  assert.deepEqual(count(systems.sds), [226, 28, 18, 6, 0, 0, 48])
-  assert.deepEqual(count(systems.starter), [49, 11, 19, 7, 5, 5, 15])
+  const count = (system: System) => (['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity', 'other'] as const).map(area => tokensIn(system, area).length + keptIn(system, area).length)
+  assert.deepEqual(count(systems.primer), [1205, 60, 50, 46, 13, 30, 12, 15, 0, 57])
+  assert.deepEqual(count(systems.tailwind), [288, 38, 1, 9, 24, 11, 18, 0, 0, 30])
+  assert.deepEqual(count(systems.sds), [226, 28, 18, 6, 0, 0, 0, 0, 0, 48])
+  assert.deepEqual(count(systems.starter), [49, 11, 19, 7, 5, 5, 0, 0, 0, 15])
   // A segment or a camelCase part (or a part between hyphens or underscores, as CSS and Figma names write words: SDS's
   // Responsive.Root-Font-Size, Primer's focus.outline-width); Typography before Radius before Spacing
   const dim = { type: 'dimension' as const }
   assert.deepEqual(['text.lineHeight.tight', 'letterSpacing.wide', 'borderRadius.md', 'control.medium.gap', 'size.4', 'zIndex.modal', 'breakpoint.lg'].map(key => areaOf(key, dim)),
-    ['Typography', 'Typography', 'Radius and borders', 'Spacing', 'Other', 'Other', 'Other'])
+    ['Typography', 'Typography', 'Radius and borders', 'Spacing', 'Other', 'Z-index', 'Layout'])
+  // Z-index, then Opacity, then Layout words, all before Spacing (PRD d072 area rule, updated 17 Dec 11:50)
+  const num = { type: 'number' as const }
+  assert.deepEqual(['z-index.overlay', 'zIndex.modal', 'z-index-popover', 'opacity.medium', 'opacity-low', 'layout.md.margin', 'grid.gutter', 'space.gutter', 'screens.md', 'breakpoint-md',
+    'viewportRange.narrowLandscape', 'layout.columns.sm', 'container.max', 'focus.outline-offset', 'Responsive.Root-Font-Size', 'index.page', 'size.control'].map(key => areaOf(key, key.includes('columns') || key.startsWith('opacity') || key.includes('index') ? num : dim)),
+    ['Z-index', 'Z-index', 'Z-index', 'Opacity', 'Opacity', 'Layout', 'Layout', 'Spacing', 'Layout', 'Layout', 'Layout', 'Layout', 'Layout', 'Radius and borders', 'Typography', 'Other', 'Other'])
 })
