@@ -43,6 +43,8 @@ function writeText(path: string, text: string) {
   } finally { rmSync(temp, { force: true }) }
 }
 
+// The lock a save already holds (fa14cb5: a look that finds the file edited outside Declar drafts it under that lock)
+const held = new Set<string>()
 function withLock<T>(path: string, action: () => T): T {
   mkdirSync(dirname(path), { recursive: true })
   try { writeFileSync(path, String(process.pid), { mode: 0o600, flag: 'wx' }) }
@@ -59,7 +61,8 @@ function withLock<T>(path: string, action: () => T): T {
     }
     throw new Error('The workspace is busy. Try again.')
   }
-  try { return action() } finally { rmSync(path, { force: true }) }
+  held.add(path)
+  try { return action() } finally { held.delete(path); rmSync(path, { force: true }) }
 }
 
 const settingsPath = join(dataPath, 'settings.json')
@@ -175,7 +178,13 @@ export function readSource(repo: Repo) {
   const path = join(repo.path, systemFile)
   try {
     const raw = readFileSync(path, 'utf8')
-    return { system: validateSystem(JSON.parse(raw)), revision: digest(raw), initialized: true, raw }
+    const parsed = { system: validateSystem(JSON.parse(raw)), revision: digest(raw), initialized: true, raw }
+    const approved = approvedText(repo, raw)
+    if (approved === undefined || approved === raw) return parsed
+    // The file differs from what Declar last approved, and not through Git: keep serving the approved file, and put the edit
+    // in Changes to review (fix 2, option A)
+    const kept = { system: validateSystem(JSON.parse(approved)), revision: digest(approved), initialized: true, raw: approved }
+    return outsideEdit(repo, kept, parsed) ? kept : parsed
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { system: emptySystem(repo.name), revision: 'empty', initialized: false, raw: undefined }
     // The file is there but isn't a system: say so in one sentence, with what is wrong (the page offers Try again)
@@ -183,6 +192,63 @@ export function readSource(repo: Repo) {
     if (error instanceof z.ZodError) throw new Error(systemFile + ' isn’t a valid system: ' + error.issues.slice(0, 2).map(issue => (issue.path.join('.') || 'file') + ' — ' + issue.message).join('; '))
     throw error
   }
+}
+
+// ---------- Edits made outside Declar (fix 2). Declar keeps, in its own data, the system file as it last approved it.
+const approvedFile = (repo: Repo) => area(repo, 'approved-system.json')
+/** Declar wrote or approved this file text: it is the approved system from now on */
+function noteApproved(repo: Repo, raw: string) { try { writeText(approvedFile(repo), raw) } catch { /* a read-only data folder: the check stays off */ } }
+/** The approved text, or undefined when the file on disk is the approved one. The first look, a file that matches the last
+ *  commit (a pull, a merged pull request, a discarded edit) and a Library copy are approved as they are. */
+function approvedText(repo: Repo, raw: string) {
+  // Declar's own copies (a Library system's, in its data folder) are written by Declar alone
+  if (resolve(repo.path).startsWith(dataPath + '/')) return undefined
+  let approved: string
+  try { approved = readFileSync(approvedFile(repo), 'utf8') } catch { noteApproved(repo, raw); return undefined }
+  if (approved === raw) return undefined
+  let committed: string | undefined
+  try { committed = execFileSync('git', ['show', 'HEAD:' + systemFile], { cwd: repo.path, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }) } catch { committed = undefined }
+  if (committed === raw) { noteApproved(repo, raw); return undefined }
+  return approved
+}
+const keyed = [['tokens', 'token'], ['components', 'component'], ['guidelines', 'guideline'], ['groups', 'group'], ['unread', 'unread'], ['settings', 'setting']] as const
+const whole = [['modes', 'modes'], ['order', 'order'], ['library', 'library'], ['contrastPairs', 'contrast-pairs']] as const
+/** The edit as changes, entry by entry, for the change page to show (Apply writes the edited file itself, byte for byte) */
+export function outsideChanges(before: System, after: System): Change[] {
+  const changes: Change[] = []
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+  for (const [field, kind] of keyed) {
+    const a = (before[field] ?? {}) as Record<string, unknown>, b = (after[field] ?? {}) as Record<string, unknown>
+    for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) if (!same(a[id], b[id])) changes.push({ kind, id, value: Object.hasOwn(b, id) ? b[id] : null } as Change)
+  }
+  for (const [field, kind] of whole) if (!same(before[field], after[field])) changes.push({ kind, id: kind, value: after[field] ?? null } as Change)
+  return changes
+}
+export const outsideTitle = 'Edited outside Declar'
+/** The pending change for an edit made outside Declar, drafted or brought up to date with the file. False when the edit only
+ *  reformats the file (nothing to review): that file is approved as it is. */
+function outsideEdit(repo: Repo, kept: { system: System; revision: string }, edited: { system: System; raw: string }) {
+  const changes = outsideChanges(kept.system, edited.system)
+  const named = ['name', 'description', 'contrast'].filter(field => JSON.stringify(kept.system[field as keyof System] ?? null) !== JSON.stringify(edited.system[field as keyof System] ?? null))
+  if (!changes.length && !named.length) { noteApproved(repo, edited.raw); return false }
+  const save = () => {
+    const all = proposals(repo)
+    const open = all.find(item => item.status === 'pending' && item.outside)
+    if (open?.outside?.raw === edited.raw) return
+    const rationale = 'The system file changed on disk without a review in Declar' + (named.length ? ', including its ' + named.join(' and ') : '') + '. Apply keeps the edit. Reject puts the file back as it was approved.'
+    const item: Proposal = changes.length
+      ? { ...makeProposal({ title: outsideTitle, rationale, changes }, kept.system, kept.revision, 'Outside Declar'), outside: { raw: edited.raw } }
+      : { id: randomUUID(), title: outsideTitle, rationale, changes: [], before: [], base: kept.revision, author: 'Outside Declar', created: new Date().toISOString(), status: 'pending', outside: { raw: edited.raw } }
+    write(area(repo, 'proposals.json'), open ? all.map(p => p.id === open.id ? { ...item, id: open.id, created: open.created } : p) : [item, ...all])
+  }
+  const lock = area(repo, 'system.lock')
+  try { held.has(lock) ? save() : withLock(lock, save) } catch { /* busy: the next look drafts it */ }
+  return true
+}
+const pendingOutside = (repo: Repo) => proposals(repo).find(item => item.status === 'pending' && item.outside)
+export function assertNoOutsideEdit(repo: Repo, id?: string) {
+  const open = pendingOutside(repo)
+  if (open && open.id !== id) throw new Error('The system file was edited outside Declar. Apply or reject “' + outsideTitle + '” in Changes first.')
 }
 export function readSystem(repo: Repo) {
   const { raw: _, ...source } = readSource(repo)
@@ -231,7 +297,9 @@ export function initSystem(repo: Repo, input: unknown) {
     if (readSystem(repo).initialized) throw new Error('This repo already has a design system.')
     const initial = z.object({ mode: z.enum(['blank', 'starter']), name: z.string().trim().max(120).optional() }).parse(input)
     const system = validateSystem({ ...(initial.mode === 'starter' ? starterSystem : emptySystem(repo.name)), ...(initial.name ? { name: initial.name } : {}) })
-    writeText(join(repo.path, systemFile), formatLike(system, initial.mode === 'starter' ? starterText() : undefined))
+    const text = formatLike(system, initial.mode === 'starter' ? starterText() : undefined)
+    writeText(join(repo.path, systemFile), text)
+    noteApproved(repo, text)
   })
   return workspace(repo)
 }
@@ -335,7 +403,18 @@ export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reje
     const item = source.proposals.find(p => p.id === id)
     if (!item || item.status !== 'pending') throw new Error('This proposal has already been reviewed or removed.')
     item.decided = new Date().toISOString()
-    if (decision === 'reject') item.status = 'rejected'
+    if (item.outside) {
+      // An edit made outside Declar (fix 2): Apply approves the file as it was edited; Reject writes the approved one back
+      const kept = readSource(repo)
+      if (kept.revision !== item.base) throw new Error('The system changed since this edit. Reject it and make the edit again.')
+      const text = decision === 'apply' ? item.outside.raw : kept.raw!
+      validateSystem(JSON.parse(text))
+      writeText(join(repo.path, systemFile), text)
+      noteApproved(repo, text)
+      item.status = decision === 'apply' ? 'applied' : 'rejected'
+      if (decision === 'apply') item.appliedRevision = digest(text)
+    }
+    else if (decision === 'reject') item.status = 'rejected'
     else if (item.changes.every(change => change.kind === 'code')) {
       // Code only (a Check fix): the system file stays as it is; every line is checked before any file is written.
       writeCode(repo, item.changes)
@@ -343,6 +422,7 @@ export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reje
     } else {
       if (item.origin?.kind === 'library' && !item.origin.themes) throw new Error('Answer the question first.')
       if (item.origin?.kind === 'figma') { const { asks, answers } = item.origin; if (asks.some(ask => !answers[ask])) throw new Error('Answer the questions first.') }
+      assertNoOutsideEdit(repo)
       if (source.revision !== item.base) throw new Error('The system changed since this proposal. Draft a new proposal from the current revision.')
       assertCanonicalPath(repo)
       const updated: System = applyChanges(source.system, item.changes)
@@ -354,6 +434,7 @@ export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reje
       if (readSystem(repo).revision !== item.base) throw new Error('The system changed during approval.')
       const edits = codeEdits(repo, item.changes)
       writeText(join(repo.path, systemFile), text)
+      noteApproved(repo, text)
       for (const [path, lines] of edits) writeFileSync(path, lines)
       item.status = 'applied'
     }
@@ -371,6 +452,8 @@ export function saveOwnEdit(repo: Repo, input: unknown, author: string) {
   return withLock(area(repo, 'system.lock'), () => {
     const source = workspace(repo)
     assertCanonicalPath(repo)
+    // An edit made outside Declar waits in Changes; saving over it would lose it (fa14cb5)
+    assertNoOutsideEdit(repo)
     const item = makeProposal(input, source.system, source.revision, author)
     const undo = { title: 'Undo ' + item.title, rationale: 'Put back.', changes: item.changes.map((change, i) => ({ ...change, value: item.before[i] })) as Change[] }
     const all = proposals(repo)
@@ -398,6 +481,8 @@ export function saveOwnEdit(repo: Repo, input: unknown, author: string) {
     const next: Proposal | undefined = version.changes.length ? { ...(joins ? latest : item), ...titled, ...version, id, status: 'applied', own: true, decided: new Date().toISOString(), appliedRevision: digest(text) } : undefined
     write(area(repo, 'proposals.json'), next ? [next, ...rest] : rest)
     writeText(join(repo.path, systemFile), text)
+    // Declar wrote it: the approved file from now on (fa14cb5's outside-edit check)
+    noteApproved(repo, text)
     if (next) saveVersion(repo)
     return { version: next?.id, undo }
   })
@@ -572,7 +657,10 @@ export function saveSettings(repo: Repo, input: unknown) {
     if (!source.initialized) throw new Error('Create a design system first.')
     const contrast = next.contrast ?? source.system.contrast ?? 'AA'
     const updated = validateSystem({ ...source.system, name: next.name, description: next.description ?? source.system.description, contrast: contrast === 'AA' ? undefined : contrast })
-    writeText(join(repo.path, systemFile), formatLike(updated, source.raw))
+    assertNoOutsideEdit(repo)
+    const text = formatLike(updated, source.raw)
+    writeText(join(repo.path, systemFile), text)
+    noteApproved(repo, text)
   })
   return workspace(repo)
 }

@@ -138,3 +138,12 @@ test('A rename to a name that is taken, or not a token name, says why', () => {
   assert.throws(() => editTokenDraft(system, 'action.soft', { description: '', values, name: 'action soft' }), /letters, digits/)
   assert.throws(() => editTokenDraft(system, 'action.soft', { description: '', values, name: 'ink' }), /group of other tokens/)
 })
+
+test('An own save is the approved file, and waits while an edit made outside Declar is in Changes (with fa14cb5)', () => {
+  const repo = repoWith('outside')
+  store.saveOwnEdit(repo, edit(repo, 'action.soft', { Light: '#EEF0FF', Dark: '#333E66' }), 'Tom')
+  assert.equal(store.workspace(repo).proposals.filter(item => item.status === 'pending').length, 0)
+  const file = fileOf(repo); file.tokens['ink.primary'].value = hex('#000000')
+  writeFileSync(join(repo.path, '.declar/system.json'), JSON.stringify(file, null, 2))
+  assert.throws(() => store.saveOwnEdit(repo, edit(repo, 'action.soft', { Light: '#EEF0FF', Dark: '#444E77' }), 'Tom'), /edited outside Declar/)
+})
