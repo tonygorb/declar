@@ -123,6 +123,18 @@ try {
       await page.locator('[role="dialog"]').getByText('Export', { exact: false }).first().waitFor({ timeout: 5000 }).catch(() => failures.push(at('sc-sidebar-export: no Export dialog')))
       expect(await page.evaluate(() => location.hash) === hashBefore, at('sc-sidebar-export: Export… left the page, ' + await page.evaluate(() => location.hash)))
       await page.keyboard.press('Escape')
+      // sc-sidebar-settings (23:55): Project settings opens sc-properties over Home or Projects, as Export does; Cancel stays put
+      step = 'sc-sidebar-settings'
+      for (const [where, hash, sel] of [['Home', '#/', '.home'], ['Projects', '#/projects', '.ppage']]) {
+        await page.goto(url + '/' + hash); await page.waitForTimeout(1000)
+        const from = await page.evaluate(() => location.hash)
+        await page.locator('nav .pjs > .pj', { hasText: 'Side Name' }).click({ button: 'right' }); await page.locator('.d-menu .it', { hasText: 'Project settings' }).click()
+        const sheet = page.locator('[role="dialog"]', { hasText: 'Contrast' })
+        await sheet.waitFor({ timeout: 5000 }).catch(() => failures.push(at('sc-sidebar-settings: no Project settings over ' + where)))
+        expect(await page.evaluate(() => location.hash) === from && await page.locator(sel).count() === 1, at('sc-sidebar-settings: opening it left ' + where + ', ' + await page.evaluate(() => location.hash)))
+        await sheet.getByRole('button', { name: 'Cancel' }).click().catch(() => undefined); await page.waitForTimeout(300)
+        expect(await page.evaluate(() => location.hash) === from && await page.locator(sel).count() === 1 && !(await page.locator('[role="dialog"]').count()), at('sc-sidebar-settings: Cancel left ' + where + ', ' + await page.evaluate(() => location.hash)))
+      }
     }
 
     step = 'sc-overview-screens'
