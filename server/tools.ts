@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
-import { fixDraftContrast } from '../shared/check.ts'
+import { fixDraftContrast, shareDraftValues } from '../shared/check.ts'
 import { failRange, surfacesLine } from '../shared/changes.ts'
 import { resolve, sep } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -73,8 +73,8 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       const { draft, ask } = JSON.parse(readFileSync(context.guard, 'utf8')) as { draft: string; ask: RevisionAsk }
       const pending = proposalsOf(repo).find(item => item.id === draft && item.status === 'pending')
       const changes = (input as { changes?: unknown })?.changes
-      // Compared as Declar would show it (D111): the stored draft already carries its own contrast fixes, so the revision does too
-      const issues = pending && Array.isArray(changes) ? revisionIssues(pending.changes, fixDraftContrast(system, changes as Change[]), ask) : []
+      // Compared as Declar would show it (D111): the stored draft already carries its own contrast fixes and shared values, so the revision does too
+      const issues = pending && Array.isArray(changes) ? revisionIssues(pending.changes, fixDraftContrast(system, shareDraftValues(system, changes as Change[])), ask) : []
       if (issues.length) {
         // The last refused try, so Declar can tell the person plainly if no try passes (usability redo-guard-ca6d3cb)
         try { writeFileSync(context.guard + '.refused', JSON.stringify(changes)) } catch { /* the refusal still stands */ }

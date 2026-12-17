@@ -16,7 +16,7 @@ import { contrastChangeNote, contrastNote } from '../shared/contrast.ts'
 import { providers, seesImages, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Reference, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
 import { pagesOf } from './pdf.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
-import { fixDraftContrast } from '../shared/check.ts'
+import { fixDraftContrast, shareDraftValues } from '../shared/check.ts'
 import { label, readLink } from './references.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
 import { closeProcess, command, jsonProcess } from './process.ts'
@@ -658,8 +658,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       if (event.type === 'delta') answer.text += event.text
       // Where the agent's last words began: what it wrote before its last tool call was working text, not the answer
       if ((event.type === 'activity' || event.type === 'step') && answer.text.trim()) worked = answer.text.length
-      // D111: a draft Declar made fixes its own contrast before it shows, as Check would (pairs with no passing step stay)
-      const ownContrast = (id: string) => { try { updateProposal(repo, id, item => ({ ...item, changes: fixDraftContrast(readSystem(repo).system, item.changes) })) } catch { /* Reviewed meanwhile. */ } }
+      // D111: a draft Declar made fixes its own contrast before it shows, as Check would (pairs with no passing step stay), and
+      // writes a weight or size two roles share once, the roles pointing at it (card 17 Dec 09:59)
+      const ownContrast = (id: string) => { try { updateProposal(repo, id, item => { const system = readSystem(repo).system; return { ...item, changes: fixDraftContrast(system, shareDraftValues(system, item.changes)) } }) } catch { /* Reviewed meanwhile. */ } }
       if (event.type === 'proposal' && !answer.proposals.includes(event.id)) {
         // A new take replaces the earlier draft from this conversation, so the project holds one draft (D045).
         // A follow-up on the pending draft folds into it: still one change (D066)

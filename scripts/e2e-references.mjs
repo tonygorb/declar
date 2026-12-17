@@ -110,6 +110,27 @@ try {
     expect(['No version yet · 1 pending change', 'Needs you', 'Pending change · by Declar', 'Apply', 'The draft', 'Color'].every(part => plan.includes(part)) && !plan.includes('Nothing yet'), 'sc-reply-plan: the page reads ' + JSON.stringify(plan.slice(0, 300)))
     await page.close()
   }
+  // ---------- A fresh type scale (card 17 Dec 09:59): roles that share a weight or size point at one token, so Check
+  // finds nothing right after Apply
+  {
+    const url = await serve('scale', { FAKE_CLAUDE_TYPE_SCALE: '1' })
+    const page = await open(url)
+    await start(page, url, 'scale', ['vercel.com'])
+    await page.getByRole('button', { name: 'Draft a system' }).click()
+    await drafted(page)
+    await conversation(page)
+    await page.locator('.d-thread').getByRole('button', { name: 'Apply' }).first().click()
+    let said = ''
+    for (let t = 0; t < 30 && !/Checked it/.test(said); t++) { await page.waitForTimeout(1000); await conversation(page); said = await thread(page) }
+    // The stand-in's colors come from a 1 x 1 image, so color.mid and color.accent can match: a fixture duplicate, not the scale's
+    expect(/Checked it: (nothing to fix\.|1 duplicate finding\.)/.test(said), 'A fresh type scale: after Apply the conversation reads ' + JSON.stringify((/Checked it[^\n]*/.exec(said) ?? [said.slice(-160)])[0]))
+    const file = execFileSync('grep', ['-rl', '--include=system.json', 'font.size.headline', join(home, 'Projects')], { encoding: 'utf8' }).trim().split('\n')[0]
+    const flat = file ? readFileSync(file, 'utf8') : ''
+    expect(/font\.weight\.bold/.test(flat) && /font\.size\.17/.test(flat), 'A fresh type scale: the shared values are not font.weight.bold and font.size.17')
+    const left = execFileSync(process.execPath, ['--input-type=module', '-e', `import { readFileSync } from 'node:fs'; import { check } from '${root}shared/check.ts'; console.log(JSON.stringify(check(JSON.parse(readFileSync(${JSON.stringify(file)}, 'utf8')), []).findings.map(f => f.area + ': ' + f.title)))`], { encoding: 'utf8' })
+    expect(!/Typography/.test(left), 'A fresh type scale: Check still finds ' + left.trim())
+    await page.close()
+  }
   // ---------- A link Declar can't read (sc-references-unread-working, -unread-draft)
   {
     writeFileSync(join(sites, 'openai.com.status'), '403')

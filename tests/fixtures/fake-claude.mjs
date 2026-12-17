@@ -238,6 +238,11 @@ const changes = [
   ...(radii.length ? [...new Set(radii)].slice(0, 3) : [8]).map((v, i) => dimension('radius.' + ['control', 'panel', 'sheet'][i], v)),
   { kind: 'token', id: 'text.body', value: { type: 'typography', value: { fontFamily: '{font.ui}', fontSize: { value: 15, unit: 'px' }, fontWeight: 400, letterSpacing: { value: 0, unit: 'px' }, lineHeight: 1.5 }, description: '' } }
 ]
+// FAKE_CLAUDE_TYPE_SCALE: a fresh type scale whose roles share values, as an agent writes one (QA 17 Dec: two roles at
+// 700, two at 17px), each written out
+if (process.env.FAKE_CLAUDE_TYPE_SCALE) changes.push(
+  ...[['largeTitle', 700], ['title', 700], ['body', 400]].map(([role, weight]) => ({ kind: 'token', id: 'font.weight.' + role, value: { type: 'fontWeight', value: weight, description: '' } })),
+  ...[['title', 28], ['headline', 17], ['body', 17], ['caption', 12]].map(([role, size]) => dimension('font.size.' + role, size)))
 // "Use an open font instead." revises the pending draft as it stands (after Declar's own fixes) and changes only its fonts
 const pendingTokens = /Its tokens \(data\): (\{.*\})$/m.exec(prompt)?.[1]
 if (/open font/i.test(asks) && pendingTokens) {

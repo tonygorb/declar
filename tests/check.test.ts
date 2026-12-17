@@ -816,3 +816,27 @@ test('One status line for every change (card 16 Dec 13:45): what it touches, the
   assert.equal(changeTail(undefined, 'Declar', '2 minutes ago'), 'by Declar, 2 minutes ago')
   assert.equal(changeTail('version 3', 'you', 'just now', 'not published yet'), 'version 3 · by you, just now · not published yet')
 })
+
+// card 17 Dec 09:59, "Shared values, roles point to them": a fresh type scale writes each weight and size once and its
+// roles point at it, so Check (unchanged) finds no duplicates right after Apply, and every role reads as before
+test('a draft shares a weight or size that two roles hold: written once, the roles point at it', async () => {
+  const { shareDraftValues } = await import('../shared/check.ts')
+  const { resolveToken } = await import('../shared/system.ts')
+  const px = (value: number) => ({ type: 'dimension', value: { value, unit: 'px' } })
+  const token = (id: string, value: unknown) => ({ kind: 'token' as const, id, value })
+  const changes = [token('font.weight.largeTitle', { type: 'fontWeight', value: 700 }), token('font.weight.title', { type: 'fontWeight', value: 700 }),
+    token('font.weight.body', { type: 'fontWeight', value: 400 }), token('font.size.headline', px(17)), token('font.size.body', px(17)),
+    token('font.size.title', px(28)), token('font.size.caption', px(12))] as Parameters<typeof shareDraftValues>[1]
+  const duplicates = (list: typeof changes) => check(applyChanges(emptySystem('Draft'), list), []).findings.filter(f => f.kind === 'duplicate')
+  assert.ok(duplicates(changes).length >= 2)
+  const shared = shareDraftValues(emptySystem('Draft'), changes)
+  assert.deepEqual(duplicates(shared).map(f => f.title), [])
+  const before = applyChanges(emptySystem('Draft'), changes), after = applyChanges(emptySystem('Draft'), shared)
+  for (const key of Object.keys(before.tokens)) assert.deepEqual(resolveToken(after.tokens, key).value, before.tokens[key].value, key)
+  assert.deepEqual(after.tokens['font.weight.title'].value, '{font.weight.bold}')
+  assert.deepEqual(after.tokens['font.weight.largeTitle'].value, '{font.weight.bold}')
+  assert.deepEqual(after.tokens['font.size.body'].value, '{font.size.17}')
+  assert.deepEqual(after.tokens['font.weight.bold'].value, 700)
+  // A value no two roles share stays written out
+  assert.deepEqual(after.tokens['font.weight.body'].value, 400)
+})

@@ -6,7 +6,7 @@
 import { contrast, distance, toRgb, type DtcgColor, type Rgb } from './color.ts'
 import { readColor } from './css-tokens.ts'
 import { applyChanges, cssName, modesOf, resolveToken, valueIn, type Change, type Draft, type System, type Token } from './system.ts'
-import { isAlias } from './tokens.ts'
+import { isAlias, weightNumbers } from './tokens.ts'
 import { contrastPairs, highContrast } from './contrast.ts'
 
 export type Source = { path: string; text: string }
@@ -552,6 +552,50 @@ export function fixDraftContrast(system: System, changes: Change[]): Change[] {
       moved = true
     }
     if (!moved) break
+  }
+  return out
+}
+
+/** card 17 Dec 09:59, "Shared values, roles point to them": a draft Declar made writes a weight or a size that two of its
+ *  roles hold once, and the roles point at it, as Primer's primitives and DTCG aliases do, so Check (unchanged) finds no
+ *  duplicate right after Apply. Only what Check's duplicate rule flags in Typography: font weights, and sizes in px, among
+ *  tokens of one group (font.weight.title and font.weight.largeTitle). The shared token is named the way the group's names
+ *  already go: weights by their OpenType weight-class names (font.weight.bold), or by number when the group already names
+ *  weights by number (font.weight.700); sizes by their value (font.size.17). A token already in the system keeps its value and
+ *  the draft's roles point at it. Every role reads as before; a group it can't name, or whose name is taken, stays as it is. */
+const weightClass: Record<number, string> = { 100: 'thin', 200: 'extralight', 300: 'light', 400: 'regular', 500: 'medium', 600: 'semibold', 700: 'bold', 800: 'extrabold', 900: 'black' }
+export function shareDraftValues(system: System, changes: Change[]): Change[] {
+  const after = applyChanges(system, changes)
+  const drafted = new Set(changes.filter(change => change.kind === 'token' && change.value).map(change => change.id))
+  const groups = check(after, []).findings.filter(f => f.kind === 'duplicate' && f.area === 'Typography' && f.token && f.tokens?.length)
+  let out = changes
+  for (const finding of groups) {
+    const list = [finding.token!, ...finding.tokens!]
+    if (!list.some(key => drafted.has(key))) continue
+    const first = after.tokens[list[0]]
+    const parents = new Set(list.map(key => key.split('.').slice(0, -1).join('.')))
+    const parent = [...parents][0]
+    if (parents.size !== 1 || !parent) continue
+    let name: string | undefined
+    if (first.type === 'fontWeight') {
+      const weight = typeof first.value === 'number' ? first.value : weightNumbers[first.value as string]
+      const byNumber = Object.entries(after.tokens).some(([key, token]) => token.type === 'fontWeight' && key.startsWith(parent + '.') && /^[1-9]00$/.test(key.slice(parent.length + 1)))
+      name = weight === undefined ? undefined : byNumber ? String(weight) : weightClass[weight]
+    } else if (first.type === 'dimension' && /size/i.test(parent.split('.').pop() ?? '')) {
+      const size = first.value as { value: number; unit: string }
+      name = size.unit === 'px' && Number.isInteger(size.value) && size.value > 0 ? String(size.value) : undefined
+    }
+    if (!name) continue
+    const key = parent + '.' + name
+    // The shared value: a token the system already holds, else the one that already has the name, else a new token
+    const kept = list.find(item => !drafted.has(item)) ?? (list.includes(key) ? key : undefined)
+    if (!kept && after.tokens[key]) continue
+    const target = kept ?? key
+    if (!kept) out = [...out, { kind: 'token', id: key, value: { type: first.type, value: first.value, ...(first.modes ? { modes: first.modes } : {}) } } as Change]
+    // A role points at it in every mode, so it carries no values of its own per mode
+    const pointing = (token: Token) => { const { modes: _modes, ...rest } = token; void _modes; return { ...rest, value: '{' + target + '}' } }
+    out = out.map(change => change.kind === 'token' && change.value && change.id !== target && list.includes(change.id) && drafted.has(change.id)
+      ? { ...change, value: pointing(change.value as Token) } as Change : change)
   }
   return out
 }
