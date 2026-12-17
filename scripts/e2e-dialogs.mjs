@@ -105,7 +105,7 @@ try {
   // the list scrolls between the top items and Library
   for (let i = 1; i <= 11; i++) { const r = await fetch(url + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json', origin: url }, body: JSON.stringify({ path: join(home, 'Projects', 'repo-' + i) }) }); if (!r.ok) failures.push('Open repo-' + i + ': ' + await r.text()) }
   for (const height of [500, 900, 1200]) {
-    const nav = await browser.newPage({ viewport: { width: 1440, height } })
+    const nav = await browser.newPage({ viewport: { width: 1440, height }, fixed: true })
     const spots = async () => nav.evaluate(() => {
       const bar = document.querySelector('nav.d-side, nav.d-rail'), out = {}
       for (const icon of bar.querySelectorAll('svg, .d-av')) {
@@ -653,13 +653,16 @@ try {
       if (!await page.locator('.ob .obyou', { hasText: brief }).count()) failures.push('Typed brief' + (app ? ' (app)' : '') + ': your words aren’t your message')
       if (await page.locator('.ob .d-steps').count()) failures.push('Typed brief' + (app ? ' (app)' : '') + ': a setup-steps list shows')
       await page.waitForURL(/#\/p\//, { timeout: 15000 }).catch(() => failures.push('Typed brief' + (app ? ' (app)' : '') + ': never opened the project'))
-      if (!await page.locator('.d-you', { hasText: brief }).first().waitFor({ timeout: 8000 }).then(() => true, () => false)) failures.push('Typed brief' + (app ? ' (app)' : '') + ': the project conversation doesn’t start with your words')
+      // The stage is read first: the stand-in's draft lasts about a second
       // The working stage as drawn (sc-first-run-typed-working): centered, a 44 px source tile, the pills in a row
       const stage = await page.locator('.ws').waitFor({ timeout: 5000 }).then(() => page.evaluate(() => {
         const ws = document.querySelector('.ws'), tile = document.querySelector('.ws-src span'), pills = [...document.querySelectorAll('.ws-steps > span')]
         return { flex: getComputedStyle(ws).display, center: getComputedStyle(ws).alignItems, tile: Math.round(tile?.getBoundingClientRect().width ?? 0), rows: new Set(pills.map(p => Math.round(p.getBoundingClientRect().top))).size, meta: document.querySelector('.ws-meta')?.textContent }
       }), () => undefined)
       if (!stage || stage.flex !== 'flex' || stage.center !== 'center' || stage.tile !== 44 || stage.rows !== 1 || !/^From your description/.test(stage.meta || '')) failures.push('Typed brief' + (app ? ' (app)' : '') + ': the working stage isn’t styled as drawn ' + JSON.stringify(stage))
+      // Under 1120 the conversation stays folded and the rail's Conversation button carries the new-reply dot (sc-conversation-tablet)
+      if ((page.viewportSize()?.width ?? 1440) < 1120 && !await page.waitForFunction(() => !!document.querySelector('.d-rail .conv .cdot'), null, { timeout: 8000 }).then(() => true, () => false)) failures.push('Typed brief' + (app ? ' (app)' : '') + ': under 1120 the rail’s Conversation button has no new-reply dot (sc-conversation-tablet)')
+      if (!await page.locator('.d-you', { hasText: brief }).first().waitFor({ timeout: 8000 }).then(() => true, () => false)) failures.push('Typed brief' + (app ? ' (app)' : '') + ': the project conversation doesn’t start with your words')
       await page.close(); await stopped(server)
     }
     // An app picked (D107): the ways hold no "Skip for now", and Start blank lands on the empty Overview named after the app with

@@ -158,6 +158,8 @@ try {
   await page.waitForTimeout(500)
   const closedNext = await page.locator('.d-next').last().getByRole('button').allInnerTexts()
   expect(closedNext.join('|') === 'Publish|Open PR #3', 'sc-publish-closed: its buttons are ' + JSON.stringify(closedNext))
+  // Changes reads the pull request's state on its own fetch, which can land after the conversation's notice on a busy machine
+  await page.locator('.d-ph p', { hasText: 'closed, not merged' }).first().waitFor({ timeout: 10000 }).catch(() => {})
   expect(await headLine() === 'Version 2 · PR #3 closed, not merged', 'sc-publish-closed: Changes reads “' + await headLine() + '”')
   const closedRow = await page.locator('.chl .cst2').first().innerText().catch(() => '')
   expect(closedRow === 'Closed · PR #3', 'sc-publish-closed: the row reads “' + closedRow + '”')

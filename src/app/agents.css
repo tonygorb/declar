@@ -14,6 +14,8 @@
 .d-ph + .d-banner, .body > .d-banner { margin-bottom: 24px; }
 .arow .art { display: inline-flex; align-items: center; gap: 10px; }
 /* Compact windows: the state goes under the name, so neither is cut */
+/* An icon-only button keeps its square where the row is tight (Set up by hand was 22 by 28 at 768) */
+.arow .ah .xt { flex: none; }
 .phone .arow .ah { flex-wrap: wrap; row-gap: 8px; }
 .phone .arow .ah > .sp { display: none; }
 .phone .arow .ah .tx { order: 1; flex: 1 1 0; min-width: 0; }
