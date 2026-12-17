@@ -12,7 +12,7 @@ import type { Proposal } from '../shared/system.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { madeStandalone } from './home.ts'
 import { command } from './process.ts'
-import { getSettings, markPublished, publicationState, readSystem, savePublication, saveThread, setPublishedState, systemFile, threads, workspace } from './store.ts'
+import { assertNoOutsideEdit, getSettings, markPublished, publicationState, readSystem, savePublication, saveThread, setPublishedState, systemFile, threads, workspace } from './store.ts'
 
 const active = new Set<string>()
 const git = (cwd: string, ...args: string[]) => command('git', args, cwd, 45000)
@@ -112,6 +112,7 @@ async function versionOne(repo: Repo): Promise<PublishFile[]> {
 /** D073 (frame publish-new-repo): creates owner/name on GitHub with your gh sign-in, Private unless you pick Public, commits the
  *  folder as version 1 on main and pushes it. Later changes open pull requests, as usual. */
 export async function publishNewRepo(repo: Repo, input: { owner: string; name: string; visibility: 'private' | 'public'; digest: string; thread?: string }) {
+  assertNoOutsideEdit(repo)
   if (active.has(repo.id)) throw new Error('Publish is already running for this project.')
   active.add(repo.id)
   try {
@@ -360,6 +361,8 @@ function body(items: Proposal[], files: PublishFile[]) {
 
 /** Opens a draft pull request with every applied change, or adds them to Declar's open one (mode "update"). */
 export async function publish(repo: Repo, input: { title: string; digest: string; mode: 'new' | 'update'; update?: boolean; thread?: string }, lead = '') {
+  // An edit to the system file Declar didn't make is reviewed before anything goes out (fix 2)
+  assertNoOutsideEdit(repo)
   if (active.has(repo.id)) throw new Error('Publish is already running for this project.')
   active.add(repo.id)
   const started = Date.now()

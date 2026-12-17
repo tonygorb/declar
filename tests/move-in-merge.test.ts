@@ -12,6 +12,9 @@ process.env.HOME = join(root, 'home')
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 mkdirSync(process.env.HOME, { recursive: true })
 const store = await import('../server/store.ts')
+
+// A file this test writes by hand is an edit made outside Declar (fix 2): keep it, as a person's Apply would
+const keepOnDisk = (r: Parameters<typeof store.readSystem>[0]) => { store.readSystem(r); const edit = store.workspace(r).proposals.find(p => p.status === 'pending' && p.outside); if (edit) store.decideProposal(r, edit.id, 'apply') }
 const merge = await import('../server/merge.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
 
@@ -89,6 +92,7 @@ test('Move in onto an app with tokens drafts the change there; the system leaves
   const home = await import('../server/home.ts')
   const system = store.getRepo(createBlank({ path: join(root, 'my-system') }).repo.path)
   writeFileSync(join(system.path, '.declar', 'system.json'), JSON.stringify(incoming, null, 2))
+  keepOnDisk(system)
   const target = app('site', ':root {\n  --page: #FFFFFF;\n}\n')
   const state = await home.moveIn(system, target.path)
   const change = state.moving!.change!

@@ -9,6 +9,9 @@ import { after, test } from 'node:test'
 const root = mkdtempSync(join(tmpdir(), 'declar-harness-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 const store = await import('../server/store.ts')
+
+// A file this test writes by hand is an edit made outside Declar (fix 2): keep it, as a person's Apply would
+const keepOnDisk = (r: Parameters<typeof store.readSystem>[0]) => { store.readSystem(r); const edit = store.workspace(r).proposals.find(p => p.status === 'pending' && p.outside); if (edit) store.decideProposal(r, edit.id, 'apply') }
 const { stopped } = await import('../server/composer.ts')
 const { systemTool, stepOf } = await import('../server/tools.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -66,6 +69,7 @@ test('read_source reads a component’s file from the repo, and never a file out
     const data = JSON.parse(readFileSync(file, 'utf8'))
     data.components.button.source = source
     writeFileSync(file, JSON.stringify(data, null, 2) + '\n')
+    keepOnDisk(repo)
     assert.throws(() => systemTool(repo, 'read_source', { id: 'button' }, {}), /isn’t|names no file/, source)
   }
 })
