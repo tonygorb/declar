@@ -282,9 +282,10 @@ function App() {
   const news = folded && !convOpen && saidSeen[projectId] !== undefined && said > saidSeen[projectId]
   // Laid over the page (under 1120), the conversation folds away when something in it opens a page (Review, a token, Apply's
   // result), so that page shows: a drawer (build questions 16 Dec 23:50, sc-conversation-tablet)
+  // Only a page opened by a click in the conversation folds it: a page the page itself opens leaves it as it is
   const at = location.hash
-  const lastAt = useRef(at)
-  useEffect(() => { if (lastAt.current !== at) { lastAt.current = at; if (folded) setConvOpen(false) } }, [at, folded])
+  const lastAt = useRef(at), convClick = useRef(0)
+  useEffect(() => { if (lastAt.current !== at) { lastAt.current = at; if (folded && Date.now() - convClick.current < 8000) { convClick.current = 0; setConvOpen(false) } } }, [at, folded])
   const [phoneTab, setPhoneTab] = useState<'conv' | 'page'>('page')
   const [sheet, setSheet] = useState(false)
   // D069, The page and Declar's work. While a run works, any move of the page counts: another place (area, view, entry),
@@ -729,7 +730,7 @@ function App() {
       else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} onChanged={setWorkspace}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
       else if (area === 'changes' && entry && (isPlainChange(entry) || (entry.origin?.kind === 'references' && entry.status !== 'pending'))) page = <>{bar}<ChangePage you={profile.name} workspace={workspace} proposal={entry} fromCheck={!!checker.run?.fixes[entry.id] || entry.author === 'Declar' && !!checker.run?.findings.some(f => f.kind === 'contrast' && !!f.token && entry.changes.some(c => c.kind === 'token' && c.id === f.token))} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}
-        onPublish={workspace.initialized && !sample && !allMerged(workspace) && entry.published?.state !== 'merged' ? () => setOverlay('publish') : undefined}
+        onPublish={workspace.initialized && !sample && !isPublic && !allMerged(workspace) && entry.published?.state !== 'merged' ? () => setOverlay('publish') : undefined}
         onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
       else if (area === 'changes' && !route.entry) page = <>{bar}<ChangesPage workspace={workspace} checks={checker.label} /></>
       else if (area === 'changes' && entry?.origin?.kind === 'move-in') page = <>{bar}<MoveInChange workspace={workspace} proposal={entry} onDecide={decide(entry.id)} onChanged={setWorkspace}
@@ -783,7 +784,7 @@ function App() {
       screen = compact
         ? <PhoneShell tab={phoneTab} onTab={setPhoneTab} account={account} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} sheet={sheet} onSheet={setSheet}
             side={sideFor('', project?.id)} over={projectOver}>{phoneTab === 'conv' ? <div className="fill">{left}</div> : <div className="ppane">{page}</div>}</PhoneShell>
-        : <div className={convOpen ? 'conv-open' : ''} style={{ display: 'contents' }}><ProjectShell rail={rail} left={left} over={projectOver}>{page}</ProjectShell></div>
+        : <div className={convOpen ? 'conv-open' : ''} style={{ display: 'contents' }} onClickCapture={e => { if (convOpen && (e.target as HTMLElement).closest('.shell > .left')) convClick.current = Date.now() }}><ProjectShell rail={rail} left={left} over={projectOver}>{page}</ProjectShell></div>
     }
   } else {
     const on = route.page === 'home' ? 'home' : route.page === 'projects' || route.page === 'trash' ? 'projects' : route.page === 'library' ? 'library' : ''

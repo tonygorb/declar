@@ -40,7 +40,10 @@ for (let i = 0; i < 50; i++) { try { await fetch(url + '/api/boot'); break } cat
 const sizes = [[1440, 900], [1280, 720], [1280, 595], [1024, 768], [390, 844], [844, 390]]
 const dialogs = {
   'Clone from GitHub': async page => { await page.getByText('Start from GitHub').first().click(); await page.locator('.np-o').nth(40).waitFor({ timeout: 8000 }) },
-  'New project': async page => { await page.getByRole('button', { name: /^New project/ }).first().click() },
+  // A phone's Home has no New project button (sc-phone-home): Projects' New project card opens it there
+  'New project': async page => { const button = page.getByRole('button', { name: /^New project/ }).first()
+    if (!await button.isVisible()) { await page.goto(url + '/#/projects'); await page.waitForTimeout(800) }
+    await button.click() },
   'Start blank': async page => { await page.getByText('Start blank').first().click() },
   'Add color token': async page => { await page.goto(url + '/#/p/' + seeded + '/color/tokens'); await page.waitForTimeout(800)
     // On phones a page has no toolbar (phone frames), so the dialog has no way in there
