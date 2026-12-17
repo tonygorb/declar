@@ -1,6 +1,7 @@
 // Check's run (D042), shared by the server and the browser demo: the steps, the run they make, and what Declar says about it.
 import { check, checkSteps, fixAllDraft, joinSteps, unsteppedAreas, type Area, type CheckResult, type CheckStep, type Finding, type Source } from './check.ts'
-import { applyChanges, type Proposal, type System } from './system.ts'
+import { applyChanges, modesOf, type Proposal, type System } from './system.ts'
+import { failingExamples } from './contrast.ts'
 
 export type CheckRun = CheckResult & { at: string; seconds: number; revision: string; version: number; thread?: string; fixes: Record<string, Finding>
   /** The last Fix all change (D112) and the findings it fixes: their rows read Review fix while it is pending */ fixAll?: { proposal: string; findings: string[] }
@@ -147,6 +148,15 @@ export function contrastFails(findings: Finding[], modes: string[] = []) {
   // Findings, not failing pairs, as Check counts them (16 Dec 22:28): "1 contrast finding in Dark dimmed"
   const n = of.length
   return n.toLocaleString('en-US') + ' ' + (n === 1 ? 'contrast finding' : 'contrast findings') + (inModes.length === 1 && modes.length > 1 ? (n > 1 ? ', all' : '') + ' in ' + inModes[0] : '')
+}
+/** The sentence a draft's reply ends with when contrast fails (build questions, 13 Dec 11:55): it counts findings as Check and
+ *  the Checked it line do, one per token (D100; QA 17 Dec: "9 pairs fail" then "3 contrast findings"), and names the lowest
+ *  pairs, three at most. Nothing when Check finds none. */
+export function draftContrastNote(system: System) {
+  const findings = check(system, [], { only: { areas: ['Contrast'] } }).findings.filter(f => f.kind === 'contrast')
+  if (!findings.length) return ''
+  const examples = failingExamples(system)
+  return contrastFails(findings, modesOf(system)) + (examples.length ? (findings.length === 1 && examples.length === 1 ? ': ' : ', for example ') + examples.join('; ') : '') + '. Apply stays on; Color › Contrast lists them.'
 }
 /** Once per reply, for a system that carries its own contrast pairs (design, 14 Dec 01:47) */
 export const oracleLine = (oracle?: { name: string; pairs: number }) => oracle ? 'Checked against ' + oracle.name + '’s own ' + oracle.pairs.toLocaleString('en-US') + ' contrast pairs.' : ''

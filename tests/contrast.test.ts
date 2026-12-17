@@ -86,7 +86,7 @@ test('pairs are measured in every mode, following aliases and mode values', () =
 // The pairs Contrast checks (build questions "Contrast pairs", answered 13 Dec 19:35): one function for the Contrast view, Check
 // and the references draft
 test('Contrast pairs by role: text on surfaces, on-tokens on the fills they name, never a same-value pair', async () => {
-  const { contrastNote } = await import('../shared/contrast.ts')
+  const { draftContrastNote: contrastNote } = await import('../shared/check-run.ts')
   const { applyChanges } = await import('../shared/system.ts')
   const color = (hex: string) => ({ type: 'color' as const, value: hexColor(hex), description: '' })
   // The references draft of b1-rerun-02fd62c, in its own names

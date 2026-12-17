@@ -172,10 +172,11 @@ test("Declar's own system holds the design's tokens in Light and Dark", () => {
 })
 
 test('a draft’s reply names the pairs that fail contrast, lowest first, and nothing when all pass', async () => {
-  const { contrastNote, contrastPairs } = await import('../shared/contrast.ts')
+  const { contrastPairs } = await import('../shared/contrast.ts')
+  const { draftContrastNote: contrastNote } = await import('../shared/check-run.ts')
   const failing = contrastPairs(starterSystem).filter(pair => Object.values(pair.modes).some(m => m && !m.pass))
   const note = contrastNote(starterSystem)
-  if (failing.length) assert.match(note, /fail contrast.* is \d\.\d, below (4\.5 for text|3 for a focus ring)\. Apply stays on; Color › Contrast lists them\.$/)
+  if (failing.length) assert.match(note, /contrast findings?.* is \d\.\d, below (4\.5 for text|3 for a focus ring)\. Apply stays on; Color › Contrast lists them\.$/)
   const passing = { ...starterSystem, tokens: Object.fromEntries(Object.entries(starterSystem.tokens).filter(([key]) => !failing.some(p => p.fg === key))) }
   assert.equal(contrastNote(passing), '')
 })
