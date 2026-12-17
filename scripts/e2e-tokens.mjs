@@ -148,17 +148,28 @@ try {
         else await page.mouse.click(600, 120)
         await panel.waitFor({ state: 'detached' }); await page.mouse.move(5, 5); await page.waitForTimeout(250)
       }
+      const windowFill = await page.evaluate(() => { const d = document.createElement('div'); d.style.background = 'var(--window)'; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c })
+      const marked = async (key, how) => { await page.mouse.move(5, 5); await page.waitForTimeout(150); const l = await look(key); expect(l.sel && l.bg === windowFill, at('sc-entry-edit: while the panel is open (' + how + ') ' + key + ' keeps the selected fill, ' + JSON.stringify(l))) }
+      await rowOf('action.soft').dblclick(); await panel.waitFor(); await marked('action.soft', 'double-click')
+      // Another token opened while the panel is open takes the fill
+      // (its … sits under the panel on a 1440 window, so the row's right-click menu opens it, as a person would)
+      await rowOf('action.primary').click({ button: 'right', position: { x: 40, y: 10 } })
+      await page.locator('.d-menu .it', { hasText: 'Edit' }).first().click()
+      await panel.waitFor(); await marked('action.primary', 'switched')
+      expect(!(await look('action.soft')).sel, at('sc-entry-edit: switching moves the fill off action.soft'))
+      await closedBy('x')
+      expect(!(await look('action.primary')).sel, at('sc-entry-edit close: after X action.primary is plain'))
       await rowOf('action.soft').dblclick(); await panel.waitFor(); await closedBy('x')
       let seen = await look('action.soft')
       expect(seen.bg === plain.bg && seen.more === '0' && !seen.sel, at('sc-entry-edit close: after X the row looks untouched, ' + JSON.stringify([seen, plain])))
       await rowOf('action.soft').hover(); await rowOf('action.soft').getByRole('button', { name: 'More for action.soft' }).click()
-      await page.locator('.d-menu .it', { hasText: 'Edit' }).first().click(); await panel.waitFor(); await closedBy('outside')
+      await page.locator('.d-menu .it', { hasText: 'Edit' }).first().click(); await panel.waitFor(); await marked('action.soft', 'the … menu'); await closedBy('outside')
       seen = await look('action.soft')
       expect(seen.bg === plain.bg && seen.more === '0' && !seen.sel, at('sc-entry-edit close: after a click outside the row looks untouched, ' + JSON.stringify([seen, plain])))
       await rowOf('action.soft').focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab')
-      await page.keyboard.press('e'); await panel.waitFor(); await page.keyboard.press('Escape'); await panel.waitFor({ state: 'detached' }); await page.waitForTimeout(250)
+      await page.keyboard.press('e'); await panel.waitFor(); { const l = await look('action.soft'); expect(l.sel, at('sc-entry-edit: while the panel is open (keyboard) the row is selected')) } await page.keyboard.press('Escape'); await panel.waitFor({ state: 'detached' }); await page.waitForTimeout(250)
       const back = await rowOf('action.soft').evaluate(r => ({ focused: document.activeElement === r, visible: r.matches(':focus-visible'), ring: getComputedStyle(r).boxShadow }))
-      expect(back.focused && back.visible && /inset/.test(back.ring), at('sc-entry-edit close: Esc puts focus back on the row with its ring, ' + JSON.stringify(back)))
+      expect(!(await look('action.soft')).sel && back.focused && back.visible && /inset/.test(back.ring), at('sc-entry-edit close: Esc puts focus back on the row with its ring, ' + JSON.stringify(back)))
     }
 
     if (width === 390) {

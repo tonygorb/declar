@@ -44,7 +44,7 @@ export const copy = (text: string) => { void navigator.clipboard?.writeText(text
 
 // ---------- The panel table (system.ptable): a block per group, the mode names over their columns, no header row (D022)
 export type Cells = { key: string; cells: ReactNode[]; removed?: boolean }
-export type TableProps = { cols: string; labels: string[]; groups: { name: string; rows: Cells[]; labels?: string[] }[]; selected?: string; onSelect?: (key: string) => void
+export type TableProps = { /** The token the panel is editing: its row keeps the selected fill until the panel closes (17 Dec 12:34) */ editing?: string; cols: string; labels: string[]; groups: { name: string; rows: Cells[]; labels?: string[] }[]; selected?: string; onSelect?: (key: string) => void
   onEdit?: (key: string) => void; menu?: (key: string, close: () => void) => ReactNode; empty?: ReactNode }
 /** A token's name in a table: on a phone a long name wraps, after a ".", "-" or "/" first, never cut (design thread, 13 Dec) */
 export function TokenName({ text }: { text: string }) {
@@ -53,7 +53,7 @@ export function TokenName({ text }: { text: string }) {
   return <>{parts.map((part, i) => <Fragment key={i}>{part}{i < parts.length - 1 && <wbr />}</Fragment>)}</>
 }
 
-export function Table({ cols, labels, groups, selected, onSelect, onEdit, menu, empty }: TableProps) {
+export function Table({ cols, labels, groups, selected, editing, onSelect, onEdit, menu, empty }: TableProps) {
   const [open, setOpen] = useState('')
   // Where a right-click or long-press opened the row's menu; none when its … did (build questions 16 Dec 21:50)
   const [at, setAt] = useState<{ x: number; y: number }>()
@@ -75,7 +75,7 @@ export function Table({ cols, labels, groups, selected, onSelect, onEdit, menu, 
   return <div className="pt" style={{ '--cols': cols } as CSSProperties}>{groups.map(group => <Fragment key={group.name}>
     {group.name && <div className="gh"><span>{group.name}<small>{group.rows.length}</small></span>{(group.labels ?? labels).map((label, i) => <span className="hl" key={i}>{label}</span>)}</div>}
     {group.rows.map(row => {
-      const sel = selected === row.key
+      const sel = selected === row.key || editing === row.key
       return <div key={row.key} className={cx('tr', sel && 'sel')} tabIndex={onSelect ? 0 : undefined} role={onSelect ? 'button' : undefined} aria-pressed={onSelect ? sel : undefined}
         onClick={onSelect ? () => onSelect(row.key) : undefined} onKeyDown={onSelect ? event => keys(event, row.key) : undefined}
         onDoubleClick={onEdit ? () => onEdit(row.key) : undefined} title={onEdit ? 'Double-click to edit' : undefined} {...(menu && !compact ? rowMenu(row.key) : {})}>
