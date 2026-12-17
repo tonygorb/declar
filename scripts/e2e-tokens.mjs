@@ -81,21 +81,48 @@ try {
       expect(menu.items.join('|') === 'Edit E|Copy value|—|Remove token' && menu.red === danger, at('sc-color-token-menu: the menu ' + JSON.stringify(menu)))
       expect(await row.evaluate(r => getComputedStyle(r).backgroundColor) === hover, at('sc-color-token-menu: the row keeps its hover fill while the menu is open'))
 
+      // The token panel (QA batch 1, approved 17 Dec; sc-entry-edit, -picker, -picker-custom, sc-entry-saved, sc-entry-publish)
       step = 'sc-entry-edit'
+      const table = () => page.locator('.pt').first().evaluate(t => { const r = t.getBoundingClientRect(); return [r.x, r.width].map(Math.round).join() })
+      const before = await table()
       await page.locator('.d-menu .it', { hasText: 'Edit' }).first().click()
-      const dark = page.getByLabel('Dark', { exact: true }).last()
-      await dark.fill('#333E66')
-      await page.getByRole('button', { name: 'Save as change' }).click()
-      await page.getByRole('heading', { name: 'Edit action.soft' }).waitFor()
-      step = 'sc-change-edit-token'
-      expect(await rowText() === 'Dark: #2C3555 → #333E66 · Light unchanged', at('sc-change-edit-token: the row reads ' + JSON.stringify(await rowText())))
-      expect((await swatches()).join() === '12,12', at('sc-change-edit-token: a 12px swatch before each color, ' + (await swatches()).join()))
-      await tokens()
-      const kept = await page.locator('.pt .tr', { has: page.locator('[title="action.soft"]') }).first().innerText()
-      // Under 900px the table shows a pending edit inline, old struck through then new (33b95e8); wider, only the old value
-      const inline = page.viewportSize().width < 900
-      const struck = await page.locator('.pt .tr', { has: page.locator('[title="action.soft"]') }).first().locator('s, del, .rm, [style*="line-through"]').count()
-      expect(/2C3555/i.test(kept) && (inline ? /333E66/i.test(kept) : !/333E66/i.test(kept)), at('sc-entry-edit: the table keeps the old value until applied, ' + JSON.stringify(kept) + (inline ? ' (inline pending under 900px, ' + struck + ' struck)' : '')))
+      const panel = page.locator('.dock [data-te]')
+      await panel.waitFor()
+      const box = await panel.evaluate(p => { const r = p.getBoundingClientRect(); return { top: Math.round(r.top), right: Math.round(innerWidth - r.right), bottom: Math.round(innerHeight - r.bottom), width: Math.round(r.width),
+        head: p.querySelector('.top b').textContent, secs: [...p.querySelectorAll('[data-sec]')].map(s => [...s.querySelectorAll('[data-r] > span:first-child, [data-h]')].map(e => e.textContent).join('/')) } })
+      expect(box.top === 8 && box.right === 8 && box.bottom === 8 && box.width === 320 && box.head === 'Edit token', at('sc-entry-edit: the panel is fixed 8px from top, right and bottom, 320 wide, ' + JSON.stringify(box)))
+      expect(box.secs.join('|') === 'Name/Description|Values/Light/Dark|CSS', at('sc-entry-edit: Name and Description, Values per mode, CSS, ' + JSON.stringify(box.secs)))
+      expect(await table() === before, at('sc-entry-edit: the page doesn’t move, ' + before + ' then ' + await table()))
+      step = 'sc-entry-edit-picker'
+      await panel.getByRole('button', { name: 'Pick a color for Dark' }).click()
+      const picker = page.locator('[data-cp]')
+      await picker.waitFor()
+      const placed = await page.evaluate(() => { const c = document.querySelector('[data-cp]').getBoundingClientRect(), p = document.querySelector('.dock [data-te]').getBoundingClientRect()
+        const f = document.querySelector('.dock [data-te] button[aria-label="Pick a color for Dark"]').parentElement.getBoundingClientRect()
+        return { gap: Math.round(p.left - c.right), top: Math.round(c.top - f.top), width: Math.round(c.width), tabs: [...document.querySelectorAll('[data-cp] .d-tabs button')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '')).join() } })
+      expect(placed.gap === 8 && placed.top === 0 && placed.width === 248 && placed.tabs === 'Colors*,Custom', at('sc-entry-edit-picker: to the left, 8px apart, level with the value, Colors first, ' + JSON.stringify(placed)))
+      expect(await picker.locator('[data-cpr]', { hasText: 'action.primary' }).count() === 1 && await picker.locator('[data-cpr]', { hasText: 'action.soft' }).count() === 0, at('sc-entry-edit-picker: the system’s colors, not the token itself'))
+      step = 'sc-entry-edit-picker-custom'
+      await picker.getByRole('tab', { name: 'Custom' }).click()
+      expect(await picker.locator('[data-sq]').count() === 1 && await picker.locator('[data-bar]').count() === 2 && (await picker.getByLabel('Hex').inputValue()) === '2C3555', at('sc-entry-edit-picker-custom: square, hue, opacity and the hex, ' + await picker.getByLabel('Hex').inputValue()))
+      await page.keyboard.press('Escape'); await picker.waitFor({ state: 'detached' })
+      expect(await panel.count() === 1, at('sc-entry-edit-picker: Esc closes the picker, not the panel'))
+      step = 'sc-entry-saved'
+      await panel.getByLabel('Dark', { exact: true }).fill('#333E66')
+      await panel.getByRole('button', { name: 'Save', exact: true }).click()
+      await panel.waitFor({ state: 'detached' })
+      const toastLine = page.locator('.d-toast', { hasText: 'Saved' })
+      await toastLine.waitFor()
+      expect((await toastLine.innerText()).replace(/\s+/g, ' ').trim() === 'Saved action.soft · not published yet Undo', at('sc-entry-saved: the toast reads ' + JSON.stringify(await toastLine.innerText())))
+      const valueIn = () => page.locator('.pt .tr', { has: page.locator('[title="action.soft"]') }).first().innerText()
+      expect(/333E66/i.test(await valueIn()), at('sc-entry-saved: the row shows the new value, ' + JSON.stringify(await valueIn())))
+      const listed = await (await fetch(url + '/api/workspace/' + id + '/publish')).json()
+      expect(listed.title === 'action.soft in Dark' && listed.proposals.length === 1, at('sc-entry-publish: Publish lists the saved edit, ' + JSON.stringify([listed.title, listed.proposals.length])))
+      await toastLine.getByRole('button', { name: 'Undo' }).click()
+      await page.waitForTimeout(1200)
+      expect(/2C3555/i.test(await valueIn()) && !/333E66/i.test(await valueIn()), at('sc-entry-saved: Undo puts the value back, ' + JSON.stringify(await valueIn())))
+      const after = await (await fetch(url + '/api/workspace/' + id + '/publish')).json()
+      expect(after.proposals.length === 0, at('sc-entry-saved: after Undo nothing is left to publish, ' + after.proposals.length))
     }
 
     if (width === 390) {

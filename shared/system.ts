@@ -132,6 +132,8 @@ export type Proposal = Draft & {
         added: string[]; left: string[]; imported?: string; roles: 'done' | 'skipped' | 'running' }
   // When it was applied or rejected; the pull request it went out in (Publish); the applied change it reverts (Revert)
   decided?: string
+  /** A person's own edits saved from the token panel, applied at once; saves in a row join this one version (sc-entry-saved) */
+  own?: true
   published?: { number: number; url: string; state: 'open' | 'merged' | 'closed'; branch?: string }
   revertOf?: string
   /** Lines for the pull request's description, not the code (sc-publish-update): "Font sizes: left for later, no tokens yet".

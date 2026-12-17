@@ -65,7 +65,7 @@ function withValues(base: Token, system: Pick<System, 'modes'>, values: Record<s
 }
 
 /** What changed, in a line: `action.focus Dark: {action.primary} to #3452E2`. */
-function summary(key: string, before: Token, after: Token, system: System) {
+export function summary(key: string, before: Token, after: Token, system: System) {
   const lines: string[] = []
   for (const mode of modesOf(system).length ? modesOf(system) : ['']) {
     const a = valueToText(before, mode || undefined), b = valueToText(after, mode || undefined)
@@ -76,7 +76,29 @@ function summary(key: string, before: Token, after: Token, system: System) {
   return lines.join('\n')
 }
 
-export type TokenEdit = { description: string; values: Record<string, string> }
+export type TokenEdit = { description: string; values: Record<string, string>
+  /** A shadow's or a text style's fields, as its Add dialog has them, keyed by mode as `values` (sc-elevation-edit) */ parts?: Record<string, Record<string, string>> }
+
+/** The fields of a one-layer shadow or a text style as they are typed, references as {name}; undefined for any other value */
+export function partsOf(token: Token, mode?: string): Record<string, string> | undefined {
+  const fields = token.type === 'shadow' ? shadowParts : token.type === 'typography' ? typographyParts : undefined
+  const value = valueIn(token, mode) as Record<string, unknown> | unknown[] | string
+  if (!fields || typeof value !== 'object' || Array.isArray(value)) return undefined
+  return Object.fromEntries(fields.map(([part, , type]) => [part, value[part] === undefined ? '' : valueText(type, value[part], key => '{' + key + '}')]))
+}
+
+/** A shadow or text style from its typed fields; a field left as it was keeps its exact value */
+function fromParts(token: Token, mode: string | undefined, typed: Record<string, string>) {
+  const fields = token.type === 'shadow' ? shadowParts : typographyParts
+  const now = valueIn(token, mode) as Record<string, unknown>, shown = partsOf(token, mode) ?? {}
+  const value: Record<string, unknown> = {}
+  for (const [part, label, type] of fields) {
+    const text = (typed[part] ?? '').trim()
+    if (text === shown[part]) { if (now[part] !== undefined) value[part] = now[part]; continue }
+    try { value[part] = parseValue(type, text) } catch (error) { fail(label + ': ' + (text ? (error as Error).message : 'enter a value or a token.')) }
+  }
+  return value
+}
 
 /**
  * The draft for editing a token. `values` holds the text in each mode, keyed by mode name ('' when the system has no modes).
@@ -95,7 +117,14 @@ export function editTokenDraft(system: System, key: string, edit: TokenEdit): Dr
       try { values[mode] = parseValue(before.type, text) } catch (error) { fail((mode ? mode + ': ' : '') + (error as Error).message) }
     }
   }
-  const after = isEditable(before.type)
+  // A shadow takes a value per mode, a text style one for every mode, each from its Add dialog's fields
+  const composite = !!edit.parts && !!partsOf(before)
+  if (composite) for (const mode of before.type === 'typography' || !before.modes || !Object.keys(before.modes).length ? [modesOf(system)[0] ?? ''] : modesOf(system).length ? modesOf(system) : ['']) {
+    const typed = edit.parts![mode]
+    if (typed && Object.values(typed).some(text => text.trim())) values[mode] = fromParts(before, mode || undefined, typed)
+    else if (mode === (modesOf(system)[0] ?? '')) values[mode] = valueIn(before)
+  }
+  const after = isEditable(before.type) || composite
     ? withValues({ ...before, description: edit.description.trim() }, system, values)
     : { ...before, description: edit.description.trim() }
   if (same(after, before)) return undefined

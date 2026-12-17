@@ -4,10 +4,11 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { applyChanges, cardColors, emptySystem, type Change, makeProposal, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
+import { applyChanges, cardColors, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, initialOf, providers, versionOf, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import { formatLike } from './format.ts'
+import { summary as editSummary, valueToText } from '../shared/edits.ts'
 import { describe, revertDraft, summaryText } from '../shared/changes.ts'
 
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
@@ -360,6 +361,53 @@ export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reje
     if (item.status === 'applied') saveVersion(repo)
   })
   return workspace(repo)
+}
+
+/** A person's own edit from the token panel (QA batch 1, 17 Dec; sc-entry-saved): applied at once, no review. Saves in a row,
+ *  with no other change applied between, join one version by that person, so many quick tweaks are one version and one pull
+ *  request; each token keeps the value from before the version, and a token back at that value leaves it. `undo` is the draft
+ *  that puts this save back. */
+export function saveOwnEdit(repo: Repo, input: unknown, author: string) {
+  return withLock(area(repo, 'system.lock'), () => {
+    const source = workspace(repo)
+    assertCanonicalPath(repo)
+    const item = makeProposal(input, source.system, source.revision, author)
+    const undo = { title: 'Undo ' + item.title, rationale: 'Put back.', changes: item.changes.map((change, i) => ({ ...change, value: item.before[i] })) as Change[] }
+    const all = proposals(repo)
+    const at = (p: Proposal) => p.decided ?? p.created
+    const latest = all.filter(p => p.status === 'applied' && p.base !== 'empty').sort((a, b) => at(b).localeCompare(at(a)))[0]
+    const joins = latest?.own && latest.author === author && !latest.published
+    const key = (change: Change) => change.kind + '|' + ('id' in change ? change.id : '')
+    const changes: Change[] = joins ? [...latest.changes] : [], before: Proposal['before'] = joins ? [...latest.before] : []
+    item.changes.forEach((change, i) => {
+      const index = changes.findIndex(other => key(other) === key(change))
+      if (index < 0) { changes.push(change); before.push(item.before[i]) } else changes[index] = change
+    })
+    // A token back at the value it had before the version leaves the version
+    const kept = changes.map((change, i) => JSON.stringify(change.value) !== JSON.stringify(before[i]))
+    const version = { changes: changes.filter((_, i) => kept[i]), before: before.filter((_, i) => kept[i]) }
+    const updated: System = applyChanges(source.system, item.changes)
+    const text = formatLike(updated, readSource(repo).raw)
+    const id = joins ? latest.id : item.id
+    const rest = all.filter(p => p.id !== id)
+    const titled = ownTitle(source.system, version.changes, version.before)
+    const next: Proposal | undefined = version.changes.length ? { ...(joins ? latest : item), ...titled, ...version, id, status: 'applied', own: true, decided: new Date().toISOString(), appliedRevision: digest(text) } : undefined
+    write(area(repo, 'proposals.json'), next ? [next, ...rest] : rest)
+    writeText(join(repo.path, systemFile), text)
+    if (next) saveVersion(repo)
+    return { version: next?.id, undo }
+  })
+}
+function ownTitle(system: System, changes: Change[], before: Proposal['before']) {
+  const ids = changes.map(change => (change as { id?: string }).id ?? change.kind)
+  const lines = changes.map((change, i) => change.kind === 'token' && before[i] && change.value ? editSummary(change.id, before[i] as Token, change.value as Token, system) : '').filter(Boolean)
+  const rationale = lines.join('\n') || 'Edited ' + ids.join(', ') + '.'
+  if (ids.length !== 1) return { title: ids[0] + ' and ' + (ids.length - 1) + ' more token' + (ids.length > 2 ? 's' : ''), rationale }
+  // One token: its name, and the mode when only one mode changed (sc-entry-publish: "action.soft in Dark")
+  const was = before[0] as Token | null, now = changes[0].value as Token | null
+  const modes = modesOf(system)
+  const moved = was && now && modes.length > 1 ? modes.filter(mode => valueToText(now, mode) !== valueToText(was, mode)) : []
+  return { title: ids[0] + (moved.length === 1 ? ' in ' + moved[0] : ''), rationale }
 }
 
 // Undo a Reject (the folded card's Undo): the change is pending again, as it was drafted.

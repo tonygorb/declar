@@ -103,6 +103,15 @@ export const api = {
   connections: (): Promise<Connections> => request('/api/connections'),
   profile: (profile: Profile): Promise<Profile> => request('/api/profile', profile),
   threads: (repo: string): Promise<Thread[]> => local(repo) ? Promise.resolve(exampleThreads) : request(scope(repo) + '/threads'),
+  /** Save from the token panel: applied at once; `undo` puts it back (sc-entry-saved) */
+  ownEdit: async (repo: string, input: Draft): Promise<{ version?: string; undo: Draft }> => {
+    if (!local(repo)) return request(scope(repo) + '/own-edit', input)
+    // The example in the browser keeps no versions: the edit is applied, and Undo applies the values from before
+    const state = example()
+    const item = makeProposal(input, state.system, state.revision, readBrowser('declar-profile', defaultProfile).name)
+    state.system = applyChanges(state.system, item.changes); state.revision = crypto.randomUUID(); saveExample(state)
+    return { undo: { title: 'Undo ' + item.title, rationale: 'Put back.', changes: item.changes.map((change, i) => ({ ...change, value: item.before[i] })) as Draft['changes'] } }
+  },
   draft: async (repo: string, input: Draft) => {
     if (!local(repo)) return request<Workspace['proposals'][number]>(scope(repo) + '/draft', input)
     const state = example()

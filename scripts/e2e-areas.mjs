@@ -92,6 +92,23 @@ try {
       expect(grid.heads.join() === '100,500,900' && grid.red[0] === blank && grid.red[1] === 'I' && grid.red[2] === blank, at('sc-color-ramps-partial: red draws empty squares at 100 and 900, ' + JSON.stringify(grid)))
     }
 
+    // sc-elevation-edit (QA batch 1, approved 17 Dec): a shadow is edited by its Add dialog's fields, X, Y, Blur, Spread, Color
+    if (width === 1440) {
+      step = 'sc-elevation-edit'
+      await page.goto(url + '/#/p/' + id + '/elevation'); await page.waitForTimeout(1000)
+      await page.locator('.ovg2 button.ovk', { hasText: 'elevation.9' }).click()
+      const panel = page.locator('.dock [data-te]'); await panel.waitFor()
+      const labels = await panel.locator('[data-sec]').nth(1).locator('[data-h], [data-r] > span:first-child').allInnerTexts()
+      expect(labels.join('/') === 'Value/X/Y/Blur/Spread/Color' && (await panel.getByLabel('Blur', { exact: true }).inputValue()) === '60px', at('sc-elevation-edit: the Add dialog’s fields, ' + JSON.stringify(labels)))
+      await panel.getByLabel('Blur', { exact: true }).fill('24px')
+      await panel.getByRole('button', { name: 'Save', exact: true }).click(); await panel.waitFor({ state: 'detached' }); await page.waitForTimeout(800)
+      const saved = JSON.parse(readFileSync(join(home, 'Projects', 'type-' + asked, '.declar/system.json'), 'utf8')).tokens['elevation.9'].value
+      expect(saved.blur.value === 24 && saved.offsetY.value === 18, at('sc-elevation-edit: Save writes the new blur and keeps the rest, ' + JSON.stringify(saved)))
+      // Undo puts it back, so the steps after see the system as it was
+      await page.locator('.d-toast', { hasText: 'Saved' }).getByRole('button', { name: 'Undo' }).click(); await page.waitForTimeout(1000)
+      expect(JSON.parse(readFileSync(join(home, 'Projects', 'type-' + asked, '.declar/system.json'), 'utf8')).tokens['elevation.9'].value.blur.value === 60, at('sc-elevation-edit: Undo puts the blur back'))
+    }
+
     step = 'sc-typography-add-types'
     // sc-typography-add-types: six types, a text style first
     await open()

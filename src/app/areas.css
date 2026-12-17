@@ -358,3 +358,77 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 .rp i[data-empty] { background: none; box-shadow: inset 0 0 0 1px var(--line); cursor: default; }
 .rp i[data-empty]:is(:hover, :focus-visible) { box-shadow: inset 0 0 0 1px var(--line); }
 .rp i[data-empty]::after { content: none !important; }
+
+/* The token panel (QA batch 1, approved 17 Dec; sc-entry-edit, -picker, -picker-custom, sc-elevation-edit): the design's rules as drawn. The panel is
+   fixed 8px from the window's top, right and bottom, over the page and its bar; the page never makes room or moves */
+.d-editor[data-te]{width:320px;display:flex;flex-direction:column}
+[data-te] .top{height:44px;gap:var(--space-2);padding:0 var(--space-1-5) 0 var(--space-3-5)}
+[data-te] .top b{font:var(--type-body-strong);flex:none}
+[data-te] .top small{flex:1}
+[data-te] [data-mid]{flex:1 1 auto;min-height:0;overflow:auto}
+[data-te] [data-sec]{display:grid;gap:var(--space-1-5);padding:var(--space-3) var(--space-3-5)}
+[data-te] [data-sec]+[data-sec]{border-top:1px solid var(--line)}
+[data-te] [data-h]{font:var(--type-label-strong);color:var(--ink);padding-bottom:var(--space-0-5)}
+[data-te] [data-r]{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;gap:var(--space-2);min-height:32px}
+[data-te] [data-r]>span:first-child{font:var(--type-label);color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-te] .d-field{min-width:0;font-variant-numeric:tabular-nums}
+[data-te] .d-field[data-ph]{color:var(--ink-4)}
+[data-te] .d-sw{width:14px;height:14px;border-radius:var(--radius-4);box-shadow:inset 0 0 0 1px var(--black-a8);flex:none}
+[data-te] [data-cd]{display:flex;align-items:center;gap:var(--space-2);min-width:0;font:400 12px/20px var(--code-font);color:var(--ink-2)}
+[data-te] [data-cd] span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-te] [data-cd] .d-ib{width:28px;height:28px;margin-right:calc(var(--space-1-5) * -1)}
+[data-te] .foot{display:flex;justify-content:flex-end;gap:var(--space-1-5);padding:var(--space-2) var(--space-2-5);border-top:1px solid var(--line)}
+[data-cp]{position:absolute;right:calc(100% + 8px);top:var(--cp-top,200px);width:248px;border-radius:var(--r-object);background:var(--object);box-shadow:var(--elev-menu);display:flex;flex-direction:column;max-height:calc(100dvh - var(--cp-top,200px) - 16px);overflow:hidden;z-index:8}
+[data-cp] [data-cph]{display:flex;align-items:center;gap:var(--space-1);height:44px;padding:0 var(--space-1-5) 0 var(--space-2);border-bottom:1px solid var(--line)}
+[data-cp] [data-cph] .d-tabs :is(span, button){height:28px;padding:0 var(--space-2-5)}
+[data-cp] [data-cps]{padding:var(--space-2) var(--space-2) var(--space-1)}
+[data-cp] [data-cps] .d-field{height:32px;gap:var(--space-2);color:var(--ink-4)}
+[data-cp] [data-cpl]{overflow:auto;padding:0 var(--space-1) var(--space-1-5)}
+[data-cp] [data-cpg]{font:var(--type-label);color:var(--ink-3);padding:var(--space-2) var(--space-2) var(--space-1)}
+[data-cp] [data-cpr]{display:flex;align-items:center;gap:var(--space-2);height:30px;padding:0 var(--space-2);border-radius:var(--radius-6);font:var(--type-label);color:var(--ink)}
+[data-cp] [data-cpr] small{margin-left:auto;color:var(--ink-3);font-variant-numeric:tabular-nums}
+[data-cp] [data-cpr][data-hov]{background:var(--hover)}
+[data-cp] .d-sw{width:14px;height:14px;border-radius:var(--radius-4);box-shadow:inset 0 0 0 1px var(--black-a8);flex:none}
+[data-cp] [data-sq]{position:relative;height:160px;margin:var(--space-2);border-radius:var(--radius-6)}
+[data-cp] [data-bar]{position:relative;height:12px;margin:var(--space-2-5) var(--space-2) 0;border-radius:999px}
+[data-cp] [data-sq] i,[data-cp] [data-bar] i{position:absolute;width:14px;height:14px;border-radius:50%;box-shadow:0 0 0 2px #fff,0 0 0 3px rgba(0,0,0,.25);transform:translate(-50%,-50%)}
+[data-cp] [data-bar] i{top:50%}
+[data-cp] [data-hex]{display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:var(--space-1-5);padding:var(--space-3) var(--space-2) var(--space-2)}
+[data-cp] [data-hex] .d-field{height:32px;font-variant-numeric:tabular-nums}
+[data-cp] [data-ct]{border-top:1px solid var(--line);padding:var(--space-2) var(--space-2-5) var(--space-2-5);display:grid;gap:var(--space-1)}
+[data-cp] [data-ct] div{display:flex;align-items:center;gap:var(--space-2);font:var(--type-label);color:var(--ink-2)}
+[data-cp] [data-ct] div b{margin-left:auto;font:var(--type-label-strong);color:var(--ink);font-variant-numeric:tabular-nums}
+[data-cp] [data-ct] span:first-child{color:var(--ink-3)}.dock { position: fixed; top: 8px; right: 8px; bottom: 8px; z-index: 30; }
+.dock > .d-editor[data-te] { height: 100%; max-height: none; overflow: hidden; }
+.dock > .d-editor[data-te] > .foot { margin-top: auto; }
+.f-entry .page { padding-right: 0 !important; }
+.f-entry .fb { right: 0; }
+[data-te] .d-field { position: relative; gap: var(--space-2); }
+[data-te] .d-field input { flex: 1; min-width: 0; width: 100%; font: var(--type-body); }
+[data-te] button.d-sw { padding: 0; border: 0; cursor: pointer; }
+[data-te] .d-field.is-focus { box-shadow: inset 0 0 0 1px var(--ink-3); }
+[data-te] .d-alias { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
+[data-te] .bzr.te { display: block; }
+[data-te] .d-banner { margin: 0; }
+[data-te] .foot .perr { margin: 0 auto 0 0; align-self: center; }
+[data-cp] { max-height: calc(100dvh - var(--cp-top, 200px) - 16px); overflow: hidden; z-index: 8; }
+[data-cp] .d-tabs button { height: 28px; padding: 0 var(--space-2-5); border: 0; border-radius: var(--r-pill); background: none; font: var(--type-label-strong); color: var(--ink-3); cursor: pointer; }
+[data-cp] .d-tabs button.on { background: var(--window); color: var(--ink); }
+[data-cp] [data-cps] .d-field input { flex: 1; min-width: 0; font: var(--type-body); color: var(--ink); }
+[data-cp] button[data-cpr] { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; }
+[data-cp] button[data-cpr]:hover { background: var(--hover); }
+[data-cp] [data-sq], [data-cp] [data-bar] { cursor: pointer; touch-action: none; }
+[data-cp] [data-hex] .d-field input { flex: 1; min-width: 0; width: 100%; font: var(--type-body); font-variant-numeric: tabular-nums; }
+/* sc-phone-token (QA batch 1): the read-only sheet in the panel's sections; the middle scrolls, the action stays pinned */
+.phone .d-editor[data-te] { width: auto; border-radius: 20px 20px 0 0; }
+.phone [data-te] [data-r] > span:first-child { font: var(--type-body); }
+.phone [data-te] [data-v] { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font: var(--type-body); color: var(--ink); font-variant-numeric: tabular-nums; }
+.phone [data-te] [data-u] { display: flex; align-items: center; min-height: 40px; font: var(--type-body); color: var(--ink); }
+.phone [data-te] [data-u] + [data-u] { box-shadow: inset 0 1px 0 var(--line); }
+.phone [data-te] [data-u] small { margin-left: auto; font: var(--type-label); color: var(--ink-3); }
+.phone [data-te] [data-sec] { padding: var(--space-3) var(--space-5); }
+.phone .d-dialog.d-editor[data-te] .top { height: auto; padding: 0 var(--space-2) var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); }
+.phone .d-dialog.d-editor[data-te] { gap: 0; padding-bottom: 0; }
+.phone [data-te] [data-scroll] { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.phone [data-te] .top small { font: var(--type-label); color: var(--ink-3); }
+.phone [data-te] .acts { padding: var(--space-3) var(--space-5) var(--space-6); border-top: 1px solid var(--line); }
