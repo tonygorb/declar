@@ -3,6 +3,7 @@ import { importRun, update } from './adopt.ts'
 import { readReview } from './review.ts'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -159,13 +160,32 @@ type Turn = { repo: Repo; cwd: string; text: string; session?: string; base: str
 /** --guard <file>: what a revision must keep (shared/revision.ts), checked by propose_change before the draft is shown */
 const guardArgs = (turn: Turn) => [...(turn.guard ? ['--guard', turn.guard] : []), ...(turn.main ? ['--main', turn.main] : [])]
 
+/** card 17 Dec 09:23, "Use each agent's own default": a turn keeps --setting-sources "" (no hooks, permissions or
+ *  other settings from the person's files) yet runs on the model they set for Claude Code, read from their user settings
+ *  (code.claude.com/docs/en/settings-reference: model, modelSettings). Only those two keys go in, as flag settings (--settings,
+ *  inline JSON), so ANTHROPIC_MODEL and CLAUDE_CODE_EFFORT_LEVEL in the environment still win as they do in Claude Code, and
+ *  Claude Code itself matches a model's saved effort in modelSettings to its alias. The top-level effortLevel stays out:
+ *  Claude Code ignores it in user settings for Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 and newer, and as a flag setting
+ *  it would apply to every model. Missing or unreadable settings pass nothing. */
+export function claudeModelArgs(home = homedir()): string[] {
+  let settings: unknown
+  try { settings = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8')) } catch { return [] }
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return []
+  const { model, modelSettings } = settings as { model?: unknown; modelSettings?: unknown }
+  const picked = {
+    ...(typeof model === 'string' && model.trim() ? { model } : {}),
+    ...(modelSettings && typeof modelSettings === 'object' && !Array.isArray(modelSettings) ? { modelSettings } : {})
+  }
+  return Object.keys(picked).length ? ['--settings', JSON.stringify(picked)] : []
+}
+
 function claude(turn: Turn): Promise<void> {
   const { repo, cwd, text, session, base, signal, emit } = turn
   const mcp = JSON.stringify({ mcpServers: turn.useSystem ? { declar: { command: process.execPath, args: [cliPath, 'mcp', '--repo', repo.path, '--author', 'Declar', '--revision', base, ...guardArgs(turn)] } } : {} })
   const args = [
     '--print', '--verbose', '--output-format', 'stream-json', '--include-partial-messages',
     '--tools', '', '--setting-sources', '', '--strict-mcp-config', '--mcp-config', mcp, '--permission-mode', 'dontAsk',
-    '--append-system-prompt', turn.instructions
+    '--append-system-prompt', turn.instructions, ...claudeModelArgs()
   ]
   if (turn.useSystem) args.push('--allowedTools', ...toolSpecs.map(tool => 'mcp__declar__' + tool.name))
   if (session) args.push('--resume', session)
