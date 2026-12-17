@@ -72,6 +72,8 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 const headLine = () => page.locator('.d-ph p').first().innerText().catch(() => '')
 const shot = async name => { if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, 'app-' + name + '.png') }) }
 const dialog = page.locator('[role="dialog"]')
+// The error line's icon sits 6px from its words in a dialog (build questions 14:45, approved 14:54)
+const bannerGap = async frame => { const gap = await dialog.locator('.d-banner').first().evaluate(e => getComputedStyle(e).columnGap).catch(() => '(none)'); expect(gap === '6px', frame + ': the error line’s gap is ' + gap) }
 const open = async project => { await page.goto(url); await page.evaluate(path => fetch('/api/workspace/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }), project.app); await page.goto(url + '/#/p/' + project.id + '/changes'); await page.reload(); await page.waitForTimeout(800) }
 try {
   // ---------- merged, up to date (sc-publish-merged, sc-publish-up-to-date)
@@ -108,6 +110,7 @@ try {
   await page.goto(url + '/#/p/' + conflict.id + '/changes'); await page.reload(); await page.waitForTimeout(800)
   await page.getByRole('button', { name: 'Publish', exact: true }).first().click()
     await dialog.getByText('main changed src/styles.css on the same lines. Nothing was merged.').waitFor({ timeout: 20000 })
+    await bannerGap('sc-publish-conflict')
   expect(await dialog.getByText('1 commit behind').count() === 1, 'sc-publish-conflict: no “1 commit behind”')
   await shot('publish-conflict')
   await dialog.getByRole('button', { name: 'Ask Declar to redraft' }).click()
@@ -191,12 +194,12 @@ try {
   git(flaky.app, 'config', '--unset', good); git(flaky.app, 'config', 'url.http://127.0.0.1:9/flaky.git.insteadOf', 'https://github.com/tester/flaky.git')
   await dialog.getByRole('button', { name: 'Create draft PR' }).click()
   await dialog.getByText('Couldn’t reach GitHub. Your change is saved here.').waitFor({ timeout: 30000 }).catch(() => failures.push('sc-publish-offline: no “Couldn’t reach GitHub” banner'))
-  await shot('publish-offline')
+  await bannerGap('sc-publish-offline'); await shot('publish-offline')
   git(flaky.app, 'config', '--unset', 'url.http://127.0.0.1:9/flaky.git.insteadof'); git(flaky.app, 'config', good, 'https://github.com/tester/flaky.git')
   const half = JSON.parse(readFileSync(join(gh, 'state.json'), 'utf8')); half.failCreate = true; writeFileSync(join(gh, 'state.json'), JSON.stringify(half))
   await dialog.getByRole('button', { name: 'Try again' }).click()
   await dialog.getByText('The branch is on GitHub, but the pull request wasn’t created.').waitFor({ timeout: 30000 }).catch(() => failures.push('sc-publish-half: no half-done banner'))
-  await shot('publish-half')
+  await bannerGap('sc-publish-half'); await shot('publish-half')
   const whole = JSON.parse(readFileSync(join(gh, 'state.json'), 'utf8')); delete whole.failCreate; writeFileSync(join(gh, 'state.json'), JSON.stringify(whole))
   await dialog.getByRole('button', { name: 'Create the pull request' }).click()
   await page.getByText(/^Opened draft pull request #5 with 2 files/).first().waitFor({ timeout: 20000 }).catch(() => failures.push('sc-publish-half: Create the pull request didn’t open it'))

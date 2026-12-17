@@ -86,6 +86,9 @@ a.ctile:hover { background: var(--inset); }
 .pt .tr:has(.cr) { padding-top: 6px; padding-bottom: 6px; }
 .ck-note { margin: 16px 0 0; font: var(--type-label); color: var(--ink-3); }
 .d-banner { margin: 0 0 20px; }
+/* A dialog's error line: its icon 6px from its words (build questions 14:45, approved 14:54; sc-publish-conflict, -half, -offline,
+   sc-code-import-nothing, -tailwind) */
+.d-dialog .d-banner { gap: var(--space-1-5); }
 
 /* The docked editor (D042): it sits on the right and the page makes room, the way the conversation sits on the left */
 .dock { position: absolute; right: 8px; top: 8px; bottom: 8px; z-index: 5; display: flex; }

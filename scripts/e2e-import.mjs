@@ -181,6 +181,9 @@ try {
     const banner = await page.locator('[role="dialog"] .d-banner').innerText().catch(() => '')
     if (!banner.includes(text) || !banner.includes('Choose another way')) failures.push(name + ': the banner reads ' + JSON.stringify(banner))
     if (!(await page.getByRole('button', { name: 'Import', exact: true }).isDisabled())) failures.push(name + ': Import is on')
+    // The error line's icon sits 6px from its words in a dialog (build questions 14:45, approved 14:54)
+    const gap = await page.locator('[role="dialog"] .d-banner').first().evaluate(e => getComputedStyle(e).columnGap).catch(() => '(none)')
+    if (gap !== '6px') failures.push(name + ': the banner’s gap is ' + gap)
     await shot(page, 'sc-code-import-' + name)
     await page.getByRole('button', { name: 'Cancel' }).click(); await page.waitForTimeout(300)
   }
