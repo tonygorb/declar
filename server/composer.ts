@@ -12,8 +12,7 @@ import type { Change } from '../shared/system.ts'
 /** A references draft's next steps */
 const draftNexts = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }]
 import { applyChanges, exportSystem, searchSystem, section, tidyDraft, type EntryKind, type ReferenceColors } from '../shared/system.ts'
-import { contrastChangeNote } from '../shared/contrast.ts'
-import { draftContrastNote } from '../shared/check-run.ts'
+import { draftContrastNote, revisionContrastNote } from '../shared/check-run.ts'
 import { providers, seesImages, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Reference, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
 import { pagesOf } from './pdf.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
@@ -714,7 +713,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       // After a revision, the real counts before and after; the agent's own words about contrast don't decide (b1-redo-return)
       try {
         const base = readSystem(repo).system
-        const note = !draft ? '' : revised && draft.revised ? contrastChangeNote(applyChanges(base, draft.revised.previous.changes), applyChanges(base, draft.changes)) : draftContrastNote(applyChanges(base, draft.changes))
+        const note = !draft ? '' : revised && draft.revised ? revisionContrastNote(applyChanges(base, draft.revised.previous.changes), applyChanges(base, draft.changes)) : draftContrastNote(applyChanges(base, draft.changes))
         if (note) answer.text = answer.text.trimEnd() + '\n\n' + note
       } catch { /* A draft that can't be measured still stands */ }
       // A site's own font stays in the draft as the site sets it, and the reply says it can't be used in an app (sc-references-own-font)

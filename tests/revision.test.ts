@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fromReference, refusedLine, revisionAsk, revisionIssues, withoutRefusals } from '../shared/revision.ts'
-import { contrastChangeNote, contrastPairs } from '../shared/contrast.ts'
+import { contrastPairs } from '../shared/contrast.ts'
+import { revisionContrastNote as contrastChangeNote } from '../shared/check-run.ts'
 import { applyChanges, emptySystem, hexColor, validateSystem, type Change } from '../shared/system.ts'
 
 const color = (id: string, light: string, dark?: string): Change => ({ kind: 'token', id, value: { type: 'color', value: hexColor(light), ...(dark ? { modes: { Dark: hexColor(dark) } } : {}), description: '' } })
@@ -37,12 +38,16 @@ test('after a revision Declar states the real contrast counts, before and after'
   const system = (link: string) => validateSystem(applyChanges(emptySystem('Draft'), [modes, color('surface.page', '#ffffff', '#08090a'), color('surface.raised', '#ffffff', '#1c1d1f'), color('ink.primary', '#111111', '#f5f5f5'), color('action.link', '#3d46c2', link)]))
   // Only when the revision adds failures, in one sentence (build questions, "Revision contrast line and scope")
   const note = contrastChangeNote(system('#9aa3ff'), system('#4b52a8'))
-  assert.match(note, /^This revision adds 2 contrast failures \(2 now\)\. The lowest: action\.link on surface\.(page|raised) in Dark is 2\.\d, below 4\.5 for text\.$/)
+  // D100: findings as Check counts them, one per token, not pairs (QA 17 Dec): action.link fails on two surfaces, one finding
+  assert.match(note, /^This revision adds 1 contrast finding: action\.link on surface\.(page|raised) in Dark is 2\.\d, below 4\.5 for text\.$/)
   assert.equal(contrastChangeNote(system('#4b52a8'), system('#9aa3ff')), '', 'fewer failures: nothing said')
   assert.equal(contrastChangeNote(system('#9aa3ff'), system('#9aa3ff')), '')
   const one = validateSystem(applyChanges(emptySystem('Draft'), [color('surface.page', '#ffffff'), color('ink.primary', '#111111')]))
   const faint = validateSystem(applyChanges(emptySystem('Draft'), [color('surface.page', '#ffffff'), color('ink.primary', '#bbbbbb')]))
-  assert.match(contrastChangeNote(one, faint), /^This revision adds 1 contrast failure: ink\.primary on surface\.page is 1\.\d, below 4\.5 for text\.$/)
+  assert.match(contrastChangeNote(one, faint), /^This revision adds 1 contrast finding: ink\.primary on surface\.page is 1\.\d, below 4\.5 for text\.$/)
+  // Two tokens: "adds 2 contrast findings (2 now)"
+  const two = validateSystem(applyChanges(emptySystem('Draft'), [color('surface.page', '#ffffff'), color('ink.primary', '#bbbbbb'), color('ink.muted', '#cccccc')]))
+  assert.match(contrastChangeNote(one, two), /^This revision adds 2 contrast findings \(2 now\)\. The lowest: ink\.muted on surface\.page is 1\.\d, below 4\.5 for text\.$/)
 })
 
 const sourced = (change: Change, from: string | null, modes?: Record<string, string | null>): Change => ({ ...change, value: { ...(change.value as object), extensions: { 'org.declar.reference': { from, ...(modes ? { modes: Object.fromEntries(Object.entries(modes).map(([m, f]) => [m, { from: f }])) } : {}) } } } } as Change)

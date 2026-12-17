@@ -1,7 +1,7 @@
 // Check's run (D042), shared by the server and the browser demo: the steps, the run they make, and what Declar says about it.
 import { check, checkSteps, fixAllDraft, joinSteps, unsteppedAreas, type Area, type CheckResult, type CheckStep, type Finding, type Source } from './check.ts'
 import { applyChanges, modesOf, type Proposal, type System } from './system.ts'
-import { failingExamples } from './contrast.ts'
+import { contrastPairs, failingExamples, ratioText } from './contrast.ts'
 
 export type CheckRun = CheckResult & { at: string; seconds: number; revision: string; version: number; thread?: string; fixes: Record<string, Finding>
   /** The last Fix all change (D112) and the findings it fixes: their rows read Review fix while it is pending */ fixAll?: { proposal: string; findings: string[] }
@@ -157,6 +157,21 @@ export function draftContrastNote(system: System) {
   if (!findings.length) return ''
   const examples = failingExamples(system)
   return contrastFails(findings, modesOf(system)) + (examples.length ? (findings.length === 1 && examples.length === 1 ? ': ' : ', for example ') + examples.join('; ') : '') + '. Apply stays on; Color › Contrast lists them.'
+}
+/** After a revision, one sentence only when it adds contrast findings (build questions, "Revision contrast line and scope"),
+ *  counted as Check counts them, one per token (D100; coordinator 17 Dec: no line counts pairs): "This revision adds 2 contrast
+ *  findings (5 now). The lowest: action.link on surface.raised in Dark is 2.9, below 4.5 for text." Nothing when it adds none. */
+export function revisionContrastNote(before: System, after: System) {
+  const findings = (system: System) => check(system, [], { only: { areas: ['Contrast'] } }).findings.filter(f => f.kind === 'contrast' && f.token)
+  const was = new Set(findings(before).map(f => f.token))
+  const now = findings(after)
+  const added = now.filter(f => !was.has(f.token))
+  if (!added.length) return ''
+  const kinds = new Map(contrastPairs(after).map(pair => [pair.fg + ' ' + pair.bg, pair.kind]))
+  const [lowest] = added.flatMap(f => f.pairs ?? []).sort((a, b) => a.ratio - b.ratio)
+  const kind = lowest && kinds.get(lowest.fg + ' ' + lowest.bg)
+  const named = !lowest ? '' : lowest.fg + ' on ' + lowest.bg + (lowest.mode ? ' in ' + lowest.mode : '') + ' is ' + ratioText(lowest.ratio) + ', below ' + lowest.needs + (kind === 'ring' ? ' for a focus ring' : kind === 'border' ? ' for a border' : ' for text') + '.'
+  return added.length === 1 ? 'This revision adds 1 contrast finding' + (named ? ': ' + named : '.') : 'This revision adds ' + added.length + ' contrast findings (' + now.length + ' now).' + (named ? ' The lowest: ' + named : '')
 }
 /** Once per reply, for a system that carries its own contrast pairs (design, 14 Dec 01:47) */
 export const oracleLine = (oracle?: { name: string; pairs: number }) => oracle ? 'Checked against ' + oracle.name + '’s own ' + oracle.pairs.toLocaleString('en-US') + ' contrast pairs.' : ''

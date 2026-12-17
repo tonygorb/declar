@@ -425,20 +425,6 @@ export function failingExamples(system: System) {
   return fails.slice(0, 3).map(({ pair, mode, ratio }) => pair.fg + ' on ' + pair.bg + (mode ? ' in ' + mode : '') + ' is ' + ratioText(ratio) + ', below ' + pair.need + (pair.kind === 'ring' ? ' for a focus ring' : pair.kind === 'border' ? ' for a border' : ' for text'))
 }
 
-/** After a revision, one sentence only when it adds contrast failures (build questions, "Revision contrast line and scope"):
- *  "This revision adds 6 contrast failures (11 now). The lowest: action.link on surface.raised in Dark is 2.9, below 4.5 for
- *  text." Ratios are cut, not rounded. Nothing when the revision adds none. */
-export function contrastChangeNote(before: System, after: System) {
-  const failing = (system: System) => contrastPairs(system).filter(pair => pair.confirmed && Object.values(pair.modes).some(m => m && !m.pass))
-  const was = new Set(failing(before).map(pair => pair.fg + ' ' + pair.bg))
-  const now = failing(after)
-  const added = now.filter(pair => !was.has(pair.fg + ' ' + pair.bg))
-  if (!added.length) return ''
-  const cut = (n: number) => (Math.floor(n * 10 + 1e-9) / 10).toFixed(1)
-  const [lowest] = added.flatMap(pair => Object.entries(pair.modes).filter(([, m]) => m && !m.pass).map(([mode, m]) => ({ pair, mode, ratio: m!.ratio }))).sort((a, b) => a.ratio - b.ratio)
-  const named = lowest.pair.fg + ' on ' + lowest.pair.bg + (lowest.mode ? ' in ' + lowest.mode : '') + ' is ' + cut(lowest.ratio) + ', below ' + lowest.pair.need + (lowest.pair.kind === 'ring' ? ' for a focus ring.' : lowest.pair.kind === 'border' ? ' for a border.' : ' for text.')
-  return added.length === 1 ? 'This revision adds 1 contrast failure: ' + named : 'This revision adds ' + added.length + ' contrast failures (' + now.length + ' now). The lowest: ' + named
-}
 
 /** The system's own page color in a mode, as Contrast blends translucent fills over it: the first opaque page-level surface,
  *  by its name page, canvas or default first; white when it has none. The Color Overview draws translucent swatches over it. */
