@@ -218,7 +218,9 @@ const colors = [...new Set(facts.flatMap(f => f.kind === 'image' ? f.palette.map
 const ranked = [...colors].sort((a, b) => lum(b) - lum(a))
 const paper = ranked[0] || '#ffffff', ink = ranked.at(-1) || '#111111'
 const accent = [...colors].sort((a, b) => sat(b) - sat(a))[0] || '#2563eb'
-const mid = [...colors].sort((a, b) => Math.abs(lum(a) - 0.45) - Math.abs(lum(b) - 0.45))[0] || '#6b7280'
+// A real agent doesn't write two primitives with one value: with few reference colors the accent can also be the nearest mid
+// tone, so the mid tone is the next one that is a mid tone at all, or a plain gray
+const mid = [...colors].filter(c => c !== accent && lum(c) > 0.15 && lum(c) < 0.75).sort((a, b) => Math.abs(lum(a) - 0.45) - Math.abs(lum(b) - 0.45))[0] || '#6b7280'
 // A step between mid and paper, so a draft's muted text has a step of its own that reads on Dark (D111 and its follow-up)
 const mist = '#' + [1, 3, 5].map(i => Math.round((parseInt(mid.slice(i, i + 2), 16) + parseInt(paper.slice(i, i + 2), 16)) / 2).toString(16).padStart(2, '0')).join('')
 const srgb = h => ({ colorSpace: 'srgb', components: rgb(h).map(v => Number(v.toFixed(4))) })

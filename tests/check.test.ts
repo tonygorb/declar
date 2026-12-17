@@ -840,3 +840,29 @@ test('a draft shares a weight or size that two roles hold: written once, the rol
   // A value no two roles share stays written out
   assert.deepEqual(after.tokens['font.weight.body'].value, 400)
 })
+
+// Coordinator 17 Dec 10:28 (point 11: a fresh system lands with no findings): every area Check finds duplicates in.
+// Colors point at a ramp step that holds the value, never a made-up name; a pair with no step stays as written
+test('a draft shares a duplicated value in every area: colors at their ramp step, dimensions by value', async () => {
+  const { shareDraftValues } = await import('../shared/check.ts')
+  const { resolveToken } = await import('../shared/system.ts')
+  const color = (hex: string) => ({ type: 'color', value: { colorSpace: 'srgb', components: [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255], alpha: 1 } })
+  const px = (value: number) => ({ type: 'dimension', value: { value, unit: 'px' } })
+  const token = (id: string, value: unknown) => ({ kind: 'token' as const, id, value })
+  const changes = [token('color.gray.50', color('#fafafa')), token('color.gray.900', color('#171717')),
+    token('surface.page', color('#fafafa')), token('surface.card', color('#fafafa')), token('ink.primary', color('#171717')),
+    token('action.primary', color('#2563eb')), token('brand.primary', color('#1d4ed8')), token('brand.accent', color('#1d4ed8')),
+    token('radius.control', px(8)), token('radius.input', px(8)), token('radius.panel', px(16))] as Parameters<typeof shareDraftValues>[1]
+  const duplicates = (list: typeof changes) => check(applyChanges(emptySystem('Draft'), list), []).findings.filter(f => f.kind === 'duplicate').map(f => f.title)
+  assert.ok(duplicates(changes).length >= 3)
+  const shared = shareDraftValues(emptySystem('Draft'), changes)
+  const before = applyChanges(emptySystem('Draft'), changes), after = applyChanges(emptySystem('Draft'), shared)
+  for (const key of Object.keys(before.tokens)) assert.deepEqual(resolveToken(after.tokens, key).value, before.tokens[key].value, key)
+  assert.equal(after.tokens['surface.page'].value, '{color.gray.50}')
+  assert.equal(after.tokens['surface.card'].value, '{color.gray.50}')
+  assert.equal(after.tokens['radius.control'].value, '{radius.8}')
+  assert.deepEqual(after.tokens['radius.8'].value, { value: 8, unit: 'px' })
+  // No ramp step holds #1d4ed8: no color name is made up, the pair stays and Check reports it as today
+  assert.equal(Object.keys(after.tokens).filter(key => !before.tokens[key]).join(), 'radius.8')
+  assert.deepEqual(duplicates(shared), duplicates(changes).filter(title => /brand\./.test(title)))
+})

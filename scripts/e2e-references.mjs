@@ -122,8 +122,7 @@ try {
     await page.locator('.d-thread').getByRole('button', { name: 'Apply' }).first().click()
     let said = ''
     for (let t = 0; t < 30 && !/Checked it/.test(said); t++) { await page.waitForTimeout(1000); await conversation(page); said = await thread(page) }
-    // The stand-in's colors come from a 1 x 1 image, so color.mid and color.accent can match: a fixture duplicate, not the scale's
-    expect(/Checked it: (nothing to fix\.|1 duplicate finding\.)/.test(said), 'A fresh type scale: after Apply the conversation reads ' + JSON.stringify((/Checked it[^\n]*/.exec(said) ?? [said.slice(-160)])[0]))
+    expect(/Checked it: nothing to fix\./.test(said), 'A fresh type scale: after Apply the conversation reads ' + JSON.stringify((/Checked it[^\n]*/.exec(said) ?? [said.slice(-160)])[0]))
     const file = execFileSync('grep', ['-rl', '--include=system.json', 'font.size.headline', join(home, 'Projects')], { encoding: 'utf8' }).trim().split('\n')[0]
     const flat = file ? readFileSync(file, 'utf8') : ''
     expect(/font\.weight\.bold/.test(flat) && /font\.size\.17/.test(flat), 'A fresh type scale: the shared values are not font.weight.bold and font.size.17')

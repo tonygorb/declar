@@ -556,45 +556,57 @@ export function fixDraftContrast(system: System, changes: Change[]): Change[] {
   return out
 }
 
-/** card 17 Dec 09:59, "Shared values, roles point to them": a draft Declar made writes a weight or a size that two of its
- *  roles hold once, and the roles point at it, as Primer's primitives and DTCG aliases do, so Check (unchanged) finds no
- *  duplicate right after Apply. Only what Check's duplicate rule flags in Typography: font weights, and sizes in px, among
- *  tokens of one group (font.weight.title and font.weight.largeTitle). The shared token is named the way the group's names
- *  already go: weights by their OpenType weight-class names (font.weight.bold), or by number when the group already names
- *  weights by number (font.weight.700); sizes by their value (font.size.17). A token already in the system keeps its value and
- *  the draft's roles point at it. Every role reads as before; a group it can't name, or whose name is taken, stays as it is. */
+/** card 17 Dec 09:59, "Shared values, roles point to them", for every area Check finds duplicates in (coordinator
+ *  17 Dec 10:28, point 11: a fresh system lands with no findings): a value two of a draft's roles hold is written once
+ *  and the roles point at it, as Primer's primitives and DTCG aliases do, so Check (unchanged) finds no duplicate right after
+ *  Apply. Where the shared value lives, in order:
+ *  1. a token already in the system that holds it (the draft's roles point at it, it keeps its value);
+ *  2. for a color, a ramp step that holds it (a name ending in a number: color.gray.50); a color is never given a made-up name,
+ *     so with no step the pair stays as written and Check reports it as today;
+ *  3. otherwise a new token in the roles' own group, named the way the group's names go: weights by their OpenType
+ *     weight-class names (font.weight.bold), or by number when the group already names weights by number (font.weight.700);
+ *     dimensions and durations by their whole value (radius.8, font.size.17).
+ *  Every role reads as before; roles in different groups, a value with no whole-number name, or a name already taken stay. */
 const weightClass: Record<number, string> = { 100: 'thin', 200: 'extralight', 300: 'light', 400: 'regular', 500: 'medium', 600: 'semibold', 700: 'bold', 800: 'extrabold', 900: 'black' }
+const rampStep = (key: string) => /^\d+$/.test(key.split('.').pop() ?? '')
 export function shareDraftValues(system: System, changes: Change[]): Change[] {
   const after = applyChanges(system, changes)
   const drafted = new Set(changes.filter(change => change.kind === 'token' && change.value).map(change => change.id))
-  const groups = check(after, []).findings.filter(f => f.kind === 'duplicate' && f.area === 'Typography' && f.token && f.tokens?.length)
+  const groups = check(after, []).findings.filter(f => f.kind === 'duplicate' && f.token && f.tokens?.length)
+  const sameAs = (a: Token, b: Token) => a.type === b.type && !isAlias(a.value) && JSON.stringify([a.value, a.modes ?? {}]) === JSON.stringify([b.value, b.modes ?? {}])
   let out = changes
   for (const finding of groups) {
     const list = [finding.token!, ...finding.tokens!]
     if (!list.some(key => drafted.has(key))) continue
     const first = after.tokens[list[0]]
-    const parents = new Set(list.map(key => key.split('.').slice(0, -1).join('.')))
-    const parent = [...parents][0]
-    if (parents.size !== 1 || !parent) continue
-    let name: string | undefined
-    if (first.type === 'fontWeight') {
-      const weight = typeof first.value === 'number' ? first.value : weightNumbers[first.value as string]
-      const byNumber = Object.entries(after.tokens).some(([key, token]) => token.type === 'fontWeight' && key.startsWith(parent + '.') && /^[1-9]00$/.test(key.slice(parent.length + 1)))
-      name = weight === undefined ? undefined : byNumber ? String(weight) : weightClass[weight]
-    } else if (first.type === 'dimension' && /size/i.test(parent.split('.').pop() ?? '')) {
-      const size = first.value as { value: number; unit: string }
-      name = size.unit === 'px' && Number.isInteger(size.value) && size.value > 0 ? String(size.value) : undefined
+    let target = list.find(key => !drafted.has(key))
+    if (!target && first.type === 'color') target = list.find(rampStep) ?? Object.keys(after.tokens).find(key => !list.includes(key) && rampStep(key) && sameAs(after.tokens[key], first))
+    let made: Token | undefined
+    if (!target) {
+      if (first.type === 'color') continue
+      const parents = new Set(list.map(key => key.split('.').slice(0, -1).join('.')))
+      const parent = [...parents][0]
+      if (parents.size !== 1 || !parent) continue
+      let name: string | undefined
+      if (first.type === 'fontWeight') {
+        const weight = typeof first.value === 'number' ? first.value : weightNumbers[first.value as string]
+        const byNumber = Object.entries(after.tokens).some(([key, token]) => token.type === 'fontWeight' && key.startsWith(parent + '.') && /^[1-9]00$/.test(key.slice(parent.length + 1)))
+        name = weight === undefined ? undefined : byNumber ? String(weight) : weightClass[weight]
+      } else if (first.type === 'dimension' || first.type === 'duration') {
+        const size = first.value as { value: number; unit: string }
+        name = Number.isInteger(size.value) && size.value > 0 ? String(size.value) : undefined
+      }
+      if (!name) continue
+      const key = parent + '.' + name
+      if (list.includes(key)) target = key
+      else if (after.tokens[key]) { if (!sameAs(after.tokens[key], first)) continue; target = key }
+      else { target = key; made = { type: first.type, value: first.value, ...(first.modes ? { modes: first.modes } : {}) } as Token }
     }
-    if (!name) continue
-    const key = parent + '.' + name
-    // The shared value: a token the system already holds, else the one that already has the name, else a new token
-    const kept = list.find(item => !drafted.has(item)) ?? (list.includes(key) ? key : undefined)
-    if (!kept && after.tokens[key]) continue
-    const target = kept ?? key
-    if (!kept) out = [...out, { kind: 'token', id: key, value: { type: first.type, value: first.value, ...(first.modes ? { modes: first.modes } : {}) } } as Change]
+    if (made) out = [...out, { kind: 'token', id: target, value: made } as Change]
+    const to = target
     // A role points at it in every mode, so it carries no values of its own per mode
-    const pointing = (token: Token) => { const { modes: _modes, ...rest } = token; void _modes; return { ...rest, value: '{' + target + '}' } }
-    out = out.map(change => change.kind === 'token' && change.value && change.id !== target && list.includes(change.id) && drafted.has(change.id)
+    const pointing = (token: Token) => { const { modes: _modes, ...rest } = token; void _modes; return { ...rest, value: '{' + to + '}' } }
+    out = out.map(change => change.kind === 'token' && change.value && change.id !== to && list.includes(change.id) && drafted.has(change.id)
       ? { ...change, value: pointing(change.value as Token) } as Change : change)
   }
   return out
