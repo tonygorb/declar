@@ -19,7 +19,10 @@ async function reveal(locator) {
     if ((page.viewportSize()?.width ?? 0) >= 1120) return
     // A page the script opened at a size of its own (a phone at 390) runs that size's own flow, as it does without E2E_SIZE
     if (!resized.has(page)) return
-    const count = await locator.count().catch(() => 0)
+    // Something not there yet may be about to appear on the page (the token panel after a click): give it a moment, then judge
+    // its side. What doesn't come is taken to be in the folded conversation, which isn't drawn until it opens.
+    let count = await locator.count().catch(() => 0)
+    if (!count) { await locator.first().waitFor({ state: 'attached', timeout: 1500 }).catch(() => {}); count = await locator.count().catch(() => 0) }
     const inside = count ? await locator.first().evaluate((e, s) => !!e.closest(s), inConversation).catch(() => false) : true
     // A dialog or a menu floats over both sides: a step in it moves nothing
     if (count && await locator.first().evaluate(e => !!e.closest('.d-dialog, [role=dialog], .d-menu, .srcm')).catch(() => false)) return
