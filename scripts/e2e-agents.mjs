@@ -11,6 +11,7 @@
 //   the command.
 // Runs the built app (npm run build:local first). Needs Google Chrome.  node scripts/e2e-agents.mjs
 import { assertStandIns, standInBin } from '../tests/fixtures/safe-env.mjs'
+import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -33,7 +34,7 @@ const serve = async (home, data) => {
   mkdirSync(data, { recursive: true })
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tom', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
   let port
-  for (;;) { port = 5100 + Math.floor(Math.random() * 200); if (!await fetch('http://127.0.0.1:' + port + '/').then(() => true, () => false)) break }
+  port = await freePort()
   const url = 'http://127.0.0.1:' + port
   const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH }
   const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: home, env, stdio: 'ignore' })

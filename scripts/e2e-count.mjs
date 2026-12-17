@@ -2,6 +2,7 @@
 // Overview it opens Check on All; on an area page (Color) it opens Check filtered to that area. Runs the built app
 // (npm run build:local first). Needs Google Chrome.  node scripts/e2e-count.mjs
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
+import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -48,9 +49,9 @@ const repo = name => {
 const failures = []
 const browser = sized(await chromium.launch({ channel: 'chrome' }))
 const servers = []
-let port = 4540 + Math.floor(Math.random() * 40)
+let port = await freePort()
 async function serve() {
-  const p = port++, data = join(temp, 'data-' + p)
+  const p = await freePort(), data = join(temp, 'data-' + p)
   mkdirSync(data, { recursive: true })
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
   const env = { ...process.env, FAKE_CLAUDE_READABLE_MS: '2500', HOME: home, DECLAR_DATA_DIR: data, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH) }

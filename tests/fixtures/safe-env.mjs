@@ -6,6 +6,7 @@
 // - DECLAR_OPEN_LOG is set, so Declar writes the pages it would open to a file and never opens Terminal or a browser.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs'
+import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -33,4 +34,24 @@ export function assertStandIns(path, allowed = [standInBin]) {
     if (found && !allowed.includes(dirname(found))) throw new Error('Unsafe test PATH: ' + tool + ' resolves to ' + found + ', outside the stand-ins')
   }
   return path
+}
+
+// A run that ends, fails or is stopped takes the processes it started with it (stress run, 17 Dec: killed and failed runs
+// left 28 Declar servers behind, and later runs reached them). Each spawn is tracked; on exit, a thrown error or SIGINT,
+// SIGTERM or SIGHUP, the ones still running are killed. A SIGKILL can't be caught: scripts/e2e-run.mjs runs each script in
+// its own process group and kills the group when the script ends.
+if (!globalThis.__declarChildren) {
+  const children = globalThis.__declarChildren = new Set()
+  const childProcess = createRequire(import.meta.url)('node:child_process')
+  const spawnReal = childProcess.spawn
+  childProcess.spawn = function (...args) {
+    const child = spawnReal.apply(this, args)
+    children.add(child)
+    child.once('exit', () => children.delete(child))
+    return child
+  }
+  syncBuiltinESMExports()
+  const stop = () => { for (const child of children) if (child.exitCode === null && child.signalCode === null) { try { child.kill('SIGKILL') } catch { /* already gone */ } } }
+  process.on('exit', stop)
+  for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) process.once(signal, () => { stop(); process.exit(code) })
 }

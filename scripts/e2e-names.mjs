@@ -2,6 +2,7 @@
 // folder with a long system name, long token names, long conversation titles and file names, a long person's name. At 1440
 // and 390, the main pages, menus and dialogs: no text runs past its box unless it is cut with an ellipsis.
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
+import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -32,7 +33,7 @@ execFileSync('git', ['add', '.'], { cwd: path }); execFileSync('git', ['-c', 'us
 
 mkdirSync(data, { recursive: true })
 writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: person, initials: 'MK', provider: 'claude' }, recent: [], onboarded: true }))
-const port = 4620 + Math.floor(Math.random() * 40), url = 'http://127.0.0.1:' + port
+const port = await freePort(), url = 'http://127.0.0.1:' + port
 const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH) }
 const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: home, env, stdio: 'ignore' })
 for (let i = 0; i < 50; i++) { try { await fetch(url + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }

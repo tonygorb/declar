@@ -3,6 +3,7 @@
 // stand-ins served from a folder (DECLAR_SITES, the safe env only) and favicons come from the server's stand-ins (boot's favicons),
 // so no step reaches the network. Runs the built app (npm run build:local first).  node scripts/e2e-references.mjs
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
+import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -31,7 +32,7 @@ const serve = async (name, extra = {}) => {
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tom', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
   // 5100–5299: clear of the design (4710), QA and the other e2e scripts; a port already answering is skipped
   let port
-  for (;;) { port = 5100 + Math.floor(Math.random() * 200); if (!await fetch('http://127.0.0.1:' + port + '/').then(() => true, () => false)) break }
+  port = await freePort()
   const url = 'http://127.0.0.1:' + port
   const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, DECLAR_SITES: sites, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH), ...extra }
   const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: home, env, stdio: 'ignore' })

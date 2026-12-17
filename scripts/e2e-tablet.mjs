@@ -4,6 +4,7 @@
 //   (Review) folds it away again, so the page it opened shows.
 // - sc-project-menu-page-tablet, sc-area-menu-tablet: the Overview's … opens the project menu; the area menu opens under its pill.
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
+import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -25,7 +26,7 @@ const step = { title: 'Space step', rationale: 'A 4px step.', changes: [{ kind: 
 const [id, pending] = execFileSync(process.execPath, ['--input-type=module', '-e', "const s = await import(process.argv[1]); const r = s.getRepo(process.argv[2]); const d = s.draftProposal(r, JSON.parse(process.argv[3]), 'Declar'); console.log(r.id + ' ' + d.id)",
   join(root, 'server/store.ts'), app, JSON.stringify(step)], { env: { ...process.env, HOME: home, DECLAR_DATA_DIR: data }, encoding: 'utf8' }).trim().split(' ')
 
-const port = 4680 + Math.floor(Math.random() * 40)
+const port = await freePort()
 const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH) }
 const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: home, env, stdio: 'ignore' })
 const url = 'http://127.0.0.1:' + port

@@ -3,6 +3,7 @@
 // repos across three organizations and 60 repos on disk) and checks Clone from GitHub, New project and Start blank at the
 // window sizes Declar covers. Needs Google Chrome.  node scripts/e2e-dialogs.mjs
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
+import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -31,7 +32,7 @@ const seeded = execFileSync(process.execPath, ['--input-type=module', '-e', "con
 const screensRepo = execFileSync(process.execPath, ['--input-type=module', '-e', "const s = await import(process.argv[1]); const r = s.getRepo(process.argv[2]); s.initSystem(r, { mode: 'blank', name: 'Screens' }); s.writeData(r, 'import.json', { thread: 't', started: new Date().toISOString(), status: 'done', steps: [], folder: process.argv[2], url: 'http://localhost:4999/', captures: [{ id: 'p0-light', name: 'Overview', path: '/', mode: 'Light', status: 'done', file: 'p0-light.png' }], questions: [], changes: [], source: { file: 'styles.css', kind: 'css', tokens: 0, colors: 0, modes: [] } }); console.log(r.id)", join(root, 'server/store.ts'), join(home, 'Projects', 'repo-1')], { env: { ...process.env, HOME: home, DECLAR_DATA_DIR: data } }).toString().trim()
 // repo-2 holds a pending code change and a pending change an outside agent drafted, for their phone bars
 const changesRepo = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', "const s = await import(process.argv[1]); const r = s.getRepo(process.argv[2]); s.initSystem(r, { mode: 'starter' }); const sys = s.readSystem(r).system; const id = Object.keys(sys.tokens)[0]; const code = s.draftProposal(r, { title: 'Card edge', rationale: 'The card edge reads the token.', changes: [{ kind: 'code', id: 'src/styles.css', value: { edits: [{ line: 1, before: 'a', after: 'b' }] } }] }, 'agent'); const agent = s.draftProposal(r, { title: 'Agent draft', rationale: 'Described.', changes: [{ kind: 'token', id, value: { ...sys.tokens[id], description: 'Edited' } }] }, 'Claude Code', undefined, { kind: 'agent', agent: 'Claude Code', calls: [] }); console.log(JSON.stringify({ id: r.id, code: code.id, agent: agent.id }))", join(root, 'server/store.ts'), join(home, 'Projects', 'repo-2')], { env: { ...process.env, HOME: home, DECLAR_DATA_DIR: data } }).toString().trim())
-const port = 4390 + Math.floor(Math.random() * 50)
+const port = await freePort()
 const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, FAKE_GH_DIR: gh, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH) }
 const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: join(home, 'Projects', 'repo-0'), env, stdio: 'ignore' })
 const url = 'http://127.0.0.1:' + port
@@ -168,7 +169,7 @@ try {
   // once the person moves focus with the keyboard
   {
     // Its own server on a fresh data folder, as a new person meets it
-    const freshPort = port + 60, fresh = 'http://127.0.0.1:' + freshPort
+    const freshPort = await freePort(), fresh = 'http://127.0.0.1:' + freshPort
     const firstServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(freshPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-first') }, stdio: 'ignore' })
     for (let i = 0; i < 50; i++) { try { await fetch(fresh + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' }); const first = await ctx.newPage()
@@ -188,7 +189,7 @@ try {
     if (tabbed !== 'solid') failures.push('First run: a choice reached with Tab shows no ring (' + tabbed + ')')
     // A reload on "How do you want to start?" stays on it, with your app answer still there (16 Dec 08:02)
     {
-      const reloadPort = port + 69, reloadUrl = 'http://127.0.0.1:' + reloadPort
+      const reloadPort = await freePort(), reloadUrl = 'http://127.0.0.1:' + reloadPort
       const reloadServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(reloadPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-reload') }, stdio: 'ignore' })
       for (let i = 0; i < 50; i++) { try { await fetch(reloadUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
       const page = await ctx.newPage()
@@ -208,7 +209,7 @@ try {
     }
     // The service stops mid first run: no uncaught error, and what's said is a sentence, never "Failed to fetch" (stress scope, 15 Dec 23:23)
     {
-      const stopPort = port + 68, stopUrl = 'http://127.0.0.1:' + stopPort
+      const stopPort = await freePort(), stopUrl = 'http://127.0.0.1:' + stopPort
       const stopServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(stopPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-stop') }, stdio: 'ignore' })
       for (let i = 0; i < 50; i++) { try { await fetch(stopUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
       const page = await ctx.newPage(), lost = []; page.on('pageerror', e => lost.push(e.message))
@@ -242,7 +243,7 @@ try {
   // Skip the app (sc-first-run-skipped): Declar keeps going with the ways that need no app; Skip for now, open Home shows the
   // real setup steps (sc-first-run-setup), then Home greets by name once (sc-first-run-home)
   {
-    const lookPort = port + 62, look = 'http://127.0.0.1:' + lookPort
+    const lookPort = await freePort(), look = 'http://127.0.0.1:' + lookPort
     const lookServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(lookPort)], { cwd: home, env: { ...env, DECLAR_DATA_DIR: join(temp, 'data-look') }, stdio: 'ignore' })
     for (let i = 0; i < 50; i++) { try { await fetch(look + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
     const run = await browser.newPage({ viewport: { width: 1440, height: 900 } })
@@ -281,7 +282,7 @@ try {
   // one per 600 ms, then one cross-fade straight there; a dialog there arrives after the fade, never during it. The thread
   // scrolls as the whole pane (its bar at the window's edge) and never flips between overflowing and not (QA 15 Dec).
   {
-    const hPort = port + 64, hUrl = 'http://127.0.0.1:' + hPort
+    const hPort = await freePort(), hUrl = 'http://127.0.0.1:' + hPort
     const start = async (dir, size, cwd = home, extra = {}) => {
       const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(hPort)], { cwd, env: { ...env, ...extra, DECLAR_DATA_DIR: join(temp, dir) }, stdio: 'ignore' })
       for (let i = 0; i < 50; i++) { try { await fetch(hUrl + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
@@ -736,7 +737,7 @@ try {
   }
   // Started in a folder that isn't a Git repo, after the first run (its repo step skipped): Home is sc-home, never an error
   {
-    const skipPort = port + 61, skipUrl = 'http://127.0.0.1:' + skipPort, skipData = join(temp, 'data-skip')
+    const skipPort = await freePort(), skipUrl = 'http://127.0.0.1:' + skipPort, skipData = join(temp, 'data-skip')
     mkdirSync(skipData, { recursive: true }); writeFileSync(join(skipData, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
     const plain = join(temp, 'plain'); mkdirSync(plain, { recursive: true })
     const skipServer = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(skipPort)], { cwd: plain, env: { ...env, DECLAR_DATA_DIR: skipData }, stdio: 'ignore' })

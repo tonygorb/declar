@@ -8,6 +8,7 @@
 //   in dark” on the latest main."; Declar reads main's line (D114) and drafts a new pending change on it, open on the right,
 //   the applied one still Applied; Apply moves the copy to main and Publish is up to date (sc-publish-conflict, -redraft-running, -redrafted).
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
+import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -59,7 +60,7 @@ const mainLine = 'button:focus-visible { outline: 3px solid var(--accent); }'
 writeFileSync(join(conflict.other, 'src/styles.css'), css.replace('button:focus-visible { outline: 2px solid var(--blue); }', mainLine))
 git(conflict.other, 'commit', '-q', '-am', 'Thicker focus ring'); git(conflict.other, 'push', '-q', 'origin', 'main')
 
-const port = 4390 + Math.floor(Math.random() * 50)
+const port = await freePort()
 const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, FAKE_GH_DIR: gh, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH) }
 const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: merged.app, env, stdio: process.env.E2E_LOG ? 'inherit' : 'ignore' })
 const url = 'http://127.0.0.1:' + port

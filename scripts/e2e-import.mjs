@@ -3,6 +3,7 @@
 // and Skip screens first, then apply. Each after a reload too. Runs the built app (npm run build:local first) on a scratch
 // Mac with two repos that have CSS tokens and no dev script. Needs Google Chrome.  node scripts/e2e-import.mjs
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
+import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
@@ -74,7 +75,7 @@ for (const [name, files] of [['shop', { 'tailwind.config.js': 'module.exports = 
   for (const [file, text] of Object.entries(files)) writeFileSync(join(path, file), text)
 }
 writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
-const port = 4440 + Math.floor(Math.random() * 50)
+const port = await freePort()
 const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH) }
 const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: join(home, 'Projects', 'apply-first'), env, stdio: 'ignore' })
 const url = 'http://127.0.0.1:' + port

@@ -8,6 +8,7 @@
 // - No GitHub remote: the new-repo dialog for the app's repo; Create repo and publish pushes main and opens the pull request
 //   (sc-publish-no-remote, -no-remote-done).
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
+import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -68,7 +69,7 @@ const release = createServer((req, res) => {
 })
 await new Promise(done => release.listen(0, '127.0.0.1', done))
 
-const port = 4440 + Math.floor(Math.random() * 50)
+const port = await freePort()
 // PATH without any folder that holds a gh, so only the stand-in (or the one Install gh puts in Declar's folder) ever runs
 const path = assertStandIns([bin, ...process.env.PATH.split(':').filter(dir => dir && !existsSync(join(dir, 'gh')))].join(':'), [bin])
 const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, FAKE_GH_DIR: gh, PATH: path, DECLAR_OPEN_LOG: opened,

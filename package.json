@@ -27,7 +27,8 @@
     "e2e:publish": "node scripts/e2e-publish.mjs",
     "e2e:github": "node scripts/e2e-github.mjs",
     "eval": "node scripts/eval-agent.ts",
-    "prepack": "npm run build:local && npm run build:cli"
+    "prepack": "npm run build:local && npm run build:cli",
+    "e2e": "node scripts/e2e-run.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.2.0",

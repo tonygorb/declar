@@ -3,6 +3,7 @@
 // The font picker reads a stand-in catalog (DECLAR_FONT_CATALOG): no network, not this Mac's fonts. Runs the built app
 // (npm run build:local first). Needs Google Chrome.  node scripts/e2e-areas.mjs
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
+import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -40,11 +41,10 @@ const failures = [], expect = (ok, what) => { if (!ok) failures.push(what) }
 if (process.env.E2E_TRACE) setInterval(() => console.error(new Date().toISOString().slice(11, 19), step), 15000).unref()
 const browser = sized(await chromium.launch({ channel: 'chrome' }))
 const servers = []
-let port = 5100 + Math.floor(Math.random() * 180)
+let port = await freePort()
 async function serve() {
   // A port a server from an earlier run still holds would answer with that run's code: skip it
-  let p = port++
-  while (await fetch('http://127.0.0.1:' + p + '/api/boot').then(() => true, () => false)) p = port++
+  const p = await freePort()
   const data = join(temp, 'data-' + p)
   mkdirSync(data, { recursive: true })
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))

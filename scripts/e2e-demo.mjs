@@ -4,13 +4,14 @@
 // Check finds type.code and its fix drafts a change; free typing gets the one fixed line; "Check the system" typed runs
 // Check; Run on your Mac and every Mac action open the one dialog; Start over forgets it all. No /api request leaves the
 // browser. Needs Google Chrome.  node scripts/e2e-demo.mjs
+import { freePort } from './e2e-port.mjs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 
 const root = new URL('..', import.meta.url).pathname
-const port = 4440 + Math.floor(Math.random() * 40)
+const port = await freePort()
 const server = spawn(process.execPath, [root + 'node_modules/vite/bin/vite.js', 'preview', '--outDir', 'dist', '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore' })
 const url = 'http://localhost:' + port + '/'
 for (let i = 0; i < 50; i++) { try { await fetch(url); break } catch { await new Promise(done => setTimeout(done, 200)) } }

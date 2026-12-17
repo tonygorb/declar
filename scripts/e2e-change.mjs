@@ -5,6 +5,7 @@
 // again. Out of date at Apply: the card says Out of date, "Ask Declar to redraft" keeps the change page, and the old card reads
 // "Replaced by the redraft below". Runs the built app (npm run build:local first). Needs Google Chrome.  node scripts/e2e-change.mjs
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
+import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -32,9 +33,9 @@ const size = process.env.E2E_SIZE ? Object.fromEntries(process.env.E2E_SIZE.spli
 const failures = []
 const browser = sized(await chromium.launch({ channel: 'chrome' }))
 const servers = []
-let port = 4500 + Math.floor(Math.random() * 40)
+let port = await freePort()
 async function serve(extra = {}) {
-  const p = port++, data = join(temp, 'data-' + p)
+  const p = await freePort(), data = join(temp, 'data-' + p)
   mkdirSync(data, { recursive: true })
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tester', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
   const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH), ...extra }

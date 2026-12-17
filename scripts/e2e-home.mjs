@@ -3,6 +3,7 @@
 // Clone, Import from code opens on the cloned folder: "studio-design · ~/Projects/studio-design · Git · main", Cancel and
 // Import (sc-new-project-cloned). At 1440 and 390. Runs the built app (npm run build:local first).  node scripts/e2e-home.mjs
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
+import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -22,7 +23,7 @@ const serve = async (name, extra = {}) => {
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Tom', initials: 'T', provider: 'claude' }, recent: [], onboarded: true }))
   // 5100–5299: clear of the design (4710), QA and the other e2e scripts; a port already answering is skipped
   let port
-  for (;;) { port = 5100 + Math.floor(Math.random() * 200); if (!await fetch('http://127.0.0.1:' + port + '/').then(() => true, () => false)) break }
+  port = await freePort()
   const url = 'http://127.0.0.1:' + port
   const env = { ...process.env, HOME: home, FAKE_GH_DIR: join(temp, 'gh-' + name), DECLAR_DATA_DIR: data, DECLAR_SITES: sites, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH), ...extra }
   const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: home, env, stdio: 'ignore' })

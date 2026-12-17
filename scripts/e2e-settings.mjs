@@ -6,6 +6,7 @@
 //   out 14px with rows padded 14px, inset hairlines, and a hovered row filled var(--window) (sc-settings-usage, -usage-runs).
 // - Appearance: Theme is three 148x92 preview cards; the picked one has a 2px ink outline (sc-settings-appearance, -dark).
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
+import { freePort } from './e2e-port.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -25,7 +26,7 @@ writeFileSync(join(app, '.declar/system.json'), JSON.stringify({ version: 2, nam
 // A file that isn't an image, for the photo error (a local file, 4.16)
 const notImage = join(temp, 'photo.png'); writeFileSync(notImage, 'not an image')
 
-const port = 4600 + Math.floor(Math.random() * 40)
+const port = await freePort()
 const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH) }
 const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: home, env, stdio: 'ignore' })
 const url = 'http://127.0.0.1:' + port
