@@ -45,8 +45,8 @@ html, body { margin: 0; background: var(--page); }
 @media (max-width: 1279px) { .shell .area-pop { left: calc(56px + 320px + 26px) !important; } }
 @media (max-width: 1119px) {
   .shell .area-pop { left: calc(56px + 26px) !important; }
-  /* ⌘J or the rail's conversation button lays the conversation over the page */
-  .conv-open .shell > .left { display: grid; position: absolute; left: 56px; top: 0; bottom: 0; width: 360px; z-index: 4; background: var(--page); padding: 8px; box-shadow: var(--elev-float, 0 8px 24px var(--black-a12)); }
+  /* ⌘J or the rail's conversation button lays the conversation over the page: flat on the page, no shadow or ring, no left padding (build questions 17 Dec, round 7) */
+  .conv-open .shell > .left { display: grid; position: absolute; left: 56px; top: 0; bottom: 0; width: 360px; z-index: 4; background: var(--page); padding: 8px 8px 8px 0; box-shadow: none; }
 }
 /* The card's "…" shows on hover, as the design draws it on the hovered card only */
 .gcard .more { opacity: 0; transition: opacity .12s ease; } .gcard:hover .more, .gcard .more[aria-expanded="true"], .gcard .more:focus-visible { opacity: 1; }
