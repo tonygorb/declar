@@ -454,3 +454,8 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 [data-te] .snip[data-cd]{display:block;padding:var(--space-3) 44px var(--space-3) var(--space-3-5);font:400 13px/20px var(--code-font);color:var(--ink);gap:0;white-space:nowrap;overflow-x:auto}
 [data-te] .snip[data-cd] span{flex:none;overflow:visible}
 [data-te] .fbtn{width:100%;border:0;text-align:left;cursor:pointer}
+/* The Mode select is a field like the others (sc-entry-edit: a .d-field with the caret at its right) */
+[data-te] .d-select>.in{height:32px;padding:0 12px;border:0;border-radius:var(--r-inner);background:var(--window);display:flex;align-items:center;gap:8px;font:var(--type-body);color:var(--ink)}
+[data-te] .d-select>.in:is(:hover,[aria-expanded="true"]){background:var(--inset)}
+/* The type sits right after "Edit token", as the frame draws it; the components rule would stretch the title */
+.d-editor[data-te] .top b{flex:none}
