@@ -81,8 +81,20 @@ try {
     const kinds = (await page.locator('.d-smenu').getByRole('option').allInnerTexts()).map(t => t.trim())
     expect(kinds.join('|') === 'Text style|Font family|Font weight|Font size|Line height|Letter spacing', at('sc-typography-add-types: the types are ' + JSON.stringify(kinds)))
     // A select's menu in a dialog is as wide as its field (at least 200), never the window (QA 17 Dec 11:33, the Group menu)
-    const fit = await page.evaluate(async () => { const el = document.querySelector('.d-smenu'); await Promise.all(el.getAnimations().map(a => a.finished.catch(() => undefined))); const m = el.getBoundingClientRect(), t = document.querySelector('.d-dialog [aria-expanded="true"]').getBoundingClientRect(); return { m: el.offsetWidth, t: Math.round(t.width), left: Math.round(m.left - t.left) } })
+    const fit = await page.evaluate(async () => { const el = document.querySelector('.d-smenu'); await Promise.all(document.getAnimations().map(a => a.finished.catch(() => undefined))); const m = el.getBoundingClientRect(), t = document.querySelector('.d-dialog [aria-expanded="true"]').getBoundingClientRect(); return { m: el.offsetWidth, t: Math.round(t.width), left: Math.round(m.left - t.left) } })
     expect(Math.abs(fit.m - Math.max(fit.t, 200)) <= 1 && Math.abs(fit.left) <= 1, at('the Type menu is ' + fit.m + 'px wide at ' + fit.left + 'px from its ' + fit.t + 'px field'))
+    // Scrolling in the menu leaves it as it is: no reopening motion, same place (QA 17 Dec 12:01, the Group menu flickered)
+    const still = await page.evaluate(async () => {
+      const el = document.querySelector('.d-smenu')
+      await Promise.all(document.getAnimations().map(a => a.finished.catch(() => undefined)))
+      const before = el.getBoundingClientRect()
+      let starts = 0; el.addEventListener('animationstart', () => starts++)
+      const frame = () => new Promise(r => requestAnimationFrame(() => r()))
+      const moved = []
+      for (let i = 0; i < 4; i++) { el.scrollTop += 20; el.dispatchEvent(new Event('scroll')); await frame(); await frame(); const r = el.getBoundingClientRect(); if (Math.abs(r.top - before.top) > 0.5 || Math.abs(r.left - before.left) > 0.5) moved.push([r.left, r.top]) }
+      return { starts, moved, mounted: el.isConnected && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).opacity === '1' }
+    })
+    expect(still.starts === 0 && !still.moved.length && still.mounted, at('scrolling the Type menu replays its motion ' + still.starts + ' times, moves it ' + JSON.stringify(still.moved) + ', mounted ' + still.mounted))
     await dialog.getByRole('button', { name: 'Type', exact: true }).click()
 
     step = 'sc-typography-add-style'

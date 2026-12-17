@@ -362,10 +362,11 @@ export function Popover({ className, style, close, children, anchor, at, align }
     const first = menu.getBoundingClientRect(), preferAbove = host ? prefersAbove.current : (prefersAbove.current = first.bottom <= trigger.getBoundingClientRect().top + 2)
     // A select's menu is as wide as its field, at least 200 (.d-smenu): measured at its trigger, since once a dialog's menu moves
     // out of the dialog its CSS 100% would be the window's (QA 17 Dec 11:33, the Add token Group menu spanned the window)
-    const fieldWide = menu.classList.contains('d-smenu') ? Math.max(trigger.getBoundingClientRect().width, 200) : 0
+    const fieldWide = menu.classList.contains('d-smenu') ? Math.max((trigger as HTMLElement).offsetWidth || trigger.getBoundingClientRect().width, 200) : 0
     menu.style.setProperty('width', (fieldWide || first.width) + 'px', fieldWide ? 'important' : '')
     menu.style.animation = ''
-    const place = () => {
+    let shift: { x: number; y: number } | undefined
+    const place = (measure = true) => {
       const t = trigger.getBoundingClientRect()
       const vw = window.innerWidth, vh = window.innerHeight, gap = point ? 0 : 6, edge = 8
       // Its size as drawn, not as its opening motion (scale .98) has it
@@ -377,20 +378,28 @@ export function Popover({ className, style, close, children, anchor, at, align }
       const above = preferAbove ? roomAbove >= h || roomAbove > roomBelow : roomBelow < h && roomAbove > roomBelow
       const top = above ? Math.max(edge, t.top - gap - h) : Math.min(t.bottom + gap, Math.max(edge, vh - edge - h))
       Object.assign(menu.style, { position: 'fixed', margin: '0', right: 'auto', bottom: 'auto', top: top + 'px', left: left + 'px', zIndex: '60' })
-      // A transformed ancestor moves fixed boxes with it: measure (without the menu's own opening motion) and correct
-      const motion = menu.style.animation
-      menu.style.animation = 'none'
-      const got = menu.getBoundingClientRect()
-      menu.style.animation = motion
-      if (Math.abs(got.left - left) > 0.5 || Math.abs(got.top - top) > 0.5) Object.assign(menu.style, { top: top + (top - got.top) + 'px', left: left + (left - got.left) + 'px' })
+      // A transformed ancestor moves fixed boxes with it: measured (without the menu's own opening motion) and corrected. A
+      // scroll reuses the last measure: switching the motion off and on again replays it, so the menu flickered on every
+      // scroll step (QA 17 Dec 12:01, scrolling the Group menu)
+      if (measure || !shift) {
+        const motion = menu.style.animation
+        menu.style.animation = 'none'
+        const got = menu.getBoundingClientRect()
+        menu.style.animation = motion
+        shift = { x: left - got.left, y: top - got.top }
+      }
+      if (Math.abs(shift.x) > 0.5 || Math.abs(shift.y) > 0.5) Object.assign(menu.style, { top: top + shift.y + 'px', left: left + shift.x + 'px' })
       menu.style.setProperty('--menu-origin', (above ? 'bottom ' : 'top ') + (right ? 'right' : 'left'))
       menu.style.setProperty('--menu-dy', above ? '4px' : '-4px')
     }
     place()
     // The page can still settle after it opens (the trigger's row reflows): place it again once that is done
-    const frame = requestAnimationFrame(() => requestAnimationFrame(place))
-    window.addEventListener('resize', place); window.addEventListener('scroll', place, true)
-    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
+    const frame = requestAnimationFrame(() => requestAnimationFrame(() => place()))
+    // The page or dialog behind it scrolling moves it with its control; the menu's own list scrolling doesn't
+    const resized = () => place()
+    const scrolled = (event: Event) => { if (!(event.target instanceof Node && menu.contains(event.target))) place(false) }
+    window.addEventListener('resize', resized); window.addEventListener('scroll', scrolled, true)
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', resized); window.removeEventListener('scroll', scrolled, true) }
   }, [anchor, at?.x, at?.y, align, host])
   useExit(box)
   // Opened at the pointer (a right-click or long-press on a row), it shows no shortcut hints (build questions 16 Dec 21:50)
