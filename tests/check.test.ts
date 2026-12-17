@@ -694,6 +694,19 @@ test('D111: a draft Declar made fixes its own contrast before it shows; a pair w
   assert.ok(contrastIn(written).length > 0)
 })
 
+// QA 17 Dec: a from-scratch draft's feedback.error-surface was paired as text on the surfaces (1.0 and 1.1 below 4.5),
+// so its fix left contrast findings right after Apply. A feedback token named surface, background, fill or container is a fill.
+test('D111: a feedback surface, background, fill or container is a fill, so a fresh draft leaves no contrast findings', async () => {
+  const { fixDraftContrast } = await import('../shared/check.ts')
+  const color = (hex: string) => ({ type: 'color', value: { colorSpace: 'srgb', components: [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255], alpha: 1 } })
+  const token = (id: string, value: unknown) => ({ kind: 'token' as const, id, value })
+  const changes = [token('surface.canvas', color('#ffffff')), token('surface.subtle', color('#f5f5f5')), token('ink.primary', color('#171717')),
+    token('feedback.error', color('#b42318')), token('feedback.error-surface', color('#fdecea')), token('feedback.success-background', color('#eaf6ee')),
+    token('feedback.warning-fill', color('#fff4e0')), token('feedback.info-container', color('#eaf1fd'))] as Parameters<typeof fixDraftContrast>[1]
+  const contrastIn = (list: typeof changes) => check(applyChanges(emptySystem('Draft'), list), []).findings.filter(f => f.kind === 'contrast')
+  assert.deepEqual(contrastIn(fixDraftContrast(emptySystem('Draft'), changes)).map(f => f.title), [])
+})
+
 test('D111 follow-up: muted keeps its value when its only passing step is the one primary text uses', async () => {
   const { fixDraftContrast } = await import('../shared/check.ts')
   const color = (hex: string) => ({ type: 'color', value: { colorSpace: 'srgb', components: [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255], alpha: 1 } })

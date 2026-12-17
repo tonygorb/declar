@@ -112,7 +112,8 @@ export function roleOf(key: string, token: Token): Role | undefined {
   if (onFill(key)) return 'on'
   // Primer's focus.outline-color and focus.outlineColor are the focus ring (its contrast config checks them at 3)
   if (last === 'focus' || last === 'ring' && parts.length > 1 || first === 'focus' && parts.length === 2 && /^outline-?color$/i.test(segments[1])) return 'ring'
-  if (first === 'feedback') return /soft|subtle|bg|muted/.test(parts.slice(1).join('.')) ? undefined : 'text'
+  // A feedback token named surface, background, fill or container is a fill too (QA 17 Dec: feedback.error-surface)
+  if (first === 'feedback') return /soft|subtle|bg|muted|surface|background|fill|container/.test(parts.slice(1).join('.')) ? undefined : 'text'
   // An action.* token is text when a name part says so (action.text, action.link, action.fg); the rest are fills that on-tokens
   // go on (build questions, "Contrast: action fills vs action text")
   if (first === 'action') return segments.slice(1).flatMap(words).some(word => ['text', 'link', 'fg', 'foreground', 'ink'].includes(word)) ? 'text' : undefined
