@@ -158,6 +158,37 @@ function codexTable(text: string) {
   return { start, length: table.length, repo: repo === undefined ? undefined : JSON.parse('"' + repo + '"') as string }
 }
 
+/** Declar's tools that only read (card 17 Dec 11:52, "Auto-approve read-only"): Codex asks before every MCP call, so
+ *  Connect approves these in its config; proposing a change still asks, and still waits for review in Declar. */
+export const readOnlyTools = ['search_system', 'read_entry', 'export_system', 'measure_contrast', 'read_source', 'read_styles', 'list_changes', 'run_check']
+const approvalHeader = (tool: string) => '[mcp_servers.declar.tools.' + tool + ']'
+/** Codex's config with an approval table for each read-only tool, added after Declar's own entry; tables already there stay */
+export function withReadOnlyApproved(text: string) {
+  const missing = readOnlyTools.filter(tool => !text.includes(approvalHeader(tool)))
+  if (!missing.length || !codexTable(text)) return text
+  const table = codexTable(text)!, at = table.start + table.length
+  const block = missing.map(tool => approvalHeader(tool) + '\napproval_mode = "approve"\n').join('\n')
+  const before = text.slice(0, at)
+  return before + (before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n') + block + (text.slice(at) ? '\n' + text.slice(at) : '')
+}
+/** Every [mcp_servers.declar…] table cut out (Disconnect): its tool approvals go with the entry, every other line stays */
+export function withoutDeclarTables(text: string) {
+  const header = /^\s*\[\[?\s*([A-Za-z0-9_.\-"]+)\s*\]\]?\s*(#.*)?$/
+  let dropping = false
+  const kept = text.split('\n').filter(line => {
+    const match = line.match(header)
+    if (match) dropping = /^mcp_servers\.declar(\.|$)/.test(match[1])
+    return !dropping
+  })
+  return kept.join('\n').replace(/\n{3,}/g, '\n\n')
+}
+function approveReadOnly(file: string) {
+  let text: string
+  try { text = readFileSync(file, 'utf8') } catch { return }
+  const next = withReadOnlyApproved(text)
+  if (next !== text) write(file, next)
+}
+
 type Step = { kind: 'install'; file: string; text: string } | { kind: 'write'; file: string; text: string } | { kind: 'run'; command: string; file: string }
 export type AgentStatus = {
   id: AgentId; name: string; installed: boolean; configured: boolean; state: 'off' | 'waiting' | 'connected'
@@ -434,13 +465,13 @@ function connectSteps(repo: Repo | undefined, id: AgentId, spec: ReturnType<type
   if (!commandState().installed) installCommand()
   // Global (D106): the agent's own command, in its user scope
   if (!app || !repo) {
-    if (spec.configured) return
+    if (spec.configured) { if (id === 'codex') approveReadOnly(spec.file); return }
     if (id === 'claude-code') run('claude', ['mcp', 'add', serverName, '--scope', 'user', '--', 'declar', 'mcp'], dir)
     // Merged into its config: every other server and setting stays
     else if (id === 'claude-desktop') write(spec.file, jsonWith(readJson(spec.file), desktopEntry()))
     else if (id === 'opencode') run('opencode', ['mcp', 'add', serverName, '--global', '--', 'declar', 'mcp'], dir)
     else if (id === 'grok') run('grok', ['mcp', 'add', serverName, '--', 'declar', 'mcp'], dir)
-    else { if (spec.other) { try { run('codex', ['mcp', 'remove', serverName], dir) } catch { /* add replaces it */ } } run('codex', ['mcp', 'add', serverName, '--', 'declar', 'mcp'], dir) }
+    else { if (spec.other) { try { run('codex', ['mcp', 'remove', serverName], dir) } catch { /* add replaces it */ } } run('codex', ['mcp', 'add', serverName, '--', 'declar', 'mcp'], dir); approveReadOnly(spec.file) }
     return
   }
   if (id === 'grok') {
@@ -460,6 +491,7 @@ function connectSteps(repo: Repo | undefined, id: AgentId, spec: ReturnType<type
   } else {
     if (spec.other) { try { run('codex', ['mcp', 'remove', serverName], repo.path) } catch { /* a stale entry; add replaces it */ } }
     if (!spec.configured) run('codex', ['mcp', 'add', serverName, '--', 'declar', 'mcp'], dir)
+    approveReadOnly(spec.file)
   }
 }
 
@@ -475,6 +507,7 @@ export function disconnectAgent(repo: Repo | undefined, id: AgentId, toolNames: 
       else if (id === 'grok') run('grok', ['mcp', 'remove', serverName], homedir())
       else run('codex', ['mcp', 'remove', serverName], homedir())
     }
+    if (id === 'codex') { try { const text = readFileSync(spec.file, 'utf8'), next = withoutDeclarTables(text); if (next !== text) write(spec.file, next) } catch { /* no config */ } }
     const all = readCalls(); let changed = false
     for (const item of Object.values(all)) if (item[id]) { delete item[id]; changed = true }
     if (changed) writeCalls(all)
@@ -494,6 +527,7 @@ export function disconnectAgent(repo: Repo | undefined, id: AgentId, toolNames: 
       if (have('codex')) run('codex', ['mcp', 'remove', serverName], app ?? repo.path)
       else { const text = readFileSync(spec.file, 'utf8'), table = codexTable(text)!; write(spec.file, text.slice(0, table.start) + text.slice(table.start + table.length)) }
     }
+    try { const text = readFileSync(spec.file, 'utf8'), next = withoutDeclarTables(text); if (next !== text) write(spec.file, next) } catch { /* no config */ }
   } else {
     const existing = readJson(spec.file)
     if (existing?.mcpServers?.[serverName]) {
