@@ -1,7 +1,7 @@
 // Editing in the app (design: sc-entry, sc-add-token, sc-add-mode): the docked panel (Figma's Edit variable, D042), and the Add token
 // and Add mode dialogs. Saving never writes the repo: it drafts a pending change, the same proposal an agent's edit is, which the
 // person then applies in Changes.
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { addModeDraft, addTokenDraft, componentDraft, editTokenDraft, guidelineDraft, isEditable, parseValue, partsOf, shadowParts, typographyParts, valueToText, type ComponentFields, type FontRole, type FontSource } from '../../shared/edits.ts'
 import { list } from '../../shared/changes.ts'
 import { contrastPairs, ratioText } from '../../shared/contrast.ts'
@@ -195,7 +195,26 @@ function ColorPicker({ system, id, mode, text, top, set, close }: { system: Syst
     const on = (e: PointerEvent) => at(e), off = () => { el.removeEventListener('pointermove', on); el.removeEventListener('pointerup', off) }
     el.addEventListener('pointermove', on); el.addEventListener('pointerup', off)
   }
-  return <div data-cp="" role="dialog" aria-label="Color picker" style={{ '--cp-top': Math.max(0, top) + 'px' } as React.CSSProperties}>
+  // Placed as Floating UI's size and shift (17 Dec 12:36): level with the value, as tall as the room below it allows, moved up
+  // only as far as it must, and never past the window less 8px above and below (the panel's inset); the tabs and search stay, the list scrolls
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const place = () => {
+      const base = (el.offsetParent ?? document.body).getBoundingClientRect().top, room = innerHeight - 16
+      el.style.maxHeight = 'none'; el.style.top = top + 'px'
+      // The room below the value sets the height; only when that is under 240px (or under what the content needs, if less) does it move up
+      const natural = el.offsetHeight, below = innerHeight - 8 - (base + top)
+      const height = Math.min(natural, Math.max(below, Math.min(natural, 240)), room)
+      const at = Math.max(8, Math.min(base + top, innerHeight - 8 - height))
+      el.style.maxHeight = height + 'px'; el.style.top = (at - base) + 'px'
+    }
+    place()
+    addEventListener('resize', place)
+    return () => removeEventListener('resize', place)
+  })
+  return <div ref={box} data-cp="" role="dialog" aria-label="Color picker" style={{ '--cp-top': Math.max(0, top) + 'px' } as React.CSSProperties}>
     <div data-cph=""><span className="d-tabs" role="tablist">{(['Colors', 'Custom'] as const).map(name => <button type="button" key={name} role="tab" aria-selected={tab === name} className={cx(tab === name && 'on')} onClick={() => setTab(name)}>{name}</button>)}</span>
       <span style={{ flex: 1 }} /><button className="d-ib" title="Close" aria-label="Close the picker" onClick={close}><Icon name="x" /></button></div>
     {tab === 'Colors' ? <>

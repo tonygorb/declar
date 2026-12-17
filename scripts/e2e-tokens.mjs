@@ -24,7 +24,9 @@ const repo = name => {
   writeFileSync(join(path, '.declar/system.json'), JSON.stringify({ version: 2, name, description: '', modes: ['Light', 'Dark'], components: {}, guidelines: {}, tokens: {
     'surface.canvas': color('#F8F7F4', '#1B1E1C'), 'action.primary': color('#304EE2', '#7C93FF'), 'action.soft': color('#EEF0FF', '#2C3555'), 'action.focus': ref('action.primary'),
     'ink.base': color('#1D211F', '#F2F3EC'), 'ink.a': ref('ink.base'), 'ink.b': ref('ink.base'), 'ink.c': ref('ink.base'), 'ink.d': ref('ink.base'),
-    'line.base': color('#DDDDDD', '#333333'), 'line.a': ref('line.base'), 'line.b': ref('line.base') } }))
+    'line.base': color('#DDDDDD', '#333333'), 'line.a': ref('line.base'), 'line.b': ref('line.base'),
+    // Enough colors that the picker's list is taller than the window (17 Dec 12:36)
+    ...Object.fromEntries(Array.from({ length: 24 }, (_, i) => ['palette.c' + String(i + 1).padStart(2, '0'), color('#' + (0x101010 * (i % 15 + 1)).toString(16).toUpperCase().padStart(6, '0'), '#222222')])) } }))
   return path
 }
 let step = '', shot
@@ -115,6 +117,15 @@ try {
         return { gap: Math.round(p.left - c.right), top: Math.round(c.top - f.top), width: Math.round(c.width), tabs: [...document.querySelectorAll('[data-cp] .d-tabs button')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '')).join() } })
       expect(placed.gap === 8 && placed.top === 0 && placed.width === 248 && placed.tabs === 'Colors*,Custom', at('sc-entry-edit-picker: to the left, 8px apart, level with the value, Colors first, ' + JSON.stringify(placed)))
       expect(await picker.locator('[data-cpr]', { hasText: 'action.primary' }).count() === 1 && await picker.locator('[data-cpr]', { hasText: 'action.soft' }).count() === 0, at('sc-entry-edit-picker: the system’s colors, not the token itself'))
+      // The picker never runs past the window (17 Dec 12:36; flip/shift/size): its bottom stays 8px or more inside, and the list scrolls
+      step = 'sc-entry-edit-picker size'
+      for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
+        await page.setViewportSize({ width: w, height: hgt }); await page.waitForTimeout(250)
+        const fit = await page.evaluate(() => { const c = document.querySelector('[data-cp]').getBoundingClientRect(), l = document.querySelector('[data-cp] [data-cpl]')
+          return { top: Math.round(c.top), bottom: Math.round(c.bottom), vh: innerHeight, rows: document.querySelectorAll('[data-cp] [data-cpr]').length, scrolls: l.scrollHeight > l.clientHeight + 1 } })
+        expect(fit.rows >= 30 && fit.top >= 8 && fit.bottom <= fit.vh - 8 && fit.scrolls, at('sc-entry-edit-picker: inside the window with the list scrolling at ' + w + 'x' + hgt + ', ' + JSON.stringify(fit)))
+      }
+      await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(250)
       step = 'sc-entry-edit-picker-custom'
       await picker.getByRole('tab', { name: 'Custom' }).click()
       expect(await picker.locator('[data-sq]').count() === 1 && await picker.locator('[data-bar]').count() === 2 && (await picker.getByLabel('Hex').inputValue()) === '2C3555', at('sc-entry-edit-picker-custom: square, hue, opacity and the hex, ' + await picker.getByLabel('Hex').inputValue()))
