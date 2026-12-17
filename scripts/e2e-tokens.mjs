@@ -117,13 +117,14 @@ try {
         return { gap: Math.round(p.left - c.right), top: Math.round(c.top - f.top), width: Math.round(c.width), tabs: [...document.querySelectorAll('[data-cp] .d-tabs button')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '')).join() } })
       expect(placed.gap === 8 && placed.top === 0 && placed.width === 248 && placed.tabs === 'Colors*,Custom', at('sc-entry-edit-picker: to the left, 8px apart, level with the value, Colors first, ' + JSON.stringify(placed)))
       expect(await picker.locator('[data-cpr]', { hasText: 'action.primary' }).count() === 1 && await picker.locator('[data-cpr]', { hasText: 'action.soft' }).count() === 0, at('sc-entry-edit-picker: the system’s colors, not the token itself'))
-      // The picker never runs past the window (17 Dec 12:36; flip/shift/size): its bottom stays 8px or more inside, and the list scrolls
+      // The picker never runs past the window (17 Dec 12:36; flip/shift/size): its bottom stays 8px or more inside, and the list,
+      // capped at 300px (shadcn CommandList; build questions 17 Dec 13:00), scrolls
       step = 'sc-entry-edit-picker size'
       for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
         await page.setViewportSize({ width: w, height: hgt }); await page.waitForTimeout(250)
         const fit = await page.evaluate(() => { const c = document.querySelector('[data-cp]').getBoundingClientRect(), l = document.querySelector('[data-cp] [data-cpl]')
-          return { top: Math.round(c.top), bottom: Math.round(c.bottom), vh: innerHeight, rows: document.querySelectorAll('[data-cp] [data-cpr]').length, scrolls: l.scrollHeight > l.clientHeight + 1 } })
-        expect(fit.rows >= 30 && fit.top >= 8 && fit.bottom <= fit.vh - 8 && fit.scrolls, at('sc-entry-edit-picker: inside the window with the list scrolling at ' + w + 'x' + hgt + ', ' + JSON.stringify(fit)))
+          return { top: Math.round(c.top), bottom: Math.round(c.bottom), vh: innerHeight, rows: document.querySelectorAll('[data-cp] [data-cpr]').length, list: Math.round(l.getBoundingClientRect().height), scrolls: l.scrollHeight > l.clientHeight + 1 } })
+        expect(fit.rows >= 30 && fit.list <= 300 && fit.top >= 8 && fit.bottom <= fit.vh - 8 && fit.scrolls, at('sc-entry-edit-picker: inside the window with the list scrolling at ' + w + 'x' + hgt + ', ' + JSON.stringify(fit)))
       }
       await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(250)
       step = 'sc-entry-edit-picker-custom'
