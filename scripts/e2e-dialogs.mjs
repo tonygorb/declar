@@ -317,7 +317,7 @@ try {
       const { page, server } = await start('data-handoff', { width: 1440, height: 900 })
       await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
       const pane = await page.evaluate(() => { const th = document.querySelector('.ob .th2'); const turn = th?.querySelector('.d-turn'); return { right: Math.round(th?.getBoundingClientRect().right ?? 0), left: Math.round(turn?.getBoundingClientRect().left ?? 0), width: innerWidth } })
-      if (pane.right !== pane.width || Math.abs(pane.left - 380) > 20) failures.push('First run: the thread’s scroller ends at ' + pane.right + ' of ' + pane.width + ' with its column at ' + pane.left + ', not the window’s edge with the column centered')
+      if (pane.right !== pane.width || Math.abs(pane.left - (pane.width - 680) / 2) > 20) failures.push('First run: the thread’s scroller ends at ' + pane.right + ' of ' + pane.width + ' with its column at ' + pane.left + ', not the window’s edge with the column centered')
       await page.locator('.obin .pk', { hasText: 'Start blank' }).click()
       // Start blank with no app (build questions 15 Dec 17:50): no folder question and no dialog; Declar makes ~/Projects/my-system as a
       // real step and lands on its empty Overview

@@ -8,15 +8,19 @@ let busy = false
 const inConversation = '.left, .d-thread, .d-comp'
 const composer = page => page.locator('.d-comp textarea').first()
 /** Brings the part of the window a locator's element is in to the front, before a step on it */
-async function reveal(locator) {
+async function reveal(locator, read = false) {
   if (busy) return
   busy = true
   try {
     const page = locator.page()
+    // From 1120 the conversation and the page are both on screen: nothing to bring to the front
+    if ((page.viewportSize()?.width ?? 0) >= 1120) return
     // An element that isn't there yet says nothing about which side it will be on: wait briefly for it, and move nothing if it
     // doesn't come (a wait for the Contrast page's rows on a phone opened the conversation over it, 17 Dec)
     let count = await locator.count().catch(() => 0)
-    if (!count) { await locator.first().waitFor({ state: 'attached', timeout: 3000 }).catch(() => {}); count = await locator.count().catch(() => 0) }
+    // A read (a wait, innerText) doesn't wait here: what it reads can be gone in a moment (a reply shown just before the page
+    // moves on), so it moves the window only for an element already there
+    if (!count && !read) { await locator.first().waitFor({ state: 'attached', timeout: 3000 }).catch(() => {}); count = await locator.count().catch(() => 0) }
     if (!count) return
     const inside = await locator.first().evaluate((e, s) => !!e.closest(s), inConversation).catch(() => false)
     // A dialog or a menu floats over both sides: a step in it moves nothing
@@ -26,14 +30,16 @@ async function reveal(locator) {
     else if (!inside && open) await pageSide(page)
   } finally { busy = false }
 }
+const reads = ['waitFor']
 let patched = false
 function patch(page) {
   if (patched) return
   patched = true
   const proto = Object.getPrototypeOf(page.locator('body'))
-  for (const name of ['click', 'fill', 'press', 'type', 'pressSequentially', 'check', 'hover', 'waitFor', 'innerText', 'allInnerTexts']) {
+  // innerText reads hidden text too, so a read of the text moves nothing (it could fold away a reply the page shows only briefly)
+  for (const name of ['click', 'fill', 'press', 'type', 'pressSequentially', 'check', 'hover', 'waitFor']) {
     const act = proto[name]
-    proto[name] = async function (...args) { await reveal(this); return act.apply(this, args) }
+    proto[name] = async function (...args) { await reveal(this, reads.includes(name)); return act.apply(this, args) }
   }
 }
 
