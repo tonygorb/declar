@@ -208,13 +208,15 @@ try {
         'action.text': c('#2D47BD', '#AEBDFF'), 'feedback.success': c('#26714B', '#7FD3A0'), 'feedback.danger': c('#A12F3C', '#F4A3B0'), 'font.ui': { type: 'fontFamily', value: 'Geist', description: '' },
         'radius.control': dim(8), 'radius.panel': dim(12), 'spacing.1': dim(4), 'spacing.2': dim(8), 'spacing.3': dim(12), 'spacing.4': dim(16), 'spacing.6': dim(24) })
       const few = await make('pv-few', { 'brand.primary': c('#E8693F') }), none = await make('pv-empty', {}, [])
+      // sc-preview-flat (14:50): Light's card fill is the page's, so Light's cards take Lines as a 1px outline; Dark's stay borderless
+      const flat = await make('pv-flat', { 'surface.page': c('#FFFFFF', '#111111'), 'surface.raised': c('#FFFFFF', '#222222'), 'ink.primary': c('#111111', '#F2F2F2'), 'line.default': c('#E5E5E5', '#333333') })
       const read = () => page.evaluate(() => { const st = document.querySelector('[data-st]'), cs = st && getComputedStyle(st), R = e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] }
         return { line: document.querySelector('.d-ph p')?.textContent, theme: document.documentElement.dataset.theme, tabs: [...document.querySelectorAll('.d-ph [role=tab]')].map(t => t.textContent + (t.classList.contains('on') ? '*' : '')),
           vars: cs && ['canvas', 'primary', 'on', 'r2', 's5'].map(v => cs.getPropertyValue('--p-' + v).trim()), note: document.querySelector('[data-note]')?.innerText.replace(/\n/g, ' '),
           cap: document.querySelector('[data-cap]')?.innerText.replace(/\n/g, ' '), uses: [...document.querySelectorAll('[data-uses] > div')].map(r => r.innerText.replace(/\s+/g, ' ').trim()),
-          st: st && R(st), cols: st && [...st.children].map(R), mtw: (m => m && R(m))(document.querySelector('[data-mtw]')) } })
+          st: st && R(st), cols: st && [...st.querySelectorAll('[data-x~=c],[data-x~=al]')].map(R), mtw: (m => m && R(m))(document.querySelector('[data-mtw]')) } })
       // Wait for this project's page: a hash change keeps the last project's Preview on screen until the new system loads
-      const show = async (id, want) => { await page.goto(url + '/#/p/' + id + '/preview'); await page.waitForFunction(() => !/Reading/.test(document.querySelector('.d-ph p')?.textContent ?? '')); await page.locator('[data-st]').waitFor(); await page.getByText(want).first().waitFor({ timeout: 15000 }).catch(() => {}); await page.waitForTimeout(300); return read() }
+      const show = async (id, want) => { await page.goto(url + '/#/p/' + id + '/preview'); await page.waitForTimeout(500); await page.waitForFunction(() => !/Reading/.test(document.querySelector('.d-ph p')?.textContent ?? '')); await page.locator('[data-st]').waitFor(); await page.getByText(want).first().waitFor({ timeout: 15000 }).catch(() => {}); await page.waitForTimeout(300); return read() }
       let got = await show(full, 'What it uses')
       const on = got.theme === 'dark' ? 'Dark' : 'Light'
       expect(got.cap === 'What it uses 20 of your tokens' && got.uses.join('|') === 'Page surface.canvas|Cards and fields surface.panel|Quiet fill surface.quiet|Hover surface.hover|Text ink.primary|Quiet text ink.muted|Lines line.subtle|Primary action.primary|On primary Picked for contrast|Selected action.soft · action.text|Success · Danger feedback.success · feedback.danger|Font font.ui|Corners radius.control · radius.panel|Gaps spacing.1 · 2 · 3 · 4 · 6',
@@ -228,8 +230,11 @@ try {
         expect(got.line === 'Sample screens drawn only with your tokens' && geo.st.join() === '20,350' && geo.cards.join() === Array(6).fill('32/326').join() && geo.gap === 24, at('sc-phone-preview: ' + JSON.stringify([got.line, geo])))
       } else {
         expect(got.line === 'Sample screens drawn only with your tokens · Light and Dark', at('sc-preview: line ' + got.line))
-        // Measured against sc-preview: the canvas fills the page width, three 288px columns, the invoices across (1440); 269px at 1024
-        for (const [w, h, st, cols] of [[1440, 900, '456,944', '480/288,784/288,1088/288,480/896'], [1024, 768, '96,888', '120/269,405/269,691/269,120/840']]) {
+        // Measured against sc-preview-wide, sc-preview, sc-preview-tablet and sc-preview-tablet-portrait (build questions 17 Dec 14:40,
+        // 14:55): capped at 1400 and centered, 3 columns from 56rem of page, 2 from 42rem (the alert across, then Email me about |
+        // Delete workspace), 1 below; the invoices always across
+        const three = (x, w) => [x, x, x + w + 16, x + w + 16, x + 2 * (w + 16), x + 2 * (w + 16), x + 2 * (w + 16)].map(l => l + '/' + w).join() + ',' + x + '/' + (3 * w + 32)
+        for (const [w, h, st, cols] of [[2560, 1440, '828,1320', '852/413,852/413,1281/413,1281/413,1711/413,1711/413,1711/413,852/1272'], [1440, 900, '456,944', three(480, 288)], [1024, 768, '96,888', '120/412,120/412,548/412,548/412,120/840,120/412,548/412,120/840'], [768, 1024, '96,632', Array(8).fill('120/584').join()]]) {
           await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(300)
           const geo = await read()
           expect([geo.st[0], geo.st[2]].join() === st && geo.cols.map(c => c[0] + '/' + c[2]).join() === cols, at('sc-preview geometry at ' + w + ': ' + JSON.stringify([geo.st, geo.cols])))
@@ -239,7 +244,26 @@ try {
             return { h1: Math.round(h1.left - st.left), tabs: [Math.round(mt.height), Math.round(mt.right - st.right)], card: getComputedStyle(document.querySelector('[data-st] [data-x~=c]')).boxShadow } })
           expect(edge.h1 === 0 && edge.tabs.join() === '26,0' && edge.card === 'none', at('sc-preview edges at ' + w + ': ' + JSON.stringify(edge)))
         }
-        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(300)
+        // The samples are live (14:40, sc-preview-states): the checkbox, a switch, the row checkboxes and Select all, the disabled
+        // Previous, and focus on a field draws the 3px Selected ring with a Primary border
+        step = 'sc-preview live'
+        const stage = page.locator('[data-st]')
+        const remember = stage.getByRole('checkbox', { name: /Remember me/ })
+        const was = await remember.isChecked(); await stage.locator('label', { hasText: 'Remember me' }).click()
+        const updates = stage.getByRole('switch').nth(2), updatesWas = await updates.isChecked(); await updates.click({ force: true })
+        const footer = () => stage.locator('[data-x~=tf] > span').first().innerText()
+        const before = await footer()
+        await stage.getByRole('checkbox', { name: 'Select all' }).click({ force: true }); const allOn = await footer()
+        await stage.getByRole('checkbox', { name: 'Select all' }).click({ force: true }); const allOff = await footer()
+        await stage.getByLabel('Email', { exact: true }).focus(); await page.waitForTimeout(300)
+        const ring = await stage.getByLabel('Email', { exact: true }).evaluate(e => { const cs = getComputedStyle(e); return [cs.boxShadow, cs.borderColor] })
+        const live = { remember: [was, await remember.isChecked()], updates: [updatesWas, await updates.isChecked()], footer: [before, allOn, allOff], previous: await stage.getByRole('button', { name: 'Previous' }).isDisabled(), ring }
+        expect(live.remember[0] !== live.remember[1] && live.updates[0] !== live.updates[1] && live.footer.join('|') === '1 of 4 selected|4 of 4 selected|0 of 4 selected' && live.previous && /3px/.test(ring[0]) && ['rgb(48, 78, 226)', 'rgb(52, 82, 226)'].includes(ring[1]), at('sc-preview live: ' + JSON.stringify(live)))
+        // Arrow keys move between the mode tabs (role=tab)
+        await page.getByRole('tab', { name: on }).focus(); await page.keyboard.press('ArrowRight')
+        expect((await read()).tabs.includes((on === 'Light' ? 'Dark' : 'Light') + '*'), at('sc-preview: ArrowRight moves to the next mode'))
+        await page.keyboard.press('ArrowLeft')
         const other = on === 'Light' ? 'Dark' : 'Light'
         await page.getByRole('tab', { name: other }).click(); got = await read()
         expect(got.tabs.includes(other + '*') && got.vars[0] === (other === 'Dark' ? '#1D1D1D' : '#F8F7F4'), at('sc-preview: a tab switches the samples ' + JSON.stringify(got)))
@@ -247,6 +271,14 @@ try {
         const menu = await page.locator('.d-menu').first().evaluate(m => [...m.querySelectorAll('.it')].map(i => i.innerText.trim()).slice(0, 4))
         expect(menu.join('|') === 'Overview|Preview|Screens|Changes', at('sc-area-menu: Preview under Overview ' + JSON.stringify(menu)))
         await page.keyboard.press('Escape')
+      }
+      step = 'sc-preview-flat'
+      {
+        await show(flat, 'What it uses')
+        const outline = mode => page.evaluate(() => getComputedStyle(document.querySelector('[data-st] [data-x~=c]')).boxShadow)
+        const tab = async mode => { if (await page.getByRole('tab', { name: mode }).count()) { await page.getByRole('tab', { name: mode }).click(); await page.waitForTimeout(200) } }
+        await tab('Light'); const light = await outline(); await tab('Dark'); const dark = await outline()
+        expect(/rgb\(229, 229, 229\) 0px 0px 0px 1px inset/.test(light) && dark === 'none', at('sc-preview-flat: ' + JSON.stringify({ light, dark })))
       }
       step = 'sc-preview-few'
       got = await show(few, 'What it uses')

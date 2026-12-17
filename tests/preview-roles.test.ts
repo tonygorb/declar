@@ -71,8 +71,14 @@ test('a real system (my-system-17, QA 17 Dec) fills every role in Light and Dark
   const { readFileSync } = await import('node:fs')
   const { contrastRatio, over } = await import('../shared/contrast.ts')
   const { previewColors, colorRoles } = await import('../src/app/preview-roles.ts')
-  const s = JSON.parse(readFileSync(new URL('./fixtures/preview/my-system-17.json', import.meta.url), 'utf8')) as System
+  // As it lands now: the draft pass gives feedback.error and feedback.info a passing step (card 17 Dec 14:48), and the
+  // 14:50 patterns map feedback.error to Danger
+  const { fixDraftContrast } = await import('../shared/check.ts')
+  const { applyChanges, validateSystem } = await import('../shared/system.ts')
+  const raw = validateSystem(JSON.parse(readFileSync(new URL('./fixtures/preview/my-system-17.json', import.meta.url), 'utf8')))
+  const s = applyChanges(raw, fixDraftContrast(raw, [])) as System
   const roles = previewRoles(s)
+  assert.equal(roles.colors.bad, 'feedback.error')
   const rgba = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).concat(hex.length > 7 ? parseInt(hex.slice(7, 9), 16) / 255 : 1) as [number, number, number, number]
   for (const [mode, dark] of [['Light', false], ['Dark', true]] as const) {
     const c = previewColors(s, roles, mode, dark)
@@ -83,4 +89,16 @@ test('a real system (my-system-17, QA 17 Dec) fills every role in Light and Dark
       ['success on panel', rgba(c.ok), panel], ['danger on panel', rgba(c.bad), panel]]
     for (const [name, fg, bg] of pairs) assert.ok(contrastRatio(fg, bg) >= 4.5, mode + ' ' + name + ' ' + contrastRatio(fg, bg).toFixed(2))
   }
+})
+
+test('the 14:50 additions: a Declar-made system maps quiet text, lines and danger', () => {
+  const named = (keys: string[]) => system(Object.fromEntries(keys.map(key => [key, color('#777777')])))
+  const sys = named(['surface.page', 'ink.primary', 'ink.secondary', 'line.default', 'feedback.error'])
+  const { colors } = previewRoles(sys)
+  assert.equal(colors.muted, 'ink.secondary')
+  assert.equal(colors.line, 'line.default')
+  assert.equal(colors.bad, 'feedback.error')
+  // status.error too; "error" alone still only at the top level
+  assert.equal(previewRoles(named(['status.error'])).colors.bad, 'status.error')
+  assert.equal(previewRoles(named(['alert.error'])).colors.bad, undefined)
 })

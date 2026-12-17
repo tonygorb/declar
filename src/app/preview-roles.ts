@@ -9,19 +9,20 @@ import { starterSystem } from '../../shared/starter.ts'
 
 export type ColorRole = 'canvas' | 'panel' | 'quiet' | 'hover' | 'ink' | 'muted' | 'line' | 'primary' | 'on' | 'soft' | 'atext' | 'ok' | 'bad'
 const patterns: [ColorRole, string[]][] = [
+  // 14:50 appends ink.secondary, line.default, feedback.error and status.error (a Declar-made system maps fully)
   ['canvas', ['background', 'background.default', 'bg.default', 'surface.canvas', 'surface.default', 'surface.page', 'canvas']],
   ['panel', ['card', 'surface.panel', 'surface.card', 'surface.raised', 'background.surface', 'bg.surface', 'panel']],
   ['quiet', ['muted', 'surface.quiet', 'surface.subtle', 'surface.sunken', 'background.subtle', 'bg.subtle', 'bg.muted', 'secondary']],
   ['hover', ['accent', 'surface.hover', 'background.hover', 'bg.hover', 'hover']],
   ['ink', ['foreground', 'ink.primary', 'text.primary', 'fg.default', 'text.default', 'ink', 'text', 'fg']],
-  ['muted', ['muted.foreground', 'ink.muted', 'text.secondary', 'text.muted', 'fg.muted', 'fg.secondary', 'text.subtle']],
-  ['line', ['border', 'line.subtle', 'border.default', 'line', 'divider']],
+  ['muted', ['muted.foreground', 'ink.muted', 'text.secondary', 'text.muted', 'fg.muted', 'fg.secondary', 'text.subtle', 'ink.secondary']],
+  ['line', ['border', 'line.subtle', 'border.default', 'line', 'divider', 'line.default']],
   ['primary', ['primary', 'action.primary', 'brand.primary', 'button.primary', 'accent.emphasis']],
   ['on', ['primary.foreground', 'action.on.primary', 'on.primary', 'fg.on.emphasis', 'text.on.primary']],
   ['soft', ['action.soft', 'primary.subtle', 'accent.subtle', 'selected']],
   ['atext', ['action.text', 'primary.text', 'accent.fg', 'link']],
   ['ok', ['success', 'feedback.success', 'status.success', 'positive']],
-  ['bad', ['destructive', 'feedback.danger', 'danger', 'error', 'status.danger', 'negative']]
+  ['bad', ['destructive', 'feedback.danger', 'danger', 'error', 'status.danger', 'negative', 'feedback.error', 'status.error']]
 ]
 /** Declar's own token for a role the system lacks (sc-preview-empty) */
 export const declarDefault: Record<ColorRole | 'font' | 'r1' | 'r2', string> = {

@@ -8,18 +8,47 @@ import { PageHead, cx } from './shell.tsx'
 import { colorRoles, cornerSlots, declarDefault, fontCss, gapSlots, hexIn, lightDark, previewColors, previewRoles, slotPx, type ColorRole } from './preview-roles.ts'
 import './preview.css'
 
-// The sample parts, copied from the frames (sc-preview, sc-phone-preview: Declar’s own parts and copy)
+// The sample parts (sc-preview, sc-phone-preview, sc-preview-states; build questions 17 Dec 14:40): Declar’s own parts and copy, live
+// as shadcn/ui's examples are: inputs take typing and focus, the checkbox, switches and row checkboxes switch, Select all checks,
+// clears or shows mixed, the footer counts the selected rows. Every state is drawn from the project's tokens (preview.css).
 const Weekly = <><div data-x="c"><h4>Weekly active people</h4><div data-x="big">2,418</div><div data-x="dl">+8.2%<small>vs last week</small></div><svg data-x="ch" viewBox="0 0 280 56" preserveAspectRatio="none"><path d="M0 46 L35 40 L70 43 L105 30 L140 33 L175 22 L210 26 L245 14 L280 10 L280 56 L0 56 Z" fill="var(--p-soft)"/><path d="M0 46 L35 40 L70 43 L105 30 L140 33 L175 22 L210 26 L245 14 L280 10" fill="none" stroke="var(--p-primary)" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round"/></svg></div></>
-const Signin = <><div data-x="c"><h4>Sign in to Harbor</h4><p>Use the email you signed up with.</p><div data-x="fg"><div><span data-x="lb">Email</span><div data-x="in">lena@harbor.app</div></div><div><span data-x="lb">Password</span><div data-x="in f">••••••••••</div></div><label data-x="ck"><span data-x="cb on">✓</span>Remember me on this device</label><span data-x="b p full">Sign in</span><span data-x="lk" style={{ textAlign: 'center' }}>Forgot password?</span></div></div></>
-const Storage = <><div data-x="c"><div data-x="hd"><div><h4>Storage</h4><p>68.4 of 100 GB used</p></div><span data-x="b sm">Upgrade</span></div><div data-x="bar"><i style={{ width: '41%', background: 'var(--p-primary)' }}></i><i style={{ width: '19%', background: 'var(--p-atext)', opacity: '.55' }}></i><i style={{ width: '8.4%', background: 'var(--p-muted)', opacity: '.5' }}></i></div><div data-x="lg"><div><i style={{ background: 'var(--p-primary)' }}></i>Photos<small>41.0 GB</small></div><div><i style={{ background: 'var(--p-atext)', opacity: '.55' }}></i>Documents<small>19.0 GB</small></div><div><i style={{ background: 'var(--p-muted)', opacity: '.5' }}></i>Other<small>8.4 GB</small></div></div></div></>
-const People = <><div data-x="c"><div data-x="hd"><div><h4>People</h4><p>4 of 5 seats used</p></div><span data-x="b p sm">Invite</span></div><div style={{ marginTop: 'var(--p-s4)' }}><div data-x="pr"><span data-x="av">LP</span><div><b>Lena Park</b><small>lena@harbor.app</small></div><span data-x="tag">Owner</span></div><div data-x="pr"><span data-x="av">TO</span><div><b>Tomás Ortiz</b><small>tomas@harbor.app</small></div><span data-x="tag">Admin</span></div><div data-x="pr"><span data-x="av">NB</span><div><b>Noor Bakr</b><small>noor@harbor.app</small></div><span data-x="tag">Member</span></div></div></div></>
+const Check = ({ label, checked, mixed, onChange }: { label?: string; checked: boolean; mixed?: boolean; onChange: (on: boolean) => void }) =>
+  <span data-x="cb"><input type="checkbox" aria-label={label} checked={checked} ref={el => { if (el) el.indeterminate = !!mixed }} onChange={event => onChange(event.target.checked)} />
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path data-k="" d="M3.5 8.5l3 3 6-7" /><path data-d="" d="M4 8h8" /></svg></span>
+function Signin() {
+  const [email, setEmail] = useState('lena@harbor.app'), [password, setPassword] = useState('harbor-2026'), [remember, setRemember] = useState(true)
+  return <div data-x="c"><h4>Sign in to Harbor</h4><p>Use the email you signed up with.</p><div data-x="fg">
+    <label data-x="fl"><span data-x="lb">Email</span><input data-x="in" type="email" value={email} autoComplete="off" onChange={event => setEmail(event.target.value)} /></label>
+    <label data-x="fl"><span data-x="lb">Password</span><input data-x="in" type="password" value={password} autoComplete="off" onChange={event => setPassword(event.target.value)} /></label>
+    <label data-x="ck"><Check checked={remember} onChange={setRemember} />Remember me on this device</label>
+    <button type="button" data-x="b p full">Sign in</button><a href="#" data-x="lk" style={{ textAlign: 'center' }} onClick={event => event.preventDefault()}>Forgot password?</a></div></div>
+}
+const Storage = <><div data-x="c"><div data-x="hd"><div><h4>Storage</h4><p>68.4 of 100 GB used</p></div><button type="button" data-x="b sm">Upgrade</button></div><div data-x="bar"><i style={{ width: '41%', background: 'var(--p-primary)' }}></i><i style={{ width: '19%', background: 'var(--p-atext)', opacity: '.55' }}></i><i style={{ width: '8.4%', background: 'var(--p-muted)', opacity: '.5' }}></i></div><div data-x="lg"><div><i style={{ background: 'var(--p-primary)' }}></i>Photos<small>41.0 GB</small></div><div><i style={{ background: 'var(--p-atext)', opacity: '.55' }}></i>Documents<small>19.0 GB</small></div><div><i style={{ background: 'var(--p-muted)', opacity: '.5' }}></i>Other<small>8.4 GB</small></div></div></div></>
+const People = <><div data-x="c"><div data-x="hd"><div><h4>People</h4><p>4 of 5 seats used</p></div><button type="button" data-x="b p sm">Invite</button></div><div style={{ marginTop: 'var(--p-s4)' }}><div data-x="pr"><span data-x="av">LP</span><div><b>Lena Park</b><small>lena@harbor.app</small></div><span data-x="tag">Owner</span></div><div data-x="pr"><span data-x="av">TO</span><div><b>Tomás Ortiz</b><small>tomas@harbor.app</small></div><span data-x="tag">Admin</span></div><div data-x="pr"><span data-x="av">NB</span><div><b>Noor Bakr</b><small>noor@harbor.app</small></div><span data-x="tag">Member</span></div></div></div></>
 const Alert = <><div data-x="al"><i></i><div><b>Changes saved</b><small>Your workspace name is now Harbor.</small></div></div></>
-const Email = <><div data-x="c"><h4>Email me about</h4><div style={{ marginTop: 'var(--p-s3)' }}><div data-x="pr"><div><b>Comments</b><small>Replies on your files</small></div><span data-x="sw on"></span></div><div data-x="pr"><div><b>Weekly digest</b><small>Every Monday, 9 am</small></div><span data-x="sw on"></span></div><div data-x="pr"><div><b>Product updates</b><small>A few times a year</small></div><span data-x="sw"></span></div></div></div></>
-const Delete = <><div data-x="c"><h4>Delete workspace</h4><p>Removes every file and member. This can’t be undone.</p><div data-x="row end" style={{ marginTop: 'var(--p-s4)' }}><span data-x="b d">Delete workspace</span></div></div></>
-const Invoices = <><div data-x="c wide"><div data-x="hd"><div><h4>Invoices</h4><p>March · 4 invoices</p></div><span data-x="b sm">Export</span><span data-x="b p sm">New invoice</span></div><div data-x="tb"><div data-x="r h"><span data-x="cb"></span><span>Number</span><span>Customer</span><span>Status</span><span>Date</span><span>Amount</span></div><div data-x="r"><span data-x="cb"></span><span>INV-1048</span><span>Kai Nakamura</span><span><span data-x="bd on">Due</span></span><span data-x="m">Mar 28</span><span>$1,240.00</span></div><div data-x="r sel"><span data-x="cb on">✓</span><span>INV-1047</span><span>Studio Vela</span><span><span data-x="bd ok">Paid</span></span><span data-x="m">Mar 21</span><span>$860.00</span></div><div data-x="r"><span data-x="cb"></span><span>INV-1046</span><span>Odd Fellows Co.</span><span><span data-x="bd ok">Paid</span></span><span data-x="m">Mar 18</span><span>$2,315.50</span></div><div data-x="r"><span data-x="cb"></span><span>INV-1045</span><span>Mira Adler</span><span><span data-x="bd bad">Overdue</span></span><span data-x="m">Mar 02</span><span>$415.00</span></div></div><div data-x="tf"><span>1 selected</span><span data-x="b sm">Previous</span><span data-x="b sm">Next</span></div></div></>
-/** Desktop and tablet: three columns of cards, the invoices across; a phone: one column, without storage and delete */
-export const Samples = ({ phone }: { phone?: boolean }) => phone ? <>{Alert}{Weekly}{Signin}{People}{Email}{Invoices}</>
-  : <><div data-x="col">{Weekly}{Signin}</div><div data-x="col">{Storage}{People}</div><div data-x="col">{Alert}{Email}{Delete}</div>{Invoices}</>
+function Email() {
+  const [on, setOn] = useState({ Comments: true, 'Weekly digest': true, 'Product updates': false })
+  const rows: [keyof typeof on, string][] = [['Comments', 'Replies on your files'], ['Weekly digest', 'Every Monday, 9 am'], ['Product updates', 'A few times a year']]
+  return <div data-x="c"><h4>Email me about</h4><div style={{ marginTop: 'var(--p-s3)' }}>{rows.map(([name, small]) =>
+    <label data-x="pr" key={name}><div><b>{name}</b><small>{small}</small></div><span data-x="sw"><input type="checkbox" role="switch" checked={on[name]} onChange={event => setOn({ ...on, [name]: event.target.checked })} /><i></i></span></label>)}</div></div>
+}
+const Delete = <><div data-x="c"><h4>Delete workspace</h4><p>Removes every file and member. This can’t be undone.</p><div data-x="row end" style={{ marginTop: 'var(--p-s4)' }}><button type="button" data-x="b d">Delete workspace</button></div></div></>
+const invoices: [string, string, string, string, string, string][] = [['INV-1048', 'Kai Nakamura', 'on', 'Due', 'Mar 28', '$1,240.00'], ['INV-1047', 'Studio Vela', 'ok', 'Paid', 'Mar 21', '$860.00'],
+  ['INV-1046', 'Odd Fellows Co.', 'ok', 'Paid', 'Mar 18', '$2,315.50'], ['INV-1045', 'Mira Adler', 'bad', 'Overdue', 'Mar 02', '$415.00']]
+function Invoices() {
+  const [picked, setPicked] = useState<string[]>(['INV-1047'])
+  const all = picked.length === invoices.length
+  return <div data-x="c wide"><div data-x="hd"><div><h4>Invoices</h4><p>March · 4 invoices</p></div><button type="button" data-x="b sm">Export</button><button type="button" data-x="b p sm">New invoice</button></div>
+    <div data-x="tb"><div data-x="r h"><Check label="Select all" checked={all} mixed={picked.length > 0 && !all} onChange={() => setPicked(all ? [] : invoices.map(([n]) => n))} /><span>Number</span><span>Customer</span><span>Status</span><span>Date</span><span>Amount</span></div>
+      {invoices.map(([number, customer, tone, status, date, amount]) => <div data-x="r" key={number}>
+        <Check label={'Select ' + number} checked={picked.includes(number)} onChange={on => setPicked(on ? [...picked, number] : picked.filter(n => n !== number))} />
+        <span>{number}</span><span>{customer}</span><span><span data-x={'bd ' + tone}>{status}</span></span><span data-x="m">{date}</span><span>{amount}</span></div>)}</div>
+    <div data-x="tf"><span>{picked.length} of {invoices.length} selected</span><button type="button" data-x="b sm" disabled>Previous</button><button type="button" data-x="b sm">Next</button></div></div>
+}
+/** Desktop and tablet: three groups of cards and the invoices across, laid out by the page's width (preview.css); a phone: one
+ *  column, without storage and delete */
+export const Samples = ({ phone }: { phone?: boolean }) => phone ? <>{Alert}{Weekly}<Signin />{People}<Email /><Invoices /></>
+  : <><div data-x="col">{Weekly}<Signin /></div><div data-x="col">{Storage}{People}</div><div data-x="col">{Alert}<Email />{Delete}</div><Invoices /></>
 
 /** Declar's appearance, as the theme effect sets it on <html> */
 function useAppearance() {
@@ -69,8 +98,13 @@ export function PreviewPage({ system, compact, id }: { system: System; compact: 
   const used = new Set([...Object.values(roles.colors), roles.font, ...(roles.corners ?? []), ...(roles.gaps ?? [])].filter(Boolean))
   // The few-tokens note says which areas fall back; it is drawn for a system whose only tokens are colors (sc-preview-few)
   const onlyColor = !empty && keys.every(key => system.tokens[key].type === 'color')
-  const tabs = modes.length > 1 && !empty && <span className="d-tabs" role="tablist">{modes.map(name =>
-    <button type="button" key={name} role="tab" aria-selected={name === mode} className={cx(name === mode && 'on')} onClick={() => setPicked(name)}>{name}</button>)}</span>
+  // The mode tabs switch the canvas only (role=tab, arrow keys move between them, 14:40)
+  const tabs = modes.length > 1 && !empty && <span className="d-tabs" role="tablist" aria-label="Mode" onKeyDown={event => {
+    const at = modes.indexOf(mode), to = event.key === 'ArrowRight' ? (at + 1) % modes.length : event.key === 'ArrowLeft' ? (at + modes.length - 1) % modes.length : -1
+    if (to < 0) return
+    event.preventDefault(); setPicked(modes[to]); (event.currentTarget.children[to] as HTMLElement | undefined)?.focus()
+  }}>{modes.map(name =>
+    <button type="button" key={name} role="tab" aria-selected={name === mode} tabIndex={name === mode ? 0 : -1} className={cx(name === mode && 'on')} onClick={() => setPicked(name)}>{name}</button>)}</span>
   const line = empty ? 'Sample screens drawn with Declar’s own tokens' : 'Sample screens drawn only with your tokens' + (modes.length > 1 && !compact ? ' · ' + andList(modes) : '')
   const tk = (role: ColorRole) => {
     const key = roles.colors[role]
@@ -86,7 +120,8 @@ export function PreviewPage({ system, compact, id }: { system: System; compact: 
     <div className="body"><div data-pv="">
       {empty && <div data-note=""><span>No tokens yet, so the samples use Declar’s own colors, type and spacing. Add yours and they take over.</span><a className="d-btn" href={href({ page: 'project', id, area: color })}>Go to Color</a></div>}
       {onlyColor && <div data-note=""><span>Only Color has tokens, so text, lines, corners and gaps use Declar’s own until you add them.</span></div>}
-      <div data-st="" style={vars as CSSProperties}><Samples phone={compact} /></div>
+      {/* Cards the same color as the page in this mode take the Lines token as a 1px outline (14:50, sc-preview-flat) */}
+      <div data-st="" data-flat={colors.panel.toLowerCase() === colors.canvas.toLowerCase() ? '' : undefined} style={vars as CSSProperties}><Samples phone={compact} /></div>
       {!empty && <div><div data-cap="">What it uses<small>{used.size} of your tokens</small></div><div data-uses="">
         {rows.map(([label, list]) => <div key={label}><span>{label}</span><span>{list.map((role, i) => <Fragment key={role}>{i > 0 && ' · '}{tk(role)}</Fragment>)}</span></div>)}
         <div><span>Font</span><span>{roles.font ?? <span data-x="df">{own}</span>}</span></div>

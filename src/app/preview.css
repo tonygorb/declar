@@ -4,8 +4,9 @@
 Radix Themes and Material Theme Builder; the parts and copy are Declar's own). Every color, font, corner and gap reads --p-*.
 It opens in the mode Declar is shown in; a role the system lacks uses Declar's own token, so it follows Declar's appearance. */
 /* The full page width, no 880 column (10:15: "on the full page width"): the head and body keep only their 40px sides */
-.d-ph:has(+ .body > [data-pv]){max-width:none}
-:where(.page) > .body:has(> [data-pv]){max-width:none;padding-left:40px;padding-right:40px}
+/* 14:55: the head and canvas cap at 1400px, centered (shadcn/ui container max-w-[1400px]) */
+.d-ph:has(+ .body > [data-pv]){max-width:1400px;margin-left:auto;margin-right:auto}
+:where(.page) > .body:has(> [data-pv]){max-width:1400px;margin-left:auto;margin-right:auto;padding-left:40px;padding-right:40px}
 /* The mode tabs are buttons: the design's .d-tabs span, as a button */
 [data-mt] .d-tabs button{height:var(--control);padding:0 12px;border:0;border-radius:var(--r-pill);display:grid;place-items:center;font:var(--type-label-strong);color:var(--ink-3);background:none;cursor:pointer}
 [data-mt] .d-tabs button.on{background:var(--window);color:var(--ink)}
@@ -98,3 +99,56 @@ html[data-theme="dark"] [data-uses] [data-x~=tk] i{background:var(--d);box-shado
 .phone [data-st] [data-x~=hd] [data-x~=b]:not([data-x~=p]){display:none}
 .phone [data-uses] > div{grid-template-columns:120px minmax(0,1fr);padding:var(--space-2) 0;min-height:0}
 .phone [data-uses] [data-x~=tk]{flex-wrap:wrap}
+/*pv4 (build questions 17 Dec 14:40, 14:50; design): live samples, and one layout for every width measured on
+  the page column (container query): 1 column under 42rem, 2 from 42rem (the third group spans both: the alert across, then Email
+  me about | Delete workspace), 3 from 56rem; the invoices always span all, their table scrolls sideways below 520px */
+[data-pv]{container-type:inline-size}
+[data-st]{grid-template-columns:minmax(0,1fr)}
+[data-st] [data-x~=col]{display:contents}
+@container (min-width:42rem){
+ [data-st]{grid-template-columns:repeat(2,minmax(0,1fr))}
+ [data-st] [data-x~=col]{display:grid}
+ [data-st] [data-x~=col]:nth-child(3){grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+ [data-st] [data-x~=col]:nth-child(3)>[data-x~=al]{grid-column:1/-1}
+}
+@container (min-width:56rem){
+ [data-st]{grid-template-columns:repeat(3,minmax(0,1fr))}
+ [data-st] [data-x~=col]:nth-child(3){grid-column:auto;grid-template-columns:minmax(0,1fr)}
+ [data-st] [data-x~=col]:nth-child(3)>[data-x~=al]{grid-column:auto}
+}
+[data-st] [data-x~=tb]{overflow-x:auto}
+[data-st] [data-x~=tb] [data-x~=r]{min-width:520px}
+[data-st] :is(button,input,a){font:inherit;margin:0;outline:none;-webkit-tap-highlight-color:transparent}
+[data-st] [data-x~=fl]{display:block}
+[data-st] [data-x~=fl] [data-x~=lb]{cursor:default}
+[data-st] input[data-x~=in]{width:100%;font-size:14px;transition:box-shadow .15s,border-color .15s}
+[data-st] input[data-x~=in]:is(:focus,[data-s~=focus]){box-shadow:0 0 0 3px var(--p-soft);border-color:var(--p-primary)}
+[data-st] [data-x~=b]{cursor:pointer;transition:background-color .15s,box-shadow .15s,transform .05s}
+[data-st] [data-x~=b]:is(:hover,[data-s~=hover]){background:var(--p-hover)}
+[data-st] [data-x~=b][data-x~=p]:is(:hover,[data-s~=hover]){background:color-mix(in srgb,var(--p-primary) 90%,transparent);border-color:transparent}
+[data-st] [data-x~=b]:is(:active,[data-s~=pressed]):not(:disabled){transform:translateY(1px)}
+[data-st] [data-x~=b]:is(:focus-visible,[data-s~=focus]){box-shadow:0 0 0 3px var(--p-soft);border-color:var(--p-primary)}
+[data-st] [data-x~=b]:disabled{opacity:.5;cursor:default;pointer-events:none}
+[data-st] a[data-x~=lk]{text-decoration:none;border-radius:var(--p-r1)}
+[data-st] a[data-x~=lk]:is(:hover,[data-s~=hover]){text-decoration:underline;text-underline-offset:4px}
+[data-st] a[data-x~=lk]:focus-visible{box-shadow:0 0 0 3px var(--p-soft)}
+[data-st] [data-x~=cb]{position:relative;transition:background-color .15s,border-color .15s}
+[data-st] [data-x~=cb] input{position:absolute;inset:-4px;width:auto;height:auto;opacity:0;cursor:pointer}
+[data-st] [data-x~=cb] svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+[data-st] [data-x~=cb] svg path{display:none}
+[data-st] [data-x~=cb]:has(input:is(:checked,:indeterminate)){background:var(--p-primary);border-color:var(--p-primary)}
+[data-st] [data-x~=cb]:has(input:checked:not(:indeterminate)) [data-k],[data-st] [data-x~=cb]:has(input:indeterminate) [data-d]{display:block}
+[data-st] [data-x~=cb]:is(:has(input:focus-visible),[data-s~=focus]){box-shadow:0 0 0 3px var(--p-soft);border-color:var(--p-primary)}
+[data-st] label[data-x~=ck],[data-st] label[data-x~=pr]{cursor:pointer}
+[data-st] [data-x~=sw] input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
+[data-st] [data-x~=sw] i{display:none}
+[data-st] [data-x~=sw]{transition:background-color .15s}
+[data-st] [data-x~=sw]::after{transition:left .15s,background-color .15s}
+[data-st] [data-x~=sw]:has(input:checked){background:var(--p-primary);box-shadow:none}
+[data-st] [data-x~=sw]:has(input:checked)::after{left:17px;background:var(--p-on)}
+[data-st] [data-x~=sw]:is(:has(input:focus-visible),[data-s~=focus]){box-shadow:0 0 0 3px var(--p-soft)}
+[data-st] [data-x~=tb] [data-x~=r]:not([data-x~=h]){transition:background-color .15s}
+[data-st] [data-x~=tb] [data-x~=r]:not([data-x~=h]):is(:hover,[data-s~=hover]){background:color-mix(in srgb,var(--p-hover) 50%,transparent)}
+[data-st] [data-x~=tb] [data-x~=r]:has(input:checked):not([data-x~=h]){background:var(--p-hover)}
+/* a card whose fill equals the page in the shown mode takes the Lines token as a 1px outline (14:50, sc-preview-flat) */
+[data-st][data-flat] :is([data-x~=c],[data-x~=al]){box-shadow:inset 0 0 0 1px var(--p-line)}
