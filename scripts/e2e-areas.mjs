@@ -31,6 +31,9 @@ const repo = name => {
     'duration.base': { type: 'duration', value: { value: 0.9, unit: 's' }, description: '' }, 'easing.linear': { type: 'cubicBezier', value: [0, 0, 1, 1], description: '' } } }))
   return path
 }
+// A test's own rewrite of a system file, committed as a pull would bring it: an uncommitted rewrite of a file Declar has looked
+// at is an edit made outside Declar, which waits in Changes while Declar keeps serving the approved file (fa14cb5)
+const commitSystem = path => { execFileSync('git', ['add', '.declar/system.json'], { cwd: path }); execFileSync('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', 'commit', '-q', '--no-verify', '-m', 'System'], { cwd: path }) }
 let step = '', shot
 const failures = [], expect = (ok, what) => { if (!ok) failures.push(what) }
 // E2E_TRACE=1 prints the running step every 15 s, to find a step that hangs
@@ -104,7 +107,7 @@ try {
     // The same on an area with no tokens yet, opened from its empty state
     if (width === 1440) {
       const path = repo('bare-' + asked), file = join(path, '.declar/system.json'), system = JSON.parse(readFileSync(file, 'utf8'))
-      system.tokens = {}; writeFileSync(file, JSON.stringify(system))
+      system.tokens = {}; writeFileSync(file, JSON.stringify(system)); commitSystem(path)
       const bid = (await post(url, '/api/workspace/open', { path })).repo.id
       for (const [where, kind] of [['typography', 'Font size'], ['color'], ['spacing'], ['radius']]) {
         step = 'add-token focus empty ' + where
@@ -127,7 +130,7 @@ try {
       const px = value => ({ type: 'dimension', value: { value, unit: 'px' }, description: '' }), num = value => ({ type: 'number', value, description: '' })
       Object.assign(system.tokens, { 'layout.breakpoint.sm': px(320), 'layout.breakpoint.md': px(672), 'layout.columns.sm': num(4), 'layout.gutter': px(32),
         'z-index.base': num(0), 'z-index.tooltip': num(800), 'z-index.toast-notification': num(900), 'opacity.low': num(0.3), 'opacity.base': num(1) })
-      writeFileSync(file, JSON.stringify(system))
+      writeFileSync(file, JSON.stringify(system)); commitSystem(path)
       const fid = (await post(url, '/api/workspace/open', { path })).repo.id
       const bare = repo('flat-bare-' + asked), bf = join(bare, '.declar/system.json'), bs = JSON.parse(readFileSync(bf, 'utf8'))
       writeFileSync(bf, JSON.stringify(bs))
@@ -166,8 +169,14 @@ try {
       }
       if (width === 1440) {
         step = 'sc-area-menu'
-        await page.goto(url + '/#/p/' + fid + '/color'); await page.locator('.d-sub').first().click()
-        const menu = await page.locator('.d-menu').first().evaluate(m => [...m.querySelectorAll('.it')].map(i => i.innerText.replace(/\s+/g, ' ').trim()))
+        // A hash change keeps the last project on screen until this one loads: read the menu once its counts are this project's
+        await page.goto(url + '/#/p/' + fid + '/color')
+        let menu = []
+        for (let tries = 0; tries < 20 && !menu.includes('Layout 4'); tries++) {
+          if (tries) { await page.keyboard.press('Escape'); await page.waitForTimeout(250) }
+          await page.locator('.d-sub').first().click()
+          menu = await page.locator('.d-menu').first().evaluate(m => [...m.querySelectorAll('.it')].map(i => i.innerText.replace(/\s+/g, ' ').trim()))
+        }
         const m = menu.findIndex(row => row.startsWith('Motion'))
         expect(menu.slice(m + 1, m + 4).join('|') === 'Layout 4|Z-index 3|Opacity 2', at('sc-area-menu: Layout, Z-index, Opacity after Motion, ' + JSON.stringify(menu)))
         await page.keyboard.press('Escape')
@@ -201,7 +210,7 @@ try {
     step = 'sc-preview'
     {
       const make = (name, tokens, modes = ['Light', 'Dark']) => { const path = repo(name + '-' + asked), file = join(path, '.declar/system.json'), sys = JSON.parse(readFileSync(file, 'utf8'))
-        sys.tokens = tokens; sys.modes = modes; writeFileSync(file, JSON.stringify(sys)); return post(url, '/api/workspace/open', { path }).then(r => r.repo.id) }
+        sys.tokens = tokens; sys.modes = modes; writeFileSync(file, JSON.stringify(sys)); commitSystem(path); return post(url, '/api/workspace/open', { path }).then(r => r.repo.id) }
       const c = (l, d) => ({ type: 'color', value: hex(l), ...(d ? { modes: { Dark: hex(d) } } : {}), description: '' })
       const full = await make('pv', { 'surface.canvas': c('#F8F7F4', '#1D1D1D'), 'surface.panel': c('#FFFFFF', '#272727'), 'surface.quiet': c('#F0EFE9', '#2E2E2E'), 'surface.hover': c('#F2F2ED', '#303030'),
         'ink.primary': c('#1D211F', '#F2F2F2'), 'ink.muted': c('#626961', '#B2B2B2'), 'line.subtle': c('#E7E6DF', '#414141'), 'action.primary': c('#304EE2', '#3452E2'), 'action.soft': c('#EEF0FF', '#2C3555'),
@@ -299,7 +308,7 @@ try {
         'color.blue.900': { type: 'color', value: hex('#1E3A8A'), description: '' }, 'color.red.500': { type: 'color', value: hex('#EF4444'), description: '' } })
       // Ramps draw for a system that keeps its source's order (an import, D072)
       system.order = Object.keys(system.tokens)
-      writeFileSync(file, JSON.stringify(system))
+      writeFileSync(file, JSON.stringify(system)); commitSystem(path)
       const rid = (await post(url, '/api/workspace/open', { path })).repo.id
       await page.goto(url + '/#/p/' + rid + '/color'); await page.locator('.rp').first().waitFor()
       const grid = await page.locator('.rp', { has: page.locator('.nm', { hasText: 'red' }) }).evaluate(g => {
@@ -321,6 +330,7 @@ try {
         'text.display': { type: 'typography', value: { fontFamily: '{font.ui}', fontSize: dim(40), fontWeight: 500, lineHeight: 1.375, letterSpacing: dim(0) } },
         'text.body.small': { type: 'typography', value: { fontFamily: '{font.ui}', fontSize: dim(12), fontWeight: 400, lineHeight: 1.625, letterSpacing: dim(0) } } })
       writeFileSync(file, JSON.stringify(system))
+      commitSystem(path)
       const tid = (await post(url, '/api/workspace/open', { path })).repo.id
       await page.goto(url + '/#/p/' + tid + '/typography'); await page.locator('[data-ty] [data-n]', { hasText: 'text.display' }).waitFor({ timeout: 15000 }).catch(async () => console.log('ty page:', (await page.locator('main').innerText().catch(() => '')).slice(0, 300)))
       const ty = await page.evaluate(() => ({ heads: [...document.querySelectorAll('[data-ty] h3')].map(h => h.innerText.replace(/\s+/g, ' ')),
