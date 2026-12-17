@@ -172,7 +172,39 @@ export function FloatBar({ seg, on, onSeg, checks, change }: { seg?: string[]; o
 /** An area of a draft, before Apply (sc-references-draft-color): every area's head gets the way back to the draft and the draft's status line */
 export const DraftHead = createContext<{ up: { text: string; to: string }; line: ReactNode } | null>(null)
 /** keep: the head's one act stays on a phone too (sc-phone-library-color: the Light / Dark picker) */
-export function PageHead({ title, line, acts, up, tools, keep }: { title: string; line?: ReactNode; acts?: ReactNode; up?: { text: string; to: string }; tools?: ReactNode; keep?: boolean }) {
+/** The Overview title renames in place (sc-project-title-rename, -renamed; the @atlaskit/inline-edit read view as the Projects
+ *  cards): the name sits in a padded box with a transparent ring, so editing only fills it and rings it; nothing moves. Enter or a
+ *  click outside saves (the same write as Project settings › Name), Esc cancels, an empty name puts the old one back. */
+function InlineTitle({ name, rename }: { name: string; rename: (name: string) => unknown }) {
+  const [editing, setEditing] = useState(false)
+  const box = useRef<HTMLSpanElement>(null), active = useRef(false)
+  useLayoutEffect(() => {
+    const el = box.current
+    active.current = editing
+    if (!editing || !el) return
+    el.focus()
+    const range = document.createRange(); range.selectNodeContents(el)
+    const selection = getSelection(); selection?.removeAllRanges(); selection?.addRange(range)
+  }, [editing])
+  const end = (save: boolean) => {
+    const el = box.current
+    if (!active.current || !el) return
+    active.current = false
+    const next = (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+    setEditing(false)
+    el.textContent = name
+    if (save && next && next !== name) { el.textContent = next; void rename(next) }
+  }
+  return <span ref={box} data-ie="" className={cx(editing && 'is-edit')} contentEditable={editing ? 'plaintext-only' : false} suppressContentEditableWarning spellCheck={false}
+    role={editing ? 'textbox' : 'button'} aria-label={editing ? 'Project name' : 'Rename ' + name} tabIndex={0}
+    onClick={() => { if (!editing) setEditing(true) }} onBlur={() => end(true)}
+    onKeyDown={event => {
+      if (!editing) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setEditing(true) } return }
+      if (event.key === 'Enter') { event.preventDefault(); end(true) } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); end(false) }
+    }}>{name}</span>
+}
+
+export function PageHead({ title, line, acts, up, tools, keep, rename }: { title: string; line?: ReactNode; acts?: ReactNode; up?: { text: string; to: string }; tools?: ReactNode; keep?: boolean; rename?: (name: string) => unknown }) {
   const draft = useContext(DraftHead)
   // On phones the head has no actions, as every phone frame draws it (an empty .acts); a change's are in its bar
   const compact = useCompact()
@@ -180,7 +212,7 @@ export function PageHead({ title, line, acts, up, tools, keep }: { title: string
   if (draft) { up = draft.up; line = draft.line; title = title.replace(/ tokens$/, ''); tools = undefined }
   return <>
     <div className="d-ph">{up && <a className="up" href={up.to}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />{up.text}</a>}
-      <div className="row"><h1>{title}</h1><div className={keep ? 'acts md' : 'acts'}>{compact && !keep ? null : acts}</div></div>
+      <div className="row"><h1>{rename && !draft ? <InlineTitle key={title} name={title} rename={rename} /> : title}</h1><div className={keep ? 'acts md' : 'acts'}>{compact && !keep ? null : acts}</div></div>
       {line && <p>{line}</p>}</div>
     {tools}
   </>

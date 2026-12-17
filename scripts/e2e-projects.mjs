@@ -95,6 +95,42 @@ try {
     expect(saved.name === 'Declar UI' && saved.description === 'Kept.', at('sc-projects-renamed: system.json has the name and keeps the rest, ' + JSON.stringify([saved.name, saved.description])))
     if (width === 1440) expect(await page.locator('nav').getByText('Declar UI', { exact: true }).count() > 0, at('sc-projects-renamed: the sidebar takes the new name'))
 
+    // sc-project-title-rename, -renamed (QA batch 1, 17 Dec): the Overview title is an inline edit; nothing moves, hover fills it,
+    // a click makes the same box the field with the name selected; Enter or a click outside saves, Esc cancels, empty reverts
+    step = 'sc-project-title-rename'
+    await page.goto(url + '/#/p/' + id); await page.waitForTimeout(1500)
+    const title = page.locator('.d-ph h1 [data-ie]')
+    await title.waitFor({ timeout: 5000 })
+    const tbox = () => title.evaluate(e => { const r = e.getBoundingClientRect(), h = e.closest('h1').getBoundingClientRect(); return [r.x, r.y, r.width, r.height, h.height].map(n => Math.round(n)) })
+    const tstyle = () => title.evaluate(e => { const s = getComputedStyle(e); return { bg: s.backgroundColor, ring: s.boxShadow, pad: s.paddingLeft, ml: s.marginLeft } })
+    const varColor = name => page.evaluate(n => { const x = document.createElement('div'); x.style.color = 'var(' + n + ')'; document.body.append(x); const c = getComputedStyle(x).color; x.remove(); return c }, name)
+    const t0 = await tbox(), s0 = await tstyle()
+    expect(s0.pad === '6px' && s0.ml === '-7px' && /inset/.test(s0.ring), at('sc-project-title-rename: the read view is padded 6px, pulled -7px, with an inset ring, ' + JSON.stringify(s0)))
+    if (width === 1440) { await title.hover(); await page.waitForTimeout(250); expect((await tstyle()).bg === await varColor('--hover'), at('sc-project-title-rename: hover fills it with --hover, ' + (await tstyle()).bg)) }
+    await title.click()
+    await page.waitForTimeout(200)
+    const editing = await title.evaluate(e => ({ editable: e.isContentEditable, focused: document.activeElement === e, selected: String(getSelection()), text: e.textContent }))
+    const s1 = await tstyle()
+    expect(editing.editable && editing.focused && editing.selected === editing.text && editing.text === 'Declar UI', at('sc-project-title-rename: a click edits the name with it selected, ' + JSON.stringify(editing)))
+    expect(s1.bg === await varColor('--page') && s1.ring.includes(await varColor('--ink-3')), at('sc-project-title-rename: editing is the page fill with an ink-3 ring, ' + JSON.stringify(s1)))
+    expect(JSON.stringify(await tbox()) === JSON.stringify(t0), at('sc-project-title-rename: starting the edit moves nothing, ' + JSON.stringify([t0, await tbox()])))
+    await page.keyboard.press('Escape'); await page.waitForTimeout(200)
+    expect(await title.innerText() === 'Declar UI' && !(await title.evaluate(e => e.isContentEditable)), at('sc-project-title-rename: Esc cancels'))
+    step = 'sc-project-title-renamed'
+    await title.click(); await page.keyboard.type('Title Name'); await page.keyboard.press('Enter')
+    await page.locator('.d-ph h1', { hasText: 'Title Name' }).waitFor({ timeout: 5000 })
+    await page.waitForTimeout(800)
+    expect(JSON.parse(readFileSync(join(home, 'Projects', 'declar-' + asked, '.declar/system.json'), 'utf8')).name === 'Title Name', at('sc-project-title-renamed: Enter saves the name to system.json'))
+    if (width === 1440) expect((await page.locator('.d-wh .pjn').innerText()).trim() === 'Title Name', at('sc-project-title-renamed: the conversation header takes the new name'))
+    // A click outside saves too; an empty name puts the old one back
+    await title.click(); await page.keyboard.type('Outside Name'); await page.mouse.click(5, page.viewportSize().height - 5)
+    await page.locator('.d-ph h1', { hasText: 'Outside Name' }).waitFor({ timeout: 5000 })
+    await title.click(); await page.keyboard.press('Backspace'); await page.keyboard.press('Enter'); await page.waitForTimeout(800)
+    expect(await title.innerText() === 'Outside Name', at('sc-project-title-renamed: an empty name reverts, ' + await title.innerText()))
+    // The name is Declar UI again for the steps after
+    await title.click(); await page.keyboard.type('Declar UI'); await page.keyboard.press('Enter'); await page.waitForTimeout(800)
+    await page.goto(url + '/#/projects'); await page.waitForTimeout(1200)
+
     if (width === 1440) {
       // sc-sidebar-rename, -renamed (16 Dec 22:30): the sidebar row becomes the field in place; nothing moves, Enter saves, Esc cancels
       step = 'sc-sidebar-rename'
