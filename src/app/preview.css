@@ -3,7 +3,12 @@
 /*qa17-pv3: Preview = one canvas of sample parts drawn only with the project's tokens (the theme-preview idea of shadcn/ui,
 Radix Themes and Material Theme Builder; the parts and copy are Declar's own). Every color, font, corner and gap reads --p-*.
 It opens in the mode Declar is shown in; a role the system lacks uses Declar's own token, so it follows Declar's appearance. */
-.d-ph:has(+ .body > [data-pv]), .body:has(> [data-pv]){max-width:none}
+/* The full page width, no 880 column (10:15: "on the full page width"): the head and body keep only their 40px sides */
+.d-ph:has(+ .body > [data-pv]){max-width:none}
+:where(.page) > .body:has(> [data-pv]){max-width:none;padding-left:40px;padding-right:40px}
+/* The mode tabs are buttons: the design's .d-tabs span, as a button */
+[data-mt] .d-tabs button{height:var(--control);padding:0 12px;border:0;border-radius:var(--r-pill);display:grid;place-items:center;font:var(--type-label-strong);color:var(--ink-3);background:none;cursor:pointer}
+[data-mt] .d-tabs button.on{background:var(--window);color:var(--ink)}
 [data-pv]{display:grid;gap:var(--space-8)}
 [data-pv] [data-cap]{display:flex;align-items:baseline;gap:var(--space-2);margin:0 0 var(--space-2-5);font:var(--type-body-strong);color:var(--ink)}
 [data-pv] [data-cap] small{font:var(--type-label);color:var(--ink-3)}
