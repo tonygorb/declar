@@ -104,6 +104,71 @@ try {
       }
     }
 
+    // sc-layout, sc-z-index, sc-opacity, their -empty, -add and phone frames, the area menu and Overview cards (QA batch 1, approved 17 Dec)
+    step = 'sc-layout'
+    {
+      const path = repo('flat-' + asked), file = join(path, '.declar/system.json'), system = JSON.parse(readFileSync(file, 'utf8'))
+      const px = value => ({ type: 'dimension', value: { value, unit: 'px' }, description: '' }), num = value => ({ type: 'number', value, description: '' })
+      Object.assign(system.tokens, { 'layout.breakpoint.sm': px(320), 'layout.breakpoint.md': px(672), 'layout.columns.sm': num(4), 'layout.gutter': px(32),
+        'z-index.base': num(0), 'z-index.tooltip': num(800), 'z-index.toast-notification': num(900), 'opacity.low': num(0.3), 'opacity.base': num(1) })
+      writeFileSync(file, JSON.stringify(system))
+      const fid = (await post(url, '/api/workspace/open', { path })).repo.id
+      const bare = repo('flat-bare-' + asked), bf = join(bare, '.declar/system.json'), bs = JSON.parse(readFileSync(bf, 'utf8'))
+      writeFileSync(bf, JSON.stringify(bs))
+      const eid = (await post(url, '/api/workspace/open', { path: bare })).repo.id
+      const read = () => page.evaluate(() => ({ head: document.querySelector('.d-ph p')?.textContent,
+        tables: [...document.querySelectorAll('.flat .pt')].map(t => [...t.querySelectorAll('.gh > span')].map(s => s.textContent).join('/') + ': ' + [...t.querySelectorAll('.tr')].map(r => [...r.children].filter(c => !c.classList.contains('rowmore') && c.tagName !== 'DIV').map(c => c.textContent).join('=')).join(', ')),
+        end: (v => v && getComputedStyle(v).justifySelf)(document.querySelector('.flat .pt .tr > .m')),
+        phone: [...document.querySelectorAll('[data-lh], [data-lr]')].map(r => r.innerText.replace(/\n/g, ' ')),
+        swatch: (s => s && getComputedStyle(s.firstElementChild).opacity)(document.querySelector('.opsw')), empty: document.querySelector('.d-empty')?.innerText }))
+      const show = async (id, where, want) => { await page.goto(url + '/#/p/' + id + '/' + where); await page.getByText(want).first().waitFor({ timeout: 15000 }).catch(() => {}); return read() }
+      let got = await show(fid, 'layout', 'layout.gutter')
+      if (width === 390) expect(got.phone.join('|') === 'Breakpoints2|layout.breakpoint.sm 320px|layout.breakpoint.md 672px|Grid2|layout.columns.sm 4|layout.gutter 32px', at('sc-phone-layout: rows ' + JSON.stringify(got.phone)))
+      else expect(got.head === '4 tokens' && got.tables.join(' ; ') === 'Breakpoints2/Min width: layout.breakpoint.sm=320px, layout.breakpoint.md=672px ; Grid2/Value: layout.columns.sm=4, layout.gutter=32px' && got.end === 'end', at('sc-layout: two tables, values at the end, ' + JSON.stringify(got)))
+      step = 'sc-z-index'
+      got = await show(fid, 'z-index', 'z-index.tooltip')
+      if (width !== 390) expect(got.tables.join() === 'Z-index3/Value: z-index.base=0, z-index.tooltip=800, z-index.toast-notification=900' && got.end === 'end', at('sc-z-index: ' + JSON.stringify(got)))
+      step = 'sc-opacity'
+      got = await show(fid, 'opacity', 'opacity.low')
+      if (width === 390) expect(got.phone.join('|') === 'Opacity2|opacity.low 0.3|opacity.base 1', at('sc-phone-opacity: ' + JSON.stringify(got.phone)))
+      else expect(got.tables.join() === 'Opacity2/Value/: opacity.low=0.3=, opacity.base=1=' && got.swatch === '0.3' && got.end !== 'end', at('sc-opacity: a value column and the swatch, ' + JSON.stringify(got)))
+      for (const [where, text] of [['layout', 'No layout tokens yet. Add your breakpoints, then grid values such as columns, gutter and margin.'], ['z-index', 'No z-index tokens yet. Add one per layer, from the page to the top.'], ['opacity', 'No opacity tokens yet. Add the steps your app uses, from 0 to 1.']]) {
+        step = 'sc-' + where + '-empty'
+        got = await show(eid, where, text)
+        expect(got.empty?.includes(text) && got.empty.includes('Add token') && got.head === 'No tokens yet', at(step + ': ' + JSON.stringify(got)))
+      }
+      if (width === 1440) {
+        step = 'sc-area-menu'
+        await page.goto(url + '/#/p/' + fid + '/color'); await page.locator('.d-sub').first().click()
+        const menu = await page.locator('.d-menu').first().evaluate(m => [...m.querySelectorAll('.it')].map(i => i.innerText.replace(/\s+/g, ' ').trim()))
+        expect(menu.slice(menu.indexOf('Motion 0') + 1, menu.indexOf('Motion 0') + 4).join('|') === 'Layout 4|Z-index 3|Opacity 2', at('sc-area-menu: Layout, Z-index, Opacity after Motion, ' + JSON.stringify(menu)))
+        await page.keyboard.press('Escape')
+        step = 'sc-overview'
+        await page.goto(url + '/#/p/' + eid + '/overview'); await page.locator('.ovk').first().waitFor()
+        const cards = await page.locator('.ovg2 .ovk').evaluateAll(ks => ks.map(k => k.querySelector('b').textContent + ':' + k.querySelector('small').textContent + ':' + (k.querySelector('.ove em')?.textContent ?? '')))
+        const at3 = cards.findIndex(c => c.startsWith('Motion'))
+        expect(cards.slice(at3 + 1, at3 + 4).join('|') === 'Layout:0 tokens:No tokens yet|Z-index:0 tokens:No tokens yet|Opacity:0 tokens:No tokens yet', at('sc-overview: three empty cards after Motion, ' + JSON.stringify(cards)))
+        step = 'sc-opacity-add'
+        await page.goto(url + '/#/p/' + fid + '/opacity'); await page.getByText('opacity.low').first().waitFor()
+        await page.getByRole('button', { name: 'Add token' }).first().click(); await dialog.waitFor()
+        await dialog.getByLabel('Name', { exact: true }).fill('medium'); await dialog.getByLabel('Value', { exact: true }).fill('0.65')
+        const add = await dialog.evaluate(d => ({ title: d.querySelector('h3').textContent, group: d.querySelector('[aria-label="Group"]')?.innerText.trim(), type: d.querySelector('[aria-label="Type"]')?.innerText.trim(),
+          tiles: [...d.querySelectorAll('.ovk')].map(k => k.querySelector('b').textContent + ' ' + k.querySelector('small').textContent + ' ' + getComputedStyle(k.querySelector('.opc')).opacity) }))
+        expect(add.title === 'Add opacity token' && add.group === 'Opacity' && add.type === 'Number' && add.tiles.join('|') === 'opacity.low 0.3 0.3|opacity.medium · new 0.65 0.65', at('sc-opacity-add: ' + JSON.stringify(add)))
+        await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' })
+        step = 'sc-layout-add'
+        await page.goto(url + '/#/p/' + fid + '/layout'); await page.getByText('layout.gutter').first().waitFor()
+        await page.getByRole('button', { name: 'Add token' }).first().click(); await dialog.waitFor()
+        await dialog.getByRole('button', { name: 'Group', exact: true }).click()
+        const options = await page.locator('.d-smenu').getByRole('option').allInnerTexts()
+        expect(options.map(o => o.trim()).join('|') === 'No group|Breakpoints|Grid', at('sc-layout-add: groups ' + JSON.stringify(options)))
+        await page.locator('.d-smenu').getByRole('option', { name: 'Breakpoints' }).click()
+        const lay = await dialog.evaluate(d => ({ title: d.querySelector('h3').textContent, pre: d.querySelector('.pre')?.textContent, type: d.querySelector('[aria-label="Type"]')?.innerText.trim() }))
+        expect(lay.title === 'Add layout token' && lay.pre === 'layout.breakpoint.' && lay.type === 'Dimension', at('sc-layout-add: ' + JSON.stringify(lay)))
+        await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' })
+      }
+    }
+
     // sc-color-ramps-partial (QA batch 1, 17 Dec): a ramp row draws an empty hairline square at a step its group uses and it
     // has no token at; a color off the scale stays one swatch
     step = 'sc-color-ramps-partial'

@@ -258,3 +258,6 @@ export function firstSummary(counts: { color: number; typography: number; spacin
 
 /** The first run's word for what you sent (Got it, one reference. … to draft from it): one reads singular, more plural */
 export const gotReferences = (n: number, word = String(n)) => ({ line: `Got it, ${word} reference${n === 1 ? '' : 's'}.`, them: n === 1 ? 'it' : 'them' })
+
+/** A layout token is a breakpoint when its name says so; every other is a grid value (11:50: breakpoints are a plain list of widths) */
+export const isBreakpoint = (key: string) => /(^|[.\-_])breakpoints?([.\-_]|$)/i.test(key)

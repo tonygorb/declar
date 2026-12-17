@@ -307,7 +307,7 @@ export function DeleteProject({ project, count, close, onDelete }: { project?: P
 // ---------- Inside a project: Overview (system._overview_body): what needs you, then every area as a card
 // `shown` picks the area cards, `heading` titles them and `to` links them: a Library system and a references draft reuse this page with their own.
 // empty: a blank system (sc-blank-overview), where every card says Nothing yet over its area's icon and counts 0
-export const emptyIcon: Record<string, string> = { color: 'palette', typography: 'text-aa', spacing: 'arrows-out-line-horizontal', radius: 'corners-out', elevation: 'stack', motion: 'wave-sine', components: 'squares-four', guidelines: 'book-open' }
+export const emptyIcon: Record<string, string> = { color: 'palette', typography: 'text-aa', spacing: 'arrows-out-line-horizontal', radius: 'corners-out', elevation: 'stack', motion: 'wave-sine', layout: 'layout', 'z-index': 'stack-simple', opacity: 'drop-half', components: 'squares-four', guidelines: 'book-open' }
 export function Overview({ workspace, onReview, findings, flagged, shown, heading = 'Areas', to, empty, screens, grid }: { workspace: Workspace; onReview: (id: string) => void; findings?: ReactNode; flagged?: Partial<Record<Area, number>>; shown?: Area[]; heading?: string | null; to?: (area: Area) => string; empty?: boolean
   /** The ninth card, after Guidelines, once the project has a capture (build questions 16 Dec 21:05) */ screens?: { src: string; line: ReactNode }
   /** Cards on a phone too: a Library system keeps its area cards (sc-phone-library-system) */ grid?: boolean }) {
@@ -344,14 +344,16 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   if (others.length) spec.other = <span className="ove"><Icon name="dots-three" size={22} /><em>{others.join(' · ')}</em></span>
   // Every other area with nothing to draw gets the same tile (D086: never a blank box), over its blank-system icon
   for (const key of ['color', 'typography', 'spacing', 'radius'] as const) spec[key] ??= <span className="ove"><Icon name={emptyIcon[key]} size={22} /><em>No tokens yet</em></span>
-  const label: Record<string, string> = { color: 'token', typography: 'token', spacing: 'token', radius: 'token', elevation: 'token', motion: 'token', other: 'token', components: 'component', guidelines: 'guideline' }
+  // Layout, Z-index and Opacity draw no specimen (17 Dec 12:15, cards like Motion's empty one): the area's icon, and "No tokens yet" until it has some
+  for (const key of ['layout', 'z-index', 'opacity'] as const) spec[key] ??= <span className="ove"><Icon name={emptyIcon[key]} size={22} />{!n[key] && <em>No tokens yet</em>}</span>
+  const label: Record<string, string> = { color: 'token', typography: 'token', spacing: 'token', radius: 'token', elevation: 'token', motion: 'token', layout: 'token', 'z-index': 'token', opacity: 'token', other: 'token', components: 'component', guidelines: 'guideline' }
   // An area with no tokens yet says what the code writes out for it ("0 tokens · 9 shadows in the code", D053)
   const inCode: Partial<Record<Area, string>> = {
     elevation: code?.shadows.length ? plural(code.shadows.length, 'shadow') + ' in the code' : '',
     motion: [code?.motion.filter(m => m.kind === 'animation').length ? plural(code!.motion.filter(m => m.kind === 'animation').length, 'animation') : '', code?.motion.filter(m => m.kind === 'transition').length ? plural(code!.motion.filter(m => m.kind === 'transition').length, 'transition') : ''].filter(Boolean).join(', ').replace(/^(.+)$/, '$1 in the code').replace(/^ in the code$/, '')
   }
   // Other shows only when the system keeps values no area takes (build questions, D072 part 1: "Other · 6 tokens")
-  const cards = shown ?? (['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', ...(n.other ? ['other'] : []), 'components', 'guidelines'] as Area[])
+  const cards = shown ?? (['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity', ...(n.other ? ['other'] : []), 'components', 'guidelines'] as Area[])
   const link = (area: Area) => to ? to(area) || undefined : href({ page: 'project', id: repo.id, area })
   const warn = (area: Area) => !!flagged?.[area] && <span className="w"><Icon name="warning" size={14} />{plural(flagged[area]!, 'finding')}</span>
   const summary = (area: Area) => <>{empty ? '0' : plural(n[area] || 0, label[area])}{!n[area] && !to && inCode[area] ? ' · ' + inCode[area] : ''}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</>

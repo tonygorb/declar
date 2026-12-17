@@ -5,7 +5,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type R
 import { addModeDraft, addTokenDraft, componentDraft, editTokenDraft, guidelineDraft, isEditable, parseValue, partsOf, shadowParts, typographyParts, valueToText, type ComponentFields, type FontRole, type FontSource } from '../../shared/edits.ts'
 import { list } from '../../shared/changes.ts'
 import { contrastPairs, ratioText } from '../../shared/contrast.ts'
-import { applyChanges, cssName, modesOf, resolveToken, type Draft, type System, type Token } from '../../shared/system.ts'
+import { applyChanges, cssName, modesOf, resolveToken, valueIn, type Draft, type System, type Token } from '../../shared/system.ts'
 import { valueText, type TokenType } from '../../shared/tokens.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
@@ -15,11 +15,11 @@ import { isCorner } from './specimens.tsx'
 import { Icon } from './icons.tsx'
 import { emptyIcon } from './pages.tsx'
 import { Spotlight, type Shown } from './spotlight.tsx'
-import { areaOf, css, plural, tokensIn } from './model.ts'
+import { isBreakpoint, areaOf, css, plural, tokensIn } from './model.ts'
 import type { Area } from './route.ts'
 import { Dialog, Popover, Select, cx, toast } from './shell.tsx'
 
-const kinds: Record<string, string> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion' }
+const kinds: Record<string, string> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion', layout: 'Layout', 'z-index': 'Z-index', opacity: 'Opacity' }
 
 // A color's swatch from what was typed: a hex, or a reference followed to its value
 function swatchOf(system: System, text: string, mode?: string) {
@@ -434,9 +434,16 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
   const columns = single ? [''] : modes.length ? modes : ['']
   // Typography takes six kinds (build questions 16 Dec 19:25, sc-typography-add-types): a text style first, then its parts;
   // Radius and borders a radius or a border width, Motion a duration or an easing (19:45)
-  const kindsOf = area === 'typography' ? typeKinds : area === 'radius' ? radiusKinds : area === 'motion' ? motionKinds : area === 'elevation' ? shadowKinds : []
+  const kindsOf = area === 'typography' ? typeKinds : area === 'radius' ? radiusKinds : area === 'motion' ? motionKinds : area === 'elevation' ? shadowKinds : area === 'layout' ? layoutKinds : area === 'z-index' || area === 'opacity' ? numberKinds : []
   const types = area === 'color' ? ['color'] : kindsOf.length ? kindsOf.map(([kind]) => kind) : ['dimension']
-  const groups = [...new Set(tokensIn(system, area).map(([key]) => key.includes('.') ? key.slice(0, key.indexOf('.')) : '').filter(Boolean))]
+  // Layout's groups are its two tables (sc-layout-add: Group "Breakpoints", name layout.breakpoint.max): the breakpoints' path, then
+  // the grid's first segment; every other area groups by a name's first segment
+  const layoutGroups = area === 'layout' ? (() => {
+    const keys = tokensIn(system, area).map(([key]) => key)
+    const bp = keys.find(key => isBreakpoint(key)), grid = keys.find(key => !isBreakpoint(key))
+    return new Map<string, string>([...(bp ? [[bp.slice(0, bp.lastIndexOf('.')), 'Breakpoints'] as [string, string]] : []), ...(grid && grid.includes('.') ? [[grid.slice(0, grid.indexOf('.')), 'Grid'] as [string, string]] : [])].filter(([g]) => g))
+  })() : undefined
+  const groups = layoutGroups ? [...layoutGroups.keys()] : [...new Set(tokensIn(system, area).map(([key]) => key.includes('.') ? key.slice(0, key.indexOf('.')) : '').filter(Boolean))]
   const [kind, setKind] = useState(types[0])
   const [, type, role] = kindsOf.find(([k]) => k === kind) ?? [kind, kind as TokenType, undefined]
   const [curve, setCurve] = useState('custom')
@@ -471,7 +478,7 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
     : 'From ' + (font === 'google' ? 'Google Fonts' : 'Fontshare') + '. Declar keeps the source, so the exported CSS loads it.' : undefined
   // Once a value is in, a text or ring color is measured on every surface, as in the panel
   const pairs = useMemo(() => { try { return attempt.draft && type === 'color' ? contrastPairs(applyChanges(system, attempt.draft.changes)).filter(pair => pair.fg === key) : [] } catch { return [] } }, [attempt.draft, system, key, type])
-  const groupLabel = (g: string) => g[0].toUpperCase() + g.slice(1)
+  const groupLabel = (g: string) => layoutGroups?.get(g) ?? g[0].toUpperCase() + g.slice(1)
   const bezier = type === 'cubicBezier' ? (() => { const typed = (values[''] ?? '').split(',').map(n => Number(n.trim())); return typed.length === 4 && typed.every(Number.isFinite) ? typed : undefined })() : undefined
   const preview = useMemo(() => newPreview(system, area, kind, key, attempt.draft), [system, area, kind, key, attempt.draft])
   return <Dialog title={title} icon={area === 'color' ? 'palette' : undefined} width={460} close={close}>
@@ -483,7 +490,7 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
           extra={{ label: 'New group…', onPick: () => { setMaking(true); setGroup('') } }} />}</div>
       <label className="fl2"><small>Name</small><div className="in">{group && <span className="pre">{group}.</span>}<input value={name} onChange={event => { setName(event.target.value); setError('') }} placeholder="name" aria-label="Name" spellCheck={false} /></div></label>
     </div>
-    {types.length > 1 && <div className="fl2"><small>Type</small><Select label="Type" value={kind} onChange={value => { setKind(value); setValues({}); setParts({}); setFont(undefined); setError('') }} options={types.map(t => ({ value: t, label: pretty(t) }))} /></div>}
+    {(types.length > 1 || area === 'z-index' || area === 'opacity') && <div className="fl2"><small>Type</small><Select label="Type" value={kind} onChange={value => { setKind(value); setValues({}); setParts({}); setFont(undefined); setError('') }} options={types.map(t => ({ value: t, label: pretty(t) }))} /></div>}
     {type === 'typography' ? <>{[[0, 2], [2, 4], [4, 5]].map(([from, to]) => <div className="mv" key={from}>{typographyParts.slice(from, to).map(([part, label]) => part === 'fontFamily'
       ? <FontField key={part} label={label} placeholder="Pick a font or a token" tokens={families} value={parts.fontFamily ? /^\{(.+)\}$/.test(parts.fontFamily) ? { name: parts.fontFamily, token: parts.fontFamily.slice(1, -1) } : { name: parts.fontFamily } : undefined}
         onPick={picked => { setParts({ ...parts, fontFamily: picked.token ? '{' + picked.token + '}' : picked.name }); setError('') }} />
@@ -525,6 +532,9 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
 const radiusKinds: [string, TokenType, FontRole | undefined, string][] = [['radius', 'dimension', undefined, 'Radius'], ['border', 'dimension', undefined, 'Border width']]
 const motionKinds: [string, TokenType, FontRole | undefined, string][] = [['duration', 'duration', undefined, 'Duration'], ['easing', 'cubicBezier', undefined, 'Easing']]
 const shadowKinds: [string, TokenType, FontRole | undefined, string][] = [['shadow', 'shadow', undefined, 'Shadow']]
+// Layout takes widths and counts (columns), Z-index and Opacity numbers (sc-layout-add, sc-z-index-add, sc-opacity-add)
+const layoutKinds: [string, TokenType, FontRole | undefined, string][] = [['dimension', 'dimension', undefined, 'Dimension'], ['number', 'number', undefined, 'Number']]
+const numberKinds: [string, TokenType, FontRole | undefined, string][] = [['number', 'number', undefined, 'Number']]
 
 /** The new token among the tokens it sits between (build questions 16 Dec 17:25, 19:25, 19:45, 19:55): spacing bars, radius
  *  tiles, border lines, the shadow card beside its nearest neighbor, an easing or a duration running beside its neighbor */
@@ -539,6 +549,15 @@ function newPreview(system: System, area: Area, kind: string, key: string, draft
     if (!fresh) return null
     const items = neighbors(shown, { ...fresh, fresh: true })
     return area === 'spacing' ? <SpacingBars items={items} /> : kind === 'border' ? <BorderLines items={items} /> : <RadiusTiles items={items} />
+  }
+  // Opacity (17 Dec 12:20, the Elevation and Motion pattern): the nearest existing step and the new one, each a 96x64 ink card at its opacity
+  if (area === 'opacity') {
+    const all = keys.map(k => ({ key: k, value: Number(valueIn(after.tokens[k])) })).filter(item => Number.isFinite(item.value))
+    const fresh = all.find(item => item.key === key)
+    if (!fresh) return null
+    const near = all.filter(item => item.key !== key).sort((a, b) => Math.abs(a.value - fresh.value) - Math.abs(b.value - fresh.value))[0]
+    return <div className="ovg2 dlg">{[near, fresh].filter(Boolean).sort((a, b) => a!.value - b!.value).map(item => <Tile key={item!.key} name={item!.key + (item!.key === key ? ' · new' : '')} small={String(item!.value)}>
+      <span className="opc" style={{ opacity: item!.value }} /></Tile>)}</div>
   }
   if (area === 'elevation') {
     const all = keys.filter(k => after.tokens[k].type === 'shadow').map(k => ({ key: k, ...shadowOf(after, k)!, blur: blurOf(after, k) }))

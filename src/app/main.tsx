@@ -719,7 +719,7 @@ function App() {
       else if (entry && isCodeChange(entry) && entry.origin?.kind !== 'check') page = <>{bar}<CodeChange key={entry.id} workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label} /></>
       else if (area === 'overview' && lib) page = <>{bar}<PageHead title={workspace.system.name} line={libraryLine(lib)}
         acts={compact ? undefined : <a className="d-btn quiet" href={lib.source} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Source</a>} />
-        <div className="body"><Overview workspace={workspace} onReview={review} grid shown={(['color', 'typography', 'spacing', 'radius', 'elevation', 'motion'] as Area[]).filter(a => n[a])} /></div></>
+        <div className="body"><Overview workspace={workspace} onReview={review} grid shown={(['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity'] as Area[]).filter(a => n[a])} /></div></>
       else if (area === 'overview' && refsRun) page = <>{bar}<div className="body">{fromWords ? <ReferencesWorking described references={[]} drafting line={(conversation.run ?? conversation.last)?.steps.at(-1)?.text || 'Drafting the system'} />
         : <ReferencesWorking references={conversation.run?.references || conversation.thread?.references || start?.references || []} facts={conversation.thread?.facts} drafting={!!(conversation.run ?? conversation.last)?.steps.some(step => /Drafting/.test(step.text))}
         line={(conversation.run ?? conversation.last)?.steps.some(step => /Drafting/.test(step.text)) ? 'Drafting the system' : 'Reading your references'} />}</div></>

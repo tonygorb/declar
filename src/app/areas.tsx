@@ -2,7 +2,7 @@
 // overviews and token tables (D022 blocks, one column per mode), Color's Contrast, and the docked editor (D042).
 // Components and Guidelines are in areas-items.tsx. Everything reads the repo's own system file.
 import { ModesShown, SideScroll, useShownModes } from './modes.tsx'
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { keptModesOf, modesOf, referenceLine, resolveToken, sourceParts, tokenValue, valueIn, type System, type Token } from '../../shared/system.ts'
 import { isAlias } from '../../shared/tokens.ts'
 import { contrastPairs, needed, pageGround, ratioText, type Pair } from '../../shared/contrast.ts'
@@ -12,7 +12,7 @@ import type { Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import { Icon } from './icons.tsx'
 import { Empty } from './states.tsx'
-import { css, cssFlat, keptIn, keptText, modesLine, plural, sameText, settingLabel, settingLine, tokensIn, variesBy, type Kept, type Varies } from './model.ts'
+import { css, cssFlat, isBreakpoint, keptIn, keptText, modesLine, plural, sameText, settingLabel, settingLine, tokensIn, variesBy, type Kept, type Varies } from './model.ts'
 import { areas, go, type Area, type Route } from './route.ts'
 import { Dialog, PageHead, cx } from './shell.tsx'
 import { AddModeDialog, AddTokenDialog, Editor, useUsage } from './editor.tsx'
@@ -56,7 +56,7 @@ const byName = (key: string) => head(key)
 // A group's name as its source writes it (D072, sc-library-pointer: "controlStack"); a token with no group is under Other
 const nameOf = (id: string) => id || 'Other'
 const typeGroup = (token: Token) => token.type === 'fontFamily' ? 'Families' : token.type === 'fontWeight' ? 'Weights' : token.type === 'dimension' ? 'Sizes' : 'Styles'
-export const isAreaPage = (area: Area) => ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'other', 'components', 'guidelines'].includes(area)
+export const isAreaPage = (area: Area) => ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity', 'other', 'components', 'guidelines'].includes(area)
 export const kindLabel: Partial<Record<Area, string>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion' }
 
 // ---------- Values the way people read them
@@ -207,6 +207,54 @@ function OtherPage(p: AreaProps) {
       {...(editable ? { onEdit: (key: string) => p.ui.setEditing('token:' + key), menu } : {})} /></SideScroll></div></Frame>
 }
 
+// ---------- Layout, Z-index, Opacity (sc-layout, sc-z-index, sc-opacity, -empty, -tablet, sc-phone-*; build questions 17 Dec 12:00,
+// 11:50, 12:25): search, Add token and a Name | Value table, as Radius draws. Layout splits its breakpoints from its grid values;
+// Z-index and Layout put the value at the row's end; Opacity keeps a value column and an 8px checkerboard swatch with ink on top
+const flatEmpty: Record<string, string> = {
+  layout: 'No layout tokens yet. Add your breakpoints, then grid values such as columns, gutter and margin.',
+  'z-index': 'No z-index tokens yet. Add one per layer, from the page to the top.',
+  opacity: 'No opacity tokens yet. Add the steps your app uses, from 0 to 1.'
+}
+const flatIcon: Record<string, string> = { layout: 'layout', 'z-index': 'stack-simple', opacity: 'drop-half' }
+function OpacitySwatch({ value }: { value: number }) {
+  return <span className="opsw"><span style={{ opacity: value }} /></span>
+}
+function FlatPage(p: AreaProps & { area: 'layout' | 'z-index' | 'opacity' }) {
+  const { system } = p.workspace
+  const { area } = p
+  const [q, setQ] = useState('')
+  const title = areas[area].title
+  const all = tokensIn(system, area)
+  const entries = all.filter(([key, token]) => matches(q, key, token.name ?? key, tokenValue(token)))
+  const editable = !(p.readOnly || p.workspace.library)
+  const onSelect = (key: string) => { if (p.route.entry !== key) go({ ...p.route, entry: key }); if (p.compact) p.ui.setEditing('token:' + key); else p.onEntry('token:' + key) }
+  const menu = (key: string, close: () => void) => <>
+    <button className="it" onClick={() => { close(); p.ui.setEditing('token:' + key) }}><Icon name="pencil-simple" /><span>Edit</span><span className="sp" style={{ flex: 1 }} /><small>E</small></button>
+    <button className="it" onClick={() => { close(); copy(tokenValue(system.tokens[key])) }}><Icon name="copy" /><span>Copy value</span></button>
+    <div className="sep" /><button className="it danger" onClick={() => { close(); p.ui.setDialog('remove-token:' + key) }}><Icon name="trash" /><span>Remove token</span></button></>
+  const sections: { name: string; label: string; rows: Entry[] }[] = area === 'layout'
+    ? [{ name: 'Breakpoints', label: 'Min width', rows: entries.filter(([key]) => isBreakpoint(key)) }, { name: 'Grid', label: 'Value', rows: entries.filter(([key]) => !isBreakpoint(key)) }].filter(section => section.rows.length)
+    : [{ name: title, label: 'Value', rows: entries }]
+  const opacity = area === 'opacity'
+  const cell = ([key, token]: Entry) => opacity
+    ? [<span className="k" key="k" title={key}><TokenName text={token.name ?? key} /></span>, <span className="m" key="v">{tokenValue(token)}</span>, <span key="s"><OpacitySwatch value={Number(valueIn(token)) || 0} /></span>]
+    : [<span className="k" key="k" title={key}><TokenName text={token.name ?? key} /></span>, <span className="m" key="v">{tokenValue(token)}</span>]
+  const add = () => p.ui.setDialog('add-token:' + area)
+  const body = !all.length
+    ? <EmptyRow icon={flatIcon[area]} text={flatEmpty[area]} action={editable ? 'Add token' : undefined} onAction={add} />
+    : !entries.length ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} />
+    // A phone: name left, value right, one row each (sc-phone-layout, -z-index, -opacity)
+    : p.compact ? <>{sections.map(section => <Fragment key={section.name}><div data-lh="">{section.name}<small>{section.rows.length}</small></div>
+      {section.rows.map(([key, token]) => <div data-lr="" key={key} role="button" tabIndex={0} onClick={() => onSelect(key)}><b>{token.name ?? key}</b><small>{tokenValue(token)}</small></div>)}</Fragment>)}</>
+    : <div className={cx('flat', !opacity && 'end')}>{sections.map((section, i) => <Fragment key={section.name}>{i > 0 && <div style={{ height: 'var(--space-10)' }} />}
+      <Table editing={p.ui.editing.startsWith('token:') ? p.ui.editing.slice(6) : undefined} cols={opacity ? 'minmax(160px,1fr) minmax(0,240px) minmax(0,320px)' : 'minmax(160px,1fr) auto'}
+        labels={opacity ? ['Value', ''] : [section.label]} groups={[{ name: section.name, rows: section.rows.map(entry => ({ key: entry[0], cells: cell(entry) })) }]} selected={p.route.entry} onSelect={onSelect}
+        {...(editable ? { onEdit: (key: string) => p.ui.setEditing('token:' + key), menu } : {})} /></Fragment>)}</div>
+  return <Frame p={p}>{p.bar}
+    <PageHead title={title} line={all.length ? plural(all.length, 'token') : 'No tokens yet'} tools={all.length ? <Toolbar placeholder={'Search ' + title.toLowerCase()} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={editable ? add : undefined} add="Add token" /> : undefined} />
+    <div className="body">{body}</div></Frame>
+}
+
 // ---------- The page the area shows
 export function AreaPage(p: AreaProps) {
   const { area, view } = p.route
@@ -219,6 +267,7 @@ function Page(p: AreaProps) {
   if (area === 'typography') return view === 'tokens' ? <TokensPage {...p} area="typography" /> : <TypographyOverview {...p} />
   if (area === 'spacing' || area === 'radius' || area === 'elevation' || area === 'motion') return <ScalePage {...p} area={area} />
   if (area === 'other') return <OtherPage {...p} />
+  if (area === 'layout' || area === 'z-index' || area === 'opacity') return <FlatPage {...p} area={area} />
   if (area === 'components') return view ? <ComponentPage {...p} id={view} /> : <Components {...p} />
   return view ? <GuidelinePage {...p} id={view} /> : <Guidelines {...p} />
 }

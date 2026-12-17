@@ -438,3 +438,11 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 .phone [data-tr]{grid-template-columns:1fr;gap:var(--space-1)}
 .phone [data-tr] [data-n],.phone [data-tr] [data-v]{font:var(--type-label)}
 .phone [data-tr] [data-n]{color:var(--ink)}
+/* Layout, Z-index, Opacity (sc-layout, sc-z-index, sc-opacity; 17 Dec 12:25): Name | Value, the value at the row's end for Layout and Z-index */
+.flat.end .pt .gh .hl, .flat.end .pt .tr > .m { justify-self: end; }
+/* Opacity: ink at the token's opacity on an 8px checkerboard (ink-4 / page squares, so Light and Dark both read; 17 Dec 11:50) */
+.opsw { display: block; width: 28px; height: 28px; border-radius: var(--radius-8); overflow: hidden; background: repeating-conic-gradient(var(--ink-4) 0 25%, var(--page) 0 50%) 0 0 / 8px 8px; box-shadow: inset 0 0 0 1px var(--ink-4); }
+.opsw > span { display: block; width: 100%; height: 100%; background: var(--ink); }
+/* Phone rows (lay-ph): name left, value right */
+[data-lr]{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-3);padding:var(--space-3) 0;border-top:1px solid var(--line)}[data-lr] b{font:var(--type-body-strong)}[data-lr] small{font:var(--type-body);color:var(--ink-2)}[data-lh]{display:flex;align-items:baseline;gap:var(--space-2);font:var(--type-heading);margin:var(--space-6) 0 var(--space-2)}[data-lh] small{font:var(--type-label);color:var(--ink-3)}
+.opc { display: block; width: 96px; height: 64px; border-radius: var(--radius-10); background: var(--ink); }
