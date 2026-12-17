@@ -42,4 +42,4 @@ export const msOf = (value: unknown) => {
 }
 
 /** A radius token (a corner) as against a border width, by its name. */
-export const isCorner = (key: string) => /(^|[.-])(radius|radii|rounded|corner)|[a-z]Radius|^r\./i.test(key)
+export { isCorner } from './model.ts'

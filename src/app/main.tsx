@@ -10,6 +10,7 @@ import { AgentDraft, ConnectDialog } from './agents.tsx'
 import { ConnectApp, homeLine } from './connect-app.tsx'
 import { MoveInChange } from './move-in.tsx'
 import type { HomeState } from '../../server/home.ts'
+import { PreviewPage } from './preview.tsx'
 import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.tsx'
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
 import { ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, screensCard, useImport } from './adopt.tsx'
@@ -707,6 +708,7 @@ function App() {
       const refsRun = starting || conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references' || fromWords)
       if (fileRun) page = <>{bar}<div className="body"><ImportWorking run={fileRun} /></div></>
       else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage key={checkArea ?? 'All'} initialArea={checkArea} workspace={workspace} state={checker} onCheck={askCheck} agentBusy={conversation.busy} onReview={review} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} /></>
+      else if (area === 'preview') page = <>{bar}<PreviewPage system={workspace.system} compact={compact} id={workspace.repo.id} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label} onRedo={redo} redoing={redoing === route.view}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)}
           onAgain={behind => { setOverlay(o => o === 'code-import' ? '' : o); // The import's own conversation stays as it was: with it open, Capture again opens its own

@@ -177,6 +177,60 @@ try {
       }
     }
 
+    // sc-preview, -few, -empty, sc-phone-preview and the area menu's Preview (QA batch 1, approved 17 Dec; role rule 13:10)
+    step = 'sc-preview'
+    {
+      const make = (name, tokens, modes = ['Light', 'Dark']) => { const path = repo(name + '-' + asked), file = join(path, '.declar/system.json'), sys = JSON.parse(readFileSync(file, 'utf8'))
+        sys.tokens = tokens; sys.modes = modes; writeFileSync(file, JSON.stringify(sys)); return post(url, '/api/workspace/open', { path }).then(r => r.repo.id) }
+      const c = (l, d) => ({ type: 'color', value: hex(l), ...(d ? { modes: { Dark: hex(d) } } : {}), description: '' })
+      const full = await make('pv', { 'surface.canvas': c('#F8F7F4', '#1D1D1D'), 'surface.panel': c('#FFFFFF', '#272727'), 'surface.quiet': c('#F0EFE9', '#2E2E2E'), 'surface.hover': c('#F2F2ED', '#303030'),
+        'ink.primary': c('#1D211F', '#F2F2F2'), 'ink.muted': c('#626961', '#B2B2B2'), 'line.subtle': c('#E7E6DF', '#414141'), 'action.primary': c('#304EE2', '#3452E2'), 'action.soft': c('#EEF0FF', '#2C3555'),
+        'action.text': c('#2D47BD', '#AEBDFF'), 'feedback.success': c('#26714B', '#7FD3A0'), 'feedback.danger': c('#A12F3C', '#F4A3B0'), 'font.ui': { type: 'fontFamily', value: 'Geist', description: '' },
+        'radius.control': dim(8), 'radius.panel': dim(12), 'spacing.1': dim(4), 'spacing.2': dim(8), 'spacing.3': dim(12), 'spacing.4': dim(16), 'spacing.6': dim(24) })
+      const few = await make('pv-few', { 'brand.primary': c('#E8693F') }), none = await make('pv-empty', {}, [])
+      const read = () => page.evaluate(() => { const st = document.querySelector('[data-st]'), cs = st && getComputedStyle(st), R = e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] }
+        return { line: document.querySelector('.d-ph p')?.textContent, theme: document.documentElement.dataset.theme, tabs: [...document.querySelectorAll('.d-ph [role=tab]')].map(t => t.textContent + (t.classList.contains('on') ? '*' : '')),
+          vars: cs && ['canvas', 'primary', 'on', 'r2', 's5'].map(v => cs.getPropertyValue('--p-' + v).trim()), note: document.querySelector('[data-note]')?.innerText.replace(/\n/g, ' '),
+          cap: document.querySelector('[data-cap]')?.innerText.replace(/\n/g, ' '), uses: [...document.querySelectorAll('[data-uses] > div')].map(r => r.innerText.replace(/\s+/g, ' ').trim()),
+          st: st && R(st), cols: st && [...st.children].map(R), mtw: (m => m && R(m))(document.querySelector('[data-mtw]')) } })
+      const show = async (id, want) => { await page.goto(url + '/#/p/' + id + '/preview'); await page.locator('[data-st]').waitFor(); await page.getByText(want).first().waitFor({ timeout: 15000 }).catch(() => {}); await page.waitForTimeout(300); return read() }
+      let got = await show(full, 'What it uses')
+      const on = got.theme === 'dark' ? 'Dark' : 'Light'
+      expect(got.cap === 'What it uses 20 of your tokens' && got.uses.join('|') === 'Page surface.canvas|Cards and fields surface.panel|Quiet fill surface.quiet|Hover surface.hover|Text ink.primary|Quiet text ink.muted|Lines line.subtle|Primary action.primary|On primary Picked for contrast|Selected action.soft · action.text|Success · Danger feedback.success · feedback.danger|Font font.ui|Corners radius.control · radius.panel|Gaps spacing.1 · 2 · 3 · 4 · 6',
+        at('sc-preview: What it uses ' + JSON.stringify([got.cap, got.uses])))
+      expect(got.tabs.join() === ['Light', 'Dark'].map(m => m + (m === on ? '*' : '')).join() && got.vars.join() === (on === 'Light' ? '#F8F7F4,#304EE2,#FFFFFF,12px,24px' : '#1D1D1D,#3452E2,#FFFFFF,12px,24px'), at('sc-preview: opens in Declar’s mode ' + JSON.stringify(got)))
+      if (width === 390) {
+        // sc-phone-preview: tabs under the title, one column of six cards, 24px from the tabs to the canvas
+        const geo = await page.evaluate(() => { const R = e => e.getBoundingClientRect(), st = document.querySelector('[data-st]'), m = document.querySelector('[data-mtw]')
+          return { st: [Math.round(R(st).x), Math.round(R(st).width)], cards: [...st.children].map(c => Math.round(R(c).x) + '/' + Math.round(R(c).width)), gap: Math.round(R(st).top - R(m).bottom) } })
+        expect(got.line === 'Sample screens drawn only with your tokens' && geo.st.join() === '20,350' && geo.cards.join() === Array(6).fill('32/326').join() && geo.gap === 24, at('sc-phone-preview: ' + JSON.stringify([got.line, geo])))
+      } else {
+        expect(got.line === 'Sample screens drawn only with your tokens · Light and Dark', at('sc-preview: line ' + got.line))
+        // Measured against sc-preview: the canvas fills the page width, three 288px columns, the invoices across (1440); 269px at 1024
+        for (const [w, h, st, cols] of [[1440, 900, '456,944', '480/288,784/288,1088/288,480/896'], [1024, 768, '96,888', '120/269,405/269,691/269,120/840']]) {
+          await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(300)
+          const geo = await read()
+          expect([geo.st[0], geo.st[2]].join() === st && geo.cols.map(c => c[0] + '/' + c[2]).join() === cols, at('sc-preview geometry at ' + w + ': ' + JSON.stringify([geo.st, geo.cols])))
+        }
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const other = on === 'Light' ? 'Dark' : 'Light'
+        await page.getByRole('tab', { name: other }).click(); got = await read()
+        expect(got.tabs.includes(other + '*') && got.vars[0] === (other === 'Dark' ? '#1D1D1D' : '#F8F7F4'), at('sc-preview: a tab switches the samples ' + JSON.stringify(got)))
+        await page.locator('.d-sub').first().click()
+        const menu = await page.locator('.d-menu').first().evaluate(m => [...m.querySelectorAll('.it')].map(i => i.innerText.trim()).slice(0, 4))
+        expect(menu.join('|') === 'Overview|Preview|Screens|Changes', at('sc-area-menu: Preview under Overview ' + JSON.stringify(menu)))
+        await page.keyboard.press('Escape')
+      }
+      step = 'sc-preview-few'
+      got = await show(few, 'What it uses')
+      expect(got.note === 'Only Color has tokens, so text, lines, corners and gaps use Declar’s own until you add them.' && got.cap === 'What it uses 1 of your tokens' && got.vars[1] === '#E8693F' && got.vars[2] === '#000000'
+        && got.uses.slice(0, 1).join() === 'Page Declar’s default' && got.uses[7] === 'Primary brand.primary' && got.uses[8] === 'On primary Picked for contrast' && got.uses[13] === 'Gaps Declar’s default', at('sc-preview-few: ' + JSON.stringify(got)))
+      step = 'sc-preview-empty'
+      got = await show(none, 'No tokens yet')
+      expect(got.line === 'Sample screens drawn with Declar’s own tokens' && got.note === 'No tokens yet, so the samples use Declar’s own colors, type and spacing. Add yours and they take over. Go to Color' && !got.tabs.length && !got.uses.length && !got.cap,
+        at('sc-preview-empty: ' + JSON.stringify(got)))
+    }
+
     // sc-color-ramps-partial (QA batch 1, 17 Dec): a ramp row draws an empty hairline square at a step its group uses and it
     // has no token at; a color off the scale stays one swatch
     step = 'sc-color-ramps-partial'

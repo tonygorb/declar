@@ -1,0 +1,68 @@
+// Preview's role rule (design questions 17 Dec 13:10): which token fills each part of the sample screens
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { System } from '../shared/system.ts'
+import { matchesPattern, onFor, previewRoles, lightDark } from '../src/app/preview-roles.ts'
+
+const hex = (h: string) => ({ colorSpace: 'srgb', components: [1, 3, 5].map(i => Number((parseInt(h.slice(i, i + 2), 16) / 255).toFixed(4))) })
+const color = (h: string, dark?: string) => ({ type: 'color', value: hex(h), ...(dark ? { modes: { Dark: hex(dark) } } : {}), description: '' })
+const px = (value: number, unit = 'px') => ({ type: 'dimension', value: { value, unit }, description: '' })
+const system = (tokens: Record<string, unknown>, modes?: string[]) => ({ version: 2, name: 't', description: '', modes, components: {}, guidelines: {}, tokens }) as unknown as System
+
+test('names match as words: camelCase and - _ / are separators, a one-word pattern only at the top or under color', () => {
+  assert.ok(matchesPattern('primary-foreground', 'primary.foreground'))
+  assert.ok(matchesPattern('primaryForeground', 'primary.foreground'))
+  assert.ok(matchesPattern('color.surface.canvas', 'surface.canvas'))
+  assert.ok(matchesPattern('colors.primary', 'primary'))
+  assert.ok(matchesPattern('primary', 'primary'))
+  assert.ok(!matchesPattern('ink.primary', 'primary'))
+  assert.ok(!matchesPattern('brand.colors.primary', 'primary'))
+})
+
+test('the first pattern that matches wins, then the first token in the file', () => {
+  const roles = previewRoles(system({
+    'ink.primary': color('#1D211F'), foreground: color('#000000'), 'text.primary': color('#111111'),
+    'surface.panel': color('#FFFFFF'), card: color('#FAFAFA'), 'brand.primary': color('#E8693F'), 'action.primary': color('#304EE2')
+  }))
+  assert.equal(roles.colors.ink, 'foreground')
+  assert.equal(roles.colors.panel, 'card')
+  assert.equal(roles.colors.primary, 'action.primary')
+  assert.equal(roles.colors.canvas, undefined)
+})
+
+test('the frame systems fill the roles the frames draw', () => {
+  const full = previewRoles(system({
+    'surface.canvas': color('#F8F7F4'), 'surface.panel': color('#FFFFFF'), 'surface.quiet': color('#F0EFE9'), 'surface.hover': color('#F2F2ED'),
+    'ink.primary': color('#1D211F'), 'ink.muted': color('#626961'), 'line.subtle': color('#E7E6DF'), 'action.primary': color('#304EE2'),
+    'action.soft': color('#EEF0FF'), 'action.text': color('#2D47BD'), 'feedback.success': color('#26714B'), 'feedback.danger': color('#A12F3C'),
+    'font.ui': { type: 'fontFamily', value: 'Geist', description: '' }, 'font.code': { type: 'fontFamily', value: 'Geist Mono', description: '' },
+    'radius.control': px(8), 'radius.panel': px(12), 'border.2': px(2),
+    'spacing.1': px(4), 'spacing.2': px(8), 'spacing.3': px(12), 'spacing.4': px(16), 'spacing.6': px(24)
+  }))
+  assert.deepEqual(full.colors, { canvas: 'surface.canvas', panel: 'surface.panel', quiet: 'surface.quiet', hover: 'surface.hover', ink: 'ink.primary', muted: 'ink.muted',
+    line: 'line.subtle', primary: 'action.primary', soft: 'action.soft', atext: 'action.text', ok: 'feedback.success', bad: 'feedback.danger' })
+  assert.equal(full.font, 'font.ui')
+  assert.deepEqual(full.corners, ['radius.control', 'radius.panel'])
+  assert.deepEqual(full.gaps, ['spacing.1', 'spacing.2', 'spacing.3', 'spacing.4', 'spacing.6'])
+  const few = previewRoles(system({ 'brand.primary': color('#E8693F') }))
+  assert.deepEqual(few, { colors: { primary: 'brand.primary' }, font: undefined, corners: undefined, gaps: undefined })
+})
+
+test('each slot takes the nearest size, a tie goes to the smaller, and one token may fill two slots', () => {
+  const roles = previewRoles(system({ 'space.a': px(6), 'space.b': px(10), 'space.c': px(1.5, 'rem'), 'radius.s': px(10) }))
+  // 4: a · 8: a and b both 2 off, the smaller wins · 12: b · 16: b (6 off) before c (8 off) · 24: c (1.5rem)
+  assert.deepEqual(roles.gaps, ['space.a', 'space.a', 'space.b', 'space.b', 'space.c'])
+  assert.deepEqual(roles.corners, ['radius.s', 'radius.s'])
+})
+
+test('On primary with no token is white or black, whichever contrasts more with Primary', () => {
+  const s = system({ a: color('#304EE2'), b: color('#E8693F') })
+  assert.equal(onFor(s, 'a'), '#FFFFFF')
+  assert.equal(onFor(s, 'b'), '#000000')
+})
+
+test('a system follows Declar’s appearance only when its modes name light and dark', () => {
+  assert.deepEqual(lightDark(system({}, ['Light', 'Dark'])), { light: 'Light', dark: 'Dark' })
+  assert.deepEqual(lightDark(system({}, ['Day light', 'Night dark'])), { light: 'Day light', dark: 'Night dark' })
+  assert.equal(lightDark(system({}, ['Default', 'Compact'])), undefined)
+})

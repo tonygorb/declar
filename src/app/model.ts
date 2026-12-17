@@ -261,3 +261,5 @@ export const gotReferences = (n: number, word = String(n)) => ({ line: `Got it, 
 
 /** A layout token is a breakpoint when its name says so; every other is a grid value (11:50: breakpoints are a plain list of widths) */
 export const isBreakpoint = (key: string) => /(^|[.\-_])breakpoints?([.\-_]|$)/i.test(key)
+/** A radius token names a corner; every other is a border width (Radius and borders) */
+export const isCorner = (key: string) => /(^|[.-])(radius|radii|rounded|corner)|[a-z]Radius|^r\./i.test(key)
