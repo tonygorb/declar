@@ -360,13 +360,16 @@ export function Popover({ className, style, close, children, anchor, at, align }
     menu.style.animation = 'none'
     // Which side its CSS prefers is read where it was drawn, before a dialog's menu moves out (above)
     const first = menu.getBoundingClientRect(), preferAbove = host ? prefersAbove.current : (prefersAbove.current = first.bottom <= trigger.getBoundingClientRect().top + 2)
-    menu.style.width = first.width + 'px'
+    // A select's menu is as wide as its field, at least 200 (.d-smenu): measured at its trigger, since once a dialog's menu moves
+    // out of the dialog its CSS 100% would be the window's (QA 17 Dec 11:33, the Add token Group menu spanned the window)
+    const fieldWide = menu.classList.contains('d-smenu') ? Math.max(trigger.getBoundingClientRect().width, 200) : 0
+    menu.style.setProperty('width', (fieldWide || first.width) + 'px', fieldWide ? 'important' : '')
     menu.style.animation = ''
     const place = () => {
       const t = trigger.getBoundingClientRect()
       const vw = window.innerWidth, vh = window.innerHeight, gap = point ? 0 : 6, edge = 8
       // Its size as drawn, not as its opening motion (scale .98) has it
-      const w = first.width, h = first.height
+      const w = fieldWide || first.width, h = first.height
       // At a point it opens to the right of it, unless that leaves the window
       const right = point ? t.left + w > vw - edge : align ? align === 'end' : t.left + t.width / 2 > vw / 2
       const left = Math.min(Math.max(edge, right ? t.right - w : t.left), vw - w - edge)

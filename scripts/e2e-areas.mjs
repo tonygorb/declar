@@ -80,6 +80,9 @@ try {
     await dialog.getByRole('button', { name: 'Type', exact: true }).click()
     const kinds = (await page.locator('.d-smenu').getByRole('option').allInnerTexts()).map(t => t.trim())
     expect(kinds.join('|') === 'Text style|Font family|Font weight|Font size|Line height|Letter spacing', at('sc-typography-add-types: the types are ' + JSON.stringify(kinds)))
+    // A select's menu in a dialog is as wide as its field (at least 200), never the window (QA 17 Dec 11:33, the Group menu)
+    const fit = await page.evaluate(async () => { const el = document.querySelector('.d-smenu'); await Promise.all(el.getAnimations().map(a => a.finished.catch(() => undefined))); const m = el.getBoundingClientRect(), t = document.querySelector('.d-dialog [aria-expanded="true"]').getBoundingClientRect(); return { m: el.offsetWidth, t: Math.round(t.width), left: Math.round(m.left - t.left) } })
+    expect(Math.abs(fit.m - Math.max(fit.t, 200)) <= 1 && Math.abs(fit.left) <= 1, at('the Type menu is ' + fit.m + 'px wide at ' + fit.left + 'px from its ' + fit.t + 'px field'))
     await dialog.getByRole('button', { name: 'Type', exact: true }).click()
 
     step = 'sc-typography-add-style'
