@@ -63,7 +63,7 @@ try {
 
   // ---------- Projects: names on the card's edge
   await page.goto(url + '/#/projects'); await page.waitForTimeout(1200)
-  const names = await page.evaluate(() => [...document.querySelectorAll('.pgrid.prj .gcard')].map(c => [c.getBoundingClientRect().left, c.querySelector(':scope > b')?.getBoundingClientRect().left, c.querySelector(':scope > small')?.getBoundingClientRect().left]))
+  const names = await page.evaluate(() => [...document.querySelectorAll('.pgrid.prj .gcard')].map(c => { const b = c.querySelector(':scope > b'), st = getComputedStyle(b); return [c.getBoundingClientRect().left, b.getBoundingClientRect().left + parseFloat(st.paddingLeft) + parseFloat(st.borderLeftWidth), c.querySelector(':scope > small')?.getBoundingClientRect().left] }))
   expect(names.length && names.every(([card, b, small]) => card === b && card === small), 'sc-phone-projects: names don’t sit on the card’s edge, ' + JSON.stringify(names))
 
   // ---------- Library: no hover-only controls; a system keeps its cards and Duplicate is in the bottom bar

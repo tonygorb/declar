@@ -120,6 +120,8 @@ function App() {
   const [sideRenaming, setSideRenaming] = useState<string>()
   /** Export from a Projects card: its dialog over Projects, which stays (build questions 16 Dec 21:45, sc-projects-export) */
   const [exporting, setExporting] = useState<Workspace>()
+  // Project settings from a project's menu on Home or Projects opens over that page, as Export does (sc-sidebar-settings)
+  const [setting, setSetting] = useState<Workspace>()
   // A menu item that needs the project open (Rename, Project settings, Export): it opens once that project has loaded
   const [after, setAfter] = useState<{ id: string; overlay: Overlay }>()
   const [newWay, setNewWay] = useState<Way>()
@@ -278,6 +280,11 @@ function App() {
     else setSaidSeen(all => all[projectId] === undefined ? { ...all, [projectId]: stored } : all)
   }, [projectId, conversation.loaded, folded, convOpen, said])
   const news = folded && !convOpen && saidSeen[projectId] !== undefined && said > saidSeen[projectId]
+  // Laid over the page (under 1120), the conversation folds away when something in it opens a page (Review, a token, Apply's
+  // result), so that page shows: a drawer (build questions 16 Dec 23:50, sc-conversation-tablet)
+  const at = location.hash
+  const lastAt = useRef(at)
+  useEffect(() => { if (lastAt.current !== at) { lastAt.current = at; if (folded) setConvOpen(false) } }, [at, folded])
   const [phoneTab, setPhoneTab] = useState<'conv' | 'page'>('page')
   const [sheet, setSheet] = useState(false)
   // D069, The page and Declar's work. While a run works, any move of the page counts: another place (area, view, entry),
@@ -516,6 +523,8 @@ function App() {
     {overlay === 'references' && projectsRead && <ReferencesDialog initial={into} seed={seed} close={() => { setSeed([]); close() }} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
     {files.dialog && projectsRead && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
     {exporting && <Export workspace={exporting} close={() => setExporting(undefined)} />}
+    {setting && <ProjectSettings workspace={setting} close={() => setSetting(undefined)} saved={() => void loadProjects()}
+      onAddMode={() => { const id = setting.repo.id; setSetting(undefined); go({ page: 'project', id, area: 'color' }); areaUi.setDialog('add-mode') }} />}
     {overlay === 'connect-app' && workspace && <ConnectApp workspace={workspace} thread={conversation.thread?.id} close={close} onExport={() => setOverlay('export')}
       onLinked={() => { setOverlay(''); void conversation.reload(); loadHome() }} onSaid={() => { void conversation.reload(); loadHome() }}
       onMoved={project => { setOverlay(''); void loadProjects(); go({ page: 'project', id: project, area: 'overview' }) }}
@@ -525,7 +534,7 @@ function App() {
       close={() => { setOverlay(o => o === 'project-context' ? '' : o); if (document.activeElement === document.body || !document.activeElement) context.row.focus() }}
       onOpen={() => go({ page: 'project', id: context.id, area: 'overview' })}
       onRename={() => context.card ? setRenaming(context.id) : setSideRenaming(context.id)}
-      onSettings={() => { setAfter({ id: context.id, overlay: 'settings' }); go({ page: 'project', id: context.id, area: 'overview' }) }}
+      onSettings={() => void api.workspace(context.id).then(setSetting, e => toast((e as Error).message))}
       onReveal={() => void api.reveal(context.id)}
       onExport={() => void api.workspace(context.id).then(setExporting, e => toast((e as Error).message))}
       onRemove={() => void remove(context.id, context.name)} />}
@@ -753,8 +762,8 @@ function App() {
       const checkOf: Partial<Record<Area, string>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion' }
       // Color holds contrast: its count opens on Color, or on Contrast when only contrast fails; a filter Check has no tab for opens on All
       const openCheck = () => { setCheckArea(area === 'color' && ownFindings.length && !ownFindings.some(f => f.area === 'Color') ? 'Contrast' : checkOf[area]); go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' }) }
-      // A Library system on a phone: Duplicate moves from the page bar to the bottom bar (sc-phone-library-system)
-      if (compact && lib) page = <>{page}<ChangeBar label="Library actions">{publish}</ChangeBar></>
+      // A Library system on a phone: Duplicate moves from the page bar to the bottom bar (sc-phone-library-system); its area pages keep none, as sc-phone-library-color and -contrast draw
+      if (compact && lib && area === 'overview' && !watch.problem) page = <>{page}<ChangeBar label="Library actions">{publish}</ChangeBar></>
       page = <OpenCheck.Provider value={openCheck}><Notices repoId={workspace.repo.id} watch={watch} onReload={() => refresh()} />{page}</OpenCheck.Provider>
       const projectOver = <>
         {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}
@@ -813,7 +822,7 @@ function App() {
     route.page === 'project' && route.area === 'screens' && !route.view && (imports.run?.status === 'asking' || imports.run?.status === 'wont-start') && 'f-figma-working',
     // the same test as the page's stage, a draft about to start included, so the stage never paints a frame without its class
     route.page === 'project' && workspace && (start?.repo === workspace.repo.id || settling(workspace) || conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references' || described === workspace.repo.id)) && 'f-references-working',
-    (overlay === 'settings' || overlay === 'rename') && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', overlay === 'duplicate' && 'f-library-duplicate', (overlay === 'connect-app' || (route.page === 'settings' && route.tab === 'outside-agents')) && 'f-connect-agent', areaFrames(route, areaUi)].filter(Boolean).join(' ')
+    (overlay === 'settings' || overlay === 'rename' || !!setting) && 'f-properties', route.page === 'project' && route.area === 'changes' && 'f-spacing-change', overlay === 'export' && 'f-export', overlay === 'duplicate' && 'f-library-duplicate', (overlay === 'connect-app' || (route.page === 'settings' && route.tab === 'outside-agents')) && 'f-connect-agent', areaFrames(route, areaUi)].filter(Boolean).join(' ')
   return <div className={'d ' + frames + (isPublic ? ' demo-on' : '')}>
     <style>{themeCss}</style>
     {isPublic && <DemoBar onStartOver={startOver} onMac={() => setShown('mac')} />}
