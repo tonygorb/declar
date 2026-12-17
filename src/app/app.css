@@ -487,3 +487,6 @@ button.d-tk { border: 0; cursor: pointer; }
   .d-wh > .d-ib { width: 44px; height: 44px; border-radius: var(--r-object); color: var(--ink-2); margin: 0; }
   .d-wh > .d-ib .i { width: 20px; height: 20px; }
 }
+/* The row's … (17 Dec 12:32): as .d-ib, no fill at rest; on its own hover var(--hover), which stacks over the hovered row's */
+.pt .tr .rowmore { background: transparent; }
+.pt .tr .rowmore:hover, .pt .tr .rowmore[aria-expanded="true"] { background: var(--hover); }

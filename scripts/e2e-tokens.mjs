@@ -82,6 +82,19 @@ try {
       expect(await row.evaluate(r => getComputedStyle(r).backgroundColor) === hover, at('sc-color-token-menu: the row keeps its hover fill while the menu is open'))
 
       // The token panel (QA batch 1, approved 17 Dec; sc-entry-edit, -picker, -picker-custom, sc-entry-saved, sc-entry-publish)
+      // The row's … (17 Dec 12:32): no fill at rest on a hovered row; on its own hover var(--hover), stacked over the row's
+      step = 'sc-color-token-menu …'
+      {
+        await page.keyboard.press('Escape'); await page.mouse.move(5, 5)
+        const r = page.locator('.pt .tr:visible', { has: page.locator('[title="action.primary"]') }).first(), more = r.getByRole('button', { name: 'More for action.primary' })
+        await r.hover({ position: { x: 40, y: 10 } }); await page.waitForTimeout(200)
+        const rest = await more.evaluate(b => getComputedStyle(b).backgroundColor)
+        await more.hover(); await page.waitForTimeout(200)
+        const on = await more.evaluate(b => [getComputedStyle(b).backgroundColor, getComputedStyle(b.closest('.tr')).backgroundColor])
+        expect(rest === 'rgba(0, 0, 0, 0)' && on[0] === hover && on[1] === hover, at('sc-color-token-menu: … has no fill at rest and --hover over the hovered row on its own hover, ' + JSON.stringify({ rest, on, hover })))
+        await page.mouse.move(5, 5)
+        await row.hover(); await row.getByRole('button', { name: 'More for action.soft' }).click()
+      }
       step = 'sc-entry-edit'
       const table = () => page.locator('.pt').first().evaluate(t => { const r = t.getBoundingClientRect(); return [r.x, r.width].map(Math.round).join() })
       const before = await table()
