@@ -125,6 +125,14 @@ try {
       let got = await show(fid, 'layout', 'layout.gutter')
       if (width === 390) expect(got.phone.join('|') === 'Breakpoints2|layout.breakpoint.sm 320px|layout.breakpoint.md 672px|Grid2|layout.columns.sm 4|layout.gutter 32px', at('sc-phone-layout: rows ' + JSON.stringify(got.phone)))
       else expect(got.head === '4 tokens' && got.tables.join(' ; ') === 'Breakpoints2/Min width: layout.breakpoint.sm=320px, layout.breakpoint.md=672px ; Grid2/Value: layout.columns.sm=4, layout.gutter=32px' && got.end === 'end', at('sc-layout: two tables, values at the end, ' + JSON.stringify(got)))
+      // Measured against sc-layout at 1440: 40px rows, the value's right edge on the page's, 40px between the two tables; the same at 1024
+      if (width === 1440) for (const [w, h] of [[1440, 900], [1024, 768]]) {
+        await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(300)
+        const geo = await page.evaluate(() => { const R = e => e.getBoundingClientRect(), t = [...document.querySelectorAll('.flat .pt')], row = document.querySelector('.flat .pt .tr'), v = row.querySelector('.m')
+          return { row: Math.round(R(row).height), right: Math.round(R(v).right), page: Math.round(R(document.querySelector('.d-ph p')).right), gap: Math.round(R(t[1]).top - R(t[0]).bottom) } })
+        expect(geo.row === 40 && Math.abs(geo.right - geo.page) <= 1 && geo.gap === 40, at('sc-layout geometry at ' + w + ': ' + JSON.stringify(geo)))
+      }
+      await page.setViewportSize({ width: 1440, height: 900 })
       step = 'sc-z-index'
       got = await show(fid, 'z-index', 'z-index.tooltip')
       if (width !== 390) expect(got.tables.join() === 'Z-index3/Value: z-index.base=0, z-index.tooltip=800, z-index.toast-notification=900' && got.end === 'end', at('sc-z-index: ' + JSON.stringify(got)))
