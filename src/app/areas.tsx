@@ -535,13 +535,22 @@ export function AreaOver({ workspace, route, ui, refresh, onReview, compact, onA
   /** A phone's token sheet: puts the token in the composer and opens the conversation (sc-phone-token) */ onAsk?: (entry: string) => void
   /** A token's Used on screen, asked about: the token and the screen's picture into the composer */ onSpot?: (entry: string, picture: File) => void }) {
   if (route.page !== 'project') return null
-  const done = async (change?: string) => { await refresh(); ui.setEditing(''); ui.setDialog(''); if (change) onReview(change) }
+  const done = async (change?: string) => { await refresh(); shut('outside'); ui.setDialog(''); if (change) onReview(change) }
+  // Closing the panel (QA 17 Dec 12:29; WAI-ARIA dialog pattern): the edited row stops being selected, so after a mouse
+  // close it looks like any other row; a close by X or Esc puts focus back on the row, where only :focus-visible draws a ring.
+  // A click outside leaves focus where it went.
+  const shut = (how?: 'outside') => {
+    const key = ui.editing.startsWith('token:') ? ui.editing.slice(6) : ''
+    ui.setEditing('')
+    if (route.entry && route.entry === key) go({ ...route, entry: undefined })
+    if (how !== 'outside' && key) requestAnimationFrame(() => document.querySelector<HTMLElement>('.pt .tr[tabindex]:has([title="' + CSS.escape(key) + '"])')?.focus())
+  }
   const [dialogKind, dialogArg] = [ui.dialog.slice(0, ui.dialog.indexOf(':') < 0 ? undefined : ui.dialog.indexOf(':')), ui.dialog.includes(':') ? ui.dialog.slice(ui.dialog.indexOf(':') + 1) : '']
   return <>
     {ui.editing && compact && ui.editing.startsWith('token:') && workspace.system.tokens[ui.editing.slice(6)] && onAsk
-      ? <Editor key={ui.editing} workspace={workspace} entry={ui.editing} close={() => ui.setEditing('')} saved={done} onReview={onReview} onAsk={onAsk} onSpot={onSpot} />
+      ? <Editor key={ui.editing} workspace={workspace} entry={ui.editing} close={shut} saved={done} onReview={onReview} onAsk={onAsk} onSpot={onSpot} />
       : ui.editing && <>{compact && <div className="dock-scrim" onPointerDown={() => ui.setEditing('')} />}
-      <div className="dock"><Editor key={ui.editing} workspace={workspace} entry={ui.editing} close={() => ui.setEditing('')} saved={done} onReview={onReview} onSpot={onSpot} /></div></>}
+      <div className="dock"><Editor key={ui.editing} workspace={workspace} entry={ui.editing} close={shut} saved={done} onReview={onReview} onSpot={onSpot} /></div></>}
     {dialogKind === 'add-token' && <AddTokenDialog workspace={workspace} area={dialogArg as Area} close={() => ui.setDialog('')} saved={done} />}
     {dialogKind === 'add-mode' && <AddModeDialog workspace={workspace} close={() => ui.setDialog('')} saved={done} />}
     {dialogKind === 'remove-token' && <RemoveToken workspace={workspace} id={dialogArg} close={() => ui.setDialog('')} saved={done} />}

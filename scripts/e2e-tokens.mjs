@@ -123,6 +123,29 @@ try {
       expect(/2C3555/i.test(await valueIn()) && !/333E66/i.test(await valueIn()), at('sc-entry-saved: Undo puts the value back, ' + JSON.stringify(await valueIn())))
       const after = await (await fetch(url + '/api/workspace/' + id + '/publish')).json()
       expect(after.proposals.length === 0, at('sc-entry-saved: after Undo nothing is left to publish, ' + after.proposals.length))
+
+      // Closing the panel (QA 17 Dec 12:29; WAI-ARIA dialog pattern): after a mouse close the edited row looks like any
+      // other row; after a keyboard close focus is back on the row and only :focus-visible draws its ring
+      step = 'sc-entry-edit close'
+      const rowOf = key => page.locator('.pt .tr', { has: page.locator('[title="' + key + '"]') }).first()
+      const look = key => rowOf(key).evaluate(r => ({ bg: getComputedStyle(r).backgroundColor, ring: getComputedStyle(r).boxShadow, more: getComputedStyle(r.querySelector('.rowmore')).opacity, sel: r.classList.contains('sel') }))
+      const plain = await look('action.primary')
+      const closedBy = async how => {
+        if (how === 'x') await panel.getByRole('button', { name: 'Close' }).click()
+        else await page.mouse.click(600, 120)
+        await panel.waitFor({ state: 'detached' }); await page.mouse.move(5, 5); await page.waitForTimeout(250)
+      }
+      await rowOf('action.soft').dblclick(); await panel.waitFor(); await closedBy('x')
+      let seen = await look('action.soft')
+      expect(seen.bg === plain.bg && seen.more === '0' && !seen.sel, at('sc-entry-edit close: after X the row looks untouched, ' + JSON.stringify([seen, plain])))
+      await rowOf('action.soft').hover(); await rowOf('action.soft').getByRole('button', { name: 'More for action.soft' }).click()
+      await page.locator('.d-menu .it', { hasText: 'Edit' }).first().click(); await panel.waitFor(); await closedBy('outside')
+      seen = await look('action.soft')
+      expect(seen.bg === plain.bg && seen.more === '0' && !seen.sel, at('sc-entry-edit close: after a click outside the row looks untouched, ' + JSON.stringify([seen, plain])))
+      await rowOf('action.soft').focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('e'); await panel.waitFor(); await page.keyboard.press('Escape'); await panel.waitFor({ state: 'detached' }); await page.waitForTimeout(250)
+      const back = await rowOf('action.soft').evaluate(r => ({ focused: document.activeElement === r, visible: r.matches(':focus-visible'), ring: getComputedStyle(r).boxShadow }))
+      expect(back.focused && back.visible && /inset/.test(back.ring), at('sc-entry-edit close: Esc puts focus back on the row with its ring, ' + JSON.stringify(back)))
     }
 
     if (width === 390) {

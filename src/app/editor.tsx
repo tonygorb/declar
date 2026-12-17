@@ -38,7 +38,7 @@ async function save(workspace: Workspace, draft: Draft | undefined, saved: (chan
 }
 
 // ---------- The panel
-export function Editor({ workspace, entry, close, saved, onReview, onAsk, onSpot }: { workspace: Workspace; entry: string; close: () => void; saved: (change?: string) => Promise<void>; onReview: (id: string) => void
+export function Editor({ workspace, entry, close, saved, onReview, onAsk, onSpot }: { workspace: Workspace; entry: string; close: (how?: 'outside') => void; saved: (change?: string) => Promise<void>; onReview: (id: string) => void
   /** On a phone a token opens read-only, with this as its one action (sc-phone-token) */ onAsk?: (entry: string) => void
   /** Ask Declar about a screen opened from a token's Used on: the token and the screen's picture go into the composer */ onSpot?: (entry: string, picture: File) => void }) {
   useEffect(() => {
@@ -46,7 +46,7 @@ export function Editor({ workspace, entry, close, saved, onReview, onAsk, onSpot
     document.addEventListener('keydown', key)
     // A click outside the panel closes it, as the frames say (sc-entry-edit: "a click outside closes it"); menus, the picker,
     // toasts and dialogs it opens are inside
-    const outside = (event: PointerEvent) => { if (event.target instanceof Element && !event.target.closest('.dock, [data-cp], .d-menu, .d-smenu, .d-toast, .d-dialog, .scrim')) close() }
+    const outside = (event: PointerEvent) => { if (event.target instanceof Element && !event.target.closest('.dock, [data-cp], .d-menu, .d-smenu, .d-toast, .d-dialog, .scrim')) close('outside') }
     document.addEventListener('pointerdown', outside)
     return () => { document.removeEventListener('keydown', key); document.removeEventListener('pointerdown', outside) }
   }, [close])
