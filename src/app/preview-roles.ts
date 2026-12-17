@@ -5,6 +5,7 @@ import { modesOf, resolveToken, type System, type Token } from '../../shared/sys
 import { toRgba, contrastRatio } from '../../shared/contrast.ts'
 import { valueText } from '../../shared/tokens.ts'
 import { isCorner, tokensIn } from './model.ts'
+import { starterSystem } from '../../shared/starter.ts'
 
 export type ColorRole = 'canvas' | 'panel' | 'quiet' | 'hover' | 'ink' | 'muted' | 'line' | 'primary' | 'on' | 'soft' | 'atext' | 'ok' | 'bad'
 const patterns: [ColorRole, string[]][] = [
@@ -100,4 +101,22 @@ export const slotPx = (system: System, key: string) => (pxOf(system, key) ?? 0) 
 /** A font family token as a CSS font stack, Declar's sans behind it */
 export function fontCss(system: System, key: string) {
   try { return valueText('fontFamily', resolveToken(system.tokens, key).value, () => '', true) + ', var(--sans)' } catch { return 'var(--sans)' }
+}
+
+/** Declar's own token behind each role's default (sc-preview-empty: --window, --object, --ink...) */
+const ownKey: Record<ColorRole, string> = { canvas: 'window', panel: 'object', quiet: 'window', hover: 'hover', ink: 'ink', muted: 'ink.2', line: 'line',
+  primary: 'ink', on: 'page', soft: 'hover', atext: 'ink', ok: 'positive', bad: 'danger' }
+export const colorRoles = Object.keys(ownKey) as ColorRole[]
+/** Every role's color in a mode. A role with no token takes Declar's own value in the matching appearance (dark or light), so
+ *  the samples never mix the shown mode's tokens with the other appearance's defaults (17 Dec 16:16: Light was broken
+ *  while Declar was in Dark). On primary with no token: white or black by contrast with Primary. */
+export function previewColors(system: System, roles: Roles, mode: string | undefined, dark: boolean): Record<ColorRole, string> {
+  const own = dark ? 'Dark' : 'Light'
+  const out = {} as Record<ColorRole, string>
+  for (const role of colorRoles) {
+    const key = roles.colors[role]
+    out[role] = (key && hexIn(system, key, mode)) || hexIn(starterSystem, ownKey[role], own)
+  }
+  if (!roles.colors.on && roles.colors.primary) out.on = onFor(system, roles.colors.primary, mode)
+  return out
 }

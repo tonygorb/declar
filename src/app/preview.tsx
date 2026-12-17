@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'reac
 import { modesOf, type System } from '../../shared/system.ts'
 import { href, type Area } from './route.ts'
 import { PageHead, cx } from './shell.tsx'
-import { cornerSlots, declarDefault, fontCss, gapSlots, hexIn, lightDark, onFor, previewRoles, slotPx, type ColorRole } from './preview-roles.ts'
+import { colorRoles, cornerSlots, declarDefault, fontCss, gapSlots, hexIn, lightDark, previewColors, previewRoles, slotPx, type ColorRole } from './preview-roles.ts'
 import './preview.css'
 
 // The sample parts, copied from the frames (sc-preview, sc-phone-preview: Declar’s own parts and copy)
@@ -59,9 +59,10 @@ export function PreviewPage({ system, compact, id }: { system: System; compact: 
   const keys = Object.keys(system.tokens)
   const empty = !keys.length
   const value = (role: ColorRole) => roles.colors[role] ? hexIn(system, roles.colors[role]!, mode) : undefined
-  const on = roles.colors.on ? value('on') : roles.colors.primary ? onFor(system, roles.colors.primary, mode) : undefined
+  // Roles with no token use Declar's own values in the shown mode's appearance, not Declar's current one
+  const colors = previewColors(system, roles, mode, pair ? mode === pair.dark : appearance === 'dark')
   const vars: Record<string, string> = {}
-  for (const [, list] of rows) for (const role of list) vars['--p-' + role] = (role === 'on' ? on : value(role)) || declarDefault[role]
+  for (const role of colorRoles) vars['--p-' + role] = colors[role]
   vars['--p-font'] = roles.font ? fontCss(system, roles.font) : declarDefault.font
   cornerSlots.forEach((_, i) => { vars['--p-r' + (i + 1)] = roles.corners ? slotPx(system, roles.corners[i]) : declarDefault[i ? 'r2' : 'r1'] })
   gapSlots.forEach((slot, i) => { vars['--p-s' + (i + 1)] = roles.gaps ? slotPx(system, roles.gaps[i]) : slot + 'px' })

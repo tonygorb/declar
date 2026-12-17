@@ -66,3 +66,21 @@ test('a system follows Declar’s appearance only when its modes name light and 
   assert.deepEqual(lightDark(system({}, ['Day light', 'Night dark'])), { light: 'Day light', dark: 'Night dark' })
   assert.equal(lightDark(system({}, ['Default', 'Compact'])), undefined)
 })
+
+test('a real system (my-system-17, QA 17 Dec) fills every role in Light and Dark, and every text role reads at 4.5:1 on its surface', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { contrastRatio, over } = await import('../shared/contrast.ts')
+  const { previewColors, colorRoles } = await import('../src/app/preview-roles.ts')
+  const s = JSON.parse(readFileSync(new URL('./fixtures/preview/my-system-17.json', import.meta.url), 'utf8')) as System
+  const roles = previewRoles(s)
+  const rgba = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).concat(hex.length > 7 ? parseInt(hex.slice(7, 9), 16) / 255 : 1) as [number, number, number, number]
+  for (const [mode, dark] of [['Light', false], ['Dark', true]] as const) {
+    const c = previewColors(s, roles, mode, dark)
+    for (const role of colorRoles) assert.match(c[role], /^#[0-9A-F]{6}([0-9A-F]{2})?$/, mode + ' ' + role)
+    const panel = over(rgba(c.panel), rgba(c.canvas)), soft = over(rgba(c.soft), panel)
+    const pairs: [string, ReturnType<typeof rgba>, ReturnType<typeof rgba>][] = [['ink on panel', rgba(c.ink), panel], ['quiet text on panel', rgba(c.muted), panel],
+      ['on primary', rgba(c.on), rgba(c.primary)], ['selected text on panel', rgba(c.atext), panel], ['selected text on selected', rgba(c.atext), soft],
+      ['success on panel', rgba(c.ok), panel], ['danger on panel', rgba(c.bad), panel]]
+    for (const [name, fg, bg] of pairs) assert.ok(contrastRatio(fg, bg) >= 4.5, mode + ' ' + name + ' ' + contrastRatio(fg, bg).toFixed(2))
+  }
+})
