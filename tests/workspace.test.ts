@@ -60,13 +60,28 @@ test('external MCP can search, read and draft without applying changes', async (
   await client.connect(transport)
   try {
     const catalog = await client.listTools()
-    assert.deepEqual(catalog.tools.map(tool => tool.name), ['search_system', 'read_entry', 'export_system', 'propose_change', 'measure_contrast', 'read_source', 'propose_token_import', 'read_styles'])
+    assert.deepEqual(catalog.tools.map(tool => tool.name), ['search_system', 'read_entry', 'export_system', 'propose_change', 'measure_contrast', 'read_source', 'propose_token_import', 'read_styles', 'list_changes', 'revise_change', 'run_check'])
+    // An outside agent is told when to reach for Declar without being asked (agentic validation 17 Dec)
+    assert.match(client.getInstructions() ?? '', /whenever a task touches UI/)
     const lookup = await client.callTool({ name: 'search_system', arguments: { query: 'button' } })
     assert.match(JSON.stringify(lookup), /button/)
     const proposal = await client.callTool({ name: 'propose_change', arguments: draft })
     assert.match(JSON.stringify(proposal), /pending/)
     assert.equal(store.workspace(a).proposals[0].title, draft.title)
     assert.equal(store.workspace(a).system.guidelines['button-guidance'], undefined)
+    // It sees its draft waiting, revises it in place (one change, revised), and can't revise someone else's
+    const id = JSON.parse((proposal as { content: { text: string }[] }).content[0].text).id
+    const listed = JSON.parse((await client.callTool({ name: 'list_changes', arguments: {} }) as { content: { text: string }[] }).content[0].text)
+    assert.equal(listed.changes[0].id, id)
+    const revised = await client.callTool({ name: 'revise_change', arguments: { ...draft, id, rationale: 'Revised.' } })
+    assert.match(JSON.stringify(revised), /pending/)
+    assert.equal(store.workspace(a).proposals.filter(p => p.status === 'pending').length, 1)
+    assert.equal(store.workspace(a).proposals[0].rationale, 'Revised.')
+    const other = store.draftProposal(a, draft, 'Tom')
+    const refused = await client.callTool({ name: 'revise_change', arguments: { ...draft, id: other.id } }) as { isError?: boolean; content: { text: string }[] }
+    assert.ok(refused.isError && /Tom/.test(refused.content[0].text))
+    const check = JSON.parse((await client.callTool({ name: 'run_check', arguments: {} }) as { content: { text: string }[] }).content[0].text)
+    assert.equal(typeof check.total, 'number')
   } finally { await client.close() }
   // The move-in tools are Declar's own agent's only (it passes --author); an outside agent never sees them
   const own = new Client({ name: 'declar-test', version: '0.1.0' })

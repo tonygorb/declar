@@ -42,21 +42,31 @@ function writeText(path: string, text: string) {
   } finally { rmSync(temp, { force: true }) }
 }
 
-function withLock<T>(path: string, action: () => T): T {
+// Another writer (a second agent, the app) holds the lock for a few milliseconds: wait for it briefly before saying busy
+// (agentic validation 17 Dec, fix 3: two agents drafting at once got "busy" on 3 of 6 calls)
+const pause = new Int32Array(new SharedArrayBuffer(4))
+function withLock<T>(path: string, action: () => T, waitUntil = Date.now() + 3000): T {
   mkdirSync(dirname(path), { recursive: true })
   try { writeFileSync(path, String(process.pid), { mode: 0o600, flag: 'wx' }) }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    const busy = () => {
+      if (Date.now() >= waitUntil) throw new Error('The workspace is busy. Try again.')
+      Atomics.wait(pause, 0, 0, 20 + Math.random() * 30)
+      return withLock(path, action, waitUntil)
+    }
     let pid: number
-    try { pid = Number(readFileSync(path, 'utf8')) } catch { throw new Error('The workspace is busy. Try again.') }
-    if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('The workspace is busy. Try again.')
+    try { pid = Number(readFileSync(path, 'utf8')) } catch { return busy() }
+    if (!Number.isSafeInteger(pid) || pid <= 0) return busy()
+    // This process already holds it (a nested call): waiting would never end it
+    if (pid === process.pid) throw new Error('The workspace is busy. Try again.')
     try { process.kill(pid, 0) } catch (signalError) {
       if ((signalError as NodeJS.ErrnoException).code !== 'ESRCH') throw signalError
       // A crashed writer left the lock behind. Only remove the lock we inspected.
       if (Number(readFileSync(path, 'utf8')) === pid) rmSync(path)
-      return withLock(path, action)
+      return withLock(path, action, waitUntil)
     }
-    throw new Error('The workspace is busy. Try again.')
+    return busy()
   }
   try { return action() } finally { rmSync(path, { force: true }) }
 }

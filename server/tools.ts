@@ -12,7 +12,8 @@ import type { Repo, TurnStep } from '../shared/workspace.ts'
 import type { Change, Proposal } from '../shared/system.ts'
 import { revisionIssues, type RevisionAsk } from '../shared/revision.ts'
 import { agentNames, agentOf, recordCall } from './agents.ts'
-import { draftProposal, notePullRequest as noteOnChange, proposalsOf, readSystem, readVersion } from './store.ts'
+import { draftProposal, foldIntoDraft, notePullRequest as noteOnChange, proposalsOf, readSystem, readVersion } from './store.ts'
+import { runCheck } from './check.ts'
 import { importRun, repoFiles } from './adopt.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
@@ -33,12 +34,21 @@ export const toolSpecs = [
   { name: 'read_rename_uses', description: 'On the move-in change: for one pair (its app token id), every line in the app’s code that names the old token in a way Declar can’t rename itself (a script path such as tokens.surface.canvas, a class such as bg-surface-canvas), with line numbers. Declar renames the CSS variable itself.', input: z.object({ pair: z.string().max(160) }) },
   // sc-publish-update: "say so in the pull request" adds a line to the pull request's description; the code doesn't change
   { name: 'note_pull_request', description: 'Add one line to the description of the pull request Declar publishes (the open one, or the next), when the person asks to say something in the pull request. It goes on the latest applied change; Publish adds it. One short line in plain words, such as "Font sizes: left for later, no tokens yet". Changes no code and no token.', input: z.object({ text: z.string().trim().min(1).max(200) }) },
-  { name: 'propose_rename_edits', description: 'On the move-in change: the edits that rename one pair’s remaining uses to the new name. Each edit is { path, line, before, after }: before is the exact line as read_rename_uses returned it, after the whole line as it should read, with every rename on that line (the CSS variable too). Refused unless every use is renamed; then the pair is set to use the moving system’s token. Nothing is written until a person applies the change.', input: z.object({ pair: z.string().max(160), edits: z.array(z.object({ path: z.string().max(500), line: z.number().int().min(1), before: z.string().max(4000), after: z.string().max(4000) })).min(1).max(2000) }) }] as const
+  { name: 'propose_rename_edits', description: 'On the move-in change: the edits that rename one pair’s remaining uses to the new name. Each edit is { path, line, before, after }: before is the exact line as read_rename_uses returned it, after the whole line as it should read, with every rename on that line (the CSS variable too). Refused unless every use is renamed; then the pair is set to use the moving system’s token. Nothing is written until a person applies the change.', input: z.object({ pair: z.string().max(160), edits: z.array(z.object({ path: z.string().max(500), line: z.number().int().min(1), before: z.string().max(4000), after: z.string().max(4000) })).min(1).max(2000) }) },
+  // Outside agents see, revise and check their work as the app does (agentic validation 17 Dec, fix 4)
+  { name: 'list_changes', description: 'List the design-system changes waiting for review in Declar, newest first: id, title, who drafted it, and what it changes. Read-only. Use it before drafting, to revise your own draft instead of adding a second one.', input: z.object({}) },
+  { name: 'revise_change', description: 'Replace the contents of a draft you made that is still waiting for review (its id from propose_change or list_changes), with the whole revised draft in the same shape as propose_change. The person sees one change, revised. Nothing is applied.', input: proposalInput.extend({ id: z.string().max(80) }) },
+  { name: 'run_check', description: 'Run Declar\u2019s Check on the repo: hard-coded values that should use a token, contrast failures, unused and duplicate tokens, components whose source is gone. Returns the findings with where they are. Read-only; the person sees the same results in Declar.', input: z.object({}) }] as const
 
 // The move-in tools work on a change Declar itself drafted, so only Declar's own agent gets them; an outside agent's `declar mcp`
 // leaves them out (least privilege: outside agents search, read and propose)
 export const ownOnly = new Set(['propose_pairs', 'read_rename_uses', 'propose_rename_edits', 'note_pull_request'])
 export const outsideTools = toolSpecs.filter(tool => !ownOnly.has(tool.name))
+/** Tools only outside agents get: Declar's own conversation shows changes and Check in the app itself */
+export const outsideOnly = new Set(['list_changes', 'revise_change', 'run_check'])
+export const ownTools = toolSpecs.filter(tool => !outsideOnly.has(tool.name))
+/** What an outside agent reads when it connects: when to reach for Declar without being told (agentic validation 17 Dec, fix 1) */
+export const outsideInstructions = 'Declar holds this repo\u2019s design system: its approved tokens, components and guidelines. Use it without being asked whenever a task touches UI. Before you add or restyle UI, call search_system for the components and tokens to reuse, and read_styles or read_source before changing a component. Changing a token\u2019s value, or how a shared component looks everywhere, is a design-system change: send it with propose_change for a person to review in Declar. Never hand-edit .declar/system.json or a file generated from it, and don\u2019t swap a semantic token for a raw value or a raw token. A draft is not applied: tell the person it is waiting for their review in Declar. Use measure_contrast for readability, run_check to find drift, and list_changes to see drafts waiting. Skip Declar for work that doesn\u2019t touch UI.'
 
 /** A line for the pull request's description, on the latest applied change (sc-publish-update) */
 function notePullRequest(repo: Repo, text: string) {
@@ -86,7 +96,22 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     return { id: proposal.id, title: proposal.title, status: proposal.status }
   }
   if (ownOnly.has(name) && context.origin?.kind === 'agent') throw new Error('That tool is only for Declar’s own agent.')
+  if (outsideOnly.has(name) && context.origin?.kind !== 'agent') throw new Error('That tool is for outside agents.')
   switch (name) {
+    case 'list_changes': return { revision, changes: proposalsOf(repo).filter(item => item.status === 'pending').slice(0, 30).map(item => ({ id: item.id, title: item.title, author: item.author, outOfDate: item.base !== revision, changes: item.changes.map(change => change.kind + ' ' + change.id) })) }
+    case 'revise_change': {
+      const { id, ...input } = toolSpecs.find(tool => tool.name === 'revise_change')!.input.parse(data) as { id: string }
+      const draft = proposalsOf(repo).find(item => item.id === id)
+      if (!draft || draft.status !== 'pending') throw new Error('No draft ' + id + ' is waiting for review. Call list_changes to see the drafts.')
+      if (draft.author !== context.author) throw new Error('That draft is ' + draft.author + '\u2019s. Revise only your own drafts; propose a new change instead.')
+      const newer = propose(input) as { id: string }
+      const revised = foldIntoDraft(repo, id, newer.id)
+      return { id: revised.id, title: revised.title, status: revised.status }
+    }
+    case 'run_check': {
+      const run = runCheck(repo)
+      return { revision, clean: run.clean, findings: run.findings.slice(0, 40).map(f => ({ kind: f.kind, title: f.title, detail: f.sub, ...(f.token ? { token: f.token } : {}), ...(f.literal ? { literal: f.literal } : {}), ...(f.places?.length ? { places: f.places.slice(0, 5) } : {}) })), total: run.findings.length }
+    }
     case 'search_system': {
       const input = toolSpecs[0].input.parse(data)
       const matches = searchSystem(system, input.query, input.kind).slice(0, 30).map(entry => summarize(system, entry))
@@ -361,9 +386,9 @@ export async function startMcpWithout(reason: string) {
 }
 
 export async function startMcp(repo: Repo, context: ToolContext = {}) {
-  const mcp = new McpServer({ name: 'Declar', version: '0.1.0' })
+  const mcp = new McpServer({ name: 'Declar', version: '0.1.0' }, context.author ? undefined : { instructions: outsideInstructions })
   const calls: string[] = []
-  for (const tool of context.author ? toolSpecs : outsideTools) {
+  for (const tool of context.author ? ownTools : outsideTools) {
     mcp.registerTool(tool.name, { description: tool.description, inputSchema: tool.input }, (data: unknown) => {
       try {
         // Declar's own conversation passes --author; an outside agent doesn't, so Declar names it from what it announces

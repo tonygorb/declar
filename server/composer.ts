@@ -19,7 +19,7 @@ import { fixDraftContrast } from '../shared/check.ts'
 import { label, readLink } from './references.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
 import { closeProcess, command, jsonProcess } from './process.ts'
-import { stepOf, systemTool, toolSpecs } from './tools.ts'
+import { ownTools, stepOf, systemTool } from './tools.ts'
 
 // Source runs server/cli.ts; the published package runs the bundled dist-cli/cli.js
 const cliPath = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url))
@@ -167,7 +167,7 @@ function claude(turn: Turn): Promise<void> {
     '--tools', '', '--setting-sources', '', '--strict-mcp-config', '--mcp-config', mcp, '--permission-mode', 'dontAsk',
     '--append-system-prompt', turn.instructions
   ]
-  if (turn.useSystem) args.push('--allowedTools', ...toolSpecs.map(tool => 'mcp__declar__' + tool.name))
+  if (turn.useSystem) args.push('--allowedTools', ...ownTools.map(tool => 'mcp__declar__' + tool.name))
   if (session) args.push('--resume', session)
   // Pictures go in as image blocks of one streamed user message (code.claude.com/docs, Agent SDK streaming input)
   const images = turn.images ?? []
@@ -327,7 +327,7 @@ function codex(turn: Turn): Promise<void> {
     void (async () => {
       await request('initialize', { clientInfo: { name: 'declar', version: '0.1.0' }, capabilities: { experimentalApi: true } })
       send({ method: 'initialized' })
-      const dynamicTools = turn.useSystem ? toolSpecs.map(tool => ({
+      const dynamicTools = turn.useSystem ? ownTools.map(tool => ({
         name: tool.name, description: tool.description, inputSchema: z.toJSONSchema(tool.input), deferLoading: false
       })) : []
       const options = { cwd, approvalPolicy: 'never', sandbox: 'read-only', developerInstructions: turn.instructions, dynamicTools }
