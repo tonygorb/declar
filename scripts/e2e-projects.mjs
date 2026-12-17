@@ -127,6 +127,20 @@ try {
     await page.locator('.d-ph h1', { hasText: 'Outside Name' }).waitFor({ timeout: 5000 })
     await title.click(); await page.keyboard.press('Backspace'); await page.keyboard.press('Enter'); await page.waitForTimeout(800)
     expect(await title.innerText() === 'Outside Name', at('sc-project-title-renamed: an empty name reverts, ' + await title.innerText()))
+    // Conversation header (QA batch 1, sc-phone-ask, sc-conversation-tablet): on touch the history and + are 44x44 targets edge to edge,
+    // 20px icons in ink-2, the row 52px; a mouse keeps 28px buttons
+    step = 'sc-phone-ask'
+    {
+      const touch = width === 390 ? await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }) : page
+      if (touch !== page) { await touch.goto(url + '/#/p/' + id); await touch.waitForTimeout(1500); const tab = touch.getByRole('tab', { name: 'Conversation' }); if (await tab.count()) await tab.click(); await touch.waitForTimeout(500) }
+      const head = await touch.locator('.d-wh').first().evaluate(h => { const bs = [...h.querySelectorAll(':scope > .d-ib')].map(b => b.getBoundingClientRect()), icons = [...h.querySelectorAll(':scope > .d-ib .i')].map(i => i.getBoundingClientRect())
+        const ink2 = (() => { const x = document.createElement('div'); x.style.color = 'var(--ink-2)'; document.body.append(x); const c = getComputedStyle(x).color; x.remove(); return c })()
+        return { h: Math.round(h.getBoundingClientRect().height), buttons: bs.map(b => Math.round(b.width) + 'x' + Math.round(b.height)), icon: icons.map(i => Math.round(i.width)), apart: icons.length > 1 ? Math.round(icons[1].left - icons[0].right) : null,
+          color: [...h.querySelectorAll(':scope > .d-ib')].every(b => getComputedStyle(b).color === ink2) } })
+      if (width === 390) expect(head.h === 52 && head.buttons.join() === '44x44,44x44' && head.icon.join() === '20,20' && head.apart === 24 && head.color, at('sc-phone-ask: 44px targets on touch, ' + JSON.stringify(head)))
+      else expect(head.buttons.join() === '28x28,28x28', at('sc-conversation: a mouse keeps 28px buttons, ' + JSON.stringify(head)))
+      if (touch !== page) await touch.close()
+    }
     // The name is Declar UI again for the steps after
     await title.click(); await page.keyboard.type('Declar UI'); await page.keyboard.press('Enter'); await page.waitForTimeout(800)
     await page.goto(url + '/#/projects'); await page.waitForTimeout(1200)
