@@ -158,7 +158,7 @@ try {
   }
   // A dialog opened inside a page centers on the window, as sc-review-add draws Add a screen (490, 256 at 1440 by 900)
   {
-    const screens = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const screens = await browser.newPage({ viewport: { width: 1440, height: 900 }, fixed: true })
     await screens.goto(url + '/#/p/' + screensRepo + '/screens'); await screens.getByRole('button', { name: 'Add screen' }).click({ timeout: 10000 }); await screens.waitForTimeout(600)
     const at = await screens.locator('.d-dialog').evaluate(box => { const r = box.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)] })
     if (at.join() !== '490,256') failures.push('Add a screen: the dialog is at ' + at.join(', ') + ', not 490, 256 (centered on the window)')

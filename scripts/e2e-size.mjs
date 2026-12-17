@@ -13,8 +13,12 @@ async function reveal(locator) {
   busy = true
   try {
     const page = locator.page()
-    const count = await locator.count().catch(() => 0)
-    const inside = count ? await locator.first().evaluate((e, s) => !!e.closest(s), inConversation).catch(() => false) : true
+    // An element that isn't there yet says nothing about which side it will be on: wait briefly for it, and move nothing if it
+    // doesn't come (a wait for the Contrast page's rows on a phone opened the conversation over it, 17 Dec)
+    let count = await locator.count().catch(() => 0)
+    if (!count) { await locator.first().waitFor({ state: 'attached', timeout: 3000 }).catch(() => {}); count = await locator.count().catch(() => 0) }
+    if (!count) return
+    const inside = await locator.first().evaluate((e, s) => !!e.closest(s), inConversation).catch(() => false)
     // A dialog or a menu floats over both sides: a step in it moves nothing
     if (count && await locator.first().evaluate(e => !!e.closest('.d-dialog, [role=dialog], .d-menu, .srcm')).catch(() => false)) return
     const open = await composer(page).isVisible().catch(() => false)

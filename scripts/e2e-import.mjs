@@ -541,7 +541,7 @@ try {
     // Text pairs and Borders under Light, Dark and Dark dimmed on a 1.3fr grid, a translucent fill on the mode's own page,
     // table labels with no stray legend style, and the unconfirmed pairs as one line that opens the same rows
     {
-      const cp = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+      const cp = await browser.newPage({ viewport: { width: 1440, height: 900 }, fixed: true })  // measured against the 1440 frame
       await cp.goto(url + '/#/library'); await cp.getByLabel('Open Primer').click(); await cp.waitForTimeout(1500)
       await cp.locator('main').getByText('Color', { exact: true }).locator('visible=true').first().click(); await cp.waitForTimeout(1000)
       await cp.getByText('Contrast', { exact: true }).first().click(); await cp.locator('.gh').first().waitFor({ timeout: 15000 }).catch(() => {})
