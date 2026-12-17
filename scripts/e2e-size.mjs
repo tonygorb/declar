@@ -25,8 +25,8 @@ async function reveal(locator) {
     // its side. What doesn't come is taken to be in the folded conversation, which isn't drawn until it opens.
     let count = await locator.count().catch(() => 0)
     if (!count) { await locator.first().waitFor({ state: 'attached', timeout: 1500 }).catch(() => {}); count = await locator.count().catch(() => 0) }
-    // Where the element is drawn: the first match the page shows, else the first one at all (the folded conversation draws nothing)
-    const inside = count ? await locator.evaluateAll((all, s) => { const e = all.find(e => e.getBoundingClientRect().width) ?? all[0]; return !!e.closest(s) }, inConversation).catch(() => false) : true
+    // The side of the element the step acts on (its first match)
+    const inside = count ? await locator.first().evaluate((e, s) => !!e.closest(s), inConversation).catch(() => false) : true
     // A dialog or a menu floats over both sides: a step in it moves nothing
     if (count && await locator.first().evaluate(e => !!e.closest('.d-dialog, [role=dialog], .d-menu, .srcm')).catch(() => false)) return
     const open = await composer(page).isVisible().catch(() => false)
