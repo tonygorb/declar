@@ -90,3 +90,10 @@ test('a file that matches the last commit (a pull, a merged pull request) or onl
   assert.ok(store.readSystem(r).system.tokens['radius.10'])
   assert.equal(pending(r).length, 0)
 })
+
+test('nothing sends an unreviewed file on, even before its change is drafted (fails closed)', () => {
+  const r = repo('closed')
+  store.readSystem(r)
+  edit(r, system => { system.tokens['radius.11'] = { type: 'dimension', value: { value: 11, unit: 'px' }, description: '' } })
+  assert.throws(() => store.assertApprovedOnDisk(r), /edited outside Declar/)
+})

@@ -12,7 +12,7 @@ import type { Proposal } from '../shared/system.ts'
 import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { madeStandalone } from './home.ts'
 import { command } from './process.ts'
-import { assertNoOutsideEdit, getSettings, markPublished, publicationState, readSystem, savePublication, saveThread, setPublishedState, systemFile, threads, workspace } from './store.ts'
+import { assertApprovedOnDisk, getSettings, markPublished, publicationState, readSystem, savePublication, saveThread, setPublishedState, systemFile, threads, workspace } from './store.ts'
 
 const active = new Set<string>()
 const git = (cwd: string, ...args: string[]) => command('git', args, cwd, 45000)
@@ -112,7 +112,7 @@ async function versionOne(repo: Repo): Promise<PublishFile[]> {
 /** D073 (frame publish-new-repo): creates owner/name on GitHub with your gh sign-in, Private unless you pick Public, commits the
  *  folder as version 1 on main and pushes it. Later changes open pull requests, as usual. */
 export async function publishNewRepo(repo: Repo, input: { owner: string; name: string; visibility: 'private' | 'public'; digest: string; thread?: string }) {
-  assertNoOutsideEdit(repo)
+  assertApprovedOnDisk(repo)
   if (active.has(repo.id)) throw new Error('Publish is already running for this project.')
   active.add(repo.id)
   try {
@@ -126,6 +126,7 @@ export async function publishNewRepo(repo: Repo, input: { owner: string; name: s
     // Version 1 is one commit on main, made with hooks off as Publish's commits are
     await git(repo.path, 'add', '--', ...paths)
     const staged = await git(repo.path, 'diff', '--cached', '--name-only').then(out => !!out, () => true)
+    assertApprovedOnDisk(repo)
     if (staged) await git(repo.path, '-c', 'core.hooksPath=/dev/null', 'commit', '-m', 'Version 1 of ' + readSystem(repo).system.name, '--', ...paths)
     await git(repo.path, 'branch', '-M', 'main')
     await reach(() => gh(repo, ['repo', 'create', slug, input.visibility === 'public' ? '--public' : '--private', '--source', repo.path, '--remote', 'origin', '--push'], 120000))
@@ -362,7 +363,7 @@ function body(items: Proposal[], files: PublishFile[]) {
 /** Opens a draft pull request with every applied change, or adds them to Declar's open one (mode "update"). */
 export async function publish(repo: Repo, input: { title: string; digest: string; mode: 'new' | 'update'; update?: boolean; thread?: string }, lead = '') {
   // An edit to the system file Declar didn't make is reviewed before anything goes out (fix 2)
-  assertNoOutsideEdit(repo)
+  assertApprovedOnDisk(repo)
   if (active.has(repo.id)) throw new Error('Publish is already running for this project.')
   active.add(repo.id)
   const started = Date.now()
@@ -396,6 +397,8 @@ export async function publish(repo: Repo, input: { title: string; digest: string
         const target = resolve(checkout, file.path)
         if (!target.startsWith(checkout + '/') || [dirname(target), target].some(path => existsSync(path) && lstatSync(path).isSymbolicLink())) throw new Error(file.path + ' must be a regular file inside the repository.')
         mkdirSync(dirname(target), { recursive: true })
+        // Checked again as the file is copied: an edit made since the preview doesn't go out unreviewed
+        if (file.path === systemFile) assertApprovedOnDisk(repo)
         writeFileSync(target, readFileSync(join(repo.path, file.path)))
       }
       const paths = files.map(file => file.path)
