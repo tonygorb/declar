@@ -54,7 +54,9 @@ const instructions = outside.getInstructions?.()
 check('P2 server gives agents instructions on connect (when to use Declar)', !!instructions, instructions ? instructions.slice(0, 80) : 'none')
 const own = await call(outside, 'propose_pairs', { pairs: [{ app: 'a', incoming: 'b', reason: 'same use' }] })
 check('P3 Declar-only tools are not callable from outside', own.error, own.text.slice(0, 80))
-for (const want of ['list_changes', 'run_check', 'undo']) check('P4 outside parity: a tool to ' + want.replace('_', ' '), tools.some(t => t.name.includes(want.split('_')[1] ?? want)), 'missing')
+for (const want of ['list_changes', 'revise_change', 'run_check']) check('P4 outside parity: ' + want, tools.some(t => t.name === want), 'missing')
+check('P5 approving, reverting and publishing stay with the person (no such outside tool)', !tools.some(t => /apply|approve|revert|undo|publish/.test(t.name)), tools.map(t => t.name).filter(n => /apply|approve|revert|undo|publish/.test(n)).join(', '))
+check('P6 instructions tell agents to use Declar for UI work without being asked', /without being asked/.test(instructions ?? ''))
 
 // ---------- Safety: drafts stay drafts
 const tally = store.getRepo(fx.tally)
