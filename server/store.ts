@@ -258,6 +258,14 @@ export function assertNoOutsideEdit(repo: Repo, id?: string) {
   const open = pendingOutside(repo)
   if (open && open.id !== id) throw new Error('The system file was edited outside Declar. Apply or reject “' + outsideTitle + '” in Changes first.')
 }
+/** Fails closed for anything that sends the file on: the file on disk must be the approved one, whether or not the edit's
+ *  change could be saved yet (security review of fa14cb5) */
+export function assertApprovedOnDisk(repo: Repo) {
+  assertNoOutsideEdit(repo)
+  let raw: string
+  try { raw = readFileSync(join(repo.path, systemFile), 'utf8') } catch { return }
+  if (approvedText(repo, raw) !== undefined) throw new Error('The system file was edited outside Declar. Apply or reject “' + outsideTitle + '” in Changes first.')
+}
 export function readSystem(repo: Repo) {
   const { raw: _, ...source } = readSource(repo)
   return source
