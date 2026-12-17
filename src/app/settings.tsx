@@ -279,11 +279,14 @@ function resetText(iso: string) {
 // ---------- Keyboard shortcuts (sc-shortcuts): its own dialog again (#180), from the account menu or ⌘/
 export function ShortcutsDialog({ close }: { close: () => void }) {
   const box = useRef<HTMLDivElement>(null)
+  // Focus goes to the dialog once, on open, not on every redraw of the page behind (as Dialog, QA 17 Dec 12:59)
+  const closing = useRef(close)
+  closing.current = close
   useEffect(() => {
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') closing.current() }
     addEventListener('keydown', key); box.current?.focus()
     return () => removeEventListener('keydown', key)
-  }, [close])
+  }, [])
   const scrim = useRef<HTMLDivElement>(null)
   useExit(scrim)
   const k = (text: string, ...keys: string[]) => <div className="kr" key={text}><span>{text}</span><span className="k">{keys.map((key, i) => <i key={i}>{key}</i>)}</span></div>

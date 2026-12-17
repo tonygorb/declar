@@ -460,14 +460,18 @@ export function Dialog({ title, lede, icon, width = 520, danger, close, children
 }) {
   const box = useRef<HTMLDivElement>(null), scrim = useRef<HTMLDivElement>(null)
   useExit(scrim)
+  // The latest close, read when Esc is pressed: a caller passes a new function on every redraw, and the effect below must run
+  // once, on open, or each redraw of the page behind would move focus back to the first field (QA 17 Dec 12:59)
+  const closing = useRef(close)
+  closing.current = close
   useEffect(() => {
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') closing.current() }
     document.addEventListener('keydown', key)
     // A field takes focus; otherwise the dialog itself, so no ring shows before the keyboard is used
     const field = box.current?.querySelector<HTMLElement>('input, textarea')
     if (field) field.focus(); else box.current?.focus()
     return () => document.removeEventListener('keydown', key)
-  }, [close])
+  }, [])
   // On the app's root (.d, which carries the theme and the frame-scoped design styles), or on a phone the phone shell (its
   // dialogs are bottom sheets, phone.css), so a dialog opened from inside a page
   // centers on the window, as every dialog frame draws it (sc-review-add)

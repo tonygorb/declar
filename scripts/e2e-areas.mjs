@@ -66,11 +66,43 @@ try {
       await page.goto(url + '/#/p/' + id + '/' + where); await page.waitForTimeout(1000)
       await page.locator('button', { has: page.locator('.lt', { hasText: 'Add token' }) }).first().click()
       await dialog.waitFor()
+      // A phone's sheet slides in: measure once it has settled
+      await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => undefined))))
     }
     const type = async label => { await dialog.getByRole('button', { name: 'Type', exact: true }).click(); await page.locator('.d-smenu').getByRole('option', { name: label, exact: true }).click() }
     const named = async name => dialog.getByLabel('Name', { exact: true }).fill(name)
     const save = async () => { await dialog.getByRole('button', { name: 'Save as change' }).click(); await dialog.waitFor({ state: 'detached' }); await page.waitForTimeout(1000) }
     const changeSays = async (want, frame) => { await page.locator('.pf small').first().waitFor(); const text = (await page.locator('.pf small').evaluateAll(es => es.map(e => e.title || e.textContent))).join('\n'); expect(text.includes(want), at(frame + ': the change row should read ' + JSON.stringify(want))) }
+
+    // Typing in an Add token dialog's value keeps focus there (QA 17 Dec 12:59: each keystroke sent focus back to Name)
+    if (width === 1440) for (const [where, kind] of [['color/tokens'], ['typography/tokens', 'Font size'], ['typography/tokens', 'Text style'], ['spacing/tokens'], ['radius/tokens'], ['elevation/tokens'], ['motion/tokens'], ['motion/tokens', 'Easing']]) {
+      step = 'add-token focus ' + where + ' ' + (kind ?? '')
+      await open(where)
+      if (kind) await type(kind)
+      const field = dialog.locator('input:not([aria-label="Name"]):not([aria-label="New group"])').first()
+      await field.click(); await page.keyboard.type('16')
+      const kept = await field.evaluate(input => [document.activeElement === input, input.value, input.getAttribute('aria-label')])
+      expect(kept[0] && kept[1] === '16', at('add-token focus: typing in ' + where + ' ' + (kind ?? '') + ' stays in ' + kept[2] + ', ' + JSON.stringify(kept)))
+      await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' })
+    }
+    // The same on an area with no tokens yet, opened from its empty state
+    if (width === 1440) {
+      const path = repo('bare-' + asked), file = join(path, '.declar/system.json'), system = JSON.parse(readFileSync(file, 'utf8'))
+      system.tokens = {}; writeFileSync(file, JSON.stringify(system))
+      const bid = (await post(url, '/api/workspace/open', { path })).repo.id
+      for (const [where, kind] of [['typography', 'Font size'], ['color'], ['spacing'], ['radius']]) {
+        step = 'add-token focus empty ' + where
+        await page.goto(url + '/#/p/' + bid + '/' + where); await page.waitForTimeout(1000)
+        await page.getByRole('button', { name: /^Add (token|style)$/ }).first().click(); await dialog.waitFor()
+        if (kind) await type(kind)
+        const field = dialog.locator('input:not([aria-label="Name"]):not([aria-label="New group"])').first()
+        // a person types with pauses: a page that redraws meanwhile must not take the focus
+        await field.click(); await page.keyboard.type('1'); await page.waitForTimeout(3000); await page.keyboard.type('6')
+        const kept = await field.evaluate(input => [document.activeElement === input, input.value, input.getAttribute('aria-label'), document.activeElement?.getAttribute('aria-label')])
+        expect(kept[0] && kept[1] === '16', at('add-token focus: on an empty ' + where + ' typing stays in ' + kept[2] + ', ' + JSON.stringify(kept)))
+        await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' })
+      }
+    }
 
     // sc-color-ramps-partial (QA batch 1, 17 Dec): a ramp row draws an empty hairline square at a step its group uses and it
     // has no token at; a color off the scale stays one swatch
@@ -104,7 +136,7 @@ try {
         'text.body.small': { type: 'typography', value: { fontFamily: '{font.ui}', fontSize: dim(12), fontWeight: 400, lineHeight: 1.625, letterSpacing: dim(0) } } })
       writeFileSync(file, JSON.stringify(system))
       const tid = (await post(url, '/api/workspace/open', { path })).repo.id
-      await page.goto(url + '/#/p/' + tid + '/typography'); await page.locator('[data-ty] [data-tr]').first().waitFor({ timeout: 15000 }).catch(async () => console.log('ty page:', (await page.locator('main').innerText().catch(() => '')).slice(0, 300)))
+      await page.goto(url + '/#/p/' + tid + '/typography'); await page.locator('[data-ty] [data-n]', { hasText: 'text.display' }).waitFor({ timeout: 15000 }).catch(async () => console.log('ty page:', (await page.locator('main').innerText().catch(() => '')).slice(0, 300)))
       const ty = await page.evaluate(() => ({ heads: [...document.querySelectorAll('[data-ty] h3')].map(h => h.innerText.replace(/\s+/g, ' ')),
         rows: [...document.querySelectorAll('[data-ty] [data-tr]')].map(r => [...r.children].map(c => c.innerText).join(' | ')),
         big: (s => s && [getComputedStyle(s).fontSize, getComputedStyle(s).lineHeight, getComputedStyle(s).fontWeight])(document.querySelectorAll('[data-ty] [data-tr] [data-s]')[1]),
