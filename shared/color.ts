@@ -78,3 +78,24 @@ export function distance(p: Rgb, q: Rgb) {
   const [a, b] = [lab(p), lab(q)]
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2], (p.a - q.a) * 0.5)
 }
+
+/** sRGB to OKLCH (Björn Ottosson's OKLab, as CSS Color 4): lightness 0 to 1, chroma, hue in degrees */
+export function toOklch(rgb: Rgb) {
+  const [r, g, b] = [rgb.r, rgb.g, rgb.b].map(toLinear)
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+  const L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
+  const A = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+  const B = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+  return { l: L, c: Math.hypot(A, B), h: (Math.atan2(B, A) * 180 / Math.PI + 360) % 360 }
+}
+
+/** OKLCH to sRGB, or undefined when the color is outside sRGB */
+export function fromOklch(l: number, c: number, h: number): Rgb | undefined {
+  const rad = h * Math.PI / 180
+  const rgb = oklabToLinear(l, c * Math.cos(rad), c * Math.sin(rad)).map(toGamma)
+  if (rgb.some(x => x < -1e-4 || x > 1 + 1e-4)) return undefined
+  const [r, g, b] = rgb.map(clamp)
+  return { r, g, b, a: 1 }
+}

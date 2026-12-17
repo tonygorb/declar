@@ -3,9 +3,9 @@
 // - a value written out in the CSS where a token holds the same value ("12px written out where spacing.3 fits")
 // - text, or a focus ring, below WCAG contrast on a surface, per mode
 // - tokens nothing uses, and tokens that hold the same value as another
-import { contrast, distance, toRgb, type DtcgColor, type Rgb } from './color.ts'
+import { contrast, distance, fromOklch, hexOf, luminance, toOklch, toRgb, type DtcgColor, type Rgb } from './color.ts'
 import { readColor } from './css-tokens.ts'
-import { applyChanges, cssName, modesOf, resolveToken, valueIn, type Change, type Draft, type System, type Token } from './system.ts'
+import { applyChanges, cssName, hexColor, modesOf, resolveToken, valueIn, type Change, type Draft, type System, type Token } from './system.ts'
 import { isAlias, weightNumbers } from './tokens.ts'
 import { contrastPairs, highContrast } from './contrast.ts'
 
@@ -523,6 +523,62 @@ export function contrastFix(system: System, fg: string, failing: Pair[]): Draft 
   }
 }
 
+/** card 17 Dec 14:48, "Add a darker step of that color": a failing token on a numbered scale where no step passes gets
+ *  a new step. In each mode it fails, the color it points at keeps its OKLCH hue and chroma (less chroma only outside sRGB) and
+ *  its lightness moves in small steps, down on light surfaces and up on dark ones, until it reads on every surface it is
+ *  checked on in that mode. The new token is the next free step of the scale that way, in the scale's own numbering (500 to
+ *  600, then 700; lighter is 400), and the token points at it in that mode only. A scale with no numbered steps, or no free
+ *  step, or no lightness that passes: nothing, and Check reports the pair as today. */
+const ladder = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
+export function newStepFix(system: System, fg: string, failing: Pair[]): Draft | undefined {
+  const modes = modesOf(system)
+  const pairs = contrastPairs(system).filter(pair => pair.confirmed && pair.fg === fg)
+  const token = system.tokens[fg]
+  if (!token || !pairs.length) return undefined
+  const value = { ...token, modes: { ...token.modes } } as Token
+  const made: Change[] = [], named: string[] = []
+  const taken = new Set(Object.keys(system.tokens))
+  for (const mode of [...new Set(failing.map(pair => pair.mode))]) {
+    const own = mode && mode !== modes[0] ? mode : undefined
+    const current = valueIn(token, own)
+    if (typeof current !== 'string' || !isAlias(current)) return undefined
+    const target = current.slice(1, -1), dot = target.lastIndexOf('.'), scale = target.slice(0, dot + 1), at = Number(target.slice(dot + 1))
+    if (!scale || !/^\d+$/.test(target.slice(dot + 1))) return undefined
+    const source = rgbOf(resolved(system, target, own))
+    const surfaces = [...new Map(pairs.map(pair => [pair.bg, pair.need])).entries()].map(([bg, need]) => ({ rgb: rgbOf(resolved(system, bg, own)), need }))
+    if (!source || surfaces.some(item => !item.rgb)) return undefined
+    const darker = surfaces.reduce((sum, item) => sum + luminance(item.rgb!), 0) / surfaces.length > luminance(source)
+    // Higher numbers are darker (Tailwind, Radix), unless the scale's own steps run the other way
+    const steps = Object.keys(system.tokens).filter(key => key.startsWith(scale) && /^\d+$/.test(key.slice(scale.length)))
+      .map(key => ({ n: Number(key.slice(scale.length)), rgb: rgbOf(resolved(system, key, own)) })).filter((step): step is { n: number; rgb: Rgb } => !!step.rgb).sort((a, b) => a.n - b.n)
+    const up = steps.length > 1 && luminance(steps[0].rgb) < luminance(steps[steps.length - 1].rgb) ? !darker : darker
+    const list = steps.every(step => step.n <= 12) ? Array.from({ length: 12 }, (_, i) => i + 1) : ladder
+    if (!list.includes(at)) return undefined
+    const name = (up ? list.slice(list.indexOf(at) + 1) : list.slice(0, list.indexOf(at)).reverse()).map(n => scale + n).find(key => !taken.has(key))
+    if (!name) return undefined
+    const { l, c, h } = toOklch(source)
+    let hex: string | undefined
+    for (let L = l; darker ? L >= 0 : L <= 1; L += darker ? -0.005 : 0.005) {
+      let chroma = c, rgb = fromOklch(L, chroma, h)
+      while (!rgb && chroma > 0) { chroma = Math.max(0, chroma - 0.005); rgb = fromOklch(L, chroma, h) }
+      // Checked as it is stored, in whole 8-bit steps
+      const stored = rgb && toRgb(hexColor(hexOf(rgb)))
+      if (stored && surfaces.every(item => contrast(stored, item.rgb!) >= item.need)) { hex = hexOf(rgb!); break }
+    }
+    if (!hex) return undefined
+    taken.add(name); named.push(name + (own ? ' in ' + mode : ''))
+    made.push({ kind: 'token', id: name, value: { type: 'color', value: hexColor(hex), description: 'A ' + (darker ? 'darker' : 'lighter') + ' step of ' + target + ', so ' + fg + ' passes contrast' } as Token })
+    if (own) value.modes![own] = '{' + name + '}'; else value.value = '{' + name + '}'
+  }
+  if (!made.length) return undefined
+  if (!Object.keys(value.modes ?? {}).length) delete value.modes
+  return {
+    title: 'Add ' + made.map(change => change.id).join(' and ') + ' for ' + fg,
+    rationale: fg + ' reads below ' + Math.max(...pairs.map(pair => pair.need)) + ' and no step of its scale passes. ' + named.join(' and ') + ' keeps the hue at a lightness that does.',
+    changes: [{ kind: 'token' as const, id: fg, value }, ...made]
+  }
+}
+
 /** D111: a draft Declar made fixes its own contrast before it is shown. Check's contrast step runs on the system the draft
  *  makes, with Check's rules, and each failing text or border pair takes contrastFix's step inside the draft (faint text
  *  too: a fresh draft has no disabled-only intent to keep). A pair with no passing step stays, and Check reports it as today. */
@@ -533,13 +589,14 @@ export function fixDraftContrast(system: System, changes: Change[]): Change[] {
     const failing = check(after, [], { only: { areas: ['Contrast'] } }).findings.filter(f => f.kind === 'contrast' && f.token && f.pairs?.length)
     let moved = false
     for (const finding of failing) {
-      const fix = contrastFix(after, finding.token!, finding.pairs!)
+      // No step of its own scale passes: a new step (card 17 Dec 14:48)
+      const fix = contrastFix(after, finding.token!, finding.pairs!) ?? newStepFix(after, finding.token!, finding.pairs!)
       if (!fix) continue
       // A step that reads the same as another text token in that mode isn't taken (D111 follow-up, build questions 23:40): muted
       // text never becomes primary text; that pair stays as it is, and Check reports it as when no step passes
       const fg = finding.token!, modes = modesOf(after), texts = [...new Set(contrastPairs(after).filter(pair => pair.kind === 'text' && pair.fg !== fg).map(pair => pair.fg))]
       const token = after.tokens[fg], value = { ...(fix.changes[0].value as Token), modes: { ...(fix.changes[0].value as Token).modes } } as Token
-      const trial = applyChanges(after, [{ kind: 'token', id: fg, value } as Change])
+      const trial = applyChanges(after, [...fix.changes.slice(1), { kind: 'token', id: fg, value } as Change])
       for (const mode of modes.length ? modes : ['']) {
         const own = mode && mode !== modes[0] ? mode : undefined
         if (JSON.stringify(valueIn(value, own)) === JSON.stringify(valueIn(token, own))) continue
@@ -549,7 +606,8 @@ export function fixDraftContrast(system: System, changes: Change[]): Change[] {
       }
       if (!Object.keys(value.modes ?? {}).length) delete value.modes
       if (JSON.stringify(value) === JSON.stringify(token)) continue
-      fix.changes = [{ ...fix.changes[0], value } as Change]
+      // A new step the token no longer points at (the guard above kept that mode) isn't added
+      fix.changes = [{ ...fix.changes[0], value } as Change, ...fix.changes.slice(1).filter(change => JSON.stringify(value).includes('{' + change.id + '}'))]
       for (const change of fix.changes) {
         const at = out.findIndex(item => item.kind === 'token' && item.id === change.id)
         out = at >= 0 ? out.map((item, i) => i === at ? { ...item, value: change.value } as Change : item) : [...out, change as Change]
