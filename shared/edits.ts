@@ -184,7 +184,7 @@ export function addModeDraft(system: System, input: { name: string; from?: strin
       if (!same(value, token.value)) changes.push({ kind: 'token', id: key, value: tokenSchema.parse({ ...token, modes: { ...token.modes, [added]: value } }) })
     }
   }
-  const draft: Draft = { title: 'Add mode ' + added, rationale: 'Every token has a value in ' + added + ', starting from ' + from + '.', changes }
+  const draft: Draft = { title: 'Add ' + added + ' mode', rationale: 'Every token has a value in ' + added + ', starting from ' + from + '.', changes }
   applyChanges(system, draft.changes)
   return draft
 }

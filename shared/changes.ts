@@ -36,11 +36,23 @@ export function textDiff(now: unknown, next: unknown): { field: string; before: 
     .map(field => ({ field, before: a[field] === undefined ? '' : String(a[field]), after: b[field] === undefined ? '' : String(b[field]) }))
 }
 
-export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: Pick<Proposal, 'changes' | 'before'>): Row[] {
+/** A change Add mode drafted (shared/edits.ts addModeDraft): the mode it adds and the mode its values start as a copy of,
+ *  read from its mode list and its why ("Every token has a value in High contrast, starting from Light.") */
+export function newModeOf(proposal: Pick<Proposal, 'changes'> & { rationale?: string }) {
+  const modes = proposal.changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined
+  const said = proposal.rationale?.match(/^Every token has a value in (.+), starting from (.+)\.$/)
+  if (!modes || !said || modes[modes.length - 1] !== said[1] || !proposal.changes.every(change => change.kind === 'modes' || change.kind === 'token')) return undefined
+  return { mode: said[1], from: said[2] }
+}
+
+export function describe(current: Pick<System, 'modes' | 'settings'>, proposal: Pick<Proposal, 'changes' | 'before'> & { rationale?: string }): Row[] {
   // Values read in the modes and settings the change leaves (an import brings its own), so every value shows
   const modesChange = proposal.changes.find(change => change.kind === 'modes')
   const settings = { ...current.settings, ...Object.fromEntries(proposal.changes.flatMap(change => change.kind === 'setting' && change.value ? [[change.id, change.value]] : [])) }
   const system = { modes: modesChange ? modesChange.value ?? undefined : current.modes, settings }
+  // A new mode is one row, the mode and the copy it starts as, never a row per token it copies (sc-change-new-mode)
+  const added = newModeOf(proposal)
+  if (added) return [{ icon: 'circle-half', name: added.mode, what: 'New mode · every token starts as a copy of ' + added.from, kind: 'modes', index: proposal.changes.findIndex(change => change.kind === 'modes') }]
   return proposal.changes.map((change, index) => {
     const before = proposal.before[index]
     if (change.kind === 'token') {

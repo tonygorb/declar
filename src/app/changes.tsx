@@ -5,7 +5,7 @@
 import { DiffCode } from './code-block.tsx'
 import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, touches, placesOf, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
+import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { request } from '../api.ts'
@@ -213,7 +213,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const stage = useMemo(() => scaleOf(proposal) ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
   const reverts = proposal.revertOf ? workspace.proposals.find(p => p.id === proposal.revertOf) : undefined
   const one = proposal.changes.length === 1 && proposal.changes[0].kind === 'token' && !proposal.before[0] ? proposal.changes[0] : undefined
-  const added = !!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': ')
+  const added = (!reverts && !!newModeOf(proposal)) || (!!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': '))
   return <>
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} acts={acts} />
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
@@ -221,10 +221,11 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
     <div className="body">
       {stale && <StaleBanner onRedraft={onRedraft} />}
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
-          -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value */}
+          -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new
+          mode's too, its row saying what it starts as a copy of (sc-change-new-mode) */}
       {stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} />}
       {!added && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
-      <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : touches(proposal)}</small></h2>
+      <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : newModeOf(proposal) ? plural(Object.keys(workspace.system.tokens).length, 'token') : touches(proposal)}</small></h2>
         {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>

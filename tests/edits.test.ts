@@ -99,6 +99,18 @@ test('adding a mode starting from the first mode writes only the new list; from 
   assert.throws(() => addModeDraft(system, { name: '' }), /Name the mode/)
 })
 
+// sc-change-new-mode: "Add High contrast mode", "What changes · 16 tokens" and one row for the mode, never a row per token
+test('a new mode reads as one row on its change page, the copy it starts from named', async () => {
+  const { describe, newModeOf } = await import('../shared/changes.ts')
+  for (const from of ['Light', 'Dark']) {
+    const draft = addModeDraft(system, { name: 'High contrast', from })
+    assert.equal(draft.title, 'Add High contrast mode')
+    const proposal = makeProposal(draft, structuredClone(system), 'r1', 'you')
+    assert.deepEqual(newModeOf(proposal), { mode: 'High contrast', from })
+    assert.deepEqual(describe(system, proposal).map(row => [row.icon, row.name, row.what]), [['circle-half', 'High contrast', 'New mode · every token starts as a copy of ' + from]])
+  }
+})
+
 test('a system with one implicit mode names it when it gains a second', () => {
   const single = validateSystem({ ...emptySystem('One'), tokens: { ink: color('#111111') } })
   assert.throws(() => addModeDraft(single, { name: 'Dark' }), /Name the mode this system has now/)
