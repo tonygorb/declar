@@ -58,6 +58,33 @@ try {
     const page = await browser.newPage({ viewport: width === 390 ? { width: 390, height: 844 } : { width: 1440, height: 900 } })
     page.setDefaultTimeout(15000)
     try {
+      // sc-home, sc-home-starter-hover, sc-phone-home (build questions 17 Dec 11:55, 12:10, 12:15): the block sits centered in
+      // the page with 64px below it, no pending pill; a starter's hover is no fill, ink, and an arrow at its right end; the
+      // phone's composer says "Describe your app's look"
+      for (const size of width === 390 ? [[390, 844]] : [[1440, 900], [1024, 768]]) {
+        await page.setViewportSize({ width: size[0], height: size[1] })
+        await page.goto(url + '/#/'); await page.locator('.home h1').waitFor(); await page.waitForTimeout(800)
+        const home = await page.evaluate(() => {
+          const el = document.querySelector('.home'), box = el.parentElement, r = el.getBoundingClientRect(), b = box.getBoundingClientRect(), cs = getComputedStyle(box)
+          const inner = b.top + parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth), innerH = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)
+          // The page's top bar shares the column, so the block centers in what is left below it (sc-home: off by half the bar)
+          const bar = box.querySelector(':scope > .d-top')?.getBoundingClientRect().height ?? 0
+          return { off: Math.round((r.top + r.height / 2) - (inner + innerH / 2) - bar / 2), h1: Math.round(el.querySelector('h1').getBoundingClientRect().top), pad: getComputedStyle(el).paddingBottom, pill: document.querySelectorAll('.hpend, [data-pend]').length,
+            holder: document.querySelector('.home textarea')?.getAttribute('placeholder') }
+        })
+        // Measured on the design's frames: the title's top at 204 in sc-home (1440 by 900), at 177 in sc-phone-home (390 by 844)
+        const h1 = size[0] === 1440 ? 204 : size[0] === 390 ? 177 : home.h1
+        expect((width === 390 || Math.abs(home.off) <= 2) && Math.abs(home.h1 - h1) <= 2 && home.pad === '64px' && home.pill === 0, at + 'Home at ' + size[0] + ' is centered with 64px below and no pending pill: ' + JSON.stringify(home))
+        expect(home.holder === (width === 390 ? 'Describe your app’s look' : 'Describe your app’s look, or drop a .fig or tokens file'), at + 'Home composer placeholder ' + JSON.stringify(home.holder))
+        if (width !== 390) {
+          const starter = page.locator('.hs').first()
+          const rest = await starter.evaluate(el => getComputedStyle(el, '::after').opacity)
+          await starter.hover(); await page.waitForTimeout(400)
+          const hover = await starter.evaluate(el => ({ bg: getComputedStyle(el).backgroundColor, after: getComputedStyle(el, '::after').opacity, ml: getComputedStyle(el, '::after').marginLeft, w: getComputedStyle(el, '::after').width }))
+          expect(rest === '0' && hover.after === '1' && hover.bg === 'rgba(0, 0, 0, 0)' && parseFloat(hover.ml) > 0 && hover.w === '14px', at + 'a starter on hover: no fill, a 14px arrow at the row end ' + JSON.stringify([rest, hover]))
+          await page.mouse.move(0, 0)
+        }
+      }
       await page.goto(url + '/#/projects'); await page.waitForTimeout(1200)
       await page.getByRole('button', { name: /^New project/ }).first().click()
       const dialog = page.locator('.d-dialog[aria-label="New project"]')

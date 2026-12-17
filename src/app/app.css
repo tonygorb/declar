@@ -36,7 +36,6 @@ html, body { margin: 0; background: var(--page); }
 /* Real hover where the design drew only the mock state */
 .d-side .nv:hover:not(.on), .d-side .pj:hover:not(.on), .d-side .acct:hover { background: var(--hover); }
 .d-ri:hover:not(.on) { background: var(--hover); }
-.hs:hover { background: var(--hover); color: var(--ink); }
 .d-menu .it:hover { background: var(--hover); }
 .np-o:hover:not(.on) { background: var(--hover); }
 .pk:hover:not(:disabled) { background: var(--hover); }
@@ -324,9 +323,6 @@ button.d-tk { border: 0; cursor: pointer; }
 /* D095 (card 13 Dec 20:19; design components.css and sc-home): pending changes show outside the project. The sidebar row's
    count is the rail badge's pill; Home's one line above the title is the announcement pill. */
 .d-side .pj .badge { margin-left: auto; flex: none; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill); background: var(--ink); color: var(--page); font: 500 11px/16px var(--sans); text-align: center; }
-.hpend { justify-self: center; display: inline-flex; align-items: center; gap: 8px; height: 28px; margin: -52px 0 24px; padding: 0 12px; border-radius: var(--r-pill); background: var(--window); font: var(--type-label); color: var(--ink-2); text-decoration: none; }
-.hpend:hover { color: var(--ink); }
-.hpend svg { color: var(--ink-3); }
 
 /* sc-project-context (redrawn, approved): the row whose menu is open takes the hover fill and ink text, no outline (13 Dec 21:29) */
 .d-side .pj.is-ctx { background: var(--window); color: var(--ink); }
@@ -490,6 +486,17 @@ button.d-tk { border: 0; cursor: pointer; }
 /* The row's … (17 Dec 12:32): as .d-ib, no fill at rest; on its own hover var(--hover), which stacks over the hovered row's */
 .pt .tr .rowmore { background: transparent; }
 .pt .tr .rowmore:hover, .pt .tr .rowmore[aria-expanded="true"] { background: var(--hover); }
+/* Home (sc-home, sc-home-starter-hover, sc-phone-home; build questions 17 Dec 11:55, 12:10, 12:15): the title, composer and
+   starters sit centered in the page, 64px above the middle; a starter's hover is no fill, the label to ink and an arrow at the
+   row's right edge that slides in; touch has no arrow */
+main.apage:has(>.home:not(.lib)){display:flex;flex-direction:column}
+main.apage>.home:not(.lib){margin:auto;padding-bottom:64px}
+.hs:hover,.home.hm .hs:hover{background:none;color:var(--ink)}
+.hs::after{content:"";width:14px;height:14px;flex:none;margin-left:auto;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M221.66,133.66l-72,72a8,8,0,0,1-11.32-11.32L196.69,136H40a8,8,0,0,1,0-16H196.69L138.34,61.66a8,8,0,0,1,11.32-11.32l72,72A8,8,0,0,1,221.66,133.66Z'/%3E%3C/svg%3E") center/14px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M221.66,133.66l-72,72a8,8,0,0,1-11.32-11.32L196.69,136H40a8,8,0,0,1,0-16H196.69L138.34,61.66a8,8,0,0,1,11.32-11.32l72,72A8,8,0,0,1,221.66,133.66Z'/%3E%3C/svg%3E") center/14px no-repeat;opacity:0;transform:translateX(-4px);transition:opacity 160ms cubic-bezier(.2,0,0,1),transform 160ms cubic-bezier(.2,0,0,1)}
+.hs:hover::after{opacity:1;transform:none}
+@media (hover:none){.hs::after{display:none}.hs:active{color:var(--ink)}}
+/* Phone Home (sc-phone-home, 17 Dec 12:10): the same block centered top to bottom, full width, 64px extra below */
+.phone main.apage>.home:not(.lib){margin:auto 0;padding:var(--space-6) 0 64px}
 /* Tooltips take their own role tokens (build questions 17 Dec 14:40): an ink bubble in Light, a raised gray in Dark */
 .d-tip { background: var(--tip); color: var(--tip-ink); box-shadow: var(--elev-tip); }
 /* Info tip (14:15; design components.css .d-info): an (i) after a label; its tip is placed by info-tip.tsx, fixed to the window */

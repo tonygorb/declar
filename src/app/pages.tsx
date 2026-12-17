@@ -40,19 +40,6 @@ export const ways = [
 ] as const
 export type Way = typeof ways[number]['id']
 
-/** D095: one pill above Home's title when changes wait. One project: "1 pending · declar · Focus ring in dark", opening that change,
- *  or "3 pending · declar", opening its Changes; several projects: "Pending in 2 projects", opening Projects. Nothing pending: none. */
-export function PendingPill({ projects }: { projects: Project[] }) {
-  const waiting = projects.filter(project => project.pending > 0)
-  if (!waiting.length) return null
-  const [one] = waiting
-  const to = waiting.length > 1 ? href({ page: 'projects' })
-    : one.pending === 1 && one.latest ? href({ page: 'project', id: one.id, area: 'changes', view: 'all', entry: one.latest.id }) : href({ page: 'project', id: one.id, area: 'changes' })
-  return <a className="hpend" href={to}>
-    {waiting.length > 1 ? <span>Pending in {waiting.length} projects</span>
-      : <><span className="d-status">{one.pending} pending</span><span>{one.title + (one.pending === 1 && one.latest ? ' · ' + one.latest.title : '')}</span></>}
-    <Icon name="arrow-right" size={12} /></a>
-}
 
 export function Home({ greet, engine, projects = [], onWay, onPrompt, onFiles, onMention }: { /** The first arrival after the first run: Welcome, <name> (sc-first-run-home) */ greet?: string; engine: ReactNode; projects?: Project[]; onWay: (way: Way) => void
   /** Mention: the @ entry picker, as in the chat (D101: the + menu is the same on Home, chat and first run) */ onMention?: () => void
@@ -81,11 +68,11 @@ export function Home({ greet, engine, projects = [], onWay, onPrompt, onFiles, o
   // On a phone nothing is dropped: the hint reads Add (sc-phone-home, build questions 16 Dec 23:40); desktop keeps its line
   const compact = useCompact()
   const line = capped ? capLine : imports.length ? 'Opens as an import you review first. Nothing changes until you apply.' : compact ? 'Add a .fig, a tokens file or a screenshot.' : 'Drop a .fig, a tokens file or a screenshot. Declar reads them on this Mac.'
-  return <div className={cx('home', greet && 'arrive')}><PendingPill projects={projects} /><h1>{greet ? 'Welcome, ' + greet : 'Start a design system'}</h1>
+  return <div className={cx('home', greet && 'arrive')}><h1>{greet ? 'Welcome, ' + greet : 'Start a design system'}</h1>
     <Tray on warn={capped} line={line}><div className={cx('d-comp hc', over && 'drop')} onDragOver={event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)}
       onDrop={event => { if (!hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && take(found)) }}>
       <Chips items={items.map(item => item.chip)} onRemove={key => { setItems(items.filter(item => item.chip.key !== key)); setCapped(false) }} onClear={() => { setItems([]); setCapped(false) }} />
-      <div className="ta"><textarea rows={1} value={text} onChange={e => setText(e.target.value)} placeholder="Describe your app’s look, or drop a .fig or tokens file" aria-label="Describe your app’s look"
+      <div className="ta"><textarea rows={1} value={text} onChange={e => setText(e.target.value)} placeholder={compact ? 'Describe your app’s look' : 'Describe your app’s look, or drop a .fig or tokens file'} aria-label="Describe your app’s look"
         onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() }
           if (e.key === '@' && onMention && !e.nativeEvent.isComposing) { const at = e.currentTarget.selectionStart; if (at === 0 || /\s/.test(text[at - 1] ?? '')) { e.preventDefault(); onMention() } } }} /></div>
       <div className="bar"><PlusMenu onFiles={pick} onMention={onMention} />
