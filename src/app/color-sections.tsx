@@ -85,7 +85,8 @@ export function ColorSections({ system, entries, mode, onEntry, onTokens }: {
       const cells = [<span key="c" />, ...steps.map(step => <span className="hd" key={'h' + step}>{step}</span>), ...pad('h')]
       for (const [name, row] of rows) {
         cells.push(<span className="nm" key={'n' + name}>{name}</span>)
-        for (const step of steps) { const at = row.find(item => item.step === step); cells.push(at ? swatch(at.key) : <span key={name + step} />) }
+        // A step the group uses and this row lacks is an empty hairline square (sc-color-ramps-partial)
+        for (const step of steps) { const at = row.find(item => item.step === step); cells.push(at ? swatch(at.key) : <i key={name + step} data-empty="" title="No token at this step" />) }
         cells.push(...pad('r' + name))
       }
       // A parent path's single colors: stacked under the ramps, one per row, one swatch under the first step

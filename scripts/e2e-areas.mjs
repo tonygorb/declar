@@ -4,7 +4,7 @@
 // (npm run build:local first). Needs Google Chrome.  node scripts/e2e-areas.mjs
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
@@ -71,6 +71,26 @@ try {
     const named = async name => dialog.getByLabel('Name', { exact: true }).fill(name)
     const save = async () => { await dialog.getByRole('button', { name: 'Save as change' }).click(); await dialog.waitFor({ state: 'detached' }); await page.waitForTimeout(1000) }
     const changeSays = async (want, frame) => { await page.locator('.pf small').first().waitFor(); const text = (await page.locator('.pf small').evaluateAll(es => es.map(e => e.title || e.textContent))).join('\n'); expect(text.includes(want), at(frame + ': the change row should read ' + JSON.stringify(want))) }
+
+    // sc-color-ramps-partial (QA batch 1, 17 Dec): a ramp row draws an empty hairline square at a step its group uses and it
+    // has no token at; a color off the scale stays one swatch
+    step = 'sc-color-ramps-partial'
+    {
+      const path = repo('ramps-' + asked), file = join(path, '.declar/system.json'), system = JSON.parse(readFileSync(file, 'utf8'))
+      Object.assign(system.tokens, { 'color.blue.100': { type: 'color', value: hex('#DBEAFE'), description: '' }, 'color.blue.500': { type: 'color', value: hex('#3B82F6'), description: '' },
+        'color.blue.900': { type: 'color', value: hex('#1E3A8A'), description: '' }, 'color.red.500': { type: 'color', value: hex('#EF4444'), description: '' } })
+      // Ramps draw for a system that keeps its source's order (an import, D072)
+      system.order = Object.keys(system.tokens)
+      writeFileSync(file, JSON.stringify(system))
+      const rid = (await post(url, '/api/workspace/open', { path })).repo.id
+      await page.goto(url + '/#/p/' + rid + '/color'); await page.locator('.rp').first().waitFor()
+      const grid = await page.locator('.rp', { has: page.locator('.nm', { hasText: 'red' }) }).evaluate(g => {
+        const cells = [...g.children], at = cells.findIndex(c => c.textContent === 'red')
+        return { heads: cells.filter(c => c.classList.contains('hd')).map(c => c.textContent), red: cells.slice(at + 1, at + 4).map(c => c.tagName + (c.hasAttribute('data-empty') ? ':empty:' + c.title + ':' + Math.round(c.getBoundingClientRect().width) + ':' + getComputedStyle(c).boxShadow.includes('inset') + ':' + getComputedStyle(c).backgroundColor : '')) }
+      })
+      const blank = 'I:empty:No token at this step:40:true:rgba(0, 0, 0, 0)'
+      expect(grid.heads.join() === '100,500,900' && grid.red[0] === blank && grid.red[1] === 'I' && grid.red[2] === blank, at('sc-color-ramps-partial: red draws empty squares at 100 and 900, ' + JSON.stringify(grid)))
+    }
 
     step = 'sc-typography-add-types'
     // sc-typography-add-types: six types, a text style first
