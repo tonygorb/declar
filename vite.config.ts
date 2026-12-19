@@ -6,6 +6,6 @@ export default defineConfig(({ mode }) => ({
   build: {
     outDir: mode === 'demo' ? 'dist' : 'dist-local',
     // From this file's folder, so `declar open --dev` works from any folder
-    rollupOptions: { input: { workspace: fileURLToPath(new URL('index.html', import.meta.url)), sample: fileURLToPath(new URL('sample.html', import.meta.url)) } }
+    rollupOptions: { input: { workspace: fileURLToPath(new URL('index.html', import.meta.url)) } }
   }
 }))

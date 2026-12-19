@@ -63,7 +63,7 @@ const You = ({ text }: { text: string; onClick?: () => void }) => <div className
 const REC = <span className="rec">Best fit</span>
 
 const pause = (ms: number) => new Promise(done => setTimeout(done, Math.max(0, ms)))
-type Start = 'code' | 'blank' | 'library' | 'figma' | 'references' | 'starter'
+type Start = 'code' | 'blank' | 'library' | 'figma' | 'references'
 /** What the person brought to Figma or references in the first run: the import's files, or the references to draft from */
 export type Brought = { items: Shown[]; files: Upload[]; read: Summary } | { items: Shown[]; references: Reference[] }
   /** Words typed at the way step: Start blank with them as the brief (card 15 Dec 20:02; sc-first-run-typed) */
@@ -77,7 +77,7 @@ const asks = {
 const counted = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']
 /** A folder name from a file's own name: "Fluent 2 Web" is fluent-2-web */
 const slug = (name: string) => name.toLowerCase().replace(/\.fig$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
-const starts: Record<Exclude<Start, 'starter'>, { title: string; line: string; mark: () => ReactNode }> = {
+const starts: Record<Start, { title: string; line: string; mark: () => ReactNode }> = {
   code: { title: 'Import from code', line: 'Turn the styles already in the repo into tokens. You review each one.', mark: () => <Tile icon="file-code" color={tileColor.code} /> },
   // Start blank in the app's own folder (build questions 15 Dec 15:30): its second row, after Import from code
   blank: { title: 'Start blank', line: 'Ignore the current styles; describe the look and I draft it as one change', mark: () => <Tile icon="plus" color={tileColor.blank} /> },
@@ -245,7 +245,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     } catch (e) { setError((e as Error).message); setBusy(false) }
   }
   // Every start ends the same way (sc-first-run-handoff, build questions 15 Dec 16:30): the setup steps, then where the pick leads
-  const destination = (way: Start | 'app') => way === 'library' ? 'the Library' : way === 'app' || way === 'starter' || repo ? name : starts[way].title
+  const destination = (way: Start | 'app') => way === 'library' ? 'the Library' : way === 'app' || repo ? name : starts[way].title
   const handTo = (way: Start | 'app', answer: string) => way === 'figma' || way === 'references' ? (setAsk(way), setError('')) : way === 'blank' ? void startBlank() : void settle(way, answer, 'Setting up ' + (way === 'library' && repo ? name : 'Declar') + ', then I’ll open ' + destination(way) + '.' + (way === 'library' ? (repo ? ' What you duplicate goes into ' + name + '.' : ' What you duplicate gets a folder of its own.') : ''))
   // Start blank ends on the empty system, never a dialog (build questions 15 Dec 17:45, 17:50): with no app Declar makes its folder
   // itself, ~/Projects/my-system (my-system-2 if taken), with no question; in an app, the empty system goes in the app's folder
@@ -345,7 +345,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   const begin = async (way: Start) => {
     if (!repo) return
     setStart(way); setError('')
-    if (way !== 'code') { handTo(way, way === 'starter' ? name : starts[way].title); return }
+    if (way !== 'code') { handTo(way, starts[way].title); return }
     setBusy(true); setStep(3)
     try {
       await api.adopt(repo.repo.id)

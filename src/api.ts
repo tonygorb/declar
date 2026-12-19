@@ -1,39 +1,13 @@
 import type { HomeState } from '../server/home.ts'
-import { applyChanges, exportSystem, importTokens, modesOf, makeProposal, validateSystem, type Draft, type ExportFormat, type System } from '../shared/system.ts'
-import { starterSystem } from '../shared/starter.ts'
-import { defaultProfile, type Boot, type ComposerEvent, type Connections, type Profile, type Project, type Provider, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
+import { exportSystem, importTokens, validateSystem, type Draft, type ExportFormat, type System } from '../shared/system.ts'
+import { type Boot, type ComposerEvent, type Connections, type Profile, type Project, type Provider, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import type { LibraryData, LibraryEntry } from '../server/library.ts'
 import type { AgentId, AgentsStatus, agentsOverview } from '../server/agents.ts'
 import type { Limits, Run } from '../server/usage.ts'
 import type { GithubSetup } from '../server/gh.ts'
 
 export const isPublic = import.meta.env.MODE === 'demo'
-const sampleRepo = { id: 'example', path: 'declar/example', name: 'declar/example', branch: 'main' }
 const scope = (repo: string) => '/api/workspace/' + repo
-const exampleKey = 'declar-example-v1'
-export const exampleProposal = '9f129aad-b13c-4213-8a4b-a5d1f31f175b'
-
-function readBrowser<T>(key: string, defaultValue: T): T {
-  try { const value = localStorage.getItem(key); return value ? JSON.parse(value) : defaultValue }
-  catch { return defaultValue }
-}
-
-function sampleState(): Workspace {
-  const revision = 'example-start'
-  const proposal = makeProposal({
-    title: 'Clarify destructive actions', rationale: 'A destructive action needs a different treatment from routine form actions.',
-    changes: [{ kind: 'guideline', id: 'destructive-actions', value: { name: 'Destructive actions', body: 'Use a labeled destructive button for irreversible changes. Confirm the action with a dialog that names the item and explains what will happen.' } }]
-  }, starterSystem, revision, 'Example agent')
-  return { repo: sampleRepo, initialized: true, revision, system: structuredClone(starterSystem), proposals: [{ ...proposal, id: exampleProposal }] }
-}
-
-export const exampleThreads: Thread[] = [{
-  id: 'example-thread', provider: 'claude', title: 'Review button usage', created: '2026-12-11',
-  messages: [
-    { role: 'user', text: 'Which button should I use for saving settings?' },
-    { role: 'assistant', text: 'Use the **primary Button** for Save changes. If there’s a Cancel action, give it the secondary treatment.\n\nI also drafted a rule for destructive actions so that decision is available next time.', sources: ['component:button', 'guideline:action-hierarchy'], proposals: [exampleProposal] }
-  ]
-}]
 
 export async function request<T>(path: string, payload?: unknown): Promise<T> {
   // The browser demo (D085) answers in this browser: one branch at the transport, so every screen goes through it
@@ -48,18 +22,14 @@ export async function request<T>(path: string, payload?: unknown): Promise<T> {
   return data
 }
 
-function saveExample(state: Workspace) { localStorage.setItem(exampleKey, JSON.stringify(state)); return state }
-export const resetExample = () => saveExample(sampleState())
-export const example = () => readBrowser(exampleKey, sampleState())
-export const isExample = (repo: string) => repo === sampleRepo.id
-// The local app's read-only example (no project yet); in the browser demo the same repo is live, served by src/demo
-const local = (repo: string) => isExample(repo) && !isPublic
+// The browser demo's live project (D085, src/demo); the local app lists only the person's own projects (15 Dec 13:26)
+export const isExample = (repo: string) => repo === 'example'
 
 export const api = {
   boot: (): Promise<Boot> => request('/api/boot'),
   /** The font picker's families: Google Fonts, Fontshare, this Mac (server/fonts.ts) */
   fonts: (): Promise<{ google: string[]; fontshare: string[]; mac: string[]; load: boolean }> => request('/api/fonts'),
-  workspace: (repo: string): Promise<Workspace> => local(repo) ? Promise.resolve(example()) : request(scope(repo)),
+  workspace: (repo: string): Promise<Workspace> => request(scope(repo)),
   open: (path: string) => request<Workspace>('/api/workspace/open', { path }),
   /** sc-library-duplicate-update: what Duplicate would update in a folder that holds an older release, or null */
   libraryUpdate: (id: string, path: string) => request<{ update: { from: string; to: string; changes: number; added: number; unchanged: number } | null }>('/api/library/' + id + '/update', { path }),
@@ -99,26 +69,13 @@ export const api = {
   /** Export into Downloads, and show it there (sc-export-done); not in the browser demo */
   saveExport: (name: string, text: string) => request<{ name: string; path: string }>('/api/export/save', { name, text }),
   revealExport: (name: string) => request('/api/export/reveal', { name }),
-  init: (repo: string, mode: 'blank' | 'starter', name: string) => request<Workspace>(scope(repo) + '/init', { mode, name }),
+  init: (repo: string, mode: 'blank', name: string) => request<Workspace>(scope(repo) + '/init', { mode, name }),
   connections: (): Promise<Connections> => request('/api/connections'),
   profile: (profile: Profile): Promise<Profile> => request('/api/profile', profile),
-  threads: (repo: string): Promise<Thread[]> => local(repo) ? Promise.resolve(exampleThreads) : request(scope(repo) + '/threads'),
+  threads: (repo: string): Promise<Thread[]> => request(scope(repo) + '/threads'),
   /** Save from the token panel: applied at once; `undo` puts it back (sc-entry-saved) */
-  ownEdit: async (repo: string, input: Draft): Promise<{ version?: string; undo: Draft }> => {
-    if (!local(repo)) return request(scope(repo) + '/own-edit', input)
-    // The example in the browser keeps no versions: the edit is applied, and Undo applies the values from before
-    const state = example()
-    const item = makeProposal(input, state.system, state.revision, readBrowser('declar-profile', defaultProfile).name)
-    state.system = applyChanges(state.system, item.changes); state.revision = crypto.randomUUID(); saveExample(state)
-    return { undo: { title: 'Undo ' + item.title, rationale: 'Put back.', changes: item.changes.map((change, i) => ({ ...change, value: item.before[i] })) as Draft['changes'] } }
-  },
-  draft: async (repo: string, input: Draft) => {
-    if (!local(repo)) return request<Workspace['proposals'][number]>(scope(repo) + '/draft', input)
-    const state = example()
-    const item = makeProposal(input, state.system, state.revision, readBrowser('declar-profile', defaultProfile).name)
-    saveExample({ ...state, proposals: [item, ...state.proposals] })
-    return item
-  },
+  ownEdit: (repo: string, input: Draft): Promise<{ version?: string; undo: Draft }> => request(scope(repo) + '/own-edit', input),
+  draft: (repo: string, input: Draft) => request<Workspace['proposals'][number]>(scope(repo) + '/draft', input),
   // The Library: open systems shipped with the app. Duplicate makes one pending change (and its conversation) in a repo.
   library: (): Promise<LibraryEntry[]> => request('/api/library'),
   librarySystem: (id: string): Promise<LibraryData & { entry: LibraryEntry }> => request('/api/library/' + id),
@@ -126,21 +83,9 @@ export const api = {
   answerLibrary: (repo: string, id: string, themes: 'all' | 'default') => request<Workspace['proposals'][number]>(scope(repo) + '/library-answer', { id, themes }),
   /** Keep current on a Replaces row, or its Undo (sc-library-replaces) */
   keepLibraryToken: (repo: string, id: string, token: string, keep: boolean) => request<Workspace['proposals'][number]>(scope(repo) + '/library-keep', { id, token, keep }),
-  decision: async (repo: string, id: string, decision: 'apply' | 'reject', say?: string) => {
-    if (!local(repo)) return request<Workspace>(scope(repo) + '/decision', { id, decision, ...(say ? { say } : {}) })
-    const state = example()
-    const item = state.proposals.find(proposal => proposal.id === id && proposal.status === 'pending')
-    if (!item) throw new Error('This proposal has already been reviewed.')
-    if (decision === 'apply') {
-      if (item.base !== state.revision) throw new Error('The system changed. Draft a new proposal against the current revision.')
-      state.system = applyChanges(state.system, item.changes)
-      state.revision = crypto.randomUUID()
-    }
-    item.status = decision === 'apply' ? 'applied' : 'rejected'
-    return saveExample(state)
-  },
+  decision: (repo: string, id: string, decision: 'apply' | 'reject', say?: string) => request<Workspace>(scope(repo) + '/decision', { id, decision, ...(say ? { say } : {}) }),
   import: (repo: string, data: unknown): Promise<ReturnType<typeof importTokens>> =>
-    local(repo) ? Promise.resolve(importTokens(data, example().system.tokens, { modes: modesOf(example().system) })) : request(scope(repo) + '/import', data),
+    request(scope(repo) + '/import', data),
   export: (system: System, format: ExportFormat) => exportSystem[format](validateSystem(system)),
   previewPublish: (repo: string) => request<PublishPreview>(scope(repo) + '/publish'),
   publish: (repo: string, input: PublishPreview) => request<{ url: string }>(scope(repo) + '/publish', {
@@ -174,7 +119,7 @@ export const api = {
   agentConnect: (repo: string, agent: AgentId, app?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-connect', { agent, app }),
   agentDisconnect: (repo: string, agent: AgentId, app?: string): Promise<AgentsStatus> => request(scope(repo) + '/agents-disconnect', { agent, app }),
   stop: (repo: string, thread: string) => request(scope(repo) + '/stop', { thread }),
-  pickAgent: (repo: string, thread: string, provider: Provider): Promise<Thread> => local(repo) ? Promise.reject(new Error('local')) : request(scope(repo) + '/pick-agent', { thread, provider }),
+  pickAgent: (repo: string, thread: string, provider: Provider): Promise<Thread> => request(scope(repo) + '/pick-agent', { thread, provider }),
   compose: (repo: string, payload: unknown, apply: (event: ComposerEvent) => void, signal: AbortSignal) => stream(scope(repo) + '/compose', payload, apply, signal, 'Could not start the agent.')
 }
 

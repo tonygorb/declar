@@ -201,7 +201,7 @@ function App() {
     if (!projectId || (!isPublic && !boot?.onboarded)) return
     const known = projects.find(p => p.id === projectId)
     // Opening a project remembers it, so it moves to the top of Projects
-    // Declar Starter has no folder: it opens from memory, read-only, never by path (QA 15 Dec: Couldn't open after skipping the repo)
+    // The browser demo's project has no folder: it is answered by src/demo, never opened by path (D085)
     const open = known && !isPublic && !isExample(projectId) ? api.open(known.path) : api.workspace(projectId)
     void open.then(next => { setWorkspace(next); setLoadError(''); void loadProjects() }).catch(e => setLoadError((e as Error).message))
   }, [projectId, boot?.onboarded])
@@ -330,7 +330,7 @@ function App() {
     setBoot(b => b && { ...b, onboarded: true }); setArrive(to.page === 'project'); go(to)
     if (then) setTimeout(then, 200)
   }
-  const endFirst = async (to: 'home' | 'app' | 'code' | Way | 'starter', repo?: Repo, brought?: Brought) => {
+  const endFirst = async (to: 'home' | 'app' | 'code' | Way, repo?: Repo, brought?: Brought) => {
     await api.onboarded()
     // Figma and references asked in the conversation (build questions 15 Dec 19:15, 19:25): the import's or the draft's own
     // working stage, in the project Declar just opened
@@ -372,7 +372,7 @@ function App() {
     // In the app's own folder: Start blank writes its empty system (sc-blank-overview); Import from code drafted its one change
     // already, so Open doesn't import again; Skip for now opens it as it is
     const opened = await api.open(repo.path)
-    if ((to === 'blank' || to === 'starter') && !opened.initialized) await api.init(opened.repo.id, to, opened.repo.name)
+    if (to === 'blank' && !opened.initialized) await api.init(opened.repo.id, to, opened.repo.name)
     await loadProjects()
     leave({ page: 'project', id: opened.repo.id, area: 'overview' })
   }
@@ -584,11 +584,9 @@ function App() {
         : <ProjectShell rail={rail} left={null}>{held}</ProjectShell>
     }
     else {
-      // The local app's example is read-only; in the browser demo it is live (D085)
-      const sample = isExample(workspace.repo.id) && !isPublic
       // Blank: a system with nothing in it yet and nothing waiting (Start blank, D056), or a repo with no system file yet
       // (the first run's way skipped): both are sc-blank-overview, never a Declar Starter offer (build questions 15 Dec 13:50)
-      const blank = !lib && !sample && (isBlank(workspace) || (!workspace.initialized && !workspace.proposals.some(p => p.status === 'pending')))
+      const blank = !lib && (isBlank(workspace) || (!workspace.initialized && !workspace.proposals.some(p => p.status === 'pending')))
       // A way that edits the system writes the empty one first, in a repo that has none yet
       const ready = async () => workspace.initialized ? workspace : api.init(workspace.repo.id, 'blank', workspace.repo.name).then(next => { setWorkspace(next); return next })
       const importing = (imports.run?.status === 'starting' || imports.run?.status === 'capturing') && !imports.run.recapture && conversation.thread?.id === imports.run.thread
@@ -658,13 +656,13 @@ function App() {
       // With the conversation folded away, the change's open question shows on its page, above Apply (D055)
       const inline = (id: string) => { const open = folded ? conversation.list.flatMap(t => t.messages).find(m => m.question?.proposal === id && !m.question.answer)?.question : undefined; return open && <QuestionCard workspace={workspace} question={open} onAnswer={answerQuestion} /> }
       // A new conversation is never blank (D086): Declar's line and up to three next steps, for a system that has something in it
-      const first = isPublic ? opening : blank ? blankTurn(workspace.system.name || workspace.repo.name, homeInfo?.standalone === false) : workspace.initialized && !blank && !lib && !sample ? opener({
+      const first = isPublic ? opening : blank ? blankTurn(workspace.system.name || workspace.repo.name, homeInfo?.standalone === false) : workspace.initialized && !blank && !lib ? opener({
         name: workspace.system.name || workspace.repo.name, version: version(workspace),
         pending: workspace.proposals.filter(item => item.status === 'pending').map(item => ({ id: item.id, title: item.title })),
         findings: (checker.run?.findings ?? []).filter(f => f.action && !checker.pendingFix(f)).map(f => ({ id: f.id, label: f.action + (f.literal ? ' for ' + f.literal : '') })),
         noApp: !!homeInfo?.standalone && !homeInfo.apps.length
       }) : undefined
-      const extras = turnExtras({ workspace, publish: !sample, onAnswer: answerQuestion, onNext: nextStep })
+      const extras = turnExtras({ workspace, publish: true, onAnswer: answerQuestion, onNext: nextStep })
       const fileRun = files.run?.repo === workspace.repo.id ? files.run : undefined
       const left = <>
         <Conversation name={workspace.system.name || workspace.repo.name} color={color} menuOpen={overlay === 'project-menu'} onMenu={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}
@@ -683,7 +681,7 @@ function App() {
           </>
           : <Thread state={startRun && start?.repo === workspace.repo.id ? { ...conversation, thread: undefined, last: undefined, busy: true, run: startRun } : ending === 'question' ? quiet(conversation) : conversation} failed={failedLine ? { line: failedLine, retry: tryAgain } : undefined} workspace={workspace} shown={entry?.id} opener={startRun && start?.repo === workspace.repo.id ? undefined : first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
         </Conversation>
-        <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} onAgentAsk={isPublic ? undefined : (text, chips, images) => { setAgentAsk({ repo: workspace.repo.id, text, chips, images }); setPhoneTab('conv') }} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : ending === 'question' ? 'Answer Declar' : asksBack ? 'Or type your answer' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus} sample={sample}
+        <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} onAgentAsk={isPublic ? undefined : (text, chips, images) => { setAgentAsk({ repo: workspace.repo.id, text, chips, images }); setPhoneTab('conv') }} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : ending === 'question' ? 'Answer Declar' : asksBack ? 'Or type your answer' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus}
           onMention={() => setOverlay('search')} capped={capped} onCapped={setCapped} />
       </>
       const area = route.area
@@ -692,8 +690,8 @@ function App() {
       // An area of the draft, before Apply (sc-references-draft-color): Apply draft sits where Publish does
       const draftArea = !!draft && isAreaPage(area)
       const publish = draftArea ? <button className="d-btn primary" onClick={() => void applyDraft(draft.id, 'Apply')}>Apply draft</button> : lib ? <button className="d-btn primary" onClick={() => { setDuplicating(lib); setOverlay('duplicate') }}><Icon name="copy" size={14} />Duplicate</button>
-        : workspace.initialized ? <button className="d-btn primary" disabled={sample || allMerged(workspace)} onClick={() => setOverlay('publish')}>Publish</button> : null
-      canPublish.current = !draftArea && !lib && workspace.initialized && !sample && !allMerged(workspace)
+        : workspace.initialized ? <button className="d-btn primary" disabled={allMerged(workspace)} onClick={() => setOverlay('publish')}>Publish</button> : null
+      canPublish.current = !draftArea && !lib && workspace.initialized && !allMerged(workspace)
       const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={compact ? null : publish} />
       let page: ReactNode
       // The findings count follows the page (build questions 16 Dec 22:40): an area page counts only its own findings, contrast
@@ -732,7 +730,7 @@ function App() {
       else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} onChanged={setWorkspace}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
       else if (area === 'changes' && entry && (isPlainChange(entry) || (entry.origin?.kind === 'references' && entry.status !== 'pending'))) page = <>{bar}<ChangePage you={profile.name} workspace={workspace} proposal={entry} fromCheck={!!checker.run?.fixes[entry.id] || entry.author === 'Declar' && !!checker.run?.findings.some(f => f.kind === 'contrast' && !!f.token && entry.changes.some(c => c.kind === 'token' && c.id === f.token))} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}
-        onPublish={workspace.initialized && !sample && !isPublic && !allMerged(workspace) && entry.published?.state !== 'merged' ? () => setOverlay('publish') : undefined}
+        onPublish={workspace.initialized && !isPublic && !allMerged(workspace) && entry.published?.state !== 'merged' ? () => setOverlay('publish') : undefined}
         onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
       else if (area === 'changes' && !route.entry) page = <>{bar}<ChangesPage workspace={workspace} checks={checker.label} /></>
       else if (area === 'changes' && entry?.origin?.kind === 'move-in') page = <>{bar}<MoveInChange workspace={workspace} proposal={entry} onDecide={decide(entry.id)} onChanged={setWorkspace}

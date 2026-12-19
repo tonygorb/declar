@@ -79,6 +79,14 @@ const port = await freePort()
 const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH: assertStandIns(join(root, 'tests/fixtures/bin') + ':' + process.env.PATH) }
 const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: join(home, 'Projects', 'apply-first'), env, stdio: 'ignore' })
 const url = 'http://127.0.0.1:' + port
+// Declar Starter's tokens in a project of its own, made once when a check needs it (the local app opens no built-in example)
+let starter
+const starterProject = async () => {
+  const into = join(home, 'Projects', 'starter-tokens'); mkdirSync(into, { recursive: true }); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: into })
+  const repo = (await (await fetch(url + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: into }) })).json()).repo.id
+  await fetch(url + '/api/workspace/' + repo + '/init', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'starter' }) })
+  return repo
+}
 for (let i = 0; i < 50; i++) { try { await fetch(url + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
 
 // E2E_SHOTS=<folder> keeps a picture of each new surface for the frame pass
@@ -412,7 +420,7 @@ try {
     if ((await page.locator('.nz-h').allInnerTexts()).map(text => text.replace(/\s+/g, ' ')).join('|') !== 'color 288') failures.push('Tailwind Color: not one section "color 288"')
     if ((await page.locator('.rp .hd').allInnerTexts()).join(' ') !== '50 100 200 300 400 500 600 700 800 900 950') failures.push('Tailwind Color: steps are not 50 to 950')
     if ((await page.locator('.rp .nm').allInnerTexts()).slice(-2).join(' ') !== 'black white') failures.push('Tailwind Color: black and white are not the last rows')
-    // Declar Starter is the example project (#/p/example)
+    // Declar Starter's tokens in a project of its own (the local app no longer opens a built-in example; 15 Dec 13:26)
     // At 390 (founder recheck of 6103161): no sideways scroll, a readable Name column with whole hex values, the first
     // section 32px under the count line as at 1440; Tailwind's line says "no modes" (sc-library-color-tailwind)
     for (const [name, size] of [['Primer', 390], ['Primer', 360], ['Tailwind CSS', 390], ['Primer', 768], ['Primer', 1440]]) {
@@ -585,7 +593,7 @@ try {
         await ph.close()
       }
       const own = await browser.newPage({ viewport: { width: 1440, height: 900 } })
-      await own.goto(url + '/#/p/example/color/contrast'); await own.locator('.gh').first().waitFor({ timeout: 10000 }).catch(() => {})
+      await own.goto(url + '/#/p/' + (starter ??= await starterProject()) + '/color/contrast'); await own.locator('.gh').first().waitFor({ timeout: 10000 }).catch(() => {})
       if (!/^Text needs 4\.5, focus rings 3/.test(await own.locator('.d-ph p').innerText().catch(() => ''))) failures.push('Declar Starter Contrast: not sc-color-contrast\'s line')
       await own.close()
     }
@@ -607,7 +615,7 @@ try {
       await change.close()
     }
     const example = await browser.newPage({ viewport: { width: 1440, height: 900 } })
-    await example.goto(url + '/#/p/example/color'); await example.locator('.cgr .csw, .nz').first().waitFor({ timeout: 10000 }).catch(() => {})
+    await example.goto(url + '/#/p/' + (starter ??= await starterProject()) + '/color'); await example.locator('.cgr .csw, .nz').first().waitFor({ timeout: 10000 }).catch(() => {})
     if (!await example.locator('.cgr .csw').count() || await example.locator('.nz').count()) failures.push('Declar Starter Color: not sc-color\'s cards')
     await example.close()
     await page.close()

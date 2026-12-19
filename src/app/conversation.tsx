@@ -10,7 +10,7 @@ import { providerNames, seesImages } from '../../shared/workspace.ts'
 import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Shown, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { ChangeCard as Card } from './changes.tsx'
 import { importLine } from '../../shared/changes.ts'
-import { api, isExample, isPublic } from '../api.ts'
+import { api } from '../api.ts'
 import { css, duration, sendsOnPick, showsNext, type RunEnd } from './model.ts'
 import { ago } from './pages.tsx'
 import { Icon } from './icons.tsx'
@@ -67,7 +67,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   // apart: a conversation of its own, so its draft is never folded into another's (a Check finding handed to Declar)
   // images: screenshots attached in the composer, as Declar measured them (D101)
   const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider, apart?: boolean, images?: (Extract<Reference, { kind: 'image' }> & { data?: string })[], redo?: string, items?: Shown[], local?: LocalTurn) => {
-    if (!repo || !text.trim() || active.current || (isExample(repo) && !isPublic)) return
+    if (!repo || !text.trim() || active.current) return
     const controller = new AbortController()
     active.current = controller
     runRepo.current = repo
@@ -277,12 +277,12 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
 }
 
 // Chips sit above what you type: entries you attached (up to 15). Two show; the rest fold into +N.
-export function Composer({ state, connections, placeholder, attached, setAttached, focusKey, sample, onFiles, noAgent, onAgent, onAgentAsk, onMention, capped, onCapped }: {
+export function Composer({ state, connections, placeholder, attached, setAttached, focusKey, onFiles, noAgent, onAgent, onAgentAsk, onMention, capped, onCapped }: {
   noAgent?: boolean; onAgent?: (id: Provider) => void  // D068: the agent question was skipped; sending asks for one first
   /** sc-blank-overview-agent-ask: with no agent, your message goes in the conversation and Declar asks which agent to use */
   onAgentAsk?: (text: string, chips: string[], images: NonNullable<Attached['image']>[]) => void
   state: ConversationState; connections?: Connections; placeholder: string; attached: Attached[]
-  setAttached: (items: Attached[]) => void; focusKey: number; sample: boolean
+  setAttached: (items: Attached[]) => void; focusKey: number
   // A Figma export or a tokens file dropped here, or picked with +, opens the import dialog (figma.tsx); images go into the message
   onFiles?: (files: { file: File; path: string }[]) => void
   /** Mention: the @ entry picker (Search), which attaches what you pick */ onMention?: () => void
@@ -295,12 +295,12 @@ export function Composer({ state, connections, placeholder, attached, setAttache
   useEffect(() => { if (focusKey) area.current?.focus() }, [focusKey])
   const engineState = connections?.[state.engine]
   const notReady = engineState && engineState.state !== 'ready'
-  const canSend = !!text.trim() && !state.busy && !notReady && !sample
+  const canSend = !!text.trim() && !state.busy && !notReady
   // D068 (card 13 Dec 00:57): Send with no agent picked opens the agent menu; the pick sends the message right away.
   // Closing the menu without a pick leaves the text unsent.
   const [ask, setAsk] = useState(0)
   const asked = useRef(false)
-  const submit = (provider?: Provider) => { if (!text.trim() || state.busy || sample) return
+  const submit = (provider?: Provider) => { if (!text.trim() || state.busy) return
     const images = attached.flatMap(item => item.image ? [item.image] : [])
     if (!provider && noAgent && onAgentAsk) { onAgentAsk(text, attached.filter(item => !item.image).map(item => item.key), images); setText(''); setAttached([]); return }
     if (!provider && (notReady || noAgent)) { if (noAgent) { asked.current = true; setAsk(n => n + 1) } return }
@@ -311,16 +311,16 @@ export function Composer({ state, connections, placeholder, attached, setAttache
     if (images.length) { const read = await Promise.all(images.map(item => readImage(item.file))); const next = addWhatFits(attached, read); setAttached(next.items); onCapped?.(next.refused) }
     if (rest.length) onFiles?.(rest)
   }
-  const pick = useCallback(() => { if (!sample) picker.current?.click() }, [sample])
-  useAddFilesKey(pick, !sample)
+  const pick = useCallback(() => { picker.current?.click() }, [])
+  useAddFilesKey(pick, true)
   const remove = (key: string) => { setAttached(attached.filter(item => item.key !== key)); onCapped?.(false) }
   // In the project chat the tray appears only to hold a warning or an error, never a tip (22:57)
   const warning: ReactNode = notReady ? <>{engines[state.engine]} {engineState.state === 'unavailable' ? 'isn’t installed on this computer.' : 'isn’t signed in.'} <button className="lnk" onClick={() => openSettings('Agents')}>Open Settings</button></>
-    : sample ? 'The example can’t run an agent.' : capped ? capLine
+    : capped ? capLine
     : !seesImages(state.engine) && attached.some(item => item.image) ? engines[state.engine] + ' can’t see images. Declar sends their size and main colors instead.' : undefined
   return <><Tray on={!!warning} warn line={warning}><div className={cx('d-comp', !warning && 'd-win', over && 'drop')} style={{ position: 'relative' }}
-    onDragOver={!sample ? event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } } : undefined} onDragLeave={() => setOver(false)}
-    onDrop={!sample ? event => { if (!hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && take(found)) } : undefined}>
+    onDragOver={event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)}
+    onDrop={event => { if (!hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && take(found)) }}>
     <Chips items={attached} onRemove={remove} onClear={() => { setAttached([]); onCapped?.(false) }} />
     <div className="ta"><textarea ref={area} value={text} rows={1} placeholder={placeholder} aria-label="Message Declar"
       onChange={event => setText(event.target.value)}
@@ -331,7 +331,7 @@ export function Composer({ state, connections, placeholder, attached, setAttache
         if (event.key === '@' && onMention && !event.nativeEvent.isComposing) { const at = event.currentTarget.selectionStart; if (at === 0 || /\s/.test(text[at - 1] ?? '')) { event.preventDefault(); onMention() } }
       }} /></div>
     <div className="bar">
-      <PlusMenu onFiles={pick} onMention={onMention} disabled={sample} />
+      <PlusMenu onFiles={pick} onMention={onMention} />
       <input ref={picker} type="file" multiple hidden accept={pickAccept} onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) void take(list.map(file => ({ file, path: file.name }))) }} />
       <span className="sp" />
       <EnginePicker value={state.engine} connections={connections} options={(Object.keys(engines) as Provider[]).map(id => ({ id, name: engines[id] }))}
