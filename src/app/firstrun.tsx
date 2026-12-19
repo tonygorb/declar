@@ -491,6 +491,19 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   const onScroll = () => { const el = box.current; if (el) stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24 }
   const turns = thread.length + (busy ? 1 : 0) + (error ? 1 : 0)
   useLayoutEffect(() => { stuck.current = true }, [step, turns])
+  // Once the thread overflows it keeps overflowing (QA 15 Dec: it never flips between overflowing and not). When a turn gets
+  // shorter (the choices fold into your pick), the room it gave up stays as space under the newest turn until new lines fill it,
+  // so nothing above moves and the scroll bar doesn't come and go. A window of another height starts over.
+  const floor = useRef({ peak: 0, height: 0 })
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const f = floor.current
+    if (el.clientHeight !== f.height) { f.height = el.clientHeight; f.peak = 0 }
+    const content = el.scrollHeight - (parseFloat(el.style.getPropertyValue('--floor')) || 0)
+    if (content > el.clientHeight) f.peak = Math.max(f.peak, content)
+    el.style.setProperty('--floor', Math.max(0, f.peak - content) + 'px')
+  })
   useLayoutEffect(() => { const el = box.current; if (el && stuck.current) el.scrollTop = el.scrollHeight })
   useEffect(() => {
     const el = box.current
