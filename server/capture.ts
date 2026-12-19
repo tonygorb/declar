@@ -3,7 +3,7 @@
 // capture it marks what the page uses: the system's tokens (rules that read them, counted on visible elements), the
 // system's components, and values written out where a token fits (Check's findings), with where they sit on the image.
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -256,8 +256,25 @@ export async function shoot(context: any, url: string, file: string, dark: boole
       const root = document.documentElement
       if (isDark) { root.classList.add('dark'); root.dataset.theme = 'dark' } else { root.classList.remove('dark'); if (root.dataset.theme === 'dark') root.dataset.theme = 'light' }
     }, dark)
+    // Next.js draws its dev tools badge over every page in development and animates it as it compiles; it isn't the app's
+    // design, so it leaves the shot (its error dialog, which is about the app, stays)
+    await page.evaluate(() => {
+      for (const portal of document.querySelectorAll('nextjs-portal'))
+        for (const badge of portal.shadowRoot?.querySelectorAll('[data-next-badge-root]') ?? []) ((badge.closest('[data-nextjs-toast]') ?? badge) as HTMLElement).style.visibility = 'hidden'
+    }).catch(() => undefined)
     await page.waitForTimeout(250)
-    await page.screenshot({ path: file, type: 'png' })
+    // A page that is still moving (a typing terminal, a carousel, a toast) would look different on every capture. As Playwright's
+    // toHaveScreenshot does: animations stopped, caret hidden, and shots taken until two in a row match. The shots are a second
+    // apart, so a page that changes on a timer (a terminal typing a line every 500ms) can't match between two of its steps; at most 8s
+    const shot = () => page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide' }) as Promise<Buffer>
+    let last = await shot()
+    for (const until = Date.now() + 8000; Date.now() < until;) {
+      await page.waitForTimeout(1000)
+      const next = await shot()
+      if (next.equals(last)) break
+      last = next
+    }
+    writeFileSync(file, last)
     return await page.evaluate(mark, probe)
   } finally { await page.close() }
 }
