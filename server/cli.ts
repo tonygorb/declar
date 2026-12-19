@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util'
 import { spawn } from 'node:child_process'
-import { existsSync, realpathSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { exportSystem } from '../shared/system.ts'
-import { getRepo, readSystem } from './store.ts'
+import { getRepo, readSystem, systemFile } from './store.ts'
 
 try {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
@@ -46,7 +46,10 @@ try {
       const port = Number(values.port ?? 4370)
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Enter a valid port.')
       const { url } = await (await import('./http.ts')).serve(repo, port, Boolean(values.dev), folder)
-      console.log('Declar is running at ' + url)
+      // What it prints at start (beta kit, frame b-beta-kit, terminal.txt): version, the system it found, where it opened, how to stop
+      const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
+      const system = repo && existsSync(join(repo.path, systemFile)) ? systemFile : 'none yet'
+      console.log(['Declar ' + version + ' · beta', 'System   ' + system, 'Open     ' + url, 'Stop     Ctrl+C'].join('\n'))
       if (!values['no-browser']) {
         const browser = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open'
         const opener = spawn(browser, [url], { stdio: 'ignore', detached: true })

@@ -15,7 +15,7 @@ after(() => { for (const child of children) child.kill(); rmSync(root, { recursi
 async function open(cwd: string, port: number) {
   const child = spawn(process.execPath, [cli, 'open', '--dev', '--no-browser', '--port', String(port)], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
   children.push(child)
-  await new Promise<void>((done, fail) => { child.stdout!.on('data', data => { if (String(data).includes('running at')) done() }); child.once('exit', code => fail(new Error('exited ' + code))) })
+  await new Promise<void>((done, fail) => { child.stdout!.on('data', data => { if (String(data).includes('Open     http://127.0.0.1:')) done() }); child.once('exit', code => fail(new Error('exited ' + code))) })
   return (path: string) => fetch('http://127.0.0.1:' + port + path).then(async res => ({ status: res.status, body: await res.json() as Record<string, any> }))
 }
 
