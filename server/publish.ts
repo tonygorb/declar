@@ -74,7 +74,21 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
   const system = readSystem(repo).system
   const what = new Map<string, string[]>()
   for (const item of items) {
+    // D117 (sc-reach-publish-css): a change that edits the app's stylesheet names its tokens on the system file, and the lines on each stylesheet
+    if (item.writeBack?.length) {
+      const modes = [...new Set(item.writeBack.flatMap(file => file.rows.map(row => row.mode)))]
+      const names = item.changes.flatMap(change => change.kind === 'token' ? [change.id] : []).sort()
+      what.set(systemFile, [...(what.get(systemFile) ?? []), names.join(', ') + (modes.length === 1 && (system.modes?.length ?? 0) > 1 ? ' in ' + modes[0] : '')])
+      for (const file of item.writeBack) {
+        const lines = file.rows.map(row => row.line)
+        const list = lines.length < 3 ? lines.join(' and ') : lines.slice(0, -1).join(', ') + ' and ' + lines[lines.length - 1]
+        what.set(file.path, [...(what.get(file.path) ?? []), (lines.length === 1 ? 'line ' + list + ' holds the token' : 'lines ' + list + ' hold the tokens')])
+      }
+      const other = item.changes.filter(change => change.kind === 'code' && !item.writeBack!.some(file => file.path === change.id))
+      if (!other.length) continue
+    }
     for (const row of describe(system, item)) {
+      if (item.writeBack?.some(file => row.kind === 'token' || (row.kind === 'code' && row.name === file.path))) continue
       const path = row.kind === 'code' ? row.name : systemFile
       const token = row.kind === 'token' ? row.what.replace(/ · [^·]* unchanged$/, '') : ''
       const one = /^([^:·→]+): .+ → (.+)$/.exec(token)  // one mode changed: "action.focus in Dark → action.text"

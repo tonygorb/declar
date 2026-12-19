@@ -10,6 +10,7 @@ import { defaultProfile, initialOf, providers, versionOf, type Profile, type Pro
 import { formatLike } from './format.ts'
 import { summary as editSummary, valueToText } from '../shared/edits.ts'
 import { describe, revertDraft, summaryText } from '../shared/changes.ts'
+import { writeBack } from '../shared/css-writeback.ts'
 
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
 export const systemFile = '.declar/system.json'
@@ -312,12 +313,46 @@ export function initSystem(repo: Repo, input: unknown) {
   return workspace(repo)
 }
 
+// ---------- D117: a token change reaches the app's own stylesheet (design sc-reach-apply-css)
+const skipFolders = /(^|\/)(node_modules|dist|dist-local|build|out|vendor|\.next|\.nuxt|\.svelte-kit|coverage|tests?|__tests__|fixtures|__fixtures__|\.declar)\//
+/** The app's stylesheets that declare custom properties: the files Import from code reads (server/adopt.ts read) */
+function stylesheets(repo: Repo) {
+  let files: string[]
+  try { files = gitSync(repo.path, 'ls-files', '--cached', '--others', '--exclude-standard', '--', '*.css').split('\n').filter(Boolean) } catch { return [] }
+  return files.filter(file => !skipFolders.test(file)).flatMap(path => { try { const text = readFileSync(join(repo.path, path), 'utf8'); return /--[\w-]+\s*:/.test(text) ? [{ path, text }] : [] } catch { return [] } })
+}
+const count = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
+/** The proposal with the stylesheet lines that hold its tokens edited too, in the file's own notation: a code change per file,
+ *  and the lines listed for the change page. Lines the proposal already edits itself stay as it drafted them. */
+export function withStylesheets(repo: Repo, item: Proposal, system: System): Proposal {
+  if (item.outside || !item.changes.some(change => change.kind === 'token')) return item
+  const { code, report } = writeBack(stylesheets(repo), item.changes, item.before, modesOf(system))
+  if (!code.length) return item
+  const changes = [...item.changes], before = [...item.before], kept: NonNullable<Proposal['writeBack']> = []
+  for (const [i, change] of code.entries()) {
+    if (change.kind !== 'code' || !change.value) continue
+    const own = changes.findIndex(other => other.kind === 'code' && other.id === change.id)
+    const mine = own >= 0 ? (changes[own] as Extract<Change, { kind: 'code' }>).value?.edits ?? [] : []
+    const edits = change.value.edits.filter(edit => !mine.some(other => other.line === edit.line))
+    if (!edits.length) continue
+    if (own >= 0) changes[own] = { kind: 'code', id: change.id, value: { edits: [...mine, ...edits].sort((a, b) => a.line - b.line) } }
+    else { changes.push({ kind: 'code', id: change.id, value: { edits } }); before.push(null) }
+    const rows = report[i].rows.filter(row => edits.some(edit => edit.line === row.line))
+    kept.push({ ...report[i], rows })
+  }
+  if (!kept.length) return item
+  const tokens = new Set(kept.flatMap(file => file.rows.map(row => row.token))).size
+  const files = kept.map(file => file.path).join(' and ')
+  const note = files + ' ' + (kept.length > 1 ? 'hold ' : 'holds ') + (tokens === 1 ? 'this token' : 'these ' + (count[tokens] ?? tokens) + ' tokens') + ', so the same lines change there, written the way the file writes them.'
+  return { ...item, changes, before, writeBack: kept, rationale: item.rationale.includes(note) ? item.rationale : item.rationale.trimEnd() + ' ' + note }
+}
+
 export function draftProposal(repo: Repo, input: unknown, author: string, base?: string, origin?: Proposal['origin']) {
   return withLock(area(repo, 'system.lock'), () => {
     const source = readSystem(repo)
     // A repo without a system file can take a change too; applying it writes the file (Import from code, first run).
     if (base && source.revision !== base) throw new Error('The system changed. Start a fresh proposal from the current revision.')
-    const item = { ...makeProposal(input, source.system, source.revision, author), ...(origin ? { origin } : {}) }
+    const item = { ...withStylesheets(repo, makeProposal(input, source.system, source.revision, author), source.system), ...(origin ? { origin } : {}) }
     write(area(repo, 'proposals.json'), [item, ...proposals(repo)])
     return item
   })
@@ -329,7 +364,8 @@ export function reviseProposal(repo: Repo, id: string, input: unknown, origin?: 
     const list = proposals(repo)
     const index = list.findIndex(item => item.id === id)
     if (index < 0 || list[index].status !== 'pending') throw new Error('This change has already been reviewed.')
-    const item = makeProposal(input, readSystem(repo).system, list[index].base, list[index].author)
+    const system = readSystem(repo).system
+    const item = withStylesheets(repo, makeProposal(input, system, list[index].base, list[index].author), system)
     list[index] = { ...item, id: list[index].id, created: list[index].created, base: list[index].base, ...(origin ?? list[index].origin ? { origin: origin ?? list[index].origin } : {}) }
     write(area(repo, 'proposals.json'), list)
     return list[index]
@@ -462,8 +498,10 @@ export function saveOwnEdit(repo: Repo, input: unknown, author: string) {
     assertCanonicalPath(repo)
     // An edit made outside Declar waits in Changes; saving over it would lose it (fa14cb5)
     assertNoOutsideEdit(repo)
-    const item = makeProposal(input, source.system, source.revision, author)
-    const undo = { title: 'Undo ' + item.title, rationale: 'Put back.', changes: item.changes.map((change, i) => ({ ...change, value: item.before[i] })) as Change[] }
+    const plain = makeProposal(input, source.system, source.revision, author)
+    // D117: the app's stylesheet lines that hold these tokens are saved with them, as Apply writes them
+    const item = withStylesheets(repo, plain, source.system)
+    const undo = { title: 'Undo ' + plain.title, rationale: 'Put back.', changes: plain.changes.map((change, i) => ({ ...change, value: plain.before[i] })) as Change[] }
     const all = proposals(repo)
     const at = (p: Proposal) => p.decided ?? p.created
     const latest = all.filter(p => p.status === 'applied' && p.base !== 'empty').sort((a, b) => at(b).localeCompare(at(a)))[0]
@@ -472,25 +510,44 @@ export function saveOwnEdit(repo: Repo, input: unknown, author: string) {
     const changes: Change[] = joins ? [...latest.changes] : [], before: Proposal['before'] = joins ? [...latest.before] : []
     item.changes.forEach((change, i) => {
       const index = changes.findIndex(other => key(other) === key(change))
-      if (index < 0) { changes.push(change); before.push(item.before[i]) } else changes[index] = change
+      if (index < 0) { changes.push(change); before.push(item.before[i]); return }
+      const earlier = changes[index]
+      if (change.kind !== 'code' || earlier.kind !== 'code' || !change.value || !earlier.value) { changes[index] = change; return }
+      // The same stylesheet again: each line keeps how it read before the version and takes its newest text; a line back as it was leaves it
+      const lines = new Map(earlier.value.edits.map(edit => [edit.line, edit]))
+      for (const edit of change.value.edits) { const was = lines.get(edit.line); lines.set(edit.line, { line: edit.line, before: was?.before ?? edit.before, after: edit.after }) }
+      const edits = [...lines.values()].filter(edit => edit.before !== edit.after).sort((a, b) => a.line - b.line)
+      changes[index] = { kind: 'code', id: change.id, value: edits.length ? { edits } : null }
     })
     // A token back at the value it had before the version leaves the version
-    const kept = changes.map((change, i) => JSON.stringify(change.value) !== JSON.stringify(before[i]))
+    const kept = changes.map((change, i) => change.kind === 'code' ? !!change.value : JSON.stringify(change.value) !== JSON.stringify(before[i]))
     const version = { changes: changes.filter((_, i) => kept[i]), before: before.filter((_, i) => kept[i]) }
     const updated: System = applyChanges(source.system, item.changes)
     const text = formatLike(updated, readSource(repo).raw)
+    // Every stylesheet line is checked before anything is written
+    const code = codeEdits(repo, item.changes)
     const id = joins ? latest.id : item.id
     const rest = all.filter(p => p.id !== id)
     // A rename (13:35) names itself, and lists the code that still uses the old CSS name; Declar edits no app code
     const gone = item.changes.find((change, i) => change.kind === 'token' && change.value === null && item.before[i])
     const titled = gone && 'id' in gone
-      ? { title: joins ? ownTitle(source.system, version.changes, version.before).title : item.title, rationale: [item.rationale + '\n' + codeUses(repo, gone.id), joins ? latest.rationale : ''].filter(Boolean).join('\n') }
-      : ownTitle(source.system, version.changes, version.before)
-    const next: Proposal | undefined = version.changes.length ? { ...(joins ? latest : item), ...titled, ...version, id, status: 'applied', own: true, decided: new Date().toISOString(), appliedRevision: digest(text) } : undefined
+      ? { title: joins ? ownTitle(source.system, ...tokensOnly(version)).title : item.title, rationale: [plain.rationale + '\n' + codeUses(repo, gone.id), joins ? latest.rationale : ''].filter(Boolean).join('\n') }
+      : ownTitle(source.system, ...tokensOnly(version))
+    // The stylesheet lines the version holds, listed for its page (one entry per file, the newest reading of each line)
+    const files = new Map<string, NonNullable<Proposal['writeBack']>[number]>()
+    for (const report of [...(joins ? latest.writeBack ?? [] : []), ...(item.writeBack ?? [])]) {
+      const was = files.get(report.path)
+      const rows = new Map([...(was?.rows ?? []), ...report.rows].map(row => [row.line, row]))
+      for (const [line, row] of rows) { const first = was?.rows.find(other => other.line === line); if (first) rows.set(line, { ...row, now: first.now }) }
+      files.set(report.path, { path: report.path, rows: [...rows.values()].filter(row => row.now !== row.after).sort((a, b) => a.line - b.line), left: report.left })
+    }
+    const writeBackRows = [...files.values()].filter(file => file.rows.length)
+    const next: Proposal | undefined = version.changes.some(change => change.kind !== 'code') ? { ...(joins ? latest : item), ...titled, ...version, id, status: 'applied', own: true, decided: new Date().toISOString(), appliedRevision: digest(text), ...(writeBackRows.length ? { writeBack: writeBackRows } : { writeBack: undefined }) } : undefined
     write(area(repo, 'proposals.json'), next ? [next, ...rest] : rest)
     writeText(join(repo.path, systemFile), text)
     // Declar wrote it: the approved file from now on (fa14cb5's outside-edit check)
     noteApproved(repo, text)
+    for (const [path, lines] of code) writeFileSync(path, lines)
     if (next) saveVersion(repo)
     return { version: next?.id, undo }
   })
@@ -509,6 +566,8 @@ function codeUses(repo: Repo, id: string) {
   const shown = hits.slice(0, 20)
   return hits.length ? 'Code that still uses var(' + name + '): ' + shown.join(', ') + (hits.length > shown.length ? ' and ' + (hits.length - shown.length) + ' more' : '') + '.' : 'No code uses var(' + name + ').'
 }
+/** A version's changes and their earlier values without the stylesheet lines that go with them (D117) */
+const tokensOnly = (version: { changes: Change[]; before: Proposal['before'] }): [Change[], Proposal['before']] => { const keep = version.changes.map(change => change.kind !== 'code'); return [version.changes.filter((_, i) => keep[i]), version.before.filter((_, i) => keep[i])] }
 function ownTitle(system: System, changes: Change[], before: Proposal['before']) {
   const ids = changes.map(change => (change as { id?: string }).id ?? change.kind)
   const lines = changes.map((change, i) => change.kind === 'token' && before[i] && change.value ? editSummary(change.id, before[i] as Token, change.value as Token, system) : '').filter(Boolean)
