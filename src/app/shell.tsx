@@ -6,7 +6,6 @@ import { createPortal } from 'react-dom'
 import { clashingFolders, initialOf, type Project, type ProviderState } from '../../shared/workspace.ts'
 import { AgentMark, Icon, Logo, Wordmark, type AgentName } from './icons.tsx'
 import { go, href, type Area, areas, viewsOf } from './route.ts'
-import { InfoTip } from './info-tip.tsx'
 
 // The name is Declar's own and leads everywhere (D063): asked in the first run, kept on this computer. The avatar is a rounded
 // square with the name's initial until a photo is added (here, or GitHub's once connected); with no name yet, a user icon.
@@ -26,8 +25,6 @@ function SideRename({ project, done }: { project: Project; done: (name?: string)
     onFocus={event => event.currentTarget.select()} onBlur={event => end(event.currentTarget.value)}
     onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); end(event.currentTarget.value) } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); end() } }} />
 }
-const betaTip = 'Declar is in beta. Expect rough edges, and please report what breaks.'
-
 export function Sidebar({ on, projects, current, account, accountOpen, onAccount, onAddName, onSearch, onContext, context, renaming, onRenamed }: {
   on: 'home' | 'projects' | 'library' | 'search' | ''; projects: Project[]; current?: string; account: Account
   accountOpen: boolean; onAccount: () => void; onAddName: () => void; onSearch: () => void
@@ -41,10 +38,10 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
   const folders = clashingFolders(projects)
   const rowMenu = useRowMenu<Project>((project, at, row) => onContext?.(project, at, row))
   return <nav className="d-side" aria-label="Declar">
-    {/* Design b-beta-label (19 Dec): the system's .d-tag "Beta" 10 px after the wordmark, with the Info tip's behavior.
-        It sits beside the Home link, not inside it, so the link and the tag stay two separate controls. Remove it when Declar leaves beta. */}
+    {/* Design b-beta-label (19 Dec): the system's .d-tag "Beta" 10 px after the wordmark, plain text, no tip (15:58).
+        It sits beside the Home link, not inside it. Remove it when Declar leaves beta. */}
     <div className="brand-row"><a className="brand" href={href({ page: 'home' })} aria-label="Declar, Home"><span className="mark"><Logo size={14} /></span><Wordmark /></a>
-      <InfoTip className="d-tag" label={'Beta. ' + betaTip} text={betaTip}>Beta</InfoTip></div>
+      <span className="d-tag">Beta</span></div>
     {nv('search', 'magnifying-glass', 'Search', '#', onSearch)}
     {nv('home', 'house', 'Home', href({ page: 'home' }))}
     {nv('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}

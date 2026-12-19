@@ -208,7 +208,6 @@ html, body { margin: 0; background: var(--page); }
 .d-side .brand svg.word { height: 14px; margin-top: 0; }
 /* Design b-beta-label: the Home link and the Beta tag share the lockup's row, the tag the lockup's own 10 px after the wordmark */
 .d-side .brand-row { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; } .d-side .brand-row > .brand { margin-bottom: 0; }
-.d-side .brand-row > .d-tag { cursor: help; } .d-side .brand-row > .d-tag:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 /* D067 (12 Dec 23:57): what goes inside Declar's replies. Agents write Markdown; Declar renders it with these few pieces,
    never monospace (D006). Token names and code are quiet gray chips in the UI font; a color shows its swatch; hex values sit
    inline with a swatch; lists stay one level; a name list becomes a wrap of chips; a closing question becomes next-step buttons. */
