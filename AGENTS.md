@@ -1,8 +1,8 @@
 # Working on Declar
 
-Read [PRODUCT.md](PRODUCT.md) before changing scope. Record explicit product decisions there when the scope changes. Check Git history for implementation progress.
+Read [PRODUCT.md](PRODUCT.md) before changing scope and [DESIGN.md](DESIGN.md) before changing the interface. Setup and commands are in [docs/development.md](docs/development.md).
 
-- Use Node 22 or later. Run `npm ci`, then `npm run dev` for the local workspace.
-- Run `npm run check`, `npm test`, and `npm run build` before calling a change complete.
-- The browser, agent composer, and stdio MCP server share the domain operations. Keep approval and publishing human-controlled.
-- Treat approved tokens as the source for CSS output. Use the shipped starter to keep the product and preview in sync.
+- Use Node 22.18 or later. Run `npm ci`, then `npm run dev` for the local workspace.
+- Run `npm run check` and `npm test` before calling a change complete. End-to-end scripts: `npm run build:local`, then `npm run e2e`.
+- Tests run in a safe environment (`tests/fixtures/safe-env.mjs`): a scratch home, stand-in agents and a stand-in `gh`. Never let a test reach a real agent, a real GitHub account or the person's own data.
+- The browser, the agent composer and the stdio MCP server share the same domain operations. Approval and publishing stay with the person.

@@ -1,19 +1,13 @@
 # Declar
 
-Declar is the source of truth that humans and agents use to build, reuse, and maintain a design system. The first audience is small teams shipping web products with AI agents. The long-term goal is to use the same approved design decisions across websites, apps, and brand materials.
+Declar is the home of an app's design system. People who build apps with AI agents, and design teams who keep their system in Figma, bring their system in, see it as it is, fix it with their own agent or by hand, and ship every change back to the code as a pull request.
 
 ## Product decisions
 
-- v0.1 is a free, open-source (AGPL-3.0) local browser app launched from a Git repo, with a public, no-login sample workspace.
-- A repo owns its system and the human owns approval. An agent can look up, export, or propose system changes. GitHub handles merge.
-- Claude Code leads the local composer, followed by Codex. Each owns its native sign-in. Cursor and Grok Build connect through external MCP. A future hosted product uses provider APIs.
-- The app uses warm neutral surfaces, ink text, cobalt accents, and live specimens. Navigation, specimen, and review remain in context.
-- Start with one theme, one system per repo, one installable starter, and DTCG token import. Link to existing component sources or stories. The local shell includes an editable profile, settings, help, and recent workspaces.
-- Defer hosted accounts, billing, desktop packaging, and live Figma or Storybook sync.
-- Everything Declar writes is AGPL-3.0 (12 Dec): the local app now, and the hosted version (accounts, multiplayer) later, so a hosted copy of Declar must share its source.
-
-## Beta acceptance
-
-An invited user can open a repo, import tokens or start from the kit, connect an agent, reuse a real component and review a proposed design decision. They can export the system or open a draft PR containing only the approved system file. A public sample exercises the workflow without provider credentials.
-
-Run a pilot with eight active web builders. Aim for five to reuse a real token or component in their repo within 15 minutes and three to return within seven days. Compare reuse, invented values, and manual corrections on the same task with and without Declar. Dogfood a token change across Declar, its specimen, and the example app.
+- v0.1 is a free, open-source (AGPL-3.0) local web app. It starts with one command, `npx declarapp`, inside a Git repo and opens in the browser. There are no accounts. GitHub is optional and is needed only to publish.
+- A repo owns its system in `.declar/system.json`, and a person approves every change. Agents can read the system, search it, export it and draft changes. Publishing opens a draft pull request; nothing changes on main until it is merged.
+- Tokens follow the DTCG format (2025.10): every token type, including composites, and any number of modes (Light and Dark, or more).
+- Ways in: start blank, start from references, import from Figma or a tokens file, import from code, or start from an open system in the Library. Check finds problems such as low contrast and proposes fixes.
+- Declar runs the agent the person already has, on their own sign-in: Claude Code, Codex, OpenCode or Grok Build. Outside agents connect once for every project on the computer.
+- Declar keeps the system, not the app's screens: it does not design pages.
+- Later: a hosted version. Everything Declar writes stays AGPL-3.0, so a hosted copy must share its source.
