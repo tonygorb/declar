@@ -74,7 +74,7 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
     : kind === 'half' ? <Banner icon="x-circle" text="The branch is on GitHub, but the pull request wasn’t created." action="Create the pull request" onAction={() => void go()} busy={busy} />
     : kind === 'offline' ? <Banner icon="x-circle" text="Couldn’t reach GitHub. Your change is saved here." action="Try again" busy={busy} onAction={() => { setError(''); void (preview ? go() : load()) }} /> : null
   let lead, note, action
-  if (!preview) lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{workspace.remote || workspace.repo.name}</b><small>{kind ? 'Reading the repo…' : error || 'Reading the repo…'}</small></div></div>
+  if (!preview) lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{workspace.remote || workspace.repo.name}</b><small>{kind || !error ? 'Reading the repo…' : 'Couldn’t read the repo'}</small></div></div>
   else if (b) {
     const gh = b.reason === 'no-gh' || b.reason === 'signed-out'
     // D115: Install gh keeps GitHub's own release in Declar's folder, then the sign-in runs in the browser, with no Terminal
@@ -110,7 +110,9 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
     {preview && (files.length > 0 || (update && !!preview.notes?.length)
       ? <><div className="dlab">{update ? 'What changes' : plural(files.length, 'file')}</div><div className="pfl">{update && !!preview.notes?.length && <NotesRow notes={preview.notes} />}{files.map(file => <FileRow key={file.path} file={file} />)}</div></>
       : !b && !update && <div className="pnote">There’s nothing to publish: apply a change first.</div>)}
-    {error && !kind && <p className="d-err">{error}</p>}
+    {/* Any other failure (journey sims round 1, M3): what happened in words, git's own line under it, and Try again, never Cancel alone */}
+    {error && !kind && <Banner icon="x-circle" text={/^(Command failed|fatal:|error:)/.test(error) ? 'Declar couldn’t read this repo’s GitHub state. Nothing was published; your change is saved here.' : error} action="Try again" busy={busy} onAction={() => { setError(''); void (preview ? go() : load()) }} />}
+    {error && !kind && /^(Command failed|fatal:|error:)/.test(error) && <p className="d-err">{error.split('\n').filter(Boolean).slice(-1)[0]}</p>}
     <div className="acts">{update && <button className="d-btn quiet" style={{ marginRight: 'auto' }} onClick={() => setFresh(true)}>Open a new one</button>}
       <button className="d-btn quiet" onClick={close}>Cancel</button>{action}</div>
   </Dialog>

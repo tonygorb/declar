@@ -182,7 +182,12 @@ export async function previewPublish(repo: Repo): Promise<PublishPreview> {
   const base = await gh(repo, ['repo', 'view', slug, '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name']).catch(error => { if (unreachable(error)) throw new Error('Couldn’t reach GitHub. Your change is saved here.'); return '' })
   if (!base) return { ...empty, slug, blocked: { reason: 'no-base', text: 'GitHub couldn’t find ' + slug + ' or its main branch. Push an initial commit, then publish.' } }
   const head = await git(repo.path, 'rev-parse', 'HEAD')
-  await reach(() => git(repo.path, 'fetch', '--no-tags', 'origin', 'refs/heads/' + base))
+  // A base branch GitHub names but the remote doesn't have reads as no-base, in words, not git's (journey sims round 1, M3)
+  const fetched = await reach(() => git(repo.path, 'fetch', '--no-tags', 'origin', 'refs/heads/' + base)).then(() => true, error => {
+    if (/couldn.t find remote ref/i.test((error as Error).message)) return false
+    throw error
+  })
+  if (!fetched) return { ...empty, slug, blocked: { reason: 'no-base', text: 'GitHub lists ' + base + ' as ' + slug + '’s main branch, but it isn’t there yet. Push it once, then publish.' } }
   const upstream = await git(repo.path, 'rev-parse', 'FETCH_HEAD')
   const preview: PublishPreview = { ...empty, slug, base, head, upstream }
   if (upstream !== head) {
