@@ -633,7 +633,9 @@ function App() {
           return done ? (await api.threads(workspace.repo.id)).find(t => t.id === done.thread) : undefined
         } })
       }
-      const nextStep = (action: string) => {
+      // The pending change a turn drafted or revised, if it is still pending
+      const revisedBy = (message?: { proposals?: string[] }) => message?.proposals?.map(id => workspace.proposals.find(item => item.id === id)).find(item => item?.status === 'pending')
+      const nextStep = (action: string, message?: { proposals?: string[] }) => {
         if (action === 'duplicate' && lib) { setDuplicating(lib); setOverlay('duplicate') }
         // A blank system's first turn (D056): describe it, start from references, or connect the app that will use it
         else if (action === 'describe') setFocus(f => f + 1)
@@ -661,9 +663,11 @@ function App() {
         // sc-review-big: the app's styles changed since the last capture, so the system may be behind its code (D091: merges)
         else if (action === 'import-code') openCode(workspace.repo)
         else if (action.startsWith('open:')) go({ page: 'project', id: workspace.repo.id, area: action.slice(5) as Area })
-        else if (action === 'apply') { const draft = draftOf(workspace); if (draft) void applyDraft(draft.id, 'Apply') }
+        // Apply and Undo revision act on the change this turn revised (journey sims round 4, Maya: they did nothing outside a
+        // references draft); a references draft's own turn still finds it through draftOf
+        else if (action === 'apply') { const draft = revisedBy(message) ?? draftOf(workspace); if (draft) void applyDraft(draft.id, 'Apply') }
         // D066: the draft goes back to before the last follow-up; still one change
-        else if (action === 'undo-revision') { const draft = draftOf(workspace); if (draft) void changesApi.undoRevision(workspace.repo.id, draft.id).then(setWorkspace).then(() => conversation.reload(), e => toast((e as Error).message)) }
+        else if (action === 'undo-revision') { const draft = revisedBy(message) ?? draftOf(workspace); if (draft) void changesApi.undoRevision(workspace.repo.id, draft.id).then(setWorkspace).then(() => conversation.reload(), e => toast((e as Error).message)) }
         // Check's Try again: re-runs only the areas that couldn't be checked, and Declar answers in the same conversation
         else if (action === 'check-retry') void checker.start(false, true).then(() => conversation.reload())
         else if (action.startsWith('ask:')) void conversation.send(action.slice(4), [])

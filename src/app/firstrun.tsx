@@ -279,9 +279,11 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     } catch (e) { setError((e as Error).message); setSent(current => current?.line ? current : undefined); setBusy(false) }
   }
   const sendReferences = async () => {
-    const words = text.split(/[\s,]+/).filter(Boolean)
-    const links = words.map(linkReference)
-    if (links.some(link => !link)) return setError('That is not a web address. Paste a link like example.com, or drop an image.')
+    // Links may come joined by words ("linear.app and stripe.com", journey sims round 4, Jo): the links count, a word between
+    // them doesn't; with no link at all it isn't a web address
+    const words = text.split(/[\s,;]+/).filter(Boolean)
+    const links = words.map(linkReference).filter(Boolean)
+    if (words.length && !links.length) return setError('That is not a web address. Paste a link like example.com, or drop an image.')
     if (links.some(isFigmaLink)) return setError(figmaLinkLine)
     const references = [...links as Reference[], ...held.flatMap(item => item.pdf ? [item.pdf] : item.image ? [(({ data: _, ...measured }) => measured)(item.image)] : [])].slice(0, 8)
     if (!references.length) return

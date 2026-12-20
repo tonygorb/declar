@@ -604,6 +604,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     for (const image of input.images) emit({ type: 'activity', text: 'Looked at ' + image.name })
     // Each reference, read once (the first turn); later turns reuse what was read.
     let facts = thread.facts
+    // Declar's own reads are steps of the turn, kept with it like the agent's (sc-references-chat-link shows them after the turn)
+    const logStep = (step: TurnStep) => { answer.log.push(step); emit({ type: 'step', step }) }
     // A PDF's pages go to the agent as pictures on the turn that reads the references
     const pdfPictures: { path: string; data: string; media: string }[] = []
     if (references && !facts) {
@@ -611,20 +613,39 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       for (const reference of thread.references ?? []) {
         // Each reference is a step with what Declar found: "Read vercel.com · a link", "Couldn’t read openai.com/codex · answered 403"
         // (sc-references-working, -unread-working)
-        if (reference.kind === 'image') { facts.push({ ...reference }); emit({ type: 'activity', text: 'Looked at ' + reference.name }); emit({ type: 'step', step: { label: 'Looked at ' + reference.name, detail: reference.width + ' × ' + reference.height } }); continue }
+        if (reference.kind === 'image') { facts.push({ ...reference }); emit({ type: 'activity', text: 'Looked at ' + reference.name }); logStep({ label: 'Looked at ' + reference.name, detail: reference.width + ' × ' + reference.height }); continue }
         if (reference.kind === 'pdf') {
           const { id: _, ...measured } = reference
           facts.push(measured); pdfPictures.push(...pagesOf(reference.id, reference.read))
-          emit({ type: 'activity', text: 'Read ' + reference.name }); emit({ type: 'step', step: { label: 'Read ' + reference.name, detail: 'a PDF' } }); continue
+          emit({ type: 'activity', text: 'Read ' + reference.name }); logStep({ label: 'Read ' + reference.name, detail: 'a PDF' }); continue
         }
-        try { facts.push(await readLink(reference.url, signal)); emit({ type: 'activity', text: 'Read ' + label(reference) }); emit({ type: 'step', step: { label: 'Read ' + label(reference), detail: 'a link' } }) }
+        try { facts.push(await readLink(reference.url, signal)); emit({ type: 'activity', text: 'Read ' + label(reference) }); logStep({ label: 'Read ' + label(reference), detail: 'a link' }) }
         catch (error) {
           const why = (error as Error).message.replace(/^The page /, '').replace(/\.$/, '')
           facts.push({ url: reference.url, note: 'Declar could not read this link: ' + (error as Error).message })
-          emit({ type: 'activity', text: 'Could not read ' + label(reference) }); emit({ type: 'step', step: { label: 'Couldn’t read ' + label(reference), detail: why, bad: true } })
+          emit({ type: 'activity', text: 'Could not read ' + label(reference) }); logStep({ label: 'Couldn’t read ' + label(reference), detail: why, bad: true })
         }
       }
       thread.facts = facts
+    }
+    // A link sent in a references draft's chat is one more reference (sc-references-chat-link, card 20 Dec, journey sims
+    // round 4, Jo: "add it as a reference" had nowhere to go): read once here, kept with the thread's references, and the same
+    // draft is revised from every reference
+    let addedLinks: string[] = []
+    if (references && facts && !redoing) {
+      const known = new Set((thread.references ?? []).flatMap(item => item.kind === 'link' ? [item.url] : []))
+      const added = addedLinks = linksIn(input.text).filter(url => !known.has(url))
+      for (const url of added) {
+        thread.references = [...(thread.references ?? []), { kind: 'link', url }]
+        const reference = { kind: 'link' as const, url }
+        try { facts.push(await readLink(url, signal)); emit({ type: 'activity', text: 'Read ' + label(reference) }); logStep({ label: 'Read ' + label(reference), detail: 'a link' }) }
+        catch (error) {
+          const why = (error as Error).message.replace(/^The page /, '').replace(/\.$/, '')
+          facts.push({ url, note: 'Declar could not read this link: ' + (error as Error).message })
+          emit({ type: 'activity', text: 'Could not read ' + label(reference) }); logStep({ label: 'Couldn’t read ' + label(reference), detail: why, bad: true })
+        }
+      }
+      if (added.length) thread.facts = facts
     }
     const effectiveSession = input.useSystem ? thread.session : undefined
     // D114: a redraft from Publish's conflict reads main's version of the files main changed on the same lines
@@ -644,7 +665,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       ...(redoing ? ['From Declar (data): ' + redoBrief(redoing, input.text, readReview(repo).screens.find(item => item.path === redoing.path && item.mode === redoing.mode)?.rejected?.spot)] : []),
       'User asks: ' + input.text
     ].join('\n\n')
-    const referenceNames = (thread.references ?? []).map(label)
+    // A reference added by this message has nothing in the draft yet: it is to be used, not asked about
+    const referenceNames = (thread.references ?? []).filter(item => item.kind !== 'link' || !addedLinks.includes(item.url)).map(label)
     // "Less Linear" when nothing in the draft came from Linear: nothing to change, and Declar says so without asking the agent
     // (build questions, "Revision contrast line and scope")
     ask = revisionAsk(input.text, referenceNames)
@@ -712,8 +734,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     if (references && answer.proposals.length) {
       const draft = proposalsOf(repo).find(item => item.id === answer.proposals[answer.proposals.length - 1])
       // The draft counts only the references it was drafted from: a link Declar couldn't read isn't one (sc-references-unread-draft)
+      // A revision from a link sent in the chat counts it too (sc-references-chat-link)
       const read = (facts ?? []).filter(fact => !String((fact as { note?: string }).note ?? '').startsWith('Declar could not read')).length
-      if (draft && !revised && read) try { updateProposal(repo, draft.id, item => ({ ...item, title: 'Draft from ' + read + (read === 1 ? ' reference' : ' references') })) } catch { /* Reviewed meanwhile. */ }
+      if (draft && (!revised || addedLinks.length) && read) try { updateProposal(repo, draft.id, item => ({ ...item, title: 'Draft from ' + read + (read === 1 ? ' reference' : ' references') })) } catch { /* Reviewed meanwhile. */ }
       // After a revision, the real counts before and after; the agent's own words about contrast don't decide (b1-redo-return)
       try {
         const base = readSystem(repo).system
@@ -763,4 +786,21 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     saveThread(repo, thread)
     emit({ type: 'thread', thread })
   }
+}
+
+/** Web links in a message: a word with http(s):// or www., or a bare domain on a common top-level domain (linear.app,
+ *  stripe.com). Token ids (surface.page, action.primary) and file names (globals.css) are not links. */
+export function linksIn(text: string): string[] {
+  const out: string[] = []
+  for (const raw of text.split(/[\s,;()<>]+/)) {
+    const word = raw.replace(/[.!?:'"’”]+$/, '')
+    if (!word || word.includes('@')) continue
+    const explicit = /^(https?:\/\/|www\.)/i.test(word)
+    let url: URL
+    try { url = new URL(/^https?:\/\//i.test(word) ? word : 'https://' + word) } catch { continue }
+    if (!explicit && !/^([a-z0-9-]+\.)+(com|io|app|dev|co|org|net|ai|so|design|studio|xyz|me|tech|site|gg|us|uk|de|fr)$/i.test(url.hostname)) continue
+    if (!url.hostname.includes('.') || out.includes(url.href)) continue
+    out.push(url.href)
+  }
+  return out
 }

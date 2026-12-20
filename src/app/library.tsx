@@ -133,7 +133,10 @@ export function turnExtras({ workspace, onAnswer, onNext, publish }: {
   return (message: TurnShown, where: 'before' | 'after'): ReactNode => {
     if (where === 'before') return message.steps?.length ? <ul className="d-steps">{message.steps.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul> : null
     const question = message.question
-    const next = message.next?.filter(item => item.action !== 'publish' || publish)
+    // Apply and Undo revision go once the change they act on is no longer pending (journey sims round 4, Maya: they stayed after
+    // the change was applied from its page)
+    const settled = !!message.proposals?.length && !message.proposals.some(id => workspace.proposals.find(item => item.id === id)?.status === 'pending')
+    const next = message.next?.filter(item => (item.action !== 'publish' || publish) && !(settled && (item.action === 'apply' || item.action === 'undo-revision')))
     const lead = message.next?.[0]?.action
     return <>
       {question && <QuestionCard workspace={workspace} question={question} onAnswer={onAnswer} asked={message.asked} />}
