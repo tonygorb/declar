@@ -149,6 +149,13 @@ try {
       expect(/333E66/i.test(await valueIn()), at('sc-entry-saved: the row shows the new value, ' + JSON.stringify(await valueIn())))
       const listed = await (await fetch(url + '/api/workspace/' + id + '/publish')).json()
       expect(listed.title === 'action.soft in Dark' && listed.proposals.length === 1, at('sc-entry-publish: Publish lists the saved edit, ' + JSON.stringify([listed.title, listed.proposals.length])))
+      // D126 C2 (sc-d126-c2-hand-edit): the hand edit is also an applied line in Changes, titled by its token, so it can be seen and reverted
+      step = 'sc-d126-c2-hand-edit'
+      const changes = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+      await changes.goto(url + '/#/p/' + id + '/changes'); await changes.locator('.chl').first().waitFor()
+      const line = (await changes.locator('.chl', { hasText: 'action.soft in Dark' }).first().innerText()).replace(/\s+/g, ' ').trim()
+      expect(/^action\.soft in Dark action\.soft · Dark Tester · just now Applied · version \d+$/.test(line), at('the hand edit is an applied line in Changes, ' + JSON.stringify(line)))
+      await changes.close()
       await toastLine.getByRole('button', { name: 'Undo' }).click()
       await page.waitForTimeout(1200)
       expect(/2C3555/i.test(await valueIn()) && !/333E66/i.test(await valueIn()), at('sc-entry-saved: Undo puts the value back, ' + JSON.stringify(await valueIn())))
