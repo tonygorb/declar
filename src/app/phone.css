@@ -253,3 +253,5 @@
 .phone .pfw > .pf > .pi { grid-row: 1; } .phone .pfw > .pf > b { grid-column: 2; grid-row: 1; }
 .phone .pfw > .pf > small { grid-column: 2 / 4; grid-row: 2; white-space: normal; overflow: visible; text-overflow: clip; }
 .phone .pfw > .pf > :is(.cv, button) { grid-column: 3; grid-row: 1; }
+/* The area pill and its views never cut: under 360 the views go to their own row under the pill */
+@media (max-width: 359px) { .phone .d-pbar { flex-wrap: wrap; height: auto; row-gap: var(--space-1-5); padding-block: var(--space-1); } .phone .d-ptabs > a { flex: none; } }
