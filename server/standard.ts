@@ -6,7 +6,7 @@ import type { Repo } from '../shared/workspace.ts'
 import { declaredOf, fontsOf, readStandard, type Standard } from '../shared/standard.ts'
 import { sources } from './adopt.ts'
 import { draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
-import { colorRolesDraft, type ColorQuestion } from '../shared/color-roles.ts'
+import { colorRolesDraft, type ColorQuestion, type CleanupInput } from '../shared/color-roles.ts'
 import { copiesOf, measureMess, placesOf, type Place } from '../shared/mess.ts'
 
 export type FoundComponent = { name: string; file: string; parts: number; variants?: number; sizes?: number; importedIn: number
@@ -139,6 +139,13 @@ export function handWrittenOf(repo: Repo) {
   }
 }
 
+/** D124: the code writes its styles by hand when a color is typed out, a pixel text size is used, or a button look is copied,
+ *  3 times or more (the rule a color or size used once or twice stays as written) */
+export function writesByHand(repo: Repo) {
+  const read = handWrittenOf(repo)
+  return read.literals.some(l => l.uses >= 3) || read.textSizes.some(z => z.uses >= 3) || read.buttons.copies.length > 0
+}
+
 /** The stylesheet a new token's lines go in: components.json's tailwind.css, or the one with @theme inline, or the one with :root */
 export function stylesheetOf(repo: Repo, files: { path: string; text: string }[]) {
   let named: string | undefined
@@ -148,7 +155,7 @@ export function stylesheetOf(repo: Repo, files: { path: string; text: string }[]
 }
 
 /** "Make tokens from them" (sc-std-change): the agent's role names as one change, or that change revised (same id) */
-export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string }, author: string, calls?: string[]) {
+export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string } & CleanupInput, author: string, calls?: string[]) {
   const files = sources(repo)
   const read = standardOf(repo)
   const colors = read.parts.find(p => p.part === 'Color')!.groups.flatMap(g => g.values)

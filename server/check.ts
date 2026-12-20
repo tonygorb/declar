@@ -9,7 +9,8 @@ import { chosenLabel, codeValues, fixFor, matchNote, missingSources, type Area, 
 import { appliedLine, checkedLine, checkReply, fixAllTurn, keepSizesTurn, runCheckSteps as runSteps, draftedLine, retried, type CheckEvent, type CheckRun } from '../shared/check-run.ts'
 import { versionOf, type Repo, type Thread } from '../shared/workspace.ts'
 import { approveAll } from './review.ts'
-import { afterImportApplied, answerImport, importRun, sources } from './adopt.ts'
+import { afterImportApplied, answerImport, importRun, markCleanup, sources } from './adopt.ts'
+import { writesByHand } from './standard.ts'
 import { draftProposal, getSettings, readData, readSystem, saveThread, threads, workspace, writeData } from './store.ts'
 
 export type { CheckEvent, CheckRun } from '../shared/check-run.ts'
@@ -188,4 +189,6 @@ export function checkAfterImport(repo: Repo, id: string) {
   if (last < 0) return
   messages[last] = { ...messages[last], text: messages[last].text + '\n\n' + line, next }
   saveThread(repo, { ...thread, messages })
+  // D124 (sc-clean-report): an app whose code writes its styles by hand gets the cleanup next, from Declar's agent
+  if (fromCode && !imported.cleanup && writesByHand(repo)) markCleanup(repo, 'due')
 }

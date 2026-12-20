@@ -27,7 +27,7 @@ type Step = { text: string; at: number }
 /** A turn sent as a typed one is, that Declar answers itself rather than an agent: Check and Check again (16 Dec 12:34).
  *  into: the conversation it goes in (none: a new one); work: runs it, tells its steps, and gives back the saved conversation */
 export type LocalTurn = { into?: Thread; work: (update: (event: ComposerEvent) => void, signal: AbortSignal) => Promise<Thread | undefined> }
-type Run = { text: string; live: string; steps: Step[]; log: TurnStep[]; started: number; error?: string; stopped?: boolean; references?: Reference[]; items?: Shown[]; drafted: string[] }
+type Run = { text: string; live: string; steps: Step[]; log: TurnStep[]; started: number; error?: string; stopped?: boolean; references?: Reference[]; items?: Shown[]; drafted: string[]; /** A turn Declar starts itself (D124's cleanup): no words of the person's */ own?: true }
 
 // onEnd: how each run ended, so the page can open the change it drafted (D069)
 export function useConversation(workspace: Workspace | undefined, provider: Provider, refresh: () => void, onEnd?: (end: RunEnd) => void) {
@@ -36,7 +36,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   const [list, setList] = useState<Thread[]>([])
   const [thread, setThread] = useState<Thread>()
   const [run, setRun] = useState<Run>()
-  const [last, setLast] = useState<{ seconds: number; steps: Step[]; thread: string; error?: string; stopped?: boolean; text?: string; live?: string; items?: Shown[]; /** The changes the run drafted */ drafted?: string[] }>()
+  const [last, setLast] = useState<{ seconds: number; steps: Step[]; thread: string; error?: string; stopped?: boolean; text?: string; live?: string; items?: Shown[]; /** The changes the run drafted */ drafted?: string[]; own?: true }>()
   const [engine, setEngine] = useState<Provider>(provider)
   const [loaded, setLoaded] = useState('')
   const active = useRef<AbortController | null>(null)
@@ -68,15 +68,15 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   // provider: the agent just picked for this message (D068), before the picked one reaches state
   // apart: a conversation of its own, so its draft is never folded into another's (a Check finding handed to Declar)
   // images: screenshots attached in the composer, as Declar measured them (D101)
-  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider, apart?: boolean, images?: (Extract<Reference, { kind: 'image' }> & { data?: string })[], redo?: string, items?: Shown[], local?: LocalTurn, described?: boolean) => {
+  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider, apart?: boolean, images?: (Extract<Reference, { kind: 'image' }> & { data?: string })[], redo?: string, items?: Shown[], local?: LocalTurn, described?: boolean, /** D124: the import's conversation, where Declar's agent runs the cleanup as its own turn */ cleanup?: string) => {
     if (!repo || !text.trim() || active.current) return
     const controller = new AbortController()
     active.current = controller
     runRepo.current = repo
     const started = Date.now()
-    let current: Run = { text, live: '', steps: [], log: [], drafted: [], started, ...(references ? { references } : {}), ...(items ? { items } : {}) }
+    let current: Run = { text, live: '', steps: [], log: [], drafted: [], started, ...(references ? { references } : {}), ...(items ? { items } : {}), ...(cleanup ? { own: true as const } : {}) }
     const fresh = !!references || !!apart
-    let threadId = fresh ? '' : thread?.id || ''
+    let threadId = cleanup || (fresh ? '' : thread?.id || '')
     if (fresh) setThread(undefined)
     // A turn Declar answers itself (Check): the message goes into the conversation it belongs to, or a new one
     if (local) { threadId = local.into?.id || ''; setThread(local.into || undefined) }
@@ -92,12 +92,12 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
     }
     try {
       if (local) { const saved = await local.work(update, controller.signal); if (saved) { threadId = saved.id; setThread(saved); setList(list => [saved, ...list.filter(item => item.id !== saved.id)]) } if (controller.signal.aborted) current = { ...current, stopped: true } }
-      else await api.compose(repo, { thread: fresh ? undefined : thread?.id, provider: provider ?? engine, text, useSystem: true, context, ...(described ? { described } : {}), ...(references ? { references } : {}), ...(items ? { items } : {}), ...(images?.length ? { images } : {}), ...(redo ? { redo } : {}) }, update, controller.signal)
+      else await api.compose(repo, { thread: cleanup || (fresh ? undefined : thread?.id), provider: provider ?? engine, text, useSystem: true, context, ...(described ? { described } : {}), ...(cleanup ? { cleanup: true } : {}), ...(references ? { references } : {}), ...(items ? { items } : {}), ...(images?.length ? { images } : {}), ...(redo ? { redo } : {}) }, update, controller.signal)
     }
     catch (issue) { current = controller.signal.aborted ? { ...current, stopped: true } : { ...current, error: (issue as Error).message } }
     finally {
       active.current = null
-      setLast({ seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), steps: current.steps, thread: threadId, error: current.error, stopped: current.stopped, text: current.text, live: current.live, items: current.items, drafted: current.drafted })
+      setLast({ seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), steps: current.steps, thread: threadId, error: current.error, stopped: current.stopped, text: current.text, live: current.live, items: current.items, drafted: current.drafted, ...(current.own ? { own: true as const } : {}) })
       setRun(undefined)
       refresh()
       ended.current?.({ repo, thread: threadId, drafted: current.drafted, stopped: current.stopped, error: current.error, ...(redo ? { redo } : {}) })
@@ -258,7 +258,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     </div>
   })
   if (run) {
-    if (!messages.length || messages[messages.length - 1].role !== 'user' || messages[messages.length - 1].text !== run.text) turns.push(<div className="d-you" key="run-you">{run.items ? <ShownItems items={run.items} /> : <Linked text={run.text} links={referenceLinks(run.references ?? thread?.references)} />}</div>)
+    if (!run.own && (!messages.length || messages[messages.length - 1].role !== 'user' || messages[messages.length - 1].text !== run.text)) turns.push(<div className="d-you" key="run-you">{run.items ? <ShownItems items={run.items} /> : <Linked text={run.text} links={referenceLinks(run.references ?? thread?.references)} />}</div>)
     turns.push(<div className="d-turn" key="run">
       <div className="d-meta"><Mark /><b>Declar</b><Elapsed since={run.started} /></div>
       {run.log.length > 0 && <ul className="d-steps">{run.log.map((step, i) => <li key={i}><Icon name={step.bad ? 'x-circle' : 'check'} size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}
@@ -267,7 +267,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       {run.live && <div className="d-ans"><Reply text={run.live} system={system ?? workspace.system} /></div>}
     </div>)
   } else if (last && (last.error || last.stopped) && !(thread && last.thread === thread.id && messages.length && messages[messages.length - 1].role === 'assistant')) {
-    turns.push(<div className="d-you" key="last-you">{last.items ? <ShownItems items={last.items} /> : <Linked text={last.text ?? ''} links={referenceLinks(thread?.references)} />}</div>)
+    if (!last.own) turns.push(<div className="d-you" key="last-you">{last.items ? <ShownItems items={last.items} /> : <Linked text={last.text ?? ''} links={referenceLinks(thread?.references)} />}</div>)
     turns.push(<div className="d-turn" key="last">
       <div className="d-meta"><Mark /><b>Declar</b></div>
       {last.live && !failed && <div className="d-ans"><Reply text={last.live} system={system ?? workspace.system} /></div>}

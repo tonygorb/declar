@@ -1,5 +1,5 @@
 import { finishRedo, failRedo, redoBrief } from './redo.ts'
-import { importRun, update } from './adopt.ts'
+import { importRun, markCleanup, update } from './adopt.ts'
 import { readReview } from './review.ts'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -17,6 +17,7 @@ import { providers, seesImages, type ChatMessage, type ComposerEvent, type Conne
 import { pagesOf } from './pdf.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { fixDraftContrast, shareDraftValues } from '../shared/check.ts'
+import { lastCheck } from './check.ts'
 import { label, readLink } from './references.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
 import { closeProcess, command, jsonProcess } from './process.ts'
@@ -42,6 +43,8 @@ const inputSchema = z.object({
   useSystem: z.boolean().default(true),
   /** The first run's typed brief (sc-first-run-typed-draft): its draft is titled and offered as a references draft is */
   described: z.boolean().optional(),
+  /** D124 (sc-clean-report): Declar's own turn after an import from code, the health report and the one cleanup change */
+  cleanup: z.boolean().optional(),
   /** The first run's references, as the person's message shows them (each with its kind's mark) */
   items: shownSchema.optional(),
   // Start from references: the first turn carries them (links are read here; images arrive measured by the browser)
@@ -393,7 +396,7 @@ export function codexText(said: CodexSaid, method: string, p: any, streamed: boo
 // A finished call to a Declar tool, as any agent reports it: its line in "see what I did", the entry it read, the draft it made.
 // Every tool that drafts a change: the turn links it, so the chat shows the change and its Apply (journey sims round 4, Maya:
 // make_color_tokens drafted a change the turn didn't link, and she had to ask the agent to apply it)
-const draftingTools = ['propose_change', 'propose_token_import', 'make_color_tokens']
+const draftingTools = ['propose_change', 'propose_token_import', 'make_color_tokens', 'make_cleanup']
 function toolDone(emit: Emit, key: string, input: any, raw: unknown) {
   let result: any
   try { result = typeof raw === 'string' ? JSON.parse(raw) : raw } catch { /* not JSON: no step */ }
@@ -559,12 +562,23 @@ export function pickAgent(repo: Repo, id: string, provider: Provider) {
 // An agent that exits with an error: one sentence that names it and its exit code (sc-change-failed); what it printed stays out
 export const exitLine = (agent: string, code: number) => agent + ' stopped with an error (exit code ' + code + ')'
 
+/** D124 (sc-clean-report): what Declar asks its agent right after an import from code, as data, and how the report reads */
+const cleanupBrief = 'The person just imported this app\u2019s styles. Clean it up: call read_hand_written, and read_code_only with part Color, then make_cleanup once. '
+  + 'Then reply with a short health report, in these lines: "Read <app>." and one sentence on how it is built (it looks consistent, but most of it is written by hand underneath, so each new screen makes its values and buttons up again), only when that is true; '
+  + '**Colors.** how many tokens, how many more Tailwind colors the classes add and how often they are used, and any color of the app\u2019s own typed out, with how many times; '
+  + '**Text.** how many sizes, and how many are one-off pixel sizes with an example and how often they are used; '
+  + '**Components.** how often the app\u2019s Button is used, how many more buttons are built by hand, and how many of those are copies of how many looks, with one example; '
+  + 'one line on the colors that are content, left alone; and last, "I drafted one change to clean it up. Nothing on your screens moves." Use only the numbers the tools gave.'
 export async function compose(repo: Repo, body: unknown, emit: Emit, disconnected: AbortSignal, brief?: string) {
   const input = inputSchema.parse(body)
   const source = readSystem(repo)
   const existing = threads(repo).find(thread => thread.id === input.thread)
   const references = !!input.references || existing?.kind === 'references'
   const described = !references && (!!input.described || existing?.kind === 'described')
+  // D124: the cleanup is Declar's own turn in the import's conversation; its report becomes the import's reply
+  const cleanup = !!input.cleanup && !!existing
+  brief ??= cleanup ? cleanupBrief : undefined
+  if (cleanup) markCleanup(repo, 'started')
   // A new project has no system file yet; a references draft is what creates it, so it is the one thing that may start without one.
   // A move-in change in an app with tokens only in its CSS is the one other turn that may run before the system file exists
   if (!source.initialized && !references && existing?.kind !== 'move-in') throw new Error('Create a design system before asking an agent.')
@@ -779,6 +793,11 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     if (answer.proposals.length && revised && !redoing) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }]
     else if (references && answer.proposals.length) answer.next = draftNexts
     // A first-run brief's draft reads as a references draft does (sc-first-run-typed-draft): its own title, Apply and the redos
+    else if (cleanup && answer.proposals.length) {
+      let findings = 0
+      try { findings = lastCheck(repo)?.findings.length ?? 0 } catch { /* no Check yet */ }
+      answer.next = [{ icon: 'sparkle', label: 'Review the cleanup', action: 'review:' + answer.proposals[answer.proposals.length - 1] }, ...(findings ? [{ icon: 'list-checks', label: 'See findings', action: 'findings' }] : [])]
+    }
     else if (described && answer.proposals.length) {
       const draft = answer.proposals[answer.proposals.length - 1]
       if (!thread.messages.slice(0, -1).some(message => message.proposals?.includes(draft))) try { updateProposal(repo, draft, item => ({ ...item, title: 'Draft from your description', origin: { kind: 'described', thread: thread.id } })) } catch { /* Reviewed meanwhile. */ }
@@ -811,7 +830,11 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     answer.seconds = Math.max(1, Math.round((Date.now() - started) / 1000))
     answer.at = new Date().toISOString() // when the run ended, for Settings › Usage's runs
     for (const message of thread.messages) if (message.next) message.next = undefined
-    thread.messages.push(answer.next ? answer : { ...answer, next: undefined })
+    // D124: the report that drafted the cleanup is the import's reply, in its place (sc-clean-report); one that failed or drafted
+    // nothing follows the import's reply, which keeps Check's line
+    const replaced = cleanup && !answer.error && answer.proposals.length ? thread.messages.map(m => m.role).lastIndexOf('assistant') : -1
+    if (replaced >= 0 && !thread.messages[replaced].proposals?.length) thread.messages[replaced] = { ...answer, seconds: (thread.messages[replaced].seconds ?? 0) + answer.seconds }
+    else thread.messages.push(answer.next ? answer : { ...answer, next: undefined })
     saveThread(repo, thread)
     emit({ type: 'thread', thread })
   }

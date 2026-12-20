@@ -45,6 +45,16 @@ export const toolSpecs = [
   { name: 'revise_change', description: 'Replace the contents of a draft you made that is still waiting for review (its id from propose_change or list_changes), with the whole revised draft in the same shape as propose_change. The person sees one change, revised. Nothing is applied.', input: proposalInput.extend({ id: z.string().max(80) }) },
   { name: 'run_check', description: 'Run Declar\u2019s Check on the repo: hard-coded values that should use a token, contrast failures, unused and duplicate tokens, components whose source is gone. Returns the findings with where they are. Read-only; the person sees the same results in Declar.', input: z.object({}) },
   // D124 (sc-clean-report): the hand-written half of a cleanup, listed with file and line for the agent to judge
+  // D124 (sc-clean-change): clean up an app written by hand, as one change: names for what is typed out, the pixel text sizes, and
+  // the copies of one look merged onto the app's own component, each copy edited by the agent
+  { name: 'make_cleanup', description: 'Clean up an app whose code writes its styles by hand, as one change for the person to review (read read_hand_written and read_code_only with part Color first). colors: Tailwind palette colors used 3 or more times, named by role, as make_color_tokens. typed: colors typed out as hex (#9BDF26) that are the app\u2019s own, named by role, with their uses in a few words and files to leave as they are (an email template: mail apps can\u2019t read tokens); content colors (device models, presets, avatars, logos of other brands) are left out and said in note. sizes: pixel text size classes used 3 or more times (text-[11px]) named by what they are for (caption). questions: a color used two ways, or sizes that may be one size, in one sentence; the change can\u2019t be applied until each is answered. copies: each look built by hand in more than one place (read_hand_written copies) that the app\u2019s own component already covers, or covers with one new variant: title, where in a few words (6 copies in 3 share pages), into (Button, new variant pill), and one edit per copy { path, line, before, after } where before is the exact lines as they read now; component: the edits to the component itself, by file, with what they add (one new variant, pill) and how much (+1 variant). Leave parts of pages alone. Values stay exact, so nothing moves on screen. Declar writes the tokens, the stylesheet lines and every class and typed color that reads them. note: one short paragraph of what was left alone and why, in plain words.', input: z.object({
+    colors: z.array(z.object({ value: z.string().max(40), name: z.string().max(60) })).max(200).default([]),
+    typed: z.array(z.object({ value: z.string().max(12), name: z.string().max(60), uses: z.string().max(200), keep: z.array(z.string().max(500)).max(50).optional() })).max(100).default([]),
+    sizes: z.array(z.object({ value: z.string().max(40), name: z.string().max(60) })).max(50).default([]),
+    questions: z.array(z.object({ value: z.string().max(60), text: z.string().max(400), sizes: z.array(z.string().max(40)).max(20).optional() })).max(50).default([]),
+    copies: z.array(z.object({ title: z.string().max(80), where: z.string().max(120), into: z.string().max(120), edits: z.array(z.object({ path: z.string().max(500), line: z.number().int().min(1), before: z.string().max(4000), after: z.string().max(4000) })).min(1).max(200) })).max(50).default([]),
+    component: z.array(z.object({ path: z.string().max(500), what: z.string().max(120), unit: z.string().max(40), edits: z.array(z.object({ line: z.number().int().min(1), before: z.string().max(4000), after: z.string().max(4000) })).min(1).max(50) })).max(20).default([]),
+    note: z.string().max(1200).optional(), id: z.string().max(80).optional() }) },
   { name: 'read_hand_written', description: 'Read what the app’s code writes by hand instead of using the system: color literals (hex, rgb, oklch) by value, with how many times and where; one-off text sizes (text-[11px]); how often the app’s own components are used; and the hand-built buttons and inputs, with every look written letter for letter in more than one place (copies), with file and line. Declar only lists: you judge which literals are content (product images, device materials, presets, avatars, a third party’s logo, an email template) and leave those alone, and which copies are really one component. Read-only.', input: z.object({}) }] as const
 
 // The move-in tools work on a change Declar itself drafted, so only Declar's own agent gets them; an outside agent's `declar mcp`
@@ -146,6 +156,14 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     case 'export_system': return { revision, contents: exportSystem[toolSpecs[2].input.parse(data).format](system) }
     case 'propose_change': return propose(data)
     case 'read_hand_written': return handWrittenOf(repo)
+    case 'make_cleanup': {
+      if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only.')
+      const { colors, ...input } = toolSpecs.find(tool => tool.name === 'make_cleanup')!.input.parse(data) as Parameters<typeof makeColorTokens>[1] & { colors: { value: string; name: string }[] }
+      const proposal = makeColorTokens(repo, { ...input, names: colors, title: 'Clean up ' + repo.name }, context.author || 'External agent', context.origin?.kind === 'agent' ? context.origin.calls : undefined)
+      context.onProposal?.(proposal.id)
+      const o = proposal.origin as { roles: unknown[]; questions: unknown[]; sizes?: unknown[]; copies?: unknown[] }
+      return { id: proposal.id, title: proposal.title, status: proposal.status, roles: o.roles.length, sizes: o.sizes?.length ?? 0, copies: o.copies?.length ?? 0, questions: o.questions.length }
+    }
     case 'read_code_only': {
       const part = toolSpecs.find(tool => tool.name === 'read_code_only')!.input.parse(data).part as string
       const reading = standardOf(repo).parts.find(p => p.part === part)
@@ -392,6 +410,7 @@ export function stepOf(name: string, input: any, result: any): TurnStep | undefi
     case 'read_styles': return { label: 'Read the styles of ' + String(input?.id ?? '').slice(0, 40), detail: result.sheets?.length ? result.sheets.map((sheet: { file: string }) => sheet.file).join(', ') : 'no rule found' }
     case 'propose_change': case 'propose_token_import': return { label: 'Drafted 1 change', detail: 'pending' }
     case 'read_code_only': return { label: 'Read ' + String(input?.part ?? '').toLowerCase() + ' in the code only', detail: (result.groups ?? []).map((g: { title: string; values: unknown[] }) => g.values.length + ' ' + g.title.toLowerCase().replace(/ in the code( only)?$/, '')).join(', ') }
+    case 'make_cleanup': return { label: input?.id ? 'Revised the cleanup' : 'Drafted 1 change', detail: [(result.roles ?? 0) + ' colors', (result.sizes ?? 0) + ' sizes', (result.copies ?? 0) + ' copies merged', ...(result.questions ? [result.questions + ' questions'] : [])].join(', ') }
     case 'make_color_tokens': return { label: input?.id ? 'Revised the colors change' : 'Drafted 1 change', detail: (result.roles ?? 0) + ' roles' + (result.questions ? ', ' + result.questions + ' questions' : '') }
     case 'propose_pairs': return { label: 'Paired by use', detail: (result.paired?.length ?? 0) + ' pair' + (result.paired?.length === 1 ? '' : 's') }
     case 'read_rename_uses': return { label: 'Read the uses of ' + String(input?.pair ?? '').slice(0, 40), detail: (result.files ?? []).map((file: { path: string }) => file.path).join(', ') }

@@ -49,7 +49,9 @@ if (mcp && prLine) {
   out({ type: 'result', is_error: !!result.isError, result: result.isError ? result.content[0].text : 'Done. Publish adds that to pull request #' + noted.pullRequest + '’s description; the code doesn’t change.', session_id: session })
   process.exit(0)
 }
-const brief = JSON.parse(/From Declar \(data\): (.*)/.exec(prompt)?.[1] || 'null')
+const brief = (() => { try { return JSON.parse(/From Declar \(data\): (.*)/.exec(prompt)?.[1] || 'null') } catch { return null } })()
+// D124 (sc-clean-report): after an import from code, the cleanup: reads what is written by hand, drafts one change, reports
+if (mcp && /^Clean up /.test(asks)) { await cleanUp(); process.exit(0) }
 if (mcp && brief?.appUnpaired) { await pairByUse(); process.exit(0) }
 if (mcp && brief?.rename) { await renameUses(); process.exit(0) }
 // FAKE_CLAUDE_ASK: an agent that asks back instead of drafting; FAKE_CLAUDE_FAIL: one that stops before it finishes
@@ -294,3 +296,40 @@ const answer = result.isError ? text : 'A draft, shown on the right as one chang
 if (process.env.FAKE_CLAUDE_RETRY) say(answer)
 out({ type: 'result', is_error: !!result.isError, result: answer, session_id: session })
 await client.close()
+
+// D124: names the most typed-out color brand and the most used pixel size caption, merges the first copied button look onto
+// Button (one edit per copy, read from the repo), then writes the health report from the numbers the tools gave
+async function cleanUp() {
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const repo = mcp.args[mcp.args.indexOf('--repo') + 1]
+  const client = new Client({ name: 'fake-claude', version: '0' })
+  await client.connect(new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...process.env } }))
+  let n = 0
+  const call = async (name, input) => {
+    const id = 't' + ++n
+    out({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'mcp__declar__' + name, input }] } })
+    const result = await client.callTool({ name, arguments: input })
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: !!result.isError, content: result.content[0].text }] } })
+    return { error: result.isError ? result.content[0].text : '', data: result.isError ? undefined : JSON.parse(result.content[0].text) }
+  }
+  const read = (await call('read_hand_written', {})).data
+  const literal = read.literals.find(l => l.uses >= 3), size = read.textSizes.find(z => z.uses >= 3), copy = read.buttons.copies[0]
+  const lineOf = place => { const [file, line] = place.split(':'); return { path: file, line: Number(line), before: readFileSync(join(repo, file), 'utf8').split(/\r?\n/)[Number(line) - 1] } }
+  const edits = copy ? copy.places.map(lineOf).map(e => ({ ...e, after: e.before.replace(/<(button|a)\b[^>]*?className="[^"]*"/, '<Button variant="pill"').replace(/<\/(button|a)>/, '</Button>') })) : []
+  const input = {
+    ...(literal ? { typed: [{ value: literal.value, name: 'brand', uses: 'logo and pill' }] } : {}),
+    ...(size ? { sizes: [{ value: size.cls, name: 'caption' }] } : {}),
+    ...(copy ? { copies: [{ title: 'Made with pill', where: copy.count + ' copies', into: 'Button, new variant pill', edits }] } : {}),
+    note: 'Content colors stay as they are.'
+  }
+  const made = await call('make_cleanup', input)
+  await client.close()
+  const said = made.error ? 'FAKE ERROR ' + made.error : 'Read the app. It looks consistent, but most of it is written by hand underneath, so each new screen makes its values and buttons up again.\n\n'
+    + (literal ? '**Colors.** Your logo’s color, ' + literal.value.toUpperCase() + ', is typed out ' + literal.uses + ' times.\n\n' : '')
+    + (size ? '**Text.** ' + size.cls + ' is used ' + size.uses + ' times.\n\n' : '')
+    + (copy ? '**Components.** ' + read.buttons.handBuilt + ' buttons are built by hand; ' + copy.count + ' are copies of one look.\n\n' : '')
+    + 'I drafted one change to clean it up. Nothing on your screens moves.'
+  out({ type: 'stream_event', event: { delta: { type: 'text_delta', text: said } } })
+  out({ type: 'result', is_error: false, result: said, session_id: session })
+}

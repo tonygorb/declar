@@ -27,7 +27,7 @@ process.env.PATH = bin + ':' + fileURLToPath(new URL('./fixtures/bin', import.me
 const store = await import('../server/store.ts')
 const agents = await import('../server/agents.ts')
 const cli = fileURLToPath(new URL('../server/cli.ts', import.meta.url))
-const tools = ['search_system', 'read_entry', 'export_system', 'propose_change', 'propose_token_import', 'measure_contrast', 'read_source', 'read_styles', 'read_code_only', 'make_color_tokens', 'list_changes', 'revise_change', 'run_check', 'read_hand_written']
+const tools = ['search_system', 'read_entry', 'export_system', 'propose_change', 'propose_token_import', 'measure_contrast', 'read_source', 'read_styles', 'read_code_only', 'make_color_tokens', 'list_changes', 'revise_change', 'run_check', 'make_cleanup', 'read_hand_written']
 
 const path = join(root, 'app')
 mkdirSync(path)

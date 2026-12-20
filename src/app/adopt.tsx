@@ -565,6 +565,8 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
   const { run, detail } = state
   const [error, setError] = useState('')
   const repo = workspace.repo.id
+  // On a phone the head has no actions: they are in the change's bar, as every phone change page (PageHead)
+  const compact = useCompact()
   if (!run || !detail) return <div className="body" />
   const open = run.questions.filter(q => !q.answer)
   const c = detail.counts
@@ -618,6 +620,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
         </div></section>}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
+    {compact && acts && <ChangeBar>{acts}</ChangeBar>}
   </>
   return <>
     <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={wroteNote(proposal)} acts={acts || undefined} />
@@ -644,6 +647,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
         </div></section>}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
+    {compact && acts && <ChangeBar>{acts}</ChangeBar>}
   </>
 }
 

@@ -510,6 +510,11 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 @media (min-width: 768px) and (max-width: 1119px) { .std .ovg2 { grid-template-columns: repeat(3, minmax(0,1fr)); } }
 .std .cwhy { font: var(--type-body); margin: 0; max-width: 620px; }
 .std .sl > div.q { grid-template-columns: 200px minmax(0,1fr); }
+/* D124 Clean up (sc-clean-change): a wider value column, the note on what was left alone, and one copy's diff */
+@media (min-width: 768px) { .std.clean .sl > div:not(.q) { grid-template-columns: minmax(0,1fr) 360px 80px; } }
+.std .cnote { margin-top: var(--space-3); }
+.std .cnote p { font: var(--type-label); color: var(--ink-3); margin: 0; }
+.std .cdiff { margin-top: var(--space-3); }
 .std .sl > div.q small { white-space: normal; }
 @media (max-width: 767px) { .std .sl > div.q { grid-template-columns: minmax(0,1fr); } }
 /* D118 sc-std-components: where the components came from, and a tile no captured screen shows */

@@ -347,7 +347,7 @@ export type ImportRun = {
   /** Pages added by address (Add screen, D104): kept in the list, so Capture again captures them too, as Percy's list of pages */ added?: { path: string; name: string }[]
   /** Pages taken off Screens (sc-app-screen-menu): Capture again leaves them out; Undo puts their captures back */ removed?: { path: string; captures: Capture[]; added?: { path: string; name: string } }[]
   /** A JavaScript tokens package to read once the install the card asks for has run (D097) */ pending?: string
-  captures: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; questions: Question[]; changes: Change[]; summary: string; /** What the summary says, written out again when read */ facts?: SummaryFacts
+  captures: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; /** D124: the import is applied and the code writes its styles by hand: Declar's agent cleans it up next (sc-clean-report) */ cleanup?: 'due' | 'started'; questions: Question[]; changes: Change[]; summary: string; /** What the summary says, written out again when read */ facts?: SummaryFacts
   source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[]; /** Every file read, when there was more than one, and the file each token came from */ files?: string[]; from?: Record<string, string> }
 }
 const runFile = 'import.json'
@@ -355,6 +355,8 @@ const active = new Map<string, { abort: AbortController; app?: Running }>()
 // A run saved before D092 may hold a merge question: it's gone, and both values stay as they came in
 export const importRun = (repo: Repo) => { const run = readData<ImportRun | null>(repo, runFile, null); if (run) { run.questions = run.questions.filter(q => (q.kind as string) !== 'merge'); if (run.facts) run.summary = summaryText(run.facts) } return run }
 const save = (repo: Repo, run: ImportRun) => { writeData(repo, runFile, run); return run }
+/** D124: the cleanup after the import, due once Check has run and started when Declar's agent takes it */
+export function markCleanup(repo: Repo, cleanup: NonNullable<ImportRun['cleanup']>) { const run = importRun(repo); if (run) save(repo, { ...run, cleanup }) }
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 const home = (path: string) => process.env.HOME && path.startsWith(process.env.HOME + '/') ? '~' + path.slice(process.env.HOME.length) : path
 

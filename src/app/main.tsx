@@ -526,7 +526,9 @@ function App() {
     files.finish(); void refresh(); void conversation.reload(run.thread.id)
     go({ page: 'project', id: run.repo, area: 'changes', view: 'all', entry: run.proposal.id })
   }, [files, workspace, refresh, conversation])
-  const review = (id: string) => go({ page: 'project', id: projectId, area: 'changes', view: 'all', entry: id })
+  // On a phone the change opens on the Page tab: Review from the conversation otherwise left it unseen behind Conversation
+  // On a phone the change opens on the Page tab: Review from the conversation otherwise left it unseen behind Conversation
+  const review = (id: string) => { go({ page: 'project', id: projectId, area: 'changes', view: 'all', entry: id }); if (compact) setPhoneTab('page') }
   const reject = async (id: string) => { if (!workspace) return; setWorkspace(await api.decision(workspace.repo.id, id, 'reject')) }
   const undo = async (id: string) => { if (!workspace) return; setWorkspace(await changesApi.undo(workspace.repo.id, id)); void loadProjects() }
 
@@ -616,7 +618,11 @@ function App() {
       const decide = (id: string) => async (decision: 'apply' | 'reject') => { setWorkspace(await api.decision(workspace.repo.id, id, decision)); void loadProjects(); await checker.start(false); // The conversation the change came from, with its Applied reply, stays on (or comes back to) the left, never an empty one
         const list = await api.threads(workspace.repo.id)
         const from = list.find(item => item.messages.some(m => m.proposals?.includes(id))) ?? (imports.run?.proposal === id ? list.find(item => item.id === imports.run!.thread) : undefined)
-        const t = from ?? list.find(item => item.id === conversation.thread?.id); if (t) conversation.show(t) }
+        const t = from ?? list.find(item => item.id === conversation.thread?.id); if (t) conversation.show(t)
+        // D124 (sc-clean-report): an import from code whose code writes its styles by hand: Declar's agent cleans it up next, in
+        // the import's conversation, and its health report becomes the import's reply
+        if (decision === 'apply' && from && imports.run?.proposal === id && (await importApi.get(workspace.repo.id).catch(() => undefined))?.run?.cleanup === 'due')
+          void conversation.send('Clean up ' + workspace.repo.name + '’s code: names for what it writes by hand, and its copies merged onto its components, as one change.', [], undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, from.id) }
       const entry = route.area === 'changes' && route.entry ? workspace.proposals.find(p => p.id === route.entry) : undefined
       // The demo's composer: "Check the system", typed, runs Check as its button does (design answer 3)
       const demoSend: typeof conversation.send = (text, context, references, provider) => asksCheck(text) ? Promise.resolve(nextStep('check')) : conversation.send(text, context, references, provider)
@@ -695,7 +701,7 @@ function App() {
         <Conversation name={workspace.system.name || workspace.repo.name} color={color} menuOpen={overlay === 'project-menu'} onMenu={() => setOverlay(o => o === 'project-menu' ? '' : 'project-menu')}
           historyOpen={overlay === 'history'} onHistory={() => setOverlay(o => o === 'history' ? '' : 'history')} onNew={() => { conversation.fresh(); setFocus(f => f + 1) }}>
           {fileRun ? <ImportRunThread run={fileRun} /> : imports.run && conversation.thread?.id === imports.run.thread ? <ImportThread state={imports} workspace={workspace} shown={entry?.id} onReview={review} onReject={id => void reject(id)}
-            tail={(rest => rest.length ? <Thread state={{ ...conversation, thread: { ...conversation.thread!, messages: rest }, run: undefined, last: undefined }} workspace={workspace} onReview={review} onReject={id => void reject(id)} extra={extras} onToken={onEntry} /> : null)(afterImport(conversation.thread.messages, imports.run.proposal))} />
+            tail={(rest => rest.length || conversation.run?.own ? <Thread state={{ ...conversation, thread: { ...conversation.thread!, messages: rest }, run: conversation.run?.own ? conversation.run : undefined, last: conversation.last?.own ? conversation.last : undefined }} workspace={workspace} onReview={review} onReject={id => void reject(id)} extra={extras} onToken={onEntry} /> : null)(afterImport(conversation.thread.messages, imports.run.proposal))} />
           : imports.run?.recapture && conversation.thread?.id === imports.run.recapture.thread ? <><Thread state={conversation} workspace={workspace} shown={entry?.id} opener={first} onReview={review} onReject={id => void reject(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />
             <ImportThread state={imports} workspace={workspace} onReview={review} onReject={id => void reject(id)} again /></>
           : figmaFailed?.repo === workspace.repo.id && !conversation.busy && !conversation.thread?.messages.length ? <Thread state={{ ...conversation, run: undefined, last: undefined, thread: { id: 'figma-failed', title: '', provider: conversation.engine, created: '', messages: [{ role: 'user', text: '', items: figmaFailed.brought.items }, { role: 'assistant', text: '', error: true, proposals: [], sources: [] }] } as unknown as typeof conversation.thread }}

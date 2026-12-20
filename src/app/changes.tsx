@@ -229,22 +229,40 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const tracked = workspace?.proposals ?? []
   const version = applied ? versionOf(tracked, proposal.id) : (tracked.filter(p => p.status === 'applied' && p.base !== 'empty').length + 2)
   const colors = workspace ? Object.values(workspace.system.tokens).filter(t => t.type === 'color').length + (applied ? 0 : o.roles.length) : undefined
-  const sysLine = [version ? 'version ' + version : '', colors !== undefined ? plural(colors, 'color') : ''].filter(Boolean).join(' · ')
-  return <div className="std">
+  // D124 Clean up (sc-clean-change): names for what is typed out and the text sizes, and the copies merged onto a component
+  const clean = !!(o.sizes || o.copies)
+  const sizes = o.sizes ?? [], copies = o.copies ?? [], components = o.components ?? []
+  const own = new Set(components.map(c => c.path))
+  const others = files.filter(f => !own.has(f.id))
+  const into = [...new Set(copies.map(c => c.into.split(/[ ,]/)[0]))]
+  const added = [o.roles.length ? plural(o.roles.length, 'color') : '', sizes.length ? plural(sizes.length, 'text size') : ''].filter(Boolean).join(' and ')
+  const sysLine = clean ? [version ? 'version ' + version : '', added + ' added'].filter(Boolean).join(' · ') : [version ? 'version ' + version : '', colors !== undefined ? plural(colors, 'color') : ''].filter(Boolean).join(' · ')
+  const shown = clean ? code.find(c => c.kind === 'code' && !own.has(c.id) && c !== sheet && c.value?.edits.some(e => e.before.split('\n').length > 1 || /<[A-Z]/.test(e.after) && !/<[A-Z]/.test(e.before))) ?? others[0] : undefined
+  const edits = shown?.kind === 'code' && shown.value ? shown.value.edits : []
+  return <div className={cx('std', clean && 'clean')}>
     {!agent && <p className="cwhy">{proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')}</p>}
-    <h2 className="ovs">New tokens<small>{o.roles.length}</small></h2>
-    <div className="sl">{o.roles.map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{r.classes} classes</small></div>)}</div>
+    {o.roles.length > 0 && <><h2 className="ovs">{clean ? 'Colors' : 'New tokens'}<small>{o.roles.length}</small></h2>
+      <div className="sl">{o.roles.map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{r.typed ? plural(r.classes, 'place') : r.classes + ' classes'}</small></div>)}</div></>}
+    {sizes.length > 0 && <><h2 className="ovs">Text sizes<small>{sizes.length}</small></h2>
+      <div className="sl">{sizes.map(z => <div key={z.name}><span className="nm"><b>{z.name}</b></span><small>{z.value} · {z.px}</small><small className="u">{z.classes} classes</small></div>)}</div></>}
     {(o.questions.length > 0 || kept.length > 0) && <><h2 className="ovs">{o.questions.length ? 'Questions' : 'Kept as classes'}<small>{o.questions.length || kept.length}</small></h2>
-      {o.questions.length ? <div className="sl">{o.questions.map(q => <div className="q" key={q.value}><span className="nm">{sw(q.css)}<b>{q.value}</b></span><small>{q.text}</small></div>)}</div>
+      {o.questions.length ? <div className="sl">{o.questions.map(q => <div className="q" key={q.value}><span className="nm">{q.css && sw(q.css)}<b>{q.value}</b></span><small>{q.text}</small></div>)}</div>
         : <div className="sl">{kept.map(k => <div key={k}><span className="nm"><b>{k}</b></span><small>stays a class</small><small className="u" /></div>)}</div>}</>}
     {o.stay.length - kept.length > 0 && <><h2 className="ovs">Stay classes<small>{o.stay.length - kept.length}</small></h2>
       <p className="gnote">{o.stay.filter(s => !kept.includes(s)).join(', ')}. Each is used once or twice, in one place; Check lists them.</p></>}
+    {copies.length > 0 && <><h2 className="ovs">Copies merged<small>{plural(copies.reduce((n, c) => n + c.places, 0), 'place')}</small></h2>
+      <div className="sl">{copies.map(c => <div key={c.title}><span className="nm"><Icon name="copy" size={14} /><b>{c.title}</b></span><small title={c.where + ' → ' + c.into}>{c.where} → {c.into}</small><small className="u">{plural(c.places, 'place')}</small></div>)}</div></>}
+    {o.note && <div className="cnote"><p>{o.note}</p></div>}
     <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(files.length + 2, 'file')}</small></h2>
     <div className="sl">
-      <div><span className="nm"><Icon name="file-code" size={14} /><b>.declar/system.json</b></span><small>{sysLine}</small><small className="u">+{o.roles.length} tokens</small></div>
+      <div><span className="nm"><Icon name="file-code" size={14} /><b>.declar/system.json</b></span><small>{sysLine}</small><small className="u">+{o.roles.length + sizes.length} tokens</small></div>
       {sheet && <div><span className="nm"><Icon name="file-css" size={14} /><b>{sheet.id}</b></span><small>:root, .dark and @theme inline</small><small className="u">+{lines} lines</small></div>}
-      <div><span className="nm"><Icon name="file-code" size={14} /><b>{plural(files.length, 'file')}</b></span><small>text-{o.roles[0]?.value} → text-{o.roles[0]?.name}</small><small className="u">{classes} classes</small></div>
+      {components.map(c => <div key={c.path}><span className="nm"><Icon name="file-code" size={14} /><b>{c.path}</b></span><small>{c.what}</small><small className="u">{c.unit}</small></div>)}
+      {clean ? others.length > 0 && <div><span className="nm"><Icon name="file-code" size={14} /><b>{plural(others.length, 'file')}</b></span><small>{'classes read the tokens' + (into.length ? ', copies use ' + into.join(' and ') : '')}</small><small className="u" /></div>
+        : <div><span className="nm"><Icon name="file-code" size={14} /><b>{plural(files.length, 'file')}</b></span><small>text-{o.roles[0]?.value} → text-{o.roles[0]?.name}</small><small className="u">{classes} classes</small></div>}
     </div>
+    {shown?.kind === 'code' && edits.length > 0 && <div className="dblk cdiff"><div className="dh"><b>{shown.id}</b><span className="sp" /><span className="st"><i className="p">+{edits.reduce((n, e) => n + e.after.split('\n').length, 0)}</i> <i className="m">−{edits.reduce((n, e) => n + e.before.split('\n').length, 0)}</i></span></div>
+      {edits.flatMap(e => diffRows(e, shown.id))}</div>}
   </div>
 }
 
