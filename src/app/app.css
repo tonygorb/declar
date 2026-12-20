@@ -25,8 +25,11 @@ html, body { margin: 0; background: var(--page); }
 /* Project color (sc-project-color): the system's own color, a hairline, then seven hues; the picked one has a ring */
 .pcs { display: inline-flex; gap: var(--space-2); }
 .pcs button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-6); box-shadow: inset 0 0 0 1px var(--black-a8); cursor: pointer; }
-.pcs button:first-child { margin-right: var(--space-2); position: relative; }
-.pcs button:first-child::after { content: ""; position: absolute; right: calc(-1 * var(--space-2) - 1px); top: 2px; bottom: 2px; width: 1px; background: var(--black-a8); }
+/* The Color submenu (sc-project-color-menu) and its phone sheet (sc-phone-project-color): a swatch before each name */
+.pcm .sw { width: 12px; height: 12px; flex: none; border-radius: var(--radius-4); box-shadow: inset 0 0 0 1px var(--black-a8); }
+.d-menu.msheet .sw { width: 16px; height: 16px; flex: none; border-radius: var(--radius-4); box-shadow: inset 0 0 0 1px var(--black-a8); }
+.d-menu.msheet .back { font: var(--type-body-strong); }
+.d-menu > .pcm { position: absolute; left: calc(100% + 4px); width: 180px; z-index: 1; } .d-menu > .pcm.flip { left: auto; right: calc(100% + 4px); }
 .pcs button.on { box-shadow: inset 0 0 0 1px var(--black-a8), 0 0 0 2px var(--window), 0 0 0 4px var(--ink); }
 .sbox2 .two button { display: inline-flex; align-items: center; gap: 6px; }
 .d-menu button.it, .d-menu a.it { width: 100%; }
@@ -598,8 +601,9 @@ main.apage>.home:not(.lib){margin:auto;padding-bottom:64px}
 .og-sc main u { height: 3px; width: 72%; border-radius: 2px; background: var(--line); }
 .og-sc main s { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 2px; }
 .og-sc main s i { height: 30px; border-radius: 4px; border: var(--dl); }
-/* A phone tile is 104px: Spacing shows its first five steps (visual QA 20 Dec, the sixth was cut) */
-.phone .og-space > span:nth-child(n+6) { display: none; }
+/* A phone tile is 104px: Spacing shows its first four steps (visual QA 20 Dec, the sixth was cut; with D120's 13px phone
+   labels the fifth was too) */
+.phone .og-space > span:nth-child(n+5) { display: none; }
 
 /* A long folder path breaks inside its own column instead of running under the Best fit pill (D120, simulated phone run, 20 Dec) */
 .pk small { overflow-wrap: anywhere; }

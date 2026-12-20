@@ -90,7 +90,7 @@ try {
     if (wide()) {
     await menu(page)
     const items = (await page.locator('.d-menu .it').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim())
-    expect(JSON.stringify(items) === JSON.stringify(['Rename', 'Project settings ⌘,', 'Connect to an app…', 'Show in Finder', 'Export…', 'Remove from Declar']), 'sc-project-menu-blank: the menu is ' + JSON.stringify(items))
+    expect(JSON.stringify(items) === JSON.stringify(['Rename', 'Color', 'Project settings ⌘,', 'Connect to an app…', 'Show in Finder', 'Export…', 'Remove from Declar']), 'sc-project-menu-blank: the menu is ' + JSON.stringify(items))
     await page.keyboard.press('Escape'); await page.waitForTimeout(300)
     }
     await connect(page, 'studio')

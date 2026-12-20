@@ -438,17 +438,36 @@ export { factsLine, version }
 // A Library system is read-only (the server refuses writes): its menu offers Duplicate first, then what reads it.
 // One menu, the same items everywhere (sc-project-menu-page, sc-project-context): the name in the conversation, the Overview's
 // "...", and right-click on a sidebar row, which puts Open first and opens at the pointer
-export function ProjectMenu({ close, onRename, onSettings, onReveal, onExport, onRemove, onDuplicate, onConnect, onOpen, at }: { onConnect?: () => void; close: () => void; onRename: () => void; onSettings: () => void; onReveal: () => void; onExport: () => void; onRemove: () => void; onDuplicate?: () => void; onOpen?: () => void; at?: { x: number; y: number } }) {
+export function ProjectMenu({ color, close, onRename, onSettings, onReveal, onExport, onRemove, onDuplicate, onConnect, onOpen, at }: { /** sc-project-color-menu: the project's color, picked here and saved at once; none for a Library system */ color?: { mark?: MarkName; own: string; pick: (mark: MarkName | undefined) => void }; onConnect?: () => void; close: () => void; onRename: () => void; onSettings: () => void; onReveal: () => void; onExport: () => void; onRemove: () => void; onDuplicate?: () => void; onOpen?: () => void; at?: { x: number; y: number } }) {
   // A right-click menu shows no shortcuts (Apple HIG); "Remove from Declar" is last, after a separator, in the danger color
   // (design questions, "Remove from Declar in menus", approved 13 Dec 21:28)
   // On a phone (sc-phone-project-menu): no Show in Finder (the folder is on the computer) and no ⌘, hint (no keyboard)
   const compact = useCompact()
-  const it = (icon: string, text: string, act: () => void, keys?: string, danger?: boolean) => <button className={danger ? 'it danger' : 'it'} onClick={() => { close(); act() }}><Icon name={icon} /><span>{text}</span>{keys && !at && !compact && <><span className="sp" /><small>{keys}</small></>}</button>
+  // Color (sc-project-color-menu, round 2): after Rename, a submenu of Default and the six hues with a check on the current one;
+  // picking one saves at once. On a desktop it opens on hover or click beside the menu; at 600 and up a tap opens it the same
+  // way (D120: menus sit at their control). On a phone the sheet shows the colors in its place, under a back row
+  // (sc-phone-project-color-menu, sc-phone-project-color).
+  const [sub, setSub] = useState(false)
+  const [flip, setFlip] = useState(false)
+  const colorRow = useRef<HTMLButtonElement>(null)
+  const colors: [string, string, MarkName | undefined][] = color ? [['Default', color.own, undefined], ...(Object.keys(projectMarks) as MarkName[]).map(name => [name, projectMarks[name], name] as [string, string, MarkName])] : []
+  const current = colors.find(c => c[2] === color?.mark) ?? colors[0]
+  const choice = ([name, background, value]: [string, string, MarkName | undefined]) => <button key={name} className="it" role="menuitemradio" aria-checked={value === color?.mark}
+    onClick={() => { close(); color!.pick(value) }}><i className="sw" style={{ background }} /><span>{name}</span>{value === color?.mark && <><span style={{ flex: 1 }} /><Icon name="check" size={compact ? 16 : 14} /></>}</button>
+  const openSub = () => { const box = colorRow.current?.closest('.d-menu')?.getBoundingClientRect(); setFlip(!!box && box.right + 184 > window.innerWidth - 8); setSub(true) }
+  if (compact && sub && color) return <div style={{ position: 'absolute', left: 72, top: 58, zIndex: 5 }}><Popover className="d-menu" style={{ width: 220 }} close={close} at={at}>
+    <button className="it back" onClick={() => setSub(false)}><Icon name="arrow-left" size={16} /><span>Color</span></button><div className="sep" />
+    {colors.map(choice)}
+  </Popover></div>
+  const colorItem = color && <button ref={colorRow} className={sub ? 'it on' : 'it'} aria-haspopup="menu" aria-expanded={sub} onMouseEnter={compact ? undefined : openSub} onClick={() => sub && !compact ? setSub(false) : openSub()}>
+    <Icon name="palette" /><span>Color</span><span style={{ flex: 1 }} />{compact && <i className="sw" style={{ background: current[1] }} />}<Icon name="caret-right" size={14} /></button>
+  const it = (icon: string, text: string, act: () => void, keys?: string, danger?: boolean) => <button className={danger ? 'it danger' : 'it'} onMouseEnter={sub && !compact ? () => setSub(false) : undefined} onClick={() => { close(); act() }}><Icon name={icon} /><span>{text}</span>{keys && !at && !compact && <><span className="sp" /><small>{keys}</small></>}</button>
   return <div style={{ position: 'absolute', left: 72, top: 58, zIndex: 5 }}><Popover className="d-menu" style={{ width: 220 }} close={close} at={at}>
     {onOpen && <>{it('arrow-square-out', 'Open', onOpen)}<div className="sep" /></>}
     {onDuplicate ? <>{it('copy', 'Duplicate to edit…', onDuplicate)}<div className="sep" />{it('lock-simple', 'About this system', onSettings, '⌘,')}{it('export', 'Export…', onExport)}</>
-      : <>{it('pencil-simple', 'Rename', onRename)}{it('gear-six', 'Project settings', onSettings, '⌘,')}{onConnect && it('app-window', 'Connect to an app…', onConnect)}{!compact && it('folder-simple', 'Show in Finder', onReveal)}{it('export', 'Export…', onExport)}
+      : <>{it('pencil-simple', 'Rename', onRename)}{colorItem}{it('gear-six', 'Project settings', onSettings, '⌘,')}{onConnect && it('app-window', 'Connect to an app…', onConnect)}{!compact && it('folder-simple', 'Show in Finder', onReveal)}{it('export', 'Export…', onExport)}
         <div className="sep" />{it('trash', 'Remove from Declar', onRemove, undefined, true)}</>}
+    {sub && !compact && color && <div className={cx('d-menu pcm', flip && 'flip')} role="menu" aria-label="Project color" style={{ top: (colorRow.current?.offsetTop ?? 0) - 6 }}>{colors.map(choice)}</div>}
   </Popover></div>
 }
 
@@ -463,9 +482,20 @@ export function ProjectSettings({ workspace, close, saved, onAddMode, focusName,
   const [error, setError] = useState('')
   const modes = system.modes && system.modes.length ? system.modes : []
   const row = (label: ReactNode, value: ReactNode) => <div className="psr"><span>{label}</span><span className="v">{value}</span></div>
-  const save = () => (mark !== picked ? api.setMark(repo.id, mark ?? null) : Promise.resolve()).then(() => api.saveSettings(repo.id, { name, description, contrast })).then(next => { saved(next); close() }).catch(e => setError(e.message))
+  // Save writes only what changed: the system file only when Name, Description or Contrast did (a project without a system
+  // refuses it), then the color last, on this computer. A failure shows here and keeps the dialog open (round 2: the color was
+  // written first, so a refused save still changed it, and Discard left it behind)
+  const changed = name !== system.name || description !== system.description || contrast !== (system.contrast || 'AA')
+  const save = async () => {
+    try {
+      const next = changed ? await api.saveSettings(repo.id, { name, description, contrast }) : workspace
+      if (mark !== picked) await api.setMark(repo.id, mark ?? null)
+      saved(next); close()
+    } catch (e) { setError((e as Error).message) }
+  }
   const { leave, confirm } = useDiscard(name !== system.name || description !== system.description || contrast !== (system.contrast || 'AA') || mark !== picked, close, 'the project settings')
-  // The color row (sc-project-color): the system's own color first, a hairline, then seven hues; saved on this computer only
+  // The color row (sc-project-color round 2): Default (the system's own color, gray without one), then six hues, one row with
+  // no divider; saved on this computer only
   const swatch = (label: string, background: string, value: MarkName | undefined) => <button key={label} type="button" role="radio" aria-checked={mark === value} title={label} aria-label={label}
     className={mark === value ? 'on' : undefined} style={{ background }} onClick={() => setMark(value)} />
   return <><Dialog title="Project settings" lede="Saved in the repo, in .declar/system.json." close={leave}>
@@ -475,7 +505,7 @@ export function ProjectSettings({ workspace, close, saved, onAddMode, focusName,
       {row('Name', <input className="in" value={name} autoFocus={focusName} onChange={e => setName(e.target.value)} aria-label="Name" />)}
       {row('Description', <input className="in" value={description} placeholder="What this system is for" onChange={e => setDescription(e.target.value)} aria-label="Description" />)}
       {row(<>Color<InfoTip text="Shown next to the project in Declar. Saved on this computer, not in the repo." /></>, <span className="pcs" role="radiogroup" aria-label="Project color">
-        {swatch('From your system', cardColors(system)[0] || 'var(--ink-4)', undefined)}{(Object.keys(projectMarks) as MarkName[]).map(name => swatch(name, projectMarks[name], name))}</span>)}
+        {swatch('Default', cardColors(system)[0] || 'var(--ink-4)', undefined)}{(Object.keys(projectMarks) as MarkName[]).map(name => swatch(name, projectMarks[name], name))}</span>)}
     </div>
     <div className="pss">
       {row('Modes', <>{modes.length ? modes.map((m, i) => i === 0 ? m + ' (default)' : m).join(', ') : 'One mode'}<button className="d-btn on-window sm" onClick={onAddMode}>Add mode</button></>)}

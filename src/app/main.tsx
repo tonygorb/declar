@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import './fonts.css'
 import { modesOf, writeCss } from '../../shared/system.ts'
 import { starterSystem } from '../../shared/starter.ts'
-import { blankTurn, defaultProfile, providerNames, providers, type Boot, type ChatMessage, type Connections, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
+import { blankTurn, defaultProfile, providerNames, providers, type Boot, type ChatMessage, type Connections, type MarkName, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, readRepos } from '../api.ts'
 import { AgentDraft, ConnectDialog } from './agents.tsx'
 import { ConnectApp, homeLine } from './connect-app.tsx'
@@ -528,6 +528,10 @@ function App() {
   }, [files, workspace, refresh, conversation])
   // On a phone the change opens on the Page tab: Review from the conversation otherwise left it unseen behind Conversation
   // On a phone the change opens on the Page tab: Review from the conversation otherwise left it unseen behind Conversation
+  // The project menu's Color (sc-project-color-menu): Default is the system's own color, as the sidebar square shows it; a
+  // pick saves at once
+  const colorFor = (id: string) => { const project = projects.find(p => p.id === id); return { mark: project?.mark, own: project?.colors[0] || 'var(--ink-4)',
+    pick: (mark: MarkName | undefined) => void api.setMark(id, mark ?? null).then(() => loadProjects(), e => toast((e as Error).message)) } }
   const review = (id: string) => { go({ page: 'project', id: projectId, area: 'changes', view: 'all', entry: id }); if (compact) setPhoneTab('page') }
   const reject = async (id: string) => { if (!workspace) return; setWorkspace(await api.decision(workspace.repo.id, id, 'reject')) }
   const undo = async (id: string) => { if (!workspace) return; setWorkspace(await changesApi.undo(workspace.repo.id, id)); void loadProjects() }
@@ -557,7 +561,7 @@ function App() {
       onMoved={project => { setOverlay(''); void loadProjects(); go({ page: 'project', id: project, area: 'overview' }) }}
       onChange={(project, proposal) => { setOverlay(''); void loadProjects(); go({ page: 'project', id: project, area: 'changes', view: 'all', entry: proposal }) }} />}
     {deleting && <DeleteProject project={deleting === 'all' ? undefined : deleting} count={deleting === 'all' ? trash?.length : undefined} close={() => setDeleting(undefined)} onDelete={() => void deleteNow()} />}
-    {overlay === 'project-context' && context && <ProjectMenu at={context.at}
+    {overlay === 'project-context' && context && <ProjectMenu at={context.at} color={colorFor(context.id)}
       close={() => { setOverlay(o => o === 'project-context' ? '' : o); if (document.activeElement === document.body || !document.activeElement) context.row.focus() }}
       onOpen={() => go({ page: 'project', id: context.id, area: 'overview' })}
       onRename={() => context.card ? setRenaming(context.id) : setSideRenaming(context.id)}
@@ -806,7 +810,7 @@ function App() {
       const projectOver = <>
         {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} app={!!workspace.app} /></div>}
         {/* One menu, two triggers, each with its own open state (13 Dec 21:21): only the one that opened it shows pressed */}
-        {(overlay === 'project-menu' || overlay === 'project-menu-page') && <ProjectMenu onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
+        {(overlay === 'project-menu' || overlay === 'project-menu-page') && <ProjectMenu color={lib ? undefined : colorFor(workspace.repo.id)} onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
           onConnect={homeInfo?.standalone && !lib ? () => setOverlay('connect-app') : undefined}
           onRemove={() => void remove(workspace.repo.id, workspace.system.name || workspace.repo.name)} />}
         {(overlay === 'settings' || overlay === 'rename') && <ProjectSettings mark={projects.find(p => p.id === workspace.repo.id)?.mark} onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} workspace={workspace} close={close} saved={next => { setWorkspace(next); void loadProjects() }} focusName={overlay === 'rename'}

@@ -731,8 +731,10 @@ function card(repo: Repo & { opened?: string }): Project {
     const family = Object.entries(system.tokens).find(([, token]) => token.type === 'fontFamily')
     const font = family ? [family[1].value].flat()[0] as string : undefined
     const waiting = proposals(current).filter(item => item.status === 'pending')
+    // A color no longer offered (Gray, round 2) reads as Default
     const mark = settings().marks?.[repo.id]
-    return { ...current, opened: repo.opened, title: initialized ? system.name : current.name, initialized, colors: shown, ...(mark ? { mark } : {}), font, pending: waiting.length, ...(waiting[0] ? { latest: { id: waiting[0].id, title: waiting[0].title } } : {}), remote: remoteOf(current) }
+    const known = mark && mark in projectMarks ? mark : undefined
+    return { ...current, opened: repo.opened, title: initialized ? system.name : current.name, initialized, colors: shown, ...(known ? { mark: known } : {}), font, pending: waiting.length, ...(waiting[0] ? { latest: { id: waiting[0].id, title: waiting[0].title } } : {}), remote: remoteOf(current) }
   } catch { return { ...repo, title: repo.name, initialized: false, colors: [], pending: 0 } }
 }
 

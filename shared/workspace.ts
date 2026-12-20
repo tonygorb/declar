@@ -63,7 +63,8 @@ export type Boot = { appRepo?: string; current: Repo; openError?: string; recent
 /** pending: how many changes wait for review, drafts included; latest: the newest of them, for Home's line (D095) */
 // The project's color, picked in Project settings (sc-project-color): the system's own color unless one of these is picked.
 // Kept per person in Declar's settings, never in the repo. Values are the design's --mark-* hues and --red-600.
-export const projectMarks = { Gray: '#535353', Blue: '#2563EB', Teal: '#0891B2', Green: '#16A34A', Orange: '#EA580C', Purple: '#9333EA', Red: '#CF2F36' } as const
+// sc-project-color round 2 (20 Dec 22:59): no Gray, Default (the system's own color, gray without one) covers it
+export const projectMarks = { Blue: '#2563EB', Teal: '#0891B2', Green: '#16A34A', Orange: '#EA580C', Purple: '#9333EA', Red: '#CF2F36' } as const
 export type MarkName = keyof typeof projectMarks
 export type Project = Repo & { title: string; initialized: boolean; colors: string[]; /** The picked color's name, when one is picked */ mark?: MarkName; font?: string; pending: number; latest?: { id: string; title: string }; remote?: string
   /** In Trash (D099): when it was removed and how many days Declar still keeps it */ removedAt?: string; daysLeft?: number

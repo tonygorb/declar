@@ -93,7 +93,7 @@ try {
   await page.getByRole('tab', { name: 'Conversation' }).click(); await page.waitForTimeout(500)
   await page.locator('.phone').getByRole('button', { name: JSON.parse(readFileSync(join(app, '.declar/system.json'), 'utf8')).name, exact: true }).first().click(); await page.waitForTimeout(400)
   const menu = await page.evaluate(() => [...document.querySelectorAll('.d-menu .it')].map(b => b.innerText.replace(/\s+/g, ' ').trim()))
-  expect(JSON.stringify(menu) === '["Rename","Project settings","Export…","Remove from Declar"]' || JSON.stringify(menu) === '["Rename","Project settings","Connect to an app…","Export…","Remove from Declar"]', 'sc-phone-project-menu: ' + JSON.stringify(menu))
+  expect(JSON.stringify(menu) === '["Rename","Color","Project settings","Export…","Remove from Declar"]' || JSON.stringify(menu) === '["Rename","Color","Project settings","Connect to an app…","Export…","Remove from Declar"]', 'sc-phone-project-menu: ' + JSON.stringify(menu))
   await page.keyboard.press('Escape')
 
   // ---------- Settings rows
