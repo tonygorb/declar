@@ -98,6 +98,24 @@ async function pairByUse() {
   await client.close()
   out({ type: 'result', is_error: false, result: pairs.length ? 'Paired ' + pairs.length + ' by use.' : 'No pair by use I’m sure of.', session_id: session })
 }
+// A described look (sc-first-run-typed-draft): "Calm and warm, with soft grays and one green accent." drafts warm grays, one green
+// for actions, Light and Dark, and no font, as an agent does when the words name none
+if (mcp && !facts.length && /\b(calm|warm|soft|gr[ae]ys?|accent)\b/i.test(asks)) {
+  await new Promise(done => setTimeout(done, Number(process.env.FAKE_CLAUDE_DELAY_MS || 0)))
+  const client = new Client({ name: 'fake-claude', version: '0' })
+  await client.connect(new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...process.env } }))
+  const srgb = h => ({ colorSpace: 'srgb', components: [1, 3, 5].map(i => Number((parseInt(h.slice(i, i + 2), 16) / 255).toFixed(4))) })
+  const warm = { paper: '#FBFAF7', mist: '#F3F1EC', line: '#E7E4DD', stone: '#CFCBC2', mid: '#8C877D', deep: '#4F4B44', ink: '#1F1D1A', green: '#2F8F5B' }
+  const changes = [{ kind: 'modes', id: 'modes', value: ['Light', 'Dark'] },
+    ...Object.entries(warm).map(([key, h]) => ({ kind: 'token', id: 'color.' + key, value: { type: 'color', value: srgb(h), modes: { Dark: srgb(h) }, description: '' } })),
+    ...[['surface.page', 'paper', 'ink'], ['ink.primary', 'ink', 'paper'], ['ink.muted', 'mid', 'stone'], ['action.primary', 'green', 'green']].map(([id, light, dark]) => ({ kind: 'token', id, value: { type: 'color', value: '{color.' + light + '}', modes: { Dark: '{color.' + dark + '}' }, description: '' } })),
+    ...[4, 8, 12, 16, 24].map((v, i) => ({ kind: 'token', id: 'spacing.' + (i + 1), value: { type: 'dimension', value: { value: v, unit: 'px' }, description: '' } }))]
+  out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__declar__propose_change', input: {} }] } })
+  const result = await client.callTool({ name: 'propose_change', arguments: { title: 'Calm and warm', rationale: 'Drafted from the words.', changes } })
+  out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: !!result.isError, content: result.content[0].text }] } })
+  out({ type: 'result', is_error: !!result.isError, result: result.isError ? result.content[0].text : 'A draft, shown on the right as one change: soft warm grays for the page and text, one green for actions, in Light and Dark. No font was named, so type is set in the system font for now.', session_id: session })
+  await client.close(); process.exit(0)
+}
 if (!mcp || !facts.length) {
   out({ type: 'result', is_error: false, result: 'This is a scripted test agent. It only drafts from references, and fixes a focus ring that is hard to see.', session_id: session })
   process.exit(0)

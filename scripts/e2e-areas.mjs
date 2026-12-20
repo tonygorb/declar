@@ -310,7 +310,7 @@ try {
         expect(got.tabs.includes(other + '*') && got.vars[0] === (other === 'Dark' ? '#1D1D1D' : '#F8F7F4'), at('sc-preview: a tab switches the samples ' + JSON.stringify(got)))
         await page.locator('.d-sub').first().click()
         const menu = await page.locator('.d-menu').first().evaluate(m => [...m.querySelectorAll('.it')].map(i => i.innerText.trim()).slice(0, 4))
-        expect(menu.join('|') === 'Overview|Preview|Changes|Screens', at('sc-page-menu-calm: Preview under Overview ' + JSON.stringify(menu)))
+        expect(menu.join('|') === 'Overview|Changes|Preview|Color', at('sc-page-menu-noapp: Preview in the place of Screens (D122) ' + JSON.stringify(menu)))
         await page.keyboard.press('Escape')
       }
       step = 'sc-preview-flat'

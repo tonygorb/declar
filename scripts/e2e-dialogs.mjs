@@ -663,6 +663,13 @@ try {
       // Under 1120 the conversation stays folded and the rail's Conversation button carries the new-reply dot (sc-conversation-tablet)
       if ((page.viewportSize()?.width ?? 1440) < 1120 && !await page.waitForFunction(() => !!document.querySelector('.d-rail .conv .cdot'), null, { timeout: 8000 }).then(() => true, () => false)) failures.push('Typed brief' + (app ? ' (app)' : '') + ': under 1120 the rail’s Conversation button has no new-reply dot (sc-conversation-tablet)')
       if (!await page.locator('.d-you', { hasText: brief }).first().waitFor({ timeout: 8000 }).then(() => true, () => false)) failures.push('Typed brief' + (app ? ' (app)' : '') + ': the project conversation doesn’t start with your words')
+      // The draft is ready (sc-first-run-typed-draft, -app-typed-draft): Declar's finished turn offers Apply, and the Overview shows the
+      // draft as one pending change; report what shows, to compare with the frames
+      await page.locator('.d-thread .d-turn', { hasText: 'A draft, shown on the right' }).last().waitFor({ timeout: 15000 }).catch(() => {})
+      const ready = await page.evaluate(() => ({ turn: document.querySelector('.d-thread .d-turn:last-child .d-ans')?.textContent?.trim(), next: [...document.querySelectorAll('.d-thread .d-turn:last-child .d-next button')].map(b => b.textContent.trim()), heads: [...document.querySelectorAll('.page h2, .page .ovs, .page h1')].map(h => h.textContent.trim()).slice(0, 6), line: document.querySelector('.d-ph p')?.textContent?.trim() }))
+      if (!/^A draft, shown on the right as one change/.test(ready.turn || '') || ready.next.join('|') !== 'Apply|Redo colors|Redo type') failures.push('Typed brief' + (app ? ' (app)' : '') + ': the draft ends as ' + JSON.stringify(ready) + ', not Declar’s turn with Apply, Redo colors and Redo type (sc-first-run-typed-draft)')
+      if (!await page.getByText('Draft from your description').first().waitFor({ timeout: 3000 }).then(() => true, () => false) || !ready.heads.includes('The draft')) failures.push('Typed brief' + (app ? ' (app)' : '') + ': the Overview doesn’t show "Draft from your description" ' + JSON.stringify(ready))
+      console.log('DRAFT-READY ' + (app ? 'app ' : '') + JSON.stringify(ready))
       await page.close(); await stopped(server)
     }
     // An app picked (D107): the ways hold no "Skip for now", and Start blank lands on the empty Overview named after the app with

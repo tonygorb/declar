@@ -234,7 +234,7 @@ export const draftAreasOf = (system: Workspace['system']): Area[] => ['color', '
 // with Reject, and no longer stands in for the project's Overview (journey sims round 1, Jo)
 export function draftOf(workspace: Workspace): Proposal | undefined {
   if (workspace.proposals.some(item => item.status === 'applied')) return undefined
-  return workspace.proposals.find(item => item.status === 'pending' && item.origin?.kind === 'references')
+  return workspace.proposals.find(item => item.status === 'pending' && (item.origin?.kind === 'references' || item.origin?.kind === 'described'))
 }
 export function DraftOverview({ workspace, proposal, onApply, onReject, applying }: { workspace: Workspace; proposal: Proposal; onApply: () => void; /** Not this look: the draft goes, nothing else changes (journey sims round 1, Jo) */ onReject?: () => void; applying: boolean }) {
   const system = useMemo(() => { try { return applyChanges(workspace.system, proposal.changes) } catch { return workspace.system } }, [workspace.system, proposal])

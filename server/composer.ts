@@ -40,6 +40,8 @@ const inputSchema = z.object({
   /** Reject on Screens: the capture whose rejection this turn redoes (server/redo.ts, sc-review-redo) */
   redo: z.string().regex(/^[a-z0-9-]+$/).max(80).optional(),
   useSystem: z.boolean().default(true),
+  /** The first run's typed brief (sc-first-run-typed-draft): its draft is titled and offered as a references draft is */
+  described: z.boolean().optional(),
   /** The first run's references, as the person's message shows them (each with its kind's mark) */
   items: shownSchema.optional(),
   // Start from references: the first turn carries them (links are read here; images arrive measured by the browser)
@@ -562,6 +564,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   const source = readSystem(repo)
   const existing = threads(repo).find(thread => thread.id === input.thread)
   const references = !!input.references || existing?.kind === 'references'
+  const described = !references && (!!input.described || existing?.kind === 'described')
   // A new project has no system file yet; a references draft is what creates it, so it is the one thing that may start without one.
   // A move-in change in an app with tokens only in its CSS is the one other turn that may run before the system file exists
   if (!source.initialized && !references && existing?.kind !== 'move-in') throw new Error('Create a design system before asking an agent.')
@@ -569,7 +572,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   // Another agent picked mid-conversation keeps the conversation (usability review-2ac90be, 5: switching hid the history): the
   // thread takes the new agent and drops the old one's session, so the new agent gets the recent conversation as data
   if (existing) switchAgent(existing, input.provider)
-  const thread: Thread = existing || { id: randomUUID(), title: input.text.slice(0, 54), provider: input.provider, created: new Date().toISOString(), messages: [], ...(input.references ? { kind: 'references' as const, references: input.references } : {}) }
+  const thread: Thread = existing || { id: randomUUID(), title: input.text.slice(0, 54), provider: input.provider, created: new Date().toISOString(), messages: [], ...(input.described && !input.references ? { kind: 'described' as const } : {}), ...(input.references ? { kind: 'references' as const, references: input.references } : {}) }
   const id = repo.id + ':' + thread.id
   if (runs.has(id)) throw new Error('This thread already has a running turn.')
   const controller = new AbortController()
@@ -775,6 +778,12 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     if (redoing && !signal.aborted) await finishRedo(repo, redoing.id, answer, emit, signal)
     if (answer.proposals.length && revised && !redoing) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }]
     else if (references && answer.proposals.length) answer.next = draftNexts
+    // A first-run brief's draft reads as a references draft does (sc-first-run-typed-draft): its own title, Apply and the redos
+    else if (described && answer.proposals.length) {
+      const draft = answer.proposals[answer.proposals.length - 1]
+      if (!thread.messages.slice(0, -1).some(message => message.proposals?.includes(draft))) try { updateProposal(repo, draft, item => ({ ...item, title: 'Draft from your description', origin: { kind: 'described', thread: thread.id } })) } catch { /* Reviewed meanwhile. */ }
+      answer.next = draftNexts
+    }
   } catch (error) {
     answer.error = true
     const message = (error as Error).message

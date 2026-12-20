@@ -342,7 +342,7 @@ function App() {
     const drafted = workspace.proposals.find(p => p.id === follow && p.status === 'pending')
     // A draft from references opens on the project's Overview, the system as it would be with the change under Needs you
     // (D045, design 15 Dec 23:45); any other change opens on its own page
-    if (drafted) { setFollow(''); go(drafted.origin?.kind === 'references' ? { page: 'project', id: projectId, area: 'overview' } : { page: 'project', id: projectId, area: 'changes', view: 'all', entry: follow }) }
+    if (drafted) { setFollow(''); go(drafted.origin?.kind === 'references' || drafted.origin?.kind === 'described' ? { page: 'project', id: projectId, area: 'overview' } : { page: 'project', id: projectId, area: 'changes', view: 'all', entry: follow }) }
   }, [follow, workspace, projectId])
   const engine = <EnginePicker value={profile.provider} connections={connections} options={(Object.keys(engines) as Provider[]).map(id => ({ id, name: engines[id] }))} onPick={setProvider} />
 
@@ -466,7 +466,7 @@ function App() {
   useEffect(() => {
     if (!start || !workspace || workspace.repo.id !== start.repo || !conversation.loaded) return
     setStart(undefined)
-    void (start.brief ? conversation.send(start.brief, [], undefined, undefined, true) : conversation.send(startText(start.references || []), [], start.references, undefined, undefined, undefined, undefined, start.items))
+    void (start.brief ? conversation.send(start.brief, [], undefined, undefined, true, undefined, undefined, undefined, undefined, true) : conversation.send(startText(start.references || []), [], start.references, undefined, undefined, undefined, undefined, start.items))
   }, [start, workspace, conversation])
   // The run that drafted has ended but the project hasn't read its change yet: the stage stays until it has, so the empty
   // Overview never paints for a frame between the stage and the draft (QA 16 Dec 14:08)
@@ -759,7 +759,7 @@ function App() {
         <div className="body"><DraftOverview workspace={workspace} proposal={draft} applying={false} onApply={() => void applyDraft(draft.id, 'Apply')} onReject={() => void reject(draft.id)} /></div><FloatBar /></>
       else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} onChanged={setWorkspace}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
-      else if (area === 'changes' && entry && (isPlainChange(entry) || (entry.origin?.kind === 'references' && entry.id !== draftOf(workspace)?.id))) page = <>{bar}<ChangePage you={profile.name} workspace={workspace} proposal={entry} fromCheck={!!checker.run?.fixes[entry.id] || entry.author === 'Declar' && !!checker.run?.findings.some(f => f.kind === 'contrast' && !!f.token && entry.changes.some(c => c.kind === 'token' && c.id === f.token))} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}
+      else if (area === 'changes' && entry && (isPlainChange(entry) || ((entry.origin?.kind === 'references' || entry.origin?.kind === 'described') && entry.id !== draftOf(workspace)?.id))) page = <>{bar}<ChangePage you={profile.name} workspace={workspace} proposal={entry} fromCheck={!!checker.run?.fixes[entry.id] || entry.author === 'Declar' && !!checker.run?.findings.some(f => f.kind === 'contrast' && !!f.token && entry.changes.some(c => c.kind === 'token' && c.id === f.token))} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}
         onPublish={workspace.initialized && !isPublic && !allMerged(workspace) && entry.published?.state !== 'merged' ? () => setOverlay('publish') : undefined}
         onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
       else if (area === 'changes' && !route.entry) page = <>{bar}<ChangesPage workspace={workspace} checks={checker.label} /></>

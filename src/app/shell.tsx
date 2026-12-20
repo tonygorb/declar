@@ -117,12 +117,13 @@ export function AreaBar({ id, area, view, open, onArea, right }: { id: string; a
  *  then "why they get separated": no fold). Grouped as Linear's menus and Storybook's sidebar: the project's pages, Foundations,
  *  Library. One count only, the changes waiting for review. Foundations is one flat list in a fixed order; an area with no
  *  tokens opens on its empty state. */
+/* sc-page-menu-calm and sc-page-menu-noapp: an app's project lists Screens, a project with no app lists Preview in that place */
 export function AreaMenu({ id, on, counts, close, app }: { id: string; on: Area; counts: Partial<Record<Area, number>>; close: () => void; app?: boolean }) {
   const foundations: Area[] = ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity', ...(counts.other ? ['other' as Area] : [])]
   const row = (area: Area, right?: ReactNode) => <a key={area} className={cx('it', area === on && 'on')} href={href({ page: 'project', id, area })} onClick={close}>
     <span>{areas[area].title}</span><span className="sp" />{right}{area === on ? <Icon name="check" size={14} /> : <span style={{ width: 14 }} />}</a>
   return <Popover className="d-menu" style={{ width: 220 }} close={close}>
-    {row('overview')}{!app && row('preview')}{row('changes', counts.changes ? <small className="badge">{counts.changes}</small> : undefined)}{row('screens')}
+    {row('overview')}{row('changes', counts.changes ? <small className="badge">{counts.changes}</small> : undefined)}{row(app ? 'screens' : 'preview')}
     <div className="sep" /><div className="hd">Foundations</div>
     {foundations.map(area => row(area))}
     <div className="sep" /><div className="hd">Library</div>
