@@ -479,6 +479,11 @@ export async function markReady(repo: Repo, number: number) {
   const slug = await slugOf(repo)
   if (!slug) throw new Error('This repo has no GitHub remote.')
   await gh(repo, ['pr', 'ready', String(number), '--repo', slug])
+  // Said where it was asked, and the button goes: pressed, it changed nothing on screen (journey sims round 2, Ana)
+  const action = 'ready:' + number
+  const thread = threads(repo).find(item => item.messages.some(message => message.next?.some(next => next.action === action)))
+  if (thread) saveThread(repo, { ...thread, messages: [...thread.messages.map(message => message.next?.some(next => next.action === action) ? { ...message, next: message.next.filter(next => next.action !== action) } : message),
+    { role: 'assistant', text: 'Pull request #' + number + ' is ready for review on GitHub. GitHub lets the people who watch ' + slug + ' know; send the link to whoever should review it.' }] })
   return { ready: true }
 }
 
