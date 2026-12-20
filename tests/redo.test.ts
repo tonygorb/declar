@@ -81,7 +81,7 @@ test('Add screen keeps the page as a path and refuses one already on Screens or 
 
 test('the redo reply says "Fixing your rejection first." once, never sends the person to Changes, and says the app is unchanged', () => {
   assert.equal(redo.redoReply('Fixing your rejection first. Fixing your rejection first. I drafted one line in app.css. Review it in Changes.', true),
-    'Fixing your rejection first. I drafted one line in app.css. I captured it in a preview copy, so your app is unchanged until you approve.')
+    'Fixing your rejection first. I drafted one line in app.css. I captured it in a copy of your app, so your app is unchanged until you approve.')
   assert.equal(redo.redoReply('Fixing your rejection first. I drafted one line.', false), 'Fixing your rejection first. I drafted one line.')
 })
 

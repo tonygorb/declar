@@ -31,7 +31,7 @@ export function redoBrief(capture: Capture, note: string, spot?: { x: number; y:
   return [
     'The person rejected the screen ' + capture.name + ' (' + capture.path + ', ' + capture.mode + ') on Screens, with this note' + (spot ? ', pinned at ' + Math.round(spot.x * 100) + '% across and ' + Math.round(spot.y * 100) + '% down the screen' : '') + ': ' + JSON.stringify(note),
     'Fix the rejection first: draft one pending change that fixes what the note says, with the smallest edit to the app’s code or tokens that does it. Read the code to find where.',
-    'Begin your reply with "Fixing your rejection first." then say in one or two sentences what the draft changes and where. Declar captures the draft in a preview copy itself; never say you captured or tested it, and never send the person to Changes: they review it on the screen. Write nothing while you work: one short answer at the end.',
+    'Begin your reply with "Fixing your rejection first." then say in one or two sentences what the draft changes and where. Declar captures the draft in a copy of your app itself; never say you captured or tested it, and never send the person to Changes: they review it on the screen. Write nothing while you work: one short answer at the end.',
     'End your answer with one last line, exactly: Before: <a few words on what the note says is wrong on the screen> · After: <a few words on what the draft makes it look like>. Sentence case, no full stop.'
   ].join('\n')
 }
@@ -51,7 +51,7 @@ export function redoReply(text: string, previewed: boolean) {
   const at = text.indexOf(opening)
   let reply = at < 0 ? text : text.slice(0, at + opening.length) + text.slice(at + opening.length).split(opening).join('')
   reply = reply.replace(/[^.!?\n]*\b[Rr]eview (it|the (draft|change)) (in|on) (the )?Changes( page)?\b[^.!?\n]*[.!?]?/g, '').replace(/[ \t]{2,}/g, ' ').trim()
-  return previewed ? reply.replace(/([^.!?])$/, '$1.') + ' I captured it in a preview copy, so your app is unchanged until you approve.' : reply
+  return previewed ? reply.replace(/([^.!?])$/, '$1.') + ' I captured it in a copy of your app, so your app is unchanged until you approve.' : reply
 }
 
 const freePort = () => new Promise<number>((done, fail) => {
@@ -146,7 +146,7 @@ export async function finishRedo(repo: Repo, id: string, answer: ChatMessage, em
   if (!proposal) return failRedo(repo, id, answer, 'no change was drafted')
   const note = readReview(repo).screens.find(item => item.path === capture.path && item.mode === capture.mode)?.rejected?.note ?? ''
   const redo: Redo = { at: new Date().toISOString(), proposal: proposal.id, files: draftFiles(repo, proposal),
-    why: (note ? note.replace(/\s*$/, '').replace(/([^.!?])$/, '$1.') + ' ' : '') + 'Declar drafted a fix: ' + proposal.rationale.trim() + ' It was captured in a preview copy; Approve applies it to your app.',
+    why: (note ? note.replace(/\s*$/, '').replace(/([^.!?])$/, '$1.') + ' ' : '') + 'Declar drafted a fix: ' + proposal.rationale.trim() + ' It was captured in a copy of your app; Approve applies it to your app.',
     // The captions say the state each picture shows (sc-review-redo: "Dark · the Surface card blends in"), never a commit title
     // From the answer's last line, or both the mode alone (design answer 14 Dec 13:25)
     before: capture.mode, after: capture.mode }
