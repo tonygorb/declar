@@ -15,7 +15,7 @@ import { agentNames, agentOf, readOnlyTools, recordCall } from './agents.ts'
 import { draftProposal, foldIntoDraft, notePullRequest as noteOnChange, proposalsOf, readSystem, readVersion } from './store.ts'
 import { runCheck } from './check.ts'
 import { areaOf } from '../shared/check.ts'
-import { makeColorTokens, standardOf } from './standard.ts'
+import { handWrittenOf, makeColorTokens, standardOf } from './standard.ts'
 import { importRun, repoFiles } from './adopt.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
@@ -43,7 +43,9 @@ export const toolSpecs = [
   // Outside agents see, revise and check their work as the app does (agentic validation 17 Dec, fix 4)
   { name: 'list_changes', description: 'List the design-system changes waiting for review in Declar, newest first: id, title, who drafted it, and what it changes. Read-only. Use it before drafting, to revise your own draft instead of adding a second one.', input: z.object({}) },
   { name: 'revise_change', description: 'Replace the contents of a draft you made that is still waiting for review (its id from propose_change or list_changes), with the whole revised draft in the same shape as propose_change. The person sees one change, revised. Nothing is applied.', input: proposalInput.extend({ id: z.string().max(80) }) },
-  { name: 'run_check', description: 'Run Declar\u2019s Check on the repo: hard-coded values that should use a token, contrast failures, unused and duplicate tokens, components whose source is gone. Returns the findings with where they are. Read-only; the person sees the same results in Declar.', input: z.object({}) }] as const
+  { name: 'run_check', description: 'Run Declar\u2019s Check on the repo: hard-coded values that should use a token, contrast failures, unused and duplicate tokens, components whose source is gone. Returns the findings with where they are. Read-only; the person sees the same results in Declar.', input: z.object({}) },
+  // D124 (sc-clean-report): the hand-written half of a cleanup, listed with file and line for the agent to judge
+  { name: 'read_hand_written', description: 'Read what the app’s code writes by hand instead of using the system: color literals (hex, rgb, oklch) by value, with how many times and where; one-off text sizes (text-[11px]); how often the app’s own components are used; and the hand-built buttons and inputs, with every look written letter for letter in more than one place (copies), with file and line. Declar only lists: you judge which literals are content (product images, device materials, presets, avatars, a third party’s logo, an email template) and leave those alone, and which copies are really one component. Read-only.', input: z.object({}) }] as const
 
 // The move-in tools work on a change Declar itself drafted, so only Declar's own agent gets them; an outside agent's `declar mcp`
 // leaves them out (least privilege: outside agents search, read and propose)
@@ -143,6 +145,7 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     }
     case 'export_system': return { revision, contents: exportSystem[toolSpecs[2].input.parse(data).format](system) }
     case 'propose_change': return propose(data)
+    case 'read_hand_written': return handWrittenOf(repo)
     case 'read_code_only': {
       const part = toolSpecs.find(tool => tool.name === 'read_code_only')!.input.parse(data).part as string
       const reading = standardOf(repo).parts.find(p => p.part === part)

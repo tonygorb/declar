@@ -60,7 +60,7 @@ test('external MCP can search, read and draft without applying changes', async (
   await client.connect(transport)
   try {
     const catalog = await client.listTools()
-    assert.deepEqual(catalog.tools.map(tool => tool.name), ['search_system', 'read_entry', 'export_system', 'propose_change', 'measure_contrast', 'read_source', 'propose_token_import', 'read_styles', 'read_code_only', 'make_color_tokens', 'list_changes', 'revise_change', 'run_check'])
+    assert.deepEqual(catalog.tools.map(tool => tool.name), ['search_system', 'read_entry', 'export_system', 'propose_change', 'measure_contrast', 'read_source', 'propose_token_import', 'read_styles', 'read_code_only', 'make_color_tokens', 'list_changes', 'revise_change', 'run_check', 'read_hand_written'])
     // An outside agent is told when to reach for Declar without being asked (agentic validation 17 Dec)
     assert.match(client.getInstructions() ?? '', /whenever a task touches UI/)
     const lookup = await client.callTool({ name: 'search_system', arguments: { query: 'button' } })

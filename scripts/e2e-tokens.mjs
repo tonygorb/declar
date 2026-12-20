@@ -144,6 +144,8 @@ try {
       await toastLine.waitFor()
       expect((await toastLine.innerText()).replace(/\s+/g, ' ').trim() === 'Saved action.soft · not published yet Undo', at('sc-entry-saved: the toast reads ' + JSON.stringify(await toastLine.innerText())))
       const valueIn = () => page.locator('.pt .tr', { has: page.locator('[title="action.soft"]') }).first().innerText()
+      // The toast can paint a frame before the list reads the saved system: wait for the row, up to 3 s
+      for (let i = 0; i < 15 && !/333E66/i.test(await valueIn()); i++) await page.waitForTimeout(200)
       expect(/333E66/i.test(await valueIn()), at('sc-entry-saved: the row shows the new value, ' + JSON.stringify(await valueIn())))
       const listed = await (await fetch(url + '/api/workspace/' + id + '/publish')).json()
       expect(listed.title === 'action.soft in Dark' && listed.proposals.length === 1, at('sc-entry-publish: Publish lists the saved edit, ' + JSON.stringify([listed.title, listed.proposals.length])))

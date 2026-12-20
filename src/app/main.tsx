@@ -471,7 +471,7 @@ function App() {
   // The run that drafted has ended but the project hasn't read its change yet: the stage stays until it has, so the empty
   // Overview never paints for a frame between the stage and the draft (QA 16 Dec 14:08)
   const settling = (ws: Workspace) => !conversation.busy && !!conversation.last?.drafted?.length && conversation.last.thread === conversation.thread?.id
-    && (conversation.thread?.kind === 'references' || described === ws.repo.id) && !ws.proposals.some(p => conversation.last!.drafted!.includes(p.id))
+    && (conversation.thread?.kind === 'references' || conversation.thread?.kind === 'described' || described === ws.repo.id) && !ws.proposals.some(p => conversation.last!.drafted!.includes(p.id))
   // The described draft's stage lasts its one run
   // A first-run draft that ends without a change (build questions 15 Dec 20:45; sc-first-run-typed-question, -refs-failed): the
   // stage closes, the empty Overview stays, and the conversation is where you are: Declar's question with the composer focused
@@ -727,7 +727,8 @@ function App() {
       // the whole system's count
       const ownFindings = (checker.run?.findings ?? []).filter(f => areaOfFinding(f) === area)
       const areaChecks = !checker.run ? undefined : ownFindings.length ? plural(ownFindings.length, 'finding') : 'No findings'
-      const fromWords = described === workspace.repo.id
+      // Your words drafted it until the draft is read, also once the run is over (settling)
+      const fromWords = described === workspace.repo.id || conversation.thread?.kind === 'described'
       // A draft about to start here (the first run's or the References dialog's) shows its stage from the first frame, not the
       // empty Overview until the conversation has loaded and sent (QA 16 Dec 14:08: a flash before "Reading your references")
       const starting = start?.repo === workspace.repo.id || settling(workspace)

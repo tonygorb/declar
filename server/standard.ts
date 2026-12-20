@@ -7,6 +7,7 @@ import { declaredOf, fontsOf, readStandard, type Standard } from '../shared/stan
 import { sources } from './adopt.ts'
 import { draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
 import { colorRolesDraft, type ColorQuestion } from '../shared/color-roles.ts'
+import { copiesOf, measureMess, placesOf, type Place } from '../shared/mess.ts'
 
 export type FoundComponent = { name: string; file: string; parts: number; variants?: number; sizes?: number; importedIn: number
   /** sc-std-component: every <Name> the app writes outside the ui folder, and the files they're in */ uses?: number; usedIn?: number
@@ -115,6 +116,27 @@ export function standardOf(repo: Repo): StandardRead {
   const loose = new Set(read.parts.flatMap(p => p.groups.flatMap(g => g.values.map(v => v.key))))
   const components = componentsOf(repo, files).map(c => ({ ...c, ...tokensOf(readFileSync(join(repo.path, c.file), 'utf8'), declared, loose) }))
   return { ...read, components, ...(folder ? { componentsFrom: folder } : {}) }
+}
+
+/** D124 (sc-clean-report): what the app writes by hand, for the person's agent to sort and clean up. Declar lists, with file and
+ *  line; which literal is content and which copies are one component is the agent's call (D119). Places are capped per row. */
+export function handWrittenOf(repo: Repo) {
+  const files = sources(repo), sheet = stylesheetOf(repo, files)
+  const components = componentsOf(repo, files).map(c => c.name)
+  const mess = measureMess(files, { skip: path => path === sheet?.path, components })
+  const at = (places: Place[]) => places.slice(0, 20).map(p => p.file + ':' + p.line)
+  const literals = new Map<string, Place[]>()
+  for (const l of mess.literals) { const key = l.value.toLowerCase(); literals.set(key, [...(literals.get(key) ?? []), l]) }
+  const looks = (kind: string) => {
+    const all = mess.looks.get(kind) ?? []
+    return { handBuilt: placesOf(all), looks: all.length, copies: copiesOf(all).map(look => ({ tag: look.tag, className: look.className, count: look.places.length, places: at(look.places) })) }
+  }
+  return {
+    literals: [...literals].sort((a, b) => b[1].length - a[1].length).map(([value, places]) => ({ value, uses: places.length, files: new Set(places.map(p => p.file)).size, places: at(places) })),
+    textSizes: [...mess.textSizes].map(([size, places]) => ({ cls: 'text-[' + size + ']', uses: places.length, places: at(places) })),
+    components: Object.fromEntries(mess.uses),
+    buttons: looks('button'), inputs: looks('input')
+  }
 }
 
 /** The stylesheet a new token's lines go in: components.json's tailwind.css, or the one with @theme inline, or the one with :root */

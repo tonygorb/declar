@@ -57,8 +57,9 @@ try {
       await page.locator('.ob textarea, .ob [contenteditable]').first().fill('Calm and warm, with a soft green accent')
       sent = await page.evaluate(() => performance.now())
       await page.locator('.ob .bar .send').click()
-      await page.getByText(/scripted test agent|Done in/).first().waitFor({ timeout: 30000 })
-      await page.waitForTimeout(800)
+      // A described look ends with the draft, as references do (sc-first-run-typed-draft)
+      await page.locator('.ovs', { hasText: 'Needs you' }).waitFor({ timeout: 30000 })
+      await page.waitForTimeout(300)
     } else {
       await page.locator('.obin .pk', { hasText: 'Start from references' }).click(); await page.waitForTimeout(2500)
       const picture = join(temp, 'ref.png'); writeFileSync(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
@@ -94,7 +95,7 @@ try {
     const partial = shell.filter(f => ['rail', 'bar', 'column', 'composer'].some(key => !f.boxes[key]))
     if (partial.length) failures.push(label + ': ' + partial.length + ' frame(s) of the project shell without all of the rail, page bar, conversation and composer')
     if (jumps.length) failures.push(label + ': ' + jumps.length + ' box change(s) in view: ' + jumps.slice(0, 12).join('; '))
-    if (moved.length) failures.push(label + ': the stage or the page moved: ' + JSON.stringify(moved.map(s => ({ value: +s.value.toFixed(4), on: s.on }))))
+    if (moved.length) failures.push(label + ': the stage or the page moved: ' + JSON.stringify(moved.map(s => ({ value: +s.value.toFixed(4), on: s.on, at: Math.round(s.at - sent) }))))
     await page.close(); server.kill()
   }
   // ---------- Needs you with nothing in it: a Check whose only finding has no action
