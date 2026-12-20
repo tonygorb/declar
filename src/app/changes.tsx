@@ -186,8 +186,10 @@ type WriteBacks = NonNullable<Proposal['writeBack']>
 const lineList = (lines: number[]) => (lines.length === 1 ? 'line ' : 'lines ') + (lines.length < 3 ? lines.join(' and ') : lines.slice(0, -1).join(', ') + ' and ' + lines[lines.length - 1])
 /** "2 lines in app/globals.css" */
 export const writeBackCounts = (files: WriteBacks) => plural(files.reduce((n, f) => n + f.rows.length, 0), 'line') + ' in ' + (files.length === 1 ? files[0].path : plural(files.length, 'file'))
-function WriteBackTable({ files }: { files: WriteBacks }) {
-  return <div className="sptbl"><div className="h"><span>Line</span><span>Variable</span><span>Mode</span><span>Now</span><span>After</span></div>
+// Applied, the lines read Before and Now, as the token rows do (journey sims round 1, returning Maya read Now/After on a done change)
+function WriteBackTable({ files, applied }: { files: WriteBacks; applied?: boolean }) {
+  const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
+  return <div className="sptbl"><div className="h"><span>Line</span><span>Variable</span><span>Mode</span><span>{l1}</span><span>{l2}</span></div>
     {files.flatMap(file => file.rows.map(row => <div key={file.path + row.line}><span className="n">{row.line}</span><span className="r" title={files.length > 1 ? file.path : undefined}>{row.variable}</span><span>{row.mode}</span>
       <span className="o" title={row.now}><u>{row.now}</u></span><span title={row.after}><u>{row.after}</u></span></div>))}</div>
 }
@@ -320,7 +322,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       {stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} />}
       {!added && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
       <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : wrote ? plural(proposal.changes.filter(c => c.kind === 'token').length, 'token') + ' · ' + writeBackCounts(wrote) : newModeOf(proposal) ? plural(Object.keys(workspace.system.tokens).length, 'token') : touches(proposal)}</small></h2>
-        {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : wrote ? <WriteBackTable files={wrote} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
+        {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : wrote ? <WriteBackTable files={wrote} applied={applied} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
       {wrote && <WriteBackRows workspace={workspace} proposal={proposal} files={wrote} />}</>}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>

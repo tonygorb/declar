@@ -302,7 +302,7 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, che
     <div className="body">
       <div className="blk"><div className="why"><Prose text={proposal.rationale} system={workspace.system} /></div></div>
       <div className="blk"><h2 className="s">What changes<small>{plural(edits.length, 'line')}{finding ? steady ? ' · nothing moves on screen' : ' · other modes follow the token' : ''}</small></h2>
-        <div className="sptbl"><div className="h"><span>Line</span><span>Rule</span><span>Sets</span><span>Now</span><span>After</span></div>
+        <div className="sptbl"><div className="h"><span>Line</span><span>Rule</span><span>Sets</span><span>{proposal.status === 'applied' ? 'Before' : 'Now'}</span><span>{proposal.status === 'applied' ? 'Now' : 'After'}</span></div>
           {edits.map(e => {
             const p = places.get(e.file + ':' + e.line)
             // An agent's edit has no Check finding: the cells come from the CSS lines themselves (live re-test, 13 Dec)
