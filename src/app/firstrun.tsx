@@ -602,7 +602,9 @@ function Result({ busy, result, scan, name, onOpen }: { busy: boolean; result?: 
       <div className="frs"><div><Icon name="file-css" /><span>{plural(sum, 'token')} from {scan?.file}</span></div>
         {!type && !comps ? <div><Icon name="sparkle" /><span>Declar can draft type and components</span></div>
           : findings !== undefined && <div className={cx(findings > 0 && 'w')}><Icon name={findings ? 'warning' : 'check-circle'} /><span>{findings ? plural(findings, 'finding') + ' to look at in the project' : 'No findings'}</span></div>}
-        {!!scan?.issues.length && <div className="w"><Icon name="warning" /><span>{plural(scan.issues.length, 'value')} Declar couldn’t read, listed in the change</span></div>}</div></div>
+        {/* The values themselves, here: the change never listed them (journey sims round 1 S8, round 2) */}
+        {!!scan?.issues.length && <div className="w"><Icon name="warning" /><details><summary>{plural(scan.issues.length, 'value')} Declar couldn’t read</summary>
+          <small>{[...new Set(scan.issues.map(issue => issue.split(' ')[0]))].join(', ')}</small></details></div>}</div></div>
     <div className="obacts"><span className="sp" /><button className="d-btn primary" onClick={onOpen}>Open {name}</button></div></>}
   </div>
 }

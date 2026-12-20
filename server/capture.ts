@@ -189,6 +189,8 @@ export type Marks = {
     /** Every instance on the screen (up to 50) and its variant, so a screen opened from Used on rings each one (sc-component-used-on) */ boxes?: { crop: Crop; word?: string }[]
     /** Every variant word the source names, found here or not */ words?: string[] }[]
   findings: { id: string; label: string; why: string; at?: Box }[]
+  /** The page answered with an HTTP error (a 500 under Next.js's error dialog): the shot is kept, since the error is about the
+   *  app, but it isn't the page's design, so Screens says so instead of "No findings" (journey sims round 2) */ http?: number
 }
 export type Probe = { vars: Record<string, string>
   /** A token that points at others (color.action → color.brand): an element reading it uses those too (usability recheck-3378320) */ through?: Record<string, string[]>; components: { name: string; selector: string; /** The variant prop's words, the default last-resort (sc-component) */ variants?: { words: string[]; fallback?: string } }[]; findings: { id: string; label: string; why: string; selectors: string[] }[] }
@@ -249,7 +251,8 @@ export async function shoot(context: any, url: string, file: string, dark: boole
   const page = await context.newPage()
   try {
     await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' })
-    await page.goto(url, { waitUntil: 'load', timeout })
+    const answer = await page.goto(url, { waitUntil: 'load', timeout })
+    const http: number = answer?.status() ?? 0
     await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
     // Themes switch on a class or attribute as often as on the system setting (shadcn/ui's .dark, data-theme)
     await page.evaluate((isDark: boolean) => {
@@ -275,7 +278,8 @@ export async function shoot(context: any, url: string, file: string, dark: boole
       last = next
     }
     writeFileSync(file, last)
-    return await page.evaluate(mark, probe)
+    const marks: Marks = await page.evaluate(mark, probe)
+    return http >= 400 ? { ...marks, http } : marks
   } finally { await page.close() }
 }
 

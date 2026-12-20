@@ -302,7 +302,8 @@ function Tile({ repo, run, item, to, state, onRetry }: { repo: string; run: Impo
   if (item.status === 'done' && item.file) return <a className="sitem" href={to}>
     <div className="tile"><img className="shot" src={captureSrc(repo, item, run)} alt={item.name} /></div>
     <div className="meta"><b>{item.name}</b>{state && <span className={'d-status ' + stateLabel[state][0]}>{stateLabel[state][1]}</span>}
-      {(!state || n > 0) && <span className={cx('f', n > 0 && 'has')}><Icon name={n ? 'warning' : 'check-circle'} size={14} />{findingsLine(n)}</span>}</div></a>
+      {item.marks?.http ? <span className="f has"><Icon name="warning" size={14} />Error page · {item.marks.http}</span>
+        : (!state || n > 0) && <span className={cx('f', n > 0 && 'has')}><Icon name={n ? 'warning' : 'check-circle'} size={14} />{findingsLine(n)}</span>}</div></a>
   // The page being captured: the skeleton sheen, its label the status line's shimmer (rejections 23:55, sc-adopt)
   return <div className="sitem"><div className={cx('tile wait', item.status === 'capturing' && 'now')}><div className="ph">
     {item.status === 'failed' ? <span className="phx"><Icon name="x-circle" size={16} /><span>{item.error}</span>
@@ -330,7 +331,7 @@ export function appPreview(repo: string, state: ImportState, onCapture: () => vo
   return { line: ['Your app’s own screens', mode, where && 'captured from ' + where].filter(Boolean).join(' · '),
     body: <div data-apv="">
       <div className="ovg2">{shown.map(c => <a key={c.id} className="ovk" href={href({ page: 'project', id: repo, area: 'screens', view: c.id })}>
-        <div className="t"><img src={captureSrc(repo, c, run)} alt={c.name} /></div><b>{c.name}</b><small>{[summary(c), where + c.path].filter(Boolean).join(' · ')}</small></a>)}</div>
+        <div className="t"><img src={captureSrc(repo, c, run)} alt={c.name} /></div><b>{c.name}</b><small>{[c.marks?.http ? 'Error page · ' + c.marks.http : summary(c), where + c.path].filter(Boolean).join(' · ')}</small></a>)}</div>
       {failed.length > 0 && <p data-apv-f="">{failed.map(c => c.name + ' couldn’t be captured' + (c.error ? ': ' + lower(c.error) : '')).join('. ') + '.'}</p>}
     </div> }
 }

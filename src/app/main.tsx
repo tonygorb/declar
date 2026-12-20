@@ -297,8 +297,15 @@ function App() {
   const captureScreens = async () => {
     const first = !imports.run
     await imports.again(undefined)
-    if (first && folded) { setConvOpen(true); setPhoneTab('conv') }
+    if (first && folded) { captureOpened.current = true; setConvOpen(true); setPhoneTab('conv') }
   }
+  // Opened only for its question, the conversation folds away again once the capture ends, so the screens it took show
+  // (journey sims round 2: at 1024 it stayed over the Screens grid)
+  const captureOpened = useRef(false)
+  useEffect(() => {
+    if (!captureOpened.current || !imports.run || !['done', 'stopped', 'failed'].includes(imports.run.status)) return
+    captureOpened.current = false; setConvOpen(false); setPhoneTab('page')
+  }, [imports.run?.status])
   const [sheet, setSheet] = useState(false)
   // D069, The page and Declar's work. While a run works, any move of the page counts: another place (area, view, entry),
   // the editor panel, a dialog, typing outside the conversation. One that drafted a change opens it when it ends, unless
@@ -720,7 +727,7 @@ function App() {
       else if (area === 'preview') page = <>{bar}<PreviewPage system={workspace.system} compact={compact} id={workspace.repo.id} app={workspace.app ? appPreview(workspace.repo.id, imports, () => { go({ page: 'project', id: workspace.repo.id, area: 'screens' }); void captureScreens() }) : undefined} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label} onRedo={redo} redoing={redoing === route.view}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)}
-          onAnswer={folded && !convOpen ? () => { if (imports.run) conversation.open(imports.run.thread); setConvOpen(true); setPhoneTab('conv') } : undefined}
+          onAnswer={folded && !convOpen ? () => { if (imports.run) conversation.open(imports.run.thread); captureOpened.current = true; setConvOpen(true); setPhoneTab('conv') } : undefined}
           onAgain={behind => { setOverlay(o => o === 'code-import' ? '' : o); // The import's own conversation stays as it was: with it open, Capture again opens its own
             // Capture from "Your app changed" says so in the conversation open, the import's own too (sc-review-changed)
             if (!imports.run) return captureScreens()

@@ -477,9 +477,11 @@ function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
   // its conversation draws run.summary itself, so no copy goes into the thread (journey sims round 1, S4)
   if (!run.source.file) {
     const done = run.captures.filter(capture => capture.status === 'done'), names = [...new Set(done.map(capture => capture.name.replace(/, (Dark|Light)$/, '')))]
+    // A page that answered with an HTTP error was captured, but what shows is the error, so the line says so (journey sims round 2)
+    const errors = [...new Set(done.filter(capture => capture.marks?.http).map(capture => capture.name.replace(/, (Dark|Light)$/, '') + ' (' + capture.marks!.http + ')'))]
     run.summary = run.steps.some(step => step.text === 'Skipped screens') ? 'Screens skipped. Capture them from Preview or Screens when you’re ready.'
       : !done.length ? 'No pages were captured.'
-      : 'Captured ' + names.length + ' page' + (names.length === 1 ? '' : 's') + ': ' + names.join(', ') + '. Preview and Screens show them now.'
+      : 'Captured ' + names.length + ' page' + (names.length === 1 ? '' : 's') + ': ' + names.join(', ') + '. Preview and Screens show them now.' + (errors.length ? ' ' + errors.join(', ') + (errors.length === 1 ? ' shows' : ' show') + ' an error page, not its design.' : '')
     return save(repo, run)
   }
   const thread = threads(repo).find(item => item.id === run.thread)
