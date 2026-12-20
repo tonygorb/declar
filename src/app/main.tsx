@@ -32,7 +32,7 @@ import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Start
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
 import { areas, go, href, parse, settingsSlugs, useRoute, type Area, type Route } from './route.ts'
 import { AgentAtWork, CouldntOpen, EngineBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
-import { AppShell, AreaBar, ChangeBar, Mark, cx, AreaMenu, Conversation, DraftHead, EnginePicker, FloatBar, OpenCheck, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts, toast } from './shell.tsx'
+import { AppShell, AreaBar, ChangeBar, Mark, cx, AreaMenu, Conversation, squareOf, DraftHead, EnginePicker, FloatBar, OpenCheck, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts, toast } from './shell.tsx'
 import './hub/components.css'
 import './overlay-scroll.ts'
 import { useSkeleton } from './skeleton.ts'
@@ -548,7 +548,7 @@ function App() {
     {overlay === 'references' && projectsRead && <ReferencesDialog initial={into} seed={seed} close={() => { setSeed([]); close() }} onBack={() => setOverlay('new')} onDraft={draftFrom} />}
     {files.dialog && projectsRead && <ImportDialog state={files} onStarted={repo => { setOverlay(''); void loadProjects(); go({ page: 'project', id: repo.id, area: 'changes' }) }} />}
     {exporting && <Export workspace={exporting} close={() => setExporting(undefined)} />}
-    {setting && <ProjectSettings workspace={setting} close={() => setSetting(undefined)} saved={() => void loadProjects()}
+    {setting && <ProjectSettings workspace={setting} mark={projects.find(p => p.id === setting.repo.id)?.mark} close={() => setSetting(undefined)} saved={() => void loadProjects()}
       onAddMode={() => { const id = setting.repo.id; setSetting(undefined); go({ page: 'project', id, area: 'color' }); areaUi.setDialog('add-mode') }} />}
     {overlay === 'connect-app' && workspace && <ConnectApp workspace={workspace} thread={conversation.thread?.id} close={close} onExport={() => setOverlay('export')}
       onLinked={() => { setOverlay(''); void conversation.reload(); loadHome() }} onSaid={() => { void conversation.reload(); loadHome() }}
@@ -597,7 +597,7 @@ function App() {
   else if (route.page === 'project') {
     const project = projects.find(p => p.id === route.id)
     const lib = workspace?.library ? library?.find(item => item.id === workspace.library) : undefined
-    const color = lib?.strip[0] || project?.colors[0] || 'var(--ink-4)'
+    const color = lib?.strip[0] || squareOf(project)
     const rail = <Rail on={workspace?.library ? 'library' : 'projects'} account={account} onSearch={() => setOverlay('search')} onAccount={() => setOverlay(o => o === 'account' ? '' : 'account')} onConversation={() => setConvOpen(o => !o)} news={news} />
     if (!workspace || (pageHeld && !loadError)) {
       const held = loadError ? <><div className="d-pbar" /><CouldntOpen message={loadError} onRetry={() => location.reload()} /></> : <Loading id={route.id} area={route.area} view={route.view} bars={pageHeld} />
@@ -802,7 +802,7 @@ function App() {
         {(overlay === 'project-menu' || overlay === 'project-menu-page') && <ProjectMenu onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
           onConnect={homeInfo?.standalone && !lib ? () => setOverlay('connect-app') : undefined}
           onRemove={() => void remove(workspace.repo.id, workspace.system.name || workspace.repo.name)} />}
-        {(overlay === 'settings' || overlay === 'rename') && <ProjectSettings onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} workspace={workspace} close={close} saved={next => { setWorkspace(next); void loadProjects() }} focusName={overlay === 'rename'}
+        {(overlay === 'settings' || overlay === 'rename') && <ProjectSettings mark={projects.find(p => p.id === workspace.repo.id)?.mark} onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} workspace={workspace} close={close} saved={next => { setWorkspace(next); void loadProjects() }} focusName={overlay === 'rename'}
           onAddMode={() => { close(); areaUi.setDialog('add-mode') }} />}
         {overlay === 'export' && <Export workspace={workspace} close={close} />}
         {overlay === 'publish' && <PublishDialog workspace={workspace} thread={conversation.thread?.id} close={close} onRedraft={text => void conversation.send(text, [])} done={result => { close(); void refresh(); void conversation.reload(result.thread) }} />}

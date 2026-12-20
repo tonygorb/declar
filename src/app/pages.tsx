@@ -3,18 +3,19 @@
 // and tools/more.py; values are the user's own.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { searchSystem, writeCss, writeDtcg, type ExportFormat } from '../../shared/system.ts'
-import { noStartLine, versionOf, type Connections, type Profile, type Project, type Repo, type Thread, type Workspace } from '../../shared/workspace.ts'
+import { noStartLine, projectMarks, versionOf, type Connections, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, knownRepos, readRepos, type FoundRepo } from '../api.ts'
 import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { authorName, counts, css, factsLine, fontOf, isBreakpoint, plural, px, roleColor, tokensIn, version } from './model.ts'
 import { ColorTile, ComponentsTile, ElevationTile, GuidelinesTile, LayoutTile, MotionTile, OpacityTile, OtherTile, RadiusTile, ScreensTile, SpaceTile, TypeTile, ZTile } from './overview-tiles.tsx'
 import { bezierOf, lengthMs, lengthPx, opacityOf } from './overview-values.ts'
 import { typeSpec } from './areas.tsx'
-import { resolveToken, valueIn } from '../../shared/system.ts'
+import { cardColors, resolveToken, valueIn } from '../../shared/system.ts'
 import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
 import { codeLine, partOf, useStandard } from './standard.tsx'
 import type { Part } from '../../shared/standard.ts'
+import { InfoTip } from './info-tip.tsx'
 import { Dialog, Popover, cx, toast, useCompact, useDiscard, useExit, useRowMenu } from './shell.tsx'
 import { droppedFiles, hasFiles } from './figma.tsx'
 import { Chips, PlusMenu, Tray, addWhatFits, capLine, isImage, pickAccept, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
@@ -452,23 +453,29 @@ export function ProjectMenu({ close, onRename, onSettings, onReveal, onExport, o
 }
 
 // ---------- Project settings (D041): a centered dialog, saved in the repo's system file
-export function ProjectSettings({ workspace, close, saved, onAddMode, focusName, onDuplicate }: { workspace: Workspace; close: () => void; saved: (next: Workspace) => void; onAddMode: () => void; focusName?: boolean; onDuplicate?: () => void }) {
+export function ProjectSettings({ workspace, close, saved, onAddMode, focusName, onDuplicate, mark: picked }: { workspace: Workspace; close: () => void; saved: (next: Workspace) => void; onAddMode: () => void; focusName?: boolean; onDuplicate?: () => void; mark?: MarkName }) {
   if (onDuplicate) return <LibraryAbout workspace={workspace} close={close} onDuplicate={onDuplicate} />
   const { system, repo } = workspace
   const [name, setName] = useState(system.name)
   const [description, setDescription] = useState(system.description)
   const [contrast, setContrast] = useState<'AA' | 'AAA'>(system.contrast || 'AA')
+  const [mark, setMark] = useState<MarkName | undefined>(picked)
   const [error, setError] = useState('')
   const modes = system.modes && system.modes.length ? system.modes : []
-  const row = (label: string, value: ReactNode) => <div className="psr"><span>{label}</span><span className="v">{value}</span></div>
-  const save = () => api.saveSettings(repo.id, { name, description, contrast }).then(next => { saved(next); close() }).catch(e => setError(e.message))
-  const { leave, confirm } = useDiscard(name !== system.name || description !== system.description || contrast !== (system.contrast || 'AA'), close, 'the project settings')
+  const row = (label: ReactNode, value: ReactNode) => <div className="psr"><span>{label}</span><span className="v">{value}</span></div>
+  const save = () => (mark !== picked ? api.setMark(repo.id, mark ?? null) : Promise.resolve()).then(() => api.saveSettings(repo.id, { name, description, contrast })).then(next => { saved(next); close() }).catch(e => setError(e.message))
+  const { leave, confirm } = useDiscard(name !== system.name || description !== system.description || contrast !== (system.contrast || 'AA') || mark !== picked, close, 'the project settings')
+  // The color row (sc-project-color): the system's own color first, a hairline, then seven hues; saved on this computer only
+  const swatch = (label: string, background: string, value: MarkName | undefined) => <button key={label} type="button" role="radio" aria-checked={mark === value} title={label} aria-label={label}
+    className={mark === value ? 'on' : undefined} style={{ background }} onClick={() => setMark(value)} />
   return <><Dialog title="Project settings" lede="Saved in the repo, in .declar/system.json." close={leave}>
     <div className="repo"><span className="oi"><RepoTile /></span><div><b title={workspace.remote || repo.name}>{workspace.remote || repo.name}</b><small title={home(repo.path)}>{home(repo.path)} · {repo.branch}{workspace.remote ? ' · publishes as a pull request' : ''}</small></div>
       <button className="d-btn on-window" onClick={() => void api.reveal(repo.id)}>Show</button></div>
     <div className="pss">
       {row('Name', <input className="in" value={name} autoFocus={focusName} onChange={e => setName(e.target.value)} aria-label="Name" />)}
       {row('Description', <input className="in" value={description} placeholder="What this system is for" onChange={e => setDescription(e.target.value)} aria-label="Description" />)}
+      {row(<>Color<InfoTip text="Shown next to the project in Declar. Saved on this computer, not in the repo." /></>, <span className="pcs" role="radiogroup" aria-label="Project color">
+        {swatch('From your system', cardColors(system)[0] || 'var(--ink-4)', undefined)}{(Object.keys(projectMarks) as MarkName[]).map(name => swatch(name, projectMarks[name], name))}</span>)}
     </div>
     <div className="pss">
       {row('Modes', <>{modes.length ? modes.map((m, i) => i === 0 ? m + ' (default)' : m).join(', ') : 'One mode'}<button className="d-btn on-window sm" onClick={onAddMode}>Add mode</button></>)}

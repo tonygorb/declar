@@ -21,7 +21,7 @@ import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import { providers, terminalCommand, type Repo } from '../shared/workspace.ts'
 import { compose, connections, pickAgent, shownSchema, stopRun, stopRuns } from './composer.ts'
-import { foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, saveOwnEdit, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, saveOwnEdit, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setProjectMark, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, moveToMain, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMainInThread } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp, unlinkApp } from './agents.ts'
@@ -298,6 +298,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         }
         if (action === 'init') return json(res, initSystem(repo, payload))
         if (action === 'settings') return json(res, saveSettings(repo, payload))
+        if (action === 'mark') return json(res, setProjectMark(repo.id, payload))
         if (action === 'adopt') return json(res, adopt(repo, 'Declar'))
         if (action === 'import-start') return json(res, startImport(repo))
         if (action === 'import-answer') return json(res, answerImport(repo, z.object({ choice: z.enum(['run', 'url', 'skip', 'install']), url: z.string().max(2000).optional(), remember: z.boolean().optional(), script: z.string().max(200).optional() }).parse(payload)))

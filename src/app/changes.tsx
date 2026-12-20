@@ -12,7 +12,7 @@ import type { Workspace } from '../../shared/workspace.ts'
 import { request } from '../api.ts'
 import { diffRows } from './check.tsx'
 import { Icon } from './icons.tsx'
-import { areaOf, authorName, plural, version } from './model.ts'
+import { areaOf, authorName, plural, version, wroteNote } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
 import { ChangeBar, FloatBar, PageHead, cx, useCompact } from './shell.tsx'
@@ -310,7 +310,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const line = undone ? <><span className="d-status">Reverted</span><span className="dim">&nbsp;{st.label.replace(/^Reverted ?/, '')} by </span>
     <a className="rv-l" href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: undone.id })}>{undone.title}</a>
     {versionOf(workspace.proposals, proposal.id) ? <span className="dim">&nbsp;· was version {versionOf(workspace.proposals, proposal.id)}</span> : null}</>
-    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', when, asks ? plural(asks, 'question') + ' before you can apply' : '', applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
+    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', when, asks ? plural(asks, 'question') + ' before you can apply' : '', ''].filter(Boolean).join(' · ')}</span></>
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
   // A change that edits the app's stylesheet shows its lines instead (sc-reach-apply-css draws no Now/After)
   const stage = useMemo(() => scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
@@ -318,7 +318,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const one = proposal.changes.length === 1 && proposal.changes[0].kind === 'token' && !proposal.before[0] ? proposal.changes[0] : undefined
   const added = (!reverts && !!newModeOf(proposal)) || (!!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': '))
   return <>
-    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} acts={acts} />
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={!undone && !stale ? wroteNote(proposal) : undefined} acts={acts} />
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">

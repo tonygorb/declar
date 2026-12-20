@@ -14,7 +14,7 @@ import './adopt.css'
 import './review.css'
 import { ChangeCard, earlierDay } from './conversation.tsx'
 import { Icon } from './icons.tsx'
-import { css, duration, plural, totalsAfter } from './model.ts'
+import { css, duration, plural, totalsAfter, wroteNote } from './model.ts'
 import { href } from './route.ts'
 import { ChangeBar, Dialog, FloatBar, Mark, PageHead, Popover, cx, toast, useCompact, useDiscard } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
@@ -269,6 +269,8 @@ const captureLine = (run?: ImportRun | null) => {
   if (run.status === 'starting') return 'Starting the app'
   if (run.status === 'capturing') return run.captures.length ? done + ' of ' + run.captures.length + ' captured' + where : 'Finding your pages' + where
   if (!run.captures.length) return 'No captures yet'
+  // Captured again because Declar's pull request merged (sc-std-preview-merged)
+  if (run.afterMerge && run.status === 'done') return 'Your app’s own screens · captured again after PR #' + run.afterMerge.number + ' merged · ' + (run.afterMerge.moved ? plural(run.afterMerge.moved, 'screen') + ' moved' : 'nothing moved')
   return (done < run.captures.length ? done + ' of ' + run.captures.length + ' captured' : plural(done, 'capture')) + (modes.length ? ' · ' + modes.join(' and ') : '')
 }
 const findingsLine = (n: number) => n ? plural(n, 'finding') : 'No findings'
@@ -345,7 +347,7 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAns
     <button className="d-btn" aria-label="Add screen" disabled={busy(run)} onClick={() => setAdding(true)}><Icon name="plus" size={14} /><span className="lt">Add screen</span></button>
     <button className="d-btn" aria-label="Capture again" disabled={busy(run)} onClick={() => void onAgain()}><Icon name="arrow-counter-clockwise" size={14} /><span className="lt">Capture again</span></button></div>
   return <>
-    {!asking && <PageHead title="Screens" line={reviewed && !waiting && !busy(run) ? reviewLine(run, states, state.review?.gone.length ?? 0) : captureLine(run)} tools={tools || undefined} />}
+    {!asking && <PageHead title="Screens" line={reviewed && !waiting && !busy(run) && !run?.afterMerge ? reviewLine(run, states, state.review?.gone.length ?? 0) : captureLine(run)} tools={tools || undefined} />}
     <div className="body">
       {/* sc-review-behind: commits made outside Declar since the last capture; Capture runs Capture again, which asks first (D029) */}
       {since && !waiting && !busy(run) && <div className="behind"><Icon name="git-commit" size={16} /><span>Your app changed since the last capture</span>
@@ -580,7 +582,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
     <button className={cx('d-btn primary', open.length > 0 && 'is-disabled')} disabled={open.length > 0} title={open.length ? 'Answer the ' + plural(open.length, 'question') + ' first' : undefined} onClick={() => void decide('apply')}>Apply change</button></>
   const st = statusOf(workspace.proposals, proposal)
   const status = proposal.status === 'applied' ? <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span>
-    <span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · ') || (proposal.base === 'empty' ? 'version 1' : ''), 'by you, ' + ago(proposal.decided ?? proposal.created), proposal.published ? '' : 'not published yet'].filter(Boolean).join(' · ')}</span></>
+    <span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · ') || (proposal.base === 'empty' ? 'version 1' : ''), 'by you, ' + ago(proposal.decided ?? proposal.created), ''].filter(Boolean).join(' · ')}</span></>
     : <><span className={cx('d-status', proposal.status !== 'pending' && proposal.status)}>{proposal.status === 'pending' ? 'Pending' : 'Rejected'}</span>
     <span className="dim">&nbsp;· {pending && open.length ? plural(open.length, 'question') + ' before you can apply' : pending && run.questions.length ? 'ready to apply as version ' + (1 + workspace.proposals.filter(p => p.status === 'applied').length) : changeTail(plural(importCounts(proposal.changes).total, 'token') + ' from ' + detail.source.file, proposal.author, ago(proposal.created))}</span></>
   const kept = c.keptColors
@@ -602,7 +604,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
   const pair = modes.filter(m => /light/i.test(m) && modes.includes(m.replace(/light/i, k => k[0] === 'L' ? 'Dark' : 'dark'))).sort((a, b) => a.length - b.length)[0]
   const shown = modes.length < 2 ? [0] : pair ? [modes.indexOf(pair), modes.indexOf(pair.replace(/light/i, k => k[0] === 'L' ? 'Dark' : 'dark'))] : [0, 1]
   if (js) return <>
-    <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} acts={acts || undefined} />
+    <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={wroteNote(proposal)} acts={acts || undefined} />
     <div className="body">
       <div className="sum"><div><b>{jsTotal.toLocaleString('en-US')}</b><small>{jsTotal === 1 ? 'token' : 'tokens'}</small></div><div><b>{jsColors.toLocaleString('en-US')}</b><small>{jsColors === 1 ? 'color' : 'colors'}</small></div>
         <div><b>{Math.max(1, modes.length)}</b><small>{modes.length > 1 ? 'modes' : 'mode'}</small></div><div><b>{(jsTotal - jsColors).toLocaleString('en-US')}</b><small>other tokens</small></div></div>
@@ -618,7 +620,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
     </div>
   </>
   return <>
-    <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} acts={acts || undefined} />
+    <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={wroteNote(proposal)} acts={acts || undefined} />
     <div className="body">
       <div className="sum">
         <div><b>{c.changedColors || c.modeColors ? c.newColors + c.changedColors + c.modeColors : totals.colors}{detail.source.kind === 'css' && c.distinctColors > 0 && <s>{c.distinctColors} distinct</s>}</b><small>{c.changedColors || c.modeColors ? [plural(c.newColors, 'new color'), c.changedColors ? c.changedColors + ' changed' : '', c.modeColors ? c.modeColors + ' ' + (c.modeColors === 1 ? 'gets ' : 'get ') + modeValue(detail.newModes) : ''].filter(Boolean).join(', ') : 'color tokens'}</small></div>

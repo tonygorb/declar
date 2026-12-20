@@ -245,7 +245,7 @@ try {
     if (!(await page.getByRole('button', { name: 'Apply change' }).count())) { failures.push('Re-import: no change page with Apply change'); throw new Error('re-import') }
     await page.getByRole('button', { name: 'Apply change' }).click(); await page.waitForTimeout(2000)
     const after = await page.evaluate(() => ({ status: document.querySelector('.d-ph p')?.textContent?.replace(/\s+/g, ' ').trim(), revert: [...document.querySelectorAll('.d-ph button')].some(b => b.textContent.trim() === 'Revert'), url: location.hash }))
-    if (!/^Applied · version 2 · by you, just now · not published yet$/.test(after.status ?? '') || !after.revert || after.url !== seen.url) failures.push('Re-import applied: ' + JSON.stringify(after) + ', not sc-adopt-reimport-applied')
+    if (!/^Applied · version 2 · by you, just now$/.test(after.status ?? '') || !after.revert || after.url !== seen.url) failures.push('Re-import applied: ' + JSON.stringify(after) + ', not sc-adopt-reimport-applied')
   }
   // The JavaScript package's journey to the end (sc-adopt-js-ask, -proposal, -applied): its two steps, the no-dev-script card,
   // Skip screens, the change page with Declar's line, then Applied · version 1 with Revert
@@ -272,7 +272,7 @@ try {
     await page.getByRole('button', { name: 'Revert' }).waitFor({ timeout: 20000 }).catch(() => {})
     const done = await page.evaluate(() => ({ line: document.querySelector('.d-ph p')?.textContent?.replace(/\s+/g, ' ').trim(), revert: [...document.querySelectorAll('.d-ph button')].some(b => b.textContent.trim() === 'Revert') }))
     await shot(page, 'sc-adopt-js-applied')
-    if (done.line !== 'Applied · version 1 · by you, just now · not published yet' || !done.revert) failures.push('JavaScript package applied: ' + JSON.stringify(done) + ' (sc-adopt-js-applied)')
+    if (done.line !== 'Applied · version 1 · by you, just now' || !done.revert) failures.push('JavaScript package applied: ' + JSON.stringify(done) + ' (sc-adopt-js-applied)')
   }
   // Skip screens first, then apply
   await importRepo(page, 'skip-first')

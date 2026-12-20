@@ -24,6 +24,22 @@ function FileRow({ file }: { file: PublishFile }) {
       {file.diff.length > 400 && <div className="dl"><span className="no" /><span className="no" /><span className="mk" /><code className="dim">{plural(file.diff.length - 400, 'more line')}</code></div>}</div></div>}</div>
 }
 
+/** A colors change's class edits as one row (sc-std-publish): "13 files  80 classes read the roles", every file's diff inside */
+function ClassesRow({ files }: { files: PublishFile[] }) {
+  const [open, setOpen] = useState(false)
+  const total = files.reduce((n, file) => n + (file.classes ?? 0), 0)
+  return <div className="pfw"><button className="pf" aria-expanded={open} onClick={() => setOpen(!open)}><span className="pi"><Icon name="file-code" size={14} /></span><b>{plural(files.length, 'file')}</b><small>{plural(total, 'class', 'classes')} read the roles</small>
+    <span className="cv"><Icon name={open ? 'caret-up' : 'caret-down'} size={12} /></span></button>
+    {open && <div className="pfx">{files.map(file => <div className="dblk" key={file.path}><div className="dh"><b>{file.path}</b><span className="sp" /><span className="st"><i className="p">+{file.added}</i> <i className="m">−{file.removed}</i></span></div>
+      {file.diff.slice(0, 200).map((line, i) => <div key={i} className={cx('dl', line.mark === '+' && 'add', line.mark === '-' && 'del')}><span className="no">{line.a ?? ''}</span><span className="no">{line.b ?? ''}</span><span className="mk">{line.mark.trim()}</span><DiffCode text={line.text} path={file.path} /></div>)}</div>)}</div>}</div>
+}
+/** The files as rows; two or more files of a colors change's class edits are one row */
+const FileRows = ({ files }: { files: PublishFile[] }) => {
+  const edited = files.filter(file => file.classes !== undefined)
+  if (edited.length < 2) return <>{files.map(file => <FileRow key={file.path} file={file} />)}</>
+  return <>{files.filter(file => file.classes === undefined).map(file => <FileRow key={file.path} file={file} />)}<ClassesRow files={edited} /></>
+}
+
 /** The pull request's description, as a row like a file's (sc-publish-update): "Description  + Font sizes: left for later…" */
 function NotesRow({ notes }: { notes: string[] }) {
   const [open, setOpen] = useState(false)
@@ -104,11 +120,11 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
     action = <button className="d-btn primary" disabled={busy || !files.length || !title.trim() || preview.conflict.length > 0} onClick={() => void go()}>
       {busy ? <span className="spn" /> : <Icon name={behind ? 'arrows-clockwise' : 'git-pull-request'} size={14} />}{behind ? 'Update and publish' : 'Create draft PR'}</button>
   }
-  return <Dialog title="Publish to GitHub" icon="git-pull-request" close={close} width={520}>
+  return <Dialog title="Publish to GitHub" icon="git-pull-request" close={close} width={520} lede="Opens a draft pull request: your change, waiting for review. Your main code changes only when you merge it.">
     {lead}{note}{banner}
     {preview && !update && files.length > 0 && <label className="pttl"><small>Title</small><input value={title} onChange={e => setTitle(e.target.value)} maxLength={200} aria-label="Pull request title" /></label>}
     {preview && (files.length > 0 || (update && !!preview.notes?.length)
-      ? <><div className="dlab">{update ? 'What changes' : plural(files.length, 'file')}</div><div className="pfl">{update && !!preview.notes?.length && <NotesRow notes={preview.notes} />}{files.map(file => <FileRow key={file.path} file={file} />)}</div></>
+      ? <><div className="dlab">{update ? 'What changes' : plural(files.length, 'file')}</div><div className="pfl">{update && !!preview.notes?.length && <NotesRow notes={preview.notes} />}<FileRows files={files} /></div></>
       : !b && !update && <div className="pnote">There’s nothing to publish: apply a change first.</div>)}
     {/* Any other failure (journey sims round 1, M3): what happened in words, git's own line under it, and Try again, never Cancel alone */}
     {error && !kind && <Banner icon="x-circle" text={/^(Command failed|fatal:|error:)/.test(error) ? 'Declar couldn’t read this repo’s GitHub state. Nothing was published; your change is saved here.' : error} action="Try again" busy={busy} onAction={() => { setError(''); void (preview ? go() : load()) }} />}
@@ -157,7 +173,7 @@ function NewRepo({ workspace, preview, thread, close, done, reload }: { workspac
       {choice('private', 'lock-simple', 'Private', 'Only you and people you add')}
       {choice('public', 'globe-simple', 'Public', 'Anyone can see it; only you change it')}</div>
     <div className="dlab">{plural(preview.files.length, 'file')}</div>
-    <div className="pfl">{preview.files.map(file => <FileRow key={file.path} file={file} />)}</div>
+    <div className="pfl"><FileRows files={preview.files} /></div>
     {!preview.newRepo!.app && <p className="pnote2">Later changes open pull requests, as usual.</p>}
     {error && <p className="d-err">{error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button>

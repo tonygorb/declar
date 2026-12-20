@@ -1,6 +1,6 @@
 import type { HomeState } from '../server/home.ts'
 import { exportSystem, importTokens, validateSystem, type Draft, type ExportFormat, type System } from '../shared/system.ts'
-import { type Boot, type ComposerEvent, type Connections, type Profile, type Project, type Provider, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
+import { type Boot, type ComposerEvent, type Connections, type MarkName, type Profile, type Project, type Provider, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import type { LibraryData, LibraryEntry } from '../server/library.ts'
 import type { AgentId, AgentsStatus, agentsOverview } from '../server/agents.ts'
 import type { Limits, Run } from '../server/usage.ts'
@@ -64,6 +64,7 @@ export const api = {
   // The browser demo has no Trash: it has one project and nothing to remove (D085)
   trashed: (): Promise<Project[]> => isPublic ? Promise.resolve([]) : request<Project[]>('/api/trash'),
   onboarded: () => request('/api/onboarded', {}),
+  setMark: (repo: string, mark: MarkName | null) => request<{ mark: MarkName | null }>(scope(repo) + '/mark', { mark }),
   saveSettings: (repo: string, input: { name: string; description?: string; contrast?: 'AA' | 'AAA' }) => request<Workspace>(scope(repo) + '/settings', input),
   reveal: (repo: string) => request(scope(repo) + '/reveal', {}),
   /** Export into Downloads, and show it there (sc-export-done); not in the browser demo */

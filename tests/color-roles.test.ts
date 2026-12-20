@@ -79,3 +79,19 @@ test('an agent searching finds a value no token holds, as code-only with its par
   const none = systemTool(repo, 'read_code_only', { part: 'Motion' }, { author: 'Claude Code', origin: { kind: 'agent', agent: 'Claude Code', calls: [] } }) as { state?: string }
   assert.equal(none.state, 'not-found')
 })
+
+// sc-std-publish: Publish names the version on the system file, the roles on the stylesheet, and the class edits as one group
+test('Publish describes a colors change: version, roles, and the class edits in N files', async () => {
+  const repo = app('publish')
+  writeFileSync(join(repo.path, 'app/(dashboard)/second.tsx'), 'export default () => <p className="text-orange-500 bg-orange-500">x</p>\n')
+  execFileSync('git', ['add', '-A'], { cwd: repo.path })
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'app'], { cwd: repo.path })
+  const made = systemTool(repo, 'make_color_tokens', { names: [{ value: 'orange-500', name: 'brand' }, { value: 'gray-900', name: 'ink' }], questions: [], keep: ['white'] }, { author: 'Declar' }) as { id: string }
+  store.decideProposal(repo, made.id, 'apply')
+  const { previewPublish } = await import('../server/publish.ts')
+  const preview = await previewPublish(repo)
+  const rows = Object.fromEntries(preview.files.map(f => [f.path, f.what]))
+  assert.match(rows['.declar/system.json'], /^version 2: \d+ colors?$/)
+  assert.equal(rows['app/globals.css'], '2 roles under :root and .dark, and in @theme inline')
+  assert.deepEqual(preview.files.filter(f => f.classes !== undefined).map(f => [f.path, f.classes]), [['app/(dashboard)/page.tsx', 6], ['app/(dashboard)/second.tsx', 2]])
+})

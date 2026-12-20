@@ -79,7 +79,7 @@ try {
       await page.getByRole('button', { name: 'Apply change' }).first().click()
       await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Revert'), null, { timeout: 20000 })
       const done = await read(), line = await page.locator('.d-ph').innerText()
-      expect(/Applied/.test(line) && /version \d+/.test(line) && /not published yet/.test(line), at(frame + '-applied: stays on the change page, Applied, ' + JSON.stringify(line)))
+      expect(/Applied/.test(line) && /version \d+/.test(line) && !/not published yet/.test(line) && /(Wrote .+|code isn’t touched)\. .*Publish sends it for review\./.test(line), at(frame + '-applied: stays on the change page, Applied, ' + JSON.stringify(line)))
       expect(done.why === why && JSON.stringify(done.rows) === JSON.stringify(rows), at(frame + '-applied: the page still reads as before, ' + JSON.stringify(done.rows)))
     }
     step = 'sc-elevation-tokens'

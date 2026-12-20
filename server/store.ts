@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
 import { applyChanges, beforeOf, cardColors, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
-import { defaultProfile, initialOf, providers, versionOf, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
+import { defaultProfile, initialOf, projectMarks, providers, versionOf, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import { formatLike } from './format.ts'
 import { summary as editSummary, valueToText } from '../shared/edits.ts'
 import { describe, revertDraft, summaryText } from '../shared/changes.ts'
@@ -78,7 +78,7 @@ function withLock<T>(path: string, action: () => T, waitUntil = Date.now() + 300
 
 const settingsPath = join(dataPath, 'settings.json')
 type Trashed = Repo & { opened?: string; removedAt: string }
-type Settings = { profile: Profile; recent: Repo[]; onboarded?: boolean; githubOff?: boolean; /** D099: removed projects, kept 30 days */ trash?: Trashed[] }
+type Settings = { profile: Profile; recent: Repo[]; onboarded?: boolean; githubOff?: boolean; /** D099: removed projects, kept 30 days */ trash?: Trashed[]; /** sc-project-color: a picked color per project id */ marks?: Record<string, MarkName> }
 // Before D063 an unnamed profile was saved as "Local user" (LU); that placeholder reads as no name yet
 const settings = () => {
   const value = read<Settings>(settingsPath, { profile: defaultProfile, recent: [] })
@@ -731,8 +731,20 @@ function card(repo: Repo & { opened?: string }): Project {
     const family = Object.entries(system.tokens).find(([, token]) => token.type === 'fontFamily')
     const font = family ? [family[1].value].flat()[0] as string : undefined
     const waiting = proposals(current).filter(item => item.status === 'pending')
-    return { ...current, opened: repo.opened, title: initialized ? system.name : current.name, initialized, colors: shown, font, pending: waiting.length, ...(waiting[0] ? { latest: { id: waiting[0].id, title: waiting[0].title } } : {}), remote: remoteOf(current) }
+    const mark = settings().marks?.[repo.id]
+    return { ...current, opened: repo.opened, title: initialized ? system.name : current.name, initialized, colors: shown, ...(mark ? { mark } : {}), font, pending: waiting.length, ...(waiting[0] ? { latest: { id: waiting[0].id, title: waiting[0].title } } : {}), remote: remoteOf(current) }
   } catch { return { ...repo, title: repo.name, initialized: false, colors: [], pending: 0 } }
+}
+
+// The project's color (sc-project-color): one of the named hues, or none for the system's own; saved on this computer only
+export function setProjectMark(id: string, input: unknown) {
+  const { mark } = z.object({ mark: z.enum(Object.keys(projectMarks) as [MarkName, ...MarkName[]]).nullable() }).parse(input)
+  withLock(join(dataPath, 'settings.lock'), () => {
+    const value = settings(), marks = { ...value.marks }
+    if (mark) marks[id] = mark; else delete marks[id]
+    write(settingsPath, { ...value, marks })
+  })
+  return { mark }
 }
 
 // Project settings: the system's name, description and contrast level, written to the repo's system file.

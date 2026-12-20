@@ -3,16 +3,25 @@
 // hub/components.css apply unchanged.
 import { Children, Fragment, createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { clashingFolders, initialOf, type Project, type ProviderState } from '../../shared/workspace.ts'
+import { clashingFolders, initialOf, projectMarks, type Project, type ProviderState } from '../../shared/workspace.ts'
 import { AgentMark, Icon, Logo, Wordmark, type AgentName } from './icons.tsx'
 import { go, href, type Area, areas, viewsOf } from './route.ts'
 
 // The name is Declar's own and leads everywhere (D063): asked in the first run, kept on this computer. The avatar is a rounded
 // square with the name's initial until a photo is added (here, or GitHub's once connected); with no name yet, a user icon.
 export type Account = { name: string; photo?: string } | undefined
-export const Photo = ({ account }: { account: Account }) => !account ? null
-  : account.photo ? <img src={account.photo} alt="" referrerPolicy="no-referrer" />
-  : account.name ? <>{initialOf(account.name)}</> : <Icon name="user" size={16} style={{ margin: '6px 0 0' }} />
+// The photo covers the initial only once it has loaded, so the avatar is never a blank circle while it comes (visual QA 20 Dec)
+export function Photo({ account }: { account: Account }) {
+  const [loaded, setLoaded] = useState<string>()
+  if (!account) return null
+  const base = account.name ? <>{initialOf(account.name)}</> : <Icon name="user" size={16} style={{ margin: '6px 0 0' }} />
+  if (!account.photo) return base
+  return <>{loaded !== account.photo && base}<img src={account.photo} alt="" referrerPolicy="no-referrer" onLoad={() => setLoaded(account.photo)}
+    style={loaded === account.photo ? undefined : { position: 'absolute', opacity: 0, width: 1, height: 1 }} /></>
+}
+
+/** The project's square: its picked color (sc-project-color), else its system's own, else gray */
+export const squareOf = (project?: Project) => project?.mark ? projectMarks[project.mark] : project?.colors[0] || 'var(--ink-4)'
 
 export const cx = (...names: (string | false | undefined | null)[]) => names.filter(Boolean).join(' ')
 
@@ -48,14 +57,14 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
     {!!projects.length && <span className="lbl">Projects</span>}
     {/* A long list scrolls between the fixed top and Library, so nothing below it moves (11:11, a window shorter than the list) */}
     <div className="pjs">{projects.map(project => project.id === renaming ? <div key={project.id} className="pj is-ren">
-      <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} /><SideRename project={project} done={name => onRenamed?.(project, name)} />
+      <i className="dot" style={{ background: squareOf(project) }} /><SideRename project={project} done={name => onRenamed?.(project, name)} />
       {project.pending > 0 && <span className="badge" title={project.pending + ' pending'}>{project.pending}</span>}</div>
       : <a key={project.id} className={cx('pj', project.id === current && 'on', project.id === context && 'is-ctx')} href={href({ page: 'project', id: project.id, area: 'overview' })}
       aria-haspopup={onContext ? 'menu' : undefined} aria-expanded={onContext ? project.id === context : undefined}
       {...(onContext ? rowMenu(project) : {})}
       onClick={onContext && (event => { if (event.ctrlKey && !event.metaKey) { event.preventDefault(); onContext(project, { x: event.clientX, y: event.clientY }, event.currentTarget) } })}
       onKeyDown={onContext && (event => { if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onContext(project, { x: r.left, y: r.bottom + 6 }, event.currentTarget) } })}>
-      <i className="dot" style={{ background: project.colors[0] || 'var(--ink-4)' }} /><span className="pjt">{project.title}{folders.has(project.id) && <span className="pjf">{' · ' + folders.get(project.id)}</span>}</span>
+      <i className="dot" style={{ background: squareOf(project) }} /><span className="pjt">{project.title}{folders.has(project.id) && <span className="pjf">{' · ' + folders.get(project.id)}</span>}</span>
       {/* D095: the count of changes waiting, in the rail badge's pill */}
       {project.pending > 0 && <span className="badge" role="status" aria-label={project.pending + (project.pending === 1 ? ' pending change' : ' pending changes')} title={project.pending + ' pending'}>{project.pending}</span>}</a>)}</div>
     <span className="sp" style={{ flex: 1 }} />
@@ -145,7 +154,9 @@ const SHOWN = 7
 function Seg({ seg, on, onSeg }: { seg: string[]; on?: string; onSeg?: (value: string) => void }) {
   const [open, setOpen] = useState(false), [q, setQ] = useState('')
   const close = useCallback(() => { setOpen(false); setQ('') }, [])
-  const shown = seg.length <= SHOWN ? seg : on && seg.indexOf(on) >= SHOWN ? [...seg.slice(0, SHOWN - 1), on] : seg.slice(0, SHOWN)
+  // On a phone the bar shares its row with the findings pill: three tabs, then +N (visual QA 20 Dec: the fifth tab was cut to "Publis…")
+  const max = useCompact() && seg.length > 4 ? 3 : SHOWN
+  const shown = seg.length <= max ? seg : on && seg.indexOf(on) >= max ? [...seg.slice(0, max - 1), on] : seg.slice(0, max)
   const rest = seg.filter(s => !shown.includes(s)), found = rest.filter(s => s.toLowerCase().includes(q.trim().toLowerCase()))
   const [ref, cut] = useEdgeCut<HTMLSpanElement>(seg.length)
   const menu = useRef<HTMLDivElement>(null)
@@ -216,7 +227,7 @@ function InlineTitle({ name, rename }: { name: string; rename: (name: string) =>
     }}>{name}</span>
 }
 
-export function PageHead({ title, line, acts, up, tools, keep, rename }: { title: string; line?: ReactNode; acts?: ReactNode; up?: { text: string; to: string }; tools?: ReactNode; keep?: boolean; rename?: (name: string) => unknown }) {
+export function PageHead({ title, line, note, acts, up, tools, keep, rename }: { title: string; line?: ReactNode; /** A second line, dim (D126 C1) */ note?: ReactNode; acts?: ReactNode; up?: { text: string; to: string }; tools?: ReactNode; keep?: boolean; rename?: (name: string) => unknown }) {
   const draft = useContext(DraftHead)
   // On phones the head has no actions, as every phone frame draws it (an empty .acts); a change's are in its bar
   const compact = useCompact()
@@ -225,7 +236,7 @@ export function PageHead({ title, line, acts, up, tools, keep, rename }: { title
   return <>
     <div className="d-ph">{up && <a className="up" href={up.to}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />{up.text}</a>}
       <div className="row"><h1>{rename && !draft ? <InlineTitle key={title} name={title} rename={rename} /> : title}</h1><div className={keep ? 'acts md' : 'acts'}>{compact && !keep ? null : acts}</div></div>
-      {line && <p>{line}</p>}</div>
+      {line && <p>{line}</p>}{note && <p className="dim">{note}</p>}</div>
     {tools}
   </>
 }

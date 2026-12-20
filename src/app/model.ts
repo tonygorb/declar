@@ -264,3 +264,12 @@ export const gotReferences = (n: number, word = String(n)) => ({ line: `Got it, 
 export const isBreakpoint = (key: string) => /(^|[.\-_])breakpoints?([.\-_]|$)/i.test(key)
 /** A radius token names a corner; every other is a border width (Radius and borders) */
 export const isCorner = (key: string) => /(^|[.-])(radius|radii|rounded|corner)|[a-z]Radius|^r\./i.test(key)
+
+/** D126 C1 (sc-d126-c1-applied): an applied, unpublished change says which of the app's files it wrote, or that it wrote none */
+export function wroteNote(proposal: { status: string; published?: unknown; changes: { kind: string; id: string }[]; writeBack?: { path: string }[] }) {
+  if (proposal.status !== 'applied' || proposal.published) return undefined
+  const files = [...new Set([...proposal.changes.filter(c => c.kind === 'code').map(c => c.id), ...(proposal.writeBack ?? []).map(f => f.path)])]
+  if (!files.length) return 'Your app’s code isn’t touched. Publish sends it for review.'
+  const lead = files.find(f => /\.(css|scss|sass|less|pcss)$/.test(f)) ?? files[0], rest = files.length - 1
+  return 'Wrote ' + lead + (rest === 1 ? ' and ' + files.find(f => f !== lead) : rest ? ' and ' + plural(rest, 'file') : '') + '. Your app shows it now; Publish sends it for review.'
+}

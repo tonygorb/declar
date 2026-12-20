@@ -138,7 +138,7 @@ try {
   await page.getByRole('button', { name: 'Review fix' }).first().click(); await page.waitForTimeout(600)
   await page.getByRole('button', { name: 'Apply change' }).click()
   await page.getByRole('button', { name: 'Revert' }).waitFor({ timeout: 15000 })
-  expect(/^Applied · version 2 · by you, just now · not published yet$/.test(await headLine(page)), 'sc-check-many-change: the line reads “' + await headLine(page) + '”')
+  expect(/^Applied · version 2 · by you, just now$/.test(await headLine(page)), 'sc-check-many-change: the line reads “' + await headLine(page) + '”')
   await page.goBack(); await page.waitForTimeout(800)
   // Stop during a Check sent as a message (coordinator 16 Dec 12:45): the pacing ends, the turn reads Stopped., the page keeps
   // its last results
@@ -204,7 +204,7 @@ try {
   expect(!(await page.locator('main .cmp').count()), 'sc-check-type-scale: the page draws a Now/After stage')
   await page.getByRole('button', { name: 'Apply change' }).click()
   await page.getByRole('button', { name: 'Revert' }).waitFor({ timeout: 15000 })
-  expect(await headLine(page) === 'Applied · version 3 · by you, just now · not published yet', 'sc-check-type-scale-applied: the line reads “' + await headLine(page) + '”')
+  expect(await headLine(page) === 'Applied · version 3 · by you, just now', 'sc-check-type-scale-applied: the line reads “' + await headLine(page) + '”')
 
   // sc-check-clean: no findings, the empty state, and no Fix all
   await page.goBack(); await page.waitForTimeout(800)

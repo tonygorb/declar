@@ -22,6 +22,12 @@ html, body { margin: 0; background: var(--page); }
 .d-search .r { width: 100%; }
 .psr input.in { flex: 1; min-width: 0; text-align: right; font: var(--type-body); }
 .psr .two button { padding: 4px 12px; border-radius: 999px; color: var(--ink-3); } .psr .two button.on { background: var(--page); color: var(--ink); box-shadow: 0 1px 2px var(--black-a8); }
+/* Project color (sc-project-color): the system's own color, a hairline, then seven hues; the picked one has a ring */
+.pcs { display: inline-flex; gap: var(--space-2); }
+.pcs button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-6); box-shadow: inset 0 0 0 1px var(--black-a8); cursor: pointer; }
+.pcs button:first-child { margin-right: var(--space-2); position: relative; }
+.pcs button:first-child::after { content: ""; position: absolute; right: calc(-1 * var(--space-2) - 1px); top: 2px; bottom: 2px; width: 1px; background: var(--black-a8); }
+.pcs button.on { box-shadow: inset 0 0 0 1px var(--black-a8), 0 0 0 2px var(--window), 0 0 0 4px var(--ink); }
 .sbox2 .two button { display: inline-flex; align-items: center; gap: 6px; }
 .d-menu button.it, .d-menu a.it { width: 100%; }
 .hist .r { width: 100%; text-align: left; display: grid; }
@@ -592,3 +598,5 @@ main.apage>.home:not(.lib){margin:auto;padding-bottom:64px}
 .og-sc main u { height: 3px; width: 72%; border-radius: 2px; background: var(--line); }
 .og-sc main s { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 2px; }
 .og-sc main s i { height: 30px; border-radius: 4px; border: var(--dl); }
+/* A phone tile is 104px: Spacing shows its first five steps (visual QA 20 Dec, the sixth was cut) */
+.phone .og-space > span:nth-child(n+6) { display: none; }

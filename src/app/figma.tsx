@@ -12,7 +12,7 @@ import { api, request } from '../api.ts'
 import { Brand, Icon, Tile, tileColor } from './icons.tsx'
 import { GroupList, keptOf, withKeptGroups } from './library.tsx'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
-import { plural } from './model.ts'
+import { plural, wroteNote } from './model.ts'
 import { WorkStage, type StagePill } from './references.tsx'
 import { ChangeBar, Dialog, Mark, Popover, cx, useCompact } from './shell.tsx'
 import { Banner } from './states.tsx'
@@ -271,7 +271,7 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, onR
   return <>
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
       <div className="row"><h1>{proposal.title}</h1><div className="acts">{decide || revert}</div></div>
-      {proposal.status === 'applied' ? <p><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · ') || 'version ' + (versionAt(workspace.proposals, proposal.id) ?? 1), 'by you, ' + ago(proposal.decided ?? proposal.created), proposal.published ? '' : 'not published yet'].filter(Boolean).join(' · ')}</span></p>
+      {proposal.status === 'applied' ? <><p><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · ') || 'version ' + (versionAt(workspace.proposals, proposal.id) ?? 1), 'by you, ' + ago(proposal.decided ?? proposal.created), ''].filter(Boolean).join(' · ')}</span></p>{wroteNote(proposal) && <p className="dim">{wroteNote(proposal)}</p>}</>
         : <p><span className={cx('d-status', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {counted}{modes.length > 1 ? ' · ' + modes.length + ' modes' : ''}</p>}</div>
     <div className="body">{question}{origin?.names?.length && detail ? <NameRows workspace={workspace} proposal={proposal} from={detail.name} onChanged={onChanged} /> : null}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {existing ? plural(ids.length - existing, 'new token') + ', ' + changed + ' changed' + (moded ? ', ' + moded + ' ' + (moded === 1 ? 'gets ' : 'get ') + (newModes.length === 1 ? 'a ' + newModes[0] : newModes.join(' and ')) + ' value' : '') : 'all new'}</small></div>
       <GroupList groups={groups} tokens={tokens} kept={kept} strip={group => group === firstColors}

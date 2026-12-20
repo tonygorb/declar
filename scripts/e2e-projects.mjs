@@ -213,10 +213,10 @@ try {
     writeFileSync(join(home, 'Projects', 'declar-' + asked, '.declar/review.json'), JSON.stringify({ version: 1, screens: [{ path: '/', mode: 'Light', approved: { pixels: 'a'.repeat(64), at: new Date().toISOString() } }] }))
     await page.goto(url + '/#/p/' + id + '/overview'); await page.reload(); await page.waitForTimeout(1800)
     if (width === 390) { const tab = page.getByRole('tab', { name: 'Page' }); if (await tab.count()) { await tab.click(); await page.waitForTimeout(400) } }
-    const cards = await page.evaluate(() => [...document.querySelectorAll('.ovg2.ovm .ovk')].filter(e => e.offsetParent).map(e => e.querySelector('b').textContent + '|' + e.querySelector('small').textContent))
+    const cards = await page.evaluate(() => [...document.querySelectorAll('.ovg2.ovm .ovk')].filter(e => e.offsetParent).map(e => e.querySelector(':scope > b').textContent + '|' + e.querySelector('small').textContent))
     const rows = await page.evaluate(() => [...document.querySelectorAll('.ova .pf')].filter(e => e.offsetParent).map(e => e.querySelector('b').textContent + '|' + e.querySelector('small').textContent + '|' + !!e.querySelector('.pi svg')))
-    if (width === 1440) expect(cards.at(-1) === 'Screens|1 screen · all approved' && cards.at(-2)?.startsWith('Guidelines|') && !rows.length, at('sc-overview-screens: Screens is the card after Guidelines, ' + JSON.stringify(cards.slice(-2))))
-    else expect(!cards.length && rows.at(-1) === 'Screens|1 screen · all approved|true' && rows[0]?.startsWith('Color|'), at('sc-phone-overview: Areas are list rows, ' + JSON.stringify(rows)))
+    // On a phone too the Areas are the tiles, two to a row (card 20 Dec 18:52, sc-phone-std-overview-cover)
+    expect(cards.at(-1) === 'Screens|1 screen · all approved' && cards.at(-2)?.startsWith('Guidelines|') && !rows.length, at('sc-overview-screens at ' + width + ': Screens is the card after Guidelines, ' + JSON.stringify(cards.slice(-2))))
     await page.close()
   }
 } catch (error) { failures.push(step + ': ' + error.message.split('\n')[0]); if (process.env.SHOT && shot) await shot.screenshot({ path: process.env.SHOT }).catch(() => {}) }

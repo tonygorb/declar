@@ -157,7 +157,7 @@ try {
     await toPage(page)
     const head = await page.locator('.d-ph p').first().innerText().catch(() => '')
     dump('applied head', head)
-    expect(/^Applied · version 2 · by you, [^·]+ · not published yet$/.test(head.replace(/\s+/g, ' ').trim()), 'sc-figma-reimport-applied: the page line reads ' + JSON.stringify(head))
+    expect(/^Applied · version 2 · by you, [^·]+$/.test(head.replace(/\s+/g, ' ').trim()), 'sc-figma-reimport-applied: the page line reads ' + JSON.stringify(head))
     expect(await page.locator('button:visible', { hasText: /^Revert$/ }).count() >= 1 && !(await page.getByText('Set all to').count()), 'sc-figma-reimport-applied: no Revert, or Set all to is still there')
     await page.close()
   }

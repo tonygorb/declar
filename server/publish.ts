@@ -9,10 +9,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { describe } from '../shared/changes.ts'
 import type { Proposal } from '../shared/system.ts'
-import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
+import { versionOf, type ChatMessage, type Repo, type Thread } from '../shared/workspace.ts'
+import { captureAgain, importRun } from './adopt.ts'
 import { madeStandalone } from './home.ts'
 import { command } from './process.ts'
-import { assertApprovedOnDisk, getSettings, markPublished, publicationState, readSystem, savePublication, saveThread, setPublishedState, systemFile, threads, workspace } from './store.ts'
+import { assertApprovedOnDisk, getSettings, markPublished, proposalsOf, publicationState, readSystem, savePublication, saveThread, setPublishedState, systemFile, threads, workspace } from './store.ts'
 
 const active = new Set<string>()
 const git = (cwd: string, ...args: string[]) => command('git', args, cwd, 45000)
@@ -21,7 +22,8 @@ const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 
 export type DiffLine = { a?: number; b?: number; mark: ' ' | '+' | '-'; text: string }
-export type PublishFile = { path: string; what: string; added: number; removed: number; diff: DiffLine[] }
+export type PublishFile = { path: string; what: string; added: number; removed: number; diff: DiffLine[]
+  /** sc-std-publish: a file whose classes now read the roles of a colors change; the dialog lists these as one row */ classes?: number }
 export type Blocked = { reason: 'no-remote' | 'no-gh' | 'signed-out' | 'diverged' | 'no-base'; text: string }
 export type OpenPr = { number: number; url: string; title: string; branch: string; body?: string }
 export type PublishPreview = {
@@ -73,7 +75,29 @@ export function parseDiff(text: string) {
 async function filesOf(repo: Repo, items: Proposal[], against?: string) {
   const system = readSystem(repo).system
   const what = new Map<string, string[]>()
+  const classes = new Map<string, number>()
   for (const item of items) {
+    // sc-std-publish: a colors change names the version on the system file, the roles on the stylesheet, and its class edits
+    if (item.origin?.kind === 'color-roles') {
+      const tokens = Object.values(system.tokens).filter(token => token.type === 'color').length
+      const modes = system.modes?.length ? system.modes : []
+      what.set(systemFile, [...(what.get(systemFile) ?? []), 'version ' + versionOf(proposalsOf(repo)) + ': ' + plural(tokens, 'color') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '')])
+      const roles = item.origin.roles.length
+      for (const change of item.changes) {
+        if (change.kind !== 'code') continue
+        const edits = (change.value as { edits: { before: string; after: string }[] }).edits
+        if (/\.(css|scss|sass|less|pcss)$/.test(change.id)) {
+          // One edit under :root, one under .dark when the stylesheet has it, one in @theme inline (colorRolesDraft)
+          const theme = edits.some(edit => /--color-/.test(edit.after)), dark = edits.filter(edit => !/--color-/.test(edit.after)).length > 1
+          what.set(change.id, [...(what.get(change.id) ?? []), plural(roles, 'role') + ' under :root' + (dark ? ' and .dark' : '') + (theme ? ', and in @theme inline' : '')])
+        } else {
+          const swaps = item.origin.roles.reduce((n, role) => n + edits.reduce((m, edit) => m + (edit.after.match(new RegExp('-' + role.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'g'))?.length ?? 0), 0), 0)
+          classes.set(change.id, (classes.get(change.id) ?? 0) + swaps)
+          what.set(change.id, [...(what.get(change.id) ?? []), plural(swaps, 'class', 'classes') + ' read the roles'])
+        }
+      }
+      continue
+    }
     // D117 (sc-reach-publish-css): a change that edits the app's stylesheet names its tokens on the system file, and the lines on each stylesheet
     if (item.writeBack?.length) {
       const modes = [...new Set(item.writeBack.flatMap(file => file.rows.map(row => row.mode)))]
@@ -106,7 +130,7 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
       : await noIndex(repo, path, against))
     if (!diff.lines.length) continue
     if (!words.length) words.push('new · ' + plural(Object.keys(readSystem(repo).system.tokens).length, 'token'))
-    files.push({ path, what: [...new Set(words)].join(' · '), added: diff.added, removed: diff.removed, diff: diff.lines })
+    files.push({ path, what: [...new Set(words)].join(' · '), added: diff.added, removed: diff.removed, diff: diff.lines, ...(classes.has(path) ? { classes: classes.get(path) } : {}) })
   }
   // The system file first, then code, as the change pages list them
   return files.sort((a, b) => Number(b.path === systemFile) - Number(a.path === systemFile))
@@ -270,7 +294,10 @@ export function say(repo: Repo, threadId: string | undefined, messages: ChatMess
 }
 
 const filesSentence = (files: PublishFile[]) => {
-  const names = files.map(file => file.path === systemFile ? file.path : file.path + (file.what.startsWith('line ') ? ', ' + file.what.split(' · ')[0] : ''))
+  // sc-std-published: a colors change's class edits are named together, "and the class edits in 13 files"
+  const edited = files.filter(file => file.classes !== undefined)
+  const names = files.filter(file => edited.length < 2 || file.classes === undefined).map(file => file.path === systemFile ? file.path : file.path + (file.what.startsWith('line ') ? ', ' + file.what.split(' · ')[0] : ''))
+  if (edited.length > 1) names.push('the class edits in ' + plural(edited.length, 'file'))
   return plural(files.length, 'file') + ': ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0])
 }
 
@@ -506,6 +533,18 @@ export async function pullRequestState(repo: Repo) {
     const behind = preview?.behind ?? 0
     const touch = preview?.touching.length ? ', and ' + (behind === 1 ? 'it touches ' : 'they touch ') + preview.touching.join(' and ') : ''
     const text = 'PR #' + pending.number + ' was merged.' + (behind ? ' ' + pending.base + ' has ' + plural(behind, 'new commit') + touch + '. Bring ' + (behind === 1 ? 'it' : 'them') + ' in before you publish again?' : '')
+    // A colors change merged with nothing new on main (sc-std-published): say what main has now, and capture the app again
+    // so the same message says whether anything moved (sc-std-preview-merged)
+    const all = proposalsOf(repo), shipped = all.filter(item => item.published?.number === pending.number)
+    const roles = shipped.flatMap(item => item.origin?.kind === 'color-roles' ? item.origin.roles.map(role => role.name) : [])
+    if (!behind && roles.length) {
+      const named = roles.length > 2 ? roles.slice(0, 2).join(', ') + ' and the other ' + plural(roles.length - 2, 'role') : roles.join(' and ')
+      const said = text + ' ' + (pending.base ?? 'main') + ' has version ' + versionOf(all) + ', and your app reads ' + named + '.'
+      const run = importRun(repo)
+      if (run?.captures.some(c => c.status === 'done')) try { captureAgain(repo, pending.thread, true, { number: pending.number, text: said }); return { state } } catch { /* a capture is running: say it without one */ }
+      say(repo, pending.thread, [{ role: 'assistant', text: said, at: new Date().toISOString() }], 'Publish to GitHub')
+      return { state }
+    }
     say(repo, pending.thread, [{ role: 'assistant', text, at: new Date().toISOString(), ...(behind ? { next: [{ icon: 'arrows-clockwise', label: 'Update from main', action: 'update-main' }, { icon: 'git-commit', label: 'See the ' + plural(behind, 'commit'), action: 'url:https://github.com/' + slug + '/compare/' + preview!.head!.slice(0, 12) + '...' + preview!.upstream!.slice(0, 12) }] } : {}) }], 'Pull request #' + pending.number)
   }
   return { state }

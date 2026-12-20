@@ -145,7 +145,15 @@ a.ctile:hover { background: var(--inset); }
 .phone .d-ph .row { flex-wrap: wrap; }
 .phone .d-ph .acts { display: flex; }
 .phone .cgr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.phone .tyg, .phone .ctiles { grid-template-columns: minmax(0, 1fr); }
+.phone .tyg { grid-template-columns: minmax(0, 1fr); }
+/* Components on a phone (sc-phone-std-components): two columns of tiles, the name and its line under each */
+.phone .ctiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-3); }
+.phone .ctile, .phone a.ctile:hover { background: transparent; border-radius: 0; }
+.phone .ctile .stage { height: 104px; margin: 0; border-radius: var(--r-object); }
+/* zoom, not transform: a specimen root can be an inline span, which transform skips */
+.phone .ctile .stage > * { zoom: .62; }
+.phone .ctile .ft { display: grid; gap: var(--space-0-5); padding: var(--space-2-5) var(--space-1) 0; }
+.phone .ctile .ft small { margin-left: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone .vgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .phone .glist2 .tr .m { display: none; }
 .phone .body > .rads { gap: 20px 28px; }
@@ -340,9 +348,9 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 .d-dialog .bzv { display: grid; gap: var(--space-2); }
 
 /* The Overview's Screens card (build questions 16 Dec 21:05, tools/overview_screens.py): the first capture, rising from the tile's foot */
-/* On a phone the Areas are list rows, as Needs you (build questions 16 Dec 21:10, tools/phone_overview_list.py) */
+/* On a phone the Areas are the v7 tiles in two columns (card 20 Dec 18:52, sc-phone-std-overview-cover; replaces the list rows of
+   build questions 16 Dec 21:10) */
 .pfl.ova { display: none; }
-.phone .pfl.ova { display: grid; } .phone .ovg2.ovm { display: none; }
 .phone .ova .pf { min-height: 56px; color: inherit; text-decoration: none; }
 .phone .ova .pf .tr { grid-column: 3; grid-row: 1 / 3; display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink-4); }
 .phone .ova .w { display: inline-flex; align-items: center; gap: var(--space-1-5); font: var(--type-label); color: var(--ink-2); } .phone .ova .w svg { color: var(--warn); }

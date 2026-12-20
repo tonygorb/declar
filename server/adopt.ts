@@ -341,7 +341,9 @@ export type ImportRun = {
   /** Capture again (design answer, 13 Dec 18:46): only the screens again. The import's own conversation stays as it was
    *  (history); progress shows on Screens; the line at the end, and any question, go to the conversation open when it began. */
   recapture?: { thread: string; started: string; history: Pick<ImportRun, 'steps' | 'status' | 'started' | 'finished' | 'captures'> & { ask?: ImportRun['ask']; error?: string; output?: string; install?: string }; before: Record<string, string>; line?: string
-    /** Started from "Your app changed since the last capture" (sc-review-behind): the commits it was behind by, from this one */ behind?: number; from?: string }
+    /** Started from "Your app changed since the last capture" (sc-review-behind): the commits it was behind by, from this one */ behind?: number; from?: string
+    /** Started because Declar's pull request merged (sc-std-published): the merge line, said with the capture's result */ merged?: { number: number; text: string } }
+  /** The last capture followed a merge (sc-std-preview-merged): Screens says so, and how many screens moved */ afterMerge?: { number: number; moved: number }
   /** Pages added by address (Add screen, D104): kept in the list, so Capture again captures them too, as Percy's list of pages */ added?: { path: string; name: string }[]
   /** Pages taken off Screens (sc-app-screen-menu): Capture again leaves them out; Undo puts their captures back */ removed?: { path: string; captures: Capture[]; added?: { path: string; name: string } }[]
   /** A JavaScript tokens package to read once the install the card asks for has run (D097) */ pending?: string
@@ -737,6 +739,16 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
           ...(big ? { next: [...(styles ? [{ icon: 'file-code', label: 'Import from code', action: 'import-code' }] : []), { icon: 'eye', label: 'Review screens', action: 'open:screens' }] }
             : changed.length ? { next: [{ icon: 'eye', label: 'Review ' + changed[0].name, action: 'screen:' + changed[0].id }] } : {}) }
       }
+      // After Declar's pull request merged (sc-std-published): one message, the merge and what the capture found
+      const merged = run.recapture.merged
+      if (merged) {
+        const moved = run.captures.filter(c => { if (c.status !== 'done' || !c.file) return false; const was = run.recapture!.before[c.path + '\n' + c.mode]; return was !== undefined && was !== pixelsOf(join(dir, c.file)) })
+        const names = [...new Set(run.captures.filter(c => c.status === 'done').map(c => c.name))]
+        const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]
+        run.afterMerge = { number: merged.number, moved: moved.length }
+        message = { ...message, text: merged.text + (moved.length ? ' ' + run.recapture.line : names.length ? ' I captured it again: ' + list + (names.length === 1 ? ' looks' : ' look') + ' exactly as before.' : ''),
+          ...(moved.length ? {} : { next: [{ icon: 'images', label: 'See the screens', action: 'open:screens' }] }) }
+      }
       if (thread) { thread.messages.push(message); saveThread(repo, thread) }
     }
   } catch (error) {
@@ -882,7 +894,7 @@ function captureRun(repo: Repo): ImportRun {
   return save(repo, run)
 }
 
-export function captureAgain(repo: Repo, open?: string, fromBehind?: boolean) {
+export function captureAgain(repo: Repo, open?: string, fromBehind?: boolean, merged?: { number: number; text: string }) {
   if (active.has(repo.id)) throw new Error('Declar is already capturing.')
   // Decided overnight (20 Dec, journey sims round 1): an app whose system came in another way (the first run's import, the
   // Library, Figma) has no import run, so Preview's Capture screens starts one that only captures: same ask, nothing read again
@@ -917,7 +929,8 @@ export function captureAgain(repo: Repo, open?: string, fromBehind?: boolean) {
   // Behind the repo's HEAD when it began (sc-review-behind): its closing message says the app changed (sc-review-changed)
   let since: ReturnType<typeof sinceCapture>
   try { since = sinceCapture(repo, run.captures) } catch { since = undefined }
-  run.recapture = { thread: thread.id, started: new Date().toISOString(), history, before, ...(since?.count ? { behind: since.count, from: since.from } : {}) }
+  run.recapture = { thread: thread.id, started: new Date().toISOString(), history, before, ...(since?.count ? { behind: since.count, from: since.from } : {}), ...(merged ? { merged } : {}) }
+  delete run.afterMerge
   run.started = run.recapture.started
   delete run.finished
   run.captures = []
