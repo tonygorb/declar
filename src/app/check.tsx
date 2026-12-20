@@ -247,7 +247,7 @@ export const FindIt = ({ finding, workspace, onAsk }: { finding: Finding; worksp
 // ---------- Needs you, on the Overview: findings after the pending changes, each with its one action
 /** The findings Needs you shows: the ones with an action or a fix waiting, three at most. Needs you shows only when there is a
  *  pending change or one of these (QA 16 Dec 14:10: the heading over an empty row when every finding had no action) */
-// D120 (decided overnight, coordinator's card A): on a phone a row's button shows only its verb ("Remove"), never a cut
+// D120 (approved 20 Dec): on a phone a row's button shows only its verb ("Remove"), never a cut
 // label; the row's title and detail already say what it removes, and the full label stays the button's name for screen readers
 const verb = (label: string) => { const m = /^(?!Ask\b|Review\b)(\S+)(\s\S+\s.+)$/.exec(label); return m ? <>{m[1]}<span className="vrest">{m[2]}</span></> : label }
 export const shownFindings = (state: CheckState) => (state.run?.findings ?? []).filter(f => f.action || state.pendingFix(f)).slice(0, 3)

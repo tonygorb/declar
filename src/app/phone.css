@@ -179,7 +179,7 @@
    their own */
 .phone .apage .spg { padding: 0; } .phone .apage .spane { padding: var(--space-4) 0 0; } .phone .apage .sl .r { padding: 0; }
 
-/* ---------- D120 · Mobile, decided overnight (20 Dec; research/mobile-audit.md in the design). One rule per finding, set once
+/* ---------- D120 · Mobile (decided 20 Dec). One rule per finding, set once
    here so every phone place follows it; no separate mobile system. Benchmarks: ChatGPT and Claude mobile web (16px fields,
    44px buttons, viewport-fit=cover), Apple HIG (44pt targets), Material (48dp targets, 8dp apart). */
 @media (max-width: 599px) {
@@ -255,7 +255,7 @@
 .phone .pfw > .pf > :is(.cv, button) { grid-column: 3; grid-row: 1; }
 /* The area pill and its views never cut: under 360 the views go to their own row under the pill */
 @media (max-width: 359px) { .phone .d-pbar { flex-wrap: wrap; height: auto; row-gap: var(--space-1-5); padding-block: var(--space-1); } .phone .d-ptabs > a { flex: none; } }
-/* A row's button on a phone shows its verb only (D120, card A): "Remove", never "Remove the old b…" */
+/* A row's button on a phone shows its verb only (D120): "Remove", never "Remove the old b…" */
 .phone .vrest { display: none; }
 
 /* D120, second pass: Guides keeps the page's one 20px edge (the page already pads it), and Usage's agent tabs are a thumb's height */
