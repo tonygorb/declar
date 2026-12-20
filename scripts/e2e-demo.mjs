@@ -70,10 +70,13 @@ try {
         const menu = page.getByRole('menu').first()
         const [m, t] = [await menu.boundingBox(), await trigger.boundingBox()]
         if (!m || !t) { expect(false, at + what + ' opens a menu'); return }
+        // D120 (decided overnight, the maintainer to confirm): under 600 a page menu is a bottom sheet, the window's width, at its foot
+        const sheet = width < 600
         const gap = Math.min(Math.abs(m.y - (t.y + t.height)), Math.abs(t.y - (m.y + m.height)))
         const edge = Math.min(Math.abs(m.x - t.x), Math.abs(m.x + m.width - (t.x + t.width)))
-        expect(Math.abs(gap - 6) <= 1, at + what + ' menu is 6px from it (' + Math.round(gap) + ')')
-        expect(edge <= 1 || m.x <= 9 || m.x + m.width >= width - 9, at + what + ' menu lines up with it (' + Math.round(edge) + ')')
+        if (sheet) expect(Math.abs(m.x) <= 1 && Math.abs(m.width - width) <= 1 && m.y + m.height >= height - 1, at + what + ' menu is a bottom sheet (' + JSON.stringify(m) + ')')
+        else expect(Math.abs(gap - 6) <= 1, at + what + ' menu is 6px from it (' + Math.round(gap) + ')')
+        if (!sheet) expect(edge <= 1 || m.x <= 9 || m.x + m.width >= width - 9, at + what + ' menu lines up with it (' + Math.round(edge) + ')')
         expect(m.x >= 0 && m.y >= 0 && m.x + m.width <= width && m.y + m.height <= height, at + what + ' menu stays in the window')
         // Only the control that opened it shows open (13 Dec 21:21: the header's "..." also pressed the name pill)
         const open = await page.evaluate(() => [...document.querySelectorAll('[aria-expanded="true"], .is-open, .d-ib.on, .is-ctx')].filter(e => e.offsetParent && !e.closest('[role="menu"]')).length)
