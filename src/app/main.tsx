@@ -184,7 +184,7 @@ function App() {
   }, [boot?.onboarded, route.page])
   const refresh = useCallback(async () => {
     if (!projectId) return
-    try { setWorkspace(await api.workspace(projectId)); void loadProjects() } catch (e) { setLoadError((e as Error).message) }
+    try { const next = await api.workspace(projectId); const now = parse(location.hash); if ('id' in now && now.id !== projectId) return; setWorkspace(next); void loadProjects() } catch (e) { setLoadError((e as Error).message) }
   }, [projectId, loadProjects])
   // Projects opened before show at once from memory while Declar reads them again (no loading flash between places)
   const seen = useMemo(() => new Map<string, Workspace>(), [])
@@ -203,7 +203,10 @@ function App() {
     // Opening a project remembers it, so it moves to the top of Projects
     // The browser demo's project has no folder: it is answered by src/demo, never opened by path (D085)
     const open = known && !isPublic && !isExample(projectId) ? api.open(known.path) : api.workspace(projectId)
-    void open.then(next => { setWorkspace(next); setLoadError(''); void loadProjects() }).catch(e => setLoadError((e as Error).message))
+    // A project left before its answer came is not shown over the one opened since (a race the Add token spec hit, 20 Dec)
+    let live = true
+    void open.then(next => { if (!live) return; setWorkspace(next); setLoadError(''); void loadProjects() }).catch(e => { if (live) setLoadError((e as Error).message) })
+    return () => { live = false }
   }, [projectId, boot?.onboarded])
 
   // Theme: the person's pick, or the system's. Declar's own chrome is themed from its own system file; when the open
