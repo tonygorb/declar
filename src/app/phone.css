@@ -113,7 +113,7 @@
 .ob .th2 { padding-bottom: calc(24px + var(--floor, 0px)); }
 /* The result's area cards on a phone follow the phone Overview's (sc-phone-overview): two columns, specimens at 78% */
 @media (max-width: 599px) {
-  .ob .frg { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
+  .ob .frg { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; } .ob .frg { align-items: start; } .ob .frk small { white-space: normal; } /* two columns on a phone: a card line wraps rather than cut "Light and D…" (D120, simulated run) */
   .ob .frk .t { height: 104px; overflow: hidden; } .ob .frk .t > * { transform: scale(.78); }
   /* The band's row takes the card's width, so the band can shrink to it (a percentage of a content-sized row was 0 px) */
   .ob .bndw { width: 100%; min-width: 0; justify-content: center; } .ob .bnd { width: 176px; max-width: 100%; flex: 0 1 auto; min-width: 0; }
