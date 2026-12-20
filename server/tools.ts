@@ -14,6 +14,7 @@ import { revisionIssues, type RevisionAsk } from '../shared/revision.ts'
 import { agentNames, agentOf, readOnlyTools, recordCall } from './agents.ts'
 import { draftProposal, foldIntoDraft, notePullRequest as noteOnChange, proposalsOf, readSystem, readVersion } from './store.ts'
 import { runCheck } from './check.ts'
+import { areaOf } from '../shared/check.ts'
 import { makeColorTokens, standardOf } from './standard.ts'
 import { importRun, repoFiles } from './adopt.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
@@ -64,10 +65,11 @@ function notePullRequest(repo: Repo, text: string) {
 export function summarize(system: System, entry: ReturnType<typeof searchSystem>[number]) {
   const { id, kind, name, value } = entry
   if ('body' in value) return { id, kind, name, summary: value.body.slice(0, 280) }
-  if ('example' in value) return { id, kind, name, import: exportName(value), source: value.source, description: value.description, example: value.example }
+  // D118's agent entry: each value says its part of the standard and its state (in the system, in the code only, not found)
+  if ('example' in value) return { id, kind, name, part: 'Components', state: 'in-system', import: exportName(value), source: value.source, description: value.description, example: value.example }
   const modes = modesOf(system)
   return {
-    id, kind, name, type: value.type, css: 'var(' + cssName(id) + ')', value: tokenValue(resolveToken(system.tokens, id)), description: value.description,
+    id, kind, name, part: areaOf(id, value), state: 'in-system', type: value.type, css: 'var(' + cssName(id) + ')', value: tokenValue(resolveToken(system.tokens, id)), description: value.description,
     ...(modes.length ? { modes: Object.fromEntries(modes.map(mode => [mode, tokenValue(resolveToken(system.tokens, id, mode))])) } : {})
   }
 }
@@ -119,7 +121,11 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     case 'search_system': {
       const input = toolSpecs[0].input.parse(data)
       const matches = searchSystem(system, input.query, input.kind).slice(0, 30).map(entry => summarize(system, entry))
-      if (matches.length) return { system: system.name, revision, matches }
+      // A value no token holds is found too, as code-only, so the agent sees it has no token yet (D119: "found orange-500 in the
+      // code only, then proposed this")
+      const words = input.query.toLowerCase().split(/[^a-z0-9.-]+/).filter(w => w.length > 1)
+      const codeOnly = words.length && !isLibraryRepo(repo) ? standardOf(repo).parts.flatMap(p => p.groups.flatMap(g => g.values.filter(v => words.some(w => v.key.toLowerCase().includes(w))).map(v => ({ id: v.key, part: p.part, state: 'code-only', value: v.value, uses: v.uses, usedIn: v.files.slice(0, 12) })))).slice(0, 20) : []
+      if (matches.length || codeOnly.length) return { system: system.name, revision, matches, ...(codeOnly.length ? { codeOnly } : {}) }
       const catalog = searchSystem(system, '').filter(entry => entry.kind === 'component' || ('type' in entry.value && entry.value.type === 'dimension'))
       return {
         system: system.name, revision, matches,
@@ -133,14 +139,15 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       if (!entry) throw new Error('That entry does not exist in the approved system.')
       context.onSource?.(entry.kind + ':' + entry.id)
       const usage = entry.kind === 'token' || entry.kind === 'component' ? usageOf(repo, entry.kind, entry.kind === 'component' ? system.components[entry.id]?.name ?? entry.id : entry.id) : undefined
-      return { ...entry, revision, ...(usage ? { usage } : {}) }
+      return { ...entry, part: entry.kind === 'component' ? 'Components' : 'type' in entry.value ? areaOf(entry.id, entry.value) : undefined, state: 'in-system', revision, ...(usage ? { usage } : {}) }
     }
     case 'export_system': return { revision, contents: exportSystem[toolSpecs[2].input.parse(data).format](system) }
     case 'propose_change': return propose(data)
     case 'read_code_only': {
       const part = toolSpecs.find(tool => tool.name === 'read_code_only')!.input.parse(data).part as string
       const reading = standardOf(repo).parts.find(p => p.part === part)
-      return { part, groups: reading?.groups.map(g => ({ title: g.title, values: g.values.map(v => ({ key: v.key, value: v.value, uses: v.uses, files: v.files, ...(v.kinds ? { kinds: v.kinds } : {}) })) })) ?? [], ...(reading?.family ? { family: reading.family } : {}) }
+      if (!reading?.groups.length) return { part, state: 'not-found', groups: [] }
+      return { part, groups: reading?.groups.map(g => ({ title: g.title, values: g.values.map(v => ({ key: v.key, state: 'code-only', value: v.value, uses: v.uses, files: v.files, ...(v.kinds ? { kinds: v.kinds } : {}) })) })) ?? [], ...(reading?.family ? { family: reading.family } : {}) }
     }
     case 'make_color_tokens': {
       if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only.')

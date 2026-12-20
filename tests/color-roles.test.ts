@@ -71,3 +71,11 @@ test('an outside agent drafts one color with its own title and reason, and keeps
   // Colors this change leaves alone aren't "stay classes": only one used once or twice is
   assert.deepEqual(made.stayClasses, ['red-500'])
 })
+
+test('an agent searching finds a value no token holds, as code-only with its part, uses and files (D118 agent entry)', () => {
+  const repo = app('search')
+  const found = systemTool(repo, 'search_system', { query: 'orange' }, { author: 'Claude Code', origin: { kind: 'agent', agent: 'Claude Code', calls: [] } }) as { codeOnly?: { id: string; part: string; state: string; uses: number; usedIn: string[] }[] }
+  assert.deepEqual(found.codeOnly?.map(v => [v.id, v.part, v.state, v.uses, v.usedIn]), [['orange-500', 'Color', 'code-only', 3, ['app/(dashboard)/page.tsx']]])
+  const none = systemTool(repo, 'read_code_only', { part: 'Motion' }, { author: 'Claude Code', origin: { kind: 'agent', agent: 'Claude Code', calls: [] } }) as { state?: string }
+  assert.equal(none.state, 'not-found')
+})

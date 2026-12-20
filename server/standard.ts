@@ -61,6 +61,8 @@ function groupOf(text: string, group: string) {
 }
 /** sc-std-component: how the app uses a component (its tags outside the ui folder), its variants' and sizes' places */
 function detailOf(text: string, name: string, files: { path: string; text: string }[]) {
+  // Only a JSX identifier can be a tag; a file named otherwise has no tags to count (and never becomes a pattern)
+  if (!/^[A-Za-z_$][\w$]*$/.test(name)) return {}
   const tags: { attrs: string; file: string }[] = []
   const tag = new RegExp('<' + name + '\\b((?:[^>"{]|"[^"]*"|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*)>', 'g')
   for (const f of files) for (const m of f.text.matchAll(tag)) tags.push({ attrs: m[1], file: f.path })
