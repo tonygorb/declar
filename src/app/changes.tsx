@@ -98,8 +98,10 @@ const isColor = (change: Proposal['changes'][number] | undefined, before: unknow
 function RowWhat({ what, color }: { what: string; color: boolean }) {
   const removed = /^Removed\b/.test(what)
   const rest = removed ? what.slice('Removed'.length) : what
-  const parts = color ? rest.split(/(#[0-9a-f]{6}(?:[0-9a-f]{2})?\b)/i) : [rest]
-  return <>{removed && <span className="rmv">Removed</span>}{parts.map((part, i) => i % 2 ? <span key={i}><span className="d-sw rsw" style={{ background: part }} />{part.toUpperCase()}</span> : part)}</>
+  // D120 (Decided overnight): every color the line names gets its swatch, in any notation the app writes (hsl, oklch, rgb...),
+  // not only hex, so a phone reviewing an import sees the colors, not strings
+  const parts = color ? rest.split(/(#[0-9a-f]{6}(?:[0-9a-f]{2})?\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lch|lab)\([^()]*\))/i) : [rest]
+  return <>{removed && <span className="rmv">Removed</span>}{parts.map((part, i) => i % 2 ? <span key={i}><span className="d-sw rsw" style={{ background: part }} />{part.startsWith('#') ? part.toUpperCase() : part}</span> : part)}</>
 }
 export function ChangeRows({ workspace, proposal, applied }: { workspace: Workspace; proposal: Proposal; applied: boolean }) {
   const [open, setOpen] = useState<number | undefined>(proposal.changes.findIndex(c => c.kind === 'code') >= 0 ? proposal.changes.findIndex(c => c.kind === 'code') : undefined)

@@ -160,14 +160,16 @@ function Seg({ seg, on, onSeg }: { seg: string[]; on?: string; onSeg?: (value: s
 }
 /** The findings count opens Check (build questions 16 Dec 17:05): the project page provides where it goes */
 export const OpenCheck = createContext<(() => void) | undefined>(undefined)
+// "5 findings" keeps its number when a phone's bar drops the word (D120: the bar holds the change, the filter and the count)
+const counted = (text: string) => { const m = /^(\d+)(\s.*)$/.exec(text); return m ? <>{m[1]}<span className="ckw">{m[2]}</span></> : text }
 export function FloatBar({ seg, on, onSeg, checks, change }: { seg?: string[]; on?: string; onSeg?: (value: string) => void; checks?: string; change?: { title: string; onReview: () => void } }) {
   const ok = checks === 'No findings'
   const open = useContext(OpenCheck)
   return <div className="fb">
     {change && <button className="ck fchg" onClick={change.onReview}><Icon name="chat-teardrop-text" size={14} /><span className="t">{change.title}</span><span className="dim">· ready</span><b>Review</b></button>}
     {seg && <Seg seg={seg} on={on} onSeg={onSeg} />}
-    <span className="fr">{checks && (open ? <button type="button" className="ck" onClick={open}><Icon name={ok ? 'check-circle' : 'warning'} size={14} />{checks}</button>
-      : <span className="ck"><Icon name={ok ? 'check-circle' : 'warning'} size={14} />{checks}</span>)}</span>
+    <span className="fr">{checks && (open ? <button type="button" className="ck" aria-label={checks} onClick={open}><Icon name={ok ? 'check-circle' : 'warning'} size={14} />{counted(checks)}</button>
+      : <span className="ck"><Icon name={ok ? 'check-circle' : 'warning'} size={14} />{counted(checks)}</span>)}</span>
   </div>
 }
 
@@ -363,21 +365,26 @@ export function useRowMenu<K>(open: (key: K, at: { x: number; y: number }, row: 
   })
 }
 
+const SHEET_QUERY = '(max-width: 599px)'
 export function Popover({ className, style, close, children, anchor, at, align }: { className: string; style?: React.CSSProperties; close: () => void; children: ReactNode; anchor?: HTMLElement | null; at?: { x: number; y: number }
   /** Which edge of the trigger it lines up with when the frame says so (D101: the +N list, right edges aligned); otherwise the nearer one */ align?: 'start' | 'end' }) {
   const box = useRef<HTMLDivElement>(null)
+  // D120 (Decided overnight, 20 Dec): on a phone every menu is a bottom sheet over a scrim, in thumb reach, its rows 48 px
+  // (Apple HIG and Material: action lists on compact screens are sheets). Tapping the scrim closes it without reaching the page.
+  const [sheet] = useState(() => typeof matchMedia === 'function' && matchMedia(SHEET_QUERY).matches)
   // A menu opened from a dialog floats over it, outside its scrolling middle (build questions 16 Dec 19:30): it moves beside the
   // dialog's scrim, so the dialog never clips or stretches it. The trigger is found before it moves.
   const [host, setHost] = useState<HTMLElement | null>(null)
   const opener = useRef<HTMLElement | null>(null), prefersAbove = useRef(false)
   useLayoutEffect(() => {
     const menu = box.current, scrim = menu?.closest('.scrim')
+    if (sheet && !host) { const root = menu?.closest('.phone') ?? document.querySelector('.phone') ?? document.body; if (root instanceof HTMLElement) setHost(root); return }
     if (host || !menu || !scrim?.parentElement) return
     opener.current = menu.parentElement?.querySelector<HTMLElement>('[aria-expanded="true"]') ?? null
     setHost(scrim.parentElement)
   }, [host])
   useEffect(() => {
-    const down = (event: PointerEvent) => { if (box.current && !box.current.contains(event.target as Node) && !(event.target as Element).closest?.('[aria-expanded="true"]')) close() }
+    const down = (event: PointerEvent) => { if (box.current && !box.current.contains(event.target as Node) && !(event.target as Element).closest?.('[aria-expanded="true"], .msheet-scrim')) close() }
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
     document.addEventListener('pointerdown', down); document.addEventListener('keydown', key)
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
@@ -387,6 +394,7 @@ export function Popover({ className, style, close, children, anchor, at, align }
   // there's no room below, and kept inside the window. 6px from it, the edges aligned (sc-project-menu-page). D081: it opens from that corner, moving 4 px toward you.
   useLayoutEffect(() => {
     const menu = box.current
+    if (sheet) return
     const recent = lastTrigger?.isConnected && performance.now() - lastAt < 1000 ? lastTrigger : null
     const point = at && { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) }
     const trigger = point ?? anchor ?? (opener.current?.isConnected ? opener.current : null) ?? recent ?? menu?.parentElement?.querySelector<HTMLElement>('[aria-expanded="true"]')
@@ -438,8 +446,9 @@ export function Popover({ className, style, close, children, anchor, at, align }
   }, [anchor, at?.x, at?.y, align, host])
   useExit(box)
   // Opened at the pointer (a right-click or long-press on a row), it shows no shortcut hints (build questions 16 Dec 21:50)
-  const menu = <div ref={box} className={cx(className, at && 'ctx')} style={style} role="menu">{children}</div>
-  return host ? createPortal(menu, host) : menu
+  const menu = <div ref={box} className={cx(className, at && 'ctx', sheet && 'msheet')} style={sheet ? undefined : style} role="menu">{children}</div>
+  const out = sheet ? <><div className="msheet-scrim" aria-hidden="true" onClick={event => { event.stopPropagation(); close() }} />{menu}</> : menu
+  return host ? createPortal(out, host) : out
 }
 
 // A dialog opens with its icon in a soft tile and a close button (screens._dialog_head), centered over a scrim.
