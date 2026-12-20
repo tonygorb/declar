@@ -1,9 +1,10 @@
 /* Library and Start from references: what the real pages need on top of the design's frames (real hover, native buttons in design markup). */
 .gcard .gt { overflow: hidden; }
-.gcard .gl { position: absolute; inset: 0; border-radius: inherit; }
+/* The link covers the whole card, picture and name (journey sims round 1, Jo), over the picture's own positioned layers */
+.gcard .gl { position: absolute; inset: 0; border-radius: inherit; z-index: 1; }
 .gcard .gl:focus-visible { outline-offset: -2px; }
 .gcard .gm, .gcard .gs { pointer-events: none; }
-.gcard .dup, .gcard .more { z-index: 1; }
+.gcard .dup, .gcard .more { z-index: 2; }
 .gcard .dup { opacity: 0; transition: opacity .12s ease; }
 .gcard:hover .dup, .gcard:focus-within .dup { opacity: 1; }
 .gcard .gm svg { width: 40px; height: 40px; }
