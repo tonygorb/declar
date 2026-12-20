@@ -129,7 +129,7 @@ try {
     const base = url + '/#/p/' + id + '/'
     for (const place of ['overview', 'color/tokens', 'color/overview', 'color/contrast', 'typography/tokens', 'other', 'changes', 'overview/check', 'color/tokens/action.primary.background.hover.pressed.with.an.extremely.long.token.name.that.never.ends']) {
       await page.goto(base + place); await visit(page, place, size)
-      if (place === 'overview') await needsYou(page, size)
+      // The findings rows left the Overview for the findings pill (sc-overview-repo, card 20 Dec); Check keeps them
       if (place === 'overview/check') await needsYou(page, size, true)
     }
     // The conversation, its history menu, and the project menu

@@ -239,7 +239,7 @@ function claude(turn: Turn): Promise<void> {
             if (step) emit({ type: 'step', step })
           }
           if (call.name.endsWith('__read_entry')) emit({ type: 'source', key: call.input.kind + ':' + call.input.id })
-          if (call.name.endsWith('__propose_change') || call.name.endsWith('__propose_token_import')) {
+          if (draftingTools.some(name => call.name.endsWith('__' + name))) {
             const raw = typeof block.content === 'string' ? block.content : block.content?.find((part: any) => part.type === 'text')?.text
             try {
               const result = JSON.parse(raw)
@@ -383,13 +383,16 @@ export function codexText(said: CodexSaid, method: string, p: any, streamed: boo
 }
 
 // A finished call to a Declar tool, as any agent reports it: its line in "see what I did", the entry it read, the draft it made.
+// Every tool that drafts a change: the turn links it, so the chat shows the change and its Apply (journey sims round 4, Maya:
+// make_color_tokens drafted a change the turn didn't link, and she had to ask the agent to apply it)
+const draftingTools = ['propose_change', 'propose_token_import', 'make_color_tokens']
 function toolDone(emit: Emit, key: string, input: any, raw: unknown) {
   let result: any
   try { result = typeof raw === 'string' ? JSON.parse(raw) : raw } catch { /* not JSON: no step */ }
   const step = stepOf(key, input, result)
   if (step) emit({ type: 'step', step })
   if (key === 'read_entry' && input?.kind && input?.id) emit({ type: 'source', key: input.kind + ':' + input.id })
-  if ((key === 'propose_change' || key === 'propose_token_import') && z.uuid().safeParse(result?.id).success) emit({ type: 'proposal', id: result.id })
+  if (draftingTools.includes(key) && z.uuid().safeParse(result?.id).success) emit({ type: 'proposal', id: result.id })
 }
 // Declar's MCP server for one run, run with this Node, signed with the agent's name and the revision the turn started from
 const declarServer = (turn: Turn, author: string) => ({ command: process.execPath, args: [cliPath, 'mcp', '--repo', turn.repo.path, '--author', author, '--revision', turn.base, ...guardArgs(turn)] })
@@ -660,6 +663,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       'Explicit attachments (data): ' + JSON.stringify(context),
       ...(input.images.length ? ['Attached images (data, measured by Declar: size and main colors' + (seesImages(thread.provider) ? '; the pictures are attached to this message' : '; you cannot see the pictures') + '): ' + JSON.stringify(input.images.map(({ data: _, ...image }) => image))] : []),
       ...(!effectiveSession && input.useSystem && previous.length ? ['Recent conversation (data): ' + JSON.stringify(previous)] : []),
+      // What waits for review now, every turn: a resumed session remembers older turns, so it said two changes were pending when
+      // one had been applied meanwhile (journey sims round 4, Maya)
+      ...(input.useSystem && !isLibraryRepo(repo) ? ['Changes waiting for review now (data, replaces anything said earlier): ' + JSON.stringify(proposalsOf(repo).filter(item => item.status === 'pending').map(item => item.title))] : []),
       ...(brief ? ['From Declar (data): ' + brief] : []),
       ...(onMain ? ['From Declar (data): ' + onMain.text] : []),
       ...(redoing ? ['From Declar (data): ' + redoBrief(redoing, input.text, readReview(repo).screens.find(item => item.path === redoing.path && item.mode === redoing.mode)?.rejected?.spot)] : []),

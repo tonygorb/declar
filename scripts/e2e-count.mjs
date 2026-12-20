@@ -122,7 +122,7 @@ try {
   const now = new Date().toISOString()
   writeFileSync(join(dataOf.get(url), 'agents.json'), JSON.stringify({ [join(home, 'Projects', 'count')]: { 'claude-code': { since: now, last: now, tool: 'read_system', count: 2, recent: [now, now] } } }))
   await page.goto(url + '/#/p/' + id + '/overview'); await page.reload(); await page.waitForTimeout(4000)
-  const agentLine = await page.evaluate(() => { const b = [...document.querySelectorAll(".d-banner")].find(e => /so far/.test(e.textContent)); const needs = [...document.querySelectorAll('h2')].find(h => h.textContent === 'Needs you')
+  const agentLine = await page.evaluate(() => { const b = [...document.querySelectorAll(".d-banner")].find(e => /so far/.test(e.textContent)); const needs = document.querySelector('.ovtop') ?? document.querySelector('.ovg2') // sc-overview-repo: above what waits, then the tiles
     return b ? { text: b.innerText.replace(/\s+/g, ' ').trim(), inBody: !!b.closest('.body'), aboveNeeds: needs ? !!(b.compareDocumentPosition(needs) & Node.DOCUMENT_POSITION_FOLLOWING) : 'no Needs you' } : null })
   if (!agentLine || agentLine.text !== 'Claude Code is reading the system: 2 calls so far Disconnect' || !agentLine.inBody || agentLine.aboveNeeds !== true) failures.push('sc-overview-agent: ' + JSON.stringify(agentLine))
   for (const where of ['changes', 'color']) {

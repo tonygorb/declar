@@ -172,18 +172,20 @@ try {
         // A hash change keeps the last project on screen until this one loads: read the menu once its counts are this project's
         await page.goto(url + '/#/p/' + fid + '/color')
         let menu = []
-        for (let tries = 0; tries < 20 && !menu.includes('Layout 4'); tries++) {
+        for (let tries = 0; tries < 20 && !menu.includes('Layout'); tries++) {
           if (tries) { await page.keyboard.press('Escape'); await page.waitForTimeout(250) }
           await page.locator('.d-sub').first().click()
           menu = await page.locator('.d-menu').first().evaluate(m => [...m.querySelectorAll('.it')].map(i => i.innerText.replace(/\s+/g, ' ').trim()))
         }
         const m = menu.findIndex(row => row.startsWith('Motion'))
-        expect(menu.slice(m + 1, m + 4).join('|') === 'Layout 4|Z-index 3|Opacity 2', at('sc-area-menu: Layout, Z-index, Opacity after Motion, ' + JSON.stringify(menu)))
+        // sc-page-menu-calm (card 20 Dec): one count only, the changes waiting; areas with tokens are listed as they come
+        expect(menu.slice(m + 1, m + 4).join('|') === 'Layout|Z-index|Opacity', at('sc-page-menu-calm: Layout, Z-index, Opacity after Motion, ' + JSON.stringify(menu)))
         await page.keyboard.press('Escape')
         step = 'sc-overview'
         await page.goto(url + '/#/p/' + eid + '/overview'); await page.locator('.ovk').first().waitFor()
         const cards = await page.locator('.ovg2 .ovk').evaluateAll(ks => ks.map(k => k.querySelector('b').textContent + ':' + k.querySelector('small').textContent + ':' + (k.querySelector('.ove em')?.textContent ?? '')))
         const at3 = cards.findIndex(c => c.startsWith('Motion'))
+        // Every area a tile, an empty one with its empty tile (sc-overview-repo, card 20 Dec 12:50Z)
         expect(cards.slice(at3 + 1, at3 + 4).join('|') === 'Layout:0 tokens:No tokens yet|Z-index:0 tokens:No tokens yet|Opacity:0 tokens:No tokens yet', at('sc-overview: three empty cards after Motion, ' + JSON.stringify(cards)))
         step = 'sc-opacity-add'
         await page.goto(url + '/#/p/' + fid + '/opacity'); await page.getByText('opacity.low').first().waitFor()
@@ -278,7 +280,7 @@ try {
         expect(got.tabs.includes(other + '*') && got.vars[0] === (other === 'Dark' ? '#1D1D1D' : '#F8F7F4'), at('sc-preview: a tab switches the samples ' + JSON.stringify(got)))
         await page.locator('.d-sub').first().click()
         const menu = await page.locator('.d-menu').first().evaluate(m => [...m.querySelectorAll('.it')].map(i => i.innerText.trim()).slice(0, 4))
-        expect(menu.join('|') === 'Overview|Preview|Screens|Changes', at('sc-area-menu: Preview under Overview ' + JSON.stringify(menu)))
+        expect(menu.join('|') === 'Overview|Preview|Changes|Screens', at('sc-page-menu-calm: Preview under Overview ' + JSON.stringify(menu)))
         await page.keyboard.press('Escape')
       }
       step = 'sc-preview-flat'

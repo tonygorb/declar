@@ -15,6 +15,7 @@ import { Dialog, Popover, cx, toast, useCompact, useDiscard, useExit, useRowMenu
 import { droppedFiles, hasFiles } from './figma.tsx'
 import { Chips, PlusMenu, Tray, addWhatFits, capLine, isImage, pickAccept, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
 import { Empty } from './states.tsx'
+import { statusOf } from '../../shared/changes.ts'
 
 export const ago = (iso?: string) => {
   if (!iso) return ''
@@ -380,14 +381,20 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   const summary = (area: Area) => stdLine(area) && !n[area] ? <>{stdLine(area)}</> : <>{empty ? '0' : plural(n[area] || 0, label[area])}{stdLine(area) ? ' · ' + stdLine(area) : !n[area] && !to && inCode[area] ? ' · ' + inCode[area] : ''}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</>
   // sc-std-overview: the colors in the code only are the next step, until a change for them is drafted
   const cc = codeVals('color'), ccUses = cc.reduce((m, v) => m + v.uses, 0)
-  const needs = onMake && !to && cc.length > 0 && !pending.length ? <div className="pfw"><div className="pf"><span className="pi"><Icon name="palette" size={14} /></span>
-    <b>{plural(cc.length, 'color')} in your classes {cc.length === 1 ? 'isn’t a token' : 'aren’t tokens'} yet</b><small>Next step · used {plural(ccUses, 'time')} · Declar names each one’s role</small>
-    <button className="d-btn on-window" onClick={onMake}>Make tokens from them</button></div></div> : null
+  // sc-overview-repo, on a repository page's conventions: a banner only when something waits for the person, one at a time
+  // (the oldest pending change; else D118's next step, the colors in the code only); the latest change and the count of
+  // changes, which opens Changes (how a returning person sees what happened, journey sims round 4). Findings stay in the pill.
+  const waiting = [...pending].sort((x, y) => x.created.localeCompare(y.created))[0]
+  const banner = to || empty ? null : waiting ? <div className="d-banner ovban"><Icon name="circle-dashed" size={14} /><span><b>{waiting.title}</b> is waiting for your review · by {authorName(waiting)}, {ago(waiting.created)}</span><span className="sp" /><button className="d-btn primary" onClick={() => onReview(waiting.id)}>Review change</button></div>
+    : onMake && cc.length > 0 ? <div className="d-banner ovban"><Icon name="palette" size={14} /><span><b>{plural(cc.length, 'color')} in your classes {cc.length === 1 ? 'isn’t a token' : 'aren’t tokens'} yet</b> · used {plural(ccUses, 'time')} · Declar names each one’s role</span><span className="sp" /><button className="d-btn primary" onClick={onMake}>Make tokens from them</button></div> : null
+  const decided = workspace.proposals.filter(item => item.status !== 'pending').sort((x, y) => (y.decided ?? y.created).localeCompare(x.decided ?? x.created))[0]
+  const latest = to || empty || !decided ? null : <a className="ovlcb" href={href({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: decided.id })}>
+    <span className="ov-av">{authorName(decided).slice(0, 1).toUpperCase()}</span><span className="ov-who">{authorName(decided)}</span><b>{decided.title}</b><span className="ov-st">{statusOf(workspace.proposals, decided).label}</span><span className="ov-sp" />
+    <span className="ov-ag">{ago(decided.decided ?? decided.created)}</span><span className="ov-all"><Icon name="clock-counter-clockwise" size={14} />{plural(workspace.proposals.length, 'change')}</span></a>
   return <>
-    {(!!pending.length || !!findings || !!needs) && <><h2 className="ovs">Needs you</h2><div className="pfl ovn">{needs}{pending.map(item =>
-      <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{item.title}</b><small>Pending change · by {authorName(item)}, {ago(item.created)}</small>
-        <button className="d-btn on-window" onClick={() => onReview(item.id)}>Review</button></div></div>)}{findings}</div></>}
-    {heading !== null && <h2 className="ovs">{heading}</h2>}
+    {(banner || latest) && <div className="ovtop">{banner}{latest}</div>}
+    {/* sc-overview-repo: the project's own Overview has no heading over its tiles */}
+    {heading !== null && (shown || to || empty) && <h2 className="ovs">{heading}</h2>}
     {/* sc-overview: a card per area; Screens last, once there is a capture */}
     <div className={cx('ovg2', !to && !grid && 'ovm')}>{cards.map(area => <a className="ovk" key={area} href={link(area)}>
       <div className="t">{empty ? <span className="ove"><Icon name={emptyIcon[area]} size={22} /><em>Nothing yet</em></span> : spec[area]}</div><b>{areas[area].title}{warn(area)}</b><small>{summary(area)}</small></a>)}

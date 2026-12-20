@@ -104,14 +104,21 @@ export function AreaBar({ id, area, view, open, onArea, right }: { id: string; a
 
 // An app has one page for its captured screens, Screens: Preview leaves its menu and stays for a system with no app
 // (sc-area-menu-app, card 20 Dec 07:50Z)
+/** The page menu (sc-page-menu-calm, cards 20 Dec, after round 4: the menu with every area and its count was overwhelming;
+ *  then "why they get separated": no fold). Grouped as Linear's menus and Storybook's sidebar: the project's pages, Foundations,
+ *  Library. One count only, the changes waiting for review. Foundations is one flat list in a fixed order; an area with no
+ *  tokens opens on its empty state. */
 export function AreaMenu({ id, on, counts, close, app }: { id: string; on: Area; counts: Partial<Record<Area, number>>; close: () => void; app?: boolean }) {
-  const rows: ReactNode[] = []
-  for (const group of [['overview', ...(app ? [] : ['preview']), 'screens', 'changes'], ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity', ...(counts.other ? ['other'] : [])], ['components', 'guidelines']] as Area[][]) {
-    if (rows.length) rows.push(<div className="sep" key={'sep' + rows.length} />)
-    for (const area of group) rows.push(<a key={area} className={cx('it', area === on && 'on')} href={href({ page: 'project', id, area })} onClick={close}>
-      <span>{areas[area].title}</span><span className="sp" /><small>{counts[area] ?? ''}</small>{area === on ? <Icon name="check" size={14} /> : <span style={{ width: 14 }} />}</a>)
-  }
-  return <Popover className="d-menu" style={{ width: 220 }} close={close}>{rows}</Popover>
+  const foundations: Area[] = ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity', ...(counts.other ? ['other' as Area] : [])]
+  const row = (area: Area, right?: ReactNode) => <a key={area} className={cx('it', area === on && 'on')} href={href({ page: 'project', id, area })} onClick={close}>
+    <span>{areas[area].title}</span><span className="sp" />{right}{area === on ? <Icon name="check" size={14} /> : <span style={{ width: 14 }} />}</a>
+  return <Popover className="d-menu" style={{ width: 220 }} close={close}>
+    {row('overview')}{!app && row('preview')}{row('changes', counts.changes ? <small className="badge">{counts.changes}</small> : undefined)}{row('screens')}
+    <div className="sep" /><div className="hd">Foundations</div>
+    {foundations.map(area => row(area))}
+    <div className="sep" /><div className="hd">Library</div>
+    {row('components')}{row('guidelines')}
+  </Popover>
 }
 
 // Floating at the bottom of the page (Surf): this view's filter, and the system's check status at the right.
@@ -413,8 +420,13 @@ export function Popover({ className, style, close, children, anchor, at, align }
       const left = Math.min(Math.max(edge, right ? t.right - w : t.left), vw - w - edge)
       const roomBelow = vh - edge - (t.bottom + gap), roomAbove = t.top - gap - edge
       const above = preferAbove ? roomAbove >= h || roomAbove > roomBelow : roomBelow < h && roomAbove > roomBelow
-      const top = above ? Math.max(edge, t.top - gap - h) : Math.min(t.bottom + gap, Math.max(edge, vh - edge - h))
+      // Too tall for either side (the page menu on a small phone, 360x740): it stays 6px under its control and scrolls inside
+      // the room it has, as a native menu does, instead of sliding up over its control
+      const scrolls = !above && roomBelow < h && roomBelow >= 160
+      const top = scrolls ? t.bottom + gap : above ? Math.max(edge, t.top - gap - h) : Math.min(t.bottom + gap, Math.max(edge, vh - edge - h))
       Object.assign(menu.style, { position: 'fixed', margin: '0', right: 'auto', bottom: 'auto', top: top + 'px', left: left + 'px', zIndex: '60' })
+      // Its own height cap (a picker's 236) stays; only a menu too tall for the room gets one
+      if (scrolls) Object.assign(menu.style, { maxHeight: roomBelow + 'px', overflowY: 'auto' })
       // A transformed ancestor moves fixed boxes with it: measured (without the menu's own opening motion) and corrected. A
       // scroll reuses the last measure: switching the motion off and on again replays it, so the menu flickered on every
       // scroll step (QA 17 Dec 12:01, scrolling the Group menu)

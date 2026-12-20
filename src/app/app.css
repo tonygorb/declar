@@ -506,3 +506,27 @@ main.apage>.home:not(.lib){margin:auto;padding-bottom:64px}
 .d-info > svg { width: 14px; height: 14px; }
 .d-info:is(:hover, :focus-visible, .is-open) { color: var(--ink); }
 .d-tip[data-info-tip] { position: fixed; left: 0; top: 0; z-index: 1000; display: block; height: auto; min-height: 26px; padding: var(--space-1-5) var(--space-2-5); width: max-content; max-width: 240px; white-space: normal; line-height: 1.4; text-align: left; pointer-events: none; }
+/* Since your last visit, above Needs you (sc-overview-since, card 20 Dec) */
+.since { margin: 0 0 32px; }
+.since .sh { display: flex; align-items: baseline; gap: 8px; margin-bottom: 12px; }
+.since h2 { margin: 0; font: var(--type-heading); letter-spacing: var(--track-heading); }
+.since .sh small { font: var(--type-label); color: var(--ink-3); }
+.since .sh a { margin-left: auto; font: var(--type-label-strong); color: var(--ink-3); text-decoration: none; } .since .sh a:hover { color: var(--ink); }
+.since .r { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 16px; align-items: center; min-height: 40px; border-top: 1px solid var(--line); font: var(--type-body); color: var(--ink); text-decoration: none; }
+.since .r:first-of-type { border-top: 0; } .since .r:hover b { text-decoration: underline; }
+.since .r b { font: var(--type-body-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.since .r .sv-st { font: var(--type-label); color: var(--ink-2); } .since .r .sv-ag { font: var(--type-label); color: var(--ink-3); min-width: 88px; text-align: right; }
+.phone .since .r { grid-template-columns: minmax(0, 1fr) auto; } .phone .since .r .sv-st { grid-column: 1; grid-row: 2; padding-bottom: 8px; }
+/* The page menu, calmer (sc-page-menu-calm, cards 20 Dec): one count, the changes waiting */
+.d-menu .it small.badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-pill); background: var(--ink); color: var(--window); font: var(--type-label-strong); display: inline-flex; align-items: center; justify-content: center; margin-right: 4px; }
+/* The Overview on a repository page's conventions (sc-overview-repo, card 20 Dec): a banner only when something waits,
+   the latest change with the count of changes, then every area a tile */
+.ovtop { display: grid; gap: 12px; margin: 0 0 32px; }
+.ovban b { font: var(--type-label-strong); color: var(--ink); }
+.ovlcb { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; border-radius: var(--r-object); box-shadow: inset 0 0 0 1px var(--line); font: var(--type-label); color: var(--ink-3); text-decoration: none; min-width: 0; }
+.ovlcb:hover { background: var(--hover); }
+.ovlcb .ov-av { width: 20px; height: 20px; border-radius: 50%; background: var(--ink); color: var(--window); display: grid; place-items: center; font: 600 10px/1 var(--font-sans, Onest), system-ui; flex: none; }
+.ovlcb .ov-who { color: var(--ink-2); flex: none; } .ovlcb b { font: var(--type-body-strong); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ovlcb .ov-st, .ovlcb .ov-ag { flex: none; } .ovlcb .ov-sp { flex: 1; }
+.ovlcb .ov-all { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font: var(--type-label-strong); flex: none; }
+.phone .ovlcb .ov-st, .phone .ovlcb .ov-ag, .phone .ovlcb .ov-who { display: none; }
