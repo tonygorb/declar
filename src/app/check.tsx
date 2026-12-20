@@ -227,7 +227,7 @@ export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBus
           {/* Every contrast finding offers Ask Declar to fix first (20 Dec; it was Make it readable); Disabled only follows on de-emphasized text (design, 14 Dec 01:47) */}
           {f.kind === 'contrast' && !pending ? <><button className="d-btn on-window" disabled={busy === f.id} onClick={() => handsOff(f) ? onAsk(readableAsk(f), ['token:' + f.token]) : void act(f, 'readable')}>Ask Declar to fix</button>
             {f.asks && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f, 'disabled')}>Disabled only</button>}</>
-            : label && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f)}>{label}</button>}
+            : label && <button className="d-btn on-window" aria-label={label} disabled={busy === f.id} onClick={() => void act(f)}>{verb(label)}</button>}
           {f.kind === 'missing-source' && <FindIt finding={f} workspace={workspace} onAsk={onAsk} />}
           {f.kind !== 'missing-source' && <button className="cv cvb" aria-label={open === f.id ? 'Hide where' : 'Show where'} aria-expanded={open === f.id} onClick={event => { event.stopPropagation(); setOpen(open === f.id ? '' : f.id) }}><Icon name={open === f.id ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
           {open === f.id && <div className="pfx"><Evidence finding={f} /></div>}</div>
@@ -247,6 +247,9 @@ export const FindIt = ({ finding, workspace, onAsk }: { finding: Finding; worksp
 // ---------- Needs you, on the Overview: findings after the pending changes, each with its one action
 /** The findings Needs you shows: the ones with an action or a fix waiting, three at most. Needs you shows only when there is a
  *  pending change or one of these (QA 16 Dec 14:10: the heading over an empty row when every finding had no action) */
+// D120 (decided overnight, coordinator's card A): on a phone a row's button shows only its verb ("Remove"), never a cut
+// label; the row's title and detail already say what it removes, and the full label stays the button's name for screen readers
+const verb = (label: string) => { const m = /^(?!Ask\b|Review\b)(\S+)(\s\S+\s.+)$/.exec(label); return m ? <>{m[1]}<span className="vrest">{m[2]}</span></> : label }
 export const shownFindings = (state: CheckState) => (state.run?.findings ?? []).filter(f => f.action || state.pendingFix(f)).slice(0, 3)
 export function FindingRows({ state, onReview }: { state: CheckState; onReview: (id: string) => void }) {
   const [error, setError] = useState('')
@@ -261,7 +264,7 @@ export function FindingRows({ state, onReview }: { state: CheckState; onReview: 
   // the change itself shows (16 Dec 15:25; build questions 15:40). The title stays one line, its full text in a tooltip.
   const label = (f: Finding) => f.kind === 'contrast' ? 'Ask Declar to fix' : f.action ?? ''
   return <>{shown.map(f => <div className="pfw nyr" key={f.id}><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b title={f.title}>{f.title}</b><small title={f.sub}>Finding · {f.sub.replace(/^[A-Z][a-z]+ · /, '')}</small>
-    <button className="d-btn on-window" title={state.pendingFix(f) ? undefined : label(f)} onClick={() => void act(f)}>{state.pendingFix(f) ? 'Review' : label(f)}</button></div></div>)}
+    <button className="d-btn on-window" title={state.pendingFix(f) ? undefined : label(f)} aria-label={state.pendingFix(f) ? undefined : label(f)} onClick={() => void act(f)}>{state.pendingFix(f) ? 'Review' : verb(label(f))}</button></div></div>)}
     {error && <p className="d-err">{error}</p>}</>
 }
 

@@ -255,3 +255,5 @@
 .phone .pfw > .pf > :is(.cv, button) { grid-column: 3; grid-row: 1; }
 /* The area pill and its views never cut: under 360 the views go to their own row under the pill */
 @media (max-width: 359px) { .phone .d-pbar { flex-wrap: wrap; height: auto; row-gap: var(--space-1-5); padding-block: var(--space-1); } .phone .d-ptabs > a { flex: none; } }
+/* A row's button on a phone shows its verb only (D120, card A): "Remove", never "Remove the old b…" */
+.phone .vrest { display: none; }
