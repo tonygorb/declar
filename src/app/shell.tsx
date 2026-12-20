@@ -371,7 +371,10 @@ export function Popover({ className, style, close, children, anchor, at, align }
   const box = useRef<HTMLDivElement>(null)
   // D120 (Decided overnight, 20 Dec): on a phone every menu is a bottom sheet over a scrim, in thumb reach, its rows 48 px
   // (Apple HIG and Material: action lists on compact screens are sheets). Tapping the scrim closes it without reaching the page.
-  const [sheet] = useState(() => typeof matchMedia === 'function' && matchMedia(SHEET_QUERY).matches)
+  // A menu opened inside a dialog stays at its field, as wide as it (QA 17 Dec 11:33, the Group menu, never the window):
+  // a sheet over a dialog would stack a second modal on the first
+  const [sheet] = useState(() => typeof matchMedia === 'function' && matchMedia(SHEET_QUERY).matches
+    && ![document.activeElement, lastTrigger].some(el => el instanceof Element && el.closest('.d-dialog')))
   // A menu opened from a dialog floats over it, outside its scrolling middle (build questions 16 Dec 19:30): it moves beside the
   // dialog's scrim, so the dialog never clips or stretches it. The trigger is found before it moves.
   const [host, setHost] = useState<HTMLElement | null>(null)

@@ -266,4 +266,6 @@
 /* D120, simulated phone runs round 2: Welcome's lede keeps the page's 20px edge; a long token name in a Needs you title breaks
    inside its column instead of running under the row's button */
 @media (max-width: 599px) { .obw .wc { padding-inline: var(--space-5); } } /* Welcome renders outside the phone shell */
-.phone .pfw .pf b { overflow-wrap: anywhere; }
+.phone .pfw .pf b { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+/* A project row's name is 16px on a phone, as its rename field must be (iOS zooms a smaller field): renaming keeps its type */
+.phone .pgrid.prj .gcard > b { font-size: 16px; }

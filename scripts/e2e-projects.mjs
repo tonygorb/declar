@@ -71,7 +71,7 @@ try {
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
     const before = await boxes(), beforeText = await textAt()
     await card.getByRole('button', { name: 'More for ' + 'rename-me' }).click()
-    await page.locator('.d-menu .it', { hasText: 'Rename' }).click()
+    await page.locator('.d-menu:not([data-state=closed]) .it', { hasText: 'Rename' }).click()
     const field = card.locator('input.gname')
     await field.waitFor()
     const during = await boxes(), duringText = await textAt()
@@ -86,7 +86,7 @@ try {
 
     step = 'sc-projects-renamed'
     await card.click({ button: 'right', position: { x: 40, y: 40 } })
-    await page.locator('.d-menu .it', { hasText: 'Rename' }).click()
+    await page.locator('.d-menu:not([data-state=closed]) .it', { hasText: 'Rename' }).click()
     await field.waitFor()
     await page.keyboard.type('Declar UI'); await page.keyboard.press('Enter')
     await card.locator(':scope > b', { hasText: 'Declar UI' }).waitFor()
@@ -154,7 +154,7 @@ try {
       const row = page.locator('nav .pjs > .pj', { hasText: 'Declar UI' })
       const rowBoxes = () => page.evaluate(() => [...document.querySelectorAll('nav .pjs > .pj, nav .lbl, nav .nv')].map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(n => Math.round(n * 10) / 10) }))
       const sideBefore = await rowBoxes(), hashBefore = await page.evaluate(() => location.hash)
-      await row.click({ button: 'right' }); await page.locator('.d-menu .it', { hasText: 'Rename' }).click()
+      await row.click({ button: 'right' }); await page.locator('.d-menu:not([data-state=closed]) .it', { hasText: 'Rename' }).click()
       const sideField = page.locator('nav .pj.is-ren input')
       await sideField.waitFor({ timeout: 5000 })
       const sideSel = await sideField.evaluate(i => [i.selectionStart, i.selectionEnd, i.value, document.activeElement === i])
@@ -164,14 +164,14 @@ try {
       await page.keyboard.press('Escape'); await sideField.waitFor({ state: 'detached' })
       expect(same(sideBefore, await rowBoxes()), at('sc-sidebar-rename: Esc moved something'))
       step = 'sc-sidebar-renamed'
-      await row.click({ button: 'right' }); await page.locator('.d-menu .it', { hasText: 'Rename' }).click()
+      await row.click({ button: 'right' }); await page.locator('.d-menu:not([data-state=closed]) .it', { hasText: 'Rename' }).click()
       await sideField.waitFor(); await page.keyboard.type('Side Name'); await page.keyboard.press('Enter')
       await page.locator('nav .pjs > .pj', { hasText: 'Side Name' }).waitFor({ timeout: 5000 }).catch(() => failures.push(at('sc-sidebar-renamed: the row doesn’t read Side Name')))
       expect(JSON.parse(readFileSync(join(home, 'Projects', 'declar-' + asked, '.declar/system.json'), 'utf8')).name === 'Side Name', at('sc-sidebar-renamed: system.json has no new name'))
       expect(same(sideBefore, await rowBoxes()) && await page.evaluate(() => location.hash) === hashBefore, at('sc-sidebar-renamed: something moved, or the page changed'))
       // sc-sidebar-export (22:30): Export… opens the dialog over the page you're on, no navigation
       step = 'sc-sidebar-export'
-      await page.locator('nav .pjs > .pj', { hasText: 'Side Name' }).click({ button: 'right' }); await page.locator('.d-menu .it', { hasText: 'Export…' }).click()
+      await page.locator('nav .pjs > .pj', { hasText: 'Side Name' }).click({ button: 'right' }); await page.locator('.d-menu:not([data-state=closed]) .it', { hasText: 'Export…' }).click()
       await page.locator('[role="dialog"]').getByText('Export', { exact: false }).first().waitFor({ timeout: 5000 }).catch(() => failures.push(at('sc-sidebar-export: no Export dialog')))
       expect(await page.evaluate(() => location.hash) === hashBefore, at('sc-sidebar-export: Export… left the page, ' + await page.evaluate(() => location.hash)))
       await page.keyboard.press('Escape')
@@ -180,7 +180,7 @@ try {
       for (const [where, hash, sel] of [['Home', '#/', '.home'], ['Projects', '#/projects', '.ppage']]) {
         await page.goto(url + '/' + hash); await page.waitForTimeout(1000)
         const from = await page.evaluate(() => location.hash)
-        await page.locator('nav .pjs > .pj', { hasText: 'Side Name' }).click({ button: 'right' }); await page.locator('.d-menu .it', { hasText: 'Project settings' }).click()
+        await page.locator('nav .pjs > .pj', { hasText: 'Side Name' }).click({ button: 'right' }); await page.locator('.d-menu:not([data-state=closed]) .it', { hasText: 'Project settings' }).click()
         const sheet = page.locator('[role="dialog"]', { hasText: 'Contrast' })
         await sheet.waitFor({ timeout: 5000 }).catch(() => failures.push(at('sc-sidebar-settings: no Project settings over ' + where)))
         expect(await page.evaluate(() => location.hash) === from && await page.locator(sel).count() === 1, at('sc-sidebar-settings: opening it left ' + where + ', ' + await page.evaluate(() => location.hash)))
@@ -189,7 +189,7 @@ try {
       }
       // Discard changes? (17 Dec 12:55): an edited name asks before Cancel throws it away; Keep editing keeps it
       step = 'sc-properties discard'
-      await page.locator('nav .pjs > .pj', { hasText: 'Side Name' }).click({ button: 'right' }); await page.locator('.d-menu .it', { hasText: 'Project settings' }).click()
+      await page.locator('nav .pjs > .pj', { hasText: 'Side Name' }).click({ button: 'right' }); await page.locator('.d-menu:not([data-state=closed]) .it', { hasText: 'Project settings' }).click()
       const settings = page.locator('[role="dialog"]', { hasText: 'Contrast' })
       await settings.waitFor()
       await settings.getByLabel('Name', { exact: true }).fill('Side Name 2')

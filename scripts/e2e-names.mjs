@@ -81,7 +81,9 @@ const needsYou = async (page, size, check) => {
   const list = await page.evaluate(rows, !!check)
   if (list.length !== 3) found.set(size + ' · ' + where + ' · ' + list.length + ' row(s), not 3', true)
   for (const row of list) {
-    if (row.titleLines > 1 || row.metaLines > 1 || row.buttonLines > 1) found.set(size + ' · ' + where + ' · “' + row.title.slice(0, 40) + '…” wraps (title ' + row.titleLines + ', meta ' + row.metaLines + ', button ' + row.buttonLines + ' lines)', true)
+    // D120 (decided overnight, the maintainer to confirm): on a phone a title wraps, up to 3 lines, since touch can't open its tooltip
+    const titleMax = parseInt(size) < 600 ? 3 : 1
+    if (row.titleLines > titleMax || row.metaLines > 1 || row.buttonLines > 1) found.set(size + ' · ' + where + ' · “' + row.title.slice(0, 40) + '…” wraps (title ' + row.titleLines + ', meta ' + row.metaLines + ', button ' + row.buttonLines + ' lines)', true)
     if (row.tip !== row.title) found.set(size + ' · ' + where + ' · the title has no full-text tooltip', true)
   }
   for (const row of list) if (!row.twoLine) found.set(size + ' · ' + where + ' · “' + row.title.slice(0, 40) + '…” isn’t two lines, title over meta', true)
