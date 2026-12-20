@@ -70,7 +70,7 @@ try {
         const menu = page.getByRole('menu').first()
         const [m, t] = [await menu.boundingBox(), await trigger.boundingBox()]
         if (!m || !t) { expect(false, at + what + ' opens a menu'); return }
-        // D120 (decided overnight, the maintainer to confirm): under 600 a page menu is a bottom sheet, the window's width, at its foot
+        // D120 (approved 20 Dec): under 600 a page menu is a bottom sheet, the window's width, at its foot
         const sheet = width < 600
         const gap = Math.min(Math.abs(m.y - (t.y + t.height)), Math.abs(t.y - (m.y + m.height)))
         const edge = Math.min(Math.abs(m.x - t.x), Math.abs(m.x + m.width - (t.x + t.width)))
