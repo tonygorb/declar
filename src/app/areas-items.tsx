@@ -11,6 +11,8 @@ import { css, fontOf, plural } from './model.ts'
 import { go, href } from './route.ts'
 import { Frame, ModePick, More, Table, Toolbar, copy, matches, pendingLine, pendingOf, type AreaProps } from './areas-parts.tsx'
 import { PageHead as PageHeadShim, cx } from './shell.tsx'
+import { useStandard } from './standard.tsx'
+import type { FoundComponent } from '../../server/standard.ts'
 
 // ---------- Components as they really appear (D103, sc-components, sc-component): cropped from the app's captures in the mode
 // shown, where Declar's probe found them; the drawn specimen only for one no screen uses yet
@@ -94,15 +96,22 @@ export function Components(p: AreaProps) {
   const shown = all.filter(([id, item]) => matches(q, id, item.name, item.description))
   const usages = new Map(all.map(([id, item]) => [id, usageOf(p, item.name, mode)]))
   const onScreens = p.run?.captures.some(c => c.status === 'done') ? [...usages.values()].filter(u => u?.count).length : undefined
-  const line = [plural(all.length, 'component'), onScreens !== undefined ? onScreens + ' on your screens' : '', all.length && modes.length > 1 ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  // D118 (sc-std-components): an app whose components.json names its components folder says so, and each tile counts its
+  // variants or parts and the files that import it; the ones on a captured screen come first
+  const std = useStandard(workspace)
+  const found = std?.componentsFrom ? new Map(std.components.map(c => [c.file, c])) : undefined
+  const json = !!found && all.some(([, item]) => found.has(item.source))
+  const line = [plural(all.length, 'component'), onScreens !== undefined ? onScreens + (json ? ' on your captured screens' : ' on your screens') : '', json ? 'found through components.json' : all.length && modes.length > 1 ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const caption = (c: FoundComponent) => (c.variants || c.sizes ? [c.variants ? plural(c.variants, 'variant') : '', c.sizes ? plural(c.sizes, 'size') : ''].filter(Boolean).join(', ') : plural(c.parts, 'part')) + ' · imported in ' + plural(c.importedIn, 'file')
+  if (json) shown.sort((a, b) => Number(!usages.get(a[0])?.count) - Number(!usages.get(b[0])?.count))
   // With none, no mode to show them in: "0 components" and no picker (sc-components-empty, build questions 16 Dec 23:00)
   return <Frame p={p}>{p.bar}
     <PageHeadShim title="Components" line={line} acts={all.length ? <ModePick modes={modes} mode={mode} setMode={setMode} /> : undefined}
       tools={all.length ? <Toolbar placeholder="Search components" q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setEditing('component:new')} add="Add component" /> : undefined} />
-    <div className="body">{shown.length
+    <div className="body">{json && <p className="cjson">Found through components.json, which puts shadcn’s components in {std!.componentsFrom}. Pages and one-off parts stay screens.</p>}{shown.length
       ? <div className="ctiles">{shown.map(([id, item]) => <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
-        {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} example={item.example} /></div>}
-        <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <small className="w"><Icon name="warning" size={14} />Source file missing</small> : onScreens !== undefined ? <small className="un">{usedLine(usages.get(id))}</small> : <small>{item.source}</small>}</div></a>)}</div>
+        {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : json && onScreens !== undefined ? <div className="stage"><small className="none">Not on a captured screen</small></div> : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} example={item.example} /></div>}
+        <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <small className="w"><Icon name="warning" size={14} />Source file missing</small> : json && found!.has(item.source) ? <small>{caption(found!.get(item.source)!)}</small> : onScreens !== undefined ? <small className="un">{usedLine(usages.get(id))}</small> : <small>{item.source}</small>}</div></a>)}</div>
       : q ? <Empty icon="magnifying-glass" text={'No components match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="cube" text="No components yet." action="Add component" onAction={() => p.ui.setEditing('component:new')} />}</div></Frame>
 }
 

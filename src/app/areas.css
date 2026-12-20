@@ -502,3 +502,6 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 .std .sl > div.q { grid-template-columns: 200px minmax(0,1fr); }
 .std .sl > div.q small { white-space: normal; }
 @media (max-width: 767px) { .std .sl > div.q { grid-template-columns: minmax(0,1fr); } }
+/* D118 sc-std-components: where the components came from, and a tile no captured screen shows */
+.cjson { font: var(--type-body); color: var(--ink-2); margin: 0 0 var(--space-6); }
+.ctile .stage .none { font: var(--type-label); color: var(--ink-3); }
