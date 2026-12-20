@@ -25,6 +25,8 @@
 .pt .tr > span { display: inline-flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
 .pt .tr > span.blk { display: block; }
 .pt .tr .m { white-space: nowrap; }
+/* An alias longer than its column ends in an ellipsis inside its chip instead of running over the next column (visual QA, 20 Dec) */
+.pt .tr .d-alias { max-width: 100%; } .d-alias .an { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pt .tr > span.vt { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pt .tr > span.vt .m { display: block; overflow: hidden; text-overflow: ellipsis; }
 /* A value kept as written (D072): the label line under the name, and the source text verbatim in ink-2 with no preview */
@@ -432,6 +434,8 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 [data-tr] [data-s]{min-width:0;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-tr] [data-n]{font:var(--type-body-strong);color:var(--ink)}
 [data-tr] [data-v]{font:var(--type-body);color:var(--ink-2)}
+/* A name or value longer than its column wraps inside it instead of running over the next one (visual QA, 20 Dec) */
+[data-tr] [data-n],[data-tr] [data-v]{min-width:0;overflow-wrap:anywhere}
 [data-ty] [data-add]{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-4) 0;border-top:1px solid var(--line);font:var(--type-body);color:var(--ink-3)}
 @media (max-width: 1119px){[data-tr]{grid-template-columns:minmax(0,1fr) 160px 230px}}
 .phone [data-ty]{margin-top:var(--space-5)}

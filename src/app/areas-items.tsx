@@ -219,7 +219,7 @@ export function Guidelines(p: AreaProps) {
   return <Frame p={p}>{p.bar}
     <PageHeadShim title="Guidelines" line={[plural(all.length, 'guideline'), pendingLine(pending.list.length)].filter(Boolean).join(' · ')}
       tools={all.length ? <Toolbar placeholder="Search guidelines" q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setEditing('guideline:new')} add="Add guideline" /> : undefined} />
-    <div className="body"><div className="glist2"><Table cols={p.compact ? 'minmax(0,1fr)' : '200px minmax(0,1fr)'} labels={[]} empty={q ? <Empty icon="magnifying-glass" text={'No guidelines match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="book-open" text="No guidelines yet." action="Add guideline" onAction={() => p.ui.setEditing('guideline:new')} />}
+    <div className="body"><div className="glist2"><Table cols={p.compact ? 'minmax(0,1fr)' : '200px minmax(0,1fr)'} labels={[]} head={p.compact ? undefined : ['Guideline', '']} empty={q ? <Empty icon="magnifying-glass" text={'No guidelines match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="book-open" text="No guidelines yet." action="Add guideline" onAction={() => p.ui.setEditing('guideline:new')} />}
       groups={rows.length ? [{ name: '', rows }] : []} selected="" onSelect={id => go({ ...route, view: id, entry: undefined })} /></div></div></Frame>
 }
 

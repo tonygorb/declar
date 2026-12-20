@@ -91,7 +91,7 @@ const styleLabel = (key: string, name?: string) => {
 const cssWeight = (weight: unknown) => typeof weight === 'number' ? weight : ({ thin: 100, hairline: 100, 'extra-light': 200, light: 300, normal: 400, regular: 400, book: 400, medium: 500, 'semi-bold': 600, bold: 700, 'extra-bold': 800, black: 900, heavy: 900 } as Record<string, number>)[String(weight)] ?? 400
 
 const Alias = ({ name, color }: { name: string; color?: string }) =>
-  <span className="d-alias">{color ? <span className="d-sw" style={{ background: color }} /> : <Icon name="link-simple" size={12} />}{name}</span>
+  <span className="d-alias">{color ? <span className="d-sw" style={{ background: color }} /> : <Icon name="link-simple" size={12} />}<span className="an">{name}</span></span>
 
 // A text style read from parts says where its line height ratio came from (D072 PRD section 2): "line height 20px
 // (lineHeightBase300)" for Fluent's var(--lineHeightBase300)
@@ -255,11 +255,13 @@ function FlatPage(p: AreaProps & { area: 'layout' | 'z-index' | 'opacity' }) {
         {...(editable ? { onEdit: (key: string) => p.ui.setEditing('token:' + key), menu } : {})} /></Fragment>)}</div>
   return <Frame p={p}>{p.bar}
     <PageHead title={title} line={[all.length ? plural(all.length, 'token') : 'No tokens yet', code.line].filter(Boolean).join(' · ')} tools={all.length ? <Toolbar placeholder={'Search ' + title.toLowerCase()} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={editable ? add : undefined} add="Add token" /> : undefined} />
-    <div className="body">{code.node}{body}</div></Frame>
+    <div className="body">{code.node}{code.has && all.length > 0 && <h2 className="ovs std-h">Tokens<small>{all.length}</small></h2>}{body}</div></Frame>
 }
 
 // ---------- D118: the part's values in the code only, and Make tokens from them, asked of Declar (sc-std-color)
 const partFor: Partial<Record<Area, Part>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion', layout: 'Layout', 'z-index': 'Z-index', opacity: 'Opacity' }
+// An area that shows what the code holds above its tokens heads the tokens "Tokens N" (sc-std-color, sc-std-radius), so the
+// token tiles never read as part of the code's last row (visual QA, 20 Dec)
 function useCodeOnly(p: AreaProps, area: Area, tokens: number) {
   const reading = partOf(useStandard(p.workspace), partFor[area]!)
   const has = !!reading?.groups.length
@@ -472,7 +474,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
     groups={withKept(groups.map(g => { const varies = varied.get(g.name); return { name: g.name, rows: rows(g, varies), labels: settingLabels(varies, compact) } }), kept, key => nameOf(head(key)), entry => keptRow(entry, [''], undefined, !compact, varied.get(nameOf(head(entry[0]))), compact), system.order)} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, ...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu: rowMenu }) })} />
   return <Frame p={p}>{p.bar}
     <PageHead title={title} line={line} tools={tools} />
-    <div className="body">{std.node}{rad}
+    <div className="body">{std.node}{std.has && !none && <h2 className="ovs std-h">Tokens<small>{entries.length + keptIn(system, area).length}</small></h2>}{rad}
       {problem && <div className="d-banner"><Icon name="warning" size={14} /><span>{problem}</span></div>}
       {std.has && none && !q ? null : area === 'elevation' && none && !q ? <>{shadows.length > 0 ? <EmptyRow icon="stack" text={elevationEmpty(shadows)} action="Make tokens from them" onAction={() => void make()} busy={making} /> : <Empty icon="stack" text={elevationEmpty(shadows)} />}<ShadowTiles shadows={shadows} /></>
         : area === 'motion' && none && !q ? <>{motion.length > 0 ? <EmptyRow icon="wave-sine" text={motionEmpty(motion)} action="Draft motion tokens" onAction={() => void make()} busy={making} /> : <Empty icon="wave-sine" text={motionEmpty(motion)} />}<MotionTiles motion={code?.motion ?? []} /></>
@@ -512,7 +514,7 @@ function TypographyOverview(p: AreaProps) {
   // Families, then one row per text style in the system's order, its label set in its real family, size, line height and weight
   return <Frame p={p}>{p.bar}
     <PageHead title="Typography" line={[entries.length ? plural(entries.length, 'token') : 'No tokens yet', code.line, pendingLine(pending.list.length)].filter(Boolean).join(' · ')} />
-    <div className="body">{code.node}
+    <div className="body">{code.node}{code.has && entries.length > 0 && <h2 className="ovs std-h">Tokens<small>{entries.length}</small></h2>}
       {entries.length ? <div data-ty="">
         <section><h3>Families<small>{families.length}</small></h3>{families.map(([key, token]) => {
           const names = [concrete(system, key)?.value].flat().filter(Boolean).map(String)

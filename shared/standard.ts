@@ -152,9 +152,10 @@ export function readStandard(sources: Source[], themeCss: string, appCss: string
       if (value && !has(name)) add(shadows, c, file, { value, css: value, order: m[1] ? stepOf(m[1]) : stepOf('') })
       continue
     }
-    // Motion: transitions (Tailwind's default duration and easing), durations, easings and animations
+    // Motion: transitions (Tailwind's default duration and easing, 150ms and cubic-bezier(0.4, 0, 0.2, 1) when the theme doesn't
+    // set them, as sc-std-motion shows), durations, easings and animations
     if (/^transition(?:-(all|colors|opacity|shadow|transform))?$/.test(c)) {
-      add(motion, 'transition-*', file, { value: (theme.get('--default-transition-duration') ?? '150ms') + ' · ' + (theme.get('--default-transition-timing-function') ?? ''), order: 0 }); continue
+      add(motion, 'transition-*', file, { value: (theme.get('--default-transition-duration') ?? '150ms') + ' · ' + (theme.get('--default-transition-timing-function') ?? 'cubic-bezier(0.4, 0, 0.2, 1)'), order: 0 }); continue
     }
     if ((m = /^duration-(\d+)$/.exec(c))) { add(motion, c, file, { value: m[1] + 'ms', order: 1 + Number(m[1]) / 10000 }); continue }
     if ((m = /^ease-(in|out|in-out|linear)$/.exec(c))) { const v = theme.get('--ease-' + m[1]); if (v || m[1] === 'linear') { add(motion, c, file, { value: v ?? 'linear', order: 2 }); continue } }
