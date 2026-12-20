@@ -138,6 +138,7 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
   const issues: string[] = []
   const text = css.replace(/\/\*[\s\S]*?\*\//g, '')
   const perMode = new Map<string, Map<string, { type: string; value: unknown }>>()
+  const unread: { name: string; mode: string; text: string }[] = []
   let first = ''
   // Innermost rule blocks, each with the at-rules around it.
   const blocks: { selector: string; body: string; within: string[] }[] = []
@@ -166,10 +167,14 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
       if (!match || options.skip?.includes(match[1])) continue
       const found = readValue(match[2])
       if (rule && values.has(tokenKey(match[1]))) continue
-      if ('issue' in found) issues.push(match[1] + ' ' + found.issue + '.')
+      if ('issue' in found) unread.push({ name: match[1], mode, text: match[1] + ' ' + found.issue + '.' })
       else values.set(tokenKey(match[1]), found)
     }
   }
+  // A value another block of the same theme sets in a form Declar reads is no loss: shadcn's older @layer base block repeats
+  // every color as a bare HSL triple under the newer :root's hsl() ones, and the first run said "62 values Declar couldn't
+  // read" for colors that came in (journey sims round 1, S8). Check still names the older block (themeTwice).
+  for (const item of unread) if (!perMode.get(item.mode)?.has(tokenKey(item.name))) issues.push(item.text)
   if (!first) first = [...perMode.keys()][0] ?? 'Default'
   // A bare :root next to a dark theme is the light one (shadcn/ui, Tailwind's dark variant, most apps).
   if (first === 'Default' && perMode.has('Dark') && !perMode.has('Light')) {

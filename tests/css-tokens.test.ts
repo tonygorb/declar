@@ -42,3 +42,9 @@ test('a dark media query alone makes Light and Dark modes', () => {
   assert.deepEqual(modes, ['Light', 'Dark'])
   assert.deepEqual(importTokens(resolver).issues, [])
 })
+
+test('a bare HSL triple another block of the same theme sets readably is not an unread value (shadcn’s older @layer base block)', () => {
+  const css = ':root { --background: hsl(0 0% 100%); --odd: 0 0% 50%; }\n.dark { --background: hsl(0 0% 4%); }\n@layer base { :root { --background: 0 0% 100%; } .dark { --background: 0 0% 4%; } }'
+  const { issues } = cssToResolver(css)
+  assert.deepEqual(issues, ['--odd has a value Declar cannot read as a token: 0 0% 50%.'])
+})
