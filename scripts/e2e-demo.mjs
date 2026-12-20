@@ -14,7 +14,10 @@ const root = new URL('..', import.meta.url).pathname
 const port = await freePort()
 const server = spawn(process.execPath, [root + 'node_modules/vite/bin/vite.js', 'preview', '--outDir', 'dist', '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore' })
 const url = 'http://localhost:' + port + '/'
-for (let i = 0; i < 50; i++) { try { await fetch(url); break } catch { await new Promise(done => setTimeout(done, 200)) } }
+// Up to 30s, as a busy machine runs several gates at once; a server that never answers is said once, not as 5 refused pages
+let up = false
+for (let i = 0; i < 150 && !up; i++) { try { await fetch(url); up = true } catch { await new Promise(done => setTimeout(done, 200)) } }
+if (!up) { server.kill(); console.error('The demo server never answered on ' + url + '. Run npm run build first: it serves dist/.'); process.exit(1) }
 
 const sizes = (process.argv[2] ? [process.argv[2].split('x').map(Number)] : [[1440, 900], [1024, 768], [768, 1024], [390, 844], [360, 740]])
 const failures = []
