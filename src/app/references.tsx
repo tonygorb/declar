@@ -229,16 +229,20 @@ export function ReferencesWorking({ references, facts, drafting, line, arrived, 
 // ---------- 3 · The draft (references-draft): the system it would be, on the Overview, with the change under Needs you
 // A draft with no shadows leaves the Elevation card out (D055)
 export const draftAreasOf = (system: Workspace['system']): Area[] => ['color', 'typography', 'spacing', 'radius', ...(Object.values(system.tokens).some(token => token.type === 'shadow') ? ['elevation' as const] : [])]
+// The draft is the system-to-be only while there is no version yet ("No version yet", D045). Once another change made a version
+// (a Library system duplicated in, an import), a references draft is an ordinary pending change: it opens as its change page,
+// with Reject, and no longer stands in for the project's Overview (journey sims round 1, Jo)
 export function draftOf(workspace: Workspace): Proposal | undefined {
+  if (workspace.proposals.some(item => item.status === 'applied')) return undefined
   return workspace.proposals.find(item => item.status === 'pending' && item.origin?.kind === 'references')
 }
-export function DraftOverview({ workspace, proposal, onApply, applying }: { workspace: Workspace; proposal: Proposal; onApply: () => void; applying: boolean }) {
+export function DraftOverview({ workspace, proposal, onApply, onReject, applying }: { workspace: Workspace; proposal: Proposal; onApply: () => void; /** Not this look: the draft goes, nothing else changes (journey sims round 1, Jo) */ onReject?: () => void; applying: boolean }) {
   const system = useMemo(() => { try { return applyChanges(workspace.system, proposal.changes) } catch { return workspace.system } }, [workspace.system, proposal])
   const concept = useMemo<Workspace>(() => ({ ...workspace, system, proposals: [] }), [workspace, system])
   return <>
     <h2 className="ovs">Needs you</h2>
     <div className="pfl ovn"><div className="pfw"><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{proposal.title}</b><small>Pending change · by {authorName(proposal)}, just now</small>
-      <button className="d-btn primary" disabled={applying} onClick={onApply}>Apply</button></div></div></div>
+      {onReject && <button className="d-btn" disabled={applying} onClick={onReject}>Reject</button>}<button className="d-btn primary" disabled={applying} onClick={onApply}>Apply</button></div></div></div>
     <Overview workspace={concept} onReview={() => undefined} shown={draftAreasOf(system)} heading="The draft"
       to={area => href({ page: 'project', id: workspace.repo.id, area, ...(area === 'color' || area === 'typography' ? { view: 'tokens' } : {}) })} />
   </>

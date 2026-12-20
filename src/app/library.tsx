@@ -50,8 +50,9 @@ export function LibraryPage({ items, onDuplicate }: { items?: LibraryItem[]; onD
     </div>
     {items && !shown.length && <p className="lnone">No system matches.</p>}
     <div className="pgrid">{shown.map(item => <div className="gcard" key={item.id} style={{ position: 'relative' }}>
+      {/* The whole card opens the system, its name too, not only the picture (journey sims round 1, Jo clicked the name) */}
+      <a className="gl" href={'#/p/' + item.workspace} aria-label={'Open ' + item.name} />
       <div className="gt">
-        <a className="gl" href={'#/p/' + item.workspace} aria-label={'Open ' + item.name} />
         <span className="gm"><Mark entry={item} /></span>
         {!!item.strip.length && <span className="gs">{item.strip.slice(0, 4).map((color, i) => <i key={i} style={{ background: color }} />)}</span>}
         <button className="d-btn primary dup" onClick={() => onDuplicate(item)}><Icon name="copy" size={14} />Duplicate</button>
