@@ -52,7 +52,8 @@ function banner(reading: PartReading, tokens: number) {
   // A part with tokens already: what its classes use besides them (sc-std-radius: "2 radii and 4 border widths aren’t tokens yet.")
   if (tokens && reading.part !== 'Color') return codeLine(reading, tokens).replace(/ in the code$/, '').replace(/, ([^,]*)$/, ' and $1') + (n === 1 ? ' isn’t a token yet.' : ' aren’t tokens yet.')
   switch (reading.part) {
-    case 'Color': return plural(n, 'color') + ' in your classes aren’t tokens yet. They’re used ' + uses(reading) + ' times.'
+    // In 5 words, the uses after (design 6cc39bd, 20 Dec comment 18)
+    case 'Color': return plural(n, 'color') + ' aren’t tokens yet. They’re used ' + uses(reading) + ' times.'
     case 'Typography': return none('type') + 'Your classes use ' + [reading.family?.name, g('Sizes') && plural(g('Sizes'), 'size'), g('Weights') && plural(g('Weights'), 'weight')].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1') + '.'
     case 'Spacing': return none('spacing') + 'Tailwind’s one unit is used at ' + plural(g('Steps'), 'step') + '.'
     case 'Radius and borders': return [g('Radius') && plural(g('Radius'), 'radius', 'radii'), g('Border') && plural(g('Border'), 'border width')].filter(Boolean).join(' and ') + ' aren’t tokens yet.'
