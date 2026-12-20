@@ -129,6 +129,13 @@ export function ComponentPage(p: AreaProps & { id: string }) {
   }, [workspace.repo.id, id, item?.source, workspace.revision])
   const [mode, setMode] = useState(modes[0] ?? '')
   const pending = pendingOf(workspace)
+  // D118 (sc-std-component): a component components.json names is read from its file and the app's tags: each variant's and
+  // size's places, the tokens its classes read and the values they write that no token holds
+  const std = useStandard(workspace)
+  const found = item ? std?.components.find(c => c.file === item.source) : undefined
+  // Tokens in the system's own order (its file), as the token pages list them
+  const keys = Object.keys(system.tokens)
+  const order = (name: string) => { const i = keys.indexOf(system.tokens[name] ? name : name.replace(/-/g, '.')); return i < 0 ? keys.length : i }
   // A screen opened full size in the guides' lightbox (sc-guide-picture: the same 1440 x 900 picture), from Used on or a crop
   const [opened, setOpened] = useState<Shown>()
   // Ask Declar about this: the component and the screen go into the composer as chips, the screen as a picture (D101)
@@ -150,6 +157,11 @@ export function ComponentPage(p: AreaProps & { id: string }) {
     return () => setOpened({ src: shot.src, screen: spot.screen, what: variant ? word(variant) + ' ' + named(item.name) : item.name, spots: [{ crop: spot.crop, name: item.name, ...(variant ? { detail: word(variant) } : {}) }], lit: 0 })
   }
   const firstWord = usage?.first && usage.words ? [...usage.variants.entries()].find(([, v]) => v.first.id === usage.first!.id && v.first.crop.x === usage.first!.crop.x && v.first.crop.y === usage.first!.crop.y)?.[0] : undefined
+  // cva's variant and size, which react-docgen reads as VariantProps and can't list, from the file itself
+  const allProps = [...[['variant', found?.variantList], ['size', found?.sizeList]].flatMap(([name, list]) => {
+    const l = list as { name: string; isDefault?: boolean }[] | undefined
+    return l && !props.some(x => x.name === name) ? [{ name: name as string, type: l.map(v => v.name).join(' · '), default: l.find(v => v.isDefault)?.name }] : []
+  }), ...props]
   // A source file that's gone: Check's finding, on the page as its row (design answer, 14 Dec 09:45)
   const missing = missingOf(p, id)
   const body = <>
@@ -163,20 +175,30 @@ export function ComponentPage(p: AreaProps & { id: string }) {
 </div>
         {usage?.first ? realStage(workspace.repo.id, usage.first, true, crop(usage.first, firstWord)) : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} example={item.example} /></div>}
         {item.example && <CodeBlock className="code" text={item.example} />}</div></section>
-    {usage?.words && usage.words.length > 0 && <section className="sec"><div className="sh"><h2>Variants in your app</h2><small>{usage.words.length}</small></div>
+    {found?.variantList && <section className="sec"><div className="sh"><h2>Variants</h2><small>{found.variantList.length}</small></div>
+      <div className="inst3">{[...found.variantList].sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault) || b.places - a.places).map(v => { const shot = usage?.variants.get(v.name); return <div className="canvas" key={v.name}><div className="bar"><span className="t">{word(v.name)}</span><span className="sp" style={{ flex: 1 }} />
+        <small>{!v.places ? 'not used' : v.isDefault ? 'the rest, ' + plural(v.places, 'place') : plural(v.places, 'place') + (v.byCondition ? ', picked by a condition' : '')}</small></div>
+        {shot ? realStage(workspace.repo.id, shot.first, false, crop(shot.first, v.name)) : <div className="stage none" style={usage?.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(v.name)} /></div>}</div> })}</div></section>}
+    {found?.sizeList && <section className="sec"><div className="sh"><h2>Sizes</h2><small>{found.sizeList.length}</small></div>
+      <div className="inst3">{found.sizeList.map(z => <div className="canvas" key={z.name}><div className="bar"><span className="t">{z.isDefault ? word(z.name) : z.name}</span><span className="sp" style={{ flex: 1 }} /><small>{z.cls}{!z.isDefault && z.places ? ' · ' + plural(z.places, 'place') : ''}</small></div>
+        <div className="stage none" style={usage?.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={z.isDefault ? word(z.name) : z.name} /></div></div>)}</div></section>}
+    {!found?.variantList && usage?.words && usage.words.length > 0 && <section className="sec"><div className="sh"><h2>Variants in your app</h2><small>{usage.words.length}</small></div>
       <div className="inst3">{usage.words.map(w => { const v = usage.variants.get(w); return <div className="canvas" key={w}><div className="bar"><span className="t">{word(w)}</span><span className="sp" style={{ flex: 1 }} /><small>{v ? plural(v.count, 'time') : 'not on a screen'}</small></div>
         {v ? realStage(workspace.repo.id, v.first, false, crop(v.first, w)) : <div className="stage none" style={usage.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(w)} /></div>}</div> })}</div></section>}
     {usage && usage.screens.length > 0 && <section className="sec"><div className="sh"><h2>Used on</h2><small>{usage.screens.length}</small></div>
       <div className="used">{usage.screens.map(s => <div key={s.id}><button className="zoom" aria-label={'Open ' + s.name} onClick={() => setOpened({ src: s.src, screen: s.name, what: item.name + ', ' + plural(s.count, 'time'), spots: s.boxes })}><img className="shot" src={s.src} alt="" /></button>{s.name}<small>{plural(s.count, 'time')}</small></div>)}</div></section>}
     {opened && <Spotlight shown={opened} close={() => setOpened(undefined)}
       ask={p.onPicture && <button className="ask" onClick={() => void ask(opened)}><Icon name="sparkle" size={14} />Ask Declar about this</button>} />}
-    {props.length > 0 && <section className="sec"><div className="sh"><h2>Props</h2><small>{props.length}</small></div>
+    {allProps.length > 0 && <section className="sec"><div className="sh"><h2>Props</h2><small>{allProps.length}</small></div>
       <div className="pt props" style={{ ["--cols" as string]: "140px minmax(0,1fr) 140px" }}><div className="th"><span>Name</span><span>Type</span><span>Default</span></div>
-        {props.map(prop => <div className="tr" key={prop.name}><span className="k">{prop.name}</span><span className="m">{prop.type}</span><span>{prop.default ?? '—'}</span></div>)}</div></section>}
-    {usage && usage.tokens.length > 0 && <section className="sec"><div className="sh"><h2>Tokens</h2><small>{usage.tokens.length}</small></div>
+        {allProps.map(prop => <div className="tr" key={prop.name}><span className="k">{prop.name}</span><span className="m">{prop.type}</span><span>{prop.default ?? '—'}</span></div>)}</div></section>}
+    {found?.tokens && found.tokens.length + (found.codeOnly?.length ?? 0) > 0 && <section className="sec"><div className="sh"><h2>Tokens</h2><small>{found.tokens.length + (found.codeOnly?.length ?? 0)}</small></div>
+      <div className="tchips">{[...found.tokens].sort((a, b) => order(a) - order(b)).map(name => { const key = system.tokens[name] ? name : name.replace(/-/g, '.'); return <span className="d-alias" key={name}>{system.tokens[key]?.type === 'color' ? <span className="d-sw" style={{ background: css(system, key, mode || undefined) }} /> : <Icon name="link-simple" size={12} />}{name}</span> })}
+        {found.codeOnly?.map(name => <span className="d-alias" key={name}><Icon name="code" size={12} />{name} · in the code only</span>)}</div></section>}
+    {!found?.tokens && usage && usage.tokens.length > 0 && <section className="sec"><div className="sh"><h2>Tokens</h2><small>{usage.tokens.length}</small></div>
       <div className="tchips">{usage.tokens.map(key => <span className="d-alias" key={key}>{system.tokens[key]?.type === 'color' ? <span className="d-sw" style={{ background: css(system, key, mode || undefined) }} /> : <Icon name="link-simple" size={12} />}{key}</span>)}</div></section>}
   </>
-  const line = [item.source, usage?.words?.length ? plural(usage.words.length, 'variant') : '', usage?.count ? usage.count + ' on ' + usage.screens.length + ' of ' + plural(usage.total, 'screen') : usage ? 'not on a screen yet' : '', pending.components.has(id) ? 'Pending change' : ''].filter(Boolean).join(' · ')
+  const line = found?.uses ? [item.source, found.variants || found.sizes ? [found.variants ? plural(found.variants, 'variant') : '', found.sizes ? plural(found.sizes, 'size') : ''].filter(Boolean).join(', ') : '', 'used ' + plural(found.uses, 'time') + ' in ' + plural(found.usedIn ?? 0, 'file'), pending.components.has(id) ? 'Pending change' : ''].filter(Boolean).join(' · ') : [item.source, usage?.words?.length ? plural(usage.words.length, 'variant') : '', usage?.count ? usage.count + ' on ' + usage.screens.length + ' of ' + plural(usage.total, 'screen') : usage ? 'not on a screen yet' : '', pending.components.has(id) ? 'Pending change' : ''].filter(Boolean).join(' · ')
   return <Frame p={p}>{p.bar}
     <PageHeadShim title={item.name} up={up} line={<>{line}{item.story && <>{line ? ' · ' : ''}<a href={item.story} target="_blank" rel="noreferrer" style={{ textDecoration: 'underline' }}>Storybook</a></>}</>}
       acts={<><button className="d-btn" onClick={edit}><Icon name="pencil-simple" size={14} />Edit</button></>} />

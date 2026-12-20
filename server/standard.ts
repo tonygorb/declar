@@ -3,12 +3,16 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Repo } from '../shared/workspace.ts'
-import { fontsOf, readStandard, type Standard } from '../shared/standard.ts'
+import { declaredOf, fontsOf, readStandard, type Standard } from '../shared/standard.ts'
 import { sources } from './adopt.ts'
 import { draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
 import { colorRolesDraft, type ColorQuestion } from '../shared/color-roles.ts'
 
-export type FoundComponent = { name: string; file: string; parts: number; variants?: number; sizes?: number; importedIn: number }
+export type FoundComponent = { name: string; file: string; parts: number; variants?: number; sizes?: number; importedIn: number
+  /** sc-std-component: every <Name> the app writes outside the ui folder, and the files they're in */ uses?: number; usedIn?: number
+  /** Each cva variant with the places that pick it; a variant only an expression picks says so */ variantList?: { name: string; places: number; byCondition?: boolean; isDefault?: boolean }[]
+  /** Each cva size, its height class and the places that pick it */ sizeList?: { name: string; cls: string; places: number; isDefault?: boolean }[]
+  /** The tokens its classes read, and the values its classes write that no token holds */ tokens?: string[]; codeOnly?: string[] }
 export type StandardRead = Standard & { components: FoundComponent[]; componentsFrom?: string }
 
 /** The installed Tailwind's own theme, or nothing when the app doesn't have Tailwind 4 installed */
@@ -44,16 +48,71 @@ export function componentsOf(repo: Repo, files: { path: string; text: string }[]
     // A file name is the repo's text, not a pattern: escaped before it joins one
     const base = name.replace(/\.[jt]sx$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const importedIn = files.filter(f => f.path !== file && new RegExp(`from\\s+["'][^"']*(?:ui|components)/${base}["']`).test(f.text)).length
-    out.push({ name: pascal(name), file, parts: Math.max(1, exported.length), ...(variants ? { variants } : {}), ...(sizes ? { sizes } : {}), importedIn })
+    out.push({ name: pascal(name), file, parts: Math.max(1, exported.length), ...(variants ? { variants } : {}), ...(sizes ? { sizes } : {}), importedIn,
+      ...detailOf(text, pascal(name), files.filter(f => !f.path.startsWith(folder + '/') && /\.[jt]sx$/.test(f.path))) })
   }
   return out
+}
+
+/** A cva group's keys with their classes: variant: { default: "bg-primary ...", ... } */
+function groupOf(text: string, group: string) {
+  const m = new RegExp(group + ':\\s*\\{([\\s\\S]*?)\\n\\s{6}\\}').exec(text)
+  return m ? [...m[1].matchAll(/^\s{8}["']?([\w-]+)["']?\s*:\s*(?:\n\s*)?["'`]([^"'`]*)["'`]/gm)].map(k => ({ key: k[1], classes: k[2] })) : []
+}
+/** sc-std-component: how the app uses a component (its tags outside the ui folder), its variants' and sizes' places */
+function detailOf(text: string, name: string, files: { path: string; text: string }[]) {
+  const tags: { attrs: string; file: string }[] = []
+  const tag = new RegExp('<' + name + '\\b((?:[^>"{]|"[^"]*"|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*)>', 'g')
+  for (const f of files) for (const m of f.text.matchAll(tag)) tags.push({ attrs: m[1], file: f.path })
+  if (!tags.length) return {}
+  const defaults = /defaultVariants:\s*\{([^}]*)\}/.exec(text)?.[1] ?? ''
+  const fallback = (group: string) => new RegExp(group + ':\\s*["\']([\\w-]+)["\']').exec(defaults)?.[1]
+  const pick = (group: string) => {
+    const keys = groupOf(text, group)
+    if (!keys.length) return undefined
+    const literal = new Map<string, number>(), cond = new Map<string, number>()
+    let unset = 0
+    for (const t of tags) {
+      const a = new RegExp(group + '=(?:"([^"]*)"|\\{([^}]*)\\})').exec(t.attrs)
+      if (!a) { unset++; continue }
+      if (a[1] !== undefined) literal.set(a[1], (literal.get(a[1]) ?? 0) + 1)
+      else for (const k of keys) if (new RegExp('["\']' + k.key + '["\']').test(a[2])) cond.set(k.key, (cond.get(k.key) ?? 0) + 1)
+    }
+    const fb = fallback(group)
+    return keys.map(k => ({ key: k.key, classes: k.classes, places: (literal.get(k.key) ?? 0) + (cond.get(k.key) ?? 0) + (k.key === fb ? unset : 0), byCondition: !literal.get(k.key) && !!cond.get(k.key) && k.key !== fb, isDefault: k.key === fb }))
+  }
+  const variants = pick('variant'), sizes = pick('size')
+  return { uses: tags.length, usedIn: new Set(tags.map(t => t.file)).size,
+    ...(variants ? { variantList: variants.map(v => ({ name: v.key, places: v.places, ...(v.byCondition ? { byCondition: true } : {}), ...(v.isDefault ? { isDefault: true } : {}) })) } : {}),
+    ...(sizes ? { sizeList: sizes.map(v => ({ name: v.key, cls: v.classes.split(/\s+/).find(c => /^(h|size)-/.test(c)) ?? v.classes.split(/\s+/)[0], places: v.places, ...(v.isDefault ? { isDefault: true } : {}) })) } : {}) }
+}
+
+/** The tokens a component's classes read (a class naming a variable the app's @theme declares) and the values they write
+ *  that no token holds (a class the standard reads as code only), in the order its file writes them */
+function tokensOf(text: string, declared: Set<string>, codeOnly: Set<string>) {
+  const tokens: string[] = [], loose: string[] = []
+  const color = /^(bg|text|border(?:-[xytrblse])?|ring(?:-offset)?|outline|fill|stroke|divide|placeholder|decoration|accent|caret)-(.+)$/
+  for (const word of text.split(/[\s"'`{}$(),;=<>]+/)) {
+    const cls = word.split(/:(?![^[]*\])/).pop()!.replace(/^!/, '').replace(/\/[\d.]+$/, '')
+    const c = color.exec(cls)
+    const token = c && declared.has('--color-' + c[2]) ? c[2] : /^rounded-/.test(cls) && declared.has('--radius-' + cls.slice(8)) ? 'radius-' + cls.slice(8)
+      : /^shadow-/.test(cls) && declared.has('--shadow-' + cls.slice(7)) ? cls : undefined
+    if (token) { if (!tokens.includes(token)) tokens.push(token); continue }
+    const value = c ? c[2] : cls
+    if (codeOnly.has(cls) || (c && codeOnly.has(value))) { const key = codeOnly.has(cls) ? cls : value; if (!loose.includes(key)) loose.push(key) }
+  }
+  return { tokens, codeOnly: loose }
 }
 
 export function standardOf(repo: Repo): StandardRead {
   const files = sources(repo)
   const css = files.filter(f => f.path.endsWith('.css')).map(f => f.text).join('\n')
   const folder = uiFolderOf(repo)
-  return { ...readStandard(files, themeCssOf(repo), css, fontsOf(files)), components: componentsOf(repo, files), ...(folder ? { componentsFrom: folder } : {}) }
+  const read = readStandard(files, themeCssOf(repo), css, fontsOf(files))
+  const declared = declaredOf(css)
+  const loose = new Set(read.parts.flatMap(p => p.groups.flatMap(g => g.values.map(v => v.key))))
+  const components = componentsOf(repo, files).map(c => ({ ...c, ...tokensOf(readFileSync(join(repo.path, c.file), 'utf8'), declared, loose) }))
+  return { ...read, components, ...(folder ? { componentsFrom: folder } : {}) }
 }
 
 /** The stylesheet a new token's lines go in: components.json's tailwind.css, or the one with @theme inline, or the one with :root */

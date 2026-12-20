@@ -295,7 +295,8 @@ function importOf(repo: Repo, system: System) {
   const have = new Set(Object.values(system.components).map(c => c.source))
   const components = componentsOf(repo, sources(repo)).filter(c => !have.has(c.file)).map(c => ({ kind: 'component' as const,
     id: c.name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase(),
-    value: { name: c.name, description: [c.variants ? plural(c.variants, 'variant') : '', c.sizes ? plural(c.sizes, 'size') : '', !c.variants && !c.sizes ? plural(c.parts, 'part') : ''].filter(Boolean).join(', ') + ' · imported in ' + plural(c.importedIn, 'file'), source: c.file, example: '', story: '' } }))
+    // shadcn's file names are the kinds Declar draws specimens for (button.tsx, input.tsx, card.tsx, badge.tsx, select.tsx, switch.tsx)
+    value: { name: c.name, description: '', source: c.file, example: '', story: '', ...specimenOf(c.file) } }))
   return { best, result, plan, changes: [...plan.changes, ...components], from, files }
 }
 
@@ -308,6 +309,9 @@ export function codeSystem(repo: Repo) {
   if (!changes.length) return undefined
   return { file: best.file, changes, system: applyChanges(empty, changes) }
 }
+
+const specimens: Record<string, 'button' | 'input' | 'badge' | 'card' | 'select' | 'toggle'> = { button: 'button', input: 'input', badge: 'badge', card: 'card', select: 'select', switch: 'toggle' }
+const specimenOf = (file: string) => { const kind = specimens[file.replace(/^.*\//, '').replace(/\.[jt]sx$/, '')]; return kind ? { specimen: kind } : {} }
 
 // One pending change with every token the styles hold. Nothing is written to the repo until it's applied.
 export function adopt(repo: Repo, author: string) {
