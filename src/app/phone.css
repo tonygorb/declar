@@ -247,3 +247,9 @@
 .phone .pgrid.prj .gcard > b, .phone .pgrid.prj .gcard > .gname { margin: 0 !important; padding: 0 !important; align-self: end; text-align: left; }
 .phone .pgrid.prj .gcard > small { padding: 0 !important; align-self: start; text-align: left; }
 .phone .pgrid.prj .gcard.new { text-align: left; }
+/* A change's rows on a phone: the name, then what changes on its own lines under it with both modes' swatches, never cut
+   (D120; the line was cut after Light, so a phone couldn't see the Dark value it was asked to apply) */
+.phone .pfw > .pf { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: var(--space-2-5); row-gap: var(--space-0-5); height: auto; min-height: 48px; padding-block: var(--space-2-5); align-items: center; }
+.phone .pfw > .pf > .pi { grid-row: 1; } .phone .pfw > .pf > b { grid-column: 2; grid-row: 1; }
+.phone .pfw > .pf > small { grid-column: 2 / 4; grid-row: 2; white-space: normal; overflow: visible; text-overflow: clip; }
+.phone .pfw > .pf > :is(.cv, button) { grid-column: 3; grid-row: 1; }
