@@ -382,7 +382,7 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   const cc = codeVals('color'), ccUses = cc.reduce((m, v) => m + v.uses, 0)
   const needs = onMake && !to && cc.length > 0 && !pending.length ? <div className="pfw"><div className="pf"><span className="pi"><Icon name="palette" size={14} /></span>
     <b>{plural(cc.length, 'color')} in your classes {cc.length === 1 ? 'isn’t a token' : 'aren’t tokens'} yet</b><small>Next step · used {plural(ccUses, 'time')} · Declar names each one’s role</small>
-    <button className="d-btn on-window" onClick={onMake}>Make tokens from them</button></div></div> : null
+    <button className="d-btn on-window" aria-label="Make tokens from them" onClick={onMake}>Make tokens<span className="vrest"> from them</span></button></div></div> : null
   return <>
     {(!!pending.length || !!findings || !!needs) && <><h2 className="ovs">Needs you</h2><div className="pfl ovn">{needs}{pending.map(item =>
       <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{item.title}</b><small>Pending change · by {authorName(item)}, {ago(item.created)}</small>
