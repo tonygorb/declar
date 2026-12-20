@@ -4,7 +4,7 @@
 // - The page bar is padded 20px and its section pill starts at that edge (23:35).
 // - An applied change has Revert and Publish in the bottom bar, Revert as a word (sc-phone-change-applied).
 // - A Library system keeps its area cards, and Duplicate moves to the bottom bar; no Source (sc-phone-library-system).
-// - Cards show no hover-only controls on touch (sc-phone-library); Projects names sit on the card's edge (sc-phone-projects).
+// - Cards show no hover-only controls on touch (sc-phone-library); a project is a row, name and folder beside its thumbnail (D120).
 // - The project menu has no Show in Finder and no ⌘, hint (sc-phone-project-menu).
 // - Settings rows: captions wrap pretty (23:50), photo 48px (sc-phone-settings).
 // - At 375 and 320 no page scrolls sideways.
@@ -64,8 +64,9 @@ try {
 
   // ---------- Projects: names on the card's edge
   await page.goto(url + '/#/projects'); await page.waitForTimeout(1200)
-  const names = await page.evaluate(() => [...document.querySelectorAll('.pgrid.prj .gcard')].map(c => { const b = c.querySelector(':scope > b'), st = getComputedStyle(b); return [c.getBoundingClientRect().left, b.getBoundingClientRect().left + parseFloat(st.paddingLeft) + parseFloat(st.borderLeftWidth), c.querySelector(':scope > small')?.getBoundingClientRect().left] }))
-  expect(names.length && names.every(([card, b, small]) => card === b && card === small), 'sc-phone-projects: names don’t sit on the card’s edge, ' + JSON.stringify(names))
+  const names = await page.evaluate(() => [...document.querySelectorAll('.pgrid.prj .gcard')].map(c => { const b = c.querySelector(':scope > b'), st = getComputedStyle(b); return [c.getBoundingClientRect().left, b.getBoundingClientRect().left + parseFloat(st.paddingLeft) + parseFloat(st.borderLeftWidth), (s => s && s.getBoundingClientRect().left + parseFloat(getComputedStyle(s).paddingLeft))(c.querySelector(':scope > small'))] }))
+  // D120 (decided overnight): a project is a row, its name and folder on one edge beside a 56px thumbnail
+  expect(names.length && names.every(([card, b, small]) => b === small && b > card), 'D120 projects rows: name and folder don’t share an edge beside the thumbnail, ' + JSON.stringify(names))
 
   // ---------- Library: no hover-only controls; a system keeps its cards and Duplicate is in the bottom bar
   await page.goto(url + '/#/library'); await page.waitForTimeout(1500)

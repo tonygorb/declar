@@ -56,7 +56,9 @@ const measure = page => page.evaluate(() => {
   const r = menu.getBoundingClientRect()
   const rows = [...menu.querySelectorAll('.it')]
   const hidden = rows.filter(row => { const b = row.getBoundingClientRect(); const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !hit || !row.contains(hit) }).map(row => row.textContent.trim())
-  const wrapped = rows.filter(row => row.getBoundingClientRect().height > 34 || [...row.querySelectorAll('span, small')].some(e => e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).whiteSpace !== 'nowrap')).map(row => row.textContent.trim())
+  // A phone's menu is a sheet with 48px rows (D120): taller than one line by design, still one line of text
+  const tall = menu.classList.contains('msheet') ? 52 : 34
+  const wrapped = rows.filter(row => row.getBoundingClientRect().height > tall || [...row.querySelectorAll('span, small')].some(e => e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).whiteSpace !== 'nowrap')).map(row => row.textContent.trim())
   const tip = [...menu.querySelectorAll('.it[title]')].map(row => row.getAttribute('title'))
   return { inside: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, hidden, wrapped, inDialog: !!menu.closest('.d-dialog'), tips: tip.length, rows: rows.length }
 })

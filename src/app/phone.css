@@ -245,7 +245,7 @@
 .phone .pgrid.prj .gcard > .gt { grid-row: 1 / 3; width: 56px; height: 56px; border-radius: var(--r-inner, 12px); }
 .phone .pgrid.prj .gcard > .gt .gm span { font-size: 20px !important; } .phone .pgrid.prj .gcard > .gt .gs { display: none; }
 .phone .pgrid.prj .gcard > b, .phone .pgrid.prj .gcard > .gname { margin: 0 !important; padding: 0 !important; align-self: end; text-align: left; }
-.phone .pgrid.prj .gcard > small { padding: 0 !important; align-self: start; text-align: left; }
+.phone .pgrid.prj .gcard > small { padding: 0 0 0 1px !important; align-self: start; text-align: left; } /* the name keeps a 1px rename border: the folder lines up with its text */
 .phone .pgrid.prj .gcard.new { text-align: left; }
 /* A change's rows on a phone: the name, then what changes on its own lines under it with both modes' swatches, never cut
    (D120; the line was cut after Light, so a phone couldn't see the Dark value it was asked to apply) */
@@ -261,3 +261,5 @@
 /* D120, second pass: Guides keeps the page's one 20px edge (the page already pads it), and Usage's agent tabs are a thumb's height */
 .phone .gpage { width: 100%; }
 .phone .utabs button { height: var(--control); padding: 0 12px; }
+/* A closing sheet fades where it is (D081), never replays its rise */
+.d-menu.msheet[data-state="closed"] { animation: d-fade-out var(--dur-fast) var(--ease) both; }
