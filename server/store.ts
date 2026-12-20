@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { applyChanges, cardColors, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
+import { applyChanges, beforeOf, cardColors, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, initialOf, providers, versionOf, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import { formatLike } from './format.ts'
@@ -446,7 +446,11 @@ export function updateProposal(repo: Repo, id: string, revise: (item: Proposal) 
     const all = proposals(repo)
     const index = all.findIndex(item => item.id === id)
     if (index < 0 || all[index].status !== 'pending') throw new Error('This proposal has already been reviewed or removed.')
-    all[index] = revise(all[index])
+    const was = all[index]
+    all[index] = revise(was)
+    // A revision that redraws the changes and keeps the old record (a contrast fix, a tidy) would leave Revert one short:
+    // it can't undo a change it has no record of (journey sims round 2, Kai)
+    if (all[index].changes !== was.changes && all[index].before === was.before) all[index] = { ...all[index], before: beforeOf(readSystem(repo).system, all[index].changes) }
     write(area(repo, 'proposals.json'), all)
     return all[index]
   })
@@ -649,6 +653,8 @@ export function undoReject(repo: Repo, id: string) {
 export function draftRevert(repo: Repo, id: string, author: string) {
   const item = workspace(repo).proposals.find(p => p.id === id)
   if (!item || item.status !== 'applied') throw new Error('Only an applied change can be reverted.')
+  // A change recorded before updateProposal kept its record in step can be one short: say so instead of a schema error
+  if (item.before.length !== item.changes.length) throw new Error('Declar has no record of what part of this change replaced, so it can’t draft the opposite change. Undo it by hand, or ask Declar to.')
   const open = proposals(repo).find(p => p.revertOf === id && p.status === 'pending')
   if (open) return open
   const draft = draftProposal(repo, revertDraft(item), author)

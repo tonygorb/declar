@@ -237,6 +237,9 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
   const tokens = ids.size + proposal.changes.filter(change => change.kind === 'unread' && change.value && !ids.has(change.id)).length
   const modes = proposal.changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined
   const where = 'written to .declar/system.json'
+  // A second start on a system that has one (Kai, journey sims round 2: references after Primer) isn't its first version
+  const version = versionOf(proposalsOf(repo))
+  const first = version === 1 ? 'its first version' : 'version ' + version
   // Named as the sidebar names it, the system's own name, which can differ from its folder (QA 16 Dec 22:23)
   const name = readSystem(repo).system.name || repo.name
   let text: string
@@ -250,9 +253,9 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
     text = `Applied. ${name} has ${entry.name} ${u.to} now: ${parts.length ? parts.join(' and ') : 'nothing changed'}, ${where}.${stays} Publish opens a pull request.`
   } else if (origin.kind === 'library') {
     const entry = libraryEntry(origin.id)
-    text = `Applied${modes && modes.length > 1 ? ', with ' + (origin.themes === 'default' ? modes[0] + ' and ' + modes[1] : 'all ' + modes.length + ' themes') : ''}. ${name} has its first version: ${plural(tokens, 'token')} from ${entry.name}, ${where}. Change anything now; Publish opens a pull request.`
+    text = `Applied${modes && modes.length > 1 ? ', with ' + (origin.themes === 'default' ? modes[0] + ' and ' + modes[1] : 'all ' + modes.length + ' themes') : ''}. ${name} has ${first}: ${plural(tokens, 'token')} from ${entry.name}, ${where}. Change anything now; Publish opens a pull request.`
   } else {
-    text = `Applied. ${name} has its first version: ${plural(tokens, 'token')}${modes && modes.length > 1 ? ' in ' + modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : ''}, ${where}. Publish opens a pull request.`
+    text = `Applied. ${name} has ${first}: ${plural(tokens, 'token')}${modes && modes.length > 1 ? ' in ' + modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : ''}, ${where}. Publish opens a pull request.`
   }
   const messages: ChatMessage[] = [
     ...(say ? [{ role: 'user' as const, text: say }] : []),

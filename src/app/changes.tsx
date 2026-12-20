@@ -316,6 +316,8 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">
+      {/* Under the actions that failed, not below a long list of tokens (journey sims round 2, Kai: Revert's error was off screen) */}
+      {error && <p className="d-err" role="alert" style={{ marginBottom: 16 }}>{error}</p>}
       {stale && <StaleBanner onRedraft={onRedraft} />}
       {proposal.origin?.kind === 'color-roles' ? <ColorRolesBody proposal={proposal} applied={applied} workspace={workspace} /> : <>
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
@@ -326,7 +328,6 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : wrote ? plural(proposal.changes.filter(c => c.kind === 'token').length, 'token') + ' · ' + writeBackCounts(wrote) : newModeOf(proposal) ? plural(Object.keys(workspace.system.tokens).length, 'token') : touches(proposal)}</small></h2>
         {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : wrote ? <WriteBackTable files={wrote} applied={applied} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
       {wrote && <WriteBackRows workspace={workspace} proposal={proposal} files={wrote} />}</>}
-      {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
     {!bar && <FloatBar checks={checks} />}
   </>

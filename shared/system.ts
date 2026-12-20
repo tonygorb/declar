@@ -264,17 +264,22 @@ export function makeProposal(draftInput: unknown, system: System, base: string, 
   applyChanges(system, draft.changes)
   return {
     ...draft, base, author, id: crypto.randomUUID(), created: new Date().toISOString(), status: 'pending',
-    before: draft.changes.map(change => {
-      if (change.kind === 'modes') return system.modes ?? null
-      if (change.kind === 'order') return system.order ?? null
-      if (change.kind === 'library') return system.library ?? null
-      if (change.kind === 'contrast-pairs') return system.contrastPairs ?? null
-      if (change.kind === 'code') return null
-      if (change.kind === 'group' || change.kind === 'unread' || change.kind === 'setting') { const from = (change.kind === 'group' ? system.groups : change.kind === 'setting' ? system.settings : system.unread) ?? {}; return Object.hasOwn(from, change.id) ? from[change.id] : null }
-      const entries = system[section[change.kind]]
-      return Object.hasOwn(entries, change.id) ? entries[change.id] : null
-    })
+    before: beforeOf(system, draft.changes)
   }
+}
+
+/** What each change replaces in this system: the record Revert undoes to, one per change, in order. */
+export function beforeOf(system: System, changes: Change[]): Proposal['before'] {
+  return changes.map(change => {
+    if (change.kind === 'modes') return system.modes ?? null
+    if (change.kind === 'order') return system.order ?? null
+    if (change.kind === 'library') return system.library ?? null
+    if (change.kind === 'contrast-pairs') return system.contrastPairs ?? null
+    if (change.kind === 'code') return null
+    if (change.kind === 'group' || change.kind === 'unread' || change.kind === 'setting') { const from = (change.kind === 'group' ? system.groups : change.kind === 'setting' ? system.settings : system.unread) ?? {}; return Object.hasOwn(from, change.id) ? from[change.id] : null }
+    const entries = system[section[change.kind]]
+    return Object.hasOwn(entries, change.id) ? entries[change.id] : null
+  })
 }
 
 // Role words agents use for an entry that its name may not contain.

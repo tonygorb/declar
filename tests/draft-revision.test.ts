@@ -47,3 +47,19 @@ test('a follow-up folds into the pending draft, and Undo revision restores it', 
   assert.deepEqual(messages[2].next?.map(step => step.label), ['Apply', 'Redo colors', 'Redo type'])
   assert.throws(() => store.undoRevision(repo, draft.id), /no revision/)
 })
+
+// Journey sims round 2 (Kai): a contrast fix added a change to the references draft and kept its old record, so Revert
+// after Apply failed with a schema error. Every redraw of the changes keeps one record per change.
+test('a redrawn draft keeps one before per change, so its Revert works after Apply', () => {
+  const path = join(root, 'kai')
+  mkdirSync(path)
+  execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
+  const repo = store.getRepo(path)
+  store.initSystem(repo, { mode: 'starter' })
+  const draft = store.draftProposal(repo, { title: 'Draft from 2 references', rationale: 'From the references.', changes: [token('kai.gap', 4)] }, 'Declar')
+  const next = store.updateProposal(repo, draft.id, item => ({ ...item, changes: [...item.changes, token('kai.wide', 40) as (typeof item.changes)[number]] }))
+  assert.equal(next.before.length, 2)
+  store.decideProposal(repo, draft.id, 'apply')
+  const revert = store.draftRevert(repo, draft.id, 'You')
+  assert.deepEqual(revert.changes.map(change => [change.id, change.value]), [['kai.wide', null], ['kai.gap', null]])
+})
