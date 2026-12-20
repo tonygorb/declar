@@ -263,3 +263,7 @@
 .phone .utabs button { height: var(--control); padding: 0 12px; }
 /* A closing sheet fades where it is (D081), never replays its rise */
 .d-menu.msheet[data-state="closed"] { animation: d-fade-out var(--dur-fast) var(--ease) both; }
+/* D120, simulated phone runs round 2: Welcome's lede keeps the page's 20px edge; a long token name in a Needs you title breaks
+   inside its column instead of running under the row's button */
+@media (max-width: 599px) { .obw .wc { padding-inline: var(--space-5); } } /* Welcome renders outside the phone shell */
+.phone .pfw .pf b { overflow-wrap: anywhere; }
