@@ -1,6 +1,8 @@
 // The conversation and the composer, two windows on the left of a project (D015). Markup follows the design's Conversation
 // components (tools/components.py conversation()): your message, Declar's turn with one status line while it works,
 // "Done in 7s · see what I did" when it ends, change cards under the answer, one plain sentence when it fails.
+import { earlierDay } from './dates.ts'
+export { earlierDay }
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import type { Proposal, System } from '../../shared/system.ts'
@@ -236,7 +238,9 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     const seconds = message.seconds ?? (showRun ? last.seconds : undefined)
     return <div className="d-turn" key={index}>
       {/* A run shows how long it took; a note Declar posts on its own, such as a merge, shows when (sc-after-pr: "just now") */}
-      <div className="d-meta"><Mark /><b>Declar</b>{message.error && !message.failed && message.text !== 'Stopped.' ? null : seconds !== undefined ? <span className="dim">{duration(seconds)}</span> : message.at && <span className="dim">{ago(message.at)}</span>}</div>
+      {/* A turn from an earlier day says its day after its time (sc-review-rejected-old: "1m 48s · Dec 14", 20 Dec 07:38Z) */}
+      <div className="d-meta"><Mark /><b>Declar</b>{message.error && !message.failed && message.text !== 'Stopped.' ? (message.at && earlierDay(message.at) ? <span className="dim">{earlierDay(message.at)}</span> : null)
+        : seconds !== undefined ? <span className="dim">{duration(seconds) + (message.at && earlierDay(message.at) ? ' · ' + earlierDay(message.at) : '')}</span> : message.at && <span className="dim">{ago(message.at)}</span>}</div>
       {extra?.(shownTurn(message, index), 'before')}
       {failed && message.error && index === lastAssistant && !run ? <><div className="d-ans"><p>{failed.line}</p></div><div className="d-next"><button className="d-btn primary" onClick={failed.retry}>Try again</button></div></>
         // Stopped (sc-change-stopped): the steps done before Stop stay, then "Stopped."
@@ -344,3 +348,4 @@ export function Composer({ state, connections, placeholder, attached, setAttache
   {state.busy && !!text.trim() && <div className="busy-note">Declar is still working here. Send opens when it ends.</div>}
   </>
 }
+

@@ -35,7 +35,7 @@ export const nameOf = (path: string) => {
 }
 /** What a capture record carries for the review (server/adopt.ts Capture) */
 export type Captured = { path: string; mode: string; status: string; file?: string; commit?: string; pixels?: string; marks?: { findings: { label: string }[] }
-  /** Declar's redo of a rejection (server/redo.ts): its pending draft puts the screen back In review */ redo?: { proposal?: string; failed?: string } }
+  /** Declar's redo of a rejection (server/redo.ts): its pending draft puts the screen back In review */ redo?: { proposal?: string; failed?: string; at?: string } }
 
 /** The repo's HEAD, or undefined in a repo with no commit yet */
 export function headCommit(repo: Pick<Repo, 'path'>) {

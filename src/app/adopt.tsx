@@ -12,7 +12,7 @@ import type { Thread, Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import './adopt.css'
 import './review.css'
-import { ChangeCard } from './conversation.tsx'
+import { ChangeCard, earlierDay } from './conversation.tsx'
 import { Icon } from './icons.tsx'
 import { css, duration, plural, totalsAfter } from './model.ts'
 import { href } from './route.ts'
@@ -508,7 +508,7 @@ function ScreenCompare({ repo, run, item, compare: compared, checks, onDone, onR
   const acts = <>{!rejected && <button className="d-btn quiet" disabled={busy || rejecting} onClick={startReject}>Reject</button>}
     <button className="d-btn primary" disabled={busy || rejecting} onClick={() => void act(redo ? reviewApi.apply(repo, item.id).then(() => onApplied?.()) : reviewApi.approve(repo, item.id))}>{redo ? 'Approve and apply' : 'Approve'}</button></>
   const line = redo ? <><span className="d-status rv">In review</span><span className="dim">&nbsp;· redone by Declar from your note · not applied yet</span></>
-    : rejected ? <><span className="d-status no">Rejected</span>{item.redo?.failed && !redoing && <span className="dim">&nbsp;· not redone: {item.redo.failed}</span>}</>
+    : rejected ? <><span className="d-status no">Rejected</span>{item.redo?.failed && !redoing && <span className="dim">&nbsp;· not redone{item.redo.at && earlierDay(item.redo.at) ? ' on ' + earlierDay(item.redo.at) : ''}: {item.redo.failed}</span>}</>
     : <><span className="d-status rv">In review</span><span className="dim">&nbsp;· {compare.commit ? 'changed by ' + compare.commit.short + ', not made in Declar' : 'changed outside Declar, not committed yet'}</span></>
   const v = encodeURIComponent(run.finished || run.started)
   const before = redo ? <div className="cc"><div className="cl"><b>Before</b><small>Rejected</small></div><div className="cv2"><div className="frame"><img className="shot" src={captureSrc(repo, item, run)} alt={item.name + ', rejected'} />{chg}</div></div><div className="cf">{compare.before}</div></div>
