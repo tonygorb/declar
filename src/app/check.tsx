@@ -224,8 +224,8 @@ export function CheckPage({ workspace, state, onReview, onAsk, onCheck, agentBus
         // The whole row shows where, except a button in it (build questions 16 Dec 19:25)
         const where = f.kind !== 'missing-source' ? (event: React.MouseEvent) => { if (!(event.target as Element).closest('button:not(.cv), a, input')) setOpen(open === f.id ? '' : f.id) } : undefined
         return <div className="pfw fr" key={f.id}><div className={cx('pf', where && 'tap')} onClick={where}><span className="pi"><Icon name="warning" size={14} /></span><b title={f.title}>{f.title}</b><small title={f.sub}>{f.sub}</small>
-          {/* Every contrast finding offers Make it readable first; Disabled only follows on de-emphasized text (design, 14 Dec 01:47) */}
-          {f.kind === 'contrast' && !pending ? <><button className="d-btn on-window" disabled={busy === f.id} onClick={() => handsOff(f) ? onAsk(readableAsk(f), ['token:' + f.token]) : void act(f, 'readable')}>Make it readable</button>
+          {/* Every contrast finding offers Ask Declar to fix first (20 Dec; it was Make it readable); Disabled only follows on de-emphasized text (design, 14 Dec 01:47) */}
+          {f.kind === 'contrast' && !pending ? <><button className="d-btn on-window" disabled={busy === f.id} onClick={() => handsOff(f) ? onAsk(readableAsk(f), ['token:' + f.token]) : void act(f, 'readable')}>Ask Declar to fix</button>
             {f.asks && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f, 'disabled')}>Disabled only</button>}</>
             : label && <button className="d-btn on-window" disabled={busy === f.id} onClick={() => void act(f)}>{label}</button>}
           {f.kind === 'missing-source' && <FindIt finding={f} workspace={workspace} onAsk={onAsk} />}
@@ -259,7 +259,7 @@ export function FindingRows({ state, onReview }: { state: CheckState; onReview: 
   }
   // The button carries the short action, as on Check: a contrast finding's is Make it readable, never the fix's sentence, which
   // the change itself shows (16 Dec 15:25; build questions 15:40). The title stays one line, its full text in a tooltip.
-  const label = (f: Finding) => f.kind === 'contrast' ? 'Make it readable' : f.action ?? ''
+  const label = (f: Finding) => f.kind === 'contrast' ? 'Ask Declar to fix' : f.action ?? ''
   return <>{shown.map(f => <div className="pfw nyr" key={f.id}><div className="pf"><span className="pi"><Icon name="warning" size={14} /></span><b title={f.title}>{f.title}</b><small title={f.sub}>Finding · {f.sub.replace(/^[A-Z][a-z]+ · /, '')}</small>
     <button className="d-btn on-window" title={state.pendingFix(f) ? undefined : label(f)} onClick={() => void act(f)}>{state.pendingFix(f) ? 'Review' : label(f)}</button></div></div>)}
     {error && <p className="d-err">{error}</p>}</>

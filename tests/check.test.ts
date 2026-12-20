@@ -65,15 +65,15 @@ test('contrast per mode, from name pairs and the page background', () => {
   // shadcn/ui's own muted-foreground on muted, oklch(0.556 0 0) on oklch(0.97 0 0), is 4.33 in Light: under AA's 4.5
   const muted = check(system, files).findings.find(f => f.kind === 'contrast' && f.token === 'muted.foreground')!
   assert.deepEqual(muted.pairs, [{ fg: 'muted.foreground', bg: 'muted', mode: 'Light', ratio: 4.33, needs: 4.5 }])
-  assert.equal(muted.title, 'muted.foreground on muted too low in Light')
+  assert.equal(muted.title, 'Muted text too faint in Light')
   // By role (build questions "Contrast pairs"), shadcn's sidebar.ring is measured on its own sidebar: 2.48 in Light, under 3
   assert.deepEqual(check(system, files).findings.filter(f => f.kind === 'contrast').map(f => f.token), ['sidebar.ring', 'muted.foreground'])
   // Darker in Dark too: both modes fail, and the title stops naming one
   system.tokens['muted.foreground'].modes = { Dark: { colorSpace: 'oklch', components: [0.4, 0, 0] } }
   const both = check(system, files).findings.find(f => f.kind === 'contrast' && f.token === 'muted.foreground')!
   assert.deepEqual(both.pairs!.map(p => p.mode), ['Light', 'Dark'])
-  assert.equal(both.title, 'muted.foreground on muted too low')
-  assert.equal(both.sub, 'Contrast · 1.6 to 4.3, text needs 4.5')
+  assert.equal(both.title, 'Muted text too faint')
+  assert.equal(both.sub, 'Contrast · muted-foreground on muted, 1.6 to 4.3, text needs 4.5')
 })
 
 test('unused and duplicate tokens, each with the change that fixes it', () => {
@@ -191,7 +191,7 @@ test('the steps together find what one run finds, contrast across modes included
   system.tokens['muted.foreground'].modes = { Dark: { colorSpace: 'oklch', components: [0.4, 0, 0] } }
   const joined = stepped(system, files)
   assert.deepEqual(joined, check(system, files))
-  assert.equal(joined.findings.find(f => f.token === 'muted.foreground')!.title, 'muted.foreground on muted too low')
+  assert.equal(joined.findings.find(f => f.token === 'muted.foreground')!.title, 'Muted text too faint')
   const repoRoot = new URL('..', import.meta.url).pathname
   const own = validateSystem(JSON.parse(readFileSync(join(repoRoot, '.declar/system.json'), 'utf8')))
   const css = [{ path: 'src/styles.css', text: readFileSync(join(repoRoot, 'src/styles.css'), 'utf8') }]

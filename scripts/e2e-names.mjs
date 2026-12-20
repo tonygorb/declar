@@ -48,7 +48,7 @@ writeFileSync(join(data, 'workspaces', id, 'threads.json'), JSON.stringify([
 ]))
 
 // Needs you rows (16 Dec 15:25): a contrast finding whose fix is a long sentence, and a duplicate whose action names a long
-// token. Each row stays one line: the button carries the short action (Make it readable for contrast), the title ellipsizes.
+// token. Each row stays one line: the button carries the short action (Ask Declar to fix for contrast), the title ellipsizes.
 const longToken = 'action.primary.background.hover.pressed.with.an.extremely.long.token.name.that.never.ends'
 execFileSync(process.execPath, ['--input-type=module', '-e', `
   const s = await import(process.argv[1]); const c = await import(process.argv[2]); const r = s.getRepo(process.argv[3]); const t = process.argv[4]
@@ -87,7 +87,7 @@ const needsYou = async (page, size, check) => {
   for (const row of list) if (!row.twoLine) found.set(size + ' · ' + where + ' · “' + row.title.slice(0, 40) + '…” isn’t two lines, title over meta', true)
   for (const row of list) if (row.edge > 1) found.set(size + ' · ' + where + ' · “' + row.title.slice(0, 40) + '…” button is ' + Math.round(row.edge) + 'px from the row’s right edge, not at it as sc-overview draws', true)
   if (new Set(list.map(row => row.right)).size > 1) found.set(size + ' · ' + where + ' · the buttons don’t line up: right edges ' + list.map(row => row.right).join(', '), true)
-  for (const contrast of list.filter(row => /too low/.test(row.title))) if (contrast.button !== 'Make it readable') found.set(size + ' · ' + where + ' · the contrast button reads “' + contrast.button.slice(0, 60) + '…”, not Make it readable', true)
+  for (const contrast of list.filter(row => /too low|too faint/.test(row.title))) if (contrast.button !== 'Ask Declar to fix') found.set(size + ' · ' + where + ' · the contrast button reads “' + contrast.button.slice(0, 60) + '…”, not Ask Declar to fix', true)
 }
 
 // Every element with text of its own that runs past its box: clipped with no ellipsis, past the window, or past an ancestor

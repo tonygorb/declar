@@ -20,6 +20,8 @@ export type Finding = {
   id: string; kind: 'hard-coded' | 'type-scale' | 'contrast' | 'unused' | 'duplicate' | 'missing-source'; area: Area; title: string; sub: string
   /** A component whose source file is gone (missing-source) */ component?: string
   token?: string; literal?: string; places?: Place[]; pairs?: Pair[]; tokens?: string[]
+  /** A contrast finding in the system's own names ("muted.foreground on muted too low in Light, 4.3, text needs 4.5"): what an
+   *  agent is asked about, while the title says it in plain words */ said?: string
   /** What the one action does, named for it (D031): "Use spacing.3", "Remove 3 tokens", "Point space.3 at spacing.3" */
   action?: string
   /** A text contrast finding asks first (build questions, "Demo Check, contrast fix"): faint text is allowed when it is only
@@ -268,6 +270,15 @@ export function deEmphasized(key: string, system: System) {
   return lowInk || words.some(word => quietWords.includes(word)) || quietWords.some(word => description.includes(word))
 }
 
+/** A text or ring token in plain words (20 Dec; sc-std-check): muted.foreground is "Muted text", destructive.foreground
+ *  "Danger text", foreground "Text", ring "Ring". The token's own name stays in the row's sub. */
+export function plainName(key: string, ring: boolean) {
+  const words = key.replace(/^colou?r[.-]/i, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[.\-_\s]+/)
+    .filter(w => w && !/^(fg|foreground|text|on|ink|default|color|ring|outline|focus)$/.test(w)).map(w => w === 'destructive' ? 'danger' : w)
+  const name = [...words, ring ? 'ring' : 'text'].join(' ')
+  return name[0].toUpperCase() + name.slice(1)
+}
+
 function contrastFindings(failing: Map<string, Pair[]>, modes: string[], system: System): Finding[] {
   return [...failing].map(([fg, list]) => {
     const inModes = [...new Set(list.map(p => p.mode).filter(Boolean))]
@@ -277,10 +288,14 @@ function contrastFindings(failing: Map<string, Pair[]>, modes: string[], system:
     const surfaces = [...new Set(list.map(p => p.bg))]
     const where = inModes.length && inModes.length < Math.max(1, modes.length) ? ' in ' + inModes.join(' and ') : ''
     const fix = contrastFix(system, fg, list)
+    const numbers = (r1(lo) === r1(hi) ? r1(lo) : r1(lo) + ' to ' + r1(hi)) + ', ' + (ring ? 'a ring' : 'text') + ' needs ' + list[0].needs
+    const dash = (key: string) => key.replace(/\./g, '-')
     return {
       id: 'contrast|' + fg, kind: 'contrast', area: 'Contrast', token: fg, pairs: list,
-      title: ring ? fg + ' too faint' + where : surfaces.length === 1 ? fg + ' on ' + surfaces[0] + ' too low' + where : fg + ' too low on ' + surfaces.length + ' surfaces' + where,
-      sub: 'Contrast · ' + (r1(lo) === r1(hi) ? r1(lo) : r1(lo) + ' to ' + r1(hi)) + ', ' + (ring ? 'a ring' : 'text') + ' needs ' + list[0].needs,
+      // Plain words on the row (20 Dec: "Muted text too faint in Light"); the pair by its names in the sub
+      title: plainName(fg, ring) + ' too faint' + (surfaces.length > 1 ? ' on ' + surfaces.length + ' surfaces' : '') + where,
+      sub: 'Contrast · ' + dash(fg) + (surfaces.length === 1 ? ' on ' + dash(surfaces[0]) : '') + ', ' + numbers,
+      said: (ring ? fg + ' too faint' + where : surfaces.length === 1 ? fg + ' on ' + surfaces[0] + ' too low' + where : fg + ' too low on ' + surfaces.length + ' surfaces' + where) + ', ' + numbers,
       ...(fix ? { action: fix.title } : {}),
       // "Disabled only" is a second answer, only for de-emphasized text, never alone (design, 14 Dec 01:47)
       ...(!ring && fix && deEmphasized(fg, system) ? { asks: true } : {})
@@ -859,7 +874,7 @@ export function matchNote(system: System, draft: Draft, finding: Finding) {
 /** The person's words when they pick a finding's fix: the next step they pressed */
 /** A contrast finding with no passing step on its scale goes to Declar in the conversation, the token attached (design thread,
  *  14 Dec 02:09): the person's line names the finding with its real numbers */
-export const readableAsk = (finding: Finding) => 'Make ' + finding.token + ' readable: ' + finding.title + ', ' + finding.sub.replace(/^Contrast · /, '') + '. No step on its scale passes on every surface.'
+export const readableAsk = (finding: Finding) => 'Make ' + finding.token + ' readable: ' + (finding.said ?? finding.title + ', ' + finding.sub.replace(/^Contrast · /, '')) + '. No step on its scale passes on every surface.'
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 
 // ---------- Fix all (D112): one change for every finding shown that has one fix; the others are left for you
