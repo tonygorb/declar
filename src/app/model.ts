@@ -202,8 +202,9 @@ export function cssEditCells(edit: { before: string; after: string }) {
 /** How a run in the conversation ended, for the page to decide whether it follows (D069). */
 /** redo: the run redid a rejected screen (sc-review-redo); the page stays on that screen, where its draft is reviewed */
 export type RunEnd = { repo: string; thread: string; drafted: string[]; stopped?: boolean; error?: string; redo?: string }
-/** A run's length as the app writes it: "41s", "1m 48s" (sc-review-redo) */
-export const duration = (seconds: number) => seconds < 60 ? seconds + 's' : Math.floor(seconds / 60) + 'm ' + (seconds % 60) + 's'
+/** A run's length as the app writes it: "41s", "1m 48s" (sc-review-redo); an hour or more as Settings' usage writes it, "5h 6m" */
+export const duration = (seconds: number) => seconds < 60 ? seconds + 's' : seconds < 3600 ? Math.floor(seconds / 60) + 'm ' + (seconds % 60) + 's'
+  : Math.floor(seconds / 3600) + 'h ' + Math.round((seconds % 3600) / 60) + 'm'
 /** D069, The page and Declar's work: when a run you sent in this conversation ends having drafted a change, and you didn't
  *  move the page while it worked, the page opens that change, once. It stays where it is when you moved the page (changed
  *  area, opened the editor, typed in search) or a dialog is open, when the run only revised a draft that was already

@@ -830,7 +830,11 @@ export function retryCapture(repo: Repo, id: string) {
   const abort = new AbortController()
   active.set(repo.id, { abort })
   update(repo, id, { status: 'waiting', error: undefined })
-  save(repo, { ...importRun(repo)!, status: 'capturing' })
+  // The import's "Done in" counts work, not the wait before Try again (journey sims round 5, F5: "306m 21s"): the start moves
+  // forward by that wait, so the line adds the retry's own seconds to the time the import took
+  const current = importRun(repo)!
+  const took = current.finished ? Date.parse(current.finished) - Date.parse(current.started) : 0
+  save(repo, { ...current, status: 'capturing', ...(current.finished ? { started: new Date(Date.now() - took).toISOString() } : {}) })
   const dev = devScript(repo, run.script)
   const started = run.steps.some(step => step.text.startsWith('Started '))
   if (started && dev) void startApp(repo, dev, abort.signal).then(app => {
