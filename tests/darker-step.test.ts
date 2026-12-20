@@ -15,7 +15,7 @@ const hue = (value: unknown) => toOklch(toRgb(value as DtcgColor)!)
 test('a color whose scale has no passing step gets the next step, darker on light surfaces, lighter on dark ones', () => {
   const system = my17()
   assert.deepEqual(contrastOf(system).map(f => f.token).sort(), ['feedback.error', 'feedback.info'])
-  const changes = fixDraftContrast(system, [])
+  const changes = fixDraftContrast(system, [], { every: true })
   const after = applyChanges(system, changes)
   assert.deepEqual(contrastOf(after).map(f => f.token), [], 'no contrast findings after the pass')
   // feedback.error fails in Light only: pink.600, its Dark value unchanged

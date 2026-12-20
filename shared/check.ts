@@ -687,12 +687,13 @@ export function newStepFix(system: System, fg: string, failing: Pair[]): Draft |
 /** D111: a draft Declar made fixes its own contrast before it is shown. Check's contrast step runs on the system the draft
  *  makes, with Check's rules, and each failing text or border pair takes contrastFix's step inside the draft (faint text
  *  too: a fresh draft has no disabled-only intent to keep). A pair with no passing step stays, and Check reports it as today. */
-export function fixDraftContrast(system: System, changes: Change[]): Change[] {
+export function fixDraftContrast(system: System, changes: Change[], { every = false }: { every?: boolean } = {}): Change[] {
   let out = changes
   // Only the pairs the draft makes fail: a pair that already failed before it stays, and Check reports it as today (the maintainer's
-  // card 20 Dec, round 5: one color asked for came with seven text colors nobody asked about)
+  // card 20 Dec, round 5: one color asked for came with seven text colors nobody asked about). every: the whole system is
+  // the draft, so every failing pair is its own
   const key = (pair: Pair) => pair.fg + '|' + pair.bg + '|' + pair.mode
-  const before = new Set(check(system, [], { only: { areas: ['Contrast'] } }).findings.flatMap(f => f.kind === 'contrast' ? (f.pairs ?? []).map(key) : []))
+  const before = new Set(every ? [] : check(system, [], { only: { areas: ['Contrast'] } }).findings.flatMap(f => f.kind === 'contrast' ? (f.pairs ?? []).map(key) : []))
   for (let round = 0; round < 4; round++) {
     const after = applyChanges(system, out)
     const failing = check(after, [], { only: { areas: ['Contrast'] } }).findings

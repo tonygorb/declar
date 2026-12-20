@@ -76,7 +76,7 @@ test('a real system (my-system-17, QA 17 Dec) fills every role in Light and Dark
   const { fixDraftContrast } = await import('../shared/check.ts')
   const { applyChanges, validateSystem } = await import('../shared/system.ts')
   const raw = validateSystem(JSON.parse(readFileSync(new URL('./fixtures/preview/my-system-17.json', import.meta.url), 'utf8')))
-  const s = applyChanges(raw, fixDraftContrast(raw, [])) as System
+  const s = applyChanges(raw, fixDraftContrast(raw, [], { every: true })) as System
   const roles = previewRoles(s)
   assert.equal(roles.colors.bad, 'feedback.error')
   const rgba = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).concat(hex.length > 7 ? parseInt(hex.slice(7, 9), 16) / 255 : 1) as [number, number, number, number]
