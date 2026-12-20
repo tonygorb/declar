@@ -20,6 +20,8 @@ import { MotionCard, motionOf, ShadowCard, shadowOf, systemDuration, Tile } from
 import { ComponentPage, Components, GuidelinePage, Guidelines } from './areas-items.tsx'
 import { BorderTiles, EmptyRow, MotionTiles, ShadowTiles, bordersEmpty, elevationEmpty, motionEmpty, motionIn, shadowsIn } from './areas-code.tsx'
 import { useCode, whereOf } from './code.ts'
+import { CodeOnly, codeLine, partOf, useStandard } from './standard.tsx'
+import type { Part } from '../../shared/standard.ts'
 import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, isCorner, msOf } from './specimens.tsx'
 import { Frame, ModePick, More, Table, TokenName, Toolbar, colsFor, useNarrow, copy, matches, pendingLine, pendingOf, type AreaProps, type AreaUi, type ProjectRoute } from './areas-parts.tsx'
 import { ColorSections, imported } from './color-sections.tsx'
@@ -240,8 +242,9 @@ function FlatPage(p: AreaProps & { area: 'layout' | 'z-index' | 'opacity' }) {
     ? [<span className="k" key="k" title={key}><TokenName text={token.name ?? key} /></span>, <span className="m" key="v">{tokenValue(token)}</span>, <span key="s"><OpacitySwatch value={Number(valueIn(token)) || 0} /></span>]
     : [<span className="k" key="k" title={key}><TokenName text={token.name ?? key} /></span>, <span className="m" key="v">{tokenValue(token)}</span>]
   const add = () => p.ui.setDialog('add-token:' + area)
+  const code = useCodeOnly(p, area, all.length)
   const body = !all.length
-    ? <EmptyRow icon={flatIcon[area]} text={flatEmpty[area]} action={editable ? 'Add token' : undefined} onAction={add} />
+    ? code.has ? null : <EmptyRow icon={flatIcon[area]} text={flatEmpty[area]} action={editable ? 'Add token' : undefined} onAction={add} />
     : !entries.length ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} />
     // A phone: name left, value right, one row each (sc-phone-layout, -z-index, -opacity)
     : p.compact ? <>{sections.map(section => <Fragment key={section.name}><div data-lh="">{section.name}<small>{section.rows.length}</small></div>
@@ -251,8 +254,17 @@ function FlatPage(p: AreaProps & { area: 'layout' | 'z-index' | 'opacity' }) {
         labels={opacity ? ['Value', ''] : [section.label]} groups={[{ name: section.name, rows: section.rows.map(entry => ({ key: entry[0], cells: cell(entry) })) }]} selected={p.route.entry} onSelect={onSelect}
         {...(editable ? { onEdit: (key: string) => p.ui.setEditing('token:' + key), menu } : {})} /></Fragment>)}</div>
   return <Frame p={p}>{p.bar}
-    <PageHead title={title} line={all.length ? plural(all.length, 'token') : 'No tokens yet'} tools={all.length ? <Toolbar placeholder={'Search ' + title.toLowerCase()} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={editable ? add : undefined} add="Add token" /> : undefined} />
-    <div className="body">{body}</div></Frame>
+    <PageHead title={title} line={[all.length ? plural(all.length, 'token') : 'No tokens yet', code.line].filter(Boolean).join(' · ')} tools={all.length ? <Toolbar placeholder={'Search ' + title.toLowerCase()} q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={editable ? add : undefined} add="Add token" /> : undefined} />
+    <div className="body">{code.node}{body}</div></Frame>
+}
+
+// ---------- D118: the part's values in the code only, and Make tokens from them, asked of Declar (sc-std-color)
+const partFor: Partial<Record<Area, Part>> = { color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion', layout: 'Layout', 'z-index': 'Z-index', opacity: 'Opacity' }
+function useCodeOnly(p: AreaProps, area: Area, tokens: number) {
+  const reading = partOf(useStandard(p.workspace), partFor[area]!)
+  const has = !!reading?.groups.length
+  const onMake = p.onAsk && !p.readOnly && !p.workspace.library ? () => p.onAsk!('Make tokens from them.', ['part:' + partFor[area]]) : undefined
+  return { has, line: codeLine(reading, tokens), node: <CodeOnly reading={reading} tokens={tokens} onMake={onMake} /> }
 }
 
 // ---------- The page the area shows
@@ -297,13 +309,14 @@ function ColorOverview(p: AreaProps) {
     </div>
   }
   // sc-library-color-tailwind: an imported system with no modes says so ("288 tokens · no modes")
-  const line = [plural(entries.length, 'token'), modes.length > 1 ? plural(modes.length, 'mode') : !modes.length && entries.length && imported(system) ? 'no modes' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  const code = useCodeOnly(p, 'color', entries.length)
+  const line = [plural(entries.length, 'token'), modes.length > 1 ? modes.length === 2 ? modes.join(' and ') : plural(modes.length, 'mode') : !modes.length && entries.length && imported(system) ? 'no modes' : '', code.line, pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   return <Frame p={p}>{p.bar}
     <PageHead title="Color" line={line} keep={!!entries.length && imported(system) && modes.length > 1} acts={<ModePick modes={modes} mode={mode} setMode={setMode} />} />
-    <div className="body">{entries.length && imported(system)
+    <div className="body">{code.node}{code.has && entries.length > 0 && <h2 className="ovs std-h">Tokens<small>{entries.length}</small></h2>}{entries.length && imported(system)
       ? <ColorSections system={system} entries={entries} mode={mode || undefined} onEntry={p.onEntry} onTokens={() => go({ ...p.route, view: 'tokens' })} />
       : groups.length ? groups.map(group => <div key={group.id || 'other'}><h3 className="cgh">{group.name}<small>{group.rows.length}</small></h3><div className="cgr">{group.rows.map(swatch)}</div></div>)
-      : <Empty icon="palette" text="No color tokens yet." action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:color')} />}</div></Frame>
+      : code.has ? null : <Empty icon="palette" text="No color tokens yet." action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:color')} />}</div></Frame>
 }
 
 // ---------- Tokens: Color and Typography, one column per mode
@@ -441,11 +454,12 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const borderTokens = entries.some(([key]) => !isCorner(key))
   const borders = code?.borders ?? []
   const where = (items: { file: string }[]) => whereOf(items)
+  const std = useCodeOnly(p, area, entries.length + keptIn(system, area).length)
   // The line under the title: how many tokens, and for an empty area what the code holds instead
   const line = area === 'elevation' || area === 'motion'
     ? [none ? 'No tokens yet' : plural(entries.length, 'token'), none && area === 'elevation' && shadows.length ? plural(shadows.length, 'shadow') + ' in the code' : '',
-      none && area === 'motion' && motion.length ? [motion.filter(m => m.kind === 'animation').length && plural(motion.filter(m => m.kind === 'animation').length, 'animation'), motion.filter(m => m.kind === 'transition').length && plural(motion.filter(m => m.kind === 'transition').length, 'transition')].filter(Boolean).join(', ') + ' in the code' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
-    : [plural(entries.length + keptIn(system, area).length, 'token'), settingLine(variesBy(system, entries.map(([key]) => key))), area === 'radius' && !borderTokens ? 'no border tokens yet' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+      none && std.has ? std.line : '', !std.has && none && area === 'motion' && motion.length ? [motion.filter(m => m.kind === 'animation').length && plural(motion.filter(m => m.kind === 'animation').length, 'animation'), motion.filter(m => m.kind === 'transition').length && plural(motion.filter(m => m.kind === 'transition').length, 'transition')].filter(Boolean).join(', ') + ' in the code' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+    : [none && std.has ? 'No tokens yet' : plural(entries.length + keptIn(system, area).length, 'token'), std.line, settingLine(variesBy(system, entries.map(([key]) => key))), area === 'radius' && !borderTokens ? 'no border tokens yet' : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const empty = q ? <Empty icon="magnifying-glass" text={'No tokens match “' + q + '”.'} action="Clear" onAction={() => setQ('')} />
     : <Empty icon="palette" text={'No ' + area + ' tokens yet.'} action={(p.readOnly || p.workspace.library) ? undefined : 'Add token'} onAction={() => p.ui.setDialog('add-token:' + area)} />
   // Elevation and Motion get Add token once they hold tokens, as every area does (build questions 16 Dec 19:45)
@@ -458,9 +472,9 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
     groups={withKept(groups.map(g => { const varies = varied.get(g.name); return { name: g.name, rows: rows(g, varies), labels: settingLabels(varies, compact) } }), kept, key => nameOf(head(key)), entry => keptRow(entry, [''], undefined, !compact, varied.get(nameOf(head(entry[0]))), compact), system.order)} {...(area === 'elevation' || area === 'motion' ? {} : { selected: route.entry, onSelect, ...((p.readOnly || p.workspace.library) ? {} : { onEdit: set, menu: rowMenu }) })} />
   return <Frame p={p}>{p.bar}
     <PageHead title={title} line={line} tools={tools} />
-    <div className="body">{rad}
+    <div className="body">{std.node}{rad}
       {problem && <div className="d-banner"><Icon name="warning" size={14} /><span>{problem}</span></div>}
-      {area === 'elevation' && none && !q ? <>{shadows.length > 0 ? <EmptyRow icon="stack" text={elevationEmpty(shadows)} action="Make tokens from them" onAction={() => void make()} busy={making} /> : <Empty icon="stack" text={elevationEmpty(shadows)} />}<ShadowTiles shadows={shadows} /></>
+      {std.has && none && !q ? null : area === 'elevation' && none && !q ? <>{shadows.length > 0 ? <EmptyRow icon="stack" text={elevationEmpty(shadows)} action="Make tokens from them" onAction={() => void make()} busy={making} /> : <Empty icon="stack" text={elevationEmpty(shadows)} />}<ShadowTiles shadows={shadows} /></>
         : area === 'motion' && none && !q ? <>{motion.length > 0 ? <EmptyRow icon="wave-sine" text={motionEmpty(motion)} action="Draft motion tokens" onAction={() => void make()} busy={making} /> : <Empty icon="wave-sine" text={motionEmpty(motion)} />}<MotionTiles motion={code?.motion ?? []} /></>
           : (area === 'elevation' || area === 'motion') && !kept.length && !q ? <TokenTiles system={system} keys={groups.flatMap(g => g.rows.map(([key]) => key))} onEdit={(p.readOnly || p.workspace.library) ? undefined : set} />
           : table}
@@ -493,11 +507,12 @@ function TypographyOverview(p: AreaProps) {
   const families = entries.filter(([, token]) => token.type === 'fontFamily')
   const styles = entries.filter(([, token]) => token.type === 'typography')
   const editable = !(p.readOnly || p.workspace.library)
+  const code = useCodeOnly(p, 'typography', entries.length)
   // sc-typography, sc-typography-scale (build questions 17 Dec 11:45, after Primer's typography page and Material 3's type scale):
   // Families, then one row per text style in the system's order, its label set in its real family, size, line height and weight
   return <Frame p={p}>{p.bar}
-    <PageHead title="Typography" line={[plural(entries.length, 'token'), pendingLine(pending.list.length)].filter(Boolean).join(' · ')} />
-    <div className="body">
+    <PageHead title="Typography" line={[entries.length ? plural(entries.length, 'token') : 'No tokens yet', code.line, pendingLine(pending.list.length)].filter(Boolean).join(' · ')} />
+    <div className="body">{code.node}
       {entries.length ? <div data-ty="">
         <section><h3>Families<small>{families.length}</small></h3>{families.map(([key, token]) => {
           const names = [concrete(system, key)?.value].flat().filter(Boolean).map(String)
@@ -511,7 +526,7 @@ function TypographyOverview(p: AreaProps) {
           return <div data-tr="" key={key}><span data-s="" style={{ fontFamily: spec.family, fontSize: spec.size, lineHeight: line === undefined ? undefined : line + 'px', fontWeight: cssWeight(spec.weight) }}>{styleLabel(key, token.name)}</span>
             <span data-n="">{key}</span><span data-v="">{[familyName(spec.family), weightName(spec.weight), spec.size !== undefined ? spec.size + (line === undefined ? '' : ' / ' + line) : ''].filter(Boolean).join(' · ')}</span></div>
         }) : <div data-add=""><span>No text styles yet.</span>{editable && <button className="d-btn" onClick={() => p.ui.setDialog('add-token:typography')}>Add style</button>}</div>}</section>
-      </div> : <Empty icon="text-aa" text="No typography tokens yet." action={editable ? 'Add token' : undefined} onAction={() => p.ui.setDialog('add-token:typography')} />}
+      </div> : code.has ? null : <Empty icon="text-aa" text="No typography tokens yet." action={editable ? 'Add token' : undefined} onAction={() => p.ui.setDialog('add-token:typography')} />}
     </div></Frame>
 }
 

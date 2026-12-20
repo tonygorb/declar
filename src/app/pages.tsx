@@ -9,6 +9,8 @@ import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { authorName, counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
 import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
+import { codeLine, partOf, useStandard } from './standard.tsx'
+import type { Part } from '../../shared/standard.ts'
 import { Dialog, Popover, cx, toast, useCompact, useDiscard, useExit, useRowMenu } from './shell.tsx'
 import { droppedFiles, hasFiles } from './figma.tsx'
 import { Chips, PlusMenu, Tray, addWhatFits, capLine, isImage, pickAccept, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
@@ -295,7 +297,7 @@ export function DeleteProject({ project, count, close, onDelete }: { project?: P
 // `shown` picks the area cards, `heading` titles them and `to` links them: a Library system and a references draft reuse this page with their own.
 // empty: a blank system (sc-blank-overview), where every card says Nothing yet over its area's icon and counts 0
 export const emptyIcon: Record<string, string> = { color: 'palette', typography: 'text-aa', spacing: 'arrows-out-line-horizontal', radius: 'corners-out', elevation: 'stack', motion: 'wave-sine', layout: 'layout', 'z-index': 'stack-simple', opacity: 'drop-half', components: 'squares-four', guidelines: 'book-open' }
-export function Overview({ workspace, onReview, findings, flagged, shown, heading = 'Areas', to, empty, screens, grid }: { workspace: Workspace; onReview: (id: string) => void; findings?: ReactNode; flagged?: Partial<Record<Area, number>>; shown?: Area[]; heading?: string | null; to?: (area: Area) => string; empty?: boolean
+export function Overview({ workspace, onReview, findings, flagged, shown, heading = 'Areas', to, empty, screens, grid, onMake }: { /** D118: the colors in the code only, asked of Declar (sc-std-overview's Needs you) */ onMake?: () => void; workspace: Workspace; onReview: (id: string) => void; findings?: ReactNode; flagged?: Partial<Record<Area, number>>; shown?: Area[]; heading?: string | null; to?: (area: Area) => string; empty?: boolean
   /** The ninth card, after Guidelines, once the project has a capture (build questions 16 Dec 21:05) */ screens?: { src: string; line: ReactNode }
   /** Cards on a phone too: a Library system keeps its area cards (sc-phone-library-system) */ grid?: boolean }) {
   const { system, repo } = workspace
@@ -305,6 +307,10 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   const space = tokensIn(system, 'spacing').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined && v > 0).sort((a, b) => a - b).filter((v, i, all) => all.indexOf(v) === i).slice(0, 6)
   const radii = tokensIn(system, 'radius').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined && v >= 0).sort((a, b) => a - b).filter((v, i, all) => all.indexOf(v) === i).slice(0, 3)
   const code = useCode(workspace)
+  // D118: what each part holds in the code only (sc-std-overview), read only for the project's own Overview
+  const std = useStandard(workspace)
+  const partOfArea = (area: Area) => partOf(std, ({ color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion', layout: 'Layout', 'z-index': 'Z-index', opacity: 'Opacity' } as Partial<Record<Area, Part>>)[area] ?? 'Components')
+  const codeVals = (area: Area, title?: string) => partOfArea(area)?.groups.filter(g => !title || g.title.startsWith(title)).flatMap(g => g.values) ?? []
   const shadows = tokensIn(system, 'elevation').map(([key]) => css(system, key)).filter(Boolean).slice(0, 3)
   const durations = tokensIn(system, 'motion').filter(([, token]) => token.type === 'duration').map(([key]) => css(system, key)).filter(Boolean).slice(0, 3)
   const font = fontOf(system)
@@ -326,6 +332,25 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
     guidelines: firstGuide ? <span className="ovg"><b>{firstGuide.name}</b><span>{firstGuide.body.split(/(?<=\.)\s/)[0]}</span></span>
       : <span className="ove"><Icon name={emptyIcon.guidelines} size={22} /><em>No guidelines yet</em></span>
   }
+  // D118: a part with no tokens yet draws what its classes use (sc-std-overview)
+  if (std && !to) {
+    const cc = codeVals('color')
+    if (!colors.length && cc.length) spec.color = <span className="ovp">{cc.slice(0, 8).map(v => <i key={v.key} style={{ background: v.css }} />)}</span>
+    const fam = partOfArea('typography')?.family?.name
+    if (!n.typography && fam) spec.typography = <span style={{ font: `600 56px/1 ${fam}, var(--sans)` }}>Aa</span>
+    const sp = codeVals('spacing').filter(v => [2, 4, 6, 8].includes(v.order))
+    if (!space.length && sp.length) spec.spacing = <span className="ovb">{sp.map(v => <span key={v.key}><i style={{ width: v.order * 6 }} /><em>{v.key}</em></span>)}</span>
+    const sh = codeVals('elevation')
+    if (!shadows.length && sh.length) spec.elevation = <i style={{ width: 96, height: 64, borderRadius: 'var(--radius-10)', background: '#fff', boxShadow: (sh.find(v => v.key === 'shadow-lg') ?? sh[sh.length - 1]).css }} />
+    const mo = codeVals('motion').map(v => /^(\d+ms)/.exec(v.value)?.[1]).filter((v, i, all): v is string => !!v && all.indexOf(v) === i)
+    if (!n.motion && mo.length) spec.motion = <span className="ove"><Icon name="wave-sine" size={22} /><em>{mo.join(' · ')}</em></span>
+    const keys = (area: Area, title?: string) => codeVals(area, title).map(v => v.key.replace(/:$/, '').replace(/^z-/, ''))
+    if (!n.layout && keys('layout', 'Breakpoints').length) spec.layout = <span className="ove"><Icon name="layout" size={22} /><em>{keys('layout', 'Breakpoints').join(' · ')}</em></span>
+    if (!n['z-index'] && keys('z-index').length) spec['z-index'] = <span className="ove"><Icon name="stack-simple" size={22} /><em>{keys('z-index').join(' · ')}</em></span>
+    const op = codeVals('opacity', 'Opacity')
+    if (!n.opacity && op.length) spec.opacity = <span className="ove"><Icon name="drop-half" size={22} /><em>{op.map(v => v.value).join(' · ')}</em></span>
+    if (!n.components && std.components.length) spec.components = <span className="ove"><Icon name={emptyIcon.components} size={22} /><em>{std.components.slice(0, 3).map(c => c.name).join(' · ')}</em></span>
+  }
   // Other has no specimen of its own: its first names, over the icon, never a blank box (D086)
   const others = n.other ? tokensIn(system, 'other').slice(0, 3).map(([key]) => key) : []
   if (others.length) spec.other = <span className="ove"><Icon name="dots-three" size={22} /><em>{others.join(' · ')}</em></span>
@@ -339,13 +364,27 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
     elevation: code?.shadows.length ? plural(code.shadows.length, 'shadow') + ' in the code' : '',
     motion: [code?.motion.filter(m => m.kind === 'animation').length ? plural(code!.motion.filter(m => m.kind === 'animation').length, 'animation') : '', code?.motion.filter(m => m.kind === 'transition').length ? plural(code!.motion.filter(m => m.kind === 'transition').length, 'transition') : ''].filter(Boolean).join(', ').replace(/^(.+)$/, '$1 in the code').replace(/^ in the code$/, '')
   }
+  // D118 pick 1a: Z-index and Opacity show only when the system or the code has some
+  const present = (area: Area) => !!n[area] || codeVals(area).length > 0 || !std
   // Other shows only when the system keeps values no area takes (build questions, D072 part 1: "Other · 6 tokens")
-  const cards = shown ?? (['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity', ...(n.other ? ['other'] : []), 'components', 'guidelines'] as Area[])
+  const cards = shown ?? (['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', ...(['z-index', 'opacity'] as Area[]).filter(present), ...(n.other ? ['other'] : []), 'components', 'guidelines'] as Area[])
   const link = (area: Area) => to ? to(area) || undefined : href({ page: 'project', id: repo.id, area })
   const warn = (area: Area) => !!flagged?.[area] && <span className="w"><Icon name="warning" size={14} />{plural(flagged[area]!, 'finding')}</span>
-  const summary = (area: Area) => <>{empty ? '0' : plural(n[area] || 0, label[area])}{!n[area] && !to && inCode[area] ? ' · ' + inCode[area] : ''}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</>
+  // D118: "24 tokens · 22 in the code only", or for a part with none, what its classes use ("15 steps in the code")
+  const stdLine = (area: Area) => {
+    if (to || !std) return ''
+    if (area === 'components') return !n.components && std.components.length ? plural(std.components.length, 'component') + ' in ' + std.componentsFrom : ''
+    const reading = partOfArea(area), k = reading ? reading.groups.reduce((m, g) => m + g.values.length, 0) : 0
+    return !k ? '' : n[area] ? k + ' in the code only' : codeLine(reading, 0)
+  }
+  const summary = (area: Area) => stdLine(area) && !n[area] ? <>{stdLine(area)}</> : <>{empty ? '0' : plural(n[area] || 0, label[area])}{stdLine(area) ? ' · ' + stdLine(area) : !n[area] && !to && inCode[area] ? ' · ' + inCode[area] : ''}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</>
+  // sc-std-overview: the colors in the code only are the next step, until a change for them is drafted
+  const cc = codeVals('color'), ccUses = cc.reduce((m, v) => m + v.uses, 0)
+  const needs = onMake && !to && cc.length > 0 && !pending.length ? <div className="pfw"><div className="pf"><span className="pi"><Icon name="palette" size={14} /></span>
+    <b>{plural(cc.length, 'color')} in your classes {cc.length === 1 ? 'isn’t a token' : 'aren’t tokens'} yet</b><small>Next step · used {plural(ccUses, 'time')} · Declar names each one’s role</small>
+    <button className="d-btn on-window" onClick={onMake}>Make tokens from them</button></div></div> : null
   return <>
-    {(!!pending.length || !!findings) && <><h2 className="ovs">Needs you</h2><div className="pfl ovn">{pending.map(item =>
+    {(!!pending.length || !!findings || !!needs) && <><h2 className="ovs">Needs you</h2><div className="pfl ovn">{needs}{pending.map(item =>
       <div className="pfw" key={item.id}><div className="pf"><span className="pi"><Icon name="circle-dashed" size={14} /></span><b>{item.title}</b><small>Pending change · by {authorName(item)}, {ago(item.created)}</small>
         <button className="d-btn on-window" onClick={() => onReview(item.id)}>Review</button></div></div>)}{findings}</div></>}
     {heading !== null && <h2 className="ovs">{heading}</h2>}

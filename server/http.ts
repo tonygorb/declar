@@ -9,6 +9,7 @@ import { pdfPage, readPdf } from './pdf.ts'
 import { clonePlace, cloneRepo, githubOwnerRepos, githubOwners, githubRepos, githubRepo } from './github.ts'
 import { addScreen, adopt, answerImport, answerQuestion, captureAgain, importDetail, importRun, removeScreen, restoreScreen, retryCapture, scan, startImport, stopImport, update as setCapture } from './adopt.ts'
 import type { Area } from '../shared/check.ts'
+import { standardOf } from './standard.ts'
 import { checkAfterImport, codeOf, draftCodeTokens, fixAll, fixFinding, keepSizes, lastCheck, noteDecision, runCheckLive, stopCheck } from './check.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
@@ -225,6 +226,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           return json(res, { props })
         }
         if (action === 'code') return json(res, codeOf(repo))
+        if (action === 'standard') return json(res, standardOf(repo))
         if (action === 'figma') return json(res, importFileDetail(repo, z.uuid().parse(url.searchParams.get('proposal'))))
         if (action === 'capture') {
           // A capture of the app's page, from Declar's data folder
