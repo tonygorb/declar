@@ -498,3 +498,7 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
   .std .ovk .t { height: 112px; }
 }
 @media (min-width: 768px) and (max-width: 1119px) { .std .ovg2 { grid-template-columns: repeat(3, minmax(0,1fr)); } }
+.std .cwhy { font: var(--type-body); margin: 0; max-width: 620px; }
+.std .sl > div.q { grid-template-columns: 200px minmax(0,1fr); }
+.std .sl > div.q small { white-space: normal; }
+@media (max-width: 767px) { .std .sl > div.q { grid-template-columns: minmax(0,1fr); } }

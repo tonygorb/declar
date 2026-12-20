@@ -14,6 +14,7 @@ import { revisionIssues, type RevisionAsk } from '../shared/revision.ts'
 import { agentNames, agentOf, readOnlyTools, recordCall } from './agents.ts'
 import { draftProposal, foldIntoDraft, notePullRequest as noteOnChange, proposalsOf, readSystem, readVersion } from './store.ts'
 import { runCheck } from './check.ts'
+import { makeColorTokens, standardOf } from './standard.ts'
 import { importRun, repoFiles } from './adopt.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
@@ -35,6 +36,9 @@ export const toolSpecs = [
   // sc-publish-update: "say so in the pull request" adds a line to the pull request's description; the code doesn't change
   { name: 'note_pull_request', description: 'Add one line to the description of the pull request Declar publishes (the open one, or the next), when the person asks to say something in the pull request. It goes on the latest applied change; Publish adds it. One short line in plain words, such as "Font sizes: left for later, no tokens yet". Changes no code and no token.', input: z.object({ text: z.string().trim().min(1).max(200) }) },
   { name: 'propose_rename_edits', description: 'On the move-in change: the edits that rename one pair’s remaining uses to the new name. Each edit is { path, line, before, after }: before is the exact line as read_rename_uses returned it, after the whole line as it should read, with every rename on that line (the CSS variable too). Refused unless every use is renamed; then the pair is set to use the moving system’s token. Nothing is written until a person applies the change.', input: z.object({ pair: z.string().max(160), edits: z.array(z.object({ path: z.string().max(500), line: z.number().int().min(1), before: z.string().max(4000), after: z.string().max(4000) })).min(1).max(2000) }) },
+  // D118: the values an app's classes use that no token holds, by part, and Make tokens from them for its colors (sc-std-change)
+  { name: 'read_code_only', description: 'Read the values the app’s code uses that no token holds yet, for one part of the system (Color, Typography, Spacing, Radius and borders, Elevation, Motion, Layout, Z-index, Opacity), at their exact values from the app’s own Tailwind: each with how many times it is used, in which files, and for a color how its uses read (fill, text, line, placeholder, hover fill). Read-only.', input: z.object({ part: z.enum(['Color', 'Typography', 'Spacing', 'Radius and borders', 'Elevation', 'Motion', 'Layout', 'Z-index', 'Opacity']) }) },
+  { name: 'make_color_tokens', description: 'Make tokens from the colors the app writes only in its Tailwind classes (read_code_only with part Color), as one change for the person to review. Name a color by its role (brand, ink, ink-muted, surface-subtle, danger) only when all of its uses agree on one role; values stay exact, so nothing moves on screen. A color used two ways (a fill and a text color, a line and a fill) is a question to the person, in one sentence that names its uses, and the change cannot be applied until it is answered. A color used once or twice stays a class: leave it out. Declar writes the token, the stylesheet lines (:root, .dark, @theme inline) and points every class at the role. To revise the change after the person answers, call again with its id and the whole set: a color the person keeps as a class goes in keep.', input: z.object({ names: z.array(z.object({ value: z.string().max(40), name: z.string().max(60) })).max(200), questions: z.array(z.object({ value: z.string().max(40), text: z.string().max(400) })).max(100).default([]), keep: z.array(z.string().max(40)).max(200).optional(), id: z.string().max(80).optional() }) },
   // Outside agents see, revise and check their work as the app does (agentic validation 17 Dec, fix 4)
   { name: 'list_changes', description: 'List the design-system changes waiting for review in Declar, newest first: id, title, who drafted it, and what it changes. Read-only. Use it before drafting, to revise your own draft instead of adding a second one.', input: z.object({}) },
   { name: 'revise_change', description: 'Replace the contents of a draft you made that is still waiting for review (its id from propose_change or list_changes), with the whole revised draft in the same shape as propose_change. The person sees one change, revised. Nothing is applied.', input: proposalInput.extend({ id: z.string().max(80) }) },
@@ -133,6 +137,19 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     }
     case 'export_system': return { revision, contents: exportSystem[toolSpecs[2].input.parse(data).format](system) }
     case 'propose_change': return propose(data)
+    case 'read_code_only': {
+      const part = toolSpecs.find(tool => tool.name === 'read_code_only')!.input.parse(data).part as string
+      const reading = standardOf(repo).parts.find(p => p.part === part)
+      return { part, groups: reading?.groups.map(g => ({ title: g.title, values: g.values.map(v => ({ key: v.key, value: v.value, uses: v.uses, files: v.files, ...(v.kinds ? { kinds: v.kinds } : {}) })) })) ?? [], ...(reading?.family ? { family: reading.family } : {}) }
+    }
+    case 'make_color_tokens': {
+      if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only.')
+      const input = toolSpecs.find(tool => tool.name === 'make_color_tokens')!.input.parse(data) as Parameters<typeof makeColorTokens>[1]
+      const proposal = makeColorTokens(repo, input, context.author || 'External agent')
+      context.onProposal?.(proposal.id)
+      const o = proposal.origin as { roles: unknown[]; questions: unknown[]; stay: string[] }
+      return { id: proposal.id, title: proposal.title, status: proposal.status, roles: o.roles.length, questions: o.questions.length, stayClasses: o.stay }
+    }
     case 'propose_pairs': return addRolePairs(repo, toolSpecs[8].input.parse(data).pairs)
     case 'read_rename_uses': return renameUses(repo, toolSpecs[9].input.parse(data).pair)
     case 'note_pull_request': return notePullRequest(repo, toolSpecs.find(tool => tool.name === 'note_pull_request')!.input.parse(data).text as string)
@@ -364,6 +381,8 @@ export function stepOf(name: string, input: any, result: any): TurnStep | undefi
     case 'read_source': return { label: 'Read the code of ' + String(input?.id ?? '').slice(0, 40), detail: result.file + (result.truncated ? ', in part' : '') }
     case 'read_styles': return { label: 'Read the styles of ' + String(input?.id ?? '').slice(0, 40), detail: result.sheets?.length ? result.sheets.map((sheet: { file: string }) => sheet.file).join(', ') : 'no rule found' }
     case 'propose_change': case 'propose_token_import': return { label: 'Drafted 1 change', detail: 'pending' }
+    case 'read_code_only': return { label: 'Read ' + String(input?.part ?? '').toLowerCase() + ' in the code only', detail: (result.groups ?? []).map((g: { title: string; values: unknown[] }) => g.values.length + ' ' + g.title.toLowerCase().replace(/ in the code( only)?$/, '')).join(', ') }
+    case 'make_color_tokens': return { label: input?.id ? 'Revised the colors change' : 'Drafted 1 change', detail: (result.roles ?? 0) + ' roles' + (result.questions ? ', ' + result.questions + ' questions' : '') }
     case 'propose_pairs': return { label: 'Paired by use', detail: (result.paired?.length ?? 0) + ' pair' + (result.paired?.length === 1 ? '' : 's') }
     case 'read_rename_uses': return { label: 'Read the uses of ' + String(input?.pair ?? '').slice(0, 40), detail: (result.files ?? []).map((file: { path: string }) => file.path).join(', ') }
     case 'propose_rename_edits': return { label: 'Renamed ' + String(input?.pair ?? '').slice(0, 40) + ' in the code', detail: (result.files ?? []).join(', ') }
@@ -375,7 +394,7 @@ export function stepOf(name: string, input: any, result: any): TurnStep | undefi
 /** What an outside agent did, in words, for the change it drafts next ("Cursor searched the system, read radius.panel, then proposed this"). */
 function said(tool: string, data: unknown) {
   const input = (data ?? {}) as { id?: string; format?: string }
-  return tool === 'search_system' ? 'searched the system' : tool === 'read_entry' && input.id ? 'read ' + input.id : tool === 'read_source' && input.id ? 'read the code of ' + input.id : tool === 'read_styles' && input.id ? 'read the styles of ' + input.id : tool === 'export_system' ? 'exported the system' + (input.format ? ' as ' + input.format : '') : ''
+  return tool === 'read_code_only' ? 'read the values in the code only' : tool === 'search_system' ? 'searched the system' : tool === 'read_entry' && input.id ? 'read ' + input.id : tool === 'read_source' && input.id ? 'read the code of ' + input.id : tool === 'read_styles' && input.id ? 'read the styles of ' + input.id : tool === 'export_system' ? 'exported the system' + (input.format ? ' as ' + input.format : '') : ''
 }
 
 /** The server for a folder with no system to read (D083): the same tools, each answering with the reason, never a loading state */

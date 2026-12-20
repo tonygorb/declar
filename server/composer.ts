@@ -591,6 +591,10 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     cwd = mkdtempSync(join(dataPath, 'runtime', 'turn-'))
     const context = input.context.flatMap((key): Record<string, unknown>[] => {
       const [kind, id] = key.split(':')
+      // D118: a part of the standard, asked from its page ("Make tokens from them"): what to read, and the tool that drafts it
+      if (kind === 'part' && id) return [{ kind: 'part', id, how: id === 'Color'
+        ? 'Read read_code_only with part Color, then call make_color_tokens once: name each color whose uses agree by its role, ask about each color used two ways, and leave out colors used once or twice. Say in the reply how many got a role, how many stay classes, and which are questions.'
+        : 'Read read_code_only with part ' + id + ', then draft the tokens with propose_change, values exact, named by what each is for.' }]
       if (!Object.hasOwn(section, kind) || !id) return []
       const drafted = pending?.changes.find(change => change.kind === kind && change.id === id)
       if (drafted) return [{ kind, id, name: id, value: JSON.stringify(drafted.value).slice(0, 5000), drafted: true }]

@@ -127,6 +127,8 @@ export type Proposal = Draft & {
     // A system moved into an app that has tokens, or a Library system duplicated onto one (D077): its pairs with the choice for
     // each, the tokens added under their own names, the app's tokens left as they are, and for each pair the files that name the
     // token in a way only the agent can edit. `imported`: the app had tokens only in its CSS, read by Import from code first.
+    // D118 Make tokens from them: the colors in the code only, named by role, with the questions the person answers first
+    | import('./color-roles.ts').ColorRoles
     | { kind: 'move-in'; from: string; source: { path: string } | { library: string }; thread?: string; pairs: (import('./merge.ts').PickedPair & { elsewhere: string[]; look: { app: { text: string; swatch?: string }; incoming: { text: string; swatch?: string } }
           // The agent's edits for the uses only it can rename (verified complete when it drafted them)
           agentEdits?: { path: string; edits: { line: number; before: string; after: string }[] }[]

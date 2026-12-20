@@ -7,6 +7,7 @@ import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
+import type { ColorRoles } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { request } from '../api.ts'
 import { diffRows } from './check.tsx'
@@ -212,6 +213,33 @@ function WriteBackRows({ workspace, proposal, files }: { workspace: Workspace; p
     {open === row.key && row.detail && <div className="pfx">{row.detail}</div>}</div>)}</div>
 }
 
+// ---------- D118 Make tokens from them (sc-std-change, sc-std-change-applied): the roles, the questions, the colors that stay classes, and the files
+function ColorRolesBody({ proposal, applied }: { proposal: Proposal; applied: boolean }) {
+  const o = proposal.origin as ColorRoles
+  const sw = (css?: string) => <span className="sw" style={{ background: css }} />
+  const code = proposal.changes.filter(c => c.kind === 'code')
+  const sheet = code[0], files = code.slice(1)
+  const lines = sheet?.kind === 'code' && sheet.value ? sheet.value.edits.reduce((n, e) => n + e.after.split('\n').length - e.before.split('\n').length, 0) : 0
+  const classes = o.roles.reduce((n, r) => n + r.classes, 0)
+  const kept = o.kept ?? []
+  return <div className="std">
+    <p className="cwhy">{proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')}</p>
+    <h2 className="ovs">New tokens<small>{o.roles.length}</small></h2>
+    <div className="sl">{o.roles.map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{r.classes} classes</small></div>)}</div>
+    {(o.questions.length > 0 || kept.length > 0) && <><h2 className="ovs">{o.questions.length ? 'Questions' : 'Kept as classes'}<small>{o.questions.length || kept.length}</small></h2>
+      {o.questions.length ? <div className="sl">{o.questions.map(q => <div className="q" key={q.value}><span className="nm">{sw(q.css)}<b>{q.value}</b></span><small>{q.text}</small></div>)}</div>
+        : <div className="sl">{kept.map(k => <div key={k}><span className="nm"><b>{k}</b></span><small>stays a class</small><small className="u" /></div>)}</div>}</>}
+    {o.stay.length - kept.length > 0 && <><h2 className="ovs">Stay classes<small>{o.stay.length - kept.length}</small></h2>
+      <p className="gnote">{o.stay.filter(s => !kept.includes(s)).join(', ')}. Each is used once or twice, in one place; Check lists them.</p></>}
+    <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(files.length + 2, 'file')}</small></h2>
+    <div className="sl">
+      <div><span className="nm"><Icon name="file-code" size={14} /><b>.declar/system.json</b></span><small>{applied ? 'applied' : 'the next version'} · {plural(o.roles.length, 'color')}</small><small className="u">+{o.roles.length} tokens</small></div>
+      {sheet && <div><span className="nm"><Icon name="file-css" size={14} /><b>{sheet.id}</b></span><small>:root, .dark and @theme inline</small><small className="u">+{lines} lines</small></div>}
+      <div><span className="nm"><Icon name="file-code" size={14} /><b>{plural(files.length, 'file')}</b></span><small>text-{o.roles[0]?.value} → text-{o.roles[0]?.name}</small><small className="u">{classes} classes</small></div>
+    </div>
+  </div>
+}
+
 // ---------- The change page: one page for every state (D042)
 export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, checks, you, fromCheck }: {
   /** A fix for a Check finding (sc-check-readable-change): the line names what it changes, "1 token · by Declar" */ fromCheck?: boolean
@@ -229,7 +257,10 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const stale = proposal.status === 'pending' && proposal.base !== workspace.revision && proposal.base !== 'empty'
   // Removing is destructive: its Apply change is red, as Delete permanently (build questions 16 Dec 20:15)
   const removes = proposal.changes.length > 0 && proposal.changes.every(c => (c.kind === 'token' || c.kind === 'unread') && c.value === null)
-  const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn', removes ? 'destroy' : 'primary', stale && 'is-disabled')} aria-disabled={stale} disabled={busy} onClick={() => { if (!stale) run(() => onDecide('apply')) }}>Apply change</button></>
+  // D118: a colors change with questions waits for the answers (sc-std-change: Apply off, "Answer the 3 questions first")
+  const asks = proposal.origin?.kind === 'color-roles' && proposal.status === 'pending' ? proposal.origin.questions.length : 0
+  const off = stale || asks > 0
+  const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button></>
     : applied ? (proposal.published?.state === 'merged' ? undefined : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>)
     : <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
   const bar = compact && proposal.status !== 'rejected' && !!acts
@@ -241,7 +272,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const fix = fixOf(proposal)
   const scale = fix ? undefined : scaleOf(proposal)
   const wrote = fix || scale || !proposal.writeBack?.length ? undefined : proposal.writeBack
-  const line = stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', when, applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
+  const line = stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', when, asks ? plural(asks, 'question') + ' before you can apply' : '', applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
   // A change that edits the app's stylesheet shows its lines instead (sc-reach-apply-css draws no Now/After)
   const stage = useMemo(() => scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
@@ -254,6 +285,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">
       {stale && <StaleBanner onRedraft={onRedraft} />}
+      {proposal.origin?.kind === 'color-roles' ? <ColorRolesBody proposal={proposal} applied={applied} /> : <>
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new
           mode's too, its row saying what it starts as a copy of (sc-change-new-mode) */}
@@ -261,7 +293,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       {!added && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
       <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : wrote ? plural(proposal.changes.filter(c => c.kind === 'token').length, 'token') + ' · ' + writeBackCounts(wrote) : newModeOf(proposal) ? plural(Object.keys(workspace.system.tokens).length, 'token') : touches(proposal)}</small></h2>
         {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : wrote ? <WriteBackTable files={wrote} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
-      {wrote && <WriteBackRows workspace={workspace} proposal={proposal} files={wrote} />}
+      {wrote && <WriteBackRows workspace={workspace} proposal={proposal} files={wrote} />}</>}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
     {!bar && <FloatBar checks={checks} />}
