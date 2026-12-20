@@ -504,7 +504,15 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     if (content > el.clientHeight) f.peak = Math.max(f.peak, content)
     el.style.setProperty('--floor', Math.max(0, f.peak - content) + 'px')
   })
-  useLayoutEffect(() => { const el = box.current; if (el && stuck.current) el.scrollTop = el.scrollHeight })
+  // A newest turn taller than the window (a phone's agent or start list) shows from its question down, as an agent app
+  // anchors a long reply at its top; the person scrolls on for the rest (D120, simulated phone run, 20 Dec)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el || !stuck.current) return
+    const last = [...el.querySelectorAll<HTMLElement>('.obturn')].at(-1)
+    const top = last ? last.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 8 : 0
+    el.scrollTop = last && el.scrollHeight - top > el.clientHeight ? Math.max(top, 0) : el.scrollHeight
+  })
   useEffect(() => {
     const el = box.current
     if (!el) return

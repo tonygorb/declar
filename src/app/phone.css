@@ -257,3 +257,7 @@
 @media (max-width: 359px) { .phone .d-pbar { flex-wrap: wrap; height: auto; row-gap: var(--space-1-5); padding-block: var(--space-1); } .phone .d-ptabs > a { flex: none; } }
 /* A row's button on a phone shows its verb only (D120, card A): "Remove", never "Remove the old b…" */
 .phone .vrest { display: none; }
+
+/* D120, second pass: Guides keeps the page's one 20px edge (the page already pads it), and Usage's agent tabs are a thumb's height */
+.phone .gpage { width: 100%; }
+.phone .utabs button { height: var(--control); padding: 0 12px; }

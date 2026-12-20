@@ -506,3 +506,6 @@ main.apage>.home:not(.lib){margin:auto;padding-bottom:64px}
 .d-info > svg { width: 14px; height: 14px; }
 .d-info:is(:hover, :focus-visible, .is-open) { color: var(--ink); }
 .d-tip[data-info-tip] { position: fixed; left: 0; top: 0; z-index: 1000; display: block; height: auto; min-height: 26px; padding: var(--space-1-5) var(--space-2-5); width: max-content; max-width: 240px; white-space: normal; line-height: 1.4; text-align: left; pointer-events: none; }
+
+/* A long folder path breaks inside its own column instead of running under the Best fit pill (D120, simulated phone run, 20 Dec) */
+.pk small { overflow-wrap: anywhere; }
