@@ -340,3 +340,14 @@ test('a hostile box-shadow can’t make reading a page slow: a long run of space
   extractFacts('https://example.com/', '', ['.s{box-shadow:0' + ' '.repeat(200_000) + '!}', '.t{box-shadow:' + '0 '.repeat(200_000) + '!importan}', 'box-shadow:'.repeat(200_000), 'box-shadow' + ' '.repeat(1_000_000)])
   assert.ok(Date.now() - started < 1000, 'took ' + (Date.now() - started) + ' ms')
 })
+
+// Journey sims round 3 (Rae): vercel.com writes its pills as 2147483647px, which became a draft's control radius
+test('a huge border-radius reads as one pill radius', () => {
+  const facts = extractFacts('https://example.com', '<style>.a{border-radius:2147483647px}.b{border-radius:9999px}.c{border-radius:6px}</style>', [])
+  assert.deepEqual(facts.radii, [{ value: '9999px', uses: 2 }, { value: '6px', uses: 1 }])
+})
+
+test('the revert of an import counts what it removes', async () => {
+  const { touches } = await import('../shared/changes.ts')
+  assert.equal(touches({ changes: [{ kind: 'modes', id: 'modes', value: null }, { kind: 'token', id: 'a', value: null }, { kind: 'token', id: 'b', value: null }] as Change[] }), '2 tokens removed')
+})

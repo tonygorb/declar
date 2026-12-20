@@ -137,7 +137,9 @@ export function extractFacts(url: string, html: string, sheets: string[]): LinkF
   const fonts = readFonts(css, html, all)
   // box-shadow found without a regex, as declarations() reads (f74e6c8): \s*!important\s*$ over a long run of spaces took 25 s
   for (const value of boxShadows(css)) { if (value && !/^(none|inherit|initial|unset|revert)$/i.test(value) && !/^var\(/i.test(value)) bump(shadows, value) }
-  for (const m of css.matchAll(/border-radius\s*:\s*(\d+(?:\.\d+)?(?:px|rem))/gi)) bump(radii, m[1])
+  // A pill is written as any huge number (vercel.com: 2147483647px); it reads as one pill radius, 9999px, not as a size
+  // (journey sims round 3, Rae: the draft's control radius read 2147483647)
+  for (const m of css.matchAll(/border-radius\s*:\s*(\d+(?:\.\d+)?)(px|rem)/gi)) bump(radii, Number(m[1]) * (m[2].toLowerCase() === 'rem' ? 16 : 1) >= 9999 ? '9999px' : m[1] + m[2])
   const lower = html.toLowerCase(), titleAt = lower.indexOf('<title'), titleOpen = titleAt === -1 ? -1 : lower.indexOf('>', titleAt), titleClose = titleOpen === -1 ? -1 : lower.indexOf('</title>', titleOpen)
   const title = titleClose === -1 ? undefined : html.slice(titleOpen + 1, titleClose).replace(/\s+/g, ' ').trim().slice(0, 120) || undefined
   const themeColor = /<meta[^>]+name=["']theme-color["'][^>]*content=["']([^"']+)["']/i.exec(html)?.[1]

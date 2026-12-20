@@ -203,6 +203,9 @@ export function touches(proposal: Pick<Proposal, 'changes'> & { rationale?: stri
   if (places !== undefined) return plural(n('token'), 'token') + ', ' + plural(places, 'place')
   const lines = proposal.changes.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? change.value.edits.length : 0), 0)
   // An import (a mode list or values kept as written come with it): the same count its card and message give, in founder words
+  // The revert of an import removes what it brought: say how many go, not "0 tokens" over a list of them (journey sims round 3, Rae)
+  const removed = proposal.changes.filter(change => change.kind === 'token' && !change.value).length
+  if ((n('modes') || n('unread')) && removed && !importCounts(proposal.changes).total) return plural(removed, 'token') + ' removed'
   if (n('modes') || n('unread')) { const c = importCounts(proposal.changes); return [c.tokens.toLocaleString('en-US') + (c.tokens === 1 ? ' token' : ' tokens'), c.kept ? c.kept.toLocaleString('en-US') + ' kept as written' : '', c.modes > 1 ? plural(c.modes, 'mode') : '', lines ? plural(lines, 'line') : ''].filter(Boolean).join(' · ') }
   return [n('token') && plural(n('token'), 'token'), n('component') && plural(n('component'), 'component'), n('guideline') && plural(n('guideline'), 'guideline'),
     n('modes') && 'modes', lines && plural(lines, 'line')].filter(Boolean).join(', ')
