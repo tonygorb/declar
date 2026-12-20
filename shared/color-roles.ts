@@ -147,6 +147,14 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
     agentEdits.set(edit.path, [...others, edit])
   }
   for (const c of copiesIn) if (!c.edits.length) throw new Error(c.title + ' has no edits: one per copy it merges.')
+  // A copy's edit only swaps the copy for the component it merges into (security review of 2dc1129): its new lines use that
+  // component and stay as long as the copy was, so an edit can't slip other code past the page, which shows one copy's diff
+  for (const c of copiesIn) {
+    const tag = (/^\s*<?\s*([A-Z][\w.]*)/.exec(c.into) ?? [])[1]
+    if (!tag) throw new Error(c.title + ': into must start with the component it merges into, as Button.')
+    for (const e of c.edits) if (!new RegExp('<' + tag.replace('.', '\\.') + '[\\s>/]').test(e.after) || e.after.split('\n').length > e.before.split('\n').length)
+      throw new Error(e.path + ' line ' + e.line + ': a copy’s edit only swaps the copy for <' + tag + '>, in no more lines than the copy.')
+  }
   // The swaps: every class that writes a named color or size, and every typed-out color in a class or a quoted string
   const names = new Map(roles.map(r => [r.value, r.name]))
   const swap = names.size ? new RegExp('(?<![\\w-])((?:[\\w-]+:)*' + utility + ')-(' + [...names.keys()].sort((a, b) => b.length - a.length).map(v => v.replace(/-/g, '\\-')).join('|') + ')(\\/\\d+)?(?![\\w-])', 'g') : undefined

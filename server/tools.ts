@@ -59,7 +59,8 @@ export const toolSpecs = [
 
 // The move-in tools work on a change Declar itself drafted, so only Declar's own agent gets them; an outside agent's `declar mcp`
 // leaves them out (least privilege: outside agents search, read and propose)
-export const ownOnly = new Set(['propose_pairs', 'read_rename_uses', 'propose_rename_edits', 'note_pull_request'])
+// make_cleanup edits the app's code (D124): only Declar's own agent drafts it, from the import it follows (security review of 2dc1129)
+export const ownOnly = new Set(['propose_pairs', 'read_rename_uses', 'propose_rename_edits', 'note_pull_request', 'make_cleanup'])
 export const outsideTools = toolSpecs.filter(tool => !ownOnly.has(tool.name))
 /** Tools only outside agents get: Declar's own conversation shows changes and Check in the app itself */
 export const outsideOnly = new Set(['list_changes', 'revise_change', 'run_check'])
