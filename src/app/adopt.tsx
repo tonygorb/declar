@@ -221,7 +221,8 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
   // progress shows on Screens
   if (again) return waiting ? <div className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>{cards}</div> : null
   return <>
-    <div className="d-you">Import the styles already in this repo.</div>
+    {/* A capture-only run (no source file) was asked for from Preview or Screens, not as an import */}
+    <div className="d-you">{run.source.file ? 'Import the styles already in this repo.' : 'Capture my app’s screens.'}</div>
     <div className="d-turn">
       <div className="d-meta"><Mark /><b>Declar</b>{!busy(run) && <span className="dim">{elapsed(run.started, run.finished)}</span>}</div>
       {ended ? <>
@@ -334,7 +335,8 @@ export function appPreview(repo: string, state: ImportState, onCapture: () => vo
     </div> }
 }
 
-export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { workspace: Workspace; state: ImportState; checks?: string; onImport: () => void; onAgain: (behind?: boolean) => unknown }) {
+export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAnswer }: { workspace: Workspace; state: ImportState; checks?: string; onImport: () => void; onAgain: (behind?: boolean) => unknown
+  /** The conversation is folded away: the question waits there, so the stage offers to open it (journey sims round 1, S4) */ onAnswer?: () => void }) {
   const { run } = state
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('All')
@@ -375,9 +377,12 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain }: { w
       {waits > 1 && !waiting && !busy(run) && <div className="behind many"><Icon name="stack" size={16} /><div className="tx"><b>Most of your app changed</b>
         <small>Approve all keeps the new captures as the baseline{goneCount ? ' and removes the ' + goneCount + ' not found' : ''}.</small></div><span className="sp" />
         <button className="d-btn primary" disabled={approving} onClick={() => { setApproving(true); void reviewApi.approveAll(repo).then(() => state.load()).finally(() => setApproving(false)) }}>Approve all</button></div>}
-      {!run ? <div className="d-empty"><Icon name="app-window" /><span>Declar captures your app’s pages when it imports from code.</span><span className="sp" /><button className="d-btn on-window" onClick={onImport}>Import from code</button></div>
+      {/* An app whose system came in another way still captures its screens: Capture screens starts a capture-only run that asks first (journey sims round 1, S4) */}
+      {!run ? workspace.app
+          ? <div className="d-empty"><Icon name="app-window" /><span>No screens captured yet. Declar starts your app with its dev script, opens each page and shows it here. It asks before it runs anything.</span><span className="sp" /><button className="d-btn on-window" onClick={() => void onAgain()}>Capture screens</button></div>
+          : <div className="d-empty"><Icon name="app-window" /><span>Declar captures your app’s pages when it imports from code.</span><span className="sp" /><button className="d-btn on-window" onClick={onImport}>Import from code</button></div>
         // While it waits for your answer or for the app: the first run's quiet stage, not an empty tile grid (rejections 23:55)
-        : asking ? <WorkStage still sources={[<Icon key="app" name="app-window" size={22} />]} line={run.status === 'asking' ? 'Waiting for your answer' : 'Waiting for the app'} meta="Then Declar opens each page of your app and captures it" pills={[]} />
+        : asking ? <WorkStage still sources={[<Icon key="app" name="app-window" size={22} />]} line={run.status === 'asking' ? 'Waiting for your answer' : 'Waiting for the app'} meta={<>Then Declar opens each page of your app and captures it{run.status === 'asking' && onAnswer && <><br /><button className="d-btn on-window" style={{ marginTop: 12 }} onClick={onAnswer}>Answer Declar</button></>}</>} pills={[]} />
         : waiting && !run.captures.length ? <div className="sgrid">{[0, 1, 2, 3].map(i => <div className="sitem" key={i}><div className="tile wait"><div className="ph" /></div><div className="meta"><b>&nbsp;</b></div></div>)}</div>
         : !run.captures.length ? <div className="d-empty"><Icon name="app-window" /><span>{run.steps.some(s => s.text === 'Skipped screens') ? 'Screens were skipped for this import.' : 'No pages were captured.'}</span><span className="sp" /><button className="d-btn on-window" onClick={() => void onAgain()}>Capture again</button></div>
         // Nothing to show under a search or a filter: the app's Empty, as Tokens and Components (design answer 14 Dec 08:50)

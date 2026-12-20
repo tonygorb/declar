@@ -291,6 +291,14 @@ function App() {
   const lastAt = useRef(at), convClick = useRef(0)
   useEffect(() => { if (lastAt.current !== at) { lastAt.current = at; if (folded && Date.now() - convClick.current < 8000) { convClick.current = 0; setConvOpen(false) } } }, [at, folded])
   const [phoneTab, setPhoneTab] = useState<'conv' | 'page'>('page')
+  // Capture screens with no import yet starts a capture-only run that asks in its own conversation first; folded away (under
+  // 1120, or the phone's page tab), that question would sit unseen behind "Waiting for your answer", so the conversation opens
+  // (journey sims round 1, S4)
+  const captureScreens = async () => {
+    const first = !imports.run
+    await imports.again(undefined)
+    if (first && folded) { setConvOpen(true); setPhoneTab('conv') }
+  }
   const [sheet, setSheet] = useState(false)
   // D069, The page and Declar's work. While a run works, any move of the page counts: another place (area, view, entry),
   // the editor panel, a dialog, typing outside the conversation. One that drafted a change opens it when it ends, unless
@@ -631,7 +639,7 @@ function App() {
         else if (action.startsWith('finding:')) { const f = checker.run?.findings.find(item => item.id === action.slice(8)); if (f) void checker.fix(f.id).then(change => review(change.id), e => toast((e as Error).message)) }
         // D100: See findings opens the Check that ran after the import, it doesn't run another
         // Capture screens (design answer 13 Dec 23:17): the import's screens, later, with the same steps; it asks first
-        else if (action === 'capture') { go({ page: 'project', id: workspace.repo.id, area: 'screens' }); void imports.again(undefined) }
+        else if (action === 'capture') { go({ page: 'project', id: workspace.repo.id, area: 'screens' }); void captureScreens() }
         else if (action === 'keep-sizes') void checker.keep().catch(e => toast((e as Error).message))
         else if (action === 'fix-all') void checker.fixAll().then(change => { if (change) review(change.id) }, e => toast((e as Error).message))
         else if (action === 'findings') go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' })
@@ -709,11 +717,13 @@ function App() {
       const refsRun = starting || conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references' || fromWords)
       if (fileRun) page = <>{bar}<div className="body"><ImportWorking run={fileRun} /></div></>
       else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage key={checkArea ?? 'All'} initialArea={checkArea} workspace={workspace} state={checker} onCheck={askCheck} agentBusy={conversation.busy} onReview={review} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} /></>
-      else if (area === 'preview') page = <>{bar}<PreviewPage system={workspace.system} compact={compact} id={workspace.repo.id} app={workspace.app ? appPreview(workspace.repo.id, imports, () => { go({ page: 'project', id: workspace.repo.id, area: 'screens' }); void imports.again(undefined) }) : undefined} /></>
+      else if (area === 'preview') page = <>{bar}<PreviewPage system={workspace.system} compact={compact} id={workspace.repo.id} app={workspace.app ? appPreview(workspace.repo.id, imports, () => { go({ page: 'project', id: workspace.repo.id, area: 'screens' }); void captureScreens() }) : undefined} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label} onRedo={redo} redoing={redoing === route.view}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)}
+          onAnswer={folded && !convOpen ? () => { if (imports.run) conversation.open(imports.run.thread); setConvOpen(true); setPhoneTab('conv') } : undefined}
           onAgain={behind => { setOverlay(o => o === 'code-import' ? '' : o); // The import's own conversation stays as it was: with it open, Capture again opens its own
             // Capture from "Your app changed" says so in the conversation open, the import's own too (sc-review-changed)
+            if (!imports.run) return captureScreens()
             const open = conversation.thread?.id
             return imports.again(open && (behind || open !== imports.run?.thread) ? open : undefined, behind) }} />}</>
       else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)}

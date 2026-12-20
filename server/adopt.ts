@@ -473,6 +473,15 @@ function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
   if (run.pending && !run.summary) run.summary = 'Nothing came in from ' + run.pending + ': it isn’t installed yet.'
   run.finished = new Date().toISOString()
   active.delete(repo.id)
+  // A capture-only run (Capture screens from Preview or Screens, no import) says what it captured, in the past tense, once:
+  // its conversation draws run.summary itself, so no copy goes into the thread (journey sims round 1, S4)
+  if (!run.source.file) {
+    const done = run.captures.filter(capture => capture.status === 'done'), names = [...new Set(done.map(capture => capture.name.replace(/, (Dark|Light)$/, '')))]
+    run.summary = run.steps.some(step => step.text === 'Skipped screens') ? 'Screens skipped. Capture them from Preview or Screens when you’re ready.'
+      : !done.length ? 'No pages were captured.'
+      : 'Captured ' + names.length + ' page' + (names.length === 1 ? '' : 's') + ': ' + names.join(', ') + '. Preview and Screens show them now.'
+    return save(repo, run)
+  }
   const thread = threads(repo).find(item => item.id === run.thread)
   // The summary is written once. A change applied while a question was still open (Before I capture your screens) already
   // said "Applied, as version 1." in this thread: the summary still comes in, ahead of that reply, where it belongs
