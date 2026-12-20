@@ -689,9 +689,15 @@ export function newStepFix(system: System, fg: string, failing: Pair[]): Draft |
  *  too: a fresh draft has no disabled-only intent to keep). A pair with no passing step stays, and Check reports it as today. */
 export function fixDraftContrast(system: System, changes: Change[]): Change[] {
   let out = changes
+  // Only the pairs the draft makes fail: a pair that already failed before it stays, and Check reports it as today (the maintainer's
+  // card 20 Dec, round 5: one color asked for came with seven text colors nobody asked about)
+  const key = (pair: Pair) => pair.fg + '|' + pair.bg + '|' + pair.mode
+  const before = new Set(check(system, [], { only: { areas: ['Contrast'] } }).findings.flatMap(f => f.kind === 'contrast' ? (f.pairs ?? []).map(key) : []))
   for (let round = 0; round < 4; round++) {
     const after = applyChanges(system, out)
-    const failing = check(after, [], { only: { areas: ['Contrast'] } }).findings.filter(f => f.kind === 'contrast' && f.token && f.pairs?.length)
+    const failing = check(after, [], { only: { areas: ['Contrast'] } }).findings
+      .filter(f => f.kind === 'contrast' && f.token && f.pairs?.length)
+      .map(f => ({ ...f, pairs: f.pairs!.filter(pair => !before.has(key(pair))) })).filter(f => f.pairs.length)
     let moved = false
     for (const finding of failing) {
       // No step of its own scale passes: a new step (card 17 Dec 14:48)

@@ -26,6 +26,12 @@ import { ownTools, stepOf, systemTool } from './tools.ts'
 const cliPath = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url))
 const runs = new Map<string, AbortController>()
 /** What the first run's person dropped or pasted, shown in their message (shared/workspace.ts Shown) */
+/** The reply's line for what D111's contrast fix added to a draft: the change and the words agree (card 20 Dec) */
+export function contrastLine(ids: string[]) {
+  const names = ids.map(id => '`' + id + '`'), list = names.length < 3 ? names.join(' and ') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]
+  return 'To keep text readable on it, the draft also changes ' + list + '.'
+}
+
 export const shownSchema = z.array(z.object({ kind: z.enum(['figma', 'link', 'image', 'pdf']), name: z.string().min(1).max(300) })).min(1).max(20)
 const inputSchema = z.object({
   thread: z.uuid().optional(), provider: z.enum(providers),
@@ -570,6 +576,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   const signal = AbortSignal.any([controller.signal, disconnected, AbortSignal.timeout(turnLimit)])
   runs.set(id, controller)
   const answer = { role: 'assistant' as const, text: '', proposals: [] as string[], sources: [] as string[], error: false, next: undefined as ChatMessage['next'], log: [] as TurnStep[], seconds: 0, at: '', preview: undefined as string | undefined, bare: undefined as boolean | undefined }
+  // Tokens Declar's own contrast fix added or moved in this turn's draft (D111), named in the reply
+  const contrastMoved: string[] = []
   const started = Date.now()
   if (isLibraryRepo(repo)) rmSync(refusedMark(repo), { force: true })
   const previous = thread.messages.slice(-8).map(message => ({ role: message.role, text: message.text.slice(0, 2500) }))
@@ -692,7 +700,12 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       if ((event.type === 'activity' || event.type === 'step') && answer.text.trim()) worked = answer.text.length
       // D111: a draft Declar made fixes its own contrast before it shows, as Check would (pairs with no passing step stay), and
       // writes a weight or size two roles share once, the roles pointing at it (card 17 Dec 09:59)
-      const ownContrast = (id: string) => { try { updateProposal(repo, id, item => { const system = readSystem(repo).system; return { ...item, changes: fixDraftContrast(system, shareDraftValues(system, item.changes)) } }) } catch { /* Reviewed meanwhile. */ } }
+      const ownContrast = (id: string) => { try { updateProposal(repo, id, item => {
+        const system = readSystem(repo).system, shared = shareDraftValues(system, item.changes), changes = fixDraftContrast(system, shared)
+        // The reply names what the fix added or moved, so the agent's words and the change agree (card 20 Dec, round 5)
+        const was = new Map(shared.map(change => [change.kind + ':' + ('id' in change ? change.id : ''), JSON.stringify(change)]))
+        for (const change of changes) if (change.kind === 'token' && was.get('token:' + change.id) !== JSON.stringify(change) && !contrastMoved.includes(change.id)) contrastMoved.push(change.id)
+        return { ...item, changes } }) } catch { /* Reviewed meanwhile. */ } }
       if (event.type === 'proposal' && !answer.proposals.includes(event.id)) {
         // A new take replaces the earlier draft from this conversation, so the project holds one draft (D045).
         // A follow-up on the pending draft folds into it: still one change (D066)
@@ -733,6 +746,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     await adapter({ images: pictures, guard, ...(onMain ? { main: onMain.upstream } : {}), repo, cwd: providerDirectory, text, session: effectiveSession, base: source.revision, useSystem: input.useSystem, instructions: references ? referenceInstructions : systemInstructions + (isLibraryRepo(repo) ? ' This is an open system from Declar’s Library, shown read-only. Answer questions about it from its tokens. Do not draft proposals; if the person wants to change it, tell them to duplicate it into their repo first.' : ''), signal, emit: onEvent })
     // A revision's reply never speaks of Declar's checks, even after a later try passed (97ef4a8 recheck)
     if (guard) answer.text = withoutRefusals(answer.text)
+    if (contrastMoved.length && answer.proposals.length) answer.text = answer.text.trimEnd() + '\n\n' + contrastLine(contrastMoved)
     // D067: a closing choice becomes next-step buttons, the recommended one first; the options line leaves the text
     const choice = closingChoice(answer.text)
     if (choice) { answer.text = choice.text; answer.next = choice.next }

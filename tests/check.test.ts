@@ -700,6 +700,24 @@ test('D111: a draft Declar made fixes its own contrast before it shows; a pair w
   assert.ok(contrastIn(written).length > 0)
 })
 
+// card 20 Dec (round 5, Lena): one color asked for came back with seven text colors that already failed before it
+test('D111: a change fixes only the pairs it makes fail; a pair that already failed stays for Check', async () => {
+  const { fixDraftContrast } = await import('../shared/check.ts')
+  const color = (hex: string) => ({ type: 'color', value: { colorSpace: 'srgb', components: [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255], alpha: 1 } })
+  const alias = (to: string) => ({ type: 'color', value: '{' + to + '}' })
+  const token = (id: string, value: unknown) => ({ kind: 'token' as const, id, value })
+  const base = [token('color.gray.50', color('#fafafa')), token('color.gray.100', color('#f4f4f4')), token('color.gray.500', color('#737373')), token('color.gray.900', color('#171717')),
+    token('surface.page', alias('color.gray.50')), token('ink.default', alias('color.gray.900')), token('ink.muted', alias('color.gray.100'))] as Parameters<typeof fixDraftContrast>[1]
+  const system = applyChanges(emptySystem('App'), base)
+  assert.ok(check(system, []).findings.some(f => f.kind === 'contrast' && f.token === 'ink.muted'))
+  // A change to the brand, unrelated to ink.muted on the page: it comes back as asked
+  const change = [token('brand.default', color('#e4572e'))] as typeof base
+  assert.deepEqual(fixDraftContrast(system, change), change)
+  // A change that makes a pair fail still gets its fix: ink.default moved onto a step that no longer reads
+  const breaking = [token('color.gray.900', color('#f0f0f0'))] as typeof base
+  assert.ok(fixDraftContrast(system, breaking).length > 1 || JSON.stringify(fixDraftContrast(system, breaking)) !== JSON.stringify(breaking))
+})
+
 // QA 17 Dec: a from-scratch draft's feedback.error-surface was paired as text on the surfaces (1.0 and 1.1 below 4.5),
 // so its fix left contrast findings right after Apply. A feedback token named surface, background, fill or container is a fill.
 test('D111: a feedback surface, background, fill or container is a fill, so a fresh draft leaves no contrast findings', async () => {
