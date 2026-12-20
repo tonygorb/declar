@@ -228,7 +228,8 @@
 /* Targets in the bars: the account photo, the area pill and the view tabs at the pill height */
 @media (max-width: 599px) {
   .phone .top .d-av { width: 36px; height: 36px; line-height: 36px; }
-  .phone .d-sub, .phone .d-ptabs > span, .phone .d-ptabs > button, .phone .fb .seg button { height: var(--control); }
+  .phone .d-sub, .phone .d-ptabs > span, .phone .d-ptabs > a, .phone .d-ptabs > button, .phone .fb .seg button, .phone .d-pbar .d-btn { height: var(--control); }
+  .phone .d-dialog .dx { width: 36px; height: 36px; top: 14px; right: 12px; }
 }
 /* The bottom bar on a phone with a filter in it: the pending change shrinks to its icon and Review, findings to its count,
    so the filter fits whole at 344 and up (D120) */

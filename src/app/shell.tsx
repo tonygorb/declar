@@ -161,7 +161,7 @@ function Seg({ seg, on, onSeg }: { seg: string[]; on?: string; onSeg?: (value: s
 /** The findings count opens Check (build questions 16 Dec 17:05): the project page provides where it goes */
 export const OpenCheck = createContext<(() => void) | undefined>(undefined)
 // "5 findings" keeps its number when a phone's bar drops the word (D120: the bar holds the change, the filter and the count)
-const counted = (text: string) => { const m = /^(\d+)(\s.*)$/.exec(text); return m ? <>{m[1]}<span className="ckw">{m[2]}</span></> : text }
+const counted = (text: string) => { const m = /^(\d+)(\s.*)$/.exec(text); return m ? <span>{m[1]}<span className="ckw">{m[2]}</span></span> : text }
 export function FloatBar({ seg, on, onSeg, checks, change }: { seg?: string[]; on?: string; onSeg?: (value: string) => void; checks?: string; change?: { title: string; onReview: () => void } }) {
   const ok = checks === 'No findings'
   const open = useContext(OpenCheck)
