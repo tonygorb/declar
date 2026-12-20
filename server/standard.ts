@@ -78,6 +78,8 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   if (input.id) {
     const was = proposalsOf(repo).find(p => p.id === input.id)
     if (!was || was.origin?.kind !== 'color-roles') throw new Error('That isn’t a colors change waiting for review.')
+    // Only the agent that drafted it revises it, as revise_change (security review of c944c4a)
+    if (was.status !== 'pending' || was.author !== author) throw new Error('Only the agent that drafted this change can revise it, while it waits for review.')
     return reviseProposal(repo, input.id, draft, full)
   }
   return draftProposal(repo, draft, author, revision, full)
