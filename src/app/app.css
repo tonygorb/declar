@@ -539,7 +539,7 @@ main.apage>.home:not(.lib){margin:auto;padding-bottom:64px}
 .og-pills i { width: 20px; height: 78px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); display: grid; place-items: center; }
 .og-pills i:before { content: ""; width: 6px; height: 58px; border-radius: 3px; background: var(--c); }
 .og-cells { display: grid; place-items: stretch; grid-template-columns: 1fr 1fr; width: 216px; border: var(--dl); border-radius: 6px; }
-.og-cells > span { height: 44px; display: grid; place-items: center; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-2); min-width: 0; }
+.og-cells > span { height: 44px; display: block; line-height: 44px; text-align: center; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-2); min-width: 0; }
 .og-cells > span:nth-child(2n) { border-left: var(--dl); } .og-cells > span:nth-child(n+3) { border-top: var(--dl); }
 .og-cells > span:only-child { grid-column: 1 / -1; }
 .og-space { display: grid; gap: 6px; padding: 6px 0; }

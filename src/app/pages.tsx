@@ -325,6 +325,9 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
     const t = typeSpec(system, key)
     return { label: token.name && token.name !== key ? token.name : key.split('.').slice(-2).join(' ').replace(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase()), font: { fontFamily: t?.family || font || 'var(--sans)', fontWeight: t?.weight as number | undefined, fontSize: Math.min(t?.size ?? 14, 17) } }
   })
+  // Styles that all open with the same word ("Type body", "Type code") drop it, so each cell names its own style
+  const lead = styles.length > 1 && styles.every(st => st.label.split(' ')[0] === styles[0].label.split(' ')[0] && st.label.includes(' ')) ? styles[0].label.split(' ')[0] + ' ' : ''
+  if (lead) for (const st of styles) st.label = st.label.slice(lead.length).replace(/^./, c => c.toUpperCase())
   const easing = tokensIn(system, 'motion').map(([key]) => { try { const t = resolveToken(system.tokens, key); return t.type === 'cubicBezier' ? bezierOf(t.value) : undefined } catch { return undefined } }).find(Boolean)
   const guides = Object.values(system.guidelines).map(g => g.name)
   const spec: Record<string, ReactNode> = {
