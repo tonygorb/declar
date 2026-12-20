@@ -2,6 +2,7 @@
 // or a DTCG / Tokens Studio file if one holds more), drafts one pending change, asks before it runs anything, starts the
 // app with its dev script, captures its pages and marks what each uses. It asks only where it can't decide: a mode the system
 // doesn't have yet. It never suggests merging values, near-identical or not: those are Check's findings (D092). Everything Declar keeps about a run sits in its data folder.
+import { componentsOf } from './standard.ts'
 import { previewOf, type Preview } from '../shared/preview.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -290,7 +291,12 @@ function importOf(repo: Repo, system: System) {
   const { read: result, ids } = inSystemNames(imported.result, system), files = imported.files
   const from = Object.fromEntries(Object.entries(imported.from).map(([id, file]) => [ids.get(id) ?? id, file]))
   const plan = importPlan(result, system)
-  return { best, result, plan, changes: plan.changes, from, files }
+  // D118: the components components.json puts in its ui folder come in with the tokens, one entry per file (sc-std-components)
+  const have = new Set(Object.values(system.components).map(c => c.source))
+  const components = componentsOf(repo, sources(repo)).filter(c => !have.has(c.file)).map(c => ({ kind: 'component' as const,
+    id: c.name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase(),
+    value: { name: c.name, description: [c.variants ? plural(c.variants, 'variant') : '', c.sizes ? plural(c.sizes, 'size') : '', !c.variants && !c.sizes ? plural(c.parts, 'part') : ''].filter(Boolean).join(', ') + ' · imported in ' + plural(c.importedIn, 'file'), source: c.file, example: '', story: '' } }))
+  return { best, result, plan, changes: [...plan.changes, ...components], from, files }
 }
 
 /** The tokens an app holds only in its CSS (or a tokens file), as Import from code reads them: the changes that would make its

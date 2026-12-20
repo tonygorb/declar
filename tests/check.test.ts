@@ -79,8 +79,14 @@ test('contrast per mode, from name pairs and the page background', () => {
 test('unused and duplicate tokens, each with the change that fixes it', () => {
   const system = shadcnSystem()
   const result = check(system, [{ path: 'app/globals.css', text: globals }, { path: 'app/app.css', text: appCss }])
-  // globals.css's @theme block reads every variable, so nothing is unused
-  assert.equal(result.findings.filter(f => f.kind === 'unused').length, 0)
+  // D118: @theme only exposes a variable to the classes, so it reads nothing by itself. A var() outside it reads (app.css's
+  // card), and so does a class that names the theme variable (globals.css's @apply bg-background, border-border)
+  const left = result.findings.filter(f => f.kind === 'unused').flatMap(f => f.tokens!)
+  for (const read of ['card', 'card.foreground', 'background', 'foreground', 'border', 'ring']) assert.ok(!left.includes(read), read + ' is read')
+  assert.ok(left.includes('chart.1'))
+  const page = { path: 'app/page.tsx', text: '<div className="bg-chart-1 hover:text-chart-2/80" />' }
+  const withPage = check(system, [{ path: 'app/globals.css', text: globals }, { path: 'app/app.css', text: appCss }, page]).findings.filter(f => f.kind === 'unused').flatMap(f => f.tokens!)
+  assert.ok(!withPage.includes('chart.1') && !withPage.includes('chart.2') && withPage.includes('chart.3'))
   const unused = check(system, [{ path: 'app/app.css', text: appCss }]).findings.find(f => f.kind === 'unused' && f.area === 'Color')!
   assert.ok(unused.tokens!.includes('chart.1'))
   assert.equal(fixFor(system, unused)!.changes.find(c => c.id === 'chart.1')!.value, null)

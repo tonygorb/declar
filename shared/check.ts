@@ -29,6 +29,44 @@ export type Finding = {
   left?: { count: number; why: string }
   /** A pending change that already fixes this finding (Check names it "Review fix" instead of drafting another) */
   fixedBy?: string
+  /** The theme defined twice: the older block's lines, which the fix removes */
+  theme?: ThemeTwice
+}
+export type ThemeTwice = { file: string; start: number; end: number; text: string; names: number; differ: number }
+/** An @layer base block holding :root (and .dark) in a stylesheet that also has :root at the top level */
+export function themeTwice(sources: Source[]): ThemeTwice | undefined {
+  for (const { path, text } of sources) {
+    if (!/\.css$/.test(path)) continue
+    const lines = text.split(/\r?\n/)
+    // Top-level blocks with their lines, by brace depth
+    const blocks: { head: string; start: number; end: number; body: string }[] = []
+    let depth = 0, start = 0, head = ''
+    lines.forEach((line, i) => {
+      const clean = line.replace(/\/\*.*?\*\//g, '')
+      if (depth === 0 && clean.includes('{')) { start = i; head = clean.slice(0, clean.indexOf('{')).trim() }
+      depth += (clean.match(/\{/g) ?? []).length - (clean.match(/\}/g) ?? []).length
+      if (depth === 0 && clean.includes('}') && head) { blocks.push({ head, start, end: i, body: lines.slice(start, i + 1).join('\n') }); head = '' }
+    })
+    const vars = (body: string, selector: string) => {
+      const at = body.search(new RegExp('(^|\\n)\\s*' + (selector === ':root' ? ':root' : '\\.dark') + '\\s*\\{'))
+      if (at < 0) return new Map<string, string>()
+      const open = body.indexOf('{', at), close = body.indexOf('}', open)
+      return new Map([...body.slice(open + 1, close).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(v => [v[1], v[2].trim()]))
+    }
+    const top = { root: new Map<string, string>(), dark: new Map<string, string>() }
+    for (const b of blocks) { if (b.head === ':root') for (const [k, v] of vars(b.body, ':root')) top.root.set(k, v); if (b.head === '.dark') for (const [k, v] of vars(b.body, '.dark')) top.dark.set(k, v) }
+    if (!top.root.size) continue
+    const old = blocks.find(b => /^@layer\s+base$/.test(b.head) && vars(b.body, ':root').size > 0)
+    if (!old) continue
+    const root = vars(old.body, ':root'), dark = vars(old.body, '.dark')
+    const names = new Set([...root.keys(), ...dark.keys()]).size
+    // shadcn's older theme wrote bare HSL triples ("0 0% 100%"); the same color as hsl(0 0% 100%) is no difference. A name only
+    // the old block has (its sidebar colors) isn't a difference either: nothing else sets it
+    const same = (a: string, b: string) => a.replace(/\s+/g, ' ') === b.replace(/\s+/g, ' ') || 'hsl(' + a + ')' === b.replace(/\s+/g, ' ')
+    const differ = [...root].filter(([k, v]) => top.root.has(k) && !same(v, top.root.get(k)!)).length + [...dark].filter(([k, v]) => top.dark.has(k) && !same(v, top.dark.get(k)!)).length
+    return { file: path, start: old.start + 1, end: old.end + 1, text: old.body, names, differ }
+  }
+  return undefined
 }
 /** A failing pair Declar couldn't confirm is used together (build questions, 14 Dec 00:52): no finding, no fix; one quiet line */
 export type QuietPair = { fg: string; bg: string; kind: 'text' | 'ring' | 'border'; ratios: { mode: string; ratio: number; needs: number }[] }
@@ -158,7 +196,22 @@ const isTokenFile = (decl: Declaration) => decl.property.startsWith('--') || dec
 /** How often each CSS variable is read with var() across the repo's files. */
 function usage(sources: Source[]) {
   const used = new Map<string, number>()
-  for (const { text } of sources) for (const m of text.matchAll(/var\(\s*(--[\w-]+)/g)) used.set(m[1], (used.get(m[1]) ?? 0) + 1)
+  const bump = (name: string) => used.set(name, (used.get(name) ?? 0) + 1)
+  // Tailwind 4 (D118): an @theme block only exposes a variable to the classes (shadcn's `--color-primary: var(--primary)`), so
+  // its var() is no read of its own. A class that names the theme variable (bg-primary, rounded-md) is the read, of the theme
+  // variable and of every variable it points at.
+  const theme = new Map<string, string[]>()
+  const block = /@theme[^{]*\{[^}]*\}/g
+  for (const { path, text } of sources) if (/\.css$/.test(path)) for (const b of text.match(block) ?? []) for (const m of b.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) theme.set(m[1], [...m[2].matchAll(/var\(\s*(--[\w-]+)/g)].map(v => v[1]))
+  const read = (name: string) => { bump(name); for (const to of theme.get(name) ?? []) bump(to) }
+  for (const { path, text } of sources) for (const m of (/\.css$/.test(path) ? text.replace(block, '') : text).matchAll(/var\(\s*(--[\w-]+)/g)) read(m[1])
+  if (theme.size) {
+    const spaces: Record<string, string[]> = { color: ['bg', 'text', 'border', 'border-x', 'border-y', 'border-t', 'border-r', 'border-b', 'border-l', 'ring', 'ring-offset', 'outline', 'fill', 'stroke', 'from', 'via', 'to', 'divide', 'placeholder', 'decoration', 'accent', 'caret', 'shadow'], radius: ['rounded', 'rounded-t', 'rounded-r', 'rounded-b', 'rounded-l', 'rounded-tl', 'rounded-tr', 'rounded-bl', 'rounded-br'], shadow: ['shadow'], font: ['font'], text: ['text'] }
+    const byClass = new Map<string, string>()
+    for (const name of theme.keys()) for (const [space, prefixes] of Object.entries(spaces)) if (name.startsWith('--' + space + '-')) for (const prefix of prefixes) byClass.set(prefix + '-' + name.slice(space.length + 3), name)
+    for (const { path, text: raw } of sources) if (/\.(tsx|jsx|mdx|html|vue|svelte|astro|css)$/.test(path))
+      for (const word of (path.endsWith('.css') ? [...raw.matchAll(/@apply\s+([^;]+);/g)].map(m => m[1]).join(' ') : raw).split(/[\s"'`{}$(),;=<>]+/)) { const cls = word.split(/:(?![^[]*\])/).pop()!.replace(/^!/, '').replace(/\/\d+$/, ''); const name = byClass.get(cls); if (name) read(name) }
+  }
   return used
 }
 /** Custom properties the repo's stylesheets define. */
@@ -426,6 +479,14 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
     })
   }
 
+  // ---------- 5. The theme defined twice (D118 section 8; sc-std-check): an older :root and .dark inside @layer base, which the
+  // top-level blocks after it override, so its values never show
+  const twice = wants('Color') ? themeTwice(sources) : undefined
+  if (twice) findings.push({ id: 'duplicate|theme|' + twice.file, kind: 'duplicate', area: 'Color', theme: twice,
+    title: 'The theme is defined twice',
+    sub: 'Duplicate · an older @layer base block sets ' + twice.names + ' variables; ' + twice.differ + (twice.differ === 1 ? ' value differs' : ' values differ') + ', the newer block wins',
+    action: 'Remove the old block' })
+
   findings.sort((a, b) => order(a) - order(b))
   const withFindings = new Set(findings.map(f => f.area))
   return { findings, clean: checkAreas.filter(area => wants(area) && !notChecked.includes(area) && !withFindings.has(area)), files: sources.length, paths: sources.map(source => source.path), tokens: keys.length, modes, ...(unconfirmed.length ? { unconfirmed } : {}), ...(wants('Contrast') ? oracleOf(system) : {}) }
@@ -472,6 +533,11 @@ export function fixFor(system: System, finding: Finding, choice?: 'disabled' | '
     title: finding.tokens.length === 1 ? 'Remove ' + finding.tokens[0] : 'Remove ' + finding.tokens.length + ' unused tokens',
     rationale: 'No code reads ' + (finding.tokens.length === 1 ? finding.tokens[0] : 'these tokens') + ' and no token points at ' + (finding.tokens.length === 1 ? 'it' : 'them') + '.',
     changes: finding.tokens.map(id => ({ kind: 'token' as const, id, value: null }))
+  }
+  if (finding.kind === 'duplicate' && finding.theme) return {
+    title: 'Remove the old theme block',
+    rationale: finding.theme.file + ' defines the theme twice. The @layer base block on lines ' + finding.theme.start + ' to ' + finding.theme.end + ' is overridden by the blocks after it, so removing it changes nothing on screen.',
+    changes: [{ kind: 'code' as const, id: finding.theme.file, value: { edits: [{ line: finding.theme.start, before: finding.theme.text, after: '' }] } }]
   }
   if (finding.kind === 'duplicate' && finding.token && finding.tokens?.length) return {
     title: 'Point ' + finding.tokens.join(', ') + ' at ' + finding.token,
