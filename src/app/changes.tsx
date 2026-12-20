@@ -5,7 +5,7 @@
 import { DiffCode } from './code-block.tsx'
 import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
+import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
 import type { ColorRoles } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
@@ -80,8 +80,9 @@ const fact = (stage: Stage, side: 'now' | 'after', same = false): ReactNode => {
 const dark = (css?: string) => { const m = css?.match(/^#([0-9a-f]{6})/i); if (!m) return false; const n = parseInt(m[1], 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 128 }
 
 /** The Now/After stage (cmp_stage): each half painted the system's own surface in the mode the change touches. */
-export function CompareStage({ stage, applied }: { stage: Stage; applied: boolean }) {
-  const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
+export function CompareStage({ stage, applied, undone }: { stage: Stage; applied: boolean; undone?: boolean }) {
+  // Undone, what it did is past: Before and After (sc-change-reverted)
+  const [l1, l2] = undone ? ['Before', 'After'] : applied ? ['Before', 'Now'] : ['Now', 'After']
   const painted = stage.surface && stage.role !== 'surface'
   const style = painted ? { background: stage.surface, color: dark(stage.surface) ? '#F5F5F5' : '#1A1A1A' } : undefined
   const cell = (label: string, side: 'now' | 'after') => <div className={cx('cc', painted && dark(stage.surface) && 'on')} style={style}>
@@ -282,6 +283,8 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const repo = workspace.repo.id
   const applied = proposal.status === 'applied'
   const st = statusOf(workspace.proposals, proposal)
+  // Undone by an applied revert: Reverted, a link to the revert, no second Revert; its stage reads Before and After (sc-change-reverted)
+  const undone = revertedBy(workspace.proposals, proposal)
   const run = (action: () => Promise<void>) => { setBusy(true); setError(''); action().catch(e => setError((e as Error).message)).finally(() => setBusy(false)) }
   // Apply stays off until the change is redrafted when the system moved on after it was drafted (sc-states, Out of date)
   const stale = proposal.status === 'pending' && proposal.base !== workspace.revision && proposal.base !== 'empty'
@@ -293,18 +296,21 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button></>
     // Published: the pull request is one click away, where the person's reviewer sees it (journey sims round 2: "PR #1" was plain text)
     : applied ? (proposal.published?.state === 'merged' && !proposal.published.url ? undefined : <>{proposal.published?.url && <a className="d-btn" href={proposal.published.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a>}
-      {proposal.published?.state === 'merged' ? null : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>}</>)
+      {proposal.published?.state === 'merged' || undone ? null : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>}</>)
     : <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
   const bar = compact && proposal.status !== 'rejected' && !!acts
   // Revert in the bar reads as the frame draws it, a word with no icon, beside Publish (sc-phone-change-applied)
-  const barActs = applied && onPublish && acts ? <><button className="d-btn" disabled={busy} onClick={() => run(onRevert)}>Revert</button><button className="d-btn primary" onClick={onPublish}>Publish</button></> : acts
+  const barActs = applied && onPublish && acts ? <>{!undone && <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}>Revert</button>}<button className="d-btn primary" onClick={onPublish}>Publish</button></> : acts
   // One rule (recheck-93877f4, 2): the person is "you", by their name in Settings; an agent is Declar; anyone else by name
   const by = proposal.author === workspace.system.name || (!!you && proposal.author === you) ? 'you' : authorName(proposal)
   const when = applied && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)
   const fix = fixOf(proposal)
   const scale = fix ? undefined : scaleOf(proposal)
   const wrote = fix || scale || !proposal.writeBack?.length ? undefined : proposal.writeBack
-  const line = stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', when, asks ? plural(asks, 'question') + ' before you can apply' : '', applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
+  const line = undone ? <><span className="d-status">Reverted</span><span className="dim">&nbsp;{st.label.replace(/^Reverted ?/, '')} by </span>
+    <a className="rv-l" href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: undone.id })}>{undone.title}</a>
+    {versionOf(workspace.proposals, proposal.id) ? <span className="dim">&nbsp;· was version {versionOf(workspace.proposals, proposal.id)}</span> : null}</>
+    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', when, asks ? plural(asks, 'question') + ' before you can apply' : '', applied && !proposal.published ? 'not published yet' : ''].filter(Boolean).join(' · ')}</span></>
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
   // A change that edits the app's stylesheet shows its lines instead (sc-reach-apply-css draws no Now/After)
   const stage = useMemo(() => scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
@@ -323,7 +329,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new
           mode's too, its row saying what it starts as a copy of (sc-change-new-mode) */}
-      {stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} />}
+      {stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} undone={!!undone} />}
       {!added && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
       <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : wrote ? plural(proposal.changes.filter(c => c.kind === 'token').length, 'token') + ' · ' + writeBackCounts(wrote) : newModeOf(proposal) ? plural(Object.keys(workspace.system.tokens).length, 'token') : touches(proposal)}</small></h2>
         {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : wrote ? <WriteBackTable files={wrote} applied={applied} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
@@ -425,7 +431,7 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
   const st = applied && proposal.published ? { ...status, label: 'Applied' + (v ? ' · version ' + v : '') } : status
   // A revert is drawn as the two colors side by side: what it reads now, and what it brings back
   const reverted = !!proposal.revertOf
-  const [l1, l2] = applied ? ['Before', 'Now'] : reverted ? ['Now', 'Reverted'] : ['Now', 'After']
+  const [l1, l2] = applied && revertedBy(workspace.proposals, proposal) ? ['Before', 'After'] : applied ? ['Before', 'Now'] : reverted ? ['Now', 'Reverted'] : ['Now', 'After']
   const token = rows.find(r => r.kind === 'token')
   const measured = stage?.after?.measured
   const ok = measured && measured.lo >= measured.need

@@ -32,3 +32,6 @@ a.li { color: inherit; text-decoration: none; }
 .sptbl > div:not(.h) { height: auto; min-height: 40px; padding: 8px 0; }
 .sptbl > div:not(.h) > span:nth-child(n+4) { white-space: normal; overflow-wrap: anywhere; }
 .sptbl u { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+/* A reverted change links the revert that undid it (sc-change-reverted) */
+.rv-l { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }

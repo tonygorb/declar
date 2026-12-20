@@ -657,6 +657,8 @@ export function draftRevert(repo: Repo, id: string, author: string) {
   if (item.before.length !== item.changes.length) throw new Error('Declar has no record of what part of this change replaced, so it can’t draft the opposite change. Undo it by hand, or ask Declar to.')
   const open = proposals(repo).find(p => p.revertOf === id && p.status === 'pending')
   if (open) return open
+  // Undone already: nothing left to revert (sc-change-reverted; journey sims round 5, Maya reverted one change twice)
+  if (proposals(repo).some(p => p.revertOf === id && p.status === 'applied')) throw new Error('This change was already reverted.')
   const draft = draftProposal(repo, revertDraft(item), author)
   const revert = updateProposalAny(repo, draft.id, next => ({ ...next, revertOf: id }))
   // The conversation that drafted the change gets the record: what was asked, and the opposite change as a card

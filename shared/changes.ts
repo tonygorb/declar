@@ -322,8 +322,17 @@ export function versionOf(proposals: Tracked[], id: string) {
   return index < 0 ? undefined : index + 2
 }
 
+/** The applied revert that undid an applied change (sc-change-reverted, card 20 Dec): it reads Reverted, with no second Revert */
+export function revertedBy(proposals: Tracked[], item: Tracked) {
+  // The first that undid it, when an older record holds two
+  return item.status === 'applied' ? proposals.filter(p => p.revertOf === item.id && p.status === 'applied').sort((a, b) => (a.decided ?? a.created).localeCompare(b.decided ?? b.created))[0] : undefined
+}
+
 export function statusOf(proposals: Tracked[], item: Tracked): { label: string; cls: '' | 'applied' | 'rejected'; icon: string; group: 'pending' | 'applied' | 'published' | 'rejected' } {
   if (item.status === 'pending') return { label: 'Pending', cls: '', icon: 'circle-dashed', group: 'pending' }
+  // Undone by an applied revert: Reverted in the version that undid it, in the group it had (sc-change-reverted)
+  const undone = revertedBy(proposals, item)
+  if (undone) { const v = versionOf(proposals, undone.id); return { label: 'Reverted' + (v ? ' in version ' + v : ''), cls: '', icon: 'arrow-counter-clockwise', group: item.published ? 'published' : 'applied' } }
   if (item.status === 'rejected') return { label: 'Rejected', cls: 'rejected', icon: 'x-circle', group: 'rejected' }
   // Pushed as version 1 when Publish created the repo (D073): no pull request
   if (item.published?.state === 'merged' && !item.published.number) return { label: 'Published · version 1', cls: 'applied', icon: 'git-commit', group: 'published' }

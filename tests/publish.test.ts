@@ -102,6 +102,12 @@ test('a second change while the pull request is open updates it instead of openi
   assert.deepEqual(again.openFiles?.map(file => file.path), ['.declar/system.json', 'src/styles.css'])
   await publish(app, { title: again.title, digest: again.digest, mode: 'update' })
   assert.equal(git(remote, 'diff', '--name-only', 'main', again.open!.branch), '.declar/system.json')
+  // Undone, it reads Reverted and can't be reverted again (sc-change-reverted; journey sims round 5, Maya reverted it twice)
+  const { statusOf, revertedBy } = await import('../shared/changes.ts')
+  const all = store.workspace(app).proposals, undone = all.find(item => item.id === first.id)!
+  assert.equal(revertedBy(all, undone)?.id, revert.id)
+  assert.match(statusOf(all, undone).label, /^Reverted in version \d+$/)
+  assert.throws(() => store.draftRevert(app, first.id, 'You'), /already reverted/)
   // Revert the revert so the next test starts from the focus change applied
   store.decideProposal(app, store.draftRevert(app, revert.id, 'You').id, 'apply')
   const back = await previewPublish(app)
