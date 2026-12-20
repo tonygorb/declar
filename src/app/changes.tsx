@@ -39,7 +39,7 @@ export const changesApi = {
 
 /** A change Declar or you can review here: not an import, a Library duplicate, a references draft or a code-only Check fix (their own pages). */
 // A Fix all change (D112) is read on the change page, by area, whatever it holds
-export const isPlainChange = (proposal: Proposal) => proposal.origin?.kind === 'check' || !proposal.origin && !(proposal.changes.length > 0 && proposal.changes.every(c => c.kind === 'code'))
+export const isPlainChange = (proposal: Proposal) => proposal.origin?.kind === 'check' || proposal.origin?.kind === 'color-roles' || !proposal.origin && !(proposal.changes.length > 0 && proposal.changes.every(c => c.kind === 'code'))
 
 // ---------- The specimen on a stage: the token in use, drawn with the system's own values
 function Specimen({ stage, side, small }: { stage: Stage; side: 'now' | 'after'; small?: boolean }) {
@@ -214,7 +214,7 @@ function WriteBackRows({ workspace, proposal, files }: { workspace: Workspace; p
 }
 
 // ---------- D118 Make tokens from them (sc-std-change, sc-std-change-applied): the roles, the questions, the colors that stay classes, and the files
-export function ColorRolesBody({ proposal, applied, agent }: { proposal: Proposal; applied: boolean; agent?: boolean }) {
+export function ColorRolesBody({ proposal, applied, agent, workspace }: { proposal: Proposal; applied: boolean; agent?: boolean; workspace?: Workspace }) {
   const o = proposal.origin as ColorRoles
   const sw = (css?: string) => <span className="sw" style={{ background: css }} />
   const code = proposal.changes.filter(c => c.kind === 'code')
@@ -222,6 +222,11 @@ export function ColorRolesBody({ proposal, applied, agent }: { proposal: Proposa
   const lines = sheet?.kind === 'code' && sheet.value ? sheet.value.edits.reduce((n, e) => n + e.after.split('\n').length - e.before.split('\n').length, 0) : 0
   const classes = o.roles.reduce((n, r) => n + r.classes, 0)
   const kept = o.kept ?? []
+  // "version 2 · 32 colors" (sc-std-change): the version this change makes or made, and the colors the system holds with it
+  const tracked = workspace?.proposals ?? []
+  const version = applied ? versionOf(tracked, proposal.id) : (tracked.filter(p => p.status === 'applied' && p.base !== 'empty').length + 2)
+  const colors = workspace ? Object.values(workspace.system.tokens).filter(t => t.type === 'color').length + (applied ? 0 : o.roles.length) : undefined
+  const sysLine = [version ? 'version ' + version : '', colors !== undefined ? plural(colors, 'color') : ''].filter(Boolean).join(' · ')
   return <div className="std">
     {!agent && <p className="cwhy">{proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')}</p>}
     <h2 className="ovs">New tokens<small>{o.roles.length}</small></h2>
@@ -233,7 +238,7 @@ export function ColorRolesBody({ proposal, applied, agent }: { proposal: Proposa
       <p className="gnote">{o.stay.filter(s => !kept.includes(s)).join(', ')}. Each is used once or twice, in one place; Check lists them.</p></>}
     <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(files.length + 2, 'file')}</small></h2>
     <div className="sl">
-      <div><span className="nm"><Icon name="file-code" size={14} /><b>.declar/system.json</b></span><small>{applied ? 'applied' : 'the next version'} · {plural(o.roles.length, 'color')}</small><small className="u">+{o.roles.length} tokens</small></div>
+      <div><span className="nm"><Icon name="file-code" size={14} /><b>.declar/system.json</b></span><small>{sysLine}</small><small className="u">+{o.roles.length} tokens</small></div>
       {sheet && <div><span className="nm"><Icon name="file-css" size={14} /><b>{sheet.id}</b></span><small>:root, .dark and @theme inline</small><small className="u">+{lines} lines</small></div>}
       <div><span className="nm"><Icon name="file-code" size={14} /><b>{plural(files.length, 'file')}</b></span><small>text-{o.roles[0]?.value} → text-{o.roles[0]?.name}</small><small className="u">{classes} classes</small></div>
     </div>
@@ -308,7 +313,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">
       {stale && <StaleBanner onRedraft={onRedraft} />}
-      {proposal.origin?.kind === 'color-roles' ? <ColorRolesBody proposal={proposal} applied={applied} /> : <>
+      {proposal.origin?.kind === 'color-roles' ? <ColorRolesBody proposal={proposal} applied={applied} workspace={workspace} /> : <>
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new
           mode's too, its row saying what it starts as a copy of (sc-change-new-mode) */}

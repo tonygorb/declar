@@ -21,7 +21,8 @@ const markup = /\.(tsx|jsx|mdx|html|vue|svelte|astro)$/
 /** How a color's uses read, in words: "fills 6, text 6, lines 7" */
 export const usesText = (kinds: Record<string, number> = {}) => Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => {
   const word = k === 'fill' ? 'fills' : k === 'line' ? 'lines' : k === 'placeholder' ? 'placeholders' : k === 'hover fill' ? 'hover fills' : k === 'hover text' ? 'hover text' : k === 'hover line' ? 'hover lines' : k
-  return word + ' ' + n }).join(', ')
+  // One of a kind reads as a count first, as the frame writes it: "text 19, 1 fill"
+  return n === 1 ? '1 ' + k : word + ' ' + n }).join(', ')
 
 /** Where a block's last declaration sits, to add a line after it: the first block whose selector matches, outside @layer and @media */
 function lastLineOf(css: string, match: (selector: string) => boolean) {
