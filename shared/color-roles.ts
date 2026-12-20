@@ -12,7 +12,8 @@ import type { CodeValue } from './standard.ts'
 
 export type ColorRole = { name: string; value: string; uses: string; classes: number; /** The palette's own value, for its swatch */ css: string }
 export type ColorQuestion = { value: string; text: string; css?: string }
-export type ColorRoles = { kind: 'color-roles'; thread?: string; roles: ColorRole[]; questions: ColorQuestion[]; stay: string[]; kept?: string[] }
+export type ColorRoles = { kind: 'color-roles'; thread?: string; roles: ColorRole[]; questions: ColorQuestion[]; stay: string[]; kept?: string[]
+  /** An outside agent's draft (D119, sc-agent-draft): who, and the calls it made before proposing */ agent?: string; calls?: string[] }
 export type Source = { path: string; text: string }
 
 const utility = '(?:bg|text|border(?:-[xytrblse])?|ring(?:-offset)?|outline|fill|stroke|from|via|to|divide|placeholder|decoration|accent|caret|shadow|inset-shadow|inset-ring)'
@@ -43,7 +44,7 @@ function lastLineOf(css: string, match: (selector: string) => boolean) {
 const indent = (text: string) => /^\s*/.exec(text)![0]
 
 /** The one change: tokens, the stylesheet's new lines and the class swaps. Throws, in words the agent can act on, when a name breaks the rules. */
-export function colorRolesDraft(input: { names: { value: string; name: string }[]; questions: ColorQuestion[] }, colors: CodeValue[], sources: Source[], stylesheet: Source, modes: string[], taken: (name: string) => boolean): { draft: Draft; origin: ColorRoles } {
+export function colorRolesDraft(input: { names: { value: string; name: string }[]; questions: ColorQuestion[]; title?: string; why?: string }, colors: CodeValue[], sources: Source[], stylesheet: Source, modes: string[], taken: (name: string) => boolean): { draft: Draft; origin: ColorRoles } {
   const byKey = new Map(colors.map(c => [c.key, c]))
   const seen = new Set<string>()
   for (const { value, name } of input.names) {
@@ -59,7 +60,8 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
   if (!input.names.length) throw new Error('Name at least one color.')
   const roles: ColorRole[] = input.names.map(({ value, name }) => ({ name, value, uses: usesText(byKey.get(value)!.kinds), classes: byKey.get(value)!.uses, css: byKey.get(value)!.value }))
   const asked = new Set(input.questions.map(q => q.value)), named = new Set(input.names.map(n => n.value))
-  const stay = colors.filter(c => !asked.has(c.key) && !named.has(c.key)).map(c => c.key)
+  // Only a color used once or twice stays a class by the rule; one this change doesn't name is just left for later
+  const stay = colors.filter(c => !asked.has(c.key) && !named.has(c.key) && c.uses < 3).map(c => c.key)
   // Tokens: the palette's value, the same in every mode (nothing moves on screen)
   const changes: Change[] = []
   for (const role of roles) {
@@ -97,5 +99,5 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
   const rationale = 'These colors live only in classes, so a new page has no name to reach for. A role says what each one is for. The values stay exact, so nothing on your screens moves. '
     + roles.length + (roles.length === 1 ? ' color gets a role' : ' colors get a role') + '; ' + classEdits + ' classes in ' + files + (files === 1 ? ' file' : ' files') + ' read them.'
     + (input.questions.length ? ' ' + input.questions.length + (input.questions.length === 1 ? ' question' : ' questions') + ' before it can be applied.' : '')
-  return { draft: { title: 'Colors as tokens', rationale, changes }, origin: { kind: 'color-roles', roles, questions: input.questions.map(q => ({ ...q, css: byKey.get(q.value)!.value })), stay } }
+  return { draft: { title: input.title?.trim() || 'Colors as tokens', rationale: input.why?.trim() || rationale, changes }, origin: { kind: 'color-roles', roles, questions: input.questions.map(q => ({ ...q, css: byKey.get(q.value)!.value })), stay } }
 }

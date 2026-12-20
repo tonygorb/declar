@@ -65,7 +65,7 @@ export function stylesheetOf(repo: Repo, files: { path: string; text: string }[]
 }
 
 /** "Make tokens from them" (sc-std-change): the agent's role names as one change, or that change revised (same id) */
-export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[] }, author: string) {
+export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string }, author: string, calls?: string[]) {
   const files = sources(repo)
   const read = standardOf(repo)
   const colors = read.parts.find(p => p.part === 'Color')!.groups.flatMap(g => g.values)
@@ -74,7 +74,8 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   const { system, revision } = readSystem(repo)
   const { draft, origin } = colorRolesDraft(input, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name])
   const kept = [...new Set(input.keep ?? [])]
-  const full = { ...origin, ...(kept.length ? { kept } : {}) }
+  // An outside agent's draft keeps the calls it made, as every agent draft does (sc-agent-draft)
+  const full = { ...origin, ...(kept.length ? { kept } : {}), ...(calls ? { agent: author, calls } : {}) }
   if (input.id) {
     const was = proposalsOf(repo).find(p => p.id === input.id)
     if (!was || was.origin?.kind !== 'color-roles') throw new Error('That isn’t a colors change waiting for review.')

@@ -6,7 +6,9 @@ import { alias, color, isAlias, referencesIn, tokenTypes, typographyParts, value
 const id = z.string().min(1).max(160).regex(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/)
 const title = z.string().trim().min(1).max(120)
 // A file inside the repo: relative, no .. segments, not the system file
-const codePath = z.string().min(1).max(500).regex(/^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))(?!\.declar\/)[\w@.\/ +-]+$/)
+// Next.js route folders are written in parentheses and brackets (app/(dashboard)/page.tsx, app/[id]/page.tsx): plain characters in a
+// path, which the no-leading-slash and no-.. rules still guard
+const codePath = z.string().min(1).max(500).regex(/^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))(?!\.declar\/)[\w@.\/ +()[\]-]+$/)
 const codeEdit = z.object({ line: z.number().int().min(1), before: z.string().max(4000), after: z.string().max(4000) })
 const text = z.string().max(30000)
 export const modeName = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9][A-Za-z0-9 _-]*$/)

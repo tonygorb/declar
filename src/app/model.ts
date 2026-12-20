@@ -155,6 +155,7 @@ export const isBlank = (workspace: Workspace) => workspace.initialized && !Objec
  *  names. An outside agent's draft says so in its origin and keeps the agent's own name, also when that agent is Claude Code or
  *  Codex (sc-agent-draft: "from Claude Code"). */
 export const authorName = (item: Pick<Proposal, 'author' | 'origin'>) => item.origin?.kind === 'agent' ? item.origin.agent
+  : item.origin?.kind === 'color-roles' && item.origin.agent ? item.origin.agent
   : item.author === 'Claude Code' || item.author === 'Codex' ? 'Declar' : item.author
 
 /** Next steps show only under Declar's latest reply, and go as soon as the person sends anything (D066 item 6, as in

@@ -214,7 +214,7 @@ function WriteBackRows({ workspace, proposal, files }: { workspace: Workspace; p
 }
 
 // ---------- D118 Make tokens from them (sc-std-change, sc-std-change-applied): the roles, the questions, the colors that stay classes, and the files
-function ColorRolesBody({ proposal, applied }: { proposal: Proposal; applied: boolean }) {
+export function ColorRolesBody({ proposal, applied, agent }: { proposal: Proposal; applied: boolean; agent?: boolean }) {
   const o = proposal.origin as ColorRoles
   const sw = (css?: string) => <span className="sw" style={{ background: css }} />
   const code = proposal.changes.filter(c => c.kind === 'code')
@@ -223,7 +223,7 @@ function ColorRolesBody({ proposal, applied }: { proposal: Proposal; applied: bo
   const classes = o.roles.reduce((n, r) => n + r.classes, 0)
   const kept = o.kept ?? []
   return <div className="std">
-    <p className="cwhy">{proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')}</p>
+    {!agent && <p className="cwhy">{proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')}</p>}
     <h2 className="ovs">New tokens<small>{o.roles.length}</small></h2>
     <div className="sl">{o.roles.map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{r.classes} classes</small></div>)}</div>
     {(o.questions.length > 0 || kept.length > 0) && <><h2 className="ovs">{o.questions.length ? 'Questions' : 'Kept as classes'}<small>{o.questions.length || kept.length}</small></h2>
@@ -238,6 +238,29 @@ function ColorRolesBody({ proposal, applied }: { proposal: Proposal; applied: bo
       <div><span className="nm"><Icon name="file-code" size={14} /><b>{plural(files.length, 'file')}</b></span><small>text-{o.roles[0]?.value} → text-{o.roles[0]?.name}</small><small className="u">{classes} classes</small></div>
     </div>
   </div>
+}
+
+/** An agent's colors change (sc-agent-draft): Now and After for one color, then the token, the stylesheet and the files. More
+ *  than one color, or a question, reads as Declar's own colors change. */
+export function ColorRolesAgent({ proposal, applied, modes, why }: { proposal: Proposal; applied: boolean; modes: string[]; why: ReactNode }) {
+  const o = proposal.origin as ColorRoles
+  if (o.roles.length !== 1 || o.questions.length) return <>{why}<ColorRolesBody proposal={proposal} applied={applied} agent /></>
+  const r = o.roles[0]
+  const code = proposal.changes.filter(c => c.kind === 'code')
+  const files = code.length - 1
+  const sw = <span style={{ display: 'block', width: 120, height: 72, borderRadius: 'var(--r-object)', background: r.css }} />
+  const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
+  return <>
+    <div className="cmp"><div className="cc"><div className="cl"><b>{l1}</b><small>{r.value}</small></div><div className="cv2">{sw}</div><div className="cf">A Tailwind class in {plural(r.classes, 'place')}, {plural(files, 'file')}. No token holds it.</div></div>
+      <div className="cc"><div className="cl"><b>{l2}</b><small>{r.name}</small></div><div className="cv2">{sw}</div><div className="cf">Same color. The classes read {r.name}; nothing moves.</div></div></div>
+    {why}
+    <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>1 token · {plural(files + 1, 'file')}</small></h2>
+      <div className="pfl">
+        <div className="pfw"><div className="pf"><span className="pi"><Icon name="palette" size={14} /></span><b>{r.name}</b><small>new · {r.css}{modes.length > 1 ? ' · ' + modes.join(' and ') : ''}</small></div></div>
+        {code[0] && <div className="pfw"><div className="pf"><span className="pi"><Icon name="file-css" size={14} /></span><b>{code[0].id}</b><small>adds --{r.name} under :root and .dark, and --color-{r.name} in @theme inline</small></div></div>}
+        <div className="pfw"><div className="pf"><span className="pi"><Icon name="file-code" size={14} /></span><b>{plural(files, 'file')}</b><small>{r.classes} {r.value} classes become {r.name}</small></div></div>
+      </div></div>
+  </>
 }
 
 // ---------- The change page: one page for every state (D042)

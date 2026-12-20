@@ -2,9 +2,9 @@
 import { CodeBlock } from './code-block.tsx'
 import { Prose } from './reply.tsx'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { cssValue, resolveToken, type Proposal, type Token } from '../../shared/system.ts'
+import { cssValue, modesOf, resolveToken, type Proposal, type Token } from '../../shared/system.ts'
 import { stageOf } from '../../shared/changes.ts'
-import { ChangeRows, CompareStage } from './changes.tsx'
+import { ChangeRows, ColorRolesAgent, CompareStage } from './changes.tsx'
 import type { Workspace } from '../../shared/workspace.ts'
 import type { AgentId, AgentStatus, AgentsStatus } from '../../server/agents.ts'
 import { api } from '../api.ts'
@@ -113,13 +113,15 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
 const show = (token: Token | null | undefined) => { if (!token) return ''; try { return cssValue(resolveToken({ x: token }, 'x') as Token) } catch { return '' } }
 export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }: { workspace: Workspace; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; checks?: string; onRedraft: () => void }) {
   const [error, setError] = useState('')
-  const origin = proposal.origin?.kind === 'agent' ? proposal.origin : undefined
+  // D119: an agent's colors change carries its calls on the colors origin (sc-agent-draft)
+  const roles = proposal.origin?.kind === 'color-roles' ? proposal.origin : undefined
+  const origin = proposal.origin?.kind === 'agent' ? proposal.origin : roles?.calls ? { kind: 'agent' as const, agent: roles.agent ?? proposal.author, calls: roles.calls } : undefined
   const agent = origin?.agent || proposal.author
   const compact = useCompact()
   const pending = proposal.status === 'pending'
   const decide = (d: 'apply' | 'reject') => onDecide(d).catch(e => setError((e as Error).message))
   // Apply stays off until the change is redrafted when the system moved on after it was drafted (sc-states, Out of date)
-  const stale = pending && proposal.base !== workspace.revision && proposal.base !== 'empty'
+  const stale = (pending && proposal.base !== workspace.revision && proposal.base !== 'empty') || (pending && !!roles?.questions.length)
   const acts = pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button><button className={cx('d-btn primary', stale && 'is-disabled')} aria-disabled={stale} onClick={() => { if (!stale) void decide('apply') }}>Apply change</button></>
   const tokens = proposal.changes.filter(c => c.kind === 'token').length
   const stage = useMemo(() => stageOf(workspace.system, proposal, proposal.status === 'applied'), [workspace.system, proposal])
@@ -131,10 +133,11 @@ export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }:
     {compact && acts && <ChangeBar>{acts}</ChangeBar>}
     <div className="body">
       {stale && <StaleBanner onRedraft={onRedraft} />}
+      {roles ? <ColorRolesAgent proposal={proposal} applied={proposal.status === 'applied'} modes={modesOf(workspace.system)} why={<div className="blk"><div className="why"><small>Why, from {agent}</small><Prose text={proposal.rationale} system={workspace.system} /></div></div>} /> : <>
       {stage && (stage.now || stage.after) && <CompareStage stage={stage} applied={proposal.status === 'applied'} />}
       <div className="blk"><div className="why"><small>Why, from {agent}</small><Prose text={proposal.rationale} system={workspace.system} /></div></div>
       <div className="blk"><h2 className="s">What changes<small>{tokens === proposal.changes.length ? plural(tokens, 'token') : plural(proposal.changes.length, 'change')}</small></h2>
-        <ChangeRows workspace={workspace} proposal={proposal} applied={proposal.status === 'applied'} /></div>
+        <ChangeRows workspace={workspace} proposal={proposal} applied={proposal.status === 'applied'} /></div></>}
       <div className="via"><AgentMark name={agent as AgentName} size={14} />{agent}{agent === 'Cursor' ? ', working in Cursor,' : agent === 'Claude Code' || agent === 'Codex' || agent === 'Grok Build' || agent === 'OpenCode' ? ', working in your terminal,' : ''} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>

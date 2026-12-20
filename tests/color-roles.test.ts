@@ -22,12 +22,13 @@ const page = `export default () => <main className="bg-white text-gray-900">
   <i className="text-red-500">z</i>
 </main>
 `
-function app() {
-  const path = join(root, 'app')
-  for (const dir of ['app', 'node_modules/tailwindcss']) mkdirSync(join(path, dir), { recursive: true })
+function app(name = 'app') {
+  const path = join(root, name)
+  for (const dir of ['app/(dashboard)', 'node_modules/tailwindcss']) mkdirSync(join(path, dir), { recursive: true })
   writeFileSync(join(path, 'node_modules/tailwindcss/theme.css'), theme)
   writeFileSync(join(path, 'app/globals.css'), css)
-  writeFileSync(join(path, 'app/page.tsx'), page)
+  // A Next.js route group: parentheses are part of the path
+  writeFileSync(join(path, 'app/(dashboard)/page.tsx'), page)
   writeFileSync(join(path, '.gitignore'), 'node_modules\n')
   execFileSync('git', ['init', '-b', 'main'], { cwd: path })
   execFileSync('git', ['add', '-A'], { cwd: path })
@@ -46,7 +47,7 @@ test('roles become one change at exact values; a question holds Apply; a color u
   const brand = proposal.changes.find(c => c.kind === 'token' && c.id === 'brand')
   assert.equal((brand as { value: { value: { components: number[] } } }).value.value.components.length, 3)
   const code = proposal.changes.filter(c => c.kind === 'code') as { id: string; value: { edits: { line: number; after: string }[] } }[]
-  assert.deepEqual(code.map(c => c.id), ['app/globals.css', 'app/page.tsx'])
+  assert.deepEqual(code.map(c => c.id), ['app/globals.css', 'app/(dashboard)/page.tsx'])
   assert.match(code[0].value.edits.map(e => e.after).join('\n'), /--brand: oklch\(70\.5% 0\.213 47\.604\);[\s\S]*--color-ink: var\(--ink\);/)
   assert.equal(code[1].value.edits[1].after, '  <h1 className="text-brand hover:bg-brand/90">Hi</h1>')
   assert.throws(() => store.decideProposal(repo, made.id, 'apply'), /Answer the questions first/)
@@ -55,6 +56,18 @@ test('roles become one change at exact values; a question holds Apply; a color u
   assert.equal(revised.id, made.id)
   store.decideProposal(repo, made.id, 'apply')
   assert.ok(store.readSystem(repo).system.tokens.ink)
-  assert.match(readFileSync(join(repo.path, 'app/page.tsx'), 'utf8'), /text-ink border-brand/)
+  assert.match(readFileSync(join(repo.path, 'app/(dashboard)/page.tsx'), 'utf8'), /text-ink border-brand/)
   assert.match(readFileSync(join(repo.path, 'app/globals.css'), 'utf8'), /--color-brand: var\(--brand\);/)
+})
+
+test('an outside agent drafts one color with its own title and reason, and keeps its calls (sc-agent-draft)', () => {
+  const repo = app('agent')
+  const made = systemTool(repo, 'make_color_tokens', { names: [{ value: 'orange-500', name: 'accent' }], title: 'Brand orange as a token', why: 'You asked for a new call to action.' },
+    { author: 'Claude Code', origin: { kind: 'agent', agent: 'Claude Code', calls: ['search_system', 'read_code_only'] } }) as { id: string; stayClasses: string[] }
+  const proposal = store.workspace(repo).proposals.find(p => p.id === made.id)!
+  assert.equal(proposal.title, 'Brand orange as a token')
+  assert.equal(proposal.rationale, 'You asked for a new call to action.')
+  assert.deepEqual((proposal.origin as { calls?: string[] }).calls, ['search_system', 'read_code_only'])
+  // Colors this change leaves alone aren't "stay classes": only one used once or twice is
+  assert.deepEqual(made.stayClasses, ['red-500'])
 })
