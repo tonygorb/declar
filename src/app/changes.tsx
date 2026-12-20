@@ -395,7 +395,8 @@ function when(iso: string) {
   const days = Math.floor((Date.now() - Date.parse(iso)) / 86400000)
   if (days < 1) return new Date(iso).toDateString() === new Date().toDateString() ? (Date.now() - Date.parse(iso) < 3600000 ? ago(iso) : 'Today') : 'Yesterday'
   if (days < 2) return 'Yesterday'
-  return new Date(iso).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }).replace(/(\w+) (\d+)/, '$2 $1')
+  // US English, as every other date in the app ("Dec 13"; card, visual QA 20 Dec)
+  return new Date(iso).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })
 }
 
 // ---------- The card under Declar's reply (change_card): the change itself, then one line of values and what it reaches

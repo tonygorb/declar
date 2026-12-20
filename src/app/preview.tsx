@@ -5,6 +5,7 @@ import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'reac
 import { modesOf, type System } from '../../shared/system.ts'
 import { href, type Area } from './route.ts'
 import { PageHead, cx } from './shell.tsx'
+import { ModePick } from './areas-parts.tsx'
 import { colorRoles, cornerSlots, declarDefault, fontCss, gapSlots, hexIn, lightDark, previewColors, previewRoles, slotPx, type ColorRole } from './preview-roles.ts'
 import './preview.css'
 
@@ -98,14 +99,16 @@ export function PreviewPage({ system, compact, id }: { system: System; compact: 
   const used = new Set([...Object.values(roles.colors), roles.font, ...(roles.corners ?? []), ...(roles.gaps ?? [])].filter(Boolean))
   // The few-tokens note says which areas fall back; it is drawn for a system whose only tokens are colors (sc-preview-few)
   const onlyColor = !empty && keys.every(key => system.tokens[key].type === 'color')
-  // The mode tabs switch the canvas only (role=tab, arrow keys move between them, 14:40)
-  const tabs = modes.length > 1 && !empty && <span className="d-tabs" role="tablist" aria-label="Mode" onKeyDown={event => {
+  // The mode tabs switch the canvas only (role=tab, arrow keys move between them, 14:40). Past two modes the tabs ran over the
+  // title (Primer's 14), so there the page takes the Mode menu Color and Components use (visual QA, 20 Dec)
+  const pick = modes.length > 2 && !empty ? <ModePick modes={modes} mode={mode} setMode={setPicked} /> : undefined
+  const tabs = modes.length === 2 && !empty && <span className="d-tabs" role="tablist" aria-label="Mode" onKeyDown={event => {
     const at = modes.indexOf(mode), to = event.key === 'ArrowRight' ? (at + 1) % modes.length : event.key === 'ArrowLeft' ? (at + modes.length - 1) % modes.length : -1
     if (to < 0) return
     event.preventDefault(); setPicked(modes[to]); (event.currentTarget.children[to] as HTMLElement | undefined)?.focus()
   }}>{modes.map(name =>
     <button type="button" key={name} role="tab" aria-selected={name === mode} tabIndex={name === mode ? 0 : -1} className={cx(name === mode && 'on')} onClick={() => setPicked(name)}>{name}</button>)}</span>
-  const line = empty ? 'Sample screens drawn with Declar’s own tokens' : 'Sample screens drawn only with your tokens' + (modes.length > 1 && !compact ? ' · ' + andList(modes) : '')
+  const line = empty ? 'Sample screens drawn with Declar’s own tokens' : 'Sample screens drawn only with your tokens' + (modes.length === 2 && !compact ? ' · ' + andList(modes) : modes.length > 2 ? ' · ' + modes.length + ' modes' : '')
   const tk = (role: ColorRole) => {
     const key = roles.colors[role]
     if (!key) return <span data-x="df">{role === 'on' && roles.colors.primary ? 'Picked for contrast' : own}</span>
@@ -115,8 +118,8 @@ export function PreviewPage({ system, compact, id }: { system: System; compact: 
   const color: Area = 'color'
   return <>
     {compact
-      ? <div className="d-ph"><div className="row"><h1>Preview</h1></div><p>{line}</p>{tabs && <div data-mtw=""><span data-mt="">{tabs}</span></div>}</div>
-      : <PageHead title="Preview" line={line} acts={tabs ? <span data-mt="">{tabs}</span> : undefined} />}
+      ? <div className="d-ph"><div className="row"><h1>Preview</h1>{pick}</div><p>{line}</p>{tabs && <div data-mtw=""><span data-mt="">{tabs}</span></div>}</div>
+      : <PageHead title="Preview" line={line} acts={tabs ? <span data-mt="">{tabs}</span> : pick} />}
     <div className="body"><div data-pv="">
       {empty && <div data-note=""><span>No tokens yet, so the samples use Declar’s own colors, type and spacing. Add yours and they take over.</span><a className="d-btn" href={href({ page: 'project', id, area: color })}>Go to Color</a></div>}
       {onlyColor && <div data-note=""><span>Only Color has tokens, so text, lines, corners and gaps use Declar’s own until you add them.</span></div>}

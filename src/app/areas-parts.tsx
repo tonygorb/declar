@@ -45,7 +45,8 @@ export const copy = (text: string) => { void navigator.clipboard?.writeText(text
 // ---------- The panel table (system.ptable): a block per group, the mode names over their columns, no header row (D022)
 export type Cells = { key: string; cells: ReactNode[]; removed?: boolean }
 export type TableProps = { /** The token the panel is editing: its row keeps the selected fill until the panel closes (17 Dec 12:34) */ editing?: string; cols: string; labels: string[]; groups: { name: string; rows: Cells[]; labels?: string[] }[]; selected?: string; onSelect?: (key: string) => void
-  onEdit?: (key: string) => void; menu?: (key: string, close: () => void) => ReactNode; empty?: ReactNode }
+  onEdit?: (key: string) => void; menu?: (key: string, close: () => void) => ReactNode; empty?: ReactNode
+  /** A header row over a list with no group headings (sc-guidelines: "Guideline") */ head?: string[] }
 /** A token's name in a table: on a phone a long name wraps, after a ".", "-" or "/" first, never cut (design thread, 13 Dec) */
 export function TokenName({ text }: { text: string }) {
   // A long name breaks only between its words: after . / - _ and where camelCase starts a new word (coordinator, 14 Dec 02:07)
@@ -53,7 +54,7 @@ export function TokenName({ text }: { text: string }) {
   return <>{parts.map((part, i) => <Fragment key={i}>{part}{i < parts.length - 1 && <wbr />}</Fragment>)}</>
 }
 
-export function Table({ cols, labels, groups, selected, editing, onSelect, onEdit, menu, empty }: TableProps) {
+export function Table({ cols, labels, groups, selected, editing, onSelect, onEdit, menu, empty, head }: TableProps) {
   const [open, setOpen] = useState('')
   // Where a right-click or long-press opened the row's menu; none when its … did (build questions 16 Dec 21:50)
   const [at, setAt] = useState<{ x: number; y: number }>()
@@ -72,7 +73,7 @@ export function Table({ cols, labels, groups, selected, editing, onSelect, onEdi
     }
   }
   if (!groups.length) return typeof empty === 'object' && empty ? <>{empty}</> : <div className="pt"><div className="empty">{empty ?? 'Nothing here yet.'}</div></div>
-  return <div className="pt" style={{ '--cols': cols } as CSSProperties}>{groups.map(group => <Fragment key={group.name}>
+  return <div className="pt" style={{ '--cols': cols } as CSSProperties}>{head && <div className="th">{head.map((label, i) => <span key={i}>{label}</span>)}</div>}{groups.map(group => <Fragment key={group.name}>
     {group.name && <div className="gh"><span>{group.name}<small>{group.rows.length}</small></span>{(group.labels ?? labels).map((label, i) => <span className="hl" key={i}>{label}</span>)}</div>}
     {group.rows.map(row => {
       const sel = selected === row.key || editing === row.key

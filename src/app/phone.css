@@ -42,7 +42,7 @@
 .phone .ovn .pf .d-btn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: min(168px, 38vw); }
 .phone .ovg2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
 .phone .ovk .t { height: 104px; margin-bottom: 8px; transform-origin: center; grid-template-columns: minmax(0, 1fr); } .phone .ovk .t > * { transform: scale(.78); }
-.phone .list .li { grid-template-columns: 1fr auto; } .phone .list .li .c { display: none; }
+.phone .list .li { grid-template-columns: minmax(0, 1fr) auto; } .phone .list .li .c { display: none; }
 
 /* Outside a project the page scrolls under the top bar */
 .phone .apage { flex: 1; min-height: 0; overflow: auto; padding-bottom: env(safe-area-inset-bottom); }
