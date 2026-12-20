@@ -132,6 +132,9 @@ export function reason(output: string) {
   if (inUse) return 'EADDRINUSE :' + inUse[1]
   const port = /port (\d{2,5}) is (?:already )?in use/i.exec(output)
   if (port) return 'Port ' + port[1] + ' is in use'
+  // The package manager itself failed to load (journey sims round 5, F8: "Cannot find module …corepack…"): plain words in the
+  // sentence; the raw line stays in the output, under see what I did
+  if (/Cannot find module '[^']*[\\/](corepack|pnpm|yarn|npm)[\\/]/.test(output)) return 'the package manager couldn’t run on this Mac'
   const line = output.split('\n').map(l => l.trim()).filter(l => /error|cannot|failed|not found/i.test(l)).pop()
   return line?.slice(0, 120)
 }

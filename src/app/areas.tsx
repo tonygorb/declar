@@ -509,11 +509,13 @@ function TypographyOverview(p: AreaProps) {
   const families = entries.filter(([, token]) => token.type === 'fontFamily')
   const styles = entries.filter(([, token]) => token.type === 'typography')
   const editable = !(p.readOnly || p.workspace.library)
-  const code = useCodeOnly(p, 'typography', entries.length)
+  const kept = keptIn(system, 'typography').length
+  const code = useCodeOnly(p, 'typography', entries.length + kept)
   // sc-typography, sc-typography-scale (build questions 17 Dec 11:45, after Primer's typography page and Material 3's type scale):
   // Families, then one row per text style in the system's order, its label set in its real family, size, line height and weight
   return <Frame p={p}>{p.bar}
-    <PageHead title="Typography" line={[entries.length ? plural(entries.length, 'token') : 'No tokens yet', code.line, pendingLine(pending.list.length)].filter(Boolean).join(' · ')} />
+    {/* One count per noun (journey sims round 5, F4): values kept as written count here as on Tokens and the Overview (D072) */}
+    <PageHead title="Typography" line={[entries.length + kept ? plural(entries.length + kept, 'token') : 'No tokens yet', code.line, pendingLine(pending.list.length)].filter(Boolean).join(' · ')} />
     <div className="body">{code.node}{code.has && entries.length > 0 && <h2 className="ovs std-h">Tokens<small>{entries.length}</small></h2>}
       {entries.length ? <div data-ty="">
         <section><h3>Families<small>{families.length}</small></h3>{families.map(([key, token]) => {

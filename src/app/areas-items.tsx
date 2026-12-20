@@ -101,7 +101,8 @@ export function Components(p: AreaProps) {
   const std = useStandard(workspace)
   const found = std?.componentsFrom ? new Map(std.components.map(c => [c.file, c])) : undefined
   const json = !!found && all.some(([, item]) => found.has(item.source))
-  const line = [plural(all.length, 'component'), onScreens !== undefined ? onScreens + (json ? ' on your captured screens' : ' on your screens') : '', json ? 'found through components.json' : all.length && modes.length > 1 ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
+  // The components in the code the Overview counts, while the system has none (journey sims round 5, F4)
+  const line = [plural(all.length, 'component'), !all.length && std?.componentsFrom && std.components.length ? std.components.length + ' in ' + std.componentsFrom : '', onScreens !== undefined ? onScreens + (json ? ' on your captured screens' : ' on your screens') : '', json ? 'found through components.json' : all.length && modes.length > 1 ? 'shown in ' + mode : '', pendingLine(pending.list.length)].filter(Boolean).join(' · ')
   const caption = (c: FoundComponent) => (c.variants || c.sizes ? [c.variants ? plural(c.variants, 'variant') : '', c.sizes ? plural(c.sizes, 'size') : ''].filter(Boolean).join(', ') : plural(c.parts, 'part')) + ' · imported in ' + plural(c.importedIn, 'file')
   if (json) shown.sort((a, b) => Number(!usages.get(a[0])?.count) - Number(!usages.get(b[0])?.count))
   // With none, no mode to show them in: "0 components" and no picker (sc-components-empty, build questions 16 Dec 23:00)

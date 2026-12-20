@@ -395,7 +395,8 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   const stdLine = (area: Area) => {
     if (to || !std) return ''
     if (area === 'components') return !n.components && std.components.length ? plural(std.components.length, 'component') + ' in ' + std.componentsFrom : ''
-    const reading = partOfArea(area), k = reading ? reading.groups.reduce((m, g) => m + g.values.length, 0) : 0
+    // The family counts as its page counts it ("1 family, 10 sizes, 5 weights"; journey sims round 5, F4)
+    const reading = partOfArea(area), k = reading ? reading.groups.reduce((m, g) => m + g.values.length, 0) + (reading.family ? 1 : 0) : 0
     return !k ? '' : n[area] ? k + ' in the code only' : codeLine(reading, 0)
   }
   const summary = (area: Area) => stdLine(area) && !n[area] ? <>{stdLine(area)}</> : <>{empty ? '0' : plural(n[area] || 0, label[area])}{stdLine(area) ? ' · ' + stdLine(area) : !n[area] && !to && inCode[area] ? ' · ' + inCode[area] : ''}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</>
