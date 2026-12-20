@@ -180,19 +180,20 @@ function when(iso: string) {
   if (at.getTime() >= today.getTime() - 86_400_000) return 'Yesterday'
   return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
-const WEEKS = 40
-function Heat({ runs, summary }: { runs: Run[]; summary: string }) {
+// A phone shows the last 20 weeks, so each day stays a dot a thumb can read (D120); wider screens show 40
+const weeksShown = () => typeof matchMedia === 'function' && matchMedia('(max-width: 599px)').matches ? 20 : 40
+function Heat({ runs, summary, weeks }: { runs: Run[]; summary: string; weeks: number }) {
   const { cols, labels } = useMemo(() => {
     const day = (d: Date) => d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate()
     const count = new Map<string, number>()
     for (const run of runs) { const key = day(new Date(run.at)); count.set(key, (count.get(key) ?? 0) + 1) }
     const today = new Date(); today.setHours(0, 0, 0, 0)
-    const first = new Date(today); first.setDate(today.getDate() - today.getDay() - (WEEKS - 1) * 7)
+    const first = new Date(today); first.setDate(today.getDate() - today.getDay() - (weeks - 1) * 7)
     const cols: string[][] = [], labels: { at: number; text: string }[] = []
     let month = -1
-    for (let w = 0; w < WEEKS; w++) {
+    for (let w = 0; w < weeks; w++) {
       const start = new Date(first); start.setDate(first.getDate() + w * 7)
-      if (start.getMonth() !== month && start.getDate() <= 7) { labels.push({ at: w / WEEKS * 100, text: start.toLocaleDateString('en-US', { month: 'short' }) }); month = start.getMonth() }
+      if (start.getMonth() !== month && start.getDate() <= 7) { labels.push({ at: w / weeks * 100, text: start.toLocaleDateString('en-US', { month: 'short' }) }); month = start.getMonth() }
       cols.push(Array.from({ length: 7 }, (_, i) => {
         const d = new Date(start); d.setDate(start.getDate() + i)
         if (d > today) return 'fut'
@@ -201,7 +202,7 @@ function Heat({ runs, summary }: { runs: Run[]; summary: string }) {
       }))
     }
     return { cols, labels }
-  }, [runs])
+  }, [runs, weeks])
   return <div className="heat"><div className="hm">{labels.map(l => <small key={l.at} style={{ left: l.at.toFixed(2) + '%' }}>{l.text}</small>)}</div>
     <div className="hg">{cols.map((col, i) => <span key={i}>{col.map((level, j) => <i key={j} className={level} />)}</span>)}</div>
     {/* The summary sits in the legend row, on the left (22:22), as GitHub's contribution graph footer */}
@@ -213,6 +214,7 @@ function Usage({ connections, onOpenChange }: { connections?: Connections; onOpe
   const [runs, setRuns] = useState<Run[]>()
   const [open, setOpen] = useState<Run>()
   const [tabsRef, tabsCut] = useEdgeCut<HTMLDivElement>(providers.length)
+  const [weeks] = useState(weeksShown)
   useEffect(() => { void api.runs().then(setRuns, () => setRuns([])) }, [])
   const held = useSkeleton(!runs)
   // An agent you have set up is one that is installed on this computer
@@ -234,10 +236,10 @@ function Usage({ connections, onOpenChange }: { connections?: Connections; onOpe
     <button role="tab" aria-selected={view === 'Runs'} className={cx(view === 'Runs' && 'on')} onClick={() => setView('Runs')}><Icon name="list-bullets" size={14} />Runs</button>
     {agents.map(id => <button key={id} role="tab" aria-selected={view === id} className={cx(view === id && 'on')} onClick={() => setView(id)}><AgentMark name={providerNames[id]} size={14} />{providerNames[id]}</button>)}</div>
   if (view !== 'Runs') return <>{tabs}<AgentLimits key={view} provider={view} /></>
-  const since = Date.now() - WEEKS * 7 * 86_400_000
+  const since = Date.now() - weeks * 7 * 86_400_000
   const recent = (runs ?? []).filter(run => Date.parse(run.at) >= since)
   return <>{tabs}
-    <Heat runs={recent} summary={!runs ? ' ' : (recent.length === 1 ? '1 run' : recent.length + ' runs') + ' in the last ' + WEEKS + ' weeks' + (recent.length ? ' · ' + took(recent.reduce((n, run) => n + run.seconds, 0)) + ' in all' : '')} />
+    <Heat runs={recent} weeks={weeks} summary={!runs ? ' ' : (recent.length === 1 ? '1 run' : recent.length + ' runs') + ' in the last ' + weeks + ' weeks' + (recent.length ? ' · ' + took(recent.reduce((n, run) => n + run.seconds, 0)) + ' in all' : '')} />
     {!runs && <div aria-busy="true" aria-label="Reading the runs">{held && <div className="skel"><i /><i /><i /></div>}</div>}
     {runs && held && <div className="skel"><i /><i /><i /></div>}
     {runs && !held && (runs.length ? <div className="utab"><div className="ut hd"><span>Run</span><span>Agent</span><span className="nm">Took</span><span className="nm">When</span><span /></div>

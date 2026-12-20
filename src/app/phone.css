@@ -113,7 +113,7 @@
 .ob .th2 { padding-bottom: calc(24px + var(--floor, 0px)); }
 /* The result's area cards on a phone follow the phone Overview's (sc-phone-overview): two columns, specimens at 78% */
 @media (max-width: 599px) {
-  .ob .frg { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
+  .ob .frg { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; } .ob .frg { align-items: start; } .ob .frk small { white-space: normal; } /* two columns on a phone: a card line wraps rather than cut "Light and D…" (D120, simulated run) */
   .ob .frk .t { height: 104px; overflow: hidden; } .ob .frk .t > * { transform: scale(.78); }
   /* The band's row takes the card's width, so the band can shrink to it (a percentage of a content-sized row was 0 px) */
   .ob .bndw { width: 100%; min-width: 0; justify-content: center; } .ob .bnd { width: 176px; max-width: 100%; flex: 0 1 auto; min-width: 0; }
@@ -187,3 +187,93 @@
 .phone .d-banner > .tx > b { font: var(--type-body-strong); color: var(--ink); }
 .phone .d-banner > .tx > small { font: var(--type-label); color: var(--ink-3); }
 .phone .d-banner:has(> .tx) > .d-btn { white-space: nowrap; }
+/* ---------- D120 · Mobile (decided 20 Dec). One rule per finding, set once
+   here so every phone place follows it; no separate mobile system. Benchmarks: ChatGPT and Claude mobile web (16px fields,
+   44px buttons, viewport-fit=cover), Apple HIG (44pt targets), Material (48dp targets, 8dp apart). */
+@media (max-width: 599px) {
+  /* Type a phone can read at arm's length: body 15 (between Claude's 14 and ChatGPT's 16), labels 13 */
+  :root:root, .d.d { --type-body: 400 15px/22px var(--sans); --type-body-strong: 500 15px/22px var(--sans);
+    --type-label: 400 13px/18px var(--sans); --type-label-strong: 500 13px/18px var(--sans);
+    /* Pills 36 and icon buttons 40 tall: thumb-sized, still compact (ChatGPT 44, Claude 36 to 40) */
+    --control: 36px; --icon-button: 40px; }
+  /* A field under 16px makes iOS Safari zoom the page on focus and stay zoomed */
+  input, textarea, select, [contenteditable="true"] { font-size: 16px !important; }
+  .phone .top { height: 56px; }
+  /* Page edges: 20px everywhere (Welcome sat at 10, Guides at 26) */
+  .ob .th2 { padding-inline: 20px; } .ob .cmp2, .frcases { width: calc(100% - 40px); }
+  .welcome, .wel { padding-inline: 20px; box-sizing: border-box; }
+}
+/* Menus are bottom sheets on a phone (shell Popover adds .msheet): grabber, 48px rows, safe-area padding, over a scrim that
+   closes them without reaching the page */
+.msheet-scrim { position: fixed; inset: 0; z-index: 59; background: rgb(0 0 0 / .32); animation: msheet-fade var(--dur-mid, .2s) var(--ease, ease) both; }
+.d-menu.msheet { position: fixed !important; left: 0 !important; right: 0 !important; bottom: 0 !important; top: auto !important; width: auto !important;
+  max-width: none !important; max-height: min(80dvh, 640px); overflow-y: auto; margin: 0; z-index: 60; box-sizing: border-box;
+  border-radius: 20px 20px 0 0; padding: var(--space-2) var(--space-2) calc(var(--space-4) + env(safe-area-inset-bottom));
+  box-shadow: var(--elev-dialog); animation: msheet-in var(--dur-mid, .2s) var(--ease, ease) both; overscroll-behavior: contain; }
+.d-menu.msheet::before { content: ""; display: block; width: 36px; height: 5px; border-radius: 3px; background: var(--ink-4); opacity: .5; margin: 0 auto var(--space-2); }
+.d-menu.msheet .it { min-height: 48px; font: var(--type-body); }
+.d-menu.msheet kbd, .d-menu.msheet .kb { display: none; }
+@keyframes msheet-in { from { transform: translateY(32px); opacity: 0; } }
+@keyframes msheet-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .d-menu.msheet, .msheet-scrim { animation: none; } }
+/* Nothing that needs a keyboard on a touch phone */
+@media (hover: none) and (pointer: coarse) { .d-menu .it.kbd { display: none; } }
+/* One bottom bar, not a pile of pills: the pending change takes the free width and cuts its title, the mode switch and
+   findings keep theirs, so nothing is cut ("Ligh", "Pub") */
+.phone .fb { display: flex; align-items: center; gap: var(--space-2); }
+.phone .fb > .fchg { flex: 1 1 0; min-width: 112px; } .phone .fb > .fchg .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone .fb > .fchg .dim { display: none; }
+.phone .fb > .fr { flex: none; } .phone .fb > .segw { flex: 0 1 auto; min-width: 0; } .phone .fb > .fr { margin-left: 0; }
+.phone .fb .seg { max-width: 100%; }
+.phone .fb:not(:has(> .fchg)) > .segw:first-child { flex: 1 1 auto; min-width: 0; } .phone .fb:not(:has(> .fchg)) > .segw:first-child .seg { max-width: 100%; }
+/* Contrast on a phone: the pair, then Light and Dark side by side in fixed columns under the mode headers */
+.phone .pt:has(.cr) > * { grid-template-columns: minmax(0, 1fr) 88px 88px !important; }
+.phone .pt:has(.cr) > * > :nth-child(n+2) { grid-column: auto !important; grid-row: auto !important; justify-self: start; }
+.phone .pt .tr:has(.cr) .lv { font: var(--type-label); }
+/* Needs you and Check titles wrap, as sc-phone-overview draws them (the app had them cut on one line) */
+.phone .pfl.ovn .pf b { white-space: normal; overflow: visible; text-overflow: clip; }
+.phone .pfl.ovn .pf small { white-space: normal; }
+/* Targets in the bars: the account photo, the area pill and the view tabs at the pill height */
+@media (max-width: 599px) {
+  .phone .top .d-av { width: 36px; height: 36px; line-height: 36px; }
+  .phone .d-sub, .phone .d-ptabs > span, .phone .d-ptabs > a, .phone .d-ptabs > button, .phone .fb .seg button, .phone .d-pbar .d-btn { height: var(--control); }
+  .phone .d-dialog .dx { width: 36px; height: 36px; top: 14px; right: 12px; }
+}
+/* The bottom bar on a phone with a filter in it: the pending change shrinks to its icon and Review, findings to its count,
+   so the filter fits whole at 344 and up (D120) */
+.phone .fb:has(> .segw) > .fchg { flex: none; min-width: 0; } .phone .fb:has(> .segw) > .fchg .t { display: none; }
+.phone .fb:has(> .segw) .ck .ckw { display: none; }
+/* Contrast cells on a phone: the ratio, and Fails or the pending change's ratio under it; AAA and AA drop (the ratio says it) */
+.phone .pt .cr { grid-template-columns: 34px auto; column-gap: 8px; row-gap: 2px; } .phone .pt .cr .lv { grid-column: 1 / -1; } .phone .pt .cr .lv:not(.fail):not([title]) { display: none; }
+.phone .pt:has(.cr) > * > * { overflow: visible; white-space: normal; min-width: 0; }
+/* Projects on a phone are rows, not posters (D120, replaces sc-phone-projects' one-column cards): a 56px thumbnail, the name
+   and its folder beside it, so a list of projects reads at a glance */
+.phone .pgrid.prj { gap: var(--space-1); }
+.phone .pgrid.prj .gcard { display: grid; grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: var(--space-3); align-items: center; padding: var(--space-2) 0; }
+.phone .pgrid.prj .gcard > .gt { grid-row: 1 / 3; width: 56px; height: 56px; border-radius: var(--r-inner, 12px); }
+.phone .pgrid.prj .gcard > .gt .gm span { font-size: 20px !important; } .phone .pgrid.prj .gcard > .gt .gs { display: none; }
+.phone .pgrid.prj .gcard > b, .phone .pgrid.prj .gcard > .gname { margin: 0 !important; padding: 0 !important; align-self: end; text-align: left; }
+.phone .pgrid.prj .gcard > small { padding: 0 0 0 1px !important; align-self: start; text-align: left; } /* the name keeps a 1px rename border: the folder lines up with its text */
+.phone .pgrid.prj .gcard.new { text-align: left; }
+/* A change's rows on a phone: the name, then what changes on its own lines under it with both modes' swatches, never cut
+   (D120; the line was cut after Light, so a phone couldn't see the Dark value it was asked to apply) */
+.phone .pfw > .pf { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: var(--space-2-5); row-gap: var(--space-0-5); height: auto; min-height: 48px; padding-block: var(--space-2-5); align-items: center; }
+.phone .pfw > .pf > .pi { grid-row: 1; } .phone .pfw > .pf > b { grid-column: 2; grid-row: 1; }
+.phone .pfw > .pf > small { grid-column: 2 / 4; grid-row: 2; white-space: normal; overflow: visible; text-overflow: clip; }
+.phone .pfw > .pf > :is(.cv, button) { grid-column: 3; grid-row: 1; }
+/* The area pill and its views never cut: under 360 the views go to their own row under the pill */
+@media (max-width: 359px) { .phone .d-pbar { flex-wrap: wrap; height: auto; row-gap: var(--space-1-5); padding-block: var(--space-1); } .phone .d-ptabs > a { flex: none; } }
+/* A row's button on a phone shows its verb only (D120): "Remove", never "Remove the old b…" */
+.phone .vrest { display: none; }
+
+/* D120, second pass: Guides keeps the page's one 20px edge (the page already pads it), and Usage's agent tabs are a thumb's height */
+.phone .gpage { width: 100%; }
+.phone .utabs button { height: var(--control); padding: 0 12px; }
+/* A closing sheet fades where it is (D081), never replays its rise */
+.d-menu.msheet[data-state="closed"] { animation: d-fade-out var(--dur-fast) var(--ease) both; }
+/* D120, simulated phone runs round 2: Welcome's lede keeps the page's 20px edge; a long token name in a Needs you title breaks
+   inside its column instead of running under the row's button */
+@media (max-width: 599px) { .obw .wc { padding-inline: var(--space-5); } } /* Welcome renders outside the phone shell */
+.phone .pfw .pf b { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* A project row's name is 16px on a phone, as its rename field must be (iOS zooms a smaller field): renaming keeps its type */
+.phone .pgrid.prj .gcard > b { font-size: 16px; }

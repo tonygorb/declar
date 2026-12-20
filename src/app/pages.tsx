@@ -139,7 +139,7 @@ export function AccountMenu({ github, close, onSettings, onShortcuts, inRail, on
         : <><button className="it" onClick={() => { close(); onConnect() }}><Icon name="github-logo" /><span>Connect GitHub</span></button><div className="sep" /></>}
       <button className="it" onClick={() => { close(); onSettings() }}><Icon name="gear-six" /><span>Settings</span></button>
       <a className="it" href={href({ page: 'guides' })} onClick={close}><Icon name="book-open" /><span>Guides</span></a>
-      <button className="it" onClick={() => { close(); onShortcuts() }}><Icon name="question" /><span>Keyboard shortcuts</span></button>
+      <button className="it kbd" onClick={() => { close(); onShortcuts() }}><Icon name="question" /><span>Keyboard shortcuts</span></button>
       <a className="it" href="https://github.com/tonygorb/declar/issues/new" target="_blank" rel="noreferrer" onClick={close}><Icon name="chat-teardrop-text" /><span>Send feedback</span></a>
     </Popover>
   </div>

@@ -600,3 +600,6 @@ main.apage>.home:not(.lib){margin:auto;padding-bottom:64px}
 .og-sc main s i { height: 30px; border-radius: 4px; border: var(--dl); }
 /* A phone tile is 104px: Spacing shows its first five steps (visual QA 20 Dec, the sixth was cut) */
 .phone .og-space > span:nth-child(n+6) { display: none; }
+
+/* A long folder path breaks inside its own column instead of running under the Best fit pill (D120, simulated phone run, 20 Dec) */
+.pk small { overflow-wrap: anywhere; }
