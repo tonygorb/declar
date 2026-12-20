@@ -11,6 +11,7 @@ import { formatLike } from './format.ts'
 import { summary as editSummary, valueToText } from '../shared/edits.ts'
 import { describe, revertDraft, summaryText } from '../shared/changes.ts'
 import { writeBack } from '../shared/css-writeback.ts'
+import { devScripts } from './capture.ts'
 
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
 export const systemFile = '.declar/system.json'
@@ -301,7 +302,9 @@ export function workspace(repo: Repo): Workspace {
   const source = readSystem(repo)
   const history = proposals(repo).map(item => item.status === 'pending' && item.appliedRevision === source.revision ? { ...item, status: 'applied' as const } : item)
   const published = publicationState(repo)
-  return { repo, ...source, proposals: history, ...(published?.synced ? { synced: published.base } : {}) }
+  // An app (a dev script runs it): Preview shows its own captured screens, never the sample (D118, sc-std-preview)
+  const app = devScripts(repo).some(item => !item.storybook)
+  return { repo, ...source, proposals: history, ...(published?.synced ? { synced: published.base } : {}), ...(app ? { app } : {}) }
 }
 
 function assertCanonicalPath(repo: Repo) {

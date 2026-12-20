@@ -859,10 +859,25 @@ export function addScreen(repo: Repo, address: string, name?: string) {
 }
 
 /** Capture again: every page, with the same answer as before. */
+/** A run that only captures the app's screens: its own conversation, the same ask before anything runs (D031) */
+function captureRun(repo: Repo): ImportRun {
+  const thread: Thread = { id: randomUUID(), title: 'Capture your screens', provider: getSettings().profile.provider, created: new Date().toISOString(),
+    messages: [{ role: 'user', text: 'Capture my app’s screens.' }] }
+  const dev = devScripts(repo)[0]
+  const run: ImportRun = { thread: thread.id, started: thread.created, finished: new Date().toISOString(), status: 'asking', folder: home(repo.path), captures: [], steps: [],
+    questions: [], changes: [], summary: 'I’ll capture your app’s pages so Preview and Screens show them.', source: { file: '', kind: 'css', tokens: 0, colors: 0, modes: modesOf(readSystem(repo).system) } as ImportRun['source'],
+    command: dev?.command, script: dev?.script, ask: dev ? 'run' : 'url', ...(dev && notInstalled(repo) ? { install: dev.manager + ' install' } : {}) }
+  saveThread(repo, thread)
+  return save(repo, run)
+}
+
 export function captureAgain(repo: Repo, open?: string, fromBehind?: boolean) {
   if (active.has(repo.id)) throw new Error('Declar is already capturing.')
-  const run = importRun(repo)
-  if (!run) throw new Error('Import from code first.')
+  // Decided overnight (20 Dec, journey sims round 1): an app whose system came in another way (the first run's import, the
+  // Library, Figma) has no import run, so Preview's Capture screens starts one that only captures: same ask, nothing read again
+  const existing = importRun(repo)
+  const run = existing ?? captureRun(repo)
+  if (!existing) open = run.thread
   const started = run.steps.some(step => step.text.startsWith('Started '))
   // Try again from the import's own conversation (a capture failed there) stays in it, as that conversation's next step
   // Capture from "Your app changed" (sc-review-changed) adds its line to the conversation open, the import's own included
