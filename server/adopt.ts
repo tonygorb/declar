@@ -254,7 +254,7 @@ export function scan(repo: Repo): Scan {
   const modes = result.modes ?? best.modes
   const colorValues = Object.values(result.tokens).filter(token => token.type === 'color').reduce((total, token) => total + 1 + Object.keys(token.modes ?? {}).filter(mode => mode !== modes[0] && modes.includes(mode)).length, 0)
   let findings: number | undefined
-  try { const made = codeSystem(repo); findings = made ? check(made.system, sources(repo)).findings.length : 0 } catch { /* no count */ }
+  try { const made = codeSystem(repo); findings = made ? check(made.system, sources(repo), { shadcn: existsSync(join(repo.path, 'components.json')) }).findings.length : 0 } catch { /* no count */ }
   return { findings, colorValues, ...(state ? { js: state } : {}), file: best.file, kind: best.kind, colors, tokens: comeIn(result), modes: result.modes ?? best.modes, issues: [...new Set([...best.issues, ...result.issues])], dev, summary: scanSummary(repo, best, result.modes ?? best.modes, comeIn(result)), ...(best.parts.length > 1 ? { files: best.parts.slice(1).map(part => part.file) } : {}) }
 }
 

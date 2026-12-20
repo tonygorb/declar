@@ -289,7 +289,10 @@ function contrastFindings(failing: Map<string, Pair[]>, modes: string[], system:
 }
 
 /** Checks the system against the code. With only, checks just those areas (and, for contrast, one mode): one step of the work stage. */
-export function check(system: System, sources: Source[], options: { level?: 'AA' | 'AAA'; only?: { areas: Area[]; mode?: string } } = {}): CheckResult {
+/** shadcn's theme roles (ui.shadcn.com/docs/theming), as a system key: background, card.foreground, chart.1, sidebar.primary */
+const isShadcnRole = (key: string) => /^(background|foreground|card|popover|primary|secondary|muted|accent|destructive|border|input|ring|chart|sidebar)([.-](foreground|\d+|primary|accent|border|ring)){0,2}$/.test(key.replace(/^color\./, ''))
+
+export function check(system: System, sources: Source[], options: { level?: 'AA' | 'AAA'; only?: { areas: Area[]; mode?: string }; /** The app has a components.json: shadcn's roles are paired on purpose */ shadcn?: boolean } = {}): CheckResult {
   const wants = (area: Area) => !options.only || options.only.areas.includes(area)
   const findings: Finding[] = []
   const modes = modesOf(system)
@@ -448,6 +451,24 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
       const area = areaOf(key, system.tokens[key])
       unused.set(area, [...(unused.get(area) ?? []), key])
     }
+    // A numbered family nothing reads is its own row (sc-std-check: "5 chart colors aren’t used", chart-1 to chart-5); the rest
+    // of an area's unused tokens stay one row
+    const familyOf = (key: string) => /^(.+)[.-]\d+$/.exec(key)?.[1]
+    for (const [area, list] of unused) {
+      if (!wants(area)) continue
+      const families = new Map<string, string[]>()
+      for (const key of list) { const f = familyOf(key); if (f) families.set(f, [...(families.get(f) ?? []), key]) }
+      for (const [family, members] of families) {
+        if (members.length < 2) continue
+        members.sort((x, y) => x.localeCompare(y, 'en', { numeric: true }))
+        findings.push({ id: 'unused|' + area + '|' + family, kind: 'unused', area, tokens: members,
+          title: members.length + ' ' + family + (area === 'Color' ? ' colors' : ' tokens') + ' aren’t used',
+          sub: area + ' · ' + members[0] + ' to ' + members.at(-1) + ', no code reads them and no token points at them',
+          action: 'Remove ' + members.length + ' tokens' })
+        for (const key of members) list.splice(list.indexOf(key), 1)
+      }
+      if (list.length) unused.set(area, list); else unused.delete(area)
+    }
     for (const [area, list] of unused) if (wants(area)) findings.push({
       id: 'unused|' + area, kind: 'unused', area, tokens: list,
       title: list.length === 1 ? list[0] + ' isn’t used' : list.length + ' ' + area.toLowerCase() + ' tokens aren’t used',
@@ -471,6 +492,9 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
     const [keep, ...rest] = [...list].sort(better)
     const area = areaOf(keep, system.tokens[keep])
     if (area === 'Other' || !wants(area)) continue
+    // answer (20 Dec): in an app with a components.json, shadcn's roles share values on purpose (card and popover on the
+    // background, secondary and muted beside accent), so a group made only of them is not a duplicate; other systems' still are
+    if (options.shadcn && list.every(isShadcnRole)) continue
     findings.push({
       id: 'duplicate|' + list.sort().join('|'), kind: 'duplicate', area, token: keep, tokens: rest,
       title: rest.join(', ') + (rest.length === 1 ? ' holds' : ' hold') + ' the same value as ' + keep,

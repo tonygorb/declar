@@ -13,12 +13,12 @@ const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('e
 
 /** Check, step by step, on a system and its app's code: each step yields as it starts and as it ends, a failed step is
  *  reported and skipped, then the run. The server (server/check.ts) and the browser demo run the same steps. */
-export function* runCheckSteps(input: { system: System; code: Source[]; revision: string; version: number; proposals: Proposal[]; previous: CheckRun | null }, options: { retry?: boolean; checkStep?: (step: CheckStep) => CheckResult } = {}): Generator<CheckEvent, CheckRun> {
+export function* runCheckSteps(input: { system: System; code: Source[]; /** The app has a components.json (check's shadcn option) */ shadcn?: boolean; revision: string; version: number; proposals: Proposal[]; previous: CheckRun | null }, options: { retry?: boolean; checkStep?: (step: CheckStep) => CheckResult } = {}): Generator<CheckEvent, CheckRun> {
   const started = Date.now()
   const { system, code, revision, previous } = input
   // Try again re-runs only the steps that failed, on the same system; anything else is a whole run
   const retrying = options.retry && previous?.failed?.length && previous.revision === revision ? previous.failed.map(f => f.label) : undefined
-  const runStep = options.checkStep ?? ((step: CheckStep) => check(system, code, { only: { areas: step.areas, mode: step.mode } }))
+  const runStep = options.checkStep ?? ((step: CheckStep) => check(system, code, { only: { areas: step.areas, mode: step.mode }, shadcn: input.shadcn }))
   const parts: CheckResult[] = []
   const failed: NonNullable<CheckRun['failed']> = []
   if (retrying && previous) {
@@ -39,12 +39,12 @@ export function* runCheckSteps(input: { system: System; code: Source[]; revision
     catch (error) { failed.push({ label: step.label, areas: step.areas, reason: (error as Error).message || 'it stopped with no reason given' }); yield { type: 'step', label: step.label, state: 'e' } }
   }
   // Unused and duplicate tokens in the areas no step names
-  if (!retrying) try { parts.push(check(system, code, { only: { areas: unsteppedAreas } })) } catch { /* nothing to show for them */ }
+  if (!retrying) try { parts.push(check(system, code, { only: { areas: unsteppedAreas }, shadcn: input.shadcn })) } catch { /* nothing to show for them */ }
   const result = joinSteps(system, code, parts, failed.flatMap(f => f.areas))
   // A contrast failure a pending change already fixes: the row says Review fix, and Declar says so
   for (const finding of result.findings) {
     if (finding.kind !== 'contrast') continue
-    const fix = input.proposals.find(p => p.status === 'pending' && p.changes.some(c => c.kind === 'token') && (() => { try { return !check(applyChanges(system, p.changes), code).findings.some(g => g.id === finding.id) } catch { return false } })())
+    const fix = input.proposals.find(p => p.status === 'pending' && p.changes.some(c => c.kind === 'token') && (() => { try { return !check(applyChanges(system, p.changes), code, { shadcn: input.shadcn }).findings.some(g => g.id === finding.id) } catch { return false } })())
     if (fix) finding.fixedBy = fix.id
   }
   // A finding a pending Fix all change fixes (D112): Review fix too

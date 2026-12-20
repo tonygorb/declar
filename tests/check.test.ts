@@ -872,3 +872,14 @@ test('a draft shares a duplicated value in every area: colors at their ramp step
   assert.equal(Object.keys(after.tokens).filter(key => !before.tokens[key]).join(), 'radius.8')
   assert.deepEqual(duplicates(shared), duplicates(changes).filter(title => /brand\./.test(title)))
 })
+
+test("In an app with a components.json, shadcn's roles sharing a value are not duplicates; anything else still is (20 Dec)", () => {
+  const color = (hex: string) => ({ type: 'color', value: { colorSpace: 'srgb', components: [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255], alpha: 1 } })
+  const system = validateSystem({ ...emptySystem('shadcn'), tokens: {
+    background: color('#ffffff'), card: color('#ffffff'), popover: color('#ffffff'),
+    'secondary.foreground': color('#171717'), 'accent.foreground': color('#171717'),
+    brand: color('#f97316'), 'brand-copy': color('#f97316') } })
+  const groups = (shadcn: boolean) => check(system, [], { shadcn }).findings.filter(f => f.kind === 'duplicate').map(f => [f.token, ...f.tokens!].sort().join(' ')).sort()
+  assert.deepEqual(groups(true), ['brand brand-copy'])
+  assert.deepEqual(groups(false), ['accent.foreground secondary.foreground', 'background card popover', 'brand brand-copy'])
+})

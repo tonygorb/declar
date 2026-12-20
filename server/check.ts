@@ -2,6 +2,7 @@
 // finding into one pending change, and keeps the conversation that asked for it.
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { resolve, sep } from 'node:path'
 import { codeTokensDraft, typeScaleDraft, type CodeArea } from '../shared/code-tokens.ts'
 import { chosenLabel, codeValues, fixFor, matchNote, missingSources, type Area, type CheckResult, type CheckStep, type CodeValues } from '../shared/check.ts'
@@ -28,7 +29,7 @@ function* steps(repo: Repo, options: CheckOptions): Generator<CheckEvent, CheckR
   if (!initialized) throw new Error('Check reads the system file. Import from code or start a system first.')
   const previous = lastCheck(repo)
   const ws = workspace(repo)
-  const run = yield* runSteps({ system, code: sources(repo), revision, version: versionOf(ws.proposals), proposals: ws.proposals, previous }, options)
+  const run = yield* runSteps({ system, code: sources(repo), shadcn: existsSync(join(repo.path, 'components.json')), revision, version: versionOf(ws.proposals), proposals: ws.proposals, previous }, options)
   // A component whose source file is gone is a finding too (design answer, 14 Dec 09:45); a path outside the repo counts as gone
   run.findings.push(...missingSources(system, path => { const at = resolve(repo.path, path); return at.startsWith(resolve(repo.path) + sep) && existsSync(at) }))
   // Said against the last Check when it ran in the conversation this one goes into
