@@ -6,7 +6,11 @@ import { searchSystem, writeCss, writeDtcg, type ExportFormat } from '../../shar
 import { noStartLine, versionOf, type Connections, type Profile, type Project, type Repo, type Thread, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, knownRepos, readRepos, type FoundRepo } from '../api.ts'
 import { AgentMark, Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
-import { authorName, counts, css, factsLine, fontOf, plural, px, roleColor, tokensIn, version } from './model.ts'
+import { authorName, counts, css, factsLine, fontOf, isBreakpoint, plural, px, roleColor, tokensIn, version } from './model.ts'
+import { ColorTile, ComponentsTile, ElevationTile, GuidelinesTile, LayoutTile, MotionTile, OpacityTile, OtherTile, RadiusTile, ScreensTile, SpaceTile, TypeTile, ZTile } from './overview-tiles.tsx'
+import { bezierOf, lengthMs, lengthPx, opacityOf } from './overview-values.ts'
+import { typeSpec } from './areas.tsx'
+import { resolveToken, valueIn } from '../../shared/system.ts'
 import { go, href, areas, type Area } from './route.ts'
 import { useCode } from './code.ts'
 import { codeLine, partOf, useStandard } from './standard.tsx'
@@ -313,48 +317,60 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   const partOfArea = (area: Area) => partOf(std, ({ color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion', layout: 'Layout', 'z-index': 'Z-index', opacity: 'Opacity' } as Partial<Record<Area, Part>>)[area] ?? 'Components')
   const codeVals = (area: Area, title?: string) => partOfArea(area)?.groups.filter(g => !title || g.title.startsWith(title)).flatMap(g => g.values) ?? []
   const shadows = tokensIn(system, 'elevation').map(([key]) => css(system, key)).filter(Boolean).slice(0, 3)
-  const durations = tokensIn(system, 'motion').filter(([, token]) => token.type === 'duration').map(([key]) => css(system, key)).filter(Boolean).slice(0, 3)
+  const durations = tokensIn(system, 'motion').filter(([, token]) => token.type === 'duration').map(([key]) => css(system, key)).filter(Boolean)
   const font = fontOf(system)
-  const [firstGuide] = Object.values(system.guidelines)
-  const primary = roleColor(system, 'action.primary', 'var(--ink)'), quiet = roleColor(system, 'surface.quiet', 'var(--inset)'), ink = roleColor(system, 'ink.primary', 'var(--ink)')
+  const primary = roleColor(system, 'action.primary', 'var(--ink)'), ink = roleColor(system, 'ink.primary', 'var(--ink)')
+  // sc-overview-tiles version 7 (Geist's grammar, card 20 Dec): every tile draws the system's real values
+  const styles = tokensIn(system, 'typography').filter(([, token]) => token.type === 'typography').slice(0, 4).map(([key, token]) => {
+    const t = typeSpec(system, key)
+    return { label: token.name && token.name !== key ? token.name : key.split('.').slice(-2).join(' ').replace(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase()), font: { fontFamily: t?.family || font || 'var(--sans)', fontWeight: t?.weight as number | undefined, fontSize: Math.min(t?.size ?? 14, 17) } }
+  })
+  const easing = tokensIn(system, 'motion').map(([key]) => { try { const t = resolveToken(system.tokens, key); return t.type === 'cubicBezier' ? bezierOf(t.value) : undefined } catch { return undefined } }).find(Boolean)
+  const guides = Object.values(system.guidelines).map(g => g.name)
   const spec: Record<string, ReactNode> = {
-    color: colors.length ? <span className="ovp">{colors.map((c, i) => <i key={i} style={{ background: c }} />)}</span> : null,
-    typography: n.typography ? <span style={{ font: `500 44px/1 ${font || 'var(--sans)'}`, letterSpacing: '-.03em' }}>Aa</span> : null,
-    spacing: space.length ? <span className="ovb">{space.map((v, i) => <span key={i}><i style={{ width: Math.min(v * 2, 72) }} /><em>{v}</em></span>)}</span> : null,
-    radius: radii.length ? <span className="ovr">{radii.map((v, i) => <span key={i}><i style={{ borderRadius: v }} /><em>{v}</em></span>)}</span> : null,
-    elevation: shadows.length ? <span style={{ display: 'flex', gap: 16 }}>{shadows.map((v, i) => <i key={i} style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--page)', boxShadow: v }} />)}</span>
+    color: colors.length ? <ColorTile colors={colors.filter((c): c is string => !!c)} /> : null,
+    typography: styles.length ? <TypeTile styles={styles} /> : n.typography ? <TypeTile styles={[{ label: 'Aa', font: { fontFamily: font || 'var(--sans)', fontSize: 17 } }]} /> : null,
+    spacing: space.length ? <SpaceTile values={space.map(v => ({ v, label: String(v) }))} /> : null,
+    radius: radii.length ? <RadiusTile radii={radii} /> : null,
+    elevation: shadows.length ? <ElevationTile shadow={shadows[shadows.length - 1]!} />
       // Shadows Declar keeps as written (Primer's, D072) are counted here but can't be drawn yet: say so, never "No tokens yet"
       : <span className="ove"><Icon name="stack" size={22} /><em>{n.elevation ? 'Kept as written' : 'No tokens yet'}</em></span>,
-    motion: n.motion ? <span className="ove"><Icon name="wave-sine" size={22} /><em>{durations.join(' · ') || plural(n.motion, 'token')}</em></span>
-      : <span className="ove"><Icon name="wave-sine" size={22} /><em>No tokens yet</em></span>,
-    components: n.components ? <span className="ovc"><span className="b1" style={{ background: primary }}>Save changes</span><span className="b2" style={{ background: quiet, color: ink }}>Cancel</span></span>
+    motion: <span className="ove"><Icon name="wave-sine" size={22} /><em>{n.motion ? plural(n.motion, 'token') : 'No tokens yet'}</em></span>,
+    components: n.components ? <ComponentsTile primary={primary} ink={ink} />
       // 0 components or 0 guidelines: the empty tile Elevation and Motion use, never a blank box (D086)
       : <span className="ove"><Icon name={emptyIcon.components} size={22} /><em>No components yet</em></span>,
-    guidelines: firstGuide ? <span className="ovg"><b>{firstGuide.name}</b><span>{firstGuide.body.split(/(?<=\.)\s/)[0]}</span></span>
+    guidelines: guides.length ? <GuidelinesTile names={guides} />
       : <span className="ove"><Icon name={emptyIcon.guidelines} size={22} /><em>No guidelines yet</em></span>
   }
   // D118: a part with no tokens yet draws what its classes use (sc-std-overview)
   if (std && !to) {
     const cc = codeVals('color')
-    if (!colors.length && cc.length) spec.color = <span className="ovp">{cc.slice(0, 8).map(v => <i key={v.key} style={{ background: v.css }} />)}</span>
+    if (!colors.length && cc.length) spec.color = <ColorTile colors={cc.map(v => v.css).filter((c): c is string => !!c)} />
     const fam = partOfArea('typography')?.family?.name
-    if (!n.typography && fam) spec.typography = <span style={{ font: `600 56px/1 ${fam}, var(--sans)` }}>Aa</span>
+    if (!n.typography && fam) spec.typography = <TypeTile styles={[{ label: fam, font: { fontFamily: `${fam}, var(--sans)`, fontSize: 17 } }]} />
     const sp = codeVals('spacing').filter(v => [2, 4, 6, 8].includes(v.order))
-    if (!space.length && sp.length) spec.spacing = <span className="ovb">{sp.map(v => <span key={v.key}><i style={{ width: v.order * 6 }} /><em>{v.key}</em></span>)}</span>
+    if (!space.length && sp.length) spec.spacing = <SpaceTile values={sp.map(v => ({ v: v.order * 3, label: v.key }))} />
     const sh = codeVals('elevation')
-    if (!shadows.length && sh.length) spec.elevation = <i style={{ width: 96, height: 64, borderRadius: 'var(--radius-10)', background: '#fff', boxShadow: (sh.find(v => v.key === 'shadow-lg') ?? sh[sh.length - 1]).css }} />
-    const mo = codeVals('motion').map(v => /^(\d+ms)/.exec(v.value)?.[1]).filter((v, i, all): v is string => !!v && all.indexOf(v) === i)
-    if (!n.motion && mo.length) spec.motion = <span className="ove"><Icon name="wave-sine" size={22} /><em>{mo.join(' · ')}</em></span>
-    const keys = (area: Area, title?: string) => codeVals(area, title).map(v => v.key.replace(/:$/, '').replace(/^z-/, ''))
-    if (!n.layout && keys('layout', 'Breakpoints').length) spec.layout = <span className="ove"><Icon name="layout" size={22} /><em>{keys('layout', 'Breakpoints').join(' · ')}</em></span>
-    if (!n['z-index'] && keys('z-index').length) spec['z-index'] = <span className="ove"><Icon name="stack-simple" size={22} /><em>{keys('z-index').join(' · ')}</em></span>
-    const op = codeVals('opacity', 'Opacity')
-    if (!n.opacity && op.length) spec.opacity = <span className="ove"><Icon name="drop-half" size={22} /><em>{op.map(v => v.value).join(' · ')}</em></span>
-    if (!n.components && std.components.length) spec.components = <span className="ove"><Icon name={emptyIcon.components} size={22} /><em>{std.components.slice(0, 3).map(c => c.name).join(' · ')}</em></span>
+    if (!shadows.length && sh.length) spec.elevation = <ElevationTile shadow={(sh.find(v => v.key === 'shadow-lg') ?? sh[sh.length - 1]).css ?? ''} />
+    // Components in the code draw the pair the tile draws for the system's own (sc-overview-tiles)
+    if (!n.components && std.components.length) spec.components = <ComponentsTile primary={primary} ink={ink} />
   }
-  // Other has no specimen of its own: its first names, over the icon, never a blank box (D086)
-  const others = n.other ? tokensIn(system, 'other').slice(0, 3).map(([key]) => key) : []
-  if (others.length) spec.other = <span className="ove"><Icon name="dots-three" size={22} /><em>{others.join(' · ')}</em></span>
+  // sc-overview-tiles version 3: Layout, Z-index and Motion draw Spacing's bars, Opacity Radius's row, Other a name and value per
+  // row, from the tokens or, with none, from the code (D118). An area with nothing keeps its empty tile (D086).
+  const codeOnly = (area: Area, title?: string) => std && !to && !n[area] ? codeVals(area, title) : []
+  // The breakpoints, or with none every layout length (container widths)
+  const lens = tokensIn(system, 'layout').map(([key]) => ({ key, name: key.split('.').pop()!, px: px(system, key) ?? 0 })).filter(b => b.px > 0)
+  const bps = n.layout ? (lens.some(b => isBreakpoint(b.key)) ? lens.filter(b => isBreakpoint(b.key)) : lens)
+    : codeOnly('layout', 'Breakpoints').map(v => ({ name: v.key.replace(/:$/, ''), px: lengthPx(v.value) ?? 0 }))
+  if (bps.some(b => b.px > 0)) spec.layout = <LayoutTile breakpoints={bps} />
+  const zs = (n['z-index'] ? tokensIn(system, 'z-index').map(([key]) => Number(css(system, key))) : codeOnly('z-index').map(v => Number(v.value))).filter(Number.isFinite)
+  if (zs.length) spec['z-index'] = <ZTile layers={zs} />
+  const ops = (n.opacity ? tokensIn(system, 'opacity').map(([key]) => opacityOf(css(system, key))) : codeOnly('opacity', 'Opacity').map(v => opacityOf(v.value))).filter((v): v is number => v !== undefined)
+  if (ops.length) spec.opacity = <OpacityTile steps={ops} />
+  const ms = (n.motion ? durations.map(v => lengthMs(v)) : codeOnly('motion').map(v => lengthMs(v.value))).filter((v): v is number => v !== undefined)
+  if (ms.length) spec.motion = <MotionTile durations={ms} bezier={easing} />
+  const others = tokensIn(system, 'other')
+  if (n.other) spec.other = <OtherTile total={others.length} rows={others.slice(0, 4).map(([key, token]) => { const value = css(system, key) ?? ''; return { name: key.split('.').slice(-2).join('.'), value: token.type === 'color' ? value.toUpperCase() : value, color: token.type === 'color' ? value : undefined } })} />
   // Every other area with nothing to draw gets the same tile (D086: never a blank box), over its blank-system icon
   for (const key of ['color', 'typography', 'spacing', 'radius'] as const) spec[key] ??= <span className="ove"><Icon name={emptyIcon[key]} size={22} /><em>No tokens yet</em></span>
   // Layout, Z-index and Opacity draw no specimen (17 Dec 12:15, cards like Motion's empty one): the area's icon, and "No tokens yet" until it has some
@@ -385,8 +401,16 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   // (the oldest pending change; else D118's next step, the colors in the code only); the latest change and the count of
   // changes, which opens Changes (how a returning person sees what happened, journey sims round 4). Findings stay in the pill.
   const waiting = [...pending].sort((x, y) => x.created.localeCompare(y.created))[0]
-  const banner = to || empty ? null : waiting ? <div className="d-banner ovban"><Icon name="circle-dashed" size={14} /><span><b>{waiting.title}</b> is waiting for your review · by {authorName(waiting)}, {ago(waiting.created)}</span><span className="sp" /><button className="d-btn primary" onClick={() => onReview(waiting.id)}>Review change</button></div>
-    : onMake && cc.length > 0 ? <div className="d-banner ovban"><Icon name="palette" size={14} /><span><b>{plural(cc.length, 'color')} in your classes {cc.length === 1 ? 'isn’t a token' : 'aren’t tokens'} yet</b> · used {plural(ccUses, 'time')} · Declar names each one’s role</span><span className="sp" /><button className="d-btn primary" onClick={onMake}>Make tokens from them</button></div> : null
+  // On a phone a banner reads like a pending row (design d10d0fd, 20 Dec comment 12): the title, a quiet second line, and the
+  // button with its verb only, its full label the accessible name. The colors' banner says it in 5 words (6cc39bd, comment 18).
+  const compact = useCompact()
+  const ban = (icon: string, title: string, meta: string, line: ReactNode, label: string, act: () => void) => <div className="d-banner ovban"><Icon name={icon} size={14} />
+    {compact ? <span className="tx"><b>{title}</b><small>{meta}</small></span> : <span>{line}</span>}
+    <span className="sp" /><button className="d-btn primary" aria-label={label} onClick={act}>{compact ? label.split(' ')[0] === 'Make' ? 'Make tokens' : label.split(' ')[0] : label}</button></div>
+  const colorsTitle = plural(cc.length, 'color') + ' ' + (cc.length === 1 ? 'isn’t a token' : 'aren’t tokens') + ' yet'
+  const banner = to || empty ? null : waiting ? ban('circle-dashed', waiting.title, 'Pending change · by ' + authorName(waiting) + ', ' + ago(waiting.created),
+      <><b>{waiting.title}</b> is waiting for your review · by {authorName(waiting)}, {ago(waiting.created)}</>, 'Review change', () => onReview(waiting.id))
+    : onMake && cc.length > 0 ? ban('palette', colorsTitle, 'Used ' + plural(ccUses, 'time'), <><b>{colorsTitle}</b> · used {plural(ccUses, 'time')}</>, 'Make tokens from them', onMake) : null
   const decided = workspace.proposals.filter(item => item.status !== 'pending').sort((x, y) => (y.decided ?? y.created).localeCompare(x.decided ?? x.created))[0]
   const latest = to || empty || !decided ? null : <a className="ovlcb" href={href({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: decided.id })}>
     <span className="ov-av">{authorName(decided).slice(0, 1).toUpperCase()}</span><span className="ov-who">{authorName(decided)}</span><b>{decided.title}</b><span className="ov-st">{statusOf(workspace.proposals, decided).label}</span><span className="ov-sp" />
@@ -398,7 +422,7 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
     {/* sc-overview: a card per area; Screens last, once there is a capture */}
     <div className={cx('ovg2', !to && !grid && 'ovm')}>{cards.map(area => <a className="ovk" key={area} href={link(area)}>
       <div className="t">{empty ? <span className="ove"><Icon name={emptyIcon[area]} size={22} /><em>Nothing yet</em></span> : spec[area]}</div><b>{areas[area].title}{warn(area)}</b><small>{summary(area)}</small></a>)}
-      {screens && !to && <a className="ovk" href={href({ page: 'project', id: repo.id, area: 'screens' })}><div className="t ovs-shot"><img src={screens.src} alt="" /></div><b>Screens</b><small>{screens.line}</small></a>}</div>
+      {screens && !to && <a className="ovk" href={href({ page: 'project', id: repo.id, area: 'screens' })}><div className="t"><ScreensTile /></div><b>Screens</b><small>{screens.line}</small></a>}</div>
     {/* On a phone the Areas are list rows, as Needs you (build questions 16 Dec 21:10, tools/phone_overview_list.py) */}
     {!to && !grid && <div className="pfl ovn ova">{cards.map(area => <div className="pfw" key={area}><a className="pf" href={link(area)}><span className="pi"><Icon name={emptyIcon[area] ?? 'dots-three'} size={14} /></span><b>{areas[area].title}</b><small>{summary(area)}</small><span className="tr">{warn(area)}<Icon name="caret-right" size={14} /></span></a></div>)}
       {screens && <div className="pfw"><a className="pf" href={href({ page: 'project', id: repo.id, area: 'screens' })}><span className="pi"><Icon name="app-window" size={14} /></span><b>Screens</b><small>{screens.line}</small><span className="tr"><Icon name="caret-right" size={14} /></span></a></div>}</div>}

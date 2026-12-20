@@ -338,8 +338,6 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 .d-dialog .bzv { display: grid; gap: var(--space-2); }
 
 /* The Overview's Screens card (build questions 16 Dec 21:05, tools/overview_screens.py): the first capture, rising from the tile's foot */
-.ovk .t.ovs-shot { overflow: hidden; place-items: end center; padding: var(--space-4) var(--space-4) 0; }
-.ovk .t.ovs-shot img { width: 80%; display: block; border-radius: 6px 6px 0 0; box-shadow: 0 0 0 1px var(--black-a8), 0 2px 8px #00000014; }
 /* On a phone the Areas are list rows, as Needs you (build questions 16 Dec 21:10, tools/phone_overview_list.py) */
 .pfl.ova { display: none; }
 .phone .pfl.ova { display: grid; } .phone .ovg2.ovm { display: none; }

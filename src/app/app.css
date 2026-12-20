@@ -530,3 +530,65 @@ main.apage>.home:not(.lib){margin:auto;padding-bottom:64px}
 .ovlcb .ov-st, .ovlcb .ov-ag { flex: none; } .ovlcb .ov-sp { flex: 1; }
 .ovlcb .ov-all { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font: var(--type-label-strong); flex: none; }
 .phone .ovlcb .ov-st, .phone .ovlcb .ov-ag, .phone .ovlcb .ov-who { display: none; }
+
+/* Overview tiles in Vercel Geist's grammar (sc-overview-tiles version 7, card 20 Dec): hairlines, dashed construction
+   lines, the real value drawn precisely, color only where the content is color. Classes are og-, so they meet nothing else. */
+.og { --dl: 1px dashed var(--line-2, var(--line)); display: grid; place-items: center; font: var(--type-label); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.og em { font-style: normal; }
+.og-pills { display: flex; gap: 6px; }
+.og-pills i { width: 20px; height: 78px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); display: grid; place-items: center; }
+.og-pills i:before { content: ""; width: 6px; height: 58px; border-radius: 3px; background: var(--c); }
+.og-cells { display: grid; place-items: stretch; grid-template-columns: 1fr 1fr; width: 216px; border: var(--dl); border-radius: 6px; }
+.og-cells > span { height: 44px; display: grid; place-items: center; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-2); min-width: 0; }
+.og-cells > span:nth-child(2n) { border-left: var(--dl); } .og-cells > span:nth-child(n+3) { border-top: var(--dl); }
+.og-cells > span:only-child { grid-column: 1 / -1; }
+.og-space { display: grid; gap: 6px; padding: 6px 0; }
+.og-space span { display: grid; grid-template-columns: 72px 28px; gap: 10px; align-items: center; }
+.og-space i { height: 8px; border-radius: 2px; background: var(--ink-2); box-shadow: 0 0 0 3px var(--window); }
+.og-mo { gap: 8px; } .og-mo svg { display: block; }
+.og-mo .og-ax { width: 176px; position: relative; height: 14px; border-top: 1px solid var(--line); }
+.og-mo .og-ax em { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap; }
+.og-mo .og-ax em:before { content: ""; position: absolute; left: 50%; top: -8px; height: 6px; border-left: 1px solid var(--ink-3); }
+.og-mo .og-ax em:last-child { transform: translateX(-100%); } .og-mo .og-ax em:last-child:before { left: auto; right: 0; }
+.og-ly { gap: 8px; }
+.og-ly .og-pg { width: 192px; height: 84px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; padding: 0 10px; box-sizing: border-box; }
+.og-ly .og-pg i { background: var(--ink); opacity: .06; }
+.og-ly .og-bp { display: flex; gap: 14px; }
+.og-rd { display: flex; gap: 18px; }
+.og-rd span { display: grid; gap: 8px; justify-items: center; }
+.og-rd u { position: relative; width: 52px; height: 52px; display: block; }
+.og-rd u:before { content: ""; position: absolute; inset: 0; border-top: var(--dl); border-right: var(--dl); }
+.og-rd u:after { content: ""; position: absolute; inset: 0; border-top: 1.5px solid var(--ink); border-right: 1.5px solid var(--ink); border-top-right-radius: var(--r); }
+.ovk .t:has(> .og-el) { overflow: hidden; }
+.og-el i { width: 108px; height: 64px; border-radius: 8px; background: var(--page); box-shadow: var(--sh); outline: 1px dashed var(--line); outline-offset: 10px; }
+.og-zi { position: relative; width: 176px; height: 100px; display: block; }
+.og-zi i { position: absolute; width: 104px; height: 56px; border-radius: 8px; background: var(--window); box-shadow: inset 0 0 0 1px var(--line); padding: 6px 8px; box-sizing: border-box; font-style: normal; }
+.og-zi i:last-child { box-shadow: inset 0 0 0 1px var(--ink-3); color: var(--ink); }
+.og-op { display: flex; gap: 14px; }
+.og-op span { display: grid; gap: 8px; justify-items: center; }
+.og-op i { width: 22px; height: 64px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line); display: grid; place-items: center; }
+.og-op i:before { content: ""; width: 6px; height: 44px; border-radius: 3px; background: var(--ink); opacity: var(--o); }
+.og-cells.og-vals > span { height: 50px; display: grid; align-content: center; justify-items: center; gap: 2px; }
+.og-cells.og-vals strong { font: var(--type-label-strong); color: var(--ink); display: flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.og-cells.og-vals strong i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); flex: none; }
+.og-cells.og-vals small { font: var(--type-label); color: var(--ink-3); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.og-cp { display: grid; gap: 8px; justify-items: start; }
+.og-cp .og-r { display: flex; gap: 8px; }
+.og-cp .og-cmd { height: 30px; padding: 0 10px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); display: flex; align-items: center; }
+.og-cp .og-btn { height: 30px; padding: 0 12px; border-radius: 6px; display: flex; align-items: center; font: var(--type-label-strong); }
+.og-cp .og-fld { height: 30px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); display: flex; overflow: hidden; }
+.og-cp .og-fld span { padding: 0 10px; display: flex; align-items: center; } .og-cp .og-fld span + span { border-left: 1px solid var(--line); color: var(--ink-4, var(--ink-3)); width: 64px; }
+.og-gl { width: 216px; display: grid; place-items: stretch; }
+.og-gl > span { height: 28px; display: flex; align-items: center; gap: 12px; color: var(--ink-2); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.og-gl > span + span { border-top: var(--dl); }
+.og-gl em { width: 16px; flex: none; color: var(--ink-3); }
+.og-sc { position: relative; width: 168px; height: 104px; display: block; }
+.og-sc > i { position: absolute; inset: 0; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); background: var(--window); transform: translate(8px, -6px); opacity: .7; }
+.og-sc > span { position: absolute; inset: 0; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--ink-3); background: var(--window); display: grid; grid-template-columns: 34px 1fr; overflow: hidden; }
+.og-sc nav { border-right: 1px solid var(--line); padding: 10px 8px; display: grid; align-content: start; gap: 6px; }
+.og-sc nav b { height: 4px; border-radius: 2px; background: var(--line); } .og-sc nav b:first-child { background: var(--ink-3); }
+.og-sc main { padding: 10px; display: grid; align-content: start; gap: 8px; }
+.og-sc main b { height: 6px; width: 46%; border-radius: 2px; background: var(--ink-3); }
+.og-sc main u { height: 3px; width: 72%; border-radius: 2px; background: var(--line); }
+.og-sc main s { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 2px; }
+.og-sc main s i { height: 30px; border-radius: 4px; border: var(--dl); }

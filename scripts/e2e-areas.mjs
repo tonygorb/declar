@@ -135,6 +135,20 @@ try {
       const bare = repo('flat-bare-' + asked), bf = join(bare, '.declar/system.json'), bs = JSON.parse(readFileSync(bf, 'utf8'))
       writeFileSync(bf, JSON.stringify(bs))
       const eid = (await post(url, '/api/workspace/open', { path: bare })).repo.id
+      // A project with every tile filled, and Other's long names (sc-overview-tiles)
+      const tp = repo('tiles-' + asked), tf = join(tp, '.declar/system.json'), ts = JSON.parse(readFileSync(tf, 'utf8'))
+      Object.assign(ts.tokens, { 'layout.breakpoint.sm': px(640), 'layout.breakpoint.md': px(768), 'layout.breakpoint.lg': px(1024), 'layout.breakpoint.xl': px(1280), 'layout.columns': num(12),
+        'z-index.dropdown': num(10), 'z-index.modal': num(40), 'z-index.toast': num(50), 'opacity.faint': num(0.1), 'opacity.half': num(0.5), 'opacity.full': num(1),
+        'duration.base': { type: 'duration', value: { value: 300, unit: 'ms' }, description: '' }, 'easing.out': { type: 'cubicBezier', value: [0, 0, 0.2, 1], description: '' },
+        'Typography-Primitives.Line-height-primitives-for-headings-and-display.01': num(1.1), 'Typography-Primitives.Line-height-primitives-for-headings-and-display.02': num(1.2), 'Brand-Legacy.Scale-01': num(12) })
+      writeFileSync(tf, JSON.stringify(ts)); commitSystem(tp)
+      const tid = (await post(url, '/api/workspace/open', { path: tp })).repo.id
+      const tileReport = () => page.locator('.ovg2 .ovk').evaluateAll(ks => ks.map(k => {
+        const t = k.querySelector('.t'), r = t.getBoundingClientRect(), all = [...t.querySelectorAll('*')]
+        const out = all.filter(e => { const q = e.getBoundingClientRect(); return q.width > 0 && (q.left < r.left - 1 || q.right > r.right + 1 || q.top < r.top - 1 || q.bottom > r.bottom + 1) }).length
+        const wraps = all.filter(e => ['EM', 'B', 'SMALL'].includes(e.tagName) && e.getClientRects().length > 1).length
+        return { name: k.querySelector(':scope > b').firstChild.textContent, w: Math.round(r.width), kind: t.querySelector('[data-tile]')?.dataset.tile ?? (t.querySelector('.ove') ? 'empty' : 'drawn'), out, wraps }
+      }))
       const read = () => page.evaluate(() => ({ head: document.querySelector('.d-ph p')?.textContent,
         tables: [...document.querySelectorAll('.flat .pt')].map(t => [...t.querySelectorAll('.gh > span')].map(s => s.textContent).join('/') + ': ' + [...t.querySelectorAll('.tr')].map(r => [...r.children].filter(c => !c.classList.contains('rowmore') && c.tagName !== 'DIV').map(c => c.textContent).join('=')).join(', ')),
         end: (v => v && getComputedStyle(v).justifySelf)(document.querySelector('.flat .pt .tr > .m')),
@@ -187,6 +201,22 @@ try {
         const at3 = cards.findIndex(c => c.startsWith('Motion'))
         // Every area a tile, an empty one with its empty tile (sc-overview-repo, card 20 Dec 12:50Z)
         expect(cards.slice(at3 + 1, at3 + 4).join('|') === 'Layout:0 tokens:No tokens yet|Z-index:0 tokens:No tokens yet|Opacity:0 tokens:No tokens yet', at('sc-overview: three empty cards after Motion, ' + JSON.stringify(cards)))
+        step = 'sc-overview-tiles'
+        // Every tile draws its area's values (sc-overview-tiles, 20 Dec: "some preview cards look good and correct while some
+        // others are empty or completely broken"): nothing leaves its tile, no label wraps, and a filled area never falls back to its icon
+        await page.goto(url + '/#/p/' + tid + '/overview'); await page.locator('.ovk [data-tile="other"]').waitFor()
+        const tiles = await tileReport()
+        const kinds = Object.fromEntries(tiles.map(t => [t.name, t.kind]))
+        expect(kinds.Layout === 'layout' && kinds['Z-index'] === 'z-index' && kinds.Opacity === 'opacity' && kinds.Motion === 'motion' && kinds.Other === 'other', at('sc-overview-tiles: every filled area draws its values, ' + JSON.stringify(kinds)))
+        expect(new Set(tiles.map(t => t.w)).size === 1, at('sc-overview-tiles: every tile fills its column, ' + JSON.stringify(tiles.map(t => t.name + ' ' + t.w))))
+        expect(tiles.every(t => !t.out && !t.wraps), at('sc-overview-tiles: a tile keeps its drawing inside and its labels on one line, ' + JSON.stringify(tiles.filter(t => t.out || t.wraps))))
+        // Version 7 (Geist's grammar, card 20 Dec): each specimen labeled with its real value; Motion's curve is the system's first easing (here easing.linear)
+        const labels = await page.locator('[data-tile]').evaluateAll(ts => ts.filter(t => ['motion', 'layout', 'z-index', 'opacity'].includes(t.dataset.tile)).map(t => t.dataset.tile + ':' + [...t.querySelectorAll('em, i')].map(e => e.textContent).filter(Boolean).join(',')))
+        const curve = await page.locator('[data-tile="motion"] svg > path').getAttribute('d')
+        expect(labels.join('|') === 'motion:300ms|layout:640,768,1024,1280|z-index:10,40,50|opacity:0.1,0.5,1' && curve === 'M1 71C1 71 175 1 175 1', at('sc-overview-tiles: every specimen says its value, ' + JSON.stringify({ labels, curve })))
+        const other = await page.locator('[data-tile="other"] small').evaluateAll(bs => bs.map(b => ({ cut: b.scrollWidth > b.clientWidth, ellipsis: getComputedStyle(b).textOverflow })).find(o => o.cut) ?? {})
+        expect(other.cut && other.ellipsis === 'ellipsis', at('sc-overview-tiles: Other cuts a long group name with an ellipsis, ' + JSON.stringify(other)))
+        await page.locator('.ovg2').screenshot({ path: join(temp, 'tiles-' + width + '.png') })
         step = 'sc-opacity-add'
         await page.goto(url + '/#/p/' + fid + '/opacity'); await page.getByText('opacity.low').first().waitFor()
         await page.getByRole('button', { name: 'Add token' }).first().click(); await dialog.waitFor()
