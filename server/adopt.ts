@@ -481,7 +481,7 @@ function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
     const errors = [...new Set(done.filter(capture => capture.marks?.http).map(capture => capture.name.replace(/, (Dark|Light)$/, '') + ' (' + capture.marks!.http + ')'))]
     run.summary = run.steps.some(step => step.text === 'Skipped screens') ? 'Screens skipped. Capture them from Preview or Screens when you’re ready.'
       : !done.length ? 'No pages were captured.'
-      : 'Captured ' + names.length + ' page' + (names.length === 1 ? '' : 's') + ': ' + names.join(', ') + '. Preview and Screens show them now.' + (errors.length ? ' ' + errors.join(', ') + (errors.length === 1 ? ' shows' : ' show') + ' an error page, not its design.' : '')
+      : 'Captured ' + names.length + ' page' + (names.length === 1 ? '' : 's') + ': ' + names.join(', ') + '. Screens shows them now.' + (errors.length ? ' ' + errors.join(', ') + (errors.length === 1 ? ' shows' : ' show') + ' an error page, not its design.' : '')
     return save(repo, run)
   }
   const thread = threads(repo).find(item => item.id === run.thread)
@@ -876,7 +876,7 @@ function captureRun(repo: Repo): ImportRun {
     messages: [{ role: 'user', text: 'Capture my app’s screens.' }] }
   const dev = devScripts(repo)[0]
   const run: ImportRun = { thread: thread.id, started: thread.created, finished: new Date().toISOString(), status: 'asking', folder: home(repo.path), captures: [], steps: [],
-    questions: [], changes: [], summary: 'I’ll capture your app’s pages so Preview and Screens show them.', source: { file: '', kind: 'css', tokens: 0, colors: 0, modes: modesOf(readSystem(repo).system) } as ImportRun['source'],
+    questions: [], changes: [], summary: 'I’ll capture your app’s pages so Screens shows them.', source: { file: '', kind: 'css', tokens: 0, colors: 0, modes: modesOf(readSystem(repo).system) } as ImportRun['source'],
     command: dev?.command, script: dev?.script, ask: dev ? 'run' : 'url', ...(dev && notInstalled(repo) ? { install: dev.manager + ' install' } : {}) }
   saveThread(repo, thread)
   return save(repo, run)

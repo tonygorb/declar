@@ -312,29 +312,6 @@ function Tile({ repo, run, item, to, state, onRetry }: { repo: string; run: Impo
   </div></div><div className="meta"><b>{item.name}</b>{item.status === 'failed' && <span className="f has">Not captured</span>}</div></div>
 }
 
-/** Preview for an app (D118, sc-std-preview, sc-phone-std-preview): its own captured screens, never the sample. Each card is a
- *  page in the first mode, what it shows (2 Labels, 2 Inputs, 1 Button) and opens that screen; pages not captured get one line.
- *  Decided overnight (20 Dec, journey sims round 1): an app with no captures yet says so and offers Capture screens, which asks
- *  before it runs anything, as Screens' Capture again does (D031). */
-export function appPreview(repo: string, state: ImportState, onCapture: () => void): { line: string; body: ReactNode } {
-  const { run } = state
-  const done = (run?.captures ?? []).filter(c => c.status === 'done' && c.file)
-  const mode = done[0]?.mode
-  const shown = done.filter(c => c.mode === mode)
-  const failed = (run?.captures ?? []).filter(c => c.status === 'failed' && (!mode || c.mode === mode))
-  const where = run?.url ? new URL(run.url).host : ''
-  if (!run || (!shown.length && !busy(run))) return { line: 'Your app’s own screens', body: <Empty icon="app-window" text="No screens captured yet. Declar starts your app with its dev script, opens each page and shows it here. It asks before it runs anything."
-    action="Capture screens" onAction={onCapture} /> }
-  if (!shown.length) return { line: captureLine(run), body: null }
-  const summary = (c: Capture) => [...(c.marks?.components ?? [])].sort((a, b) => b.count - a.count).map(item => plural(item.count, item.name)).join(', ')
-  const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1).replace(/\.$/, '')
-  return { line: ['Your app’s own screens', mode, where && 'captured from ' + where].filter(Boolean).join(' · '),
-    body: <div data-apv="">
-      <div className="ovg2">{shown.map(c => <a key={c.id} className="ovk" href={href({ page: 'project', id: repo, area: 'screens', view: c.id })}>
-        <div className="t"><img src={captureSrc(repo, c, run)} alt={c.name} /></div><b>{c.name}</b><small>{[c.marks?.http ? 'Error page · ' + c.marks.http : summary(c), where + c.path].filter(Boolean).join(' · ')}</small></a>)}</div>
-      {failed.length > 0 && <p data-apv-f="">{failed.map(c => c.name + ' couldn’t be captured' + (c.error ? ': ' + lower(c.error) : '')).join('. ') + '.'}</p>}
-    </div> }
-}
 
 export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAnswer }: { workspace: Workspace; state: ImportState; checks?: string; onImport: () => void; onAgain: (behind?: boolean) => unknown
   /** The conversation is folded away: the question waits there, so the stage offers to open it (journey sims round 1, S4) */ onAnswer?: () => void }) {

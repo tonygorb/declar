@@ -1,7 +1,7 @@
 // Preview (sc-preview, -tablet, -few, -empty, sc-phone-preview; build questions 17 Dec 10:15 to 13:10): one canvas of sample
 // parts drawn only with the project's tokens, through --p-* variables set on the stage. Which token fills each part is the
 // role rule in preview-roles.ts; a role with no token uses Declar's own, so it follows Declar's appearance.
-import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { modesOf, type System } from '../../shared/system.ts'
 import { href, type Area } from './route.ts'
 import { PageHead, cx } from './shell.tsx'
@@ -75,16 +75,7 @@ const rows: [string, ColorRole[]][] = [['Page', ['canvas']], ['Cards and fields'
   ['Lines', ['line']], ['Primary', ['primary']], ['On primary', ['on']], ['Selected', ['soft', 'atext']], ['Success · Danger', ['ok', 'bad']]]
 const own = 'Declar’s default'
 
-/** Preview: an app shows its own captured screens (D118, sc-std-preview); the sample is only for a system with no app */
-export function PreviewPage({ app, ...rest }: { system: System; compact: boolean; id: string; app?: { line: string; body: ReactNode } }) {
-  if (!app) return <SamplePreview {...rest} />
-  return <>
-    {rest.compact ? <div className="d-ph"><div className="row"><h1>Preview</h1></div><p>{app.line}</p></div> : <PageHead title="Preview" line={app.line} />}
-    <div className="body">{app.body}</div>
-  </>
-}
-
-function SamplePreview({ system, compact, id }: { system: System; compact: boolean; id: string }) {
+export function PreviewPage({ system, compact, id }: { system: System; compact: boolean; id: string }) {
   const roles = useMemo(() => previewRoles(system), [system])
   const modes = modesOf(system)
   const appearance = useAppearance()

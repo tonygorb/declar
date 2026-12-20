@@ -152,16 +152,3 @@ html[data-theme="dark"] [data-uses] [data-x~=tk] i{background:var(--d);box-shado
 [data-st] [data-x~=tb] [data-x~=r]:has(input:checked):not([data-x~=h]){background:var(--p-hover)}
 /* a card whose fill equals the page in the shown mode takes the Lines token as a 1px outline (14:50, sc-preview-flat) */
 [data-st][data-flat] :is([data-x~=c],[data-x~=al]){box-shadow:inset 0 0 0 1px var(--p-line)}
-
-/* An app's own screens (D118, sc-std-preview, sc-phone-std-preview): two columns of captures at 16:10, the top of each page,
-   one column on a phone; the pages not captured in one line under them */
-[data-apv] .ovg2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6) var(--space-4); }
-[data-apv] .ovk { display: grid; gap: var(--space-0-5); align-content: start; min-width: 0; }
-[data-apv] .ovk b { font: var(--type-body-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-[data-apv] .ovk small { font: var(--type-label); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-[data-apv] a.ovk { color: inherit; text-decoration: none; }
-[data-apv] .ovk .t { display: block; overflow: hidden; border-radius: var(--r-object); background: var(--window); margin-bottom: var(--space-2-5); height: auto; aspect-ratio: 16 / 10; padding: 0; box-shadow: inset 0 0 0 1px var(--black-a8); }
-[data-apv] .ovk .t img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
-[data-apv] a.ovk:focus-visible { outline: none; } [data-apv] a.ovk:focus-visible .t { box-shadow: var(--focus); }
-[data-apv-f] { font: var(--type-label); color: var(--ink-3); margin: var(--space-6) 0 0; }
-@media (max-width: 767px) { [data-apv] .ovg2 { grid-template-columns: minmax(0, 1fr); } }

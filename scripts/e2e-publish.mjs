@@ -133,8 +133,11 @@ try {
   expect(status === 'Pending · 1 line of code · by Declar, just now', 'Status line rule: the redraft reads “' + status + '”')
   await shot('publish-redrafted')
   await page.locator('main').getByRole('button', { name: 'Apply change' }).first().click()
-  await page.waitForTimeout(2000)
-  const line51 = readFileSync(join(conflict.app, 'src/styles.css'), 'utf8').split('\n')[50]
+  // Applied when the file says so, not after a fixed wait: on a busy machine Apply takes longer than 2s
+  const readLine51 = () => readFileSync(join(conflict.app, 'src/styles.css'), 'utf8').split('\n')[50]
+  for (let i = 0; i < 60 && readLine51() !== 'button:focus-visible { outline: 3px solid var(--ring); }'; i++) await page.waitForTimeout(250)
+  await page.waitForTimeout(500)
+  const line51 = readLine51()
   expect(line51 === 'button:focus-visible { outline: 3px solid var(--ring); }', 'D114 Apply: line 51 reads ' + JSON.stringify(line51))
   expect(git(conflict.app, 'rev-parse', 'HEAD') === git(conflict.other, 'rev-parse', 'HEAD'), 'D114 Apply: the copy didn’t move to main')
   await page.goto(url + '/#/p/' + conflict.id + '/changes'); await page.waitForTimeout(800)

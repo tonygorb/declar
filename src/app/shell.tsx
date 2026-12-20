@@ -102,9 +102,11 @@ export function AreaBar({ id, area, view, open, onArea, right }: { id: string; a
   </div>
 }
 
-export function AreaMenu({ id, on, counts, close }: { id: string; on: Area; counts: Partial<Record<Area, number>>; close: () => void }) {
+// An app has one page for its captured screens, Screens: Preview leaves its menu and stays for a system with no app
+// (sc-area-menu-app, card 20 Dec 07:50Z)
+export function AreaMenu({ id, on, counts, close, app }: { id: string; on: Area; counts: Partial<Record<Area, number>>; close: () => void; app?: boolean }) {
   const rows: ReactNode[] = []
-  for (const group of [['overview', 'preview', 'screens', 'changes'], ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity', ...(counts.other ? ['other'] : [])], ['components', 'guidelines']] as Area[][]) {
+  for (const group of [['overview', ...(app ? [] : ['preview']), 'screens', 'changes'], ['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity', ...(counts.other ? ['other'] : [])], ['components', 'guidelines']] as Area[][]) {
     if (rows.length) rows.push(<div className="sep" key={'sep' + rows.length} />)
     for (const area of group) rows.push(<a key={area} className={cx('it', area === on && 'on')} href={href({ page: 'project', id, area })} onClick={close}>
       <span>{areas[area].title}</span><span className="sp" /><small>{counts[area] ?? ''}</small>{area === on ? <Icon name="check" size={14} /> : <span style={{ width: 14 }} />}</a>)

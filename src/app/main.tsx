@@ -13,7 +13,7 @@ import type { HomeState } from '../../server/home.ts'
 import { PreviewPage } from './preview.tsx'
 import { AreaOver, AreaPage, areaFrames, isAreaPage, useAreaUi } from './areas.tsx'
 import { Composer, Thread, engines, useConversation } from './conversation.tsx'
-import { ImportProposal, ImportThread, ScreenPage, ScreensPage, appPreview, importApi, screensCard, useImport } from './adopt.tsx'
+import { ImportProposal, ImportThread, ScreenPage, ScreensPage, importApi, screensCard, useImport } from './adopt.tsx'
 import { CodeImportDialog } from './code-import.tsx'
 import { CheckPage, CodeChange, FindingRows, shownFindings, busyNote, checkApi, isCodeChange, useCheck } from './check.tsx'
 import { readableAsk } from '../../shared/check.ts'
@@ -182,9 +182,13 @@ function App() {
     if (!boot?.onboarded || isPublic || (at !== 'welcome' && at !== 'first')) return
     history.replaceState(null, '', href({ page: 'home' })); dispatchEvent(new HashChangeEvent('hashchange'))
   }, [boot?.onboarded, route.page])
+  // Only the newest read of the workspace is shown: on a busy machine the first read of a reload can answer after a later
+  // refresh (a closed pull request read as still published, e2e publish 20 Dec)
+  const reads = useRef(0)
   const refresh = useCallback(async () => {
     if (!projectId) return
-    try { const next = await api.workspace(projectId); const now = parse(location.hash); if ('id' in now && now.id !== projectId) return; setWorkspace(next); void loadProjects() } catch (e) { setLoadError((e as Error).message) }
+    const ticket = ++reads.current
+    try { const next = await api.workspace(projectId); const now = parse(location.hash); if ('id' in now && now.id !== projectId) return; if (ticket !== reads.current) return; setWorkspace(next); void loadProjects() } catch (e) { if (ticket === reads.current) setLoadError((e as Error).message) }
   }, [projectId, loadProjects])
   // Projects opened before show at once from memory while Declar reads them again (no loading flash between places)
   const seen = useMemo(() => new Map<string, Workspace>(), [])
@@ -205,7 +209,8 @@ function App() {
     const open = known && !isPublic && !isExample(projectId) ? api.open(known.path) : api.workspace(projectId)
     // A project left before its answer came is not shown over the one opened since (a race the Add token spec hit, 20 Dec)
     let live = true
-    void open.then(next => { if (!live) return; setWorkspace(next); setLoadError(''); void loadProjects() }).catch(e => { if (live) setLoadError((e as Error).message) })
+    const ticket = ++reads.current
+    void open.then(next => { if (!live || ticket !== reads.current) return; setWorkspace(next); setLoadError(''); void loadProjects() }).catch(e => { if (live) setLoadError((e as Error).message) })
     return () => { live = false }
   }, [projectId, boot?.onboarded])
 
@@ -702,7 +707,8 @@ function App() {
         <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} onAgentAsk={isPublic ? undefined : (text, chips, images) => { setAgentAsk({ repo: workspace.repo.id, text, chips, images }); setPhoneTab('conv') }} state={isPublic ? { ...conversation, send: demoSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : ending === 'question' ? 'Answer Declar' : asksBack ? 'Or type your answer' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus}
           onMention={() => setOverlay('search')} capped={capped} onCapped={setCapped} />
       </>
-      const area = route.area
+      // An app's Preview is its Screens (sc-area-menu-app): an old link to Preview opens Screens
+      const area = route.area === 'preview' && workspace.app ? 'screens' : route.area
       const n = counts(workspace)
       const draft = draftOf(workspace)
       // An area of the draft, before Apply (sc-references-draft-color): Apply draft sits where Publish does
@@ -724,7 +730,7 @@ function App() {
       const refsRun = starting || conversation.busy && (conversation.run?.references || conversation.thread?.kind === 'references' || fromWords)
       if (fileRun) page = <>{bar}<div className="body"><ImportWorking run={fileRun} /></div></>
       else if (area === 'overview' && route.view === 'check') page = <>{bar}<CheckPage key={checkArea ?? 'All'} initialArea={checkArea} workspace={workspace} state={checker} onCheck={askCheck} agentBusy={conversation.busy} onReview={review} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} /></>
-      else if (area === 'preview') page = <>{bar}<PreviewPage system={workspace.system} compact={compact} id={workspace.repo.id} app={workspace.app ? appPreview(workspace.repo.id, imports, () => { go({ page: 'project', id: workspace.repo.id, area: 'screens' }); void captureScreens() }) : undefined} /></>
+      else if (area === 'preview') page = <>{bar}<PreviewPage system={workspace.system} compact={compact} id={workspace.repo.id} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label} onRedo={redo} redoing={redoing === route.view}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)}
           onAnswer={folded && !convOpen ? () => { if (imports.run) conversation.open(imports.run.thread); captureOpened.current = true; setConvOpen(true); setPhoneTab('conv') } : undefined}
@@ -787,7 +793,7 @@ function App() {
       if (compact && lib && area === 'overview' && !watch.problem) page = <>{page}<ChangeBar label="Library actions">{publish}</ChangeBar></>
       page = <OpenCheck.Provider value={openCheck}><Notices repoId={workspace.repo.id} watch={watch} onReload={() => refresh()} />{page}</OpenCheck.Provider>
       const projectOver = <>
-        {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} /></div>}
+        {overlay === 'area' && <div style={{ position: 'absolute', left: 442, top: 44, zIndex: 5 }} className="area-pop"><AreaMenu id={workspace.repo.id} on={area} counts={n} close={close} app={!!workspace.app} /></div>}
         {/* One menu, two triggers, each with its own open state (13 Dec 21:21): only the one that opened it shows pressed */}
         {(overlay === 'project-menu' || overlay === 'project-menu-page') && <ProjectMenu onDuplicate={lib ? () => { setDuplicating(lib); setOverlay('duplicate') } : undefined} close={close} onRename={() => setOverlay('rename')} onSettings={() => setOverlay('settings')} onReveal={() => void api.reveal(workspace.repo.id)} onExport={() => setOverlay('export')}
           onConnect={homeInfo?.standalone && !lib ? () => setOverlay('connect-app') : undefined}
