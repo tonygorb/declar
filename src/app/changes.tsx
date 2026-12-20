@@ -291,7 +291,9 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const asks = proposal.origin?.kind === 'color-roles' && proposal.status === 'pending' ? proposal.origin.questions.length : 0
   const off = stale || asks > 0
   const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button></>
-    : applied ? (proposal.published?.state === 'merged' ? undefined : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>)
+    // Published: the pull request is one click away, where the person's reviewer sees it (journey sims round 2: "PR #1" was plain text)
+    : applied ? (proposal.published?.state === 'merged' && !proposal.published.url ? undefined : <>{proposal.published?.url && <a className="d-btn" href={proposal.published.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a>}
+      {proposal.published?.state === 'merged' ? null : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>}</>)
     : <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
   const bar = compact && proposal.status !== 'rejected' && !!acts
   // Revert in the bar reads as the frame draws it, a word with no icon, beside Publish (sc-phone-change-applied)
