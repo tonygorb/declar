@@ -730,6 +730,17 @@ export function noteReason(repo: Repo, id: string, text: string) {
 }
 /** D132 (ah-rule-guideline): Save as a rule saves at once, the tap is the yes. The rule is a guideline, added as an applied change
  *  (Changes shows it, Revert undoes it), and the conversation says so with the saved card and its Undo. */
+/** A rule saved or undone touches only Guidelines, so a token draft made before it stays current: its base moves with it
+ *  (test round 8, Ravi: Save as a rule turned his pending draft "Out of date") */
+function keepDraftsCurrent(repo: Repo, from: string) {
+  const to = readSystem(repo).revision
+  if (to === from) return
+  withLock(area(repo, 'system.lock'), () => {
+    const list = proposals(repo)
+    if (!list.some(item => item.status === 'pending' && item.base === from)) return
+    write(area(repo, 'proposals.json'), list.map(item => item.status === 'pending' && item.base === from && !item.changes.some(change => change.kind === 'guideline') ? { ...item, base: to } : item))
+  })
+}
 export function saveRule(repo: Repo, threadId: string, index: number, author: string) {
   const thread = threads(repo).find(t => t.id === threadId)
   const rule = thread?.messages[index]?.rule
@@ -739,8 +750,10 @@ export function saveRule(repo: Repo, threadId: string, index: number, author: st
   const base = rule.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'rule'
   let id = base
   for (let n = 2; id in taken; n++) id = base + '-' + n
+  const from = readSystem(repo).revision
   const draft = draftProposal(repo, { title: rule.name, rationale: rule.body, changes: [{ kind: 'guideline', id, value: { name: rule.name, body: rule.body } }] }, author)
   decideProposal(repo, draft.id, 'apply')
+  keepDraftsCurrent(repo, from)
   const messages = thread.messages.map((m, i) => i === index ? { ...m, rule: { ...rule, state: 'saved' as const } } : m.next ? { ...m, next: undefined } : m)
   saveThread(repo, { ...thread, messages: [...messages, { role: 'user', text: 'Save as a rule' }, { role: 'assistant', text: 'Saved as a rule.', savedRule: { change: draft.id, name: rule.name }, seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), at: new Date().toISOString() }] })
   return workspace(repo)
@@ -759,8 +772,10 @@ export function undoRule(repo: Repo, threadId: string, index: number) {
   const thread = threads(repo).find(t => t.id === threadId)
   const saved = thread?.messages[index]?.savedRule
   if (!thread || !saved) throw new Error('This rule is gone.')
+  const from = readSystem(repo).revision
   const revert = draftRevert(repo, saved.change, 'Declar')
   decideProposal(repo, revert.id, 'apply')
+  keepDraftsCurrent(repo, from)
   const after = threads(repo).find(t => t.id === threadId) ?? thread
   saveThread(repo, { ...after, messages: [...after.messages, { role: 'assistant', text: 'Undone. The rule is out of Guidelines.', at: new Date().toISOString() }] })
   return workspace(repo)

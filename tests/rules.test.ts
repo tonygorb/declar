@@ -75,3 +75,26 @@ test('Not now: the offer’s buttons go, nothing saved', () => {
   assert.equal(store.threads(repo).find(item => item.id === thread)!.messages[0].rule?.state, 'dismissed')
   assert.equal(store.workspace(repo).proposals.length, count)
 })
+
+// Test round 8, Ravi: saving a rule turned his pending color draft "Out of date"; a rule touches only Guidelines
+test('Save as a rule and its Undo leave a pending token draft current', () => {
+  const path = join(root, 'current')
+  mkdirSync(path)
+  execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
+  const repo = store.getRepo(path)
+  store.initSystem(repo, { mode: 'starter' })
+  const id = Object.keys(store.readSystem(repo).system.tokens).find(key => store.readSystem(repo).system.tokens[key].type === 'color')!
+  const token = store.readSystem(repo).system.tokens[id]
+  const draft = store.draftProposal(repo, { title: 'Calmer', rationale: 'Calmer.', changes: [{ kind: 'token', id, value: { ...token, value: { colorSpace: 'srgb', components: [0.5, 0.5, 0.5] } } }] }, 'Declar')
+  const t2 = '0c6f1a2b-3d4e-4f50-8a9b-1c2d3e4f5a6b'
+  store.saveThread(repo, { id: t2, title: 'Rule', provider: 'claude', created: new Date().toISOString(), messages: [
+    { role: 'user', text: 'Keep it calm.' }, { role: 'assistant', text: 'Got it.', rule: { name: 'Calm', body: 'Keep it calm.' } }] })
+  store.saveRule(repo, t2, 1, 'Declar')
+  const current = () => store.workspace(repo).proposals.find(item => item.id === draft.id)!.base === store.readSystem(repo).revision
+  assert.ok(current(), 'current after Save as a rule')
+  const saved = store.threads(repo).find(t => t.id === t2)!.messages.findIndex(m => m.savedRule)
+  store.undoRule(repo, t2, saved)
+  assert.ok(current(), 'current after Undo')
+  store.decideProposal(repo, draft.id, 'apply')
+  assert.equal(store.workspace(repo).proposals.find(item => item.id === draft.id)?.status, 'applied')
+})
