@@ -139,7 +139,7 @@ function revert(state: DemoState, id: string) {
   const thread = state.threads.find(t => t.messages.some(m => m.proposals?.includes(id)))
   if (thread) {
     const rows = describe(ws.system, made).filter(row => row.kind !== 'code')
-    const text = 'Drafted the opposite change' + (rows.length ? ': ' + rows.map(row => row.name + ', ' + row.what).join('; ') : '') + '. It waits for your review like any other.'
+    const text = 'Drafted the opposite change' + (rows.length ? ': ' + rows.slice(0, 3).map(row => row.name + ', ' + row.what).join('; ') + (rows.length > 3 ? '; and ' + (rows.length - 3) + ' more on its page' : '') : '') + '. It waits for your review like any other.'
     thread.messages = [...thread.messages.map(m => m.next ? { ...m, next: undefined } : m), { role: 'user', text: 'Revert “' + item.title + '”.' }, { role: 'assistant', text, proposals: [made.id] }]
   }
   saveState(state)
