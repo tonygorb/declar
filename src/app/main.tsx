@@ -293,6 +293,14 @@ function App() {
   const account = boot ? { name: profile.name || (gh?.account ? '@' + gh.account : ''), photo: profile.photo || gh?.avatar } : undefined
   const compact = useCompact()
   const folded = useFolded()
+  // A phone that turns or unfolds keeps what you were looking at: the conversation stays open, the page stays the page (test round
+  // 9, Yuki: turning closed the chat, folding a change's page landed in the conversation)
+  const shape = useRef(compact)
+  useEffect(() => {
+    if (shape.current === compact) return
+    shape.current = compact
+    if (compact) setPhoneTab(convOpen ? 'conv' : 'page'); else if (phoneTab === 'conv') setConvOpen(true)
+  }, [compact])
   // The rail's conversation button shows a dot when Declar has said something new while the conversation is folded away (design: Rail, D041)
   const said = conversation.list.reduce((n, t) => n + t.messages.length, 0) + (workspace?.proposals.length ?? 0)
   const [saidSeen, setSaidSeen] = useState<Record<string, number>>({})
@@ -748,7 +756,7 @@ function App() {
           </>
           : <Thread state={startRun && start?.repo === workspace.repo.id ? { ...conversation, thread: undefined, last: undefined, busy: true, run: startRun } : ending === 'question' ? quiet(conversation) : conversation} failed={failedLine ? { line: failedLine, retry: tryAgain } : undefined} workspace={workspace} shown={entry?.id} opener={startRun && start?.repo === workspace.repo.id ? undefined : first} onReview={review} onReject={id => void rejectInChat(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
         </Conversation>
-        <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} onAgentAsk={isPublic ? undefined : (text, chips, images) => { setAgentAsk({ repo: workspace.repo.id, text, chips, images }); setPhoneTab('conv') }} state={isPublic ? { ...conversation, send: demoSend } : blank && !workspace.initialized && !conversation.thread ? { ...conversation, send: describeSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : conversation.reasonFor ? 'What was wrong? Optional' : ending === 'question' ? 'Answer Declar' : asksBack ? 'Or type your answer' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus}
+        <Composer key={workspace.repo.id} box={workspace.repo.id} noAgent={profile.noAgent && !isPublic} onAgent={setProvider} onAgentAsk={isPublic ? undefined : (text, chips, images) => { setAgentAsk({ repo: workspace.repo.id, text, chips, images }); setPhoneTab('conv') }} state={isPublic ? { ...conversation, send: demoSend } : blank && !workspace.initialized && !conversation.thread ? { ...conversation, send: describeSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : conversation.reasonFor ? 'What was wrong? Optional' : ending === 'question' ? 'Answer Declar' : asksBack ? 'Or type your answer' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus}
           onMention={() => setOverlay('search')} capped={capped} onCapped={setCapped} />
       </>
       // An app's Preview is its Screens (sc-area-menu-app): an old link to Preview opens Screens

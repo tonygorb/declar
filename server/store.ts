@@ -800,7 +800,14 @@ export function draftRevert(repo: Repo, id: string, author: string) {
   if (open) return open
   // Undone already: nothing left to revert (sc-change-reverted; journey sims round 5, Maya reverted one change twice)
   if (proposals(repo).some(p => p.revertOf === id && p.status === 'applied')) throw new Error('This change was already reverted.')
-  const draft = draftProposal(repo, revertDraft(item), author)
+  let draft: Proposal
+  try { draft = draftProposal(repo, revertDraft(item), author) } catch (error) {
+    // A later change that touched the same place comes first; saying which one is the way out (test round 9, Kai: Revert did nothing)
+    const touched = new Set(item.changes.map(change => change.kind + ':' + change.id)), at = (p: Proposal) => p.decided ?? p.created
+    const later = proposals(repo).filter(p => p.status === 'applied' && p.id !== id && at(p) > at(item) && !proposals(repo).some(r => r.revertOf === p.id && r.status === 'applied') && !p.revertOf && p.changes.some(change => touched.has(change.kind + ':' + change.id)))
+      .sort((a, b) => at(b).localeCompare(at(a)))[0]
+    throw later ? new Error('“' + later.title + '” came after this and changed the same place. Revert that one first, then this.') : error
+  }
   const revert = updateProposalAny(repo, draft.id, next => ({ ...next, revertOf: id }))
   // The conversation that drafted the change gets the record: what was asked, and the opposite change as a card
   const thread = threads(repo).find(t => t.messages.some(m => m.proposals?.includes(id)))

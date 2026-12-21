@@ -575,7 +575,8 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
       {preview && proposal.status === 'pending' ? <><Icon name="check" size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{preview}</span></> : measured ? <><Icon name={ok ? 'check' : reverted ? 'warning' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : fixOf(proposal) || scaleOf(proposal) ? null : wrote && (workspace.system.modes?.length ?? 0) > 1 ? <span>{wroteModes.length === 1 ? (wroteModes[0] === 'Every mode' ? 'Every mode' : wroteModes[0] + ' only') : wroteModes.includes('Every mode') ? 'Every mode' : wroteModes.join(' and ')}</span> : <span>{touches(proposal)}</span>}
       <span className="sp" />
       {/* Out of date at Apply (sc-change-stale): the card says so, wherever the change is open */}
-      {proposal.status === 'pending' && note ? <span className="dim">{note}</span>
+      {/* An earlier take's card stays history once the change is decided: "Applied" sat under the green nobody applied (test round 9, Ben) */}
+      {note && (proposal.status === 'pending' || /^Replaced/.test(note)) ? <span className="dim">{note}</span>
         : proposal.status === 'pending' && proposal.base !== workspace.revision && proposal.base !== 'empty' ? <span className="d-status stale">Out of date</span>
         : proposal.status === 'pending' && !shown && !preview ? <><button className="d-btn quiet" onClick={onReject}>Reject</button><button className="d-btn primary" onClick={onReview}>Review</button></>
         : proposal.status === 'pending' ? <span className={cx('d-status', st.cls)}>{st.label}</span> : <button className={cx('d-status', st.cls)} onClick={onReview} style={{ background: 'none' }}>{st.label}</button>}

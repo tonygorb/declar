@@ -156,7 +156,7 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
   /** Keep current on a Replaces row, and its Undo (sc-library-replaces) */ onKeep?: (token: string, keep: boolean) => void
 }) {
   const compact = useCompact()
-  const [reverting, setReverting] = useState(false)
+  const [reverting, setReverting] = useState(false), [error, setError] = useState('')
   const origin = proposal.origin?.kind === 'library' ? proposal.origin : undefined
   const [data, setData] = useState<LibraryData & { entry: LibraryEntry }>()
   useEffect(() => { if (origin) void api.librarySystem(origin.id).then(setData).catch(() => undefined) }, [origin?.id])
@@ -185,11 +185,12 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
   const name = origin ? (data?.entry.name || proposal.title.replace(/^Duplicate /, '')) : proposal.title
   const decide = proposal.status === 'pending' && <><button className="d-btn danger" onClick={onReject}>Reject</button>
     <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? 'Answer the question first' : undefined} onClick={() => { if (!waiting) onApply(); else askFirst() }}>Apply change</button></>
-    || proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert && <button className="d-btn" disabled={reverting} onClick={() => { setReverting(true); void onRevert().finally(() => setReverting(false)) }}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
+    || proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert && <button className="d-btn" disabled={reverting} onClick={() => { setReverting(true); setError(''); onRevert().catch(e => setError((e as Error).message)).finally(() => setReverting(false)) }}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
   return <>
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
       <div className="row"><h1>{origin?.update ? proposal.title : 'Duplicate ' + name}</h1><div className="acts">{decide}</div></div>
       <p><span className={cx('d-status', proposal.status === 'applied' && 'applied', proposal.status === 'rejected' && 'rejected')}>{status}</span> · {origin?.update ? updateLine(origin.update) : count(ids.length + Object.keys(keptOf(proposal)).length, 'token') + (modes.length > 1 ? ' · ' + modes.length + ' themes' : '')}</p></div>
+    {error && <div className="body" style={{ paddingBottom: 0 }}><p className="d-err" role="alert">{error}</p></div>}
     {origin?.update ? <div className="body">{question}<LibraryUpdateBody system={workspace.system} update={origin.update} pending={proposal.status === 'pending'} onKeep={onKeep ?? (() => undefined)} /></div> :
     <div className="body">{question && <div id="lib-question">{question}</div>}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{data ? 'all of ' + name + ' ' + data.entry.package.split(' ').pop() + ', under its own names' : plural(groups.length, 'group') + ', all new'}</small></div>
       {data ? <Receipt workspace={workspace} proposal={proposal} entry={data.entry} />

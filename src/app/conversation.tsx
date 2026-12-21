@@ -313,7 +313,10 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
 }
 
 // Chips sit above what you type: entries you attached (up to 15). Two show; the rest fold into +N.
-export function Composer({ state, connections, placeholder, attached, setAttached, focusKey, onFiles, noAgent, onAgent, onAgentAsk, onMention, capped, onCapped }: {
+/** Unsent words, by project, for as long as the page is open */
+const typed = new Map<string, string>()
+export function Composer({ state, connections, placeholder, attached, setAttached, focusKey, onFiles, noAgent, onAgent, onAgentAsk, onMention, capped, onCapped, box }: {
+  /** Whose words the box holds: the project's id */ box?: string
   noAgent?: boolean; onAgent?: (id: Provider) => void  // D068: the agent question was skipped; sending asks for one first
   /** sc-blank-overview-agent-ask: with no agent, your message goes in the conversation and Declar asks which agent to use */
   onAgentAsk?: (text: string, chips: string[], images: NonNullable<Attached['image']>[]) => void
@@ -324,7 +327,10 @@ export function Composer({ state, connections, placeholder, attached, setAttache
   /** Mention: the @ entry picker (Search), which attaches what you pick */ onMention?: () => void
   /** An add went past the cap (D101): the warning tray says so until one is removed */ capped?: boolean; onCapped?: (capped: boolean) => void
 }) {
-  const [text, setText] = useState('')
+  // What you typed stays while the box goes away: the phone's Page tab, a phone that turns or folds, another project and back (test
+  // round 9, Yuki)
+  const [text, keep] = useState(() => typed.get(box ?? '') ?? '')
+  const setText = (value: string) => { keep(value); if (value) typed.set(box ?? '', value); else typed.delete(box ?? '') }
   const area = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)

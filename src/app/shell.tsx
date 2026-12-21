@@ -157,7 +157,8 @@ function Seg({ seg, on, onSeg }: { seg: string[]; on?: string; onSeg?: (value: s
   const [open, setOpen] = useState(false), [q, setQ] = useState('')
   const close = useCallback(() => { setOpen(false); setQ('') }, [])
   // On a phone the bar shares its row with the findings pill: three tabs, then +N (visual QA 20 Dec: the fifth tab was cut to "Publis…")
-  const max = useCompact() && seg.length > 4 ? 3 : SHOWN
+  // Between a phone and a tablet (an open foldable) four, so the bar never lies on the pill (test round 9, Yuki)
+  const narrow = useNarrow(), max = useCompact() && seg.length > 4 ? 3 : narrow && seg.length > 5 ? 4 : SHOWN
   const shown = seg.length <= max ? seg : on && seg.indexOf(on) >= max ? [...seg.slice(0, max - 1), on] : seg.slice(0, max)
   const rest = seg.filter(s => !shown.includes(s)), found = rest.filter(s => s.toLowerCase().includes(q.trim().toLowerCase()))
   const [ref, cut] = useEdgeCut<HTMLSpanElement>(seg.length)
@@ -588,6 +589,11 @@ export function useFolded() {
     return () => list.removeEventListener('change', change)
   }, [])
   return folded
+}
+const useNarrow = () => {
+  const [narrow, set] = useState(() => matchMedia('(max-width: 899px)').matches)
+  useEffect(() => { const list = matchMedia('(max-width: 899px)'), change = () => set(list.matches); list.addEventListener('change', change); return () => list.removeEventListener('change', change) }, [])
+  return narrow
 }
 export function useCompact() {
   const [compact, setCompact] = useState(() => matchMedia(compactQuery).matches)
