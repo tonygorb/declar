@@ -37,7 +37,8 @@
     "eval": "node scripts/eval-agent.ts",
     "prepack": "npm run build:local && npm run build:cli && node scripts/npm-readme.mjs swap",
     "e2e": "node scripts/e2e-run.mjs",
-    "postpack": "node scripts/npm-readme.mjs restore"
+    "postpack": "node scripts/npm-readme.mjs restore",
+    "notices": "node scripts/notices.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.27.0",
@@ -66,6 +67,19 @@
     ".declar/system.json",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "THIRD-PARTY-NOTICES.txt",
+    "TRADEMARK.md"
+  ],
+  "keywords": [
+    "design-system",
+    "design-tokens",
+    "dtcg",
+    "css-variables",
+    "figma",
+    "claude-code",
+    "codex",
+    "mcp",
+    "ai-agents"
   ]
 }
