@@ -260,8 +260,42 @@ export function applyChanges(system: System, changes: Change[]): System {
   return validateSystem(next)
 }
 
+/** A drafted value that only writes out what an alias already gives, in a mode or the base, keeps the alias: an agent that
+ *  re-sent Light as #F5F5F5 while changing Dark detached Light from Gray.100 and still said "SDS Light is unchanged" (test
+ *  round 6, Ana). The look is the same either way; the alias is what the person has. */
+export function keepAliases(system: System, changes: Change[]): Change[] {
+  const same = (a: unknown, b: unknown) => {
+    const hex = (v: unknown) => v && typeof v === 'object' && typeof (v as { hex?: unknown }).hex === 'string' ? (v as { hex: string }).hex.toLowerCase() : undefined
+    return hex(a) !== undefined ? hex(a) === hex(b) : JSON.stringify(a) === JSON.stringify(b)
+  }
+  return changes.map(change => {
+    if (change.kind !== 'token' || !change.value) return change
+    const old = Object.hasOwn(system.tokens, change.id) ? system.tokens[change.id] : undefined
+    const next = change.value as Token
+    if (!old || old.type !== next.type) return change
+    const kept = (mode: string | undefined, now: unknown) => {
+      const was = valueIn(old, mode)
+      if (!isAlias(was) || isAlias(now) || now === undefined) return undefined
+      try { return same(resolveToken(system.tokens, change.id, mode).value, now) ? was : undefined } catch { return undefined }
+    }
+    const value = kept(undefined, next.value) ?? next.value
+    let modes = next.modes ? { ...next.modes } : undefined
+    for (const mode of Object.keys(modes ?? {})) {
+      const alias = kept(mode, modes![mode])
+      if (alias === undefined) continue
+      if (old.modes && Object.hasOwn(old.modes, mode)) modes![mode] = alias
+      else delete modes![mode]
+    }
+    if (modes && !Object.keys(modes).length) modes = undefined
+    if (value === next.value && JSON.stringify(modes) === JSON.stringify(next.modes)) return change
+    const { modes: _, ...rest } = next
+    return { ...change, value: { ...rest, value, ...(modes ? { modes } : {}) } as Token }
+  })
+}
+
 export function makeProposal(draftInput: unknown, system: System, base: string, author: string): Proposal {
-  const draft = proposalInput.parse(draftInput)
+  const parsed = proposalInput.parse(draftInput)
+  const draft = { ...parsed, changes: keepAliases(system, parsed.changes) }
   applyChanges(system, draft.changes)
   return {
     ...draft, base, author, id: crypto.randomUUID(), created: new Date().toISOString(), status: 'pending',

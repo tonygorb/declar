@@ -338,7 +338,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     try {
       const opened = await api.open(path)
       keepApp({ path, picked: picked ? home(path) : undefined })
-      setRepo(opened); setScan(await api.scan(opened.repo.id)); setStart(undefined); setResult(undefined); setStep(2)
+      // Another app starts the start question over: a Figma or references step left open no longer reopens (round 6, Ana)
+      setRepo(opened); setScan(await api.scan(opened.repo.id)); setStart(undefined); setResult(undefined); if (!sent) { setAsk(undefined); setHeld([]) } setStep(2)
     // The first run never says "Git" (rev 1002): a folder that isn't a repo asks for the app's project folder, as its row does
     } catch (e) { const message = (e as Error).message; setError(/Git repository/.test(message) ? `${path.split('/').filter(Boolean).pop()} isn’t an app’s project folder. Choose the folder that holds your app’s code.` : message) } finally { setBusy(false) }
   }
@@ -354,8 +355,21 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
       setResult(await api.workspace(repo.repo.id))
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
+  // Where words change the start (D108): the Figma step, which takes only a file, and Import from code's result before it opens
+  // On the result, whose box asks about it, only words that name another start do: any other words wait for that ask's answer
+  const words = { code: 'code', blank: 'blank', library: 'library', figma: 'figma', references: 'reference' } as const
+  const named = (said: string) => (Object.keys(words) as (keyof typeof words)[]).find(w => said.toLowerCase().includes(words[w]) && (w !== 'code' || (!!repo && !!scan?.file)))
+  const changing = !busy && ((ask === 'figma' && !sent) || (step >= 3 && start === 'code' && !!repo && !!named(text)))
   const send = () => {
     if (ask === 'references' && !sent) return void sendReferences()
+    // D108: to change an answer, say so. Words at the Figma step (it takes only a file) change the start: one that names
+    // another start begins it, any other asks again; the composer was off there and Back reopened the same step (round 6, Ana)
+    // The same on Import from code's result, before it opens: "go back to Figma" was refused there too (round 6, Ana's rerun)
+    if (changing && text.trim()) {
+      const way = named(text); setText(''); setAsk(undefined); setHeld([]); setError(''); setStep(2)
+      if (way) void (repo ? begin(way) : handTo(way, starts[way].title))
+      return
+    }
     if (ways && text.trim()) { const brief = text.trim(); setText(''); return describe(brief) }
     const value = text.trim(); if (!value) return
     setText('')
@@ -535,7 +549,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   // The ways are open: words typed here are a brief for Start blank
   const ways = step === 2 && !setup && !ask && !sent && !busy && (!!repo || skipped)
   // Enter sends only when Send would: at a step that takes no words, what's typed stays in the box instead of vanishing (test round 6, Dana)
-  const sendOff = ask === 'references' && !sent ? !text.trim() && !held.length : !text.trim() || (step >= 2 && !ways)
+  const sendOff = ask === 'references' && !sent ? !text.trim() && !held.length : !text.trim() || (step >= 2 && !ways && !changing)
   const placeholder = setup || sent ? 'Ask Declar anything' : ask ? asks[ask].placeholder : ['Your name', 'Or name another agent or model', 'Or paste a folder path', 'Or describe the system you want', 'Ask about the result'][step + 1]
   return <div className="ob" style={{ position: 'relative' }} onDragOver={event => { if ((ask && !sent) || ways) event.preventDefault() }}
     onDrop={event => { if (!((ask && !sent) || ways)) return; event.preventDefault(); const list = [...event.dataTransfer.files]; if (list.length) take(list.map(file => ({ file, path: file.name }))) }}>
