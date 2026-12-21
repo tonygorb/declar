@@ -96,8 +96,11 @@ function LookSample({ look }: { look: Look }) {
       {!!look.charts?.length && <span className="lk-ch">{look.charts.map((c, i) => <i key={i} style={{ background: c, height: [60, 90, 45, 75, 100, 55, 80, 65][i % 8] + '%', borderRadius: r === '0' ? 0 : 3 }} />)}</span>}
     </div></div>
 }
+let lookMode = ''
 export function LookPreview({ workspace, proposal, applied, undone }: { workspace: Workspace; proposal: Proposal; applied: boolean; undone?: boolean }) {
-  const [mode, setMode] = useState('')
+  // The mode picked stays picked while the draft is revised or another change opens (test round 7, Nia)
+  const [mode, pick] = useState(() => lookMode)
+  const setMode = (m: string) => { lookMode = m; pick(m) }
   const preview = useMemo(() => previewOf(workspace.system, proposal, applied, mode || undefined), [workspace.system, proposal, applied, mode])
   if (!preview) return null
   const [l1, l2] = undone ? ['Before', 'After'] : applied ? ['Before', 'Now'] : ['Now', 'After']
@@ -491,6 +494,9 @@ export function codeRule(proposal: Proposal) {
 export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, shown, preview, note }: { workspace: Workspace; proposal: Proposal; onReview: () => void; onReject: () => void; onUndo: () => void; shown?: boolean
   /** A redo's draft (sc-review-redo): "Captured in a preview · back In review", reviewed on its screen, so the card says Pending */ preview?: string
   /** What the conversation says of a pending card (design 4.2): "Updating below" while a follow-up runs, "Replaced by the update below" once one is drawn under it */ note?: string }) {
+  // On a phone the open change sits behind the Conversation tab, so its card keeps Review (test round 7, Nia: after a revision
+  // the card had no Review and didn't open)
+  if (useCompact()) shown = false
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" size={16} /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div>
     <span className="sp" /><button className="d-btn on-window" onClick={onUndo}>Undo</button></div>
   const applied = proposal.status === 'applied'
