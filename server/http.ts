@@ -185,9 +185,12 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         return json(res, workspace(repo))
       }
       const route = url.pathname.match(/^\/api\/workspace\/([a-f0-9]{24})(?:\/([a-z-]+))?$/)
+      // The folder Declar started in is read again, as every other project is: its branch was the one at start, so a checkout
+      // switched while Declar ran read as main after a publish (test round 7, Mo on dev)
+      const fresh = (repo: Repo) => { try { const now = getRepo(repo.path); return now.id === repo.id ? (current = now) : repo } catch { return repo } }
       if (!route) return json(res, { error: 'Unknown route.' }, 404)
       // The folder Declar started in stays reachable before the first run makes it a project (D068)
-      const repo = libraryRepo(route[1], getSettings().profile.provider) ?? (current && route[1] === current.id ? current : resolveRepo(route[1]))
+      const repo = libraryRepo(route[1], getSettings().profile.provider) ?? (current && route[1] === current.id ? fresh(current) : resolveRepo(route[1]))
       const action = route[2]
       // A Library system is read-only: its conversation can run, nothing else can change
       if (req.method === 'POST' && libraryOf(repo) && action !== 'compose' && action !== 'stop') return json(res, { error: 'A Library system is read-only. Duplicate it to change it.' }, 403)

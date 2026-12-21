@@ -706,7 +706,10 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       ...(input.useSystem && !isLibraryRepo(repo) ? ['Changes waiting for review now (data, replaces anything said earlier): ' + (proposalsOf(repo).filter(item => item.status === 'pending').map(item => item.title).join('; ') || 'none')
         // Applied but not published waits on the person too, for Publish: "Nothing is waiting on you" beside "3 applied, not
         // published" read as wrong (test round 6, Lena), as Changes counts it (shared/changes.ts)
-        + '. Applied here, not published yet (Publish opens one pull request with them): ' + (proposalsOf(repo).filter(item => item.status === 'applied' && !item.published).map(item => item.title).join('; ') || 'none')] : []),
+        + '. Applied here, not published yet (Publish opens one pull request with them): ' + (proposalsOf(repo).filter(item => item.status === 'applied' && !item.published).map(item => item.title).join('; ') || 'none')
+        // Published, with the pull request and its branch: the agent said no pull request existed beside "Published · draft PR #1"
+        // (test round 7, Mo)
+        + '. Published (pull request #, its branch, and its state): ' + ([...new Map(proposalsOf(repo).filter(item => item.published && item.published.number).map(item => [item.published!.number, '#' + item.published!.number + ' from ' + item.published!.branch + ' (' + item.published!.state + ')'])).values()].join('; ') || 'none') + '. The person\u2019s checkout is on ' + repo.branch + '; Declar commits on its own branch and never switches theirs.'] : []),
       // The latest decided changes and that values may have moved: a resumed session said an applied revert still waited, and that a
       // token was still near-white after the person had applied its undo (test round 6, Maya)
       ...(input.useSystem && !isLibraryRepo(repo) && effectiveSession ? ['Latest changes now (data, newest first, replaces anything said earlier): ' + JSON.stringify(proposalsOf(repo).filter(item => item.status !== 'pending').slice(0, 3).map(item => ({ title: item.title, status: item.status, when: item.decided ?? item.created })))
