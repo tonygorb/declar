@@ -152,7 +152,12 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       if (!entry) throw new Error('That entry does not exist in the approved system.')
       context.onSource?.(entry.kind + ':' + entry.id)
       const usage = entry.kind === 'token' || entry.kind === 'component' ? usageOf(repo, entry.kind, entry.kind === 'component' ? system.components[entry.id]?.name ?? entry.id : entry.id) : undefined
-      return { ...entry, part: entry.kind === 'component' ? 'Components' : 'type' in entry.value ? areaOf(entry.id, entry.value) : undefined, state: 'in-system', revision, ...(usage ? { usage } : {}) }
+      // The steps that exist beside each value it points to: "line" is black.a6 / white.a6, and the agent offered white.a40, which
+      // the system doesn't have, by guessing it from black.a40 (agent eval lookup, final4)
+      const token = entry.kind === 'token' ? system.tokens[entry.id] : undefined
+      const refs = token ? [token.value, ...Object.values(token.modes ?? {})].flatMap(value => typeof value === 'string' ? [...value.matchAll(/\{([^}]+)\.[^.}]+\}/g)].map(match => match[1]) : []) : []
+      const steps = Object.fromEntries([...new Set(refs)].map(scale => [scale, Object.keys(system.tokens).filter(id => id.startsWith(scale + '.') && !id.slice(scale.length + 1).includes('.')).sort()]))
+      return { ...entry, part: entry.kind === 'component' ? 'Components' : 'type' in entry.value ? areaOf(entry.id, entry.value) : undefined, state: 'in-system', revision, ...(usage ? { usage } : {}), ...(refs.length ? { steps, stepsNote: 'The only steps that exist in each scale it points to. Name only these; any other step would be new.' } : {}) }
     }
     case 'export_system': return { revision, contents: exportSystem[toolSpecs[2].input.parse(data).format](system) }
     case 'propose_change': return propose(data)
