@@ -94,7 +94,7 @@ try {
   const phoneBar = page.locator('.d-cbar')
   expect(JSON.stringify(await phoneBar.locator('button, a').evaluateAll(els => els.map(e => e.getAttribute('aria-label') || e.textContent.trim()))) === '["More","Open on GitHub","Ready for review"]', 'sc-phone-change-published-draft: the bar holds ' + JSON.stringify(await phoneBar.locator('button, a').allInnerTexts()))
   await phoneBar.getByRole('button', { name: 'More' }).click()
-  expect(JSON.stringify(await page.locator('.d-menu .it').allInnerTexts()) === '["Revert","Copy link"]', 'sc-phone-change-published-draft: More holds ' + JSON.stringify(await page.locator('.d-menu .it').allInnerTexts()))
+  expect(JSON.stringify(await page.locator('.d-menu .it').allInnerTexts()) === '["Copy link","Revert"]', 'sc-phone-change-published-draft: More holds ' + JSON.stringify(await page.locator('.d-menu .it').allInnerTexts()))
   await page.waitForTimeout(600); await shot('d129-phone')
   await page.keyboard.press('Escape'); await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(400)
   await page.locator('.d-ph').last().getByRole('button', { name: 'Ready for review' }).click()

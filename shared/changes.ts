@@ -260,6 +260,51 @@ const firstSurface = (system: System) => {
 }
 const firstInk = (system: System) => Object.entries(system.tokens).find(([key, token]) => roleOf(key, token) === 'text')?.[0]
 
+// ---------- Preview before Apply (21 Dec 07:04; D130, sc-change-preview): a sample page painted Now and After
+// A look drafted from a description or a reference changes many colors at once, and testers could only compare it by reading
+// hsl rows (test round 6, R6-16, R6-46). Theme tools render sample components with the theme's variables before the code is
+// copied (shadcn/studio, tweakcn), and Figma's library review shows a side-by-side before and after: the same here, from the
+// roles the system names, on its own page, card, text, button, field and border
+export type Look = { page?: string; card?: string; ink?: string; muted?: string; primary?: string; onPrimary?: string; border?: string; ring?: string; radius?: string }
+// Each role's names in order of preference (shadcn has both primary and accent: the button is primary)
+const lookNames: Record<keyof Look, RegExp[]> = {
+  page: [/^(page|background|canvas)$/, /^(bg|bg[.-]default|background[.-]default|bg[.-]canvas|surface)$/],
+  card: [/^(card|window)$/, /^(popover|panel|layer|surface[.-](raised|1|card)|bg[.-](subtle|surface|card)|background[.-](card|surface))$/],
+  ink: [/^(ink|foreground)$/, /^(fg|text|fg[.-]default|text[.-](default|primary)|foreground[.-]default)$/],
+  muted: [/^(muted[.-]foreground)$/, /^(ink[.-]3|ink[.-]2|fg[.-](muted|subtle)|text[.-](muted|secondary|subtle)|foreground[.-](muted|secondary))$/],
+  primary: [/^(primary|primary[.-]fill)$/, /^(primary[.-](default|bg|background)|brand|action[.-]primary|bg[.-]primary|button[.-]primary)$/, /^accent$/],
+  onPrimary: [/^(primary[.-]foreground|on[.-]primary)$/, /^(onprimary|primary[.-](text|fg|ink))$/],
+  border: [/^(border|line)$/, /^(stroke|input|border[.-]default|outline)$/],
+  ring: [/^(ring|focus)$/, /^(focus[.-]ring|outline[.-]focus)$/],
+  radius: [/^radius$/, /^(radius[.-](md|default|base)|rounded|corner)$/]
+}
+function lookOf(system: System, mode?: string): Look {
+  const keys = Object.keys(system.tokens)
+  const found = (role: keyof Look) => { for (const name of lookNames[role]) { const key = keys.find(k => name.test(k.toLowerCase())); if (key) return key } }
+  const color = (key?: string) => key ? cssColor(system, key, mode) : undefined
+  const radius = found('radius')
+  let r: string | undefined
+  try { if (radius) { const token = resolveToken(system.tokens, radius, mode); r = token.type === 'dimension' || token.type === 'number' ? String(tokenValue(token, mode)) : undefined } } catch { r = undefined }
+  const page = color(found('page') ?? firstSurface(system)), ink = color(found('ink') ?? firstInk(system))
+  return { page, card: color(found('card')) ?? page, ink, muted: color(found('muted')) ?? ink, primary: color(found('primary')), onPrimary: color(found('onPrimary')),
+    border: color(found('border')), ring: color(found('ring') ?? Object.entries(system.tokens).find(([key, token]) => roleOf(key, token) === 'ring')?.[0]), radius: r && /^[\d.]+(px|rem|em)$/.test(r) ? r : undefined }
+}
+/** Now and After of the sample page for a change that moves two or more of the roles it paints; undefined otherwise. */
+export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | 'before'>, applied = false, mode?: string): { now: Look; after: Look; modes: string[] } | undefined {
+  if (proposal.changes.filter(change => change.kind === 'token').length < 2) return undefined
+  let before: System, after: System
+  try {
+    if (applied) { after = applyChanges(system, proposal.changes); before = applyChanges(system, proposal.changes.map((c, i) => reverseOne(c, proposal.before[i]))) }
+    else { before = system; after = applyChanges(system, proposal.changes) }
+  } catch { return undefined }
+  const modes = modesOf(system)
+  const m = mode && modes.includes(mode) ? mode : modes[0]
+  const now = lookOf(before, m || undefined), next = lookOf(after, m || undefined)
+  const moved = (Object.keys(lookNames) as (keyof Look)[]).filter(role => now[role] !== next[role])
+  if (!now.page || !now.ink || moved.length < 1) return undefined
+  return { now, after: next, modes }
+}
+
 /** The stage a change page and its card draw, from the system before and after the change. Undefined when the change has no token. */
 export function stageOf(system: System, proposal: Pick<Proposal, 'changes' | 'before'>, applied = false): Stage | undefined {
   const index = proposal.changes.findIndex(change => change.kind === 'token')

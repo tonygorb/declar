@@ -5,7 +5,7 @@
 import { DiffCode } from './code-block.tsx'
 import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
+import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
 import type { ColorRoles } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
@@ -16,8 +16,8 @@ import { Icon } from './icons.tsx'
 import { areaOf, authorName, plural, version, wroteNote } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
-import { ChangeBar, FloatBar, PageHead, Popover, cx, useCompact } from './shell.tsx'
-import { copy } from './areas-parts.tsx'
+import { ChangeBar, FloatBar, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
+import { ModePick, copy } from './areas-parts.tsx'
 import { Empty, StaleBanner } from './states.tsx'
 import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, isCorner, msOf } from './specimens.tsx'
 import './changes.css'
@@ -82,6 +82,29 @@ const fact = (stage: Stage, side: 'now' | 'after', same = false): ReactNode => {
 const dark = (css?: string) => { const m = css?.match(/^#([0-9a-f]{6})/i); if (!m) return false; const n = parseInt(m[1], 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 128 }
 
 /** The Now/After stage (cmp_stage): each half painted the system's own surface in the mode the change touches. */
+// D130 (sc-change-preview): the same small page, painted with the system Now and After: page, card, text, muted text, a field, a
+// primary and a plain button, in the system's own colors and radius
+function LookSample({ look }: { look: Look }) {
+  const r = look.radius ?? '8px', line = look.border ?? look.muted
+  return <div className="lk" style={{ background: look.page, color: look.ink }}>
+    <div className="lk-card" style={{ background: look.card, borderColor: line, borderRadius: r }}>
+      <b>Your account</b><small style={{ color: look.muted }}>Change your plan or billing.</small>
+      <span className="lk-in" style={{ borderColor: line, borderRadius: r, color: look.muted }}>name@example.com</span>
+      <span className="lk-acts"><span className="lk-b" style={{ background: look.primary ?? look.ink, color: look.onPrimary ?? look.page, borderRadius: r }}>Save changes</span>
+        <span className="lk-b" style={{ borderColor: line, borderRadius: r, boxShadow: look.ring ? '0 0 0 2px ' + look.page + ', 0 0 0 4px ' + look.ring : undefined }}>Cancel</span></span>
+    </div></div>
+}
+export function LookPreview({ workspace, proposal, applied, undone }: { workspace: Workspace; proposal: Proposal; applied: boolean; undone?: boolean }) {
+  const [mode, setMode] = useState('')
+  const preview = useMemo(() => previewOf(workspace.system, proposal, applied, mode || undefined), [workspace.system, proposal, applied, mode])
+  if (!preview) return null
+  const [l1, l2] = undone ? ['Before', 'After'] : applied ? ['Before', 'Now'] : ['Now', 'After']
+  const shown = mode && preview.modes.includes(mode) ? mode : preview.modes[0] ?? ''
+  return <div className="blk lkp"><div className="lkh"><h2 className="s">Preview<small>your system’s colors</small></h2>
+    {preview.modes.length > 1 && <ModePick modes={preview.modes} mode={shown} setMode={setMode} />}</div>
+    <div className="lkg"><div><div className="lkl">{l1}</div><LookSample look={preview.now} /></div><div><div className="lkl">{l2}</div><LookSample look={preview.after} /></div></div></div>
+}
+
 export function CompareStage({ stage, applied, undone }: { stage: Stage; applied: boolean; undone?: boolean }) {
   // Undone, what it did is past: Before and After (sc-change-reverted)
   const [l1, l2] = undone ? ['Before', 'After'] : applied ? ['Before', 'Now'] : ['Now', 'After']
@@ -343,8 +366,9 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const closeMore = () => setMore(false)
   const phoneOpen = pr ? <><span style={{ position: 'relative', display: 'inline-flex' }}><button className="d-ib" style={{ width: 44, height: 44 }} title="More" aria-label="More" aria-expanded={more} onClick={() => setMore(!more)}><Icon name="dots-three" /></button>
     {more && <div style={{ position: 'absolute', left: 0, bottom: 'calc(100% + 4px)', zIndex: 6 }}><Popover className="d-menu" style={{ width: 200 }} close={closeMore}>
-      {!undone && <button className="it" disabled={busy} onClick={() => { closeMore(); run(onRevert) }}><Icon name="arrow-counter-clockwise" /><span>Revert</span></button>}
-      <button className="it" onClick={() => { closeMore(); copyLink() }}><Icon name="copy" /><span>Copy link</span></button></Popover></div>}</span>
+      {/* Pia, test round 7: Copy link first, Revert below it, and the copy says so once the sheet closes */}
+      <button className="it" onClick={() => { closeMore(); copyLink(); toast('Link copied') }}><Icon name="copy" /><span>Copy link</span></button>
+      {!undone && <button className="it" disabled={busy} onClick={() => { closeMore(); run(onRevert) }}><Icon name="arrow-counter-clockwise" /><span>Revert</span></button>}</Popover></div>}</span>
     <a className="d-btn" href={pr.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a>{readyAct}</> : null
   const barActs = phoneOpen ? phoneOpen : applied && onPublish && acts ? <>{!undone && <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}>Revert</button>}<button className="d-btn primary" onClick={onPublish}>Publish</button></> : acts
   // One rule (recheck-93877f4, 2): the person is "you", by their name in Settings; an agent is Declar; anyone else by name
@@ -375,7 +399,8 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new
           mode's too, its row saying what it starts as a copy of (sc-change-new-mode) */}
-      {stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} undone={!!undone} />}
+      {previewOf(workspace.system, proposal, applied) ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} undone={!!undone} />
+        : stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} undone={!!undone} />}
       {!added && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
       <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : wrote ? plural(proposal.changes.filter(c => c.kind === 'token').length, 'token') + ' · ' + writeBackCounts(wrote) : newModeOf(proposal) ? plural(Object.keys(workspace.system.tokens).length, 'token') : touches(proposal)}</small></h2>
         {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : wrote ? <WriteBackTable files={wrote} applied={applied} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>

@@ -32,3 +32,17 @@ test('a bare HSL triple the stylesheet wraps in hsl(var()) reads as a color and 
   assert.match(read.issues[0], /--loose/)
   assert.equal(colorLike('0 0% 98%', { colorSpace: 'srgb', components: [0, 0, 0], hex: '#000000' } as never), '0 0% 0%')
 })
+
+test('D130: Preview paints a sample page Now and After from the roles a change moves; shadcn primary wins over accent', async () => {
+  const { previewOf } = await import('../shared/changes.ts')
+  const hsl = (h: number, s: number, l: number) => ({ colorSpace: 'hsl', components: [h, s, l] })
+  const color = (v: object) => ({ type: 'color', value: v })
+  const starter = JSON.parse((await import('node:fs')).readFileSync(new URL('../.declar/system.json', import.meta.url), 'utf8'))
+  const system = { ...starter, modes: undefined, tokens: { accent: color(hsl(240, 5, 96)), background: color(hsl(0, 0, 100)), foreground: color(hsl(240, 10, 4)), primary: color(hsl(240, 6, 10)), 'primary.foreground': color(hsl(0, 0, 98)) } } as any
+  const changes = [{ kind: 'token', id: 'primary', value: color(hsl(235, 70, 60)) }, { kind: 'token', id: 'background', value: color(hsl(240, 20, 98)) }] as any
+  const preview = previewOf(system, { changes, before: [system.tokens.primary, system.tokens.background] })!
+  assert.equal(preview.now.primary, 'hsl(240 6 10)')
+  assert.equal(preview.after.primary, 'hsl(235 70 60)')
+  assert.equal(preview.after.page, 'hsl(240 20 98)')
+  assert.equal(previewOf(system, { changes: changes.slice(0, 1), before: [system.tokens.primary] }), undefined)
+})
