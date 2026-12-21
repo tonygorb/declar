@@ -75,7 +75,9 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
   for (const { value, name } of input.names) {
     const color = byKey.get(value)
     if (!color) throw new Error(value + ' isn’t a color your classes use outside the system. Name only the colors in the code only.')
-    if (color.uses < 3) throw new Error(value + ' is used ' + color.uses + (color.uses === 1 ? ' time' : ' times') + ': a color used once or twice stays a class.')
+    // Asked for by the person (a title says so), a color used once can have a name too: "no orange left" stopped at two classes
+    // (test round 9, Priya)
+    if (color.uses < 3 && !input.title) throw new Error(value + ' is used ' + color.uses + (color.uses === 1 ? ' time' : ' times') + ': a color used once or twice stays a class.')
     named(name)
     if (input.names.filter(n => n.value === value).length > 1) throw new Error(value + ' has two names. Give it one, or ask the person.')
   }

@@ -917,7 +917,7 @@ export function captureAgain(repo: Repo, open?: string, fromBehind?: boolean, me
     run.status = 'asking'
     run.ask = started || !run.url ? 'run' : 'url'
     save(repo, run)
-    if (started && devScript(repo, run.script)) return answerImport(repo, { choice: 'run' })
+    if (started && run.trusted && devScript(repo, run.script)) return answerImport(repo, { choice: 'run' })
     if (run.url) return answerImport(repo, { choice: 'url', url: run.url })
     return run
   }
@@ -944,7 +944,9 @@ export function captureAgain(repo: Repo, open?: string, fromBehind?: boolean, me
   run.status = 'asking'
   run.ask = started || !run.url ? 'run' : 'url'
   save(repo, run)
-  if (started && devScript(repo, run.script)) return answerImport(repo, { choice: 'run' })
+  // Pressed again with "Don't ask again for this project" left off, Declar asks before it runs the app, as Screens says it does
+  // (test round 9, Maya and Elif). A merge or "Your app changed" still goes on with the answer it has
+  if (started && (run.trusted || fromBehind || merged) && devScript(repo, run.script)) return answerImport(repo, { choice: 'run' })
   if (run.url) return answerImport(repo, { choice: 'url', url: run.url })
   return run
 }

@@ -70,7 +70,7 @@ test('Publish opens one draft pull request with the system file and the code the
   assert.ok(create.includes('--draft'))
   assert.equal(create[create.indexOf('--title') + 1], 'Focus ring in dark (edited)')
   // The change reads Published · PR #1; the conversation has the record and the next steps
-  assert.deepEqual(store.workspace(app).proposals[0].published, { number: 1, url: 'https://github.com/declar-fixture/app/pull/1', state: 'open', branch, draft: true })
+  assert.deepEqual(store.workspace(app).proposals[0].published, { number: 1, url: 'https://github.com/declar-fixture/app/pull/1', state: 'open', branch, draft: true, took: 0 })
   const said = store.threads(app).find(item => item.id === result.thread)!.messages.at(-1)!
   assert.match(said.text, /^Opened draft pull request #1 with 2 files: \.declar\/system\.json and src\/styles\.css, line 51\./)
   assert.ok((said.seconds ?? 0) >= 1)

@@ -11,7 +11,7 @@ import { defaultProfile, initialOf, projectMarks, providers, versionOf, type Mar
 import { formatLike } from './format.ts'
 import { summary as editSummary, valueToText } from '../shared/edits.ts'
 import { describe, revertDraft, summaryText } from '../shared/changes.ts'
-import { writeBack } from '../shared/css-writeback.ts'
+import { syncAddedLines, writeBack, type Resolve } from '../shared/css-writeback.ts'
 import { devScripts } from './capture.ts'
 
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
@@ -335,11 +335,17 @@ function stylesheets(repo: Repo) {
   return files.filter(file => !skipFolders.test(file)).flatMap(path => { try { const text = readFileSync(join(repo.path, path), 'utf8'); return /--[\w-]+\s*:/.test(text) ? [{ path, text }] : [] } catch { return [] } })
 }
 const count = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
+/** Each token's end value once the change is applied, for a line that can't point at the token's own target */
+const resolver = (system: System, changes: Change[]): Resolve => {
+  const tokens = { ...system.tokens }
+  for (const change of changes) if (change.kind === 'token') { if (change.value) tokens[change.id] = change.value as Token; else delete tokens[change.id] }
+  return (key, mode) => { try { return resolveToken(tokens, key, mode).value } catch { return undefined } }
+}
 /** The proposal with the stylesheet lines that hold its tokens edited too, in the file's own notation: a code change per file,
  *  and the lines listed for the change page. Lines the proposal already edits itself stay as it drafted them. */
 export function withStylesheets(repo: Repo, item: Proposal, system: System): Proposal {
   if (item.outside || !item.changes.some(change => change.kind === 'token')) return item
-  const { code, report } = writeBack(stylesheets(repo), item.changes, item.before, modesOf(system))
+  const { code, report } = writeBack(stylesheets(repo), item.changes, item.before, modesOf(system), resolver(system, item.changes))
   if (!code.length) return item
   const changes = [...item.changes], before = [...item.before], kept: NonNullable<Proposal['writeBack']> = []
   for (const [i, change] of code.entries()) {
@@ -625,6 +631,8 @@ export function foldIntoDraft(repo: Repo, draftId: string, newerId: string, keep
     // were lost when "make tokens from the orange classes" took the draft's place whole
     if (add) {
       Object.assign(draft, addToDraft(draft, newer, keepTitle))
+      const { system } = readSystem(repo)
+      draft.changes = syncAddedLines(stylesheets(repo), draft.changes, modesOf(system), new Set(newer.changes.flatMap(change => change.kind === 'token' ? [change.id] : [])), resolver(system, draft.changes))
       write(area(repo, 'proposals.json'), all.filter(item => item.id !== newerId))
       return draft
     }
@@ -676,7 +684,9 @@ export function addToDraft(draft: Proposal, newer: Proposal, keepTitle = false):
   const whole = !missed && !removed.length
   return {
     title: !keepTitle && whole && newer.title ? newer.title : draft.title,
-    rationale: whole ? newer.rationale : draft.rationale.trimEnd() + '\n\n' + newer.rationale,
+    // The latest take describes the whole change (the agent is told so), so the page never stacks explanations that disagree (test
+    // round 9, Priya: five of them). Tokens made from classes add their own words: that tool only knows its part
+    rationale: whole || newer.origin?.kind !== 'color-roles' ? newer.rationale : draft.rationale.trimEnd() + '\n\n' + newer.rationale,
     changes, before, writeBack: files.size ? [...files.values()] : undefined, base: newer.base,
     origin: draft.origin ?? newer.origin,
     revised: { ...draft.revised!, summary: { added, changed, kept, removed } }

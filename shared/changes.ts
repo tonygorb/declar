@@ -6,6 +6,7 @@ import { applyChanges, modesOf, resolveToken, tokenValue, valueIn, type Change, 
 import { isAlias, valueText } from './tokens.ts'
 import { areaOf } from './check.ts'
 import { fontKey, type FontSource } from './edits.ts'
+import { readValue } from './css-tokens.ts'
 
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 
@@ -34,6 +35,8 @@ export function textDiff(now: unknown, next: unknown): { field: string; before: 
   const a = (now ?? {}) as Record<string, unknown>, b = (next ?? {}) as Record<string, unknown>
   return Object.keys({ ...a, ...b }).filter(key => !['value', 'modes', 'type', 'extensions'].includes(key) && (typeof (a[key] ?? b[key]) === 'string' || typeof (a[key] ?? b[key]) === 'boolean') && a[key] !== b[key])
     .map(field => ({ field, before: a[field] === undefined ? '' : String(a[field]), after: b[field] === undefined ? '' : String(b[field]) }))
+    // An imported token's empty description is no line: its row opened to nothing (test rounds 8 and 9)
+    .filter(line => line.before !== line.after)
 }
 
 /** A change Add mode drafted (shared/edits.ts addModeDraft): the mode it adds and the mode its values start as a copy of,
@@ -298,12 +301,18 @@ function lookOf(system: System, mode?: string, moving?: Set<string>): Look {
     border: color(found('border')), ring: color(found('ring') ?? Object.entries(system.tokens).find(([key, token]) => roleOf(key, token) === 'ring')?.[0]), radius: r && /^[\d.]+(px|rem|em)$/.test(r) ? r : undefined }
 }
 /** Now and After of the sample page for a change that moves two or more of the roles it paints; undefined otherwise. */
-export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | 'before'>, applied = false, mode?: string): { now: Look; after: Look; modes: string[] } | undefined {
+export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | 'before' | 'origin'>, applied = false, mode?: string): { now: Look; after: Look; modes: string[] } | undefined {
   if (proposal.changes.filter(change => change.kind === 'token').length < 2) return undefined
   let before: System, after: System
   try {
     if (applied) { after = applyChanges(system, proposal.changes); before = applyChanges(system, proposal.changes.map((c, i) => reverseOne(c, proposal.before[i]))) }
     else { before = system; after = applyChanges(system, proposal.changes) }
+    // A color that lived in the classes is what the app shows now, so Now draws it: a teal that replaces the app's orange showed the
+    // black primary button as Now (test round 9, Ravi)
+    if (proposal.origin?.kind === 'color-roles') {
+      const roles = proposal.origin.roles.flatMap(role => { const read = role.css && !before.tokens[role.name] ? readValue(role.css) : undefined; return read && !('issue' in read) && read.type === 'color' ? [[role.name, { type: 'color', value: read.value, description: '' }] as const] : [] })
+      if (roles.length) before = { ...before, tokens: { ...before.tokens, ...Object.fromEntries(roles) as System['tokens'] } }
+    }
   } catch { return undefined }
   const modes = modesOf(system)
   const m = mode && modes.includes(mode) ? mode : modes[0]

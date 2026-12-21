@@ -125,6 +125,8 @@ function Evidence({ finding }: { finding: Finding }) {
     <span className="no">{p.line}</span><span className="mk" /><code title={p.file}>{under(p.before.trim(), finding.literal ?? p.value)}</code></div>)}
     {finding.places.length > 40 && <div className="dl one"><span className="no" /><span className="mk" /><code className="dim">{plural(finding.places.length - 40, 'more place')}</code></div>}</div>
   if (finding.pairs) return <div className="ckev">{finding.pairs.map((p, i) => <div className="row" key={i}><span>{p.fg} on {p.bg}</span><span className="dim">{p.mode || 'All modes'}</span><span className="dim">{ratioText(p.ratio)} of {p.needs}</span></div>)}</div>
+  // The old theme block: where it is, so Show where opens to something (test round 9, Dana)
+  if (finding.theme) return <div className="ckev"><div className="row"><span>{finding.theme.file}</span><span /><span className="dim">lines {finding.theme.start} to {finding.theme.end}</span></div></div>
   return <div className="ckev">{(finding.tokens ?? []).map(key => <div className="row" key={key}><span>{key}</span><span /><span className="dim">{finding.kind === 'duplicate' ? 'same as ' + finding.token : 'not read'}</span></div>)}</div>
 }
 /** "Color is clean", "Color and Spacing are clean", "Color, Typography, and Radius and borders are clean" (D055: the serial comma, since one area's name has an and) */

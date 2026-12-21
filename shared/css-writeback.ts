@@ -54,7 +54,7 @@ export function declarations(css: string, first: string): Declaration[] {
 }
 
 /** The declaration the browser uses for a variable in a mode, and the others it doesn't */
-function winner(list: Declaration[]) {
+export function winner(list: Declaration[]) {
   const unlayered = list.filter(d => !d.layered)
   const pool = unlayered.length ? unlayered : list
   const win = pool.reduce((a, b) => (b.order > a.order ? b : a))
@@ -111,9 +111,23 @@ export function colorLike(old: string, color: DtcgColor): string | undefined {
   return undefined
 }
 
+/** How a line writes its value: a bare triple ("0 0% 98%") is no color by itself, so it never stands in for a whole one */
+const notation = (value: string) => /^(var|calc|min|max|clamp)\(/.test(value.trim()) ? undefined : /^-?[\d.]+(deg)?\s+[\d.]+%\s+[\d.]+%/.test(value.trim()) ? 'triple' : 'whole'
+/** What a token comes to in a mode with the change applied, following the tokens it points at */
+export type Resolve = (key: string, mode?: string) => unknown
 /** A token's value in a mode, as the line should read it; undefined when it can't be written in that line's notation */
-function written(old: string, token: Token, value: unknown): string | undefined {
-  if (typeof value === 'string' && /^\{[^}]+\}$/.test(value)) return /^var\(/.test(old.trim()) ? 'var(' + cssName(value.slice(1, -1)) + ')' : undefined
+function written(old: string, token: Token, value: unknown, declared: (name: string) => string | undefined = () => undefined, resolve?: (key: string) => unknown): string | undefined {
+  if (typeof value === 'string' && /^\{[^}]+\}$/.test(value)) {
+    const name = cssName(value.slice(1, -1)), target = declared(name)
+    // A token pointed at another reads its variable, also where the line held a value of its own, when both are written the same
+    // way (a whole color, or a bare triple); before, the ring stayed as it was while the draft said it follows primary (test round 9, Priya)
+    if (target !== undefined && (/^var\(/.test(old.trim()) || notation(old) !== undefined && notation(target) === notation(old))) return 'var(' + name + ')'
+    if (/^var\(/.test(old.trim()) && !resolve) return 'var(' + name + ')'
+    // The token it points at isn't in the stylesheet (a palette color of a Library system): the line gets the color itself. It was
+    // left as it was, so an applied deep blue stayed orange in the app while Declar said it shows it now (test round 9, Elif)
+    const end = resolve?.(value.slice(1, -1))
+    return end === undefined || typeof end === 'string' ? undefined : written(/^var\(/.test(old.trim()) ? '#000000' : old, token, end)
+  }
   if (/^var\(/.test(old.trim())) return undefined
   if (token.type === 'color' && value && typeof value === 'object') return colorLike(old, value as DtcgColor)
   if (token.type === 'dimension' && value && typeof value === 'object' && 'value' in value) { const v = value as { value: number; unit: string }; return trim(v.value, 4) + v.unit }
@@ -124,7 +138,7 @@ function written(old: string, token: Token, value: unknown): string | undefined 
 /** The stylesheet edits that carry a change's token values into the app (D117). `files` are the stylesheets Import from code reads;
  *  `modes` the system's modes, the first one being the bare :root. A token the files don't declare, or a value that can't be
  *  written the way its line writes it, changes only in the system file. */
-export function writeBack(files: { path: string; text: string }[], changes: Change[], before: (Change['value'])[], modes: string[]) {
+export function writeBack(files: { path: string; text: string }[], changes: Change[], before: (Change['value'])[], modes: string[], resolve?: Resolve) {
   const first = modes[0] ?? 'Default'
   const shown = modes.length ? modes : [first]
   const code: Change[] = [], report: WriteBack[] = []
@@ -142,7 +156,7 @@ export function writeBack(files: { path: string; text: string }[], changes: Chan
         const mine = all.filter(d => d.name === name && d.mode === mode)
         if (!mine.length) continue
         const { win, rest } = winner(mine)
-        const value = written(win.value, now, b)
+        const value = written(win.value, now, b, target => { const own = all.filter(d => d.name === target && d.mode === mode); return own.length ? winner(own).win.value : undefined }, resolve && (key => resolve(key, mode === first ? undefined : mode)))
         if (value === undefined) continue
         const line = edits.get(win.line)?.after ?? win.text
         const after = line.replace(win.value, value)
@@ -157,4 +171,31 @@ export function writeBack(files: { path: string; text: string }[], changes: Chan
     report.push({ path: file.path, rows: rows.sort((a, b) => a.line - b.line), left: left.sort((a, b) => a.line - b.line) })
   }
   return { code, report }
+}
+
+/** The lines a draft adds itself (a new token's --brand under :root and .dark) say what its tokens now say. A follow-up that gives
+ *  a new token another value changed only the system file: the page said teal while the stylesheet line still wrote orange (test
+ *  round 9, Priya). `ids`: the tokens the follow-up drafted. */
+export function syncAddedLines(files: { path: string; text: string }[], changes: Change[], modes: string[], ids: Set<string>, resolve?: Resolve): Change[] {
+  const first = modes[0] ?? 'Default'
+  const tokens = new Map(changes.flatMap(change => change.kind === 'token' && change.value && ids.has(change.id) ? [[cssName(change.id), change.value as Token] as const] : []))
+  if (!tokens.size) return changes
+  return changes.map(change => {
+    const file = change.kind === 'code' && change.value ? files.find(f => f.path === change.id) : undefined
+    if (change.kind !== 'code' || !change.value || !file) return change
+    const all = declarations(file.text, first)
+    const edits = change.value.edits.map(edit => {
+      const was = new Set(edit.before.split('\n')), at = all.find(d => d.line === edit.line)
+      const mode = at?.mode ?? first
+      const after = edit.after.split('\n').map(line => {
+        const found = was.has(line) ? null : /^(\s*)(--[\w-]+)(\s*:\s*)([^;]+)(;.*)$/.exec(line)
+        const token = found && tokens.get(found[2])
+        if (!found || !token || /^(var|calc|min|max|clamp)\(/.test(found[4].trim())) return line
+        const value = written(found[4], token, valueIn(token, mode === first ? undefined : mode), name => all.find(d => d.name === name && d.mode === mode)?.value, resolve && (key => resolve(key, mode === first ? undefined : mode)))
+        return value === undefined ? line : found[1] + found[2] + found[3] + value + found[5]
+      }).join('\n')
+      return after === edit.after ? edit : { ...edit, after }
+    })
+    return { ...change, value: { ...change.value, edits } }
+  })
 }

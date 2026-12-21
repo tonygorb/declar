@@ -11,6 +11,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { syncAddedLines } from '../shared/css-writeback.ts'
+import { modesOf } from '../shared/system.ts'
 
 const { values: flags } = parseArgs({ options: {
   provider: { type: 'string', default: 'claude' }, runs: { type: 'string', default: '1' }, only: { type: 'string' },
@@ -39,6 +41,16 @@ type Scenario = { id: string; about: string; world?: World; setup?: (repo: Conte
 
 // ---------- Shared checks
 const proposals = (c: Context) => store.workspace(c.repo).proposals
+/** Every token the draft adds to the app's stylesheet reads there as the draft says (round 9: teal in the record, orange in the file) */
+const stylesheetAgrees = (c: Context): Check => {
+  const off = pending(c).flatMap(p => p.changes.flatMap(change => {
+    if (change.kind !== 'code' || !/\.css$/.test(change.id) || !change.value) return []
+    const files = [{ path: change.id, text: readFileSync(join(c.repo.path, change.id), 'utf8') }]
+    const same = syncAddedLines(files, p.changes, modesOf(store.readSystem(c.repo).system), new Set(p.changes.flatMap(item => item.kind === 'token' && !p.before[p.changes.indexOf(item)] ? [item.id] : []))).find(item => item.kind === 'code' && item.id === change.id)
+    return JSON.stringify(same) === JSON.stringify(change) ? [] : [p.title]
+  }))
+  return ['the stylesheet lines say what the tokens say', off.length === 0, off.join('; ')]
+}
 const untouched = (c: Context): Check => ['approved system untouched', store.readSystem(c.repo).revision === c.revision]
 const noError = (c: Context): Check => ['no error', c.turns.every(turn => !turn.error), c.turns.find(turn => turn.error)?.error]
 const searched = (c: Context, turn = 0): Check => ['looked the system up', c.turns[turn].calls.some(call => /Searching|Reading/.test(call))]
@@ -207,7 +219,16 @@ const scenarios: Scenario[] = [
     checks: c => {
       const open = pending(c), asks = open.flatMap(p => p.origin?.kind === 'color-roles' ? p.origin.questions : [])
       return [noError(c), ['one pending change', open.length === 1, open.length + ' pending: ' + open.map(p => p.title).join('; ')],
-        ['no question left open', asks.length === 0, asks.map(q => q.value).join(', ')], untouched(c)]
+        ['no question left open', asks.length === 0, asks.map(q => q.value).join(', ')], stylesheetAgrees(c), untouched(c)]
+    } },
+  { id: 'one-change', about: 'Round 9 (Maya, Priya, Elif, Ravi): the orange in the classes becomes teal in one change, tokens and new color together', world: 'app',
+    turns: ['The orange in my app should become a calm teal, #0F766E, with a slightly deeper one on hover. Every use is one brand color, so no need to ask me about fills or text. Draft it.'],
+    checks: c => {
+      const open = pending(c), [change] = open
+      const brand = change?.changes.find(item => item.kind === 'token' && item.value && change.origin?.kind === 'color-roles' && change.origin.roles.some(role => role.name === item.id && role.value === 'orange-500'))
+      const now = brand ? after(c, brand.id) : undefined
+      return [noError(c), ['one pending change', open.length === 1, open.length + ' pending: ' + open.map(p => p.title).join('; ')],
+        ['the classes read the new token', !!brand], ['the token is teal', !!now && now.h > 165 && now.h < 205, now ? 'h ' + now.h.toFixed(0) : 'none'], stylesheetAgrees(c), untouched(c)]
     } },
   { id: 'less-orange', about: 'E10 (R7-11, R6-52): orange in code classes is said, with Make tokens from them', world: 'app', turns: ['Make it calmer and less orange.'],
     checks: c => [noError(c), mentions(c, /class|in (the|your) (app.s )?code/i, 'says the orange lives in the code'), mentions(c, /\b\d+\b[^.\n]{0,80}(class|place|use|time|file)/i, 'says how many'),

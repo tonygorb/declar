@@ -411,6 +411,7 @@ function App() {
     const opened = await api.open(repo.path)
     if (to === 'blank' && !opened.initialized) await api.init(opened.repo.id, to, opened.repo.name)
     await loadProjects()
+    if (to === 'code' && brought && 'brief' in brought) { setFirstAsk({ repo: opened.repo.id, text: brought.brief }); setPhoneTab('conv') }
     leave({ page: 'project', id: opened.repo.id, area: 'overview' })
   }
   // Import from code starts at its dialog; Import there opens the repo and starts the import
@@ -482,6 +483,13 @@ function App() {
     setStart(undefined)
     void (start.brief ? conversation.send(start.brief, [], undefined, undefined, true, undefined, undefined, undefined, undefined, true) : conversation.send(startText(start.references || []), [], start.references, undefined, undefined, undefined, undefined, start.items))
   }, [start, workspace, conversation])
+  // What was asked about an import's result in the first run, sent once its project is open
+  const [firstAsk, setFirstAsk] = useState<{ repo: string; text: string }>()
+  useEffect(() => {
+    if (!firstAsk || !workspace || workspace.repo.id !== firstAsk.repo || !conversation.loaded) return
+    setFirstAsk(undefined)
+    void conversation.send(firstAsk.text, [])
+  }, [firstAsk, workspace, conversation])
   // The run that drafted has ended but the project hasn't read its change yet: the stage stays until it has, so the empty
   // Overview never paints for a frame between the stage and the draft (QA 16 Dec 14:08)
   const settling = (ws: Workspace) => !conversation.busy && !!conversation.last?.drafted?.length && conversation.last.thread === conversation.thread?.id

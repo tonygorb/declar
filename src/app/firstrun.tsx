@@ -359,6 +359,9 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   // On the result, whose box asks about it, only words that name another start do: any other words wait for that ask's answer
   const words = { code: 'code', blank: 'blank', library: 'library', figma: 'figma', references: 'reference' } as const
   const named = (said: string) => (Object.keys(words) as (keyof typeof words)[]).find(w => said.toLowerCase().includes(words[w]) && (w !== 'code' || (!!repo && !!scan?.file)))
+  // Import from code's result: what you ask about it goes with you into the project, where Declar answers (test rounds 8 and 9:
+  // the box took the words, then sent nothing)
+  const asking = !busy && !ask && step >= 3 && start === 'code' && !!repo && !!result
   const changing = !busy && ((ask === 'figma' && !sent) || (step >= 3 && start === 'code' && !!repo && !!named(text)))
   const send = () => {
     if (ask === 'references' && !sent) return void sendReferences()
@@ -370,6 +373,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
       if (way) void (repo ? begin(way) : handTo(way, starts[way].title))
       return
     }
+    if (asking && text.trim()) { const brief = text.trim(); setText(''); return void onEnd('code', repo!.repo, { brief }).catch(e => { setText(brief); setError((e as Error).message) }) }
     if (ways && text.trim()) { const brief = text.trim(); setText(''); return describe(brief) }
     const value = text.trim(); if (!value) return
     setText('')
@@ -549,7 +553,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   // The ways are open: words typed here are a brief for Start blank
   const ways = step === 2 && !setup && !ask && !sent && !busy && (!!repo || skipped)
   // Enter sends only when Send would: at a step that takes no words, what's typed stays in the box instead of vanishing (test round 6, Dana)
-  const sendOff = ask === 'references' && !sent ? !text.trim() && !held.length : !text.trim() || (step >= 2 && !ways && !changing)
+  const sendOff = ask === 'references' && !sent ? !text.trim() && !held.length : !text.trim() || (step >= 2 && !ways && !changing && !asking)
   const placeholder = setup || sent ? 'Ask Declar anything' : ask ? asks[ask].placeholder : ['Your name', 'Or name another agent or model', 'Or paste a folder path', 'Or describe the system you want', 'Ask about the result'][step + 1]
   return <div className="ob" style={{ position: 'relative' }} onDragOver={event => { if ((ask && !sent) || ways) event.preventDefault() }}
     onDrop={event => { if (!((ask && !sent) || ways)) return; event.preventDefault(); const list = [...event.dataTransfer.files]; if (list.length) take(list.map(file => ({ file, path: file.name }))) }}>

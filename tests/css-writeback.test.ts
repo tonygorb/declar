@@ -53,6 +53,33 @@ test('Dark changes the .dark line; a size keeps its unit; an unchanged value and
   assert.deepEqual(edits.map(e => [e.line, e.after]), [[9, '  --radius: 0.5rem;'], [12, '  --destructive: hsl(0 70% 40%);']])
 })
 
+test('A token pointed at another reaches the stylesheet: its variable when the file holds it in the same notation, else the color itself (test round 9, Elif and Priya)', () => {
+  const sheet = [':root {', '  --primary: hsl(240 6% 10%);', '  --ring: hsl(240 10% 4%);', '  --bare: 240 10% 4%;', '}'].join('\n')
+  const was = { type: 'color', value: hsl(240, 10, 4), description: '' }
+  const line = (id: string, target: string) => { const { code } = writeBack([{ path: 'a.css', text: sheet }], [{ kind: 'token', id, value: { ...was, value: '{' + target + '}' } }] as never, [was] as never, ['Light'], key => key === 'blue.800' ? hex('#1e40af') : hsl(240, 6, 10)); return code[0]?.kind === 'code' ? code[0].value!.edits[0].after : undefined }
+  assert.equal(line('ring', 'primary'), '  --ring: var(--primary);')
+  assert.equal(line('ring', 'blue.800'), '  --ring: hsl(225.9 70.7% 40.2%);')
+  assert.equal(line('bare', 'primary'), '  --bare: 240 6% 10%;', 'a bare triple never reads a whole color')
+})
+
+test('A follow-up that gives the draft’s own new token another value changes the line that adds it, in every mode (test round 9, Priya: teal in the record, orange in the stylesheet)', () => {
+  const path = join(root, 'fold')
+  mkdirSync(path)
+  execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
+  writeFileSync(join(path, 'a.css'), [':root {', '  --radius: 1px;', '}', '.dark {', '  --x: 1px;', '}', ''].join('\n'))
+  const repo = store.getRepo(path)
+  store.initSystem(repo, { mode: 'starter' })
+  const brand = (light: string, dark: string) => ({ kind: 'token', id: 'fold-brand', value: { type: 'color', value: hex(light), modes: { Dark: hex(dark) }, description: '' } })
+  const draft = store.draftProposal(repo, { title: 'Orange as a token', rationale: 'Same color.', changes: [brand('#ff6900', '#ff6900'), { kind: 'code', id: 'a.css', value: { edits: [
+    { line: 2, before: '  --radius: 1px;', after: '  --radius: 1px;\n  --fold-brand: #ff6900;' }, { line: 5, before: '  --x: 1px;', after: '  --x: 1px;\n  --fold-brand: #ff6900;' }] } }] } as never, 'Declar')
+  const newer = store.draftProposal(repo, { title: 'Teal', rationale: 'Brand is teal.', changes: [brand('#0f766e', '#5eb8ad')] } as never, 'Declar')
+  store.foldIntoDraft(repo, draft.id, newer.id, false, true)
+  const item = store.workspace(repo).proposals.find(p => p.id === draft.id)!
+  const code = item.changes.find(c => c.kind === 'code')
+  assert.deepEqual(code?.kind === 'code' && code.value!.edits.map(e => e.after.split('\n')[1]), ['  --fold-brand: #0f766e;', '  --fold-brand: #5eb8ad;'])
+  assert.equal(item.rationale, 'Brand is teal.', 'one description, the latest')
+})
+
 test('Each notation stays itself', () => {
   const red = hex('#c81e1e')
   assert.equal(colorLike('#FF0000', red), '#C81E1E')
