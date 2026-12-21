@@ -20,6 +20,8 @@ npx declarapp
 
 Declar opens in your browser at http://127.0.0.1:4370 and asks a few short questions. Press Ctrl+C in the terminal to stop it.
 
+Want to look first? [Try the demo in your browser](https://tonygorb.github.io/declar/), with nothing to install.
+
 <img src="docs/assets/hero-demo.gif" alt="Someone asks Declar to use a new brand green. Declar finds that white text is hard to read on it and drafts a darker green. They apply the change and open a draft pull request." width="100%">
 
 ## How it works
