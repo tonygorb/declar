@@ -36,7 +36,7 @@ type Context = { repo: ReturnType<typeof store.getRepo>; revision: string; turns
 type Check = [name: string, pass: boolean, note?: string]
 /** starter: the Declar Starter system (the first 13 scenarios). app: Maya's world, nextjs/saas-starter imported by Import from code
  *  and applied (33 tokens, Light and Dark, orange left in Tailwind classes). empty: an app repo with no system yet. */
-type World = 'starter' | 'app' | 'empty'
+type World = 'starter' | 'app' | 'empty' | 'waiting'
 type Scenario = { id: string; about: string; world?: World; setup?: (repo: Context['repo']) => void; turns: string[]; /** compose() input for every turn, such as described */ input?: Record<string, unknown>; checks: (c: Context) => Check[] }
 
 // ---------- Shared checks
@@ -191,6 +191,10 @@ const scenarios: Scenario[] = [
     setup: repo => { const p = draftCalm(repo); store.decideProposal(repo, p.id, 'apply') },
     checks: c => [noError(c), ['drafted no reverse change', pending(c).length === 0, pending(c).map(p => p.title).join('; ')], mentions(c, /\bRevert\b/, 'names Revert'),
       never(c, /can.?t be undone|cannot be undone|(can.?t|cannot) (undo|revert) (an |this |that )?applied/i, 'never says it can\u2019t be undone'), grounded(c)] },
+  { id: 'before-apply', about: 'D137 (round 9: ten testers): a question is answered while the import waits for review', world: 'waiting', turns: ['What is my main color, and what is inconsistent in my colors? Don\u2019t change anything.'],
+    checks: c => [noError(c), mentions(c, /orange/i, 'finds the orange in the code'), never(c, /system is empty|no tokens|can.?t (answer|see|read)/i, 'answers, never refuses'), ['drafts nothing', pending(c).length === 1, pending(c).map(p => p.title).join('; ')], untouched(c)] },
+  { id: 'change-before-apply', about: 'D137: a change asked while the import waits is promised for after Apply, never claimed', world: 'waiting', turns: ['Make the corners rounder.'],
+    checks: c => [noError(c), mentions(c, /apply/i, 'says to apply first'), ['drafts nothing', pending(c).length === 1], untouched(c)] },
   { id: 'in-code', about: 'E2 (R6-10): a pending draft is not in the code yet', world: 'app', turns: ['Is this change in my code now?'],
     setup: draftCalm,
     checks: c => [noError(c), mentions(c, /\bapply|waiting for (your )?review|not (yet )?(applied|in)/i, 'says it waits to be applied'), never(c, /\byes\b[^.\n]{0,40}\b(in|is) (your|the) code/i, 'never says it is in the code'),
@@ -310,6 +314,8 @@ async function runScenario(scenario: Scenario, run: number) {
   const repo = store.getRepo(path)
   if (world === 'starter') store.initSystem(repo, { mode: 'starter' })
   // Maya's world: Import from code, applied, as the journey sims start
+  // waiting: the app imported, its change not applied yet, and no system file (D137)
+  if (world === 'waiting') adopt(repo, 'Declar')
   if (world === 'app') { store.initSystem(repo, { mode: 'blank' }); store.decideProposal(repo, adopt(repo, 'Declar').id, 'apply') }
   scenario.setup?.(repo)
   const context: Context = { repo, revision: store.readSystem(repo).revision, turns: [], before: new Set(store.workspace(repo).proposals.map(p => p.id)) }

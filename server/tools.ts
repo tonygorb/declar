@@ -1,13 +1,13 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
-import { fixDraftContrast, shareDraftValues } from '../shared/check.ts'
+import { check, fixDraftContrast, shareDraftValues } from '../shared/check.ts'
 import { failRange, surfacesLine } from '../shared/changes.ts'
 import { declarations, winner } from '../shared/css-writeback.ts'
 import { resolve, sep } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
-import { cssName, exportName, hexColor, importPlan, modesOf, exportSystem, importTokens, proposalInput, resolveToken, searchSystem, tokenValue, validateSystem, type EntryKind, type System } from '../shared/system.ts'
+import { applyChanges, cssName, exportName, hexColor, importPlan, modesOf, exportSystem, importTokens, proposalInput, resolveToken, searchSystem, tokenValue, validateSystem, type EntryKind, type System } from '../shared/system.ts'
 import { contrastPairs, contrastRatio, measure, needed, ratioText, roleOf, toRgba, type Pair } from '../shared/contrast.ts'
 import type { Repo, TurnStep } from '../shared/workspace.ts'
 import type { Change, Proposal } from '../shared/system.ts'
@@ -17,7 +17,7 @@ import { draftProposal, foldIntoDraft, notePullRequest as noteOnChange, proposal
 import { runCheck } from './check.ts'
 import { areaOf } from '../shared/check.ts'
 import { handWrittenOf, makeColorTokens, standardOf } from './standard.ts'
-import { importRun, repoFiles } from './adopt.ts'
+import { importRun, repoFiles, sources } from './adopt.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
 
@@ -100,9 +100,15 @@ export function summarize(system: System, entry: ReturnType<typeof searchSystem>
 }
 
 // pin: the version a kept-separate app reads (D080, its .declar/link.json); reading tools serve only that version
-type ToolContext = { author?: string; base?: string; pin?: number; guard?: string; /** D114: a redraft on main: code edits read main's lines (this commit) */ main?: string; origin?: Proposal['origin']; onProposal?: (id: string) => void; onSource?: (key: string) => void }
+type ToolContext = { author?: string; base?: string; pin?: number; guard?: string; /** D114: a redraft on main: code edits read main's lines (this commit) */ main?: string; /** D137: the import waiting to be applied, read as if it were: questions only, nothing is drafted on it */ pending?: string; origin?: Proposal['origin']; onProposal?: (id: string) => void; onSource?: (key: string) => void }
+/** The system a waiting change would make (D137) */
+export function asApplied(repo: Repo, id: string) {
+  const source = readSystem(repo), item = proposalsOf(repo).find(change => change.id === id && change.status === 'pending')
+  return item ? { ...source, system: applyChanges(source.system, item.changes) } : source
+}
 export function systemTool(repo: Repo, name: string, data: unknown, context: ToolContext): unknown {
-  const { system, revision } = context.pin ? readVersion(repo, context.pin) : readSystem(repo)
+  const { system, revision } = context.pin ? readVersion(repo, context.pin) : context.pending ? asApplied(repo, context.pending) : readSystem(repo)
+  if (context.pending && !readOnlyTools.includes(name)) throw new Error('The import is waiting for the person’s review, so nothing can be drafted yet. Answer what you can, and say that you’ll draft this once they apply it.')
   const propose = (input: unknown) => {
     // The refusal leaves a mark in the Library copy's own folder (Declar's data, never a repo), so the run that asked, in
     // whichever process its agent ran this tool, ends with Duplicate (sc-library-readonly)
@@ -142,7 +148,7 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       return { id: revised.id, title: revised.title, status: revised.status }
     }
     case 'run_check': {
-      const run = runCheck(repo)
+      const run = context.pending ? { ...check(system, sources(repo)) } : runCheck(repo)
       return { revision, clean: run.clean, findings: run.findings.slice(0, 40).map(f => ({ kind: f.kind, title: f.title, detail: f.sub, ...(f.token ? { token: f.token } : {}), ...(f.tokens?.length ? { tokens: f.tokens.slice(0, 40) } : {}), ...(f.literal ? { literal: f.literal } : {}), ...(f.places?.length ? { places: f.places.slice(0, 5) } : {}) })), total: run.findings.length }
     }
     case 'search_system': {

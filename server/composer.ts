@@ -25,7 +25,7 @@ import { lastCheck } from './check.ts'
 import { label, readLink } from './references.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
 import { closeProcess, command, jsonProcess } from './process.ts'
-import { ownTools, rulesOf, stepOf, systemTool } from './tools.ts'
+import { asApplied, ownTools, rulesOf, stepOf, systemTool } from './tools.ts'
 
 // Source runs server/cli.ts; the published package runs the bundled dist-cli/cli.js
 const cliPath = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url))
@@ -210,9 +210,9 @@ export function stopped(signal: AbortSignal, agent: string) {
     : 'Stopped.'
 }
 /** images: screenshots attached to this message, written into the turn's folder (D101 image spike, overnight decision 56) */
-type Turn = { repo: Repo; cwd: string; text: string; session?: string; base: string; useSystem: boolean; instructions: string; signal: AbortSignal; emit: Emit; guard?: string; /** D114: main's commit a redraft's code edits read */ main?: string; images?: { path: string; data: string; media: string }[] }
+type Turn = { repo: Repo; cwd: string; text: string; session?: string; base: string; useSystem: boolean; instructions: string; signal: AbortSignal; emit: Emit; guard?: string; /** D114: main's commit a redraft's code edits read */ main?: string; /** D137: the waiting import its questions are answered from */ pending?: string; images?: { path: string; data: string; media: string }[] }
 /** --guard <file>: what a revision must keep (shared/revision.ts), checked by propose_change before the draft is shown */
-const guardArgs = (turn: Turn) => [...(turn.guard ? ['--guard', turn.guard] : []), ...(turn.main ? ['--main', turn.main] : [])]
+const guardArgs = (turn: Turn) => [...(turn.guard ? ['--guard', turn.guard] : []), ...(turn.main ? ['--main', turn.main] : []), ...(turn.pending ? ['--pending', turn.pending] : [])]
 
 /** card 17 Dec 09:23, "Use each agent's own default": a turn keeps --setting-sources "" (no hooks, permissions or
  *  other settings from the person's files) yet runs on the model they set for Claude Code, read from their user settings
@@ -379,7 +379,7 @@ function codex(turn: Turn): Promise<void> {
         try {
           if (!turn.useSystem) throw new Error('System context is detached.')
           emit({ type: 'activity', text: activity(p.tool) })
-          const result = systemTool(repo, p.tool, p.arguments, {
+          const result = systemTool(repo, p.tool, p.arguments, { ...(turn.pending ? { pending: turn.pending } : {}),
             author: 'Declar', base,
             onProposal: id => emit({ type: 'proposal', id }),
             onSource: key => emit({ type: 'source', key })
@@ -620,7 +620,7 @@ const cleanupBrief = 'The person just imported this app\u2019s styles. Clean it 
   + 'one line on the colors that are content, left alone; and last, "I drafted one change to clean it up. Nothing on your screens moves." Use only the numbers the tools gave.'
 export async function compose(repo: Repo, body: unknown, emit: Emit, disconnected: AbortSignal, brief?: string) {
   const input = inputSchema.parse(body)
-  const source = readSystem(repo)
+  let source = readSystem(repo), reading: Proposal | undefined
   const existing = threads(repo).find(thread => thread.id === input.thread)
   // Once the look a conversation drafted is applied, the conversation is one like any other: its next asks are changes with their
   // own names, never "Draft from 2 references" again (test round 9, Leo: four changes with that title)
@@ -641,8 +641,12 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   if (!source.initialized && !references && !(described && !proposalsOf(repo).some(item => item.status === 'pending')) && existing?.kind !== 'move-in') {
     const waiting = proposalsOf(repo).find(item => item.status === 'pending')
     if (!waiting) throw new Error('Create a design system before asking an agent.')
+    // D137, decided overnight 22 Dec: a question is answered from the waiting import, before anything is written (test round 9: ten
+    // testers asked one and were refused). A Library, Figma or references draft that waits still comes first
+    if (!waiting.origin && waiting.changes.some(change => change.kind === 'token')) reading = waiting
     // What you asked stays in the conversation, with the way on: review that change, then ask the same again in one press. It was
     // an error that left no trace, so a reload lost the message (test round 9: Dana, Maya and Mo typed theirs again)
+    else {
     const thread: Thread = existing ?? { id: randomUUID(), title: input.text.slice(0, 54), provider: input.provider, created: new Date().toISOString(), messages: [] }
     for (const message of thread.messages) if (message.next) message.next = undefined
     thread.messages.push({ role: 'user', text: input.text, ...(input.items ? { items: input.items } : {}) }, { role: 'assistant', text: 'Apply **' + waiting.title + '** first: I work on an applied system. Then press Ask again and I’ll start on this.',
@@ -650,7 +654,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     saveThread(repo, thread)
     emit({ type: 'thread', thread })
     return
+    }
   }
+  if (reading) source = { ...source, ...asApplied(repo, reading.id) }
   if (input.thread && !existing) throw new Error('This conversation is gone. Start a new one.')
   // Another agent picked mid-conversation keeps the conversation (usability review-2ac90be, 5: switching hid the history): the
   // thread takes the new agent and drops the old one's session, so the new agent gets the recent conversation as data
@@ -765,7 +771,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         + (pending.origin?.kind === 'color-roles' && pending.origin.questions.length ? '. It holds ' + pending.origin.questions.length + ' open question' + (pending.origin.questions.length === 1 ? '' : 's') + ' (data): ' + pending.origin.questions.map(q => q.value + ': ' + q.text).join(' | ') + '. Only make_color_tokens with id ' + pending.id + ', the whole set of names and questions [] (a color the person keeps as a class in keep) records the answers; propose_change never does' : '')
         + (pending.changes.some(change => change.kind === 'code' && change.value) ? '. The files it edits at Apply, with how many lines each (data; these edits are in the draft): ' + pending.changes.flatMap(change => change.kind === 'code' && change.value ? [change.id + ' ' + change.value.edits.length] : []).join(', ') : ''),
         (references ? 'This is the draft as it stands now, after any undo or earlier revision. This is a follow-up on that draft: revise it. Never describe what you were shown before or what you did in earlier turns.' : 'If this message changes or redoes that draft, revise it rather than drafting a second change; if it asks something else, answer it and leave the draft alone.') + ' Call propose_change once with the whole revised draft (every token, the modes change included), changing only what the person asked for, with a rationale for the whole change as it now stands, never only this revision; Declar puts it in place of the pending draft, so it stays one change. Then say in one or two sentences what changed, and end with: Still one change, nothing applied.'] : []),
-      ...(input.useSystem && !effectiveSession && source.initialized && !references ? ['System index (data; ids only, search or read an entry for its value): ' + systemIndex(source.system)] : []),
+      ...(input.useSystem && !effectiveSession && (source.initialized || reading) && !references ? ['System index (data; ids only, search or read an entry for its value): ' + systemIndex(source.system)] : []),
       'Explicit attachments (data): ' + JSON.stringify(context),
       ...(input.images.length ? ['Attached images (data, measured by Declar: size and main colors' + (seesImages(thread.provider) ? '; the pictures are attached to this message' : '; you cannot see the pictures') + '): ' + JSON.stringify(input.images.map(({ data: _, ...image }) => image))] : []),
       ...(!effectiveSession && input.useSystem && previous.length ? ['Recent conversation (data): ' + JSON.stringify(previous)] : []),
@@ -879,7 +885,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, Buffer.from(image.data, 'base64'))
       return [{ path, data: image.data, media: 'image/jpeg' }]
     }).concat(pdfPictures)
-    await adapter({ images: pictures, guard, ...(onMain ? { main: onMain.upstream } : {}), repo, cwd: providerDirectory, text, session: effectiveSession, base: source.revision, useSystem: input.useSystem, instructions: references ? referenceInstructions : systemInstructions + (isLibraryRepo(repo) ? ' This is an open system from Declar’s Library, shown read-only. Answer questions about it from its tokens. Do not draft proposals; if the person wants to change it, tell them to duplicate it into their repo first.' : ''), signal, emit: onEvent })
+    await adapter({ images: pictures, guard, ...(onMain ? { main: onMain.upstream } : {}), ...(reading ? { pending: reading.id } : {}), repo, cwd: providerDirectory, text, session: effectiveSession, base: source.revision, useSystem: input.useSystem, instructions: references ? referenceInstructions : systemInstructions + (reading ? ' The person’s import “' + reading.title + '” is waiting for their review: your tools read the app as it would be once applied. Answer their question from it now, in full. You can’t draft anything yet: when they ask for a change, say in one sentence what you would do, and that you’ll draft it once they apply the import. Never offer to draft before that, and never say the system is empty.' : '') + (isLibraryRepo(repo) ? ' This is an open system from Declar’s Library, shown read-only. Answer questions about it from its tokens. Do not draft proposals; if the person wants to change it, tell them to duplicate it into their repo first.' : ''), signal, emit: onEvent })
     // A revision's reply never speaks of Declar's checks, even after a later try passed (97ef4a8 recheck)
     if (guard) answer.text = withoutRefusals(answer.text)
     if (input.useSystem && !references) try {
@@ -934,6 +940,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       if (!thread.messages.slice(0, -1).some(message => message.proposals?.includes(draft))) try { updateProposal(repo, draft, item => ({ ...item, title: 'Draft from your description', origin: { kind: 'described', thread: thread.id } })) } catch { /* Reviewed meanwhile. */ }
       answer.next = draftNexts
     }
+    // D137: the way on from an answer before the import is applied: review it, and, when a change was asked, ask for it again after
+    if (reading && !answer.error) answer.next = [{ icon: 'eye', label: 'Review change', action: 'review:' + reading.id }, ...(/\bonce you apply|\bafter you apply|\bapply (it|the import|that)\b/i.test(answer.text) ? [{ icon: 'arrows-clockwise', label: 'Ask again after Apply', action: 'ask:' + input.text }] : [])]
   } catch (error) {
     answer.error = true
     const message = (error as Error).message
@@ -963,6 +971,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     // Only the latest draft keeps its next steps
     answer.seconds = Math.max(1, Math.round((Date.now() - started) / 1000))
     answer.at = new Date().toISOString() // when the run ended, for Settings › Usage's runs
+    // The next turn reads the applied system, with its own instructions
+    if (reading) delete thread.session
     for (const message of thread.messages) if (message.next) message.next = undefined
     // D124: the report that drafted the cleanup is the import's reply, in its place (sc-clean-report); one that failed or drafted
     // nothing follows the import's reply, which keeps Check's line
