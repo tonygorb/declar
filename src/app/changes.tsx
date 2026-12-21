@@ -7,7 +7,7 @@ import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
-import { utility, type ColorRoles } from '../../shared/color-roles.ts'
+import { holdsExact, utility, type ColorRoles } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
 import type { System } from '../../shared/system.ts'
@@ -103,7 +103,8 @@ export function LookPreview({ workspace, proposal, applied, undone }: { workspac
   // The mode picked stays picked while the draft is revised or another change opens (test round 7, Nia)
   const [mode, pick] = useState(() => lookMode)
   const setMode = (m: string) => { lookMode = m; pick(m) }
-  const preview = useMemo(() => previewOf(workspace.system, proposal, applied, mode || undefined), [workspace.system, proposal, applied, mode])
+  const undid = proposal.revertOf ? workspace.proposals.find(p => p.id === proposal.revertOf)?.origin : undefined
+  const preview = useMemo(() => previewOf(workspace.system, proposal, applied, mode || undefined, undid), [workspace.system, proposal, applied, mode, undid])
   if (!preview) return null
   const [l1, l2] = undone ? ['Before', 'After'] : applied ? ['Before', 'Now'] : ['Now', 'After']
   const shown = mode && preview.modes.includes(mode) ? mode : preview.mode ?? preview.modes[0] ?? ''
@@ -439,11 +440,11 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       {/* Under the actions that failed, not below a long list of tokens (journey sims round 2, Kai: Revert's error was off screen) */}
       {error && <p className="d-err" role="alert" style={{ marginBottom: 16 }}>{error}</p>}
       {stale && <StaleBanner onRedraft={onRedraft} />}
-      {second ? <SecondBody workspace={workspace} proposal={proposal} second={second} onPicked={onPicked} /> : proposal.origin?.kind === 'color-roles' && !proposal.revised?.summary ? <ColorRolesBody proposal={proposal} applied={applied} workspace={workspace} /> : <>
+      {second ? <SecondBody workspace={workspace} proposal={proposal} second={second} onPicked={onPicked} /> : proposal.origin?.kind === 'color-roles' && !proposal.revised?.summary && holdsExact(proposal) ? <ColorRolesBody proposal={proposal} applied={applied} workspace={workspace} /> : <>
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new
           mode's too, its row saying what it starts as a copy of (sc-change-new-mode) */}
-      {previewOf(workspace.system, proposal, applied) ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} undone={!!undone} />
+      {previewOf(workspace.system, proposal, applied, undefined, reverts?.origin) ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} undone={!!undone} />
         : stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} undone={!!undone} />}
       {!added && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
       {/* D131 (sc-change-revised-adds): what the last follow-up did to the draft, and Undo revision */}

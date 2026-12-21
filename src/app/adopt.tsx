@@ -324,6 +324,8 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAns
   const [approving, setApproving] = useState(false)
   const repo = workspace.repo.id
   if (run === undefined) return <div className="body" />
+  const shot = (run?.captures ?? []).flatMap(c => c.status === 'done' && c.at ? [c.at] : []).sort().at(-1)
+  const newer = shot ? workspace.proposals.filter(p => p.status === 'applied' && (p.decided ?? '') > shot && p.changes.some(c => c.kind === 'code')).sort((a, b) => (b.decided ?? '').localeCompare(a.decided ?? ''))[0] : undefined
   const states = state.review?.states ?? {}
   const reviewed = Object.keys(states).length > 0 || !!state.review?.known
   // D103: once screens carry review states, the filters are the states, and In review comes first (sc-review-changed)
@@ -353,6 +355,9 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAns
       {since && !waiting && !busy(run) && <div className="behind"><Icon name="git-commit" size={16} /><span>Your app changed since the last capture</span>
         <small title={since.commits[0] ? since.commits[0].short + ' ' + since.commits[0].subject : undefined}>{plural(since.count, 'commit')}{since.commits[0] ? ' · ' + since.commits[0].short + ' ' + since.commits[0].subject : ''}</small><span className="sp" />
         <button className="d-btn primary" onClick={() => void onAgain(true)}>Capture</button></div>}
+      {/* The same row when a change applied here is newer than the pictures (test round 9, six testers: old colors shown as if current) */}
+      {!since && newer && !waiting && !busy(run) && <div className="behind"><Icon name="git-commit" size={16} /><span>Your app changed since the last capture</span>
+        <small title={newer.title}>{newer.title}</small><span className="sp" /><button className="d-btn primary" onClick={() => void onAgain()}>Capture</button></div>}
       {/* sc-review-big (D104): more than one screen waits, so one row approves them all; no percentage threshold */}
       {waits > 1 && !waiting && !busy(run) && <div className="behind many"><Icon name="stack" size={16} /><div className="tx"><b>Most of your app changed</b>
         <small>Approve all keeps the new captures as the baseline{goneCount ? ' and removes the ' + goneCount + ' not found' : ''}.</small></div><span className="sp" />
@@ -426,7 +431,8 @@ export function ScreenPage({ workspace, state, id, checks, onFix, onRedo, redoin
       <button className="d-ib" aria-label={'More for ' + item.name} aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="dots-three" /></button>
       {menu && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', width: 220, zIndex: 5, textAlign: 'left' }} close={() => setMenu(false)}>
         <button className="it" disabled={busy(run)} onClick={() => { setMenu(false); void state.retry(item.id) }}><Icon name="arrow-counter-clockwise" /><span>Capture again</span></button>
-        {run.url && <a className="it" href={new URL(item.path, run.url).href} target="_blank" rel="noreferrer" onClick={() => setMenu(false)}><Icon name="arrow-square-out" /><span>Open in browser</span></a>}
+        {/* An app Declar started stops with the capture, so its address opens nothing (test round 9, Ada) */}
+        {run.url && !run.steps.some(step => step.text.startsWith('Started ')) && <a className="it" href={new URL(item.path, run.url).href} target="_blank" rel="noreferrer" onClick={() => setMenu(false)}><Icon name="arrow-square-out" /><span>Open in browser</span></a>}
         <div className="sep" />
         <button className="it danger" onClick={() => void remove()}><Icon name="trash" /><span>Remove from Screens</span></button>
       </Popover>}

@@ -829,6 +829,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         const newest = sameTurn && proposalsOf(repo).find(item => item.id === event.id)
         if (sameTurn && newest && sameTurn.id !== event.id && (sameTurn.origin?.kind === 'color-roles' || newest.origin?.kind === 'color-roles')) try {
           foldIntoDraft(repo, sameTurn.id, event.id, false, true)
+          // One answer drafted it all: no "revised just now" and no Undo revision on a draft just asked for (test round 9, Ada and Tess)
+          updateProposal(repo, sameTurn.id, item => { const { revised: _, ...draft } = item; return draft })
           ownContrast(sameTurn.id); emit({ type: 'proposal', id: sameTurn.id }); return
         } catch { /* Reviewed meanwhile: keep it as its own change. */ }
         if (pending) {

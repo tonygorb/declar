@@ -204,3 +204,15 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
   return { draft: { title: input.title?.trim() || (cleanup ? 'Clean up the code' : 'Colors as tokens'), rationale: input.why?.trim() || rationale, changes },
     origin: { kind: 'color-roles', roles: [...roles, ...typedRoles], ...(mergeIn.length ? { merged: mergeIn.map(m => ({ ...m, classes: byKey.get(m.value)!.uses })) } : {}), questions, stay, ...(cleanup ? { sizes, copies, components: (input.component ?? []).map(({ path, what, unit }) => ({ path, what, unit })), ...(input.note?.trim() ? { note: input.note.trim() } : {}) } : {}) } }
 }
+
+/** Whether each named color still holds the exact value its classes write: then the page lists the roles; once a follow-up (or the
+ *  same answer) gave one another color, the page shows the change as any other, with its Preview */
+export const holdsExact = (proposal: { origin?: { kind: string }; changes: Change[] }) => {
+  if (proposal.origin?.kind !== 'color-roles') return false
+  return (proposal.origin as ColorRoles).roles.every(role => {
+    const change = proposal.changes.find(c => c.kind === 'token' && c.id === role.name), read = role.css ? readValue(role.css) : undefined
+    const token = change?.kind === 'token' ? change.value : undefined
+    if (!token || !read || 'issue' in read) return true
+    return [token.value, ...Object.values(token.modes ?? {})].every(value => JSON.stringify(value) === JSON.stringify(read.value))
+  })
+}

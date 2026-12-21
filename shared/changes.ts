@@ -302,7 +302,7 @@ function lookOf(system: System, mode?: string, moving?: Set<string>): Look {
     border: color(found('border')), field: color(found('field')), ring: color(found('ring') ?? Object.entries(system.tokens).find(([key, token]) => roleOf(key, token) === 'ring')?.[0]), radius: r && /^[\d.]+(px|rem|em)$/.test(r) ? r : undefined }
 }
 /** Now and After of the sample page for a change that moves two or more of the roles it paints; undefined otherwise. */
-export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | 'before' | 'origin'>, applied = false, mode?: string): { now: Look; after: Look; modes: string[]; mode?: string } | undefined {
+export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | 'before' | 'origin'>, applied = false, mode?: string, /** The change a revert undoes */ reverted?: Proposal['origin']): { now: Look; after: Look; modes: string[]; mode?: string } | undefined {
   if (proposal.changes.filter(change => change.kind === 'token').length < 2) return undefined
   let before: System, after: System
   try {
@@ -310,9 +310,12 @@ export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | '
     else { before = system; after = applyChanges(system, proposal.changes) }
     // A color that lived in the classes is what the app shows now, so Now draws it: a teal that replaces the app's orange showed the
     // black primary button as Now (test round 9, Ravi)
-    if (proposal.origin?.kind === 'color-roles') {
-      const roles = proposal.origin.roles.flatMap(role => { const read = role.css && !before.tokens[role.name] ? readValue(role.css) : undefined; return read && !('issue' in read) && read.type === 'color' ? [[role.name, { type: 'color', value: read.value, description: '' }] as const] : [] })
-      if (roles.length) before = { ...before, tokens: { ...before.tokens, ...Object.fromEntries(roles) as System['tokens'] } }
+    // Its revert goes back to that class color, never to black (test round 9, Ada nearly rejected her undo)
+    const born = proposal.origin?.kind === 'color-roles' ? proposal.origin : reverted?.kind === 'color-roles' ? reverted : undefined
+    if (born) {
+      const roles = born.roles.flatMap(role => { const read = role.css && !(before.tokens[role.name] && after.tokens[role.name]) ? readValue(role.css) : undefined; return read && !('issue' in read) && read.type === 'color' ? [[role.name, { type: 'color', value: read.value, description: '' }] as const] : [] })
+      const withRoles = (system: System) => ({ ...system, tokens: { ...Object.fromEntries(roles) as System['tokens'], ...system.tokens } })
+      if (roles.length) { before = withRoles(before); after = withRoles(after) }
     }
   } catch { return undefined }
   const modes = modesOf(system)

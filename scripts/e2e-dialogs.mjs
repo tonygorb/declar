@@ -116,7 +116,7 @@ try {
       }
       return out
     })
-    await nav.goto(url + '/#/'); await nav.waitForTimeout(800); const open = await spots()
+    await nav.goto(url + '/#/'); if (height === 500) await nav.waitForFunction(() => document.querySelectorAll('.d-side .pj').length >= 12, null, { timeout: 8000 }).catch(() => {}); await nav.waitForTimeout(800); const open = await spots()
     if (height === 500 && await nav.locator('.d-side .pj').count() < 12) failures.push('Rail and sidebar: fewer than 12 projects in the sidebar')
     if (height === 500 && (await nav.locator('.d-side .pj').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height))).some(h => Math.abs(h - 32) > .5)) failures.push('Rail and sidebar: a project row is not 32 high when the list scrolls')
     await nav.goto(url + '/#/p/' + seeded + '/components'); await nav.waitForTimeout(800); const rail = await spots()
