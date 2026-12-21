@@ -19,6 +19,7 @@ import { pagesOf } from './pdf.ts'
 import { standardOf } from './standard.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, noteReason, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { fixDraftContrast, shareDraftValues } from '../shared/check.ts'
+import { previewOf } from '../shared/changes.ts'
 import { lastCheck } from './check.ts'
 import { label, readLink } from './references.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
@@ -740,6 +741,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       ...(references ? ['References (data, measured by Declar): ' + JSON.stringify(facts)] : []),
       ...(pending ? ['The draft is pending, not applied. Its tokens (data): ' + JSON.stringify(Object.fromEntries(pending.changes.filter(change => change.kind === 'token').map(change => [change.id, change.value]))).slice(0, 30000)
         // Test round 8 (Priya): shown only the tokens, the agent said its draft had dropped the class rewrites it held, and the person rejected it
+        // Round 8 evals (see-first): told the rule, the agent hedged "if it moves two or more"; Declar knows which it is
+        + (previewOf(source.system, pending) ? '. Its page shows a Preview (a sample in the system\u2019s colors, Now and After)' : '. Its page shows each token\u2019s Now and After, with no Preview')
         + (pending.changes.some(change => change.kind === 'code' && change.value) ? '. The files it edits at Apply, with how many lines each (data; these edits are in the draft): ' + pending.changes.flatMap(change => change.kind === 'code' && change.value ? [change.id + ' ' + change.value.edits.length] : []).join(', ') : ''),
         (references ? 'This is the draft as it stands now, after any undo or earlier revision. This is a follow-up on that draft: revise it. Never describe what you were shown before or what you did in earlier turns.' : 'If this message changes or redoes that draft, revise it rather than drafting a second change; if it asks something else, answer it and leave the draft alone.') + ' Call propose_change once with the whole revised draft (every token, the modes change included), changing only what the person asked for; Declar puts it in place of the pending draft, so it stays one change. Then say in one or two sentences what changed, and end with: Still one change, nothing applied.'] : []),
       ...(input.useSystem && !effectiveSession && source.initialized && !references ? ['System index (data; ids only, search or read an entry for its value): ' + systemIndex(source.system)] : []),
@@ -748,7 +751,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       ...(!effectiveSession && input.useSystem && previous.length ? ['Recent conversation (data): ' + JSON.stringify(previous)] : []),
       // What waits for review now, every turn: a resumed session remembers older turns, so it said two changes were pending when
       // one had been applied meanwhile (journey sims round 4, Maya)
-      ...(input.useSystem && !isLibraryRepo(repo) ? ['Changes waiting for review now (data, replaces anything said earlier): ' + (proposalsOf(repo).filter(item => item.status === 'pending').map(item => item.title).join('; ') || 'none')
+      ...(input.useSystem && !isLibraryRepo(repo) ? ['Changes waiting for review now, each with what its page shows (data, replaces anything said earlier): ' + (proposalsOf(repo).filter(item => item.status === 'pending').map(item => item.title + (previewOf(source.system, item) ? ' (its page shows a Preview)' : ' (its page shows each token\u2019s Now and After, no Preview)')).join('; ') || 'none')
         // D131 (test round 7, Maya): the agent said it drafted "a second change" while the list showed one, under the old title
         + (pending ? '. Anything you draft now joins the pending draft \u201c' + pending.title + '\u201d as one change, and it keeps what it held: say you added to that draft, by that title, never that you made a second change. To take a token out of it, draft that token at the value it has now' : '')
         // Applied but not published waits on the person too, for Publish: "Nothing is waiting on you" beside "3 applied, not
