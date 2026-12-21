@@ -92,7 +92,7 @@ function LookSample({ look }: { look: Look }) {
   return <div className="lks" style={{ background: look.page, color: look.ink }}>
     <div className="lk-card" style={{ background: look.card, borderColor: line, borderRadius: r }}>
       <b>Your account</b><small style={{ color: look.muted }}>Change your plan or billing.</small>
-      <span className="lk-in" style={{ borderColor: line, borderRadius: r, color: look.muted, boxShadow: look.ring ? '0 0 0 2px ' + look.ring : undefined }}>name@example.com</span>
+      <span className="lk-in" style={{ borderColor: look.field ?? line, borderRadius: r, color: look.muted, boxShadow: look.ring ? '0 0 0 2px ' + look.ring : undefined }}>name@example.com</span>
       <span className="lk-acts"><span className="lk-b" style={{ background: look.primary ?? look.ink, color: look.onPrimary ?? look.page, borderRadius: r }}>Save changes</span>
         <span className="lk-b" style={{ borderColor: line, borderRadius: r }}>Cancel</span></span>
       {!!look.charts?.length && <span className="lk-ch">{look.charts.map((c, i) => <i key={i} style={{ background: c, height: [60, 90, 45, 75, 100, 55, 80, 65][i % 8] + '%', borderRadius: r === '0' ? 0 : 3 }} />)}</span>}
@@ -106,7 +106,7 @@ export function LookPreview({ workspace, proposal, applied, undone }: { workspac
   const preview = useMemo(() => previewOf(workspace.system, proposal, applied, mode || undefined), [workspace.system, proposal, applied, mode])
   if (!preview) return null
   const [l1, l2] = undone ? ['Before', 'After'] : applied ? ['Before', 'Now'] : ['Now', 'After']
-  const shown = mode && preview.modes.includes(mode) ? mode : preview.modes[0] ?? ''
+  const shown = mode && preview.modes.includes(mode) ? mode : preview.mode ?? preview.modes[0] ?? ''
   return <div className="blk lkp"><div className="lkh"><h2 className="s">Preview<small>your system’s colors</small></h2>
     {preview.modes.length > 1 && <ModePick modes={preview.modes} mode={shown} setMode={setMode} />}</div>
     <div className="lkg"><div><div className="lkl">{l1}</div><LookSample look={preview.now} /></div><div><div className="lkl">{l2}</div><LookSample look={preview.after} /></div></div></div>

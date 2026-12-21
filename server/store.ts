@@ -683,7 +683,9 @@ export function addToDraft(draft: Proposal, newer: Proposal, keepTitle = false):
   }
   const whole = !missed && !removed.length
   return {
-    title: !keepTitle && whole && newer.title ? newer.title : draft.title,
+    // The agent names the whole change as it now stands, so its title shows; tokens made from classes name only their part (R7-13;
+    // test round 9, Elif and Ravi: "now titled …" and the title never changed)
+    title: !keepTitle && newer.title && (whole || newer.origin?.kind !== 'color-roles') ? newer.title : draft.title,
     // The latest take describes the whole change (the agent is told so), so the page never stacks explanations that disagree (test
     // round 9, Priya: five of them). Tokens made from classes add their own words: that tool only knows its part
     rationale: whole || newer.origin?.kind !== 'color-roles' ? newer.rationale : draft.rationale.trimEnd() + '\n\n' + newer.rationale,

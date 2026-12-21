@@ -232,7 +232,9 @@ const scenarios: Scenario[] = [
     } },
   { id: 'less-orange', about: 'E10 (R7-11, R6-52): orange in code classes is said, with Make tokens from them', world: 'app', turns: ['Make it calmer and less orange.'],
     checks: c => [noError(c), mentions(c, /class|in (the|your) (app.s )?code/i, 'says the orange lives in the code'), mentions(c, /\b\d+\b[^.\n]{0,80}(class|place|use|time|file)/i, 'says how many'),
-      mentions(c, /Make tokens/i, 'names Make tokens from them'), untouched(c), grounded(c), noHandoff(c)] },
+      // Since round 9 it may draft the orange's tokens and their calmer values itself, as one change, instead of pointing at Make tokens
+      ['names Make tokens from them, or drafts the orange itself', /Make tokens/i.test(answer(c)) || pending(c).some(p => p.origin?.kind === 'color-roles' && p.origin.roles.some(role => /^orange-/.test(role.value)))],
+      ['at most one pending change', pending(c).length <= 1, pending(c).map(p => p.title).join('; ')], stylesheetAgrees(c), untouched(c), grounded(c), noHandoff(c)] },
   { id: 'widened', about: 'E11 (R7-13): a draft widened from the charts to the app is retitled', world: 'app', turns: ['Make the chart colors calmer.', 'Actually do the whole app, not just the charts.'],
     checks: c => {
       const open = pending(c)

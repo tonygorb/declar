@@ -268,7 +268,7 @@ const firstInk = (system: System) => Object.entries(system.tokens).find(([key, t
 // hsl rows (test round 6, R6-16, R6-46). Theme tools render sample components with the theme's variables before the code is
 // copied (shadcn/studio, tweakcn), and Figma's library review shows a side-by-side before and after: the same here, from the
 // roles the system names, on its own page, card, text, button, field and border
-export type Look = { page?: string; card?: string; ink?: string; muted?: string; primary?: string; onPrimary?: string; border?: string; ring?: string; radius?: string; charts?: string[] }
+export type Look = { page?: string; card?: string; ink?: string; muted?: string; primary?: string; onPrimary?: string; border?: string; /** The border of a form field, when the system has one of its own (shadcn's input) */ field?: string; ring?: string; radius?: string; charts?: string[] }
 // Each role's names in order of preference (shadcn has both primary and accent: the button is primary)
 const lookNames: Record<keyof Look, RegExp[]> = {
   page: [/^(page|background|canvas)$/, /^(bg|bg[.-]default|background[.-]default|bg[.-]canvas|surface)$/],
@@ -278,6 +278,7 @@ const lookNames: Record<keyof Look, RegExp[]> = {
   primary: [/^(primary|primary[.-]fill)$/, /^(primary[.-](default|bg|background)|brand|action[.-]primary|bg[.-]primary|button[.-]primary)$/, /^accent$/],
   onPrimary: [/^(primary[.-]foreground|on[.-]primary)$/, /^(onprimary|primary[.-](text|fg|ink))$/],
   border: [/^(border|line)$/, /^(stroke|input|border[.-]default|outline)$/],
+  field: [/^(input|(border|line|stroke)[.-](input|control|field)|(input|field)[.-]border)$/],
   ring: [/^(ring|focus)$/, /^(focus[.-]ring|outline[.-]focus)$/],
   radius: [/^radius$/, /^(radius[.-](md|default|base)|rounded|corner)$/],
   charts: []
@@ -298,10 +299,10 @@ function lookOf(system: System, mode?: string, moving?: Set<string>): Look {
   return { page, card: color(found('card')) ?? page, ink, muted: color(found('muted')) ?? ink, primary: color(found('primary')), onPrimary: color(found('onPrimary')),
     // A chart palette (shadcn chart.1 to chart.5) draws as bars: a drafted look often moves it most (test round 7, Maya)
     charts: keys.filter(key => /^chart[.-]?\d+$/.test(key.toLowerCase())).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map(key => color(key)).filter((c): c is string => !!c),
-    border: color(found('border')), ring: color(found('ring') ?? Object.entries(system.tokens).find(([key, token]) => roleOf(key, token) === 'ring')?.[0]), radius: r && /^[\d.]+(px|rem|em)$/.test(r) ? r : undefined }
+    border: color(found('border')), field: color(found('field')), ring: color(found('ring') ?? Object.entries(system.tokens).find(([key, token]) => roleOf(key, token) === 'ring')?.[0]), radius: r && /^[\d.]+(px|rem|em)$/.test(r) ? r : undefined }
 }
 /** Now and After of the sample page for a change that moves two or more of the roles it paints; undefined otherwise. */
-export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | 'before' | 'origin'>, applied = false, mode?: string): { now: Look; after: Look; modes: string[] } | undefined {
+export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | 'before' | 'origin'>, applied = false, mode?: string): { now: Look; after: Look; modes: string[]; mode?: string } | undefined {
   if (proposal.changes.filter(change => change.kind === 'token').length < 2) return undefined
   let before: System, after: System
   try {
@@ -317,10 +318,13 @@ export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | '
   const modes = modesOf(system)
   const m = mode && modes.includes(mode) ? mode : modes[0]
   const moving = new Set(proposal.changes.filter(change => change.kind === 'token').map(change => change.id))
-  const now = lookOf(before, m || undefined, moving), next = lookOf(after, m || undefined, moving)
-  const moved = (Object.keys(lookNames) as (keyof Look)[]).filter(role => String(now[role]) !== String(next[role]))
-  if (!now.page || !now.ink || moved.length < 1) return undefined
-  return { now, after: next, modes }
+  const look = (mode?: string) => ({ now: lookOf(before, mode, moving), after: lookOf(after, mode, moving) })
+  const moves = ({ now, after }: { now: Look; after: Look }) => (Object.keys(lookNames) as (keyof Look)[]).some(role => String(now[role]) !== String(after[role]))
+  // A change that moves only Dark has a Preview too, and opens on Dark (test round 9, Lena: a fainter border in Dark showed none)
+  const picked = look(m || undefined)
+  const shown = moves(picked) ? picked : mode ? modes.some(other => moves(look(other))) ? picked : undefined : modes.map(look).find(moves)
+  if (!shown || !shown.now.page || !shown.now.ink) return undefined
+  return { ...shown, modes, mode: shown === picked ? m : modes.find(other => moves(look(other))) }
 }
 
 /** The stage a change page and its card draw, from the system before and after the change. Undefined when the change has no token. */

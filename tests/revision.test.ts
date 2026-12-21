@@ -68,6 +68,8 @@ test('a reference counts only as less/more/like X, X’s, or its full address, d
   assert.deepEqual(names('more like teenage.engineering'), ['https://teenage.engineering/=Teenage.engineering'])
   assert.deepEqual(names('Linear’s corners'), ['https://linear.app/=Linear'])
   assert.deepEqual(names('drop linear.app'), ['https://linear.app/=Linear.app'])
+  // Several asks that name a site as the look wanted hold nothing (test round 9, Jo)
+  assert.equal(names('I want one accent, Linear’s indigo, in both. The light grays are too blue, make them calmer. Fix the contrast problems. Keep the rest.'), undefined)
   assert.equal(names('a linear type scale'), undefined, 'the bare name never counts')
   assert.equal(names('are you sure? are na'), undefined)
 })

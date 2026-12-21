@@ -124,6 +124,8 @@ export function roleOf(key: string, token: Token): Role | undefined {
   // A surface word alone is a surface (Starter's page, window; shadcn's card, sidebar); inside a longer name it is a scope, so
   // shadcn's sidebar.primary is the sidebar's fill, not a surface
   // layer and field name plain fills text sits on (build questions, 14 Dec 00:18: plain text on background, layer-*, field-*, surface)
+  // A field's border is a line, not a field to write on (test round 9, Lena: "foreground on field-border")
+  if (all.includes('field') && all.some(word => word === 'border' || word === 'stroke' || word === 'outline')) return undefined
   if (first === 'surface' || parts.length === 1 && surfaceWords.has(first) || all.some(word => word === 'bg' || word === 'background' || word === 'layer' || word === 'field')) return 'surface'
   return undefined
 }
@@ -161,7 +163,7 @@ export function inputBorder(key: string) {
   const all = key.split('.').flatMap(part => part.split(/(?<=[a-z0-9])(?=[A-Z])/)).flatMap(part => part.toLowerCase().split(/[-_]/)).filter(Boolean)
   const parts = all.filter(word => word !== 'color' && word !== 'colour')
   if (parts.length === 1 && parts[0] === 'input') return true
-  return parts.some(word => word === 'input' || word === 'control') && parts.some(word => ['border', 'line', 'stroke', 'outline'].includes(word))
+  return parts.some(word => word === 'input' || word === 'control' || word === 'field') && parts.some(word => ['border', 'line', 'stroke', 'outline'].includes(word))
     && !parts.some(word => ['text', 'fg', 'foreground', 'bg', 'background', 'fill', 'surface', 'ring', 'focus', 'placeholder', 'disabled'].includes(word))
 }
 // On-color goes only on a bare colored role or a primary fill, never a secondary, tertiary, ghost, separator, highlight or
