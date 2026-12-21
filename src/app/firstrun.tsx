@@ -564,7 +564,9 @@ function Result({ busy, result, scan, name, onOpen }: { busy: boolean; result?: 
   // The pending change applied in memory, so the cards show what the system will hold
   const tokens = Object.fromEntries((pending?.changes || []).filter(c => c.kind === 'token' && c.value).map(c => [c.id, c.value])) as Workspace['system']['tokens']
   const modes = (pending?.changes.find(c => c.kind === 'modes')?.value as string[] | null) || result.system.modes
-  const system = { ...result.system, modes: modes || undefined, tokens: { ...result.system.tokens, ...tokens } }
+  // Its components too: Import from code finds a shadcn app's components.json, and the card said None yet beside 7 new ones (test round 6, Theo)
+  const components = Object.fromEntries((pending?.changes || []).filter(c => c.kind === 'component' && c.value).map(c => [c.id, c.value])) as Workspace['system']['components']
+  const system = { ...result.system, modes: modes || undefined, tokens: { ...result.system.tokens, ...tokens }, components: { ...result.system.components, ...components } }
   // One card per area that has tokens, never one for an empty area; each counts its area's tokens and the summary line is
   // their sum, so the two always agree (build questions 13 Dec 12:25: the result reads like the project Overview)
   const colors = tokensIn(system, 'color')
@@ -595,7 +597,7 @@ function Result({ busy, result, scan, name, onOpen }: { busy: boolean; result?: 
     { key: 'radius', count: tokensIn(system, 'radius').length, title: 'Radius', spec: <span className="ovr">{radii.map((v, i) => <span key={i}><i style={{ borderRadius: v }} /><em>{v}</em></span>)}</span> },
     { key: 'elevation', count: tokensIn(system, 'elevation').length, title: 'Elevation', spec: <span style={{ display: 'flex', gap: 16 }}>{shadows.map((v, i) => <i key={i} style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--page)', boxShadow: v }} />)}</span> },
     { key: 'motion', count: tokensIn(system, 'motion').length, title: 'Motion', spec: <span className="ove"><Icon name="wave-sine" size={22} /></span> },
-    // Import from code brings no components yet (After QA: "Import from code: find components"), so the card is the faded None yet
+    // An import that finds none shows the faded None yet
     comps ? { key: 'components', count: comps, title: 'Components', unit: 'component', spec: <span className="cbt"><span className="b1">Save changes</span><span className="b2">Cancel</span></span> }
       : { key: 'components', count: 1, title: 'Components', unit: 'component', line: 'None yet', none: true, spec: <span className="cbt ghost"><span className="g1" /><span className="g2" /></span> }
   ].filter(area => area.count)
