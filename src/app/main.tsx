@@ -715,6 +715,7 @@ function App() {
         else if (action === 'fix-all') void checker.fixAll().then(change => { if (change) review(change.id) }, e => toast((e as Error).message))
         else if (action === 'findings') go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' })
         else if (action === 'check') askCheck()
+        else if (action === 'outside-agents') go({ page: 'settings', tab: 'outside-agents' })
         // Add tokens on a blank system: Color › Tokens with Add token open (sc-add-token), since there are no rows yet
         else if (action === 'add-token:color') void ready().then(() => { go({ page: 'project', id: workspace.repo.id, area: 'color', view: 'tokens' }); areaUi.setDialog('add-token:color') })
         // sc-review-big: the app's styles changed since the last capture, so the system may be behind its code (D091: merges)

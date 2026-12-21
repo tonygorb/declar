@@ -56,7 +56,7 @@ test('Applying an import from code runs Check and ends the import’s reply with
   const said = store.threads(repo).find(thread => thread.id === run.thread)!.messages.at(-1)!
   assert.ok(said.text.endsWith('\n\n' + checkedLine(checked.findings, checked.modes)), said.text)
   // The screens question was still open, so Apply closed it and offers Capture screens
-  assert.deepEqual(said.next?.map(item => item.label), [...(checked.findings.length ? ['See findings'] : []), 'Publish version 1', 'Capture screens'])
+  assert.deepEqual(said.next?.map(item => item.label), [...(checked.findings.length ? ['See findings'] : []), 'Publish version 1', 'Capture screens', 'Use it in Claude Code'])
 })
 
 test('Applied while the screens question is open: Apply closes it, and the summary comes in ahead of Apply’s reply', async () => {

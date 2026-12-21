@@ -1,3 +1,4 @@
+import { useItStep } from './agents.ts'
 import { finishRedo, failRedo, redoBrief } from './redo.ts'
 import { importRun, markCleanup, repoFiles, update } from './adopt.ts'
 import { readReview } from './review.ts'
@@ -926,7 +927,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     else if (cleanup && answer.proposals.length) {
       let findings = 0
       try { findings = lastCheck(repo)?.findings.length ?? 0 } catch { /* no Check yet */ }
-      answer.next = [{ icon: 'sparkle', label: 'Review the cleanup', action: 'review:' + answer.proposals[answer.proposals.length - 1] }, ...(findings ? [{ icon: 'list-checks', label: 'See findings', action: 'findings' }] : [])]
+      answer.next = [{ icon: 'sparkle', label: 'Review the cleanup', action: 'review:' + answer.proposals[answer.proposals.length - 1] }, ...(findings ? [{ icon: 'list-checks', label: 'See findings', action: 'findings' }] : []), ...(proposalsOf(repo).filter(item => item.status === 'applied').length === 1 ? useItStep(thread.provider) : [])]
     }
     else if (described && answer.proposals.length) {
       const draft = answer.proposals[answer.proposals.length - 1]

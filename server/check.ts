@@ -1,5 +1,6 @@
 // Check on a repo: runs the audit (shared/check.ts) on the system and the repo's code, remembers the last run, turns a
 // finding into one pending change, and keeps the conversation that asked for it.
+import { useItStep } from './agents.ts'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -183,7 +184,7 @@ export function checkAfterImport(repo: Repo, id: string) {
   try { const run = runCheck(repo); findings = run.findings.length; line = checkedLine(run.findings, run.modes, run.oracle) } catch { return }
   const version = versionOf(workspace(repo).proposals)
   const next = [...(findings ? [{ icon: 'list-checks', label: 'See findings', action: 'findings' }] : []), { icon: 'git-pull-request', label: 'Publish version ' + version, action: 'publish' },
-    ...(closed ? [{ icon: 'app-window', label: 'Capture screens', action: 'capture' }] : [])]
+    ...(closed ? [{ icon: 'app-window', label: 'Capture screens', action: 'capture' }] : []), ...(version === 1 ? useItStep(thread.provider) : [])]
   const messages = [...thread.messages]
   const last = messages.map(message => message.role).lastIndexOf('assistant')
   if (last < 0) return
