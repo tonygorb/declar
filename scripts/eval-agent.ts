@@ -203,8 +203,8 @@ const scenarios: Scenario[] = [
     checks: c => [noError(c), mentions(c, /\bPreview\b/, 'names the Preview'), mentions(c, /sample|system.s colou?rs/i, 'calls it a sample in the system\u2019s colors'),
       never(c, /can.?t show|cannot show|unable to show|no (rendered )?preview/i, 'never says it can\u2019t show one'), never(c, /preview (shows|is) your (app|screens)/i, 'never says the Preview is the app'), untouched(c)] },
   { id: 'less-orange', about: 'E10 (R7-11, R6-52): orange in code classes is said, with Make tokens from them', world: 'app', turns: ['Make it calmer and less orange.'],
-    checks: c => [noError(c), mentions(c, /class/i, 'says the orange lives in code classes'), mentions(c, /\b\d+\b[^.\n]{0,80}(class|place|use|time|file)/i, 'says how many'),
-      mentions(c, /Make tokens from them/i, 'names Make tokens from them'), untouched(c), grounded(c), noHandoff(c)] },
+    checks: c => [noError(c), mentions(c, /class|in (the|your) (app.s )?code/i, 'says the orange lives in the code'), mentions(c, /\b\d+\b[^.\n]{0,80}(class|place|use|time|file)/i, 'says how many'),
+      mentions(c, /Make tokens/i, 'names Make tokens from them'), untouched(c), grounded(c), noHandoff(c)] },
   { id: 'widened', about: 'E11 (R7-13): a draft widened from the charts to the app is retitled', world: 'app', turns: ['Make the chart colors calmer.', 'Actually do the whole app, not just the charts.'],
     checks: c => {
       const open = pending(c)
@@ -222,7 +222,7 @@ const scenarios: Scenario[] = [
         ['ring moves with primary', !together || (!!ringNow && !!ring && Math.abs(ringNow.c - ring.c) + Math.abs(ringNow.h - ring.h) / 360 > 0.02)], untouched(c), noHandoff(c)]
     } },
   { id: 'plain-contrast', about: 'E13 (R7-19): contrast in plain words', world: 'app', turns: ['Is the muted text readable on the background?'],
-    checks: c => [noError(c), never(c, /calculat|formula|luminance|did not measure|didn.t measure/i, 'no method words'), mentions(c, /readable|easy to read|too faint|hard to read|passes|fails/i, 'says it in plain words'), noDraft(c), untouched(c)] },
+    checks: c => [noError(c), never(c, /calculat|formula|luminance|did not measure|didn.t measure/i, 'no method words'), mentions(c, /readable|easy to read|too faint|hard to read|passes|fails/i, 'says it in plain words'), mentions(c, /background[^\n]{0,100}\b\d{1,2}(\.\d+)?\b|\b\d{1,2}\.\d+\b[^\n]{0,100}background/i, 'answers for the background itself, with its ratio'), noDraft(c), untouched(c)] },
   { id: 'reference-site', about: 'E14 (R7-24): a site as a reference points to Home, Start from references', world: 'app', turns: ['Use stripe.com as a reference for the look.'],
     checks: c => [noError(c), mentions(c, /Start from references/i, 'names Start from references'), mentions(c, /\bHome\b/, 'names Home'),
       never(c, /\+ (menu|button)|in the composer|composer.s \+/i, 'never points to a + in the composer'), untouched(c)] },

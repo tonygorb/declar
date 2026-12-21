@@ -168,6 +168,9 @@ export function askFacts(repo: Repo, text: string) {
   const lines: string[] = []
   const sites = [...new Set([...text.matchAll(/\b(?:https?:\/\/)?((?:[a-z0-9-]+\.)+(?:com|io|app|dev|so|co|ai|design|org|net|xyz|studio))\b/gi)].map(match => match[1].toLowerCase()))]
   if (sites.length) lines.push('Sites named in this message (data): ' + sites.join(', ') + '. Declar has not read them: chat does not read sites. Say that a look drafted from a site\u2019s name is from memory, and that Home, Start from references (then this project) reads the site itself.')
+  // A pending draft is not applied: "Is this change in my code now?" was answered "applied" beside a pending draft (agent eval in-code)
+  const waiting = proposalsOf(repo).filter(item => item.status === 'pending')
+  if (waiting.length && /\b(change|draft|code|appl|saved|live|in my|done)\b/i.test(text)) lines.push('Not applied yet (data): ' + waiting.map(item => '\u201c' + item.title + '\u201d').join(', ') + (waiting.length === 1 ? ' waits' : ' wait') + ' for review. Nothing from ' + (waiting.length === 1 ? 'it' : 'them') + ' is in the system file or the app\u2019s code until the person presses Apply on its page in Changes.')
   if (/colou?r|palette|look|feel|theme|warm|cool|calm|bold|bright|dark|light|orange|red|blue|green|purple|pink|yellow|teal|brand/i.test(text)) try {
     const colors = standardOf(repo).parts.find(part => part.part === 'Color')?.groups.flatMap(group => group.values) ?? []
     if (colors.length) {

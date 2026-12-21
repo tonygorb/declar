@@ -29,3 +29,15 @@ test('an ask names its sites, and a color ask gets the colors the code writes as
   assert.match(colors, /Make tokens from them/)
   assert.deepEqual(askFacts(repo, 'What is the radius?'), [])
 })
+
+// Agent eval in-code: a pending draft was called applied. The ask about it gets its state as data.
+test('an ask about a change gets the drafts that wait, as not applied', () => {
+  const path = join(root, 'pending')
+  mkdirSync(path, { recursive: true })
+  execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
+  const repo = store.getRepo(path)
+  store.initSystem(repo, { mode: 'starter' })
+  store.draftProposal(repo, { title: 'Calmer primary', rationale: 'Asked.', changes: [{ kind: 'token', id: 'space.1', value: { type: 'dimension', value: { value: 5, unit: 'px' } } }] }, 'Declar')
+  assert.match(askFacts(repo, 'Is this change in my code now?').join('\n'), /Not applied yet \(data\): “Calmer primary” waits/)
+  assert.deepEqual(askFacts(repo, 'What is the radius?'), [])
+})

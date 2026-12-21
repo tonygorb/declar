@@ -27,7 +27,7 @@ export const toolSpecs = [
   { name: 'read_entry', description: 'Read an approved entry by its kind and identifier. A token or component also returns usage when the app has been captured: the screens it appears on with how many times, out of how many screens, and the capture\u2019s time and commit.', input: z.object({ id: z.string().max(160), kind }) },
   { name: 'export_system', description: 'Return the approved system as text: json is one DTCG file in the first mode, resolver is a DTCG 2025.10 resolver document with every mode, css is CSS variables per mode, md is DESIGN.md.', input: z.object({ format }) },
   { name: 'propose_change', description: 'Store a design-system draft for a human to review in Declar. Does not apply or publish. A token is { type, value, description, modes? } with DTCG 2025.10 types and value shapes; value is the first mode\u2019s value and modes maps each other mode to its value. To add, rename or remove a mode, include { kind: "modes", id: "modes", value: [every mode, first is the default] }. To change how a component looks, put the stylesheet edit in the same draft: { kind: "code", id: "<the file read_styles returned>", value: { edits: [{ line, before, after }] } }, where before is the exact text of that line (or lines, joined with \\n) as read_styles returned it; only a CSS, SCSS or Less file in the repo. Nothing is written until a person applies the draft.', input: proposalInput },
-  { name: 'measure_contrast', description: 'Measure a color token against every surface token, in each mode, with WCAG 2.2 ratios: text needs 4.5; a focus ring, border, divider or icon needs 3 (non-text). Give candidate (an alias such as "{ink.primary}" or a hex color) to measure what the token would read with that value, in one mode or all. Read-only.', input: z.object({ id: z.string().max(160), candidate: z.string().max(200).optional(), mode: z.string().max(40).optional() }) },
+  { name: 'measure_contrast', description: 'Measure a color token against every surface token, in each mode, with WCAG 2.2 ratios: text needs 4.5; a focus ring, border, divider or icon needs 3 (non-text). Give candidate (an alias such as "{ink.primary}" or a hex color) to measure what the token would read with that value, in one mode or all. Give on (a surface token such as "background") to measure the color on that one surface, when the person asks about a pair the default list leaves out. Read-only.', input: z.object({ id: z.string().max(160), candidate: z.string().max(200).optional(), mode: z.string().max(40).optional(), on: z.string().max(160).optional() }) },
   { name: 'read_source', description: 'Read the code of an approved component from its source file in the repo, to see which tokens and props it really uses before recommending or changing it. Read-only; only the file a component entry names.', input: z.object({ id: z.string().max(160) }) },
   { name: 'propose_token_import', description: 'Validate a DTCG JSON file, or a DTCG resolver document whose sources are inline, and draft the import for review. A resolver\u2019s modifier becomes the system\u2019s modes.', input: z.object({ tokens: z.record(z.string(), z.unknown()), rationale: z.string().max(4000) }) },
   { name: 'read_styles', description: 'Read the stylesheet rules that style an approved component: the class names its code sets, and every rule in the repo\u2019s CSS, SCSS or Less files whose selector uses one of them, with line numbers. Read-only. To change how the component looks, include these lines as a code change in propose_change.', input: z.object({ id: z.string().max(160) }) },
@@ -340,7 +340,7 @@ function checkCode(repo: Repo, input: unknown, main?: string) {
 }
 
 // ---------- Contrast, measured by Declar (the same numbers Contrast and the change page show)
-function measureContrast(system: System, input: { id: string; candidate?: string; mode?: string }) {
+function measureContrast(system: System, input: { id: string; candidate?: string; mode?: string; on?: string }) {
   const token = system.tokens[input.id]
   if (!token) throw new Error('That token does not exist in the approved system.')
   const modes = modesOf(system)
@@ -356,7 +356,11 @@ function measureContrast(system: System, input: { id: string; candidate?: string
   if (role === 'surface') throw new Error(input.id + ' is a surface. Measure a text, line, icon or focus color on it instead.')
   // A line, border, icon or other color that isn't text: measured like a focus ring, against WCAG 1.4.11's 3 to 1 (non-text)
   // The same pairs Check counts (confirmed only, 14 Dec 00:52), so a step's surfaces and a finding's are one list (recheck 96b6286, 2)
-  const pairs = role ? contrastPairs(measured).filter(pair => pair.fg === input.id && pair.confirmed) : nonText(measured, input.id)
+  // on: the one surface the person asked about. The default list is the pairs Check confirms, so shadcn's muted.foreground was
+  // measured on muted only, and "is the muted text readable on the background?" went unanswered (agent eval plain-contrast, 21 Dec)
+  if (input.on && !measured.tokens[input.on]) throw new Error('There is no token named ' + input.on + '. Search for the surface first.')
+  const pairs = input.on ? nonText(measured, input.id, [input.on], role === 'text' || role === 'on' ? 'text' : 'ring')
+    : role ? contrastPairs(measured).filter(pair => pair.fg === input.id && pair.confirmed) : nonText(measured, input.id)
   const shown = (input.mode ? [input.mode] : modes.length ? modes : [''])
   return {
     id: input.id, candidate: input.candidate, need: pairs[0]?.need,
@@ -368,13 +372,13 @@ function measureContrast(system: System, input: { id: string; candidate?: string
 }
 
 /** A color that isn't text or a focus ring (a border, divider, icon) on every surface, in each mode: WCAG 1.4.11 asks 3 to 1. */
-function nonText(system: System, id: string): Pair[] {
-  const surfaces = Object.entries(system.tokens).filter(([key, token]) => roleOf(key, token) === 'surface').map(([key]) => key)
+function nonText(system: System, id: string, only?: string[], kind: 'text' | 'ring' = 'ring'): Pair[] {
+  const surfaces = only ?? Object.entries(system.tokens).filter(([key, token]) => roleOf(key, token) === 'surface').map(([key]) => key)
   const modes = modesOf(system).length ? modesOf(system) : [undefined]
   const rgba = (key: string, mode?: string) => { try { const token = resolveToken(system.tokens, key, mode); return token.type === 'color' ? toRgba(token.value as Parameters<typeof toRgba>[0]) : undefined } catch { return undefined } }
   return surfaces.flatMap(bg => {
-    const modesMeasured = Object.fromEntries(modes.map(mode => { const a = rgba(id, mode), b = rgba(bg, mode); return [mode ?? '', a && b ? measure(contrastRatio(a, b), 'ring') : undefined] }))
-    return Object.values(modesMeasured).some(Boolean) ? [{ fg: id, bg, kind: 'ring' as const, need: needed('ring'), modes: modesMeasured, confirmed: true }] : []
+    const modesMeasured = Object.fromEntries(modes.map(mode => { const a = rgba(id, mode), b = rgba(bg, mode); return [mode ?? '', a && b ? measure(contrastRatio(a, b), kind) : undefined] }))
+    return Object.values(modesMeasured).some(Boolean) ? [{ fg: id, bg, kind, need: needed(kind), modes: modesMeasured, confirmed: true }] : []
   })
 }
 
