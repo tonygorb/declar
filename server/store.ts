@@ -99,14 +99,18 @@ export function rememberRepo(repo: Repo) {
   })
 }
 
-/** An outside agent drafted in this repo: it joins Declar's list, at the end, if it isn't there. One in Trash stays in Trash. */
-export function listRepo(repo: Repo) {
-  const known = (value: Settings) => !value.onboarded || [...value.recent, ...(value.trash ?? [])].some(item => item.id === repo.id)
-  if (known(settings())) return
+/** An outside agent drafted in this repo: it joins Declar's list, at the end, if it isn't there. One in Trash stays in Trash, and
+ *  nothing joins before the first run is over (it asks which folder to open). */
+export function listRepo(repo: Repo): 'listed' | 'trash' | undefined {
+  const now = settings()
+  if (!now.onboarded) return undefined
+  if (now.recent.some(item => item.id === repo.id)) return 'listed'
+  if (now.trash?.some(item => item.id === repo.id)) return 'trash'
   withLock(join(dataPath, 'settings.lock'), () => {
     const value = settings()
-    if (!known(value)) write(settingsPath, { ...value, recent: [...value.recent.slice(0, 11), { ...repo, opened: new Date().toISOString() }] })
+    if (!value.recent.some(item => item.id === repo.id)) write(settingsPath, { ...value, recent: [...value.recent.slice(0, 11), { ...repo, opened: new Date().toISOString() }] })
   })
+  return 'listed'
 }
 // The Declar that is open now, so an agent's reply can link to the change it drafted
 const openPath = join(dataPath, 'open.json')

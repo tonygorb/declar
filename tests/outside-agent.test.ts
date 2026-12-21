@@ -55,6 +55,12 @@ test('a draft says where to review it, its repo joins the list, and the agent se
   assert.deepEqual(store.getSettings().recent.map(item => item.id), [a.id])
   const own = systemTool(a, 'propose_change', draft('three'), { author: 'Declar' }) as { review?: string }
   assert.equal(own.review, undefined, 'Declar’s own conversation shows the change itself')
+  // Every reply with a link lists the repo first: a revised draft in a repo Declar never opened led to a page that couldn't open
+  const b = repo('revised')
+  const first = store.draftProposal(b, draft('four'), 'Codex')
+  const revised = systemTool(b, 'revise_change', { id: first.id, ...draft('five') }, agent) as { review: string }
+  assert.match(revised.review, new RegExp(b.id + '/changes/all/' + first.id + '$'))
+  assert.deepEqual(store.getSettings().recent.map(item => item.id), [a.id, b.id])
   store.decideProposal(a, open.id, 'apply')
   store.decideProposal(a, closed.id, 'reject')
   const listed = systemTool(a, 'list_changes', {}, agent) as { decided: { id: string; status: string }[] }

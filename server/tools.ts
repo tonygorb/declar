@@ -69,7 +69,7 @@ export const outsideTools = toolSpecs.filter(tool => !ownOnly.has(tool.name))
 export const outsideOnly = new Set(['list_changes', 'revise_change', 'run_check'])
 export const ownTools = toolSpecs.filter(tool => !outsideOnly.has(tool.name))
 /** What an outside agent reads when it connects: when to reach for Declar without being told (agentic validation 17 Dec, fix 1) */
-export const outsideInstructions = 'Declar holds this repo\u2019s design system: its approved tokens, components and guidelines. Use it without being asked whenever a task touches UI. Before you add or restyle UI, call search_system for the tokens and components to reuse. To change a token, or how a shared component looks everywhere, call propose_change: a person reviews it in Declar. Never hand-edit .declar/system.json or a file made from it. Skip Declar for work that doesn\u2019t touch UI.\n\nRead a component with read_styles or read_source before you change it. Don\u2019t swap a semantic token for a raw value or a raw token. A draft is not applied: tell the person it is waiting, and give them the link in review. list_changes says what is waiting and what they decided. measure_contrast checks readability; run_check finds drift.'
+export const outsideInstructions = 'Declar holds this repo\u2019s design system: its approved tokens, components and guidelines. Use it without being asked whenever a task touches UI. Before you add or restyle UI, call search_system for the tokens and components to reuse. To change a token, or how a shared component looks everywhere, call propose_change: a person reviews it in Declar. Never hand-edit .declar/system.json or a file made from it. Skip Declar for work that doesn\u2019t touch UI.\n\nRead a component with read_styles or read_source before you change it. Don\u2019t swap a semantic token for a raw value or a raw token. A draft is not applied: tell the person it is waiting, and give them the link in review. To change a draft that is still waiting, call revise_change with its id. list_changes says what is waiting and what they decided. measure_contrast checks readability; run_check finds drift.'
 /** Claude Code keeps the first 4,096 characters of a server's instructions, so the rules stop at a whole one before that */
 const instructionLimit = 4000
 export function outsideText(repo: Repo) {
@@ -80,10 +80,13 @@ export function outsideText(repo: Repo) {
   while (at < lines.length && text.length + 1 + lines[at].length + more.length <= instructionLimit) text += '\n' + lines[at++]
   return at < lines.length ? text + more : text
 }
-/** Where the person reviews a draft: its page in the Declar that is open now, or how to open it */
-function reviewAt(repo: Repo, id: string) {
-  const url = openAddress()
-  return url ? url + '/#/p/' + repo.id + '/changes/all/' + id : 'Declar isn\u2019t open. The person runs npx declarapp in this repo, then opens Changes.'
+/** Where the person reviews a draft an outside agent made: its page in the Declar that is open now, or how to open it. A repo only
+ *  an agent has worked in isn't in Declar's list yet, and a link to it would not open, so it joins the list first. */
+function reviewAt(repo: Repo, id: string, context: ToolContext) {
+  if (context.origin?.kind !== 'agent') return {}
+  const listed = listRepo(repo), url = openAddress()
+  if (listed === 'trash') return { review: 'This repo is in Declar\u2019s Trash. The person restores it in Declar, then opens Changes.' }
+  return { review: url && listed ? url + '/#/p/' + repo.id + '/changes/all/' + id : 'Declar isn\u2019t open. The person runs npx declarapp in this repo, then opens Changes.' }
 }
 
 /** D132 (ah-rules-outside): every guideline is a rule both agents follow, appended under "Rules for this repo:" to what Declar's
@@ -139,17 +142,14 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     }
     const proposal = draftProposal(repo, input, context.author || 'External agent', context.base, context.origin)
     context.onProposal?.(proposal.id)
-    // A repo only an agent has worked in isn't in Declar's list yet, so its draft would wait where nobody looks
-    const outside = context.origin?.kind === 'agent'
-    if (outside) listRepo(repo)
     // The stylesheet lines Apply writes, so the agent can name them (test round 8, Sam: "I don't have the line number" beside line 195)
     const writes = proposal.writeBack?.map(file => ({ path: file.path, lines: file.rows.map(row => row.line) }))
-    return { id: proposal.id, title: proposal.title, status: proposal.status, ...(outside ? { review: reviewAt(repo, proposal.id) } : {}), ...(writes?.length ? { writes } : {}) }
+    return { id: proposal.id, title: proposal.title, status: proposal.status, ...reviewAt(repo, proposal.id, context), ...(writes?.length ? { writes } : {}) }
   }
   if (ownOnly.has(name) && context.origin?.kind === 'agent') throw new Error('That tool is only for Declar’s own agent.')
   if (outsideOnly.has(name) && context.origin?.kind !== 'agent') throw new Error('That tool is for outside agents.')
   switch (name) {
-    case 'list_changes': return { revision, changes: proposalsOf(repo).filter(item => item.status === 'pending').slice(0, 30).map(item => ({ id: item.id, title: item.title, author: item.author, outOfDate: item.base !== revision, review: reviewAt(repo, item.id), changes: item.changes.map(change => change.kind + ' ' + change.id) })), decided: proposalsOf(repo).filter(item => item.status !== 'pending').slice(0, 5).map(item => ({ id: item.id, title: item.title, status: item.status })) }
+    case 'list_changes': return { revision, changes: proposalsOf(repo).filter(item => item.status === 'pending').slice(0, 30).map(item => ({ id: item.id, title: item.title, author: item.author, outOfDate: item.base !== revision, ...reviewAt(repo, item.id, context), changes: item.changes.map(change => change.kind + ' ' + change.id) })), decided: proposalsOf(repo).filter(item => item.status !== 'pending').slice(0, 5).map(item => ({ id: item.id, title: item.title, status: item.status })) }
     case 'revise_change': {
       const { id, ...input } = toolSpecs.find(tool => tool.name === 'revise_change')!.input.parse(data) as { id: string }
       const draft = proposalsOf(repo).find(item => item.id === id)
@@ -157,7 +157,7 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       if (draft.author !== context.author) throw new Error('That draft is ' + draft.author + '\u2019s. Revise only your own drafts; propose a new change instead.')
       const newer = propose(input) as { id: string }
       const revised = foldIntoDraft(repo, id, newer.id)
-      return { id: revised.id, title: revised.title, status: revised.status, review: reviewAt(repo, revised.id) }
+      return { id: revised.id, title: revised.title, status: revised.status, ...reviewAt(repo, revised.id, context) }
     }
     case 'run_check': {
       const run = runCheck(repo)
