@@ -326,8 +326,25 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, che
     <FloatBar checks={checks} />
   </>
 }
+/** An edit's lines that really change: an edit that adds a line after one keeps that one as it reads, so it isn't shown as
+ *  removed and added again (test round 9, Mo: "- --radius: 0.6rem;" then "+ --radius: 0.6rem;") */
+const changedLines = (e: { before: string; after: string }) => {
+  const before = e.before.split('\n'), after = e.after.split('\n')
+  let top = 0, end = 0
+  while (top < before.length && top < after.length && before[top] === after[top]) top++
+  while (end < before.length - top && end < after.length - top && before[before.length - 1 - end] === after[after.length - 1 - end]) end++
+  return { before, after, top, end }
+}
+/** How many lines the edits add and take away: [added, removed] */
+export const lineCount = (edits: { before: string; after: string }[]) => edits.map(changedLines).reduce(([a, r], e) => [a + e.after.length - e.top - e.end, r + e.before.length - e.top - e.end], [0, 0])
 /** The lines of one code edit as diff rows: each line it reads now, then each it reads after (an edit may turn one line into several) */
-export const diffRows = (e: { line: number; before: string; after: string }, path = '') => [
-  ...e.before.split('\n').map((text, i) => <div className="dl del" key={e.line + '-' + i}><span className="no">{e.line + i}</span><span className="no" /><span className="mk">-</span><DiffCode text={text} path={path} /></div>),
-  ...e.after.split('\n').map((text, i) => <div className="dl add" key={e.line + '+' + i}><span className="no" /><span className="no">{e.line + i}</span><span className="mk">+</span><DiffCode text={text} path={path} /></div>)]
+export const diffRows = (e: { line: number; before: string; after: string }, path = '') => {
+  const { before, after, top, end } = changedLines(e)
+  const same = (from: number, to: number, shift: number, key: string) => before.slice(from, to).map((text, i) => <div className="dl" key={e.line + key + i}><span className="no">{e.line + from + i}</span><span className="no">{e.line + from + i + shift}</span><span className="mk" /><DiffCode text={text} path={path} /></div>)
+  return [
+    ...same(0, top, 0, 't'),
+    ...before.slice(top, before.length - end).map((text, i) => <div className="dl del" key={e.line + '-' + i}><span className="no">{e.line + top + i}</span><span className="no" /><span className="mk">-</span><DiffCode text={text} path={path} /></div>),
+    ...after.slice(top, after.length - end).map((text, i) => <div className="dl add" key={e.line + '+' + i}><span className="no" /><span className="no">{e.line + top + i}</span><span className="mk">+</span><DiffCode text={text} path={path} /></div>),
+    ...same(before.length - end, before.length, after.length - before.length, 'b')]
+}
 export const isCodeChange = (proposal: Proposal) => proposal.changes.length > 0 && proposal.changes.every(c => c.kind === 'code')

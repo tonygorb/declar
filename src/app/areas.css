@@ -157,6 +157,8 @@ a.ctile:hover { background: var(--inset); }
 .phone .body > .rads { gap: 20px 28px; }
 @media (max-width: 899px) { .pt .d-status { display: none; } .vgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1119px) { .d-ph, .d-tbar { box-sizing: border-box; } }
+/* A title keeps room for a few words; actions that don't fit beside it go under it (test rounds 8 and 9: three to five lines) */
+.d-ph .row { flex-wrap: wrap; } .d-ph h1 { flex: 1 1 min(100%, 320px); }
 
 /* The area's views are links in the app (the design draws spans) */
 .d-ptabs > a { height: var(--size-28, 28px); padding: 0 14px; border-radius: var(--r-pill); display: inline-flex; align-items: center; gap: 6px; font: var(--type-body-strong); color: var(--ink-3); white-space: nowrap; }
@@ -515,6 +517,8 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 .std .cdiff { margin-top: var(--space-3); }
 /* D134 (sc-phone-clean-change-row-open): on a phone a colors change's or a cleanup's file row keeps one line, its count */
 .phone .std .pfl .pf small .w { display: none; }
+/* A row that holds several files names each one over its lines (test round 9, Mo) */
+.pfx.many .dh { display: flex; } .pfx.many .dblk + .dblk { margin-top: 6px; }
 .std .sl > div.q small { white-space: normal; }
 @media (max-width: 767px) { .std .sl > div.q { grid-template-columns: minmax(0,1fr); } }
 /* D118 sc-std-components: where the components came from, and a tile no captured screen shows */

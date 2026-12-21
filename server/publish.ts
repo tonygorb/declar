@@ -484,9 +484,9 @@ export async function publish(repo: Repo, input: { title: string; digest: string
     }
     // D129: Declar opens every pull request as a draft; an update keeps the stage GitHub has
     const draft = update ? proposalsOf(repo).find(item => item.published?.number === number)?.published?.draft : true
-    markPublished(repo, preview.proposals, { number, url, state: 'open', branch, ...(draft === undefined ? {} : { draft }) })
+    markPublished(repo, preview.proposals, { number, url, state: 'open', branch, ...(draft === undefined ? {} : { draft }), ...(leave ? { left: { from: preview.from!, commits: preview.ahead! } } : {}) })
     const text = update && !files.length ? 'Updated pull request #' + number + '’s description: ' + notes.join('; ') + '. The code doesn’t change.'
-      : (update ? 'Updated pull request #' + number + ' with ' : 'Opened draft pull request #' + number + ' with ') + (!update && preview.ahead && !leave ? 'your ' + plural(preview.ahead, 'commit') + ' and ' : '') + filesSentence(files) + (notes.length ? ', and its description' : '') + '. Nothing changes on ' + preview.base + ' until you merge it.'
+      : (update ? 'Updated pull request #' + number + ' with ' : 'Opened draft pull request #' + number + ' with ') + (!update && preview.ahead && !leave ? 'your ' + plural(preview.ahead, 'commit') + ' and ' : '') + filesSentence(files) + (notes.length ? ', and its description' : '') + '. ' + (leave ? 'Your ' + plural(preview.ahead!, 'commit') + ' on ' + preview.from + (preview.ahead === 1 ? ' isn’t in it. ' : ' aren’t in it. ') : '') + 'Nothing changes on ' + preview.base + ' until you merge it.'
     const thread = say(repo, input.thread, [{ role: 'user', text: 'Publish it.' }, {
       // How long Publish took, beside Declar's name like a run's (sc-publish-focus-done: "9s")
       role: 'assistant', text: lead + text, seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), next: [{ icon: 'arrow-square-out', label: 'Open on GitHub', action: 'url:' + url }, ...(update ? [] : [{ icon: 'git-pull-request', label: 'Ready for review', action: 'ready:' + number }])]

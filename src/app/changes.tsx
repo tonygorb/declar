@@ -7,12 +7,12 @@ import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
-import type { ColorRoles } from '../../shared/color-roles.ts'
+import { utility, type ColorRoles } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
 import type { System } from '../../shared/system.ts'
 import { request } from '../api.ts'
-import { diffRows } from './check.tsx'
+import { diffRows, lineCount } from './check.tsx'
 import { Icon } from './icons.tsx'
 import { areaOf, authorName, plural, version, wroteNote } from './model.ts'
 import { ago } from './pages.tsx'
@@ -243,7 +243,7 @@ function WriteBackRows({ workspace, proposal, files }: { workspace: Workspace; p
     ...files.map(file => {
       const change = proposal.changes.find(c => c.kind === 'code' && c.id === file.path)
       const edits = change?.kind === 'code' && change.value ? change.value.edits : []
-      const n = edits.reduce((sum, e) => sum + e.after.split('\n').length, 0), m = edits.reduce((sum, e) => sum + e.before.split('\n').length, 0)
+      const [n, m] = lineCount(edits)
       return { key: file.path, icon: 'file-css', title: file.path, sub: 'the full diff · +' + n + ' −' + m, detail: <div className="dblk">{edits.flatMap(e => diffRows(e, file.path))}</div> }
     }),
     ...files.filter(file => file.left.length).map(file => ({ key: 'left:' + file.path, icon: 'eye-slash', title: 'Left as they are',
@@ -276,6 +276,11 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const sysLine = clean ? [version ? 'version ' + version : '', added + ' added'].filter(Boolean).join(' · ') : [version ? 'version ' + version : '', colors !== undefined ? plural(colors, 'color') : ''].filter(Boolean).join(' · ')
   const shown = clean ? code.find(c => c.kind === 'code' && !own.has(c.id) && c !== sheet && c.value?.edits.some(e => e.before.split('\n').length > 1 || /<[A-Z]/.test(e.after) && !/<[A-Z]/.test(e.before))) ?? others[0] : undefined
   const edits = shown?.kind === 'code' && shown.value ? shown.value.edits : []
+  // The class as the code writes it: border-gray-300 on a border, no prefix when it is used as several (test round 9, Mo: the row
+  // said text-gray-300 while the lines were borders)
+  const role = o.roles[0], prefixes = new Set(role ? others.flatMap(editsOf).flatMap(e => [...e.before.matchAll(new RegExp('(?<![\\w-])(' + utility + '-)' + role.value.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'g'))].map(m => m[1])) : [])
+  const prefix = prefixes.size === 1 ? [...prefixes][0] : ''
+  const swapped = role ? prefix + role.value + ' → ' + prefix + role.name : ''
   return <div className={cx('std', clean && 'clean')}>
     {!agent && <p className="cwhy">{proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')}</p>}
     {o.roles.length > 0 && <><h2 className="ovs">{clean ? 'Colors' : 'New tokens'}<small>{o.roles.length}</small></h2>
@@ -296,8 +301,8 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
       { key: '.declar/system.json', icon: 'file-code', name: '.declar/system.json', what: sysLine, unit: '+' + plural(o.roles.length + sizes.length, 'token') },
       ...(sheet ? [{ key: sheet.id, icon: 'file-css', name: sheet.id, what: ':root, .dark and @theme inline', unit: '+' + plural(lines, 'line'), code: [sheet] }] : []),
       ...components.map(c => ({ key: c.path, icon: 'file-code', name: c.path, what: c.what, unit: c.unit, code: files.filter(f => f.id === c.path) })),
-      ...(others.length ? [{ key: 'others', icon: 'file-code', name: plural(others.length, 'file'), what: clean ? 'classes read the tokens' + (into.length ? ', copies use ' + into.join(' and ') : '') : 'text-' + o.roles[0]?.value + ' → text-' + o.roles[0]?.name, unit: clean ? '+' + lineCounts(others)[0] + ' −' + lineCounts(others)[1] : plural(classes, 'class', 'classes'), code: others }] : [])]} />
-    {shown?.kind === 'code' && edits.length > 0 && <div className="dblk cdiff"><div className="dh"><b>{shown.id}</b><span className="sp" /><span className="st"><i className="p">+{edits.reduce((n, e) => n + e.after.split('\n').length, 0)}</i> <i className="m">−{edits.reduce((n, e) => n + e.before.split('\n').length, 0)}</i></span></div>
+      ...(others.length ? [{ key: 'others', icon: 'file-code', name: plural(others.length, 'file'), what: clean ? 'classes read the tokens' + (into.length ? ', copies use ' + into.join(' and ') : '') : swapped, unit: clean ? '+' + lineCounts(others)[0] + ' −' + lineCounts(others)[1] : plural(classes, 'class', 'classes'), code: others }] : [])]} />
+    {shown?.kind === 'code' && edits.length > 0 && <div className="dblk cdiff"><div className="dh"><b>{shown.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCount(edits)[0]}</i> <i className="m">−{lineCount(edits)[1]}</i></span></div>
       {edits.flatMap(e => diffRows(e, shown.id))}</div>}
   </div>
 }
@@ -305,14 +310,14 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
 // D134 (sc-clean-change-row-open): the file rows of a colors change or a cleanup open to their lines, as a change page's file rows
 // do. On a phone a row keeps one line: its count, not its description (sc-phone-clean-change-row-open)
 const editsOf = (c: Change) => c.kind === 'code' && c.value ? c.value.edits : []
-const lineCounts = (code: Change[]) => (['after', 'before'] as const).map(side => code.flatMap(editsOf).reduce((n, e) => n + e[side].split('\n').length, 0))
+const lineCounts = (code: Change[]) => lineCount(code.flatMap(editsOf))
 function FileRows({ rows }: { rows: { key: string; icon: string; name: string; what: string; unit?: string; code?: Change[] }[] }) {
   const [open, setOpen] = useState<string>()
   return <div className="pfl">{rows.map(row => {
     const code = (row.code ?? []).filter(c => editsOf(c).length), on = open === row.key, toggle = () => setOpen(on ? undefined : row.key)
     return <div className="pfw" key={row.key}><div className={cx('pf', !!code.length && 'tap')} onClick={code.length ? toggle : undefined}><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.name}</b><small title={row.what + (row.unit ? ' · ' + row.unit : '')}>{row.unit ? <><span className="w">{row.what} · </span>{row.unit}</> : row.what}</small>
       {code.length > 0 && <button className="cv cvb" aria-expanded={on} aria-label={on ? 'Hide' : 'Show'} onClick={event => { event.stopPropagation(); toggle() }}><Icon name={on ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
-      {on && <div className="pfx">{code.map(c => <div className="dblk" key={c.id}><div className="dh"><b>{c.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCounts([c])[0]}</i> <i className="m">−{lineCounts([c])[1]}</i></span></div>{editsOf(c).flatMap(e => diffRows(e, c.id))}</div>)}</div>}</div>
+      {on && <div className={cx('pfx', code.length > 1 && 'many')}>{code.map(c => <div className="dblk" key={c.id}><div className="dh"><b>{c.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCounts([c])[0]}</i> <i className="m">−{lineCounts([c])[1]}</i></span></div>{editsOf(c).flatMap(e => diffRows(e, c.id))}</div>)}</div>}</div>
   })}</div>
 }
 

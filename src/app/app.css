@@ -232,7 +232,7 @@ html, body { margin: 0; background: var(--page); }
 .d-hex { font-variant-numeric: tabular-nums; letter-spacing: .01em; }
 /* A color chip and the punctuation touching it never break apart (usability b1-redo-return-96dfbe0) */
 .d-nw { white-space: nowrap; }
-.d-ans p .d-tk, .d-ans p .d-hex, .d-ans li .d-tk, .d-ans li .d-hex { height: 18px; line-height: 18px; padding: 0 5px; margin: 0 1px; }
+.d-ans p .d-tk, .d-ans p .d-hex, .d-ans li .d-tk, .d-ans li .d-hex { height: auto; min-height: 18px; line-height: 18px; padding: 0 5px; margin: 0 1px; }
 /* a list of names: one block with its label and count, the names as gray pills inside */
 .d-grp { margin: 0 0 12px; padding: 12px; border-radius: var(--r-object); background: var(--object); box-shadow: var(--elev-card); }
 .d-grp .gh { display: flex; align-items: baseline; gap: 6px; height: 20px; } .d-grp .gh b { font: var(--type-body-strong); } .d-grp .gh small { font: var(--type-label); color: var(--ink-3); } .d-grp .gh .n { margin-left: auto; font: var(--type-label); color: var(--ink-3); font-variant-numeric: tabular-nums; }

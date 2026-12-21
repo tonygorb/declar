@@ -265,6 +265,8 @@ test('D134: Leave them out publishes from main with only the change\u2019s files
   const files = git(remote, 'diff', '--name-only', 'main...' + branch).split('\n')
   assert.ok(!files.includes('notes.md'))
   assert.deepEqual(files, preview.files.map(file => file.path))
+  // The change remembers what stayed out, for Declar's words after Publish and for the agent (test round 9, Mo)
+  assert.equal(store.workspace(dev).proposals.find(item => item.id === draft.id)?.published?.left?.from, 'dev')
   // A commit on dev that edits the system file too: leaving it out would carry its lines, so Publish says so
   git(path, 'add', '.declar/system.json'); git(path, 'commit', '-q', '-m', 'Dev edits the system')
   const next = store.draftProposal(dev, { title: 'Second dev change', rationale: 'From dev.', changes: [{ kind: 'guideline', id: 'dev-second', value: { name: 'Dev second', body: 'Also on dev.' } }] }, 'Declar')
