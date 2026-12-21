@@ -45,7 +45,10 @@ export type ChatMessage = { role: 'user' | 'assistant'; text: string; attached?:
   /** A redo that couldn't run: the reply alone, with no run line (sc-review-rejected) */ bare?: boolean
   /** A redo's draft, captured in a preview copy: its card's footer (sc-review-redo) */ preview?: string
   /** The run line's verb when it isn't "Done": "Captured 8 screens in 38s" (sc-review-changed); its steps ran the app */ done?: string
-  /** Declar's message about an import, written out again from these when read (shared/changes.ts summaryText) */ facts?: SummaryFacts }
+  /** Declar's message about an import, written out again from these when read (shared/changes.ts summaryText) */ facts?: SummaryFacts
+  /** D132 (ah-rule-offer): a rule Declar offers to save as a guideline; saved or dismissed once the person picks (Not now: the
+   *  buttons go, nothing saved) */ rule?: { name: string; body: string; state?: 'saved' | 'dismissed' }
+  /** D132 (ah-rule-guideline): "Saved as a rule.", with the applied change that added the guideline, for its Undo */ savedRule?: { change: string; name: string } }
 export type Thread = { id: string; title: string; provider: Provider; session?: string; messages: ChatMessage[]; created: string; kind?: 'references' | 'library' | 'figma' | 'move-in' | 'described'; references?: Reference[]; facts?: unknown[]
   /** D126 K2: a references conversation started on a project that had a system: its drafts ask keep, replace or merge */
   second?: true }
@@ -58,6 +61,8 @@ export type ComposerEvent =
   | { type: 'session'; id: string }
   | { type: 'thread'; thread: Thread }
   | { type: 'error'; text: string }
+  /** D132: Declar's agent offers a rule (offer_rule) */
+  | { type: 'rule'; name: string; body: string }
 export type ProviderState = { state: 'ready' | 'unavailable' | 'signed-out'; account?: string; avatar?: string; off?: boolean }
 export type Connections = Record<Provider, ProviderState> & { github: ProviderState }
 export type Boot = { appRepo?: string; current: Repo; openError?: string; recent: Repo[]; profile: Profile; dataPath: string; version: string; onboarded?: boolean; favicons?: string }

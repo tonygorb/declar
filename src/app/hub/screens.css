@@ -191,6 +191,9 @@ h2.s small { font: var(--type-label); color: var(--ink-3); letter-spacing: 0; }
 .home .hc { min-height: 132px; display: flex; flex-direction: column; } .home .hc .ta { flex: 1; }
 .d-change.rej { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 14px; } .d-change.rej b { display: block; font: var(--type-body-strong); text-decoration: line-through; text-decoration-color: var(--ink-4); }
 .d-change.rej small { font: var(--type-label); color: var(--ink-3); } .d-change.rej .rx { color: var(--danger); display: grid; } .d-change.rej .sp { flex: 1; }
+/* D132 (ah-rule-guideline): a rule saved in Guidelines, with its Undo */
+.d-change.saved { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-3-5); } .d-change.saved b { display: block; font: var(--type-body-strong); }
+.d-change.saved small { font: var(--type-label); color: var(--ink-3); } .d-change.saved .rx { display: grid; } .d-change.saved .sp { flex: 1; }
 .d-next { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; } .d-next .d-btn { height: 32px; }
 .hstarts { display: grid; gap: 2px; margin-top: 20px; padding: 0 4px; }
 .hs { height: 36px; padding: 0 10px; border-radius: var(--r-inner); display: flex; align-items: center; gap: 12px; color: var(--ink-2); font: var(--type-body); }

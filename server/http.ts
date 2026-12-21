@@ -21,7 +21,7 @@ import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
 import { providers, terminalCommand, type Repo } from '../shared/workspace.ts'
 import { compose, connections, pickAgent, shownSchema, stopRun, stopRuns } from './composer.ts'
-import { foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, updateProposal, saveOwnEdit, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setProjectMark, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { dismissRule, saveRule, undoRule, foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, updateProposal, saveOwnEdit, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setProjectMark, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, moveToMain, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMainInThread } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp, unlinkApp } from './agents.ts'
@@ -431,6 +431,11 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'pr-state') return json(res, await pullRequestState(repo))
         if (action === 'code-context') return json(res, codeContext(repo, z.object({ id: z.uuid() }).parse(payload).id))
         if (action === 'undo') return json(res, undoReject(repo, z.object({ id: z.uuid() }).parse(payload).id))
+        // D132: Save as a rule, Not now and the saved card's Undo, on the message that offered or saved the rule
+        if (action === 'rule-save' || action === 'rule-dismiss' || action === 'rule-undo') {
+          const input = z.object({ thread: z.uuid(), index: z.number().int().min(0).max(10000) }).parse(payload)
+          return json(res, action === 'rule-save' ? saveRule(repo, input.thread, input.index, 'Declar') : action === 'rule-dismiss' ? dismissRule(repo, input.thread, input.index) : undoRule(repo, input.thread, input.index))
+        }
         if (action === 'undo-revision') return json(res, undoRevision(repo, z.object({ id: z.uuid() }).parse(payload).id))
         if (action === 'revert') return json(res, draftRevert(repo, z.object({ id: z.uuid() }).parse(payload).id, 'Declar'))
         if (action === 'pick-agent') {

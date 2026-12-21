@@ -29,6 +29,8 @@ type Line = { a: number; b: number; text: string }
 type Context = { above?: Line; below?: Line }
 export const changesApi = {
   undo: (repo: string, id: string) => request<Workspace>(scope(repo) + '/undo', { id }),
+  /** D132: Save as a rule, Not now, and the saved card's Undo */
+  rule: (repo: string, action: 'save' | 'dismiss' | 'undo', thread: string, index: number) => request<Workspace>(scope(repo) + '/rule-' + action, { thread, index }),
   undoRevision: (repo: string, id: string) => request<Workspace>(scope(repo) + '/undo-revision', { id }),
   revert: (repo: string, id: string) => request<Proposal>(scope(repo) + '/revert', { id }),
   context: (repo: string, id: string) => request<Context[][]>(scope(repo) + '/code-context', { id }),
@@ -400,7 +402,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const line = undone ? <><span className="d-status">Reverted</span><span className="dim">&nbsp;{st.label.replace(/^Reverted ?/, '')} by </span>
     <a className="rv-l" href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: undone.id })}>{undone.title}</a>
     {versionOf(workspace.proposals, proposal.id) ? <span className="dim">&nbsp;· was version {versionOf(workspace.proposals, proposal.id)}</span> : null}</>
-    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', when, proposal.status === 'pending' && proposal.revised ? 'revised ' + ago(proposal.revised.at) : '', asks ? plural(asks, 'question') + ' before you can apply' : '', second && !second.pick ? 'choose one before you can apply' : ''].filter(Boolean).join(' · ')}</span></>
+    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), proposal.status === 'rejected' && proposal.reason ? proposal.reason : '', fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', when, proposal.status === 'pending' && proposal.revised ? 'revised ' + ago(proposal.revised.at) : '', asks ? plural(asks, 'question') + ' before you can apply' : '', second && !second.pick ? 'choose one before you can apply' : ''].filter(Boolean).join(' · ')}</span></>
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
   // A change that edits the app's stylesheet shows its lines instead (sc-reach-apply-css draws no Now/After)
   const stage = useMemo(() => scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
@@ -462,7 +464,8 @@ export function ChangesPage({ workspace, checks }: { workspace: Workspace; check
   const row = (item: Proposal) => {
     const st = statusOf(workspace.proposals, item)
     const rows = describe(workspace.system, item)
-    const sub = rows.length === 1 || rows.every(r => r.kind === rows[0].kind) && rows.length <= 2 ? rows.map(r => r.kind === 'token' ? r.name + ' · ' + shortWhat(r.what) : r.name).join(', ') : touches(item)
+    // D132 (ah-changes-reason): a rejected change with a reason shows the reason in place of its token line
+    const sub = item.status === 'rejected' && item.reason ? item.reason : rows.length === 1 || rows.every(r => r.kind === rows[0].kind) && rows.length <= 2 ? rows.map(r => r.kind === 'token' ? r.name + ' · ' + shortWhat(r.what) : r.name).join(', ') : touches(item)
     return <a className="li chl" key={item.id} href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: item.id })}>
       <div className="nm"><b>{item.title}</b><small title={sub}>{sub}</small></div>
       <span className="c">{authorName(item)} · {when(item.decided ?? item.created)}</span>

@@ -35,6 +35,8 @@ export const toolSpecs = [
   { name: 'propose_pairs', description: 'On the move-in change waiting in this project: pair tokens by use that the name and value passes left apart, such as two tokens that are both the page background. app is the app’s token id, incoming the moving system’s. Pair only when sure, with one short reason a person reads under the pair (“Both are the page background”). Unsure tokens stay unpaired. Only tokens still unpaired on both sides can pair.', input: z.object({ pairs: z.array(z.object({ app: z.string().max(160), incoming: z.string().max(160), reason: z.string().trim().min(3).max(120) })).min(1).max(200) }) },
   { name: 'read_rename_uses', description: 'On the move-in change: for one pair (its app token id), every line in the app’s code that names the old token in a way Declar can’t rename itself (a script path such as tokens.surface.canvas, a class such as bg-surface-canvas), with line numbers. Declar renames the CSS variable itself.', input: z.object({ pair: z.string().max(160) }) },
   // sc-publish-update: "say so in the pull request" adds a line to the pull request's description; the code doesn't change
+  // D132 (ah-rule-offer): something the person said that should hold from now on, offered as a rule they save with one tap
+  { name: 'offer_rule', description: 'Offer to save something lasting the person said as a rule for this repo, such as a Reject reason or "never pure black": the person sees the rule with Not now and Save as a rule, and saving adds it to Guidelines, which every agent follows. Write body as one plain sentence that says what to do, in general terms, and name as a short title of a few words. Offer once per reply, only for something meant to hold from now on, and never for a one-off request. Saves nothing by itself.', input: z.object({ name: z.string().trim().min(1).max(60), body: z.string().trim().min(1).max(300) }) },
   { name: 'note_pull_request', description: 'Add one line to the description of the pull request Declar publishes (the open one, or the next), when the person asks to say something in the pull request. It goes on the latest applied change; Publish adds it. One short line in plain words, such as "Font sizes: left for later, no tokens yet". Changes no code and no token.', input: z.object({ text: z.string().trim().min(1).max(200) }) },
   { name: 'propose_rename_edits', description: 'On the move-in change: the edits that rename one pair’s remaining uses to the new name. Each edit is { path, line, before, after }: before is the exact line as read_rename_uses returned it, after the whole line as it should read, with every rename on that line (the CSS variable too). Refused unless every use is renamed; then the pair is set to use the moving system’s token. Nothing is written until a person applies the change.', input: z.object({ pair: z.string().max(160), edits: z.array(z.object({ path: z.string().max(500), line: z.number().int().min(1), before: z.string().max(4000), after: z.string().max(4000) })).min(1).max(2000) }) },
   // D118: the values an app's classes use that no token holds, by part, and Make tokens from them for its colors (sc-std-change)
@@ -60,13 +62,22 @@ export const toolSpecs = [
 // The move-in tools work on a change Declar itself drafted, so only Declar's own agent gets them; an outside agent's `declar mcp`
 // leaves them out (least privilege: outside agents search, read and propose)
 // make_cleanup edits the app's code (D124): only Declar's own agent drafts it, from the import it follows (security review of 2dc1129)
-export const ownOnly = new Set(['propose_pairs', 'read_rename_uses', 'propose_rename_edits', 'note_pull_request', 'make_cleanup'])
+export const ownOnly = new Set(['propose_pairs', 'read_rename_uses', 'propose_rename_edits', 'note_pull_request', 'make_cleanup', 'offer_rule'])
 export const outsideTools = toolSpecs.filter(tool => !ownOnly.has(tool.name))
 /** Tools only outside agents get: Declar's own conversation shows changes and Check in the app itself */
 export const outsideOnly = new Set(['list_changes', 'revise_change', 'run_check'])
 export const ownTools = toolSpecs.filter(tool => !outsideOnly.has(tool.name))
 /** What an outside agent reads when it connects: when to reach for Declar without being told (agentic validation 17 Dec, fix 1) */
 export const outsideInstructions = 'Declar holds this repo\u2019s design system: its approved tokens, components and guidelines. Use it without being asked whenever a task touches UI. Before you add or restyle UI, call search_system for the components and tokens to reuse, and read_styles or read_source before changing a component. Changing a token\u2019s value, or how a shared component looks everywhere, is a design-system change: send it with propose_change for a person to review in Declar. Never hand-edit .declar/system.json or a file generated from it, and don\u2019t swap a semantic token for a raw value or a raw token. A draft is not applied: tell the person it is waiting for their review in Declar. Use measure_contrast for readability, run_check to find drift, and list_changes to see drafts waiting. Skip Declar for work that doesn\u2019t touch UI.'
+
+/** D132 (ah-rules-outside): every guideline is a rule both agents follow, appended under "Rules for this repo:" to what Declar's
+ *  connection tells an outside agent and to Declar's own turns. Bounded, so a system with long guideline pages stays readable. */
+export function rulesOf(repo: Repo) {
+  let guidelines: { body: string }[] = []
+  try { guidelines = Object.values(readSystem(repo).system.guidelines ?? {}) } catch { /* no readable system: no rules */ }
+  const lines = guidelines.map(item => item.body.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  return lines.length ? ('Rules for this repo:\n' + lines.join('\n')).slice(0, 8000) : ''
+}
 
 /** A line for the pull request's description, on the latest applied change (sc-publish-update) */
 function notePullRequest(repo: Repo, text: string) {
@@ -186,6 +197,7 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     }
     case 'propose_pairs': return addRolePairs(repo, toolSpecs[8].input.parse(data).pairs)
     case 'read_rename_uses': return renameUses(repo, toolSpecs[9].input.parse(data).pair)
+    case 'offer_rule': { const rule = toolSpecs.find(tool => tool.name === 'offer_rule')!.input.parse(data) as { name: string; body: string }; return { rule } }
     case 'note_pull_request': return notePullRequest(repo, toolSpecs.find(tool => tool.name === 'note_pull_request')!.input.parse(data).text as string)
     case 'propose_rename_edits': { const input = toolSpecs.find(tool => tool.name === 'propose_rename_edits')!.input.parse(data); return proposeRenameEdits(repo, input.pair, input.edits) }
     case 'measure_contrast': return measureContrast(system, toolSpecs[4].input.parse(data))
@@ -444,7 +456,8 @@ export async function startMcpWithout(reason: string) {
 }
 
 export async function startMcp(repo: Repo, context: ToolContext = {}) {
-  const mcp = new McpServer({ name: 'Declar', version: '0.1.0' }, context.author ? undefined : { instructions: outsideInstructions })
+  const rules = context.author ? '' : rulesOf(repo)
+  const mcp = new McpServer({ name: 'Declar', version: '0.1.0' }, context.author ? undefined : { instructions: outsideInstructions + (rules ? '\n\n' + rules : '') })
   const calls: string[] = []
   for (const tool of context.author ? ownTools : outsideTools) {
     mcp.registerTool(tool.name, { description: tool.description, inputSchema: tool.input, ...(readOnlyTools.includes(tool.name) ? { annotations: { readOnlyHint: true } } : {}) }, (data: unknown) => {

@@ -713,8 +713,56 @@ export function undoReject(repo: Repo, id: string) {
     if (!item || item.status !== 'rejected') throw new Error('Only a rejected change can be brought back.')
     item.status = 'pending'
     delete item.decided
+    delete item.reason
     write(area(repo, 'proposals.json'), all)
   })
+  return workspace(repo)
+}
+/** D132 (ah-reject-reason): the person's one line after Reject, kept on the rejected change for the Changes row and its page */
+export function noteReason(repo: Repo, id: string, text: string) {
+  withLock(area(repo, 'system.lock'), () => {
+    const all = proposals(repo)
+    const item = all.find(p => p.id === id)
+    if (!item || item.status !== 'rejected') return
+    item.reason = text.replace(/\s+/g, ' ').trim().slice(0, 200)
+    write(area(repo, 'proposals.json'), all)
+  })
+}
+/** D132 (ah-rule-guideline): Save as a rule saves at once, the tap is the yes. The rule is a guideline, added as an applied change
+ *  (Changes shows it, Revert undoes it), and the conversation says so with the saved card and its Undo. */
+export function saveRule(repo: Repo, threadId: string, index: number, author: string) {
+  const thread = threads(repo).find(t => t.id === threadId)
+  const rule = thread?.messages[index]?.rule
+  if (!thread || !rule || rule.state) throw new Error('This rule was already answered.')
+  const started = Date.now()
+  const taken = readSystem(repo).system.guidelines ?? {}
+  const base = rule.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'rule'
+  let id = base
+  for (let n = 2; id in taken; n++) id = base + '-' + n
+  const draft = draftProposal(repo, { title: rule.name, rationale: rule.body, changes: [{ kind: 'guideline', id, value: { name: rule.name, body: rule.body } }] }, author)
+  decideProposal(repo, draft.id, 'apply')
+  const messages = thread.messages.map((m, i) => i === index ? { ...m, rule: { ...rule, state: 'saved' as const } } : m.next ? { ...m, next: undefined } : m)
+  saveThread(repo, { ...thread, messages: [...messages, { role: 'user', text: 'Save as a rule' }, { role: 'assistant', text: 'Saved as a rule.', savedRule: { change: draft.id, name: rule.name }, seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), at: new Date().toISOString() }] })
+  return workspace(repo)
+}
+/** Not now (build questions, Loop 2): the offer's buttons go, nothing saved */
+export function dismissRule(repo: Repo, threadId: string, index: number) {
+  const thread = threads(repo).find(t => t.id === threadId)
+  const rule = thread?.messages[index]?.rule
+  if (!thread || !rule || rule.state) throw new Error('This rule was already answered.')
+  saveThread(repo, { ...thread, messages: thread.messages.map((m, i) => i === index ? { ...m, rule: { ...rule, state: 'dismissed' as const } } : m) })
+  return workspace(repo)
+}
+/** Undo on the saved card: the opposite change, applied at once as the rule was saved (ah-rules-outside: "Undo or Revert takes
+ *  the rule out of Guidelines") */
+export function undoRule(repo: Repo, threadId: string, index: number) {
+  const thread = threads(repo).find(t => t.id === threadId)
+  const saved = thread?.messages[index]?.savedRule
+  if (!thread || !saved) throw new Error('This rule is gone.')
+  const revert = draftRevert(repo, saved.change, 'Declar')
+  decideProposal(repo, revert.id, 'apply')
+  const after = threads(repo).find(t => t.id === threadId) ?? thread
+  saveThread(repo, { ...after, messages: [...after.messages, { role: 'assistant', text: 'Undone. The rule is out of Guidelines.', at: new Date().toISOString() }] })
   return workspace(repo)
 }
 // Revert drafts the opposite of an applied change, so it is reviewed like any other (D031).

@@ -17,13 +17,13 @@ import { draftContrastNote, revisionContrastNote } from '../shared/check-run.ts'
 import { providers, seesImages, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Reference, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
 import { pagesOf } from './pdf.ts'
 import { standardOf } from './standard.ts'
-import { dataPath, decideProposal, foldIntoDraft, getSettings, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
+import { dataPath, decideProposal, foldIntoDraft, getSettings, noteReason, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { fixDraftContrast, shareDraftValues } from '../shared/check.ts'
 import { lastCheck } from './check.ts'
 import { label, readLink } from './references.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
 import { closeProcess, command, jsonProcess } from './process.ts'
-import { ownTools, stepOf, systemTool } from './tools.ts'
+import { ownTools, rulesOf, stepOf, systemTool } from './tools.ts'
 
 // Source runs server/cli.ts; the published package runs the bundled dist-cli/cli.js
 const cliPath = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url))
@@ -42,6 +42,8 @@ const inputSchema = z.object({
   context: z.array(z.string().max(200)).max(15).default([]),
   /** Reject on Screens: the capture whose rejection this turn redoes (server/redo.ts, sc-review-redo) */
   redo: z.string().regex(/^[a-z0-9-]+$/).max(80).optional(),
+  /** D132 (ah-reject-reason): the change just rejected in this conversation; this message says what was wrong */
+  reason: z.uuid().optional(),
   useSystem: z.boolean().default(true),
   /** The first run's typed brief (sc-first-run-typed-draft): its draft is titled and offered as a references draft is */
   described: z.boolean().optional(),
@@ -83,7 +85,9 @@ export const systemInstructions = [
   'Say only what you checked. Never say a font cannot be used without its license in front of you: many site fonts are open (Geist and Inter are under the SIL Open Font License). A site named in chat is not read: say a look drafted from a site\u2019s name is from memory, and that Start from references on Home reads the site itself (Home, Start from references, then this project); it is not in this composer, so never point to a + menu for it. Read a token\u2019s value and its modes from the system before you describe it; a token with no mode values is the same in every mode, so never call it Light only. Label a suggested reply by what it does (Keep it pending, Draft it), never as a handoff to someone else. A change that moves two or more colors or the radius shows a Preview on its page, a sample page painted Now and After in each mode: point to it when asked to see a look before saying yes, and call it a sample in the system\u2019s colors, not the app\u2019s own screens; to see the app itself, Screens captures its pages. When asked for the whole app or its look, draft the roles a page shows (background, primary and its text, muted text, border, ring, radius), not one group. Colors typed into the code as classes or literals (the Color page\u2019s In the code only, read_code_only) are not changed by tokens: when the system has tokens, before drafting a change to a named color (less orange, no blue) or to the app\u2019s whole look, call read_code_only with part Color; when the color asked about lives there, say how many places hold it and that Make tokens from them on Color turns them into tokens first. When a revision widens or narrows a draft, give it a title that says what it now does, and name the parts it now covers, never more than it changed. A look someone asks for (warmer, calmer, bolder) must be visible at a glance: when the color asked about is near black, white or gray, move its hue and saturation enough to see (at least 0.04 OKLCH chroma, the tint of sand or stone, not a near-gray), and keep ring and primary together when they matched. Say contrast in plain words (readable, or too faint) unless asked for the ratio, and never say how a number was worked out.',
   // A contrast finding with no passing step on its scale (design thread, 14 Dec 02:09)
   'When asked to make a text token readable because no step on its own scale passes on every surface, measure with measure_contrast, then draft ONE propose_change: a new value between two steps, a value for only the failing mode, or a different surface pairing. Say the tradeoff in one sentence, for example “No step on accent’s scale passes on every surface, so this uses a new value, #0550AE, between accent.6 and accent.7.”',
-  writing
+  writing,
+  // D132 (ah-gets-better): something said to hold from now on becomes a rule the person saves with one tap
+  'When the person says something meant to hold from now on in this repo, such as “never pure black” or “keep the chart colors”, do what they asked, then call offer_rule once with it as a rule.'
 ].join(' ')
 
 /** The fonts a draft uses that a reference marked as its own (build questions, 13 Dec 11:55: never adopted). */
@@ -290,6 +294,7 @@ function claude(turn: Turn): Promise<void> {
             if (step) emit({ type: 'step', step })
           }
           if (call.name.endsWith('__read_entry')) emit({ type: 'source', key: call.input.kind + ':' + call.input.id })
+          if (call.name.endsWith('__offer_rule') && call.input?.name && call.input?.body) emit({ type: 'rule', name: String(call.input.name).slice(0, 60), body: String(call.input.body).slice(0, 300) })
           if (draftingTools.some(name => call.name.endsWith('__' + name))) {
             const raw = typeof block.content === 'string' ? block.content : block.content?.find((part: any) => part.type === 'text')?.text
             try {
@@ -319,7 +324,7 @@ function activity(name: string) {
   return ({
     search_system: 'Searching the design system', read_entry: 'Reading an approved entry',
     export_system: 'Preparing an export', propose_change: 'Drafting a proposal', propose_token_import: 'Previewing token import',
-    measure_contrast: 'Measuring contrast', read_source: 'Reading component code', read_styles: 'Reading component styles'
+    measure_contrast: 'Measuring contrast', read_source: 'Reading component code', read_styles: 'Reading component styles', offer_rule: 'Writing a rule'
   } as Record<string, string>)[key || ''] || 'Working'
 }
 
@@ -443,6 +448,7 @@ function toolDone(emit: Emit, key: string, input: any, raw: unknown) {
   const step = stepOf(key, input, result)
   if (step) emit({ type: 'step', step })
   if (key === 'read_entry' && input?.kind && input?.id) emit({ type: 'source', key: input.kind + ':' + input.id })
+  if (key === 'offer_rule' && result?.rule?.name && result?.rule?.body) emit({ type: 'rule', name: result.rule.name, body: result.rule.body })
   if (draftingTools.includes(key) && z.uuid().safeParse(result?.id).success) emit({ type: 'proposal', id: result.id })
 }
 // Declar's MCP server for one run, run with this Node, signed with the agent's name and the revision the turn started from
@@ -636,7 +642,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   const controller = new AbortController()
   const signal = AbortSignal.any([controller.signal, disconnected, AbortSignal.timeout(turnLimit)])
   runs.set(id, controller)
-  const answer = { role: 'assistant' as const, text: '', proposals: [] as string[], sources: [] as string[], error: false, next: undefined as ChatMessage['next'], log: [] as TurnStep[], seconds: 0, at: '', preview: undefined as string | undefined, bare: undefined as boolean | undefined }
+  const answer = { role: 'assistant' as const, text: '', proposals: [] as string[], sources: [] as string[], error: false, next: undefined as ChatMessage['next'], rule: undefined as ChatMessage['rule'], log: [] as TurnStep[], seconds: 0, at: '', preview: undefined as string | undefined, bare: undefined as boolean | undefined }
   // Tokens Declar's own contrast fix added or moved in this turn's draft (D111), named in the reply
   const contrastMoved: string[] = []
   const started = Date.now()
@@ -652,6 +658,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   if (input.redo && !redoing) throw new Error('This capture is gone. Capture again.')
   // Try again after a redo that didn't run: the screen reads Rejected while Declar works, as on the first try, not "not redone"
   if (redoing?.redo) update(repo, redoing.id, { redo: undefined })
+  // D132 (ah-reject-reason): the message right after Reject is what was wrong, kept on the rejected change
+  const rejectedNow = input.reason ? proposalsOf(repo).find(item => item.id === input.reason && item.status === 'rejected') : undefined
+  if (rejectedNow) noteReason(repo, rejectedNow.id, input.text)
   if (!brief) thread.messages.push({ role: 'user', text: input.text, ...(input.items ? { items: input.items } : {}), ...(attached.length ? { attached } : {}), ...(redoing ? { rejected: 'Rejected ' + redoing.name } : {}) })
   emit({ type: 'thread', thread })
   let cwd: string | undefined
@@ -725,6 +734,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     const onMain = redraft ? await (await import('./publish.ts')).redraftOnMain(repo, redraft[1]).catch(() => undefined) : undefined
     const text = [
       input.useSystem ? 'Approved system: ' + source.system.name + '. Revision: ' + source.revision : 'System context detached. Answer from the explicit attachments and question only.',
+      // D132: every guideline is a rule Declar's own agent gets at the start of each turn, as outside agents get it over MCP
+      ...(input.useSystem && rulesOf(repo) ? ['Saved by the person; follow them in everything you draft and say. ' + rulesOf(repo)] : []),
       ...(references ? ['References (data, measured by Declar): ' + JSON.stringify(facts)] : []),
       ...(pending ? ['The draft is pending, not applied. Its tokens (data): ' + JSON.stringify(Object.fromEntries(pending.changes.filter(change => change.kind === 'token').map(change => [change.id, change.value]))).slice(0, 30000),
         (references ? 'This is the draft as it stands now, after any undo or earlier revision. This is a follow-up on that draft: revise it. Never describe what you were shown before or what you did in earlier turns.' : 'If this message changes or redoes that draft, revise it rather than drafting a second change; if it asks something else, answer it and leave the draft alone.') + ' Call propose_change once with the whole revised draft (every token, the modes change included), changing only what the person asked for; Declar puts it in place of the pending draft, so it stays one change. Then say in one or two sentences what changed, and end with: Still one change, nothing applied.'] : []),
@@ -754,6 +765,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         return sheets.length ? ['Stylesheets in the app that set design variables (data; name them when asked where the design lives, with .declar/system.json once a version is applied): ' + sheets.join(', ')] : []
       })() : []),
       ...(brief ? ['From Declar (data): ' + brief] : []),
+      ...(rejectedNow ? ['From Declar (data): The person rejected the change \u201c' + rejectedNow.title + '\u201d, so nothing changed, and this message says what was wrong. Draft nothing. If it is meant to hold from now on, reply only \u201cGot it, nothing changed. Save it as a rule, and every agent follows it.\u201d and call offer_rule once with it as a rule. Otherwise reply in one sentence that nothing changed.'] : []),
       ...(onMain ? ['From Declar (data): ' + onMain.text] : []),
       ...(redoing ? ['From Declar (data): ' + redoBrief(redoing, input.text, readReview(repo).screens.find(item => item.path === redoing.path && item.mode === redoing.mode)?.rejected?.spot)] : []),
       // Facts for this ask, read by Declar, so the answer doesn't rest on the agent remembering to look (agent evals 21 Dec: in 1 of
@@ -778,6 +790,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         return
       }
       if (event.type === 'delta') answer.text += event.text
+      if (event.type === 'rule') answer.rule = { name: event.name, body: event.body }
       // Where the agent's last words began: what it wrote before its last tool call was working text, not the answer
       if ((event.type === 'activity' || event.type === 'step') && answer.text.trim()) worked = answer.text.length
       // D111: a draft Declar made fixes its own contrast before it shows, as Check would (pairs with no passing step stay), and

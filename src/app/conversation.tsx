@@ -10,7 +10,7 @@ import { Linked, Reply } from './reply.tsx'
 import { referenceLinks } from './references.tsx'
 import { providerNames, seesImages } from '../../shared/workspace.ts'
 import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Shown, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
-import { ChangeCard as Card } from './changes.tsx'
+import { ChangeCard as Card, changesApi } from './changes.tsx'
 import { importLine } from '../../shared/changes.ts'
 import { api } from '../api.ts'
 import { css, duration, sendsOnPick, showsNext, type RunEnd } from './model.ts'
@@ -30,7 +30,7 @@ export type LocalTurn = { into?: Thread; work: (update: (event: ComposerEvent) =
 type Run = { text: string; live: string; steps: Step[]; log: TurnStep[]; started: number; error?: string; stopped?: boolean; references?: Reference[]; items?: Shown[]; drafted: string[]; /** A turn Declar starts itself (D124's cleanup): no words of the person's */ own?: true }
 
 // onEnd: how each run ended, so the page can open the change it drafted (D069)
-export function useConversation(workspace: Workspace | undefined, provider: Provider, refresh: () => void, onEnd?: (end: RunEnd) => void) {
+export function useConversation(workspace: Workspace | undefined, provider: Provider, refresh: () => void | Promise<void>, onEnd?: (end: RunEnd) => void) {
   const ended = useRef(onEnd)
   ended.current = onEnd
   const [list, setList] = useState<Thread[]>([])
@@ -38,6 +38,10 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   const [run, setRun] = useState<Run>()
   const [last, setLast] = useState<{ seconds: number; steps: Step[]; thread: string; error?: string; stopped?: boolean; text?: string; live?: string; items?: Shown[]; /** The changes the run drafted */ drafted?: string[]; own?: true }>()
   const [engine, setEngine] = useState<Provider>(provider)
+  // D132 (ah-reject-reason): a change just rejected in this conversation; the next message says what was wrong
+  const [reasonFor, setReasonFor] = useState<string>()
+  const reasonRef = useRef<string | undefined>(undefined)
+  reasonRef.current = reasonFor
   const [loaded, setLoaded] = useState('')
   const active = useRef<AbortController | null>(null)
   const runRepo = useRef('')
@@ -92,7 +96,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
     }
     try {
       if (local) { const saved = await local.work(update, controller.signal); if (saved) { threadId = saved.id; setThread(saved); setList(list => [saved, ...list.filter(item => item.id !== saved.id)]) } if (controller.signal.aborted) current = { ...current, stopped: true } }
-      else await api.compose(repo, { thread: cleanup || (fresh ? undefined : thread?.id), provider: provider ?? engine, text, useSystem: true, context, ...(described ? { described } : {}), ...(cleanup ? { cleanup: true } : {}), ...(references ? { references } : {}), ...(items ? { items } : {}), ...(images?.length ? { images } : {}), ...(redo ? { redo } : {}) }, update, controller.signal)
+      else await api.compose(repo, { thread: cleanup || (fresh ? undefined : thread?.id), provider: provider ?? engine, text, useSystem: true, context, ...(described ? { described } : {}), ...(cleanup ? { cleanup: true } : {}), ...(references ? { references } : {}), ...(items ? { items } : {}), ...(images?.length ? { images } : {}), ...(redo ? { redo } : {}), ...(reasonRef.current && !fresh && !local ? { reason: reasonRef.current } : {}) }, update, controller.signal)
     }
     catch (issue) { current = controller.signal.aborted ? { ...current, stopped: true } : { ...current, error: (issue as Error).message } }
     finally {
@@ -129,7 +133,10 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
     if (!repo || !thread || active.current || thread.provider === provider) return
     void api.pickAgent(repo, thread.id, provider).then(saved => { setThread(saved); setList(items => items.map(item => item.id === saved.id ? saved : item)) }).catch(() => undefined)
   }, [repo, thread])
-  return { list, thread, run, last, engine, setEngine, pick, send, stop, fresh, open, show, reload, loaded: loaded === repo, busy: !!run }
+  // The reason line ends with the message that answers it, or once the conversation changes
+  useEffect(() => { if (!run) return; setReasonFor(undefined) }, [run])
+  useEffect(() => setReasonFor(undefined), [thread?.id, repo])
+  return { list, thread, run, last, engine, setEngine, pick, send, stop, fresh, open, show, reload, loaded: loaded === repo, busy: !!run, reasonFor, askReason: setReasonFor, refresh }
 }
 export type ConversationState = ReturnType<typeof useConversation>
 
@@ -200,6 +207,20 @@ export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposa
  *  question asked again under the latest turn (D108) */
 export type TurnShown = ChatMessage & { asked?: boolean; still?: NonNullable<ChatMessage['question']> }
 
+/** D132 (ah-rule-offer): the rule as one plain sentence; its buttons go once the person picks (Not now: nothing saved) */
+function RuleOffer({ rule, onPick }: { rule: NonNullable<ChatMessage['rule']>; onPick: (action: 'save' | 'dismiss') => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const pick = (action: 'save' | 'dismiss') => { setBusy(true); void onPick(action).finally(() => setBusy(false)) }
+  return <div className="qcard"><div className="q">{rule.body}</div>
+    {!rule.state && <div className="acts"><button className="d-btn quiet" disabled={busy} onClick={() => pick('dismiss')}>Not now</button><button className="d-btn primary" disabled={busy} onClick={() => pick('save')}>Save as a rule</button></div>}</div>
+}
+/** D132 (ah-rule-guideline): "Saved in Guidelines", with Undo until it is undone */
+function SavedRule({ name, undone, onUndo }: { name: string; undone: boolean; onUndo: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  return <div className="d-change saved"><span className="rx"><Icon name="check-circle" size={16} /></span><div><b>{name}</b><small>Saved in Guidelines</small></div>
+    <span className="sp" />{!undone && <button className="d-btn on-window" disabled={busy} onClick={() => { setBusy(true); void onUndo().finally(() => setBusy(false)) }}>Undo</button>}</div>
+}
+
 export function Thread({ state, workspace, onReview, onReject, onUndo, extra, shown, system, onToken, opener, failed }: {
   /** A first-run draft that failed: what failed and "Nothing changed.", with one Try again (sc-first-run-refs-failed) */ failed?: { line: string; retry: () => void }
   opener?: ChatMessage  // a new conversation's first turn (D086): drawn while nothing is sent, never saved
@@ -227,6 +248,12 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     if (later >= 0) return redraft(messages[later - 1]?.text) ? 'Replaced by the redraft below' : 'Replaced by the update below'
     return run && index === lastAssistant && !redraft(run.text) ? 'Updating below' : undefined
   }
+  const rule = async (action: 'save' | 'dismiss' | 'undo', index: number) => {
+    if (!thread) return
+    await changesApi.rule(workspace.repo.id, action, thread.id, index)
+    // The workspace first, so the saved card's Undo knows the rule was undone when the conversation shows it
+    await state.refresh(); await state.reload(thread.id)
+  }
   const turns: ReactNode[] = messages.map((message, index) => {
     // A sent message keeps the tokens it carried inline, on the text line before the words (build questions 15 Dec 23:20)
     if (message.role === 'user') return <div className="d-you" key={index}>{message.attached?.map(name => {
@@ -250,10 +277,14 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
           {index === lastAssistant && !run && messages[index - 1]?.role === 'user' && <div className="d-next"><button className="d-btn primary" onClick={() => void state.send(messages[index - 1].text, [])}>Try again</button></div>}</>
         : message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>{message.failed ? message.text : 'Declar couldn’t finish this answer.'}</span></div>
         : <div className="d-ans"><Reply text={message.text} system={system ?? workspace.system} onToken={onToken} /></div>}
-      {failed && message.error && index === lastAssistant && !run ? null : message.bare ? null : message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} done={message.done} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
+      {failed && message.error && index === lastAssistant && !run ? null : message.bare || message.rule || message.savedRule ? null : message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} done={message.done} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
       {/* A Fix all change (D112) sits above the question about what it left, as check-many-fixed draws it */}
       {message.proposals?.map(id => { const item = find(id); return item?.origin?.kind === 'check' ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} preview={message.preview} note={cardNote(id, index)} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
       {extra?.(showsNext(messages, index, !!run) ? shownTurn(message, index) : { ...shownTurn(message, index), next: undefined }, 'after')}
+      {/* D132 (ah-rule-offer, ah-rule-guideline): the rule offered, with Not now and Save as a rule until the person picks; once saved,
+          the saved card with Undo */}
+      {message.rule && thread && <RuleOffer rule={message.rule} onPick={action => rule(action, index)} />}
+      {message.savedRule && thread && <SavedRule name={message.savedRule.name} undone={workspace.proposals.some(item => item.revertOf === message.savedRule!.change && item.status === 'applied')} onUndo={() => rule('undo', index)} />}
       {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} preview={message.preview} note={cardNote(id, index)} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
     </div>
   })

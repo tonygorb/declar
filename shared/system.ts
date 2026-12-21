@@ -140,6 +140,8 @@ export type Proposal = Draft & {
         added: string[]; left: string[]; imported?: string; roles: 'done' | 'skipped' | 'running' }
   // When it was applied or rejected; the pull request it went out in (Publish); the applied change it reverts (Revert)
   decided?: string
+  /** D132 (ah-reject-reason): what was wrong, the person's one line after Reject; the Changes row and the change page show it */
+  reason?: string
   /** D117: the app's stylesheet lines this change edits so the app shows its tokens (sc-reach-apply-css), one entry per file */
   writeBack?: import('./css-writeback.ts').WriteBack[]
   /** A person's own edits saved from the token panel, applied at once; saves in a row join this one version (sc-entry-saved) */
