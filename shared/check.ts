@@ -523,7 +523,8 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   const twice = wants('Color') ? themeTwice(sources) : undefined
   if (twice) findings.push({ id: 'duplicate|theme|' + twice.file, kind: 'duplicate', area: 'Color', theme: twice,
     title: 'The theme is defined twice',
-    sub: 'Duplicate · an older @layer base block sets ' + twice.names + ' variables; ' + twice.differ + (twice.differ === 1 ? ' value differs' : ' values differ') + ', the newer block wins',
+    // differ counts Light and Dark apart, so it can pass the names (round 7, Lena: "33 variables; 34 values differ")
+    sub: 'Duplicate · an older @layer base block sets ' + twice.names + ' variables in Light and Dark; ' + twice.differ + ' of their ' + (twice.differ === 1 ? 'values differs' : 'values differ') + ', the newer block wins',
     action: 'Remove the old block' })
 
   findings.sort((a, b) => order(a) - order(b))
