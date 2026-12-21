@@ -83,16 +83,17 @@ const fact = (stage: Stage, side: 'now' | 'after', same = false): ReactNode => {
 const dark = (css?: string) => { const m = css?.match(/^#([0-9a-f]{6})/i); if (!m) return false; const n = parseInt(m[1], 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 128 }
 
 /** The Now/After stage (cmp_stage): each half painted the system's own surface in the mode the change touches. */
-// D130 (sc-change-preview): the same small page, painted with the system Now and After: page, card, text, muted text, a field, a
-// primary and a plain button, in the system's own colors and radius
+// D130 (sc-change-preview): the same small page, painted with the system Now and After: page, card, text, muted text, a focused
+// field, a primary and a plain button, and the chart colors when the system has them, in the system's own colors and radius
 function LookSample({ look }: { look: Look }) {
   const r = look.radius ?? '8px', line = look.border ?? look.muted
   return <div className="lk" style={{ background: look.page, color: look.ink }}>
     <div className="lk-card" style={{ background: look.card, borderColor: line, borderRadius: r }}>
       <b>Your account</b><small style={{ color: look.muted }}>Change your plan or billing.</small>
-      <span className="lk-in" style={{ borderColor: line, borderRadius: r, color: look.muted }}>name@example.com</span>
+      <span className="lk-in" style={{ borderColor: line, borderRadius: r, color: look.muted, boxShadow: look.ring ? '0 0 0 2px ' + look.ring : undefined }}>name@example.com</span>
       <span className="lk-acts"><span className="lk-b" style={{ background: look.primary ?? look.ink, color: look.onPrimary ?? look.page, borderRadius: r }}>Save changes</span>
-        <span className="lk-b" style={{ borderColor: line, borderRadius: r, boxShadow: look.ring ? '0 0 0 2px ' + look.page + ', 0 0 0 4px ' + look.ring : undefined }}>Cancel</span></span>
+        <span className="lk-b" style={{ borderColor: line, borderRadius: r }}>Cancel</span></span>
+      {!!look.charts?.length && <span className="lk-ch">{look.charts.map((c, i) => <i key={i} style={{ background: c, height: [60, 90, 45, 75, 100, 55, 80, 65][i % 8] + '%', borderRadius: r === '0' ? 0 : 3 }} />)}</span>}
     </div></div>
 }
 export function LookPreview({ workspace, proposal, applied, undone }: { workspace: Workspace; proposal: Proposal; applied: boolean; undone?: boolean }) {
@@ -525,7 +526,7 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
     {!fixOf(proposal) && scaleOf(proposal) && <div className="vline">Typography · {scaleCounts(scaleOf(proposal)!)} in {plural(scaleOf(proposal)!.files, 'file')}</div>}
     {!wrote && !fixOf(proposal) && !scaleOf(proposal) && !(reverted && stage?.kind === 'color' && stage.now?.css && stage.after?.css) && <div className="vline">{stage?.now && stage.after ? <>{stage.key} <s>{stage.now.value}</s> → {stage.after.value}</> : token ? token.name + ' · ' + token.what : preview && codeRule(proposal) || proposal.title + ' · ' + touches(proposal)}</div>}
     <div className="cf">
-      {preview && proposal.status === 'pending' ? <><Icon name="check" size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{preview}</span></> : measured ? <><Icon name={ok ? 'check' : reverted ? 'warning' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : fixOf(proposal) || scaleOf(proposal) ? null : wrote && (workspace.system.modes?.length ?? 0) > 1 ? <span>{wroteModes.length === 1 ? (wroteModes[0] === 'Every mode' ? 'Every mode' : wroteModes[0] + ' only') : wroteModes.join(' and ')}</span> : <span>{touches(proposal)}</span>}
+      {preview && proposal.status === 'pending' ? <><Icon name="check" size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{preview}</span></> : measured ? <><Icon name={ok ? 'check' : reverted ? 'warning' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : fixOf(proposal) || scaleOf(proposal) ? null : wrote && (workspace.system.modes?.length ?? 0) > 1 ? <span>{wroteModes.length === 1 ? (wroteModes[0] === 'Every mode' ? 'Every mode' : wroteModes[0] + ' only') : wroteModes.includes('Every mode') ? 'Every mode' : wroteModes.join(' and ')}</span> : <span>{touches(proposal)}</span>}
       <span className="sp" />
       {/* Out of date at Apply (sc-change-stale): the card says so, wherever the change is open */}
       {proposal.status === 'pending' && note ? <span className="dim">{note}</span>
