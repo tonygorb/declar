@@ -83,6 +83,25 @@ try {
   await page.getByRole('button', { name: 'Create draft PR' }).click()
   await page.getByText(/^Opened draft pull request #1 with 2 files/).first().waitFor({ timeout: 20000 })
   expect(/^Version 2 · published as PR #1$/.test(await headLine()), 'sc-publish-focus-done: Changes reads “' + await headLine() + '”')
+  // D129 (sc-change-published-draft, -ready): the change page names the draft and has Ready for review beside Copy link and Open on GitHub
+  await page.locator('a.li.chl').first().click(); await page.waitForTimeout(800); await shot('d129')
+  await page.locator('.d-ph').last().getByRole('button', { name: 'Ready for review' }).waitFor({ timeout: 10000 }).catch(() => failures.push('sc-change-published-draft: no Ready for review on the change page'))
+  const changeLine = () => page.locator('.d-ph p').last().innerText().catch(() => '')
+  expect(/^Published\s·\sdraft PR #1 · /.test(await changeLine()), 'sc-change-published-draft: the change reads “' + await changeLine() + '”')
+  expect(await page.locator('.d-ph').last().getByRole('button', { name: 'Copy link' }).count() === 1 && await page.locator('.d-ph').last().getByRole('link', { name: 'Open on GitHub' }).count() === 1, 'sc-change-published-draft: no Copy link or Open on GitHub')
+  // On a phone (sc-phone-change-published-draft): More, Open on GitHub, Ready for review in the bar; More holds Revert and Copy link
+  await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(400)
+  const phoneBar = page.locator('.d-cbar')
+  expect(JSON.stringify(await phoneBar.locator('button, a').evaluateAll(els => els.map(e => e.getAttribute('aria-label') || e.textContent.trim()))) === '["More","Open on GitHub","Ready for review"]', 'sc-phone-change-published-draft: the bar holds ' + JSON.stringify(await phoneBar.locator('button, a').allInnerTexts()))
+  await phoneBar.getByRole('button', { name: 'More' }).click()
+  expect(JSON.stringify(await page.locator('.d-menu .it').allInnerTexts()) === '["Revert","Copy link"]', 'sc-phone-change-published-draft: More holds ' + JSON.stringify(await page.locator('.d-menu .it').allInnerTexts()))
+  await page.waitForTimeout(600); await shot('d129-phone')
+  await page.keyboard.press('Escape'); await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(400)
+  await page.locator('.d-ph').last().getByRole('button', { name: 'Ready for review' }).click()
+  await page.waitForFunction(() => /PR #1, ready for review/.test([...document.querySelectorAll('.d-ph p')].at(-1)?.textContent ?? ''), null, { timeout: 10000 }).catch(async () => failures.push('sc-change-published-ready: the change reads “' + await changeLine() + '”'))
+  expect(await page.locator('.d-ph').last().getByRole('button', { name: 'Ready for review' }).count() === 0, 'sc-change-published-ready: Ready for review is still there')
+  await page.locator('.d-ph a', { hasText: 'Changes' }).first().click()
+  await page.waitForFunction(() => /^Version 2 · published as PR #1$/.test(document.querySelector('.d-ph p')?.textContent ?? ''), null, { timeout: 10000 }).catch(() => undefined)
   // GitHub merges it: the branch and a merge commit land on main, two commits
   const state = JSON.parse(readFileSync(join(gh, 'state.json'), 'utf8'))
   const branch = state.prs[0].headRefName

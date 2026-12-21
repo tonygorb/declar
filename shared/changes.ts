@@ -338,7 +338,8 @@ export function statusOf(proposals: Tracked[], item: Tracked): { label: string; 
   if (item.published?.state === 'merged' && !item.published.number) return { label: 'Published · version 1', cls: 'applied', icon: 'git-commit', group: 'published' }
   if (item.published?.state === 'merged') return { label: 'Merged · PR #' + item.published.number, cls: 'applied', icon: 'git-merge', group: 'published' }
   if (item.published?.state === 'closed') return { label: 'Closed · PR #' + item.published.number, cls: 'applied', icon: 'git-pull-request', group: 'applied' }
-  if (item.published) return { label: 'Published · PR #' + item.published.number, cls: 'applied', icon: 'git-pull-request', group: 'published' }
+  // D129: the pull request's stage in GitHub's words, draft or ready for review (sc-change-published-draft, -ready)
+  if (item.published) return { label: 'Published · ' + (item.published.draft ? 'draft PR #' + item.published.number : 'PR #' + item.published.number + (item.published.draft === false ? ', ready for review' : '')), cls: 'applied', icon: 'git-pull-request', group: 'published' }
   const v = versionOf(proposals, item.id)
   return { label: 'Applied' + (v ? ' · version ' + v : ''), cls: 'applied', icon: 'check-circle', group: 'applied' }
 }

@@ -144,7 +144,7 @@ export type Proposal = Draft & {
   writeBack?: import('./css-writeback.ts').WriteBack[]
   /** A person's own edits saved from the token panel, applied at once; saves in a row join this one version (sc-entry-saved) */
   own?: true
-  published?: { number: number; url: string; state: 'open' | 'merged' | 'closed'; branch?: string }
+  published?: { number: number; url: string; state: 'open' | 'merged' | 'closed'; branch?: string; /** D129: still a draft on GitHub; Ready for review on the change page clears it */ draft?: boolean }
   revertOf?: string
   /** Lines for the pull request's description, not the code (sc-publish-update): "Font sizes: left for later, no tokens yet".
    *  The person asks Declar to say something in the pull request; Publish adds the lines its body doesn't have yet. */

@@ -702,10 +702,10 @@ export function notePullRequest(repo: Repo, line: string) {
     return latest
   })
 }
-export function setPublishedState(repo: Repo, number: number, state: NonNullable<Proposal['published']>['state']) {
+export function setPublishedState(repo: Repo, number: number, state: NonNullable<Proposal['published']>['state'], draft?: boolean) {
   withLock(area(repo, 'system.lock'), () => {
     const all = proposals(repo)
-    for (const item of all) if (item.published?.number === number) item.published = { ...item.published, state }
+    for (const item of all) if (item.published?.number === number) item.published = { ...item.published, state, ...(draft === undefined ? {} : { draft }) }
     write(area(repo, 'proposals.json'), all)
   })
 }

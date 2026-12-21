@@ -16,7 +16,8 @@ import { Icon } from './icons.tsx'
 import { areaOf, authorName, plural, version, wroteNote } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
-import { ChangeBar, FloatBar, PageHead, cx, useCompact } from './shell.tsx'
+import { ChangeBar, FloatBar, PageHead, Popover, cx, useCompact } from './shell.tsx'
+import { copy } from './areas-parts.tsx'
 import { Empty, StaleBanner } from './states.tsx'
 import { DurationBar, EasingCurve, RadiusCorner, ShadowSpecimen, SpacingBar, WidthBar, isCorner, msOf } from './specimens.tsx'
 import './changes.css'
@@ -293,18 +294,21 @@ export function ColorRolesAgent({ proposal, applied, modes, why }: { proposal: P
 }
 
 // ---------- The change page: one page for every state (D042)
-export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, onPicked, checks, you, fromCheck }: {
+export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, onPicked, onReady, checks, you, fromCheck }: {
   /** A fix for a Check finding (sc-check-readable-change): the line names what it changes, "1 token · by Declar" */ fromCheck?: boolean
   workspace: Workspace; /** The person's own name (Settings): a change they made reads "by you", as change-applied draws it */ you?: string; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo: () => Promise<void>; onRevert: () => Promise<void>; onRedraft: () => void; checks?: string
   /** On a phone, an applied change's bar holds Revert and Publish (sc-phone-change-applied), the page bar having no Publish */ onPublish?: () => void
   /** D126 K2: the pick on a second system was saved */ onPicked?: (next: Workspace) => void
+  /** D129: a draft pull request becomes ready for review on GitHub */ onReady?: (number: number) => Promise<void>
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const compact = useCompact()
   const repo = workspace.repo.id
   const applied = proposal.status === 'applied'
-  const st = statusOf(workspace.proposals, proposal)
+  const v0 = applied && proposal.published?.state === 'open' ? versionOf(workspace.proposals, proposal.id) : undefined
+  // D129: an open pull request's line keeps the version, as sc-change-published-draft draws it
+  const st = v0 ? { ...statusOf(workspace.proposals, proposal), label: statusOf(workspace.proposals, proposal).label + ' · version ' + v0 } : statusOf(workspace.proposals, proposal)
   // Undone by an applied revert: Reverted, a link to the revert, no second Revert; its stage reads Before and After (sc-change-reverted)
   const undone = revertedBy(workspace.proposals, proposal)
   const run = (action: () => Promise<void>) => { setBusy(true); setError(''); action().catch(e => setError((e as Error).message)).finally(() => setBusy(false)) }
@@ -317,14 +321,32 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   // D126 K2: a second system waits for a pick (sc-d126-k2-second-start: Apply off, "choose one before you can apply")
   const second = proposal.status === 'pending' && proposal.origin?.kind === 'references' ? proposal.origin.second : undefined
   const off = stale || asks > 0 || (!!second && !second.pick)
+  const [copied, setCopied] = useState(false)
+  const [more, setMore] = useState(false)
+  const pr = applied && proposal.published?.state === 'open' && proposal.published.url ? proposal.published : undefined
+  const open = !!pr
+  const copyLink = () => { if (!pr) return; copy(pr.url); setCopied(true); window.setTimeout(() => setCopied(false), 1200) }
+  const linkActs = pr ? <><button className="d-btn" onClick={copyLink}><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy link'}</button>
+    <a className="d-btn" href={pr.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a></> : null
+  const readyAct = pr?.draft && onReady ? <button className="d-btn primary" disabled={busy} onClick={() => run(() => onReady(pr.number))}><Icon name="git-pull-request" size={14} />Ready for review</button> : null
   const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : second && !second.pick ? 'Choose one first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button></>
+    // D129: an open pull request, draft or ready: Revert, Copy link, Open on GitHub, and Ready for review while it is a draft
+    // (sc-change-published-draft, -ready; test round 6, R6-39: Ready for review lived only in the conversation)
+    : open ? <>{!undone && <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>}{linkActs}{readyAct}</>
     // Published: the pull request is one click away, where the person's reviewer sees it (journey sims round 2: "PR #1" was plain text)
     : applied ? (proposal.published?.state === 'merged' && !proposal.published.url ? undefined : <>{proposal.published?.url && <a className="d-btn" href={proposal.published.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a>}
       {proposal.published?.state === 'merged' || undone ? null : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>}</>)
     : <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
   const bar = compact && proposal.status !== 'rejected' && !!acts
   // Revert in the bar reads as the frame draws it, a word with no icon, beside Publish (sc-phone-change-applied)
-  const barActs = applied && onPublish && acts ? <>{!undone && <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}>Revert</button>}<button className="d-btn primary" onClick={onPublish}>Publish</button></> : acts
+  // D129 on a phone (sc-phone-change-published-draft): More holds Revert and Copy link, beside Open on GitHub and Ready for review
+  const closeMore = () => setMore(false)
+  const phoneOpen = pr ? <><span style={{ position: 'relative', display: 'inline-flex' }}><button className="d-ib" style={{ width: 44, height: 44 }} title="More" aria-label="More" aria-expanded={more} onClick={() => setMore(!more)}><Icon name="dots-three" /></button>
+    {more && <div style={{ position: 'absolute', left: 0, bottom: 'calc(100% + 4px)', zIndex: 6 }}><Popover className="d-menu" style={{ width: 200 }} close={closeMore}>
+      {!undone && <button className="it" disabled={busy} onClick={() => { closeMore(); run(onRevert) }}><Icon name="arrow-counter-clockwise" /><span>Revert</span></button>}
+      <button className="it" onClick={() => { closeMore(); copyLink() }}><Icon name="copy" /><span>Copy link</span></button></Popover></div>}</span>
+    <a className="d-btn" href={pr.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a>{readyAct}</> : null
+  const barActs = phoneOpen ? phoneOpen : applied && onPublish && acts ? <>{!undone && <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}>Revert</button>}<button className="d-btn primary" onClick={onPublish}>Publish</button></> : acts
   // One rule (recheck-93877f4, 2): the person is "you", by their name in Settings; an agent is Declar; anyone else by name
   const by = proposal.author === workspace.system.name || (!!you && proposal.author === you) ? 'you' : authorName(proposal)
   const when = applied && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)

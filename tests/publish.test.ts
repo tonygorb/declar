@@ -70,13 +70,15 @@ test('Publish opens one draft pull request with the system file and the code the
   assert.ok(create.includes('--draft'))
   assert.equal(create[create.indexOf('--title') + 1], 'Focus ring in dark (edited)')
   // The change reads Published · PR #1; the conversation has the record and the next steps
-  assert.deepEqual(store.workspace(app).proposals[0].published, { number: 1, url: 'https://github.com/declar-fixture/app/pull/1', state: 'open', branch })
+  assert.deepEqual(store.workspace(app).proposals[0].published, { number: 1, url: 'https://github.com/declar-fixture/app/pull/1', state: 'open', branch, draft: true })
   const said = store.threads(app).find(item => item.id === result.thread)!.messages.at(-1)!
   assert.match(said.text, /^Opened draft pull request #1 with 2 files: \.declar\/system\.json and src\/styles\.css, line 51\./)
   assert.ok((said.seconds ?? 0) >= 1)
   assert.deepEqual(said.next?.map(n => n.action), ['url:https://github.com/declar-fixture/app/pull/1', 'ready:1'])
   await markReady(app, 1)
   assert.deepEqual(calls().at(-1), ['pr', 'ready', '1', '--repo', 'declar-fixture/app'])
+  // D129: the change page reads ready for review once it is
+  assert.equal(store.workspace(app).proposals[0].published?.draft, false)
   // Nothing left to publish until another change is applied
   assert.deepEqual((await previewPublish(app)).files, [])
 })
@@ -228,4 +230,23 @@ test('Reject can be undone; Revert drafts the opposite change, which applies lik
   store.decideProposal(repo, revert.id, 'apply')
   assert.deepEqual(store.workspace(repo).system.tokens['ring'], before)
   assert.ok(existsSync(join(local, '.declar/system.json')))
+})
+
+test('D129: a branch with its own commits, while main moved on, publishes from where it is and takes them along', async () => {
+  const path = clone('devapp')
+  const dev = store.getRepo(path)
+  git(path, 'checkout', '-q', '-b', 'dev')
+  writeFileSync(join(path, 'notes.md'), 'dev work\n'); git(path, 'add', 'notes.md'); git(path, 'commit', '-q', '-m', 'Dev work')
+  git(other, 'pull', '-q', 'origin', 'main')
+  writeFileSync(join(other, 'README.md'), 'moved on\n'); git(other, 'add', 'README.md'); git(other, 'commit', '-q', '-m', 'Main moves'); git(other, 'push', '-q', 'origin', 'main')
+  const draft = store.draftProposal(dev, { title: 'Dev change', rationale: 'From dev.', changes: [{ kind: 'guideline', id: 'dev-note', value: { name: 'Dev note', body: 'Written on dev.' } }] }, 'Declar')
+  store.decideProposal(dev, draft.id, 'apply')
+  const preview = await previewPublish(dev)
+  assert.equal(preview.blocked, undefined)
+  assert.equal(preview.from, 'dev')
+  assert.equal(preview.ahead, 1)
+  const result = await publish(dev, { title: preview.title, digest: preview.digest, mode: 'new' })
+  const branch = store.workspace(dev).proposals.find(item => item.id === draft.id)!.published!.branch!
+  assert.ok(result.number > 0)
+  assert.ok(git(remote, 'diff', '--name-only', 'main...' + branch).split('\n').includes('notes.md'))
 })

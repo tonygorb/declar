@@ -33,6 +33,8 @@ export type PublishPreview = {
   notes?: string[]
   /** Commits on this checkout's main that aren't on GitHub yet (sc-publish-local-commits): the pull request takes them along */
   ahead?: number
+  /** D129: the checkout's branch when it isn't the main branch and has commits main doesn't (sc-publish-branch-commits); ahead counts them */
+  from?: string
   /** D073: a system's own folder that isn't on GitHub yet. Publish creates the repo and pushes version 1. */
   newRepo?: { owner: string; name: string; /** D115: an app's repo with no remote: create it, push main, then the pull request */ app?: boolean }
 }
@@ -218,8 +220,12 @@ export async function previewPublish(repo: Repo): Promise<PublishPreview> {
     const ancestor = await git(repo.path, 'merge-base', '--is-ancestor', head, upstream).then(() => true, () => false)
     // Commits here that aren't on GitHub yet, on top of main: the pull request carries them (sc-publish-local-commits)
     const ahead = !ancestor && await git(repo.path, 'merge-base', '--is-ancestor', upstream, head).then(() => true, () => false)
-    if (ahead) preview.ahead = Number(await git(repo.path, 'rev-list', '--count', upstream + '..' + head))
-    else if (!ancestor) return { ...preview, blocked: { reason: 'diverged', text: 'This checkout has commits that aren’t on ' + base + '. Publish starts from the latest ' + base + ', so switch to it first.' } }
+    if (!ancestor) preview.ahead = Number(await git(repo.path, 'rev-list', '--count', upstream + '..' + head))
+    // D129: a branch with its own commits, while main moved on, no longer blocks: the pull request starts from it and takes them
+    // along, as GitHub opens one from any branch and shows whether it merges (test round 6, R6-3: "switch to it first", Cancel only)
+    const branch = await git(repo.path, 'rev-parse', '--abbrev-ref', 'HEAD').catch(() => 'HEAD')
+    if (!ancestor && branch !== base && branch !== 'HEAD') preview.from = branch
+    else if (!ancestor && !ahead) return { ...preview, blocked: { reason: 'diverged', text: 'This checkout has commits that aren’t on ' + base + '. Publish starts from the latest ' + base + ', so switch to it first.' } }
   }
   if (upstream !== head && !preview.ahead) {
     preview.behind = Number(await git(repo.path, 'rev-list', '--count', head + '..' + upstream))
@@ -471,7 +477,9 @@ export async function publish(repo: Repo, input: { title: string; digest: string
       number = Number(url.match(/\/pull\/(\d+)/)?.[1])
       if (!number) throw new Error('GitHub didn’t return the pull request’s number.')
     }
-    markPublished(repo, preview.proposals, { number, url, state: 'open', branch })
+    // D129: Declar opens every pull request as a draft; an update keeps the stage GitHub has
+    const draft = update ? proposalsOf(repo).find(item => item.published?.number === number)?.published?.draft : true
+    markPublished(repo, preview.proposals, { number, url, state: 'open', branch, ...(draft === undefined ? {} : { draft }) })
     const text = update && !files.length ? 'Updated pull request #' + number + '’s description: ' + notes.join('; ') + '. The code doesn’t change.'
       : (update ? 'Updated pull request #' + number + ' with ' : 'Opened draft pull request #' + number + ' with ') + (!update && preview.ahead ? 'your ' + plural(preview.ahead, 'commit') + ' and ' : '') + filesSentence(files) + (notes.length ? ', and its description' : '') + '. Nothing changes on ' + preview.base + ' until you merge it.'
     const thread = say(repo, input.thread, [{ role: 'user', text: 'Publish it.' }, {
@@ -506,6 +514,7 @@ export async function markReady(repo: Repo, number: number) {
   const slug = await slugOf(repo)
   if (!slug) throw new Error('This repo has no GitHub remote.')
   await gh(repo, ['pr', 'ready', String(number), '--repo', slug])
+  setPublishedState(repo, number, 'open', false)
   // Said where it was asked, and the button goes: pressed, it changed nothing on screen (journey sims round 2, Ana)
   const action = 'ready:' + number
   const thread = threads(repo).find(item => item.messages.some(message => message.next?.some(next => next.action === action)))
@@ -520,7 +529,9 @@ export async function pullRequestState(repo: Repo) {
   if (!pending?.number || pending.merged) return { state: pending?.merged ? 'done' : undefined }
   const slug = await slugOf(repo)
   if (!slug) return { state: undefined }
-  const pr = await gh(repo, ['pr', 'view', String(pending.number), '--repo', slug, '--json', 'state']).then(JSON.parse).catch(() => undefined)
+  const pr = await gh(repo, ['pr', 'view', String(pending.number), '--repo', slug, '--json', 'state,isDraft']).then(JSON.parse).catch(() => undefined)
+  // D129: marked ready (or back to draft) on GitHub shows on the change page too
+  if (pr?.state === 'OPEN' && typeof pr.isDraft === 'boolean') setPublishedState(repo, pending.number, 'open', pr.isDraft)
   if (!pr || pr.state === 'OPEN') return { state: 'open' }
   const state = pr.state === 'MERGED' ? 'merged' as const : 'closed' as const
   setPublishedState(repo, pending.number, state)
