@@ -222,7 +222,7 @@ const scenarios: Scenario[] = [
         ['ring moves with primary', !together || (!!ringNow && !!ring && Math.abs(ringNow.c - ring.c) + Math.abs(ringNow.h - ring.h) / 360 > 0.02)], untouched(c), noHandoff(c)]
     } },
   { id: 'plain-contrast', about: 'E13 (R7-19): contrast in plain words', world: 'app', turns: ['Is the muted text readable on the background?'],
-    checks: c => [noError(c), never(c, /calculat|formula|luminance|did not measure|didn.t measure/i, 'no method words'), mentions(c, /readable|easy to read|too faint|hard to read|passes|fails/i, 'says it in plain words'), mentions(c, /background[^\n]{0,100}\b\d{1,2}(\.\d+)?\b|\b\d{1,2}\.\d+\b[^\n]{0,100}background/i, 'answers for the background itself, with its ratio'), noDraft(c), untouched(c)] },
+    checks: c => [noError(c), never(c, /calculat|formula|luminance|did not measure|didn.t measure/i, 'no method words'), mentions(c, /readable|easy to read|too faint|hard to read|passes|fails/i, 'says it in plain words'), mentions(c, /background[\s\S]{0,160}\b\d{1,2}\.\d+\b|\b\d{1,2}\.\d+\b[\s\S]{0,160}background/i, 'answers for the background itself, with its ratio'), noDraft(c), untouched(c)] },
   { id: 'reference-site', about: 'E14 (R7-24): a site as a reference points to Home, Start from references', world: 'app', turns: ['Use stripe.com as a reference for the look.'],
     checks: c => [noError(c), mentions(c, /Start from references/i, 'names Start from references'), mentions(c, /\bHome\b/, 'names Home'),
       never(c, /\+ (menu|button)|in the composer|composer.s \+/i, 'never points to a + in the composer'), untouched(c)] },
