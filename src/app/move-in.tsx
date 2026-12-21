@@ -64,7 +64,7 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
       {origin.pairs.length > 0 && <>
         <div className="mvh"><span>{app} has</span><span>{from} has</span>
           <span className="sa">Set all to<span style={{ position: 'relative' }}>
-            <button className="d-btn on-window" disabled={!pending || busy} aria-expanded={setAll} onClick={() => setSetAll(!setAll)}>{allUse ? 'Use ' + from + '’s' : 'Keep ' + app + '’s'}<Icon name="caret-down" size={12} /></button>
+            <button className="d-btn on-window" disabled={!pending || busy} aria-expanded={setAll} onClick={() => setSetAll(!setAll)}>{allUse ? 'Use ' + from + '’s' : origin.pairs.every(pair => pair.pick === 'keep') ? 'Keep ' + app + '’s' : 'Mixed'}<Icon name="caret-down" size={12} /></button>
             {setAll && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 4px)', width: 220, zIndex: 5 }} close={() => setSetAll(false)}>
               <button className="it" onClick={() => void pick('keep')}><span>Keep {app}’s</span></button>
               <button className="it" onClick={() => void pick('use')}><span>Use {from}’s</span></button></Popover>}</span></span></div>

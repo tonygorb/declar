@@ -795,7 +795,7 @@ function App() {
       else if (area === 'preview') page = <>{bar}<PreviewPage system={workspace.system} compact={compact} id={workspace.repo.id} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label} onRedo={redo} redoing={redoing === route.view}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)}
-          onAnswer={folded && !convOpen ? () => { if (imports.run) conversation.open(imports.run.thread); captureOpened.current = true; setConvOpen(true); setPhoneTab('conv') } : undefined}
+          onAnswer={folded && !convOpen ? () => { if (imports.run) conversation.open(imports.run.recapture?.thread ?? imports.run.thread); captureOpened.current = true; setConvOpen(true); setPhoneTab('conv') } : undefined}
           onAgain={behind => { setOverlay(o => o === 'code-import' ? '' : o); // The import's own conversation stays as it was: with it open, Capture again opens its own
             // Capture from "Your app changed" says so in the conversation open, the import's own too (sc-review-changed)
             if (!imports.run) return captureScreens()

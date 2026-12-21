@@ -63,6 +63,13 @@ export type CleanupInput = {
   component?: { path: string; what: string; unit: string; edits: Omit<CodeEdit, 'path'>[] }[]
   note?: string
 }
+/** A color that would read the same at rest and on hover, when it didn't before: orange-600 with an orange-700 hover, both made
+ *  brand-hover (test round 9, Gus and Theo: the login button lost its hover while the answer said it got lighter) */
+export function hoverLost(before: string, after: string) {
+  const pairs = (line: string) => [...line.matchAll(/(?<![\w:-])(bg|text|border)-([\w-]+)(?![\w-])/g)].flatMap(rest => new RegExp('(?<![\\w-])hover:' + rest[0] + '(?![\\w-])').test(line) ? [rest[0]] : [])
+  const was = pairs(before), now = pairs(after)
+  return now.length > was.length ? now.find(name => !was.includes(name)) : undefined
+}
 export function colorRolesDraft(input: { names: { value: string; name: string }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; title?: string; why?: string } & CleanupInput, colors: CodeValue[], sources: Source[], stylesheet: Source, modes: string[], taken: (name: string) => boolean, isColor: (name: string) => boolean = () => false): { draft: Draft; origin: ColorRoles } {
   const byKey = new Map(colors.map(c => [c.key, c]))
   const typedIn = input.typed ?? [], sizesIn = input.sizes ?? [], copiesIn = input.copies ?? []
@@ -134,6 +141,19 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
   const css = stylesheet.text
   const root = lastLineOf(css, s => s === ':root'), dark = lastLineOf(css, s => s === '.dark'), theme = lastLineOf(css, s => /^@theme\s+inline$/.test(s))
   const tokened = [...roles.map(r => ({ name: r.name, css: byKey.get(r.value)!.value, ns: 'color' })), ...typedIn.map(t => ({ name: t.name, css: hexOf(t.value).toUpperCase(), ns: 'color' })), ...sizes.map(z => ({ name: z.name, css: z.px, ns: 'text' }))]
+  // A class can read a token only through its Tailwind name in the stylesheet: a class that names nothing paints nothing (test round
+  // 9, Ines: an invisible button). Missing, it is added beside the others
+  const mapped = [...new Set(mergeIn.map(m => m.into))].filter(into => !input.names.some(n => n.name === into)).flatMap(into => {
+    const name = cssName(into).slice(2), at = (variable: string) => new RegExp('(?:^|[\\s;{])' + variable + '\\s*:\\s*([^;]+);').exec(css)?.[1].trim()
+    if (at('--color-' + name)) return []
+    const value = at('--' + name)
+    if (!value) throw new Error(into + ' isn’t in ' + stylesheet.path + ', so a class can’t read it. Merge into a color the stylesheet holds, or name the color instead.')
+    return ['--color-' + name + ': ' + (/^-?[\d.]+(deg)?\s+[\d.]+%\s+[\d.]+%/.test(value) ? 'hsl(var(--' + name + '))' : 'var(--' + name + ')') + ';']
+  })
+  if (mapped.length && !tokened.length) {
+    if (!theme) throw new Error(stylesheet.path + ' has no @theme inline block, so its classes can’t read ' + mergeIn[0].into + '. Name the color instead.')
+    changes.push({ kind: 'code', id: stylesheet.path, value: { edits: [{ line: theme.line, before: theme.text, after: [theme.text, ...mapped.map(l => indent(theme.text) + l)].join('\n') }] } })
+  }
   if (tokened.length) {
     if (!root) throw new Error(stylesheet.path + ' has no :root block to add the tokens to.')
     const edits = new Map<number, { before: string; after: string }>()
@@ -141,7 +161,7 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
     add(root, tokened.map(t => cssName(t.name) + ': ' + t.css + ';'))
     const colored = tokened.filter(t => t.ns === 'color')
     if (dark && colored.length) add(dark, colored.map(t => cssName(t.name) + ': ' + t.css + ';'))
-    if (theme) add(theme, tokened.map(t => '--' + t.ns + '-' + t.name + ': var(' + cssName(t.name) + ');'))
+    if (theme) add(theme, [...tokened.map(t => '--' + t.ns + '-' + t.name + ': var(' + cssName(t.name) + ');'), ...mapped])
     const cssEdits = [...edits].map(([line, e]) => ({ line, ...e }))
     if (!theme) { const lines = css.split(/\r?\n/); let last = lines.length; while (last > 1 && !lines[last - 1].trim()) last--; cssEdits.push({ line: last, before: lines[last - 1], after: lines[last - 1] + '\n\n@theme inline {\n' + tokened.map(t => '  --' + t.ns + '-' + t.name + ': var(' + cssName(t.name) + ');').join('\n') + '\n}' }) }
     changes.push({ kind: 'code', id: stylesheet.path, value: { edits: cssEdits.sort((a, b) => a.line - b.line) } })
@@ -187,13 +207,15 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
       const edit = mine.find(e => e.line === i + 1)
       if (edit) { const after = swapLine(edit.after, source.path); fileEdits.push({ path: source.path, line: edit.line, before: edit.before, after }); i += edit.before.split('\n').length - 1; continue }
       const after = swapLine(lines[i], source.path)
+      const lost = hoverLost(lines[i], after)
+      if (lost) throw new Error(source.path + ' line ' + (i + 1) + ' would read ' + lost + ' both at rest and on hover, so its hover would stop showing. Give the hover color a name of its own.')
       if (after !== lines[i]) { fileEdits.push({ path: source.path, line: i + 1, before: lines[i], after }); classEdits++ }
     }
     if (fileEdits.length) changes.push({ kind: 'code', id: source.path, value: { edits: fileEdits.map(({ line, before, after }) => ({ line, before, after })) } })
   }
   const typedRoles: ColorRole[] = typedIn.map(t => ({ name: t.name, value: hexOf(t.value).toUpperCase(), uses: t.uses, classes: count(hexIn(hexOf(t.value)), own.filter(f => !t.keep?.includes(f.path))), css: hexOf(t.value), typed: true }))
   const copies: CopyGroup[] = copiesIn.map(c => ({ title: c.title, where: c.where, into: c.into, places: c.edits.length }))
-  const files = changes.filter(c => c.kind === 'code').length - (tokened.length ? 1 : 0)
+  const files = changes.filter(c => c.kind === 'code').length - (tokened.length || mapped.length ? 1 : 0)
   const cleanup = typedIn.length || sizesIn.length || copiesIn.length
   const rationale = cleanup
     ? 'Your colors, text sizes and buttons are written by hand, so each new screen makes them up again. This gives them names and one home. Values stay exact, so nothing on your screens moves.'

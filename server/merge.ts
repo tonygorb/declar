@@ -4,7 +4,8 @@
 // the system's own folder leaves Projects when that PR merges (server/home.ts). An app with tokens only in its CSS runs Import
 // from code first, inside the same change. Use renames the app's token: Declar edits every CSS variable use itself; a pair
 // whose name the code writes another way needs the agent, and never ships without every edit.
-import { cssName } from '../shared/system.ts'
+import { cssName, modesOf } from '../shared/system.ts'
+import { syncAddedLines, writeBack } from '../shared/css-writeback.ts'
 import { lookOf, renameEdits, pairUp, unpair, mergeChanges, type Pick, type PickedPair } from '../shared/merge.ts'
 import type { Change, Proposal, System } from '../shared/system.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
@@ -12,7 +13,7 @@ import { codeSystem, sources } from './adopt.ts'
 import { randomUUID } from 'node:crypto'
 import { librarySystem } from './library.ts'
 import { connections, compose } from './composer.ts'
-import { draftProposal, updateProposal, threads, getRepo, getSettings, proposalsOf, readSystem, reviseProposal, saveThread } from './store.ts'
+import { draftProposal, updateProposal, threads, getRepo, getSettings, proposalsOf, readSystem, resolver, reviseProposal, saveThread } from './store.ts'
 
 type MoveOrigin = Extract<NonNullable<Proposal['origin']>, { kind: 'move-in' }>
 export type MoveSource = { path: string } | { library: string }
@@ -54,7 +55,24 @@ function draftOf(app: Repo, incoming: System, origin: MoveOrigin, appName: strin
     }
     edits.set(change.id, list.sort((a, b) => a.line - b.line))
   }
-  const changes = [...byKey.values(), ...[...edits].map(([id, list]) => ({ kind: 'code' as const, id, value: { edits: list } }))]
+  const drafted = [...byKey.values(), ...[...edits].map(([id, list]) => ({ kind: 'code' as const, id, value: { edits: list } }))] as Change[]
+  // Use the incoming one's brings its value with its name (D077), into the stylesheet too: the renamed line kept the app's old value,
+  // so the record said Primer's green and the app stayed black (test round 9, Kai and Ines)
+  const modes = (drafted.find(change => change.kind === 'modes')?.value as string[] | undefined) ?? modesOf(base.system)
+  const changes = syncAddedLines(files, drafted, modes, new Set(using.map(pair => pair.incoming)), resolver(base.system, drafted))
+  // The same name on both sides renames nothing, so its lines are written here
+  const same = using.filter(pair => cssName(pair.app) === cssName(pair.incoming))
+  if (same.length) {
+    const tokens = same.flatMap(pair => drafted.filter(change => change.kind === 'token' && change.id === pair.incoming))
+    const { code: written } = writeBack(files.filter(file => /\.css$/.test(file.path)), tokens, tokens.map(change => base.system.tokens[change.id] ?? base.system.tokens[same.find(pair => pair.incoming === change.id)!.app] ?? null), modes, resolver(base.system, drafted))
+    for (const change of written) {
+      if (change.kind !== 'code' || !change.value) continue
+      const at = changes.findIndex(item => item.kind === 'code' && item.id === change.id), own = at >= 0 ? changes[at] : undefined
+      const has = own?.kind === 'code' && own.value ? own.value.edits : []
+      const next: Change = { kind: 'code', id: change.id, value: { edits: [...has, ...change.value.edits.filter(edit => !has.some(item => item.line === edit.line))].sort((a, b) => a.line - b.line) } }
+      if (at >= 0) changes[at] = next; else changes.push(next)
+    }
+  }
   const kept = origin.pairs.filter(pair => pair.pick === 'keep').length
   return {
     title: ('library' in origin.source ? 'Duplicate ' : 'Move ') + origin.from + ' into ' + appName,

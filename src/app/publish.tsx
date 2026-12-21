@@ -109,7 +109,7 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
     lead = <div className="repo"><span className="oi"><Icon name="git-pull-request" size={18} /></span><div><b>#{preview.open!.number} {preview.open!.title}</b><small>Open · {preview.slug} · into {preview.base}</small></div></div>
     // sc-publish-update: lines asked for in the pull request go into its description; the code may not change at all
     const lines = preview.notes?.length ?? 0, gains = lines === 1 ? 'one line' : plural(lines, 'line')
-    note = <div className="pnote">{files.length ? 'This updates the open pull request. It gains ' + plural(files.length, 'changed file') + (lines ? ', and its description gains ' + gains : '') + '.' : lines ? 'This updates the open pull request. Its description gains ' + gains + '; the code doesn’t change.' : 'The open pull request already has everything applied here.'}</div>
+    note = <div className="pnote">{files.length ? 'This updates the open pull request: ' + plural(files.length, 'file') + (files.length === 1 ? ' changes' : ' change') + (lines ? ', and its description gains ' + gains : '') + '.' : lines ? 'This updates the open pull request. Its description gains ' + gains + '; the code doesn’t change.' : 'The open pull request already has everything applied here.'}</div>
     action = <button className="d-btn primary" disabled={busy || (!files.length && !lines)} aria-busy={busy || undefined} onClick={() => void go()}>{busy && <span className="spn" />}{'Update #' + preview.open!.number}</button>
   } else {
     const behind = preview.behind > 0

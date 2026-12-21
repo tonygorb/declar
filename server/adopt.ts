@@ -716,6 +716,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
       const looks = run.captures.filter(c => { if (c.status !== 'done' || !c.file) return false; const was = run.recapture!.before[c.path + '\n' + c.mode]; return was !== undefined && was !== pixelsOf(join(dir, c.file)) }).length
       const why = run.steps.findLast(step => step.bad)?.value
       run.recapture.line = !done ? 'I couldn’t capture your app this time' + (why ? ': ' + why : '') + '. The screens from before are still here.'
+        : !Object.keys(run.recapture.before).length ? 'Captured ' + plural(done, 'screen')
         : 'Captured ' + plural(done, 'screen') + ' again · ' + (looks ? looks + (looks === 1 ? ' looks' : ' look') + ' different' : 'none changed')
       const thread = threads(repo).find(item => item.id === run.recapture!.thread)
       // Once screens have a review state (D103), "different" is against each screen's approved baseline, and a capture that

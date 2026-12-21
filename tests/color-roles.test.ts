@@ -84,6 +84,13 @@ test('two shades become one when the person asks: the class reads a token of ano
   assert.deepEqual((proposal.origin as { merged?: unknown }).merged, [{ value: 'red-500', into: 'brand', classes: 1 }])
 })
 
+test('a hover keeps its own color: two shades of one button never become one token (test round 9, Gus and Theo)', async () => {
+  const { hoverLost } = await import('../shared/color-roles.ts')
+  assert.equal(hoverLost('className="bg-orange-600 hover:bg-orange-700"', 'className="bg-brand hover:bg-brand"'), 'bg-brand')
+  assert.equal(hoverLost('className="bg-orange-600 hover:bg-orange-700"', 'className="bg-brand hover:bg-brand-strong"'), undefined)
+  assert.equal(hoverLost('className="bg-red-500 hover:bg-red-500"', 'className="bg-danger hover:bg-danger"'), undefined, 'the same before too')
+})
+
 test('an agent searching finds a value no token holds, as code-only with its part, uses and files (D118 agent entry)', () => {
   const repo = app('search')
   const found = systemTool(repo, 'search_system', { query: 'orange' }, { author: 'Claude Code', origin: { kind: 'agent', agent: 'Claude Code', calls: [] } }) as { codeOnly?: { id: string; part: string; state: string; uses: number; usedIn: string[] }[] }

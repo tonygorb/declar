@@ -263,7 +263,8 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const o = proposal.origin as ColorRoles
   const sw = (css?: string) => <span className="sw" style={{ background: css }} />
   const code = proposal.changes.filter(c => c.kind === 'code')
-  const sheet = code[0], files = code.slice(1)
+  // A change that only points classes at tokens the stylesheet has edits no stylesheet
+  const sheet = /\.(css|scss|sass|less|pcss)$/.test(code[0]?.id ?? '') ? code[0] : undefined, files = code.filter(c => c !== sheet)
   const lines = sheet?.kind === 'code' && sheet.value ? sheet.value.edits.reduce((n, e) => n + e.after.split('\n').length - e.before.split('\n').length, 0) : 0
   const classes = o.roles.reduce((n, r) => n + r.classes, 0) + (o.merged ?? []).reduce((n, m) => n + m.classes, 0)
   const kept = o.kept ?? []
@@ -285,7 +286,7 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   // said text-gray-300 while the lines were borders)
   const role = o.roles[0] ?? (o.merged?.[0] && { value: o.merged[0].value, name: o.merged[0].into }), prefixes = new Set(role ? others.flatMap(editsOf).flatMap(e => [...e.before.matchAll(new RegExp('(?<![\\w-])(' + utility + '-)' + role.value.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'g'))].map(m => m[1])) : [])
   const prefix = prefixes.size === 1 ? [...prefixes][0] : ''
-  const swapped = role ? prefix + role.value + ' → ' + prefix + role.name : ''
+  const swapped = role ? prefix + role.value + ' → ' + prefix + role.name + (o.roles.length > 1 ? ' and ' + plural(o.roles.length - 1, 'more color') : '') : ''
   return <div className={cx('std', clean && 'clean')}>
     {!agent && <p className="cwhy"><Prose text={proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')} system={workspace?.system} /></p>}
     {o.roles.length > 0 && <><h2 className="ovs">{clean ? 'Colors' : 'New tokens'}<small>{o.roles.length}</small></h2>
@@ -296,11 +297,11 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
       {o.questions.length ? <div className="sl">{o.questions.map(q => <div className="q" key={q.value}><span className="nm">{q.css && sw(q.css)}<b>{q.value}</b></span><small>{q.text}</small></div>)}</div>
         : <div className="sl">{kept.map(k => <div key={k}><span className="nm"><b>{k}</b></span><small>stays a class</small><small className="u" /></div>)}</div>}</>}
     {o.stay.some(s => !kept.includes(s)) && <><h2 className="ovs">Stay classes<small>{o.stay.filter(s => !kept.includes(s)).length}</small></h2>
-      <p className="gnote">{o.stay.filter(s => !kept.includes(s)).join(', ')}. Each is used once or twice, in one place; Check lists them.</p></>}
+      <p className="gnote">{o.stay.filter(s => !kept.includes(s)).join(', ')}. Each is used once or twice, in one place.</p></>}
     {copies.length > 0 && <><h2 className="ovs">Copies merged<small>{plural(copies.reduce((n, c) => n + c.places, 0), 'place')}</small></h2>
       <div className="sl">{copies.map(c => <div key={c.title}><span className="nm"><Icon name="copy" size={14} /><b>{c.title}</b></span><small title={c.where + ' → ' + c.into}>{c.where} → {c.into}</small><small className="u">{plural(c.places, 'place')}</small></div>)}</div></>}
     {o.note && <div className="cnote"><p>{o.note}</p></div>}
-    <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(files.length + 2, 'file')}</small></h2>
+    <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(files.length + (sheet ? 2 : 1), 'file')}</small></h2>
     <FileRows rows={[
       // Its tokens are the rows above, so the system file's row doesn't open
       { key: '.declar/system.json', icon: 'file-code', name: '.declar/system.json', what: sysLine, unit: '+' + plural(o.roles.length + sizes.length, 'token') },
@@ -374,7 +375,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const compact = useCompact()
   const repo = workspace.repo.id
   const applied = proposal.status === 'applied'
-  const v0 = applied && proposal.published?.state === 'open' ? versionOf(workspace.proposals, proposal.id) : undefined
+  const v0 = applied && proposal.published?.state === 'open' && !revertedBy(workspace.proposals, proposal) ? versionOf(workspace.proposals, proposal.id) : undefined
   // D129: an open pull request's line keeps the version, as sc-change-published-draft draws it
   const st = v0 ? { ...statusOf(workspace.proposals, proposal), label: statusOf(workspace.proposals, proposal).label + ' · version ' + v0 } : statusOf(workspace.proposals, proposal)
   // Undone by an applied revert: Reverted, a link to the revert, no second Revert; its stage reads Before and After (sc-change-reverted)
@@ -396,7 +397,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const copyLink = () => { if (!pr) return; copy(pr.url); setCopied(true); window.setTimeout(() => setCopied(false), 1200) }
   const linkActs = pr ? <><button className="d-btn" onClick={copyLink}><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy link'}</button>
     <a className="d-btn" href={pr.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a></> : null
-  const readyAct = pr?.draft && onReady ? <button className="d-btn primary" disabled={busy} onClick={() => run(() => onReady(pr.number))}><Icon name="git-pull-request" size={14} />Ready for review</button> : null
+  const readyAct = pr?.draft && onReady && !undone ? <button className="d-btn primary" disabled={busy} onClick={() => run(() => onReady(pr.number))}><Icon name="git-pull-request" size={14} />Ready for review</button> : null
   const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : second && !second.pick ? 'Choose one first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button></>
     // D129: an open pull request, draft or ready: Revert, Copy link, Open on GitHub, and Ready for review while it is a draft
     // (sc-change-published-draft, -ready; test round 6, R6-39: Ready for review lived only in the conversation)
@@ -433,7 +434,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const one = proposal.changes.length === 1 && proposal.changes[0].kind === 'token' && !proposal.before[0] ? proposal.changes[0] : undefined
   const added = (!reverts && !!newModeOf(proposal)) || (!!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': '))
   return <>
-    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={!undone && !stale ? wroteNote(proposal) : undefined} acts={acts} />
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={!undone && !stale ? wroteNote(proposal) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">

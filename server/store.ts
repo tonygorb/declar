@@ -336,7 +336,7 @@ function stylesheets(repo: Repo) {
 }
 const count = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
 /** Each token's end value once the change is applied, for a line that can't point at the token's own target */
-const resolver = (system: System, changes: Change[]): Resolve => {
+export const resolver = (system: System, changes: Change[]): Resolve => {
   const tokens = { ...system.tokens }
   for (const change of changes) if (change.kind === 'token') { if (change.value) tokens[change.id] = change.value as Token; else delete tokens[change.id] }
   return (key, mode) => { try { return resolveToken(tokens, key, mode).value } catch { return undefined } }
