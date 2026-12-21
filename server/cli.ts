@@ -9,11 +9,18 @@ import { getRepo, readSystem, systemFile } from './store.ts'
 try {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     repo: { type: 'string' }, dev: { type: 'boolean' }, 'no-browser': { type: 'boolean' },
+    help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
     port: { type: 'string' }, author: { type: 'string' }, revision: { type: 'string' }, guard: { type: 'string' }, main: { type: 'string' }
   } })
   const [action = 'open', format] = positionals
-  if (action === 'help') {
-    process.stdout.write('Usage: npx declarapp [open] [--repo PATH] [--port PORT] | declar mcp [--repo PATH] | declar export <json|css|md>\n')
+  // --help and --version, as every command-line tool answers them (beta sweep, 21 Dec: --help printed a parser error)
+  if (values.version || action === 'version') {
+    process.stdout.write((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version + '\n')
+  } else if (values.help || action === 'help') {
+    process.stdout.write(['Usage: npx declarapp                        Open Declar for the Git repo in this folder',
+      '       npx declarapp export <json|css|md>   Print the system as DTCG JSON, CSS variables or Markdown',
+      '       npx declarapp mcp                    The agent tools (your agent starts this, not you)',
+      '', 'Options: --port PORT (4370 unless given), --repo PATH, --no-browser, --version, --help', ''].join('\n'))
   } else {
     // Opening outside a Git repo still opens Declar, which says why on Home; the other commands need the repo
     const folder = values.repo || process.cwd()
@@ -56,9 +63,13 @@ try {
         opener.on('error', () => {})
         opener.unref()
       }
-    } else throw new Error('Run declar help for supported commands.')
+    } else throw new Error('Unknown command. Run npx declarapp --help for the commands.')
   }
 } catch (error) {
-  console.error((error as Error).message)
+  // Plain words for the two mistakes a first run makes: a flag the parser doesn't know, a port already taken (beta sweep, 21 Dec)
+  const { code, message, port } = error as { code?: string; message: string; port?: number }
+  console.error(code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' ? 'Unknown option ' + (/'([^']+)'/.exec(message)?.[1] ?? '') + '. Run npx declarapp --help for the options.'
+    : code === 'EADDRINUSE' ? 'Port ' + port + ' is in use, so Declar may already be open at http://127.0.0.1:' + port + '. Stop the other one, or pick another port with --port.'
+    : message)
   process.exitCode = 1
 }
