@@ -384,6 +384,11 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           const drafted = input.decision === 'apply' ? workspace(repo).proposals.find(item => item.id === input.id) : undefined
           if (drafted?.main && drafted.status === 'pending') await moveToMain(repo, drafted)
           const next = decideProposal(repo, input.id, input.decision)
+          // A move-in decided while Declar's agent still pairs or renames on it: stop that turn, or it reports "couldn't pair
+          // anything … Nothing changed" beside the applied change (test round 6, Jo)
+          const decided = next.proposals.find(item => item.id === input.id)?.origin
+          const moving = decided?.kind === 'move-in' ? decided : undefined
+          if (moving?.thread && (moving.roles === 'running' || moving.pairs.some(pair => pair.renaming === 'running'))) stopRun(repo, moving.thread)
           noteDecision(repo, input.id, input.decision)
           if (input.decision === 'apply') { afterApply(repo, input.id, input.say); afterUpload(repo, input.id); checkAfterImport(repo, input.id) }
           return json(res, next)
