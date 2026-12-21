@@ -76,3 +76,21 @@ test('a draft revised in place, folded into itself, stays', () => {
   const all = store.workspace(repo).proposals
   assert.deepEqual(all.map(item => [item.id, item.status]), [[draft.id, 'pending']])
 })
+
+// Test round 6 (Nia): the page's Now/After table kept the first take's stylesheet values after a revision
+test('a fold takes the newer take’s stylesheet lines, and Undo revision puts the old ones back', () => {
+  const path = join(root, 'lines')
+  mkdirSync(path)
+  execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
+  const repo = store.getRepo(path)
+  store.initSystem(repo, { mode: 'starter' })
+  const row = (after: string) => [{ path: 'app/globals.css', rows: [{ line: 1, variable: '--primary', token: 'primary', mode: 'Light', now: 'a', after }], left: [] }]
+  const draft = store.draftProposal(repo, { title: 'Warmer primary', rationale: 'Brown.', changes: [token('space.1', 4)] }, 'Declar')
+  const newer = store.draftProposal(repo, { title: 'Revision', rationale: 'Terracotta.', changes: [token('space.1', 6)] }, 'Declar')
+  store.updateProposal(repo, draft.id, item => ({ ...item, writeBack: row('brown') }))
+  store.updateProposal(repo, newer.id, item => ({ ...item, writeBack: row('terracotta') }))
+  store.foldIntoDraft(repo, draft.id, newer.id)
+  assert.equal(store.workspace(repo).proposals[0].writeBack?.[0].rows[0].after, 'terracotta')
+  store.undoRevision(repo, draft.id)
+  assert.equal(store.workspace(repo).proposals[0].writeBack?.[0].rows[0].after, 'brown')
+})
