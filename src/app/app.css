@@ -569,6 +569,9 @@ main.apage>.home:not(.lib){margin:auto;padding-bottom:64px}
 .og-rd u:before { content: ""; position: absolute; inset: 0; border-top: var(--dl); border-right: var(--dl); }
 .og-rd u:after { content: ""; position: absolute; inset: 0; border-top: 1.5px solid var(--ink); border-right: 1.5px solid var(--ink); border-top-right-radius: var(--r); }
 .ovk .t:has(> .og-el) { overflow: hidden; }
+/* A tile's one column is the tile's width, never its picture's: at 673 (an unfolded foldable) the 216px pictures widened every
+   tile past its grid cell, and titles and lines ran into the next tile (test round 6, Nia) */
+.ovk { grid-template-columns: minmax(0, 1fr); } .ovk .t { overflow: hidden; }
 .og-el i { width: 108px; height: 64px; border-radius: 8px; background: var(--page); box-shadow: var(--sh); outline: 1px dashed var(--line); outline-offset: 10px; }
 .og-zi { position: relative; width: 176px; height: 100px; display: block; }
 .og-zi i { position: absolute; width: 104px; height: 56px; border-radius: 8px; background: var(--window); box-shadow: inset 0 0 0 1px var(--line); padding: 6px 8px; box-sizing: border-box; font-style: normal; }
