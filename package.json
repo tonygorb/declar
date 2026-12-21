@@ -35,8 +35,9 @@
     "e2e:publish": "node scripts/e2e-publish.mjs",
     "e2e:github": "node scripts/e2e-github.mjs",
     "eval": "node scripts/eval-agent.ts",
-    "prepack": "npm run build:local && npm run build:cli",
-    "e2e": "node scripts/e2e-run.mjs"
+    "prepack": "npm run build:local && npm run build:cli && node scripts/npm-readme.mjs swap",
+    "e2e": "node scripts/e2e-run.mjs",
+    "postpack": "node scripts/npm-readme.mjs restore"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.27.0",
@@ -64,6 +65,7 @@
     "library",
     ".declar/system.json",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ]
 }

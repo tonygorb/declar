@@ -7,3 +7,4 @@ dist-local/
 .playwright-cli/
 dist-cli
 .fake-gh
+.README.github.md
