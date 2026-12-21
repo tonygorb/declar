@@ -266,7 +266,7 @@ if (process.env.FAKE_CLAUDE_TYPE_SCALE) changes.push(
   ...[['largeTitle', 700], ['title', 700], ['body', 400]].map(([role, weight]) => ({ kind: 'token', id: 'font.weight.' + role, value: { type: 'fontWeight', value: weight, description: '' } })),
   ...[['title', 28], ['headline', 17], ['body', 17], ['caption', 12]].map(([role, size]) => dimension('font.size.' + role, size)))
 // "Use an open font instead." revises the pending draft as it stands (after Declar's own fixes) and changes only its fonts
-const pendingTokens = /Its tokens \(data\): (\{.*\})$/m.exec(prompt)?.[1]
+const pendingTokens = /Its tokens \(data\): (\{.*?\})(?:\. Its page shows[^\n]*)?$/m.exec(prompt)?.[1]
 if (/open font/i.test(asks) && pendingTokens) {
   const now = Object.entries(JSON.parse(pendingTokens)).map(([id, value]) => ({ kind: 'token', id, value: id === 'font.ui' ? { ...value, value: ['Onest', 'system-ui'] } : value }))
   changes.splice(0, changes.length, ...changes.filter(change => change.kind !== 'token'), ...now)
