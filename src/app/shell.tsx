@@ -54,8 +54,10 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
     {nv('search', 'magnifying-glass', 'Search', '#', onSearch)}
     {nv('home', 'house', 'Home', href({ page: 'home' }))}
     {nv('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
+    {/* D127 (21 Dec): Library is the last item of the top group; only the account stays at the bottom */}
+    {nv('library', 'books', 'Library', href({ page: 'library' }))}
     {!!projects.length && <span className="lbl">Projects</span>}
-    {/* A long list scrolls between the fixed top and Library, so nothing below it moves (11:11, a window shorter than the list) */}
+    {/* A long list scrolls between the fixed top and the account, so nothing below it moves (11:11, a window shorter than the list) */}
     <div className="pjs">{projects.map(project => project.id === renaming ? <div key={project.id} className="pj is-ren">
       <i className="dot" style={{ background: squareOf(project) }} /><SideRename project={project} done={name => onRenamed?.(project, name)} />
       {project.pending > 0 && <span className="badge" title={project.pending + ' pending'}>{project.pending}</span>}</div>
@@ -68,7 +70,6 @@ export function Sidebar({ on, projects, current, account, accountOpen, onAccount
       {/* D095: the count of changes waiting, in the rail badge's pill */}
       {project.pending > 0 && <span className="badge" role="status" aria-label={project.pending + (project.pending === 1 ? ' pending change' : ' pending changes')} title={project.pending + ' pending'}>{project.pending}</span>}</a>)}</div>
     <span className="sp" style={{ flex: 1 }} />
-    {nv('library', 'books', 'Library', href({ page: 'library' }))}
     {/* The name; with none, the GitHub login; with neither, Add your name, which opens Profile (build-questions, 12 Dec 23:15) */}
     {account && !account.name ? <button className="acct" onClick={onAddName}><span className="d-av"><Photo account={account} /></span>Add your name</button>
       : <button className={cx('acct', accountOpen && 'is-open')} onClick={onAccount} aria-expanded={accountOpen} aria-label="Account"><span className="d-av"><Photo account={account} /></span>{account?.name}</button>}
@@ -87,8 +88,8 @@ export function Rail({ on, account, onSearch, onAccount, onConversation, news }:
     {ri('search', 'magnifying-glass', 'Search (⌘K)', undefined, onSearch)}
     {ri('home', 'house', 'Home', href({ page: 'home' }))}
     {ri('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
-    <span className="sp" />
     {ri('library', 'books', 'Library', href({ page: 'library' }))}
+    <span className="sp" />
     <button className="d-av" onClick={onAccount} aria-label="Account"><Photo account={account} /></button>
   </nav>
 }
