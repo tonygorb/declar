@@ -444,7 +444,7 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
   const rad = area === 'radius' && corners.length > 0 && <div className="rads">{corners.map(([key]) => { const size = px(key); return size === undefined ? null :
     <div key={key} style={{ display: 'grid', gap: 10, justifyItems: 'start' }}><span className="rad" style={{ borderRadius: size }} />
       <span><b style={{ font: 'var(--type-body-strong)', display: 'block' }}>{system.tokens[key].name ?? key}</b><small style={{ font: 'var(--type-label)', color: 'var(--ink-3)' }}>{size}px</small></span></div> })}</div>
-  // "Make tokens from them" / "Draft motion tokens": the code's values as one pending change, opened on the change page (D055)
+  // "Make tokens from them": the code's values as one pending change, opened on the change page (D055)
   const make = async () => {
     setMaking(true); setProblem('')
     try { const proposal = await request<{ id: string }>('/api/workspace/' + workspace.repo.id + '/code-tokens', { area }); await p.onRefresh(); p.onReview(proposal.id) }
@@ -476,12 +476,12 @@ function ScalePage(p: AreaProps & { area: 'spacing' | 'radius' | 'elevation' | '
     <PageHead title={title} line={line} tools={tools} />
     <div className="body">{std.node}{std.has && !none && <h2 className="ovs std-h">Tokens<small>{entries.length + keptIn(system, area).length}</small></h2>}{rad}
       {problem && <div className="d-banner"><Icon name="warning" size={14} /><span>{problem}</span></div>}
-      {std.has && none && !q ? null : area === 'elevation' && none && !q ? <>{shadows.length > 0 ? <EmptyRow icon="stack" text={elevationEmpty(shadows)} action="Make tokens from them" onAction={() => void make()} busy={making} /> : <Empty icon="stack" text={elevationEmpty(shadows)} />}<ShadowTiles shadows={shadows} /></>
-        : area === 'motion' && none && !q ? <>{motion.length > 0 ? <EmptyRow icon="wave-sine" text={motionEmpty(motion)} action="Draft motion tokens" onAction={() => void make()} busy={making} /> : <Empty icon="wave-sine" text={motionEmpty(motion)} />}<MotionTiles motion={code?.motion ?? []} /></>
+      {std.has && none && !q ? null : area === 'elevation' && none && !q ? <>{shadows.length > 0 ? <EmptyRow icon="stack" title={elevationEmpty(shadows)} action="Make tokens from them" onAction={() => void make()} busy={making} /> : <Empty icon="stack" text="No elevation tokens yet." />}<ShadowTiles shadows={shadows} /></>
+        : area === 'motion' && none && !q ? <>{motion.length > 0 ? <EmptyRow icon="wave-sine" title={motionEmpty(motion)} action="Make tokens from them" onAction={() => void make()} busy={making} /> : <Empty icon="wave-sine" text="No motion tokens yet." />}<MotionTiles motion={code?.motion ?? []} /></>
           : (area === 'elevation' || area === 'motion') && !kept.length && !q ? <TokenTiles system={system} keys={groups.flatMap(g => g.rows.map(([key]) => key))} onEdit={(p.readOnly || p.workspace.library) ? undefined : set} />
           : table}
       {area === 'radius' && !borderTokens && !q && borders.length > 0 && <>
-        <div style={{ marginTop: 40 }} /><EmptyRow icon="square" text={bordersEmpty(borders, code!.borderPlaces, borders.map(b => ({ file: b.first.file })))} action="Make tokens from them" onAction={() => void make()} busy={making} />
+        <div style={{ marginTop: 40 }} /><EmptyRow icon="square" title={bordersEmpty(borders, code!.borderPlaces, borders.map(b => ({ file: b.first.file })))} action="Make tokens from them" onAction={() => void make()} busy={making} />
         <BorderTiles borders={borders} where={where(borders.map(b => ({ file: b.first.file })))} /></>}
     </div></Frame>
 }

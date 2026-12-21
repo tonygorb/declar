@@ -187,9 +187,11 @@
 .phone .d-banner:has(> .tx) > .sp { display: none; }
 .phone .d-banner > .tx { display: grid; gap: var(--space-0-5); min-width: 0; }
 .phone .d-banner > .tx > b, .phone .d-banner > .tx > small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.phone .d-banner > .tx > b { font: var(--type-body-strong); color: var(--ink); }
+.phone .d-banner > .tx > b { font: var(--type-body-strong); color: var(--ink); text-wrap: balance; }
 .phone .d-banner > .tx > small { font: var(--type-label); color: var(--ink-3); }
 .phone .d-banner:has(> .tx) > .d-btn { white-space: nowrap; }
+/* The icon sits on the title's line, as a row's icon does in the phone Overview list (design, 21 Dec, comment 25) */
+.phone .d-banner:has(> .tx) > .i { align-self: start; margin-top: var(--space-0-5); }
 /* ---------- D120 · Mobile (decided 20 Dec). One rule per finding, set once
    here so every phone place follows it; no separate mobile system. Benchmarks: ChatGPT and Claude mobile web (16px fields,
    44px buttons, viewport-fit=cover), Apple HIG (44pt targets), Material (48dp targets, 8dp apart). */

@@ -4,16 +4,20 @@
 import type { CSSProperties } from 'react'
 import type { CodeBorder, CodeMotion, CodeShadow, CodeValues } from '../../shared/check.ts'
 import { Icon } from './icons.tsx'
+import { useCompact } from './shell.tsx'
 import { whereOf } from './code.ts'
 import { plural } from './model.ts'
 
-// "no", "one", "2": how the design writes a count inside a sentence
-const count = (n: number, one: string, many = one + 's') => (n === 0 ? 'no' : n === 1 ? 'one' : String(n)) + ' ' + (n === 1 ? one : many)
 
-// The app's one empty pattern (d-empty): a mark, one line, the one action that fills it ("Make tokens from them" drafts one change, D055).
-export function EmptyRow({ icon, text, action, onAction, busy }: { icon: string; text: string; action?: string; onAction?: () => void; busy?: boolean }) {
-  return <div className="d-empty ee" style={{ alignItems: 'center', padding: '12px 12px 12px 16px' }}><Icon name={icon} style={{ margin: 0 }} /><span>{text}</span>
-    {action && <button className="d-btn on-window" disabled={busy || !onAction} onClick={onAction}>{action}</button>}</div>
+// The app's one empty pattern (d-empty): a mark, its words, the one action that fills it ("Make tokens from them" drafts one change, D055).
+// A part whose code holds values says so as a count, with "Not tokens yet" under it, one line each at every width, and the action
+// as the primary button; on a phone the button reads "Make tokens" (design sc-std-*, 21 Dec: one row everywhere)
+export function EmptyRow({ icon, text, title, action, onAction, busy }: { icon: string; text?: string; title?: string; action?: string; onAction?: () => void; busy?: boolean }) {
+  const compact = useCompact()
+  const make = action === 'Make tokens from them'
+  return <div className="d-empty" style={{ padding: '12px 12px 12px 16px' }}><Icon name={icon} />
+    {title ? <span className="tx"><b title={title}>{title}</b><small>Not tokens yet</small></span> : <span>{text}</span>}<span className="sp" style={{ flex: 1 }} />
+    {action && <button className={'d-btn ' + (make ? 'primary' : 'on-window')} aria-label={make && compact ? action : undefined} disabled={busy || !onAction} onClick={onAction}>{make && compact ? 'Make tokens' : action}</button>}</div>
 }
 
 function Tiles({ title, n, children }: { title: string; n: number; children: React.ReactNode }) {
@@ -27,7 +31,7 @@ export const shadowsIn = (code?: CodeValues) => code?.shadows ?? []
 export const motionIn = (code?: CodeValues) => (code?.motion ?? []).filter(item => item.kind !== 'reduced')
 
 export function elevationEmpty(shadows: CodeShadow[]) {
-  return shadows.length ? 'No elevation tokens yet. ' + whereOf(shadows) + ' writes out ' + plural(shadows.length, 'shadow') + '.' : 'No elevation tokens yet.'
+  return plural(shadows.length, 'shadow')
 }
 export function ShadowTiles({ shadows }: { shadows: CodeShadow[] }) {
   if (!shadows.length) return null
@@ -37,8 +41,7 @@ export function ShadowTiles({ shadows }: { shadows: CodeShadow[] }) {
 
 export function motionEmpty(motion: CodeMotion[]) {
   const animations = motion.filter(item => item.kind === 'animation').length, transitions = motion.filter(item => item.kind === 'transition').length
-  if (!animations && !transitions) return 'No motion tokens yet.'
-  return 'No motion tokens yet. ' + whereOf(motion) + ' has ' + count(animations, 'animation') + ' and ' + count(transitions, 'transition') + '.'
+  return [animations && plural(animations, 'animation'), transitions && plural(transitions, 'transition')].filter(Boolean).join(', ')
 }
 export function MotionTiles({ motion }: { motion: CodeMotion[] }) {
   if (!motion.length) return null
@@ -60,7 +63,7 @@ function borderStyle(border: CodeBorder): CSSProperties {
   return { border: w + 'px ' + border.style + ' var(--ink-4)', boxSizing: 'border-box' }
 }
 export const bordersEmpty = (borders: CodeBorder[], places: number, files: { file: string }[]) =>
-  borders.length ? 'No border tokens yet. ' + whereOf(files) + ' writes out ' + places + ' borders and outlines.' : ''
+  borders.length && files.length ? plural(places, 'border') : ''
 export function borderNote(border: CodeBorder) {
   const lines = border.places <= 3 ? border.selectors.join(', ') + ' · line ' + border.lines.join(', ')
     : border.places + ' places' + (border.color ? ', ' + (border.color.count === border.places ? 'all ' : border.color.count + ' of them ') + border.color.value : '') + ' · line ' + border.first.line + ' first'

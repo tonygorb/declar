@@ -50,24 +50,21 @@ export function codeLine(reading: PartReading | undefined, tokens: number) {
   return (parts[reading.part] ?? plural(n, 'value')) + ' in the code'
 }
 
-function banner(reading: PartReading, tokens: number) {
+// The row's title: what the code holds, as one count (design sc-std-*, 21 Dec: one line on a phone, "Not tokens yet" under it)
+function banner(reading: PartReading) {
   const n = count(reading)
   const g = (title: string) => reading.groups.find(x => x.title.startsWith(title))?.values.length ?? 0
-  const none = (word: string) => 'No ' + word + ' tokens yet. '
-  // A part with tokens already: what its classes use besides them (sc-std-radius: "2 radii and 4 border widths aren’t tokens yet.")
-  if (tokens && reading.part !== 'Color') return codeLine(reading, tokens).replace(/ in the code$/, '').replace(/, ([^,]*)$/, ' and $1') + (n === 1 ? ' isn’t a token yet.' : ' aren’t tokens yet.')
   switch (reading.part) {
-    // In 5 words, the uses after (design 6cc39bd, 20 Dec comment 18)
-    case 'Color': return plural(n, 'color') + ' aren’t tokens yet. They’re used ' + uses(reading) + ' times.'
-    case 'Typography': return none('type') + 'Your classes use ' + [reading.family?.name, g('Sizes') && plural(g('Sizes'), 'size'), g('Weights') && plural(g('Weights'), 'weight')].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1') + '.'
-    case 'Spacing': return none('spacing') + 'Tailwind’s one unit is used at ' + plural(g('Steps'), 'step') + '.'
-    case 'Radius and borders': return [g('Radius') && plural(g('Radius'), 'radius', 'radii'), g('Border') && plural(g('Border'), 'border width')].filter(Boolean).join(' and ') + ' aren’t tokens yet.'
-    case 'Elevation': return none('elevation') + 'Your classes use ' + g('Shadows') + ' of Tailwind’s shadows.'
-    case 'Motion': return none('motion') + 'Your classes use ' + plural(n, 'motion value') + '.'
-    case 'Layout': return none('layout') + 'Your classes use ' + codeLine(reading, tokens).replace(/ in the code$/, '').replace(/, ([^,]*)$/, ' and $1') + '.'
-    case 'Z-index': return none('z-index') + 'Your classes use ' + plural(g('Layers'), 'layer') + '.'
-    case 'Opacity': return none('opacity') + 'Your classes use ' + codeLine(reading, tokens).replace(/ in the code$/, '') + '.'
-    default: return ''
+    case 'Color': return plural(n, 'color')
+    case 'Typography': return g('Sizes') ? plural(g('Sizes'), 'type size') : plural(n, 'type value')
+    case 'Spacing': return plural(g('Steps') || n, 'spacing step')
+    case 'Radius and borders': return [g('Radius') && plural(g('Radius'), 'radius', 'radii'), g('Border') && plural(g('Border'), 'width')].filter(Boolean).join(', ')
+    case 'Elevation': return plural(g('Shadows') || n, 'shadow')
+    case 'Motion': return plural(n, 'motion value')
+    case 'Layout': return g('Breakpoints') ? plural(g('Breakpoints'), 'breakpoint') : g('Widths') ? plural(g('Widths'), 'width') : plural(g('Grids') || n, 'grid')
+    case 'Z-index': return plural(g('Layers') || n, 'layer')
+    case 'Opacity': return plural(n, 'opacity', 'opacities')
+    default: return plural(n, 'value')
   }
 }
 
@@ -86,15 +83,16 @@ function Tile({ part, v }: { part: Part; v: CodeValue }) {
     <b>{v.key}</b><small title={v.value}>{v.value} · used {v.uses}×</small></div>
 }
 
-/** A part's code-only values: the banner, then each group's rows in scale order (colors by use), name kept as the class writes it */
+/** A part's code-only values: the banner, then each group's rows in scale order (colors by use), name kept as the class writes it.
+ *  Type sizes run largest first, as type scales are listed (Material 3 Display to Label; design sc-std-typography, 21 Dec) */
 export function CodeOnly({ reading, tokens, onMake }: { reading?: PartReading; tokens: number; onMake?: () => void }) {
   if (!reading || !count(reading)) return null
   const fam = reading.family?.name
   return <div className="std">
-    <EmptyRow icon={icons[reading.part]} text={banner(reading, tokens)} action={onMake ? 'Make tokens from them' : undefined} onAction={onMake} />
+    <EmptyRow icon={icons[reading.part]} title={banner(reading)} action={onMake ? 'Make tokens from them' : undefined} onAction={onMake} />
     {reading.part === 'Typography' && reading.family && <><h2 className="ovs">Family<small>1</small></h2>
       <div className="sl"><div className="fam"><span className="sp1" style={{ fontFamily: fam + ', system-ui', fontSize: 32, lineHeight: '40px' }}>Aa Bb Cc 0123456789</span><small>{fam} · {reading.family.from}</small><small className="u">every page</small></div></div></>}
-    {reading.groups.map(group => <div key={group.title}>
+    {reading.groups.map(group => ({ ...group, values: reading.part === 'Typography' && group.title.startsWith('Sizes') ? [...group.values].reverse() : group.values })).map(group => <div key={group.title}>
       <h2 className="ovs">{group.title}<small>{group.values.length}</small></h2>
       {group.note && <p className="gnote">{group.note}</p>}
       {tile(reading.part, group.title) ? <div className="ovg2 ovg4">{group.values.map(v => <Tile key={v.key} part={reading.part} v={v} />)}</div>

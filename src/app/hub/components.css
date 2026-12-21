@@ -437,6 +437,18 @@ svg.i.i-check-circle { color: var(--positive); } svg.i.i-warning { color: var(--
 .d-engine svg.brand { width: 14px; height: 14px; margin-right: 2px; }
 .d-engine.off svg.brand { opacity: .45; }
 
+/* The empty row with its one action (design, 21 Dec: every "not tokens yet" row is this one component):
+   two columns at every width, the words and the button on their right; the button never wraps under them */
+.d-empty:has(> .d-btn) > span:not(.sp) { flex: 0 1 auto; min-width: 0; max-width: 60ch; text-wrap: pretty; }
+.d-empty > .d-btn { margin-left: auto; white-space: nowrap; }
+/* Its icon is the body-text icon, 16px beside 13px text, whatever size the markup asked for */
+.d-empty > .i { width: 16px; height: 16px; }
+/* Its words: what the code holds, as a count, and "Not tokens yet" under it, each one line at every width; the icon stays in
+   the middle of the row */
+.d-empty > .tx { display: flex; flex-direction: column; min-width: 0; }
+.d-empty > .tx > b { font: var(--type-body-strong); color: var(--ink); }
+.d-empty > .tx > b, .d-empty > .tx > small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-empty > .tx > small { font: var(--type-label); color: var(--ink-3); }
 /* 13 Dec 09:17 (design): the black ring was too loud on fields. A focused field keeps its fill and gains
    one quiet hairline in ink at 20% (the Claude and Codex composer pattern); buttons keep --focus. Works in both modes because it mixes from --ink. */
 .d-field:focus-within, .d-comp:focus-within, .d-search:focus-within, .d-find:focus-within, .d-field.is-focus, .d-comp.is-focus, .d-find.is-focus { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 20%, transparent); }

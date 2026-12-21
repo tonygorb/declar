@@ -20,6 +20,7 @@ import { Dialog, Popover, cx, toast, useCompact, useDiscard, useExit, useRowMenu
 import { droppedFiles, hasFiles } from './figma.tsx'
 import { Chips, PlusMenu, Tray, addWhatFits, capLine, isImage, pickAccept, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
 import { Empty } from './states.tsx'
+import { EmptyRow } from './areas-code.tsx'
 import { statusOf } from '../../shared/changes.ts'
 
 export const ago = (iso?: string) => {
@@ -399,9 +400,14 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
     const reading = partOfArea(area), k = reading ? reading.groups.reduce((m, g) => m + g.values.length, 0) + (reading.family ? 1 : 0) : 0
     return !k ? '' : n[area] ? k + ' in the code only' : codeLine(reading, 0)
   }
-  const summary = (area: Area) => stdLine(area) && !n[area] ? <>{stdLine(area)}</> : <>{empty ? '0' : plural(n[area] || 0, label[area])}{stdLine(area) ? ' · ' + stdLine(area) : !n[area] && !to && inCode[area] ? ' · ' + inCode[area] : ''}{(area === 'color' || area === 'typography') && system.modes && system.modes.length > 1 && area === 'color' ? ' · ' + system.modes.length + ' modes' : ''}</>
+  // One plain fact under each tile, one line at every width (21 Dec, design sc-std-overview): its count; "Not tokens yet" when
+  // only the code holds values (the row above says how many); "No tokens" when there is nothing. Components in the code only
+  // are counted as components, as their page lists them
+  const summary = (area: Area) => n[area] && !empty ? plural(n[area], label[area])
+    : area === 'components' && std && !to && std.components.length ? plural(std.components.length, 'component')
+    : !to && (stdLine(area) || inCode[area]) ? 'Not tokens yet' : 'No ' + label[area] + 's'
   // sc-std-overview: the colors in the code only are the next step, until a change for them is drafted
-  const cc = codeVals('color'), ccUses = cc.reduce((m, v) => m + v.uses, 0)
+  const cc = codeVals('color')
   // sc-overview-repo, on a repository page's conventions: a banner only when something waits for the person, one at a time
   // (the oldest pending change; else D118's next step, the colors in the code only); the latest change and the count of
   // changes, which opens Changes (how a returning person sees what happened, journey sims round 4). Findings stay in the pill.
@@ -412,10 +418,10 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   const ban = (icon: string, title: string, meta: string, line: ReactNode, label: string, act: () => void) => <div className="d-banner ovban"><Icon name={icon} size={14} />
     {compact ? <span className="tx"><b>{title}</b><small>{meta}</small></span> : <span>{line}</span>}
     <span className="sp" /><button className="d-btn primary" aria-label={label} onClick={act}>{compact ? label.split(' ')[0] === 'Make' ? 'Make tokens' : label.split(' ')[0] : label}</button></div>
-  const colorsTitle = plural(cc.length, 'color') + ' ' + (cc.length === 1 ? 'isn’t a token' : 'aren’t tokens') + ' yet'
   const banner = to || empty ? null : waiting ? ban('circle-dashed', waiting.title, 'Pending change · by ' + authorName(waiting) + ', ' + ago(waiting.created),
       <><b>{waiting.title}</b> is waiting for your review · by {authorName(waiting)}, {ago(waiting.created)}</>, 'Review change', () => onReview(waiting.id))
-    : onMake && cc.length > 0 ? ban('palette', colorsTitle, 'Used ' + plural(ccUses, 'time'), <><b>{colorsTitle}</b> · used {plural(ccUses, 'time')}</>, 'Make tokens from them', onMake) : null
+    // The colors in the code only: the part pages' one not-tokens row (21 Dec, design sc-std-overview)
+    : onMake && cc.length > 0 ? <EmptyRow icon="palette" title={plural(cc.length, 'color')} action="Make tokens from them" onAction={onMake} /> : null
   const decided = workspace.proposals.filter(item => item.status !== 'pending').sort((x, y) => (y.decided ?? y.created).localeCompare(x.decided ?? x.created))[0]
   const latest = to || empty || !decided ? null : <a className="ovlcb" href={href({ page: 'project', id: repo.id, area: 'changes', view: 'all', entry: decided.id })}>
     <span className="ov-av">{authorName(decided).slice(0, 1).toUpperCase()}</span><span className="ov-who">{authorName(decided)}</span><b>{decided.title}</b><span className="ov-st">{statusOf(workspace.proposals, decided).label}</span><span className="ov-sp" />
