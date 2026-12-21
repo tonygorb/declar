@@ -13,7 +13,8 @@ import { api, isPublic, request, stream } from '../api.ts'
 import './adopt.css'
 import { TokenName } from './areas-parts.tsx'
 import { Icon, RepoTile } from './icons.tsx'
-import { NOT_SET, REMOVED, cssEditCells, plural, version } from './model.ts'
+import { NOT_SET, REMOVED, cssEditCells, plural, version, wroteNote } from './model.ts'
+import { revertedBy, statusOf } from '../../shared/changes.ts'
 import { ago } from './pages.tsx'
 import { WorkStage, type StagePill } from './references.tsx'
 import { areas as areaTitles, href } from './route.ts'
@@ -271,13 +272,15 @@ export function FindingRows({ state, onReview }: { state: CheckState; onReview: 
 }
 
 // ---------- A change that edits the code (a Check fix), as the design's spacing-change: why, every line as a table, the full diff and what was left alone
-export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, checks }: { workspace: Workspace; proposal: Proposal; finding?: Finding; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo?: () => Promise<void>; checks?: string }) {
+export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, onRevert, checks }: { workspace: Workspace; proposal: Proposal; finding?: Finding; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo?: () => Promise<void>; onRevert?: () => Promise<void>; checks?: string }) {
   const [open, setOpen] = useState('')
   const [error, setError] = useState('')
   const repo = workspace.repo.id
   const edits = proposal.changes.flatMap(c => c.kind === 'code' && c.value ? c.value.edits.map(e => ({ file: c.id, ...e })) : [])
   const files = [...new Set(edits.map(e => e.file))]
-  const pending = proposal.status === 'pending'
+  const pending = proposal.status === 'pending', undone = revertedBy(workspace.proposals, proposal)
+  // An edit that adds lines counts them: "1 line" sat over a diff of five (test round 9, Omar)
+  const [added, removed] = lineCount(edits), changed = Math.max(added, removed)
   // One decision at a time: a second click while the first is on its way would ask the server twice and show its
   // "already reviewed" error over the Rejected state (live re-test, 13 Dec)
   const [busy, setBusy] = useState(false)
@@ -286,9 +289,14 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, che
   // As on every change page (D042): a rejected change can be undone
   const compact = useCompact()
   const acts = pending ? <><button className="d-btn quiet" disabled={busy} onClick={() => decide('reject')}>Reject</button><button className="d-btn primary" disabled={busy} onClick={() => decide('apply')}>Apply change</button></>
-    : proposal.status === 'rejected' && onUndo ? <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button> : undefined
-  const status = <><span className={cx('d-status', !pending && proposal.status)}>{pending ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</span>
-    <span className="dim">&nbsp;· {plural(edits.length, 'line')} of code{proposal.status === 'applied' ? ' · version ' + (1 + workspace.proposals.filter(p => p.status === 'applied' && p.created <= proposal.created).length) : ''} · by {proposal.author}, {ago(proposal.created)}</span></>
+    : proposal.status === 'rejected' && onUndo ? <button className="d-btn" disabled={busy} onClick={() => run(onUndo)}><Icon name="arrow-counter-clockwise" size={14} />Undo</button>
+    // Applied: Revert, and its pull request, as on every change page (test round 9, Omar: this page had neither)
+    : proposal.status === 'applied' ? <>{proposal.published?.url && <a className="d-btn" href={proposal.published.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a>}
+      {onRevert && !undone && proposal.published?.state !== 'merged' && <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>}</> : undefined
+  // The status and version every other place says; this page counted its own and was one ahead (rounds 8 and 9: version 3 beside 2)
+  const st = statusOf(workspace.proposals, proposal), [name, ...rest] = st.label.split(' · ')
+  const status = <><span className={cx('d-status', st.cls)}>{name}</span>
+    <span className="dim">&nbsp;· {[...rest, plural(changed, 'line') + ' of code'].join(' · ')} · by {proposal.author}, {ago(proposal.created)}</span></>
   const places = new Map((finding?.places ?? []).map(p => [p.file + ':' + p.line, p]))
   const literal = finding?.literal
   const token = finding?.token
@@ -301,12 +309,12 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, che
     return <span className={swap ? undefined : 'o'}>{parts.map((part, i) => i % 2 ? <u key={i}>{swap ? token : part}</u> : part)}</span>
   }
   return <>
-    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} acts={acts} />
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={undone ? undefined : wroteNote(proposal)} acts={acts} />
     {/* On a phone the actions sit in the bar, as on every change page (sc-phone-change); a rejected change shows none */}
-    {compact && pending && <ChangeBar>{acts}</ChangeBar>}
+    {compact && acts && proposal.status !== 'rejected' && <ChangeBar>{acts}</ChangeBar>}
     <div className="body">
       <div className="blk"><div className="why"><Prose text={proposal.rationale} system={workspace.system} /></div></div>
-      <div className="blk"><h2 className="s">What changes<small>{plural(edits.length, 'line')}{finding ? steady ? ' · nothing moves on screen' : ' · other modes follow the token' : ''}</small></h2>
+      <div className="blk"><h2 className="s">What changes<small>{plural(changed, 'line')}{finding ? steady ? ' · nothing moves on screen' : ' · other modes follow the token' : ''}</small></h2>
         <div className="sptbl"><div className="h"><span>Line</span><span>Rule</span><span>Sets</span><span>{proposal.status === 'applied' ? 'Before' : 'Now'}</span><span>{proposal.status === 'applied' ? 'Now' : 'After'}</span></div>
           {edits.map(e => {
             const p = places.get(e.file + ':' + e.line)
@@ -317,7 +325,7 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, che
           })}
         </div></div>
       <div className="pfl">
-        {files.map(file => { const n = edits.filter(e => e.file === file).length; return <div className="pfw" key={file}><div className="pf tap" onClick={() => setOpen(open === file ? '' : file)}><span className="pi"><Icon name={/\.(css|scss)$/.test(file) ? 'file-css' : 'file-code'} size={14} /></span><b>{file}</b><small>the full diff · +{n} −{n}</small>
+        {files.map(file => { const [n, gone] = lineCount(edits.filter(e => e.file === file)); return <div className="pfw" key={file}><div className="pf tap" onClick={() => setOpen(open === file ? '' : file)}><span className="pi"><Icon name={/\.(css|scss)$/.test(file) ? 'file-css' : 'file-code'} size={14} /></span><b>{file}</b><small>the full diff · +{n} −{gone}</small>
           <button className="cv cvb" aria-expanded={open === file} aria-label="Show the diff" onClick={event => { event.stopPropagation(); setOpen(open === file ? '' : file) }}><Icon name={open === file ? 'caret-up' : 'caret-down'} size={12} /></button></div>
           {open === file && <div className="pfx"><div className="dblk">{edits.filter(e => e.file === file).flatMap(e => [
             ...diffRows(e, file)])}</div></div>}</div> })}

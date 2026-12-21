@@ -129,7 +129,7 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
   }
   return <Dialog title="Publish to GitHub" icon="git-pull-request" close={close} width={520} lede="Opens a draft pull request: your change, waiting for review. Your main code changes only when you merge it.">
     {lead}{note}{banner}
-    {preview && !update && files.length > 0 && <label className="pttl"><small>Title</small><input value={title} onChange={e => setTitle(e.target.value)} maxLength={200} aria-label="Pull request title" /></label>}
+    {preview && !update && files.length > 0 && <label className="pttl"><small>Title</small><input autoFocus={matchMedia('(pointer: fine)').matches} value={title} onChange={e => setTitle(e.target.value)} maxLength={200} aria-label="Pull request title" /></label>}
     {preview && (files.length > 0 || (update && !!preview.notes?.length)
       ? <><div className="dlab">{update ? 'What changes' : plural(files.length, 'file')}</div><div className="pfl">{update && !!preview.notes?.length && <NotesRow notes={preview.notes} />}<FileRows files={files} /></div></>
       : !b && !update && <div className="pnote">There’s nothing to publish: apply a change first.</div>)}
