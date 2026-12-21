@@ -10,6 +10,7 @@ import type { Change, Proposal, Token } from '../../shared/system.ts'
 import type { ColorRoles } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
+import type { System } from '../../shared/system.ts'
 import { request } from '../api.ts'
 import { diffRows } from './check.tsx'
 import { Icon } from './icons.tsx'
@@ -215,16 +216,19 @@ const lineList = (lines: number[]) => (lines.length === 1 ? 'line ' : 'lines ') 
 /** "2 lines in app/globals.css" */
 export const writeBackCounts = (files: WriteBacks) => plural(files.reduce((n, f) => n + f.rows.length, 0), 'line') + ' in ' + (files.length === 1 ? files[0].path : plural(files.length, 'file'))
 // Applied, the lines read Before and Now, as the token rows do (journey sims round 1, returning Maya read Now/After on a done change)
-function WriteBackTable({ files, applied }: { files: WriteBacks; applied?: boolean }) {
+// A variable whose token has no value in any other mode reads the same in every mode: its :root line is not "Light only"
+// (test round 7, Pia: radius read "Light only", and she feared Dark would stay square)
+export const rowMode = (system: System, row: { token: string; mode: string }) => (system.modes?.length ?? 0) > 1 && row.mode === system.modes![0] && !Object.keys(system.tokens[row.token]?.modes ?? {}).length ? 'Every mode' : row.mode
+function WriteBackTable({ files, applied, system }: { files: WriteBacks; applied?: boolean; system: System }) {
   const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
   return <div className="sptbl"><div className="h"><span>Line</span><span>Variable</span><span>Mode</span><span>{l1}</span><span>{l2}</span></div>
-    {files.flatMap(file => file.rows.map(row => <div key={file.path + row.line}><span className="n">{row.line}</span><span className="r" title={files.length > 1 ? file.path : undefined}>{row.variable}</span><span>{row.mode}</span>
+    {files.flatMap(file => file.rows.map(row => <div key={file.path + row.line}><span className="n">{row.line}</span><span className="r" title={files.length > 1 ? file.path : undefined}>{row.variable}</span><span>{rowMode(system, row)}</span>
       <span className="o" title={row.now}><u>{row.now}</u></span><span title={row.after}><u>{row.after}</u></span></div>))}</div>
 }
 function WriteBackRows({ workspace, proposal, files }: { workspace: Workspace; proposal: Proposal; files: WriteBacks }) {
   const [open, setOpen] = useState('')
   const tokens = proposal.changes.flatMap((c, i) => c.kind === 'token' ? [{ c, i }] : [])
-  const modes = [...new Set(files.flatMap(f => f.rows.map(r => r.mode)))]
+  const modes = [...new Set(files.flatMap(f => f.rows.map(r => rowMode(workspace.system, r))))]
   // The system file's row names the tokens, and the mode when every line is in one (sc-reach-apply-css: "destructive, muted.foreground in Light")
   const names = tokens.map(t => t.c.kind === 'token' ? t.c.id : '').sort()
   const rows: { key: string; icon: string; title: string; sub: string; detail?: ReactNode }[] = [
@@ -403,7 +407,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
         : stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} undone={!!undone} />}
       {!added && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
       <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : wrote ? plural(proposal.changes.filter(c => c.kind === 'token').length, 'token') + ' · ' + writeBackCounts(wrote) : newModeOf(proposal) ? plural(Object.keys(workspace.system.tokens).length, 'token') : touches(proposal)}</small></h2>
-        {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : wrote ? <WriteBackTable files={wrote} applied={applied} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
+        {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : wrote ? <WriteBackTable files={wrote} applied={applied} system={workspace.system} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
       {wrote && <WriteBackRows workspace={workspace} proposal={proposal} files={wrote} />}</>}
     </div>
     {!bar && <FloatBar checks={checks} />}
@@ -493,7 +497,7 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
   // A type scale's card names the change, not its first token (sc-check-type-scale)
   // A change that edits the app's stylesheet (sc-reach-apply-css): its title, the tokens and the file, and the modes it touches
   const wrote = fixOf(proposal) || scaleOf(proposal) || !proposal.writeBack?.length ? undefined : proposal.writeBack
-  const wroteModes = wrote ? [...new Set(wrote.flatMap(f => f.rows.map(r => r.mode)))] : []
+  const wroteModes = wrote ? [...new Set(wrote.flatMap(f => f.rows.map(r => rowMode(workspace.system, r))))] : []
   const stage = useMemo(() => scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
   const rows = describe(workspace.system, proposal)
   // The card says what the change did here: "Applied · version 3" stays after it goes out (sc-after-pr, sc-publish-focus-done,
@@ -521,7 +525,7 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
     {!fixOf(proposal) && scaleOf(proposal) && <div className="vline">Typography · {scaleCounts(scaleOf(proposal)!)} in {plural(scaleOf(proposal)!.files, 'file')}</div>}
     {!wrote && !fixOf(proposal) && !scaleOf(proposal) && !(reverted && stage?.kind === 'color' && stage.now?.css && stage.after?.css) && <div className="vline">{stage?.now && stage.after ? <>{stage.key} <s>{stage.now.value}</s> → {stage.after.value}</> : token ? token.name + ' · ' + token.what : preview && codeRule(proposal) || proposal.title + ' · ' + touches(proposal)}</div>}
     <div className="cf">
-      {preview && proposal.status === 'pending' ? <><Icon name="check" size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{preview}</span></> : measured ? <><Icon name={ok ? 'check' : reverted ? 'warning' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : fixOf(proposal) || scaleOf(proposal) ? null : wrote && (workspace.system.modes?.length ?? 0) > 1 ? <span>{wroteModes.length === 1 ? wroteModes[0] + ' only' : wroteModes.join(' and ')}</span> : <span>{touches(proposal)}</span>}
+      {preview && proposal.status === 'pending' ? <><Icon name="check" size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{preview}</span></> : measured ? <><Icon name={ok ? 'check' : reverted ? 'warning' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : fixOf(proposal) || scaleOf(proposal) ? null : wrote && (workspace.system.modes?.length ?? 0) > 1 ? <span>{wroteModes.length === 1 ? (wroteModes[0] === 'Every mode' ? 'Every mode' : wroteModes[0] + ' only') : wroteModes.join(' and ')}</span> : <span>{touches(proposal)}</span>}
       <span className="sp" />
       {/* Out of date at Apply (sc-change-stale): the card says so, wherever the change is open */}
       {proposal.status === 'pending' && note ? <span className="dim">{note}</span>
