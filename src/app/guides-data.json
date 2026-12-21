@@ -382,7 +382,7 @@
     },
     {
      "title": "Connect",
-     "text": "One click adds Declar to the agent's settings in your repo. Or run this in the repo's folder:",
+     "text": "One click sets it up once, for every project. Or run this in a terminal:",
      "shot": "connect-codex",
      "command": "codex mcp add declar \\\n  -- declar mcp --repo \"$PWD\""
     },
