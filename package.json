@@ -12,7 +12,7 @@
     "url": "https://github.com/tonygorb/declar/issues"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": "^22.19 || >=24"
   },
   "bin": {
     "declar": "./dist-cli/cli.js"
