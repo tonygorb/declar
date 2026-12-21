@@ -153,7 +153,9 @@ export type Proposal = Draft & {
    *  commit. Applying it moves this copy to main first. */
   main?: string
   // A pending draft revised in the conversation (D066): the follow-up folded into the same change; `previous` is what Undo revision restores
-  revised?: { at: string; previous: Pick<Proposal, 'title' | 'rationale' | 'changes' | 'before' | 'writeBack'> }
+  revised?: { at: string; previous: Pick<Proposal, 'title' | 'rationale' | 'changes' | 'before' | 'writeBack' | 'origin'>
+    /** D131: what the follow-up did to the draft, by token name or file path: the page's "Revised just now. Added …. Kept …." */
+    summary?: { added: string[]; changed: string[]; kept: string[]; removed: string[] } }
 }
 export { tokenTypes, type TokenType } from './tokens.ts'
 

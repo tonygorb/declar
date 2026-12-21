@@ -95,3 +95,25 @@ test('a fold takes the newer take’s stylesheet lines, and Undo revision puts t
   store.undoRevision(repo, draft.id)
   assert.equal(store.workspace(repo).proposals[0].writeBack?.[0].rows[0].after, 'brown')
 })
+
+// D131 (test round 7, Maya): a follow-up adds to the draft and never drops what it held
+test('a follow-up adds to the pending draft: kept, changed, added, taken out, and a file\'s lines merged', () => {
+  const path = join(root, 'adds')
+  mkdirSync(path)
+  execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
+  const repo = store.getRepo(path)
+  store.initSystem(repo, { mode: 'starter' })
+  const code = (line: number, after: string) => ({ kind: 'code', id: 'app/globals.css', value: { edits: [{ line, before: 'old ' + line, after }] } })
+  const draft = store.draftProposal(repo, { title: 'Calmer, less orange look', rationale: 'Calmer.', changes: [token('gap.a', 4), token('gap.b', 8), code(3, 'calm 3')] }, 'Declar')
+  const newer = store.draftProposal(repo, { title: 'Orange classes as tokens', rationale: 'Brand from the classes.', changes: [token('gap.b', 10), token('gap.c', 12), code(9, 'brand 9')] }, 'Declar')
+  const revised = store.foldIntoDraft(repo, draft.id, newer.id, false, true)
+  const ids = revised.changes.map(change => change.id)
+  assert.deepEqual(ids, ['gap.a', 'gap.b', 'app/globals.css', 'gap.c'])
+  assert.equal(revised.title, 'Calmer, less orange look')
+  assert.equal((revised.changes[2] as { value: { edits: { line: number }[] } }).value.edits.map(edit => edit.line).join(), '3,9')
+  assert.deepEqual(revised.revised?.summary, { added: ['gap.c'], changed: ['gap.b'], kept: ['gap.a'], removed: [] })
+  assert.equal(store.workspace(repo).proposals.filter(item => item.status === 'pending').length, 1)
+  // Undo revision puts back the draft as it was
+  store.undoRevision(repo, draft.id)
+  assert.deepEqual(store.workspace(repo).proposals.find(item => item.id === draft.id)!.changes.map(change => change.id), ['gap.a', 'gap.b', 'app/globals.css'])
+})

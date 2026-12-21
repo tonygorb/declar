@@ -613,14 +613,21 @@ function ownTitle(system: System, changes: Change[], before: Proposal['before'])
 /** keepTitle: a references draft keeps Declar's own title ("Draft from 3 references"); any other take brings its title, so a draft
  *  widened from the charts to the whole app no longer reads "Calmer chart colors" (test round 7, Maya, R7-13; caught by the eval
  *  "widened": the agent retitled it and the fold dropped the new title) */
-export function foldIntoDraft(repo: Repo, draftId: string, newerId: string, keepTitle = false) {
+export function foldIntoDraft(repo: Repo, draftId: string, newerId: string, keepTitle = false, add = false) {
   return withLock(area(repo, 'system.lock'), () => {
     const all = proposals(repo)
     const draft = all.find(item => item.id === draftId), newer = all.find(item => item.id === newerId)
     // A draft revised in place is its own newer take: nothing to fold, and nothing to drop
     if (draftId === newerId && draft?.status === 'pending') return draft
     if (!draft || draft.status !== 'pending' || !newer || newer.status !== 'pending') throw new Error('This draft has already been reviewed.')
-    draft.revised = { at: new Date().toISOString(), previous: { title: draft.title, rationale: draft.rationale, changes: draft.changes, before: draft.before, writeBack: draft.writeBack } }
+    draft.revised = { at: new Date().toISOString(), previous: { title: draft.title, rationale: draft.rationale, changes: draft.changes, before: draft.before, writeBack: draft.writeBack, origin: draft.origin } }
+    // D131 (test round 7, Maya): a follow-up in the conversation adds to the draft and never drops what it held. Her calm colors
+    // were lost when "make tokens from the orange classes" took the draft's place whole
+    if (add) {
+      Object.assign(draft, addToDraft(draft, newer, keepTitle))
+      write(area(repo, 'proposals.json'), all.filter(item => item.id !== newerId))
+      return draft
+    }
     // The description follows the latest take, so it never disagrees with the rows (live re-test, 13 Dec)
     // A redraft is made on the current system, so it is no longer out of date (sc-change-redrafted)
     draft.changes = newer.changes; draft.before = newer.before; draft.rationale = newer.rationale; draft.base = newer.base
@@ -630,6 +637,47 @@ export function foldIntoDraft(repo: Repo, draftId: string, newerId: string, keep
     write(area(repo, 'proposals.json'), all.filter(item => item.id !== newerId))
     return draft
   })
+}
+/** D131: the draft with the follow-up added. A token or file the follow-up drafts again takes its new value (a file's lines
+ *  merge, the follow-up's line winning); everything else stays. A token drafted at the value it has now leaves the draft: that is
+ *  how the person takes one out. The title stays unless the follow-up is a whole new take (it drafts everything the draft held). */
+export function addToDraft(draft: Proposal, newer: Proposal, keepTitle = false): Pick<Proposal, 'title' | 'rationale' | 'changes' | 'before' | 'writeBack' | 'base' | 'origin' | 'revised'> {
+  const key = (change: Change) => change.kind + ':' + change.id
+  const fresh = new Map(newer.changes.map((change, i) => [key(change), i]))
+  let changes: Change[] = [], before: Proposal['before'] = []
+  const added: string[] = [], changed: string[] = [], kept: string[] = [], removed: string[] = []
+  draft.changes.forEach((change, i) => {
+    const j = fresh.get(key(change))
+    if (j === undefined) { changes.push(change); before.push(draft.before[i]); kept.push(change.id); return }
+    fresh.delete(key(change))
+    const next = newer.changes[j]
+    if (change.kind === 'code' && next.kind === 'code' && change.value && next.value) {
+      const lines = new Set(next.value.edits.map(edit => edit.line))
+      changes.push({ kind: 'code', id: change.id, value: { edits: [...change.value.edits.filter(edit => !lines.has(edit.line)), ...next.value.edits].sort((a, b) => a.line - b.line) } })
+    } else changes.push(next)
+    before.push(newer.before[j])
+    // A file both takes edit says nothing of its own: its lines follow the tokens and files named around it
+    if (change.kind === 'code') return
+    if (JSON.stringify(next) !== JSON.stringify(change)) changed.push(change.id); else kept.push(change.id)
+  })
+  for (const j of fresh.values()) { changes.push(newer.changes[j]); before.push(newer.before[j]); added.push(newer.changes[j].id) }
+  const out = new Set(changes.flatMap((change, i) => change.kind === 'token' && JSON.stringify(change.value) === JSON.stringify(before[i]) ? [i] : []))
+  for (const i of out) { removed.push(changes[i].id); for (const list of [added, changed, kept]) { const at = list.indexOf(changes[i].id); if (at >= 0) list.splice(at, 1) } }
+  changes = changes.filter((_, i) => !out.has(i)); before = before.filter((_, i) => !out.has(i))
+  // The stylesheet lines it lists merge the same way, by file and line
+  const files = new Map<string, NonNullable<Proposal['writeBack']>[number]>()
+  for (const file of [...(draft.writeBack ?? []), ...(newer.writeBack ?? [])]) {
+    const was = files.get(file.path)
+    files.set(file.path, was ? { path: file.path, rows: [...was.rows.filter(row => !file.rows.some(other => other.line === row.line && other.mode === row.mode)), ...file.rows].sort((a, b) => a.line - b.line), left: [...was.left.filter(row => !file.left.some(other => other.line === row.line)), ...file.left] } : file)
+  }
+  const whole = !kept.length && !removed.length
+  return {
+    title: !keepTitle && whole && newer.title ? newer.title : draft.title,
+    rationale: whole ? newer.rationale : draft.rationale.trimEnd() + '\n\n' + newer.rationale,
+    changes, before, writeBack: files.size ? [...files.values()] : undefined, base: newer.base,
+    origin: draft.origin ?? newer.origin,
+    revised: { ...draft.revised!, summary: { added, changed, kept, removed } }
+  }
 }
 /** Undo revision (D066): the draft goes back to what it was before the last follow-up. */
 export function undoRevision(repo: Repo, id: string) {

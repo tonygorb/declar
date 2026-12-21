@@ -325,6 +325,18 @@ export function ColorRolesAgent({ proposal, applied, modes, why }: { proposal: P
 }
 
 // ---------- The change page: one page for every state (D042)
+/** D131: "Revised just now. Added brand, brand-hover and 9 files. Kept primary and ring." Tokens by name, code by its file count */
+function RevisedLine({ proposal, repo, onUndone }: { proposal: Proposal; repo: string; onUndone?: (next: Workspace) => void }) {
+  const [busy, setBusy] = useState(false)
+  const summary = proposal.revised!.summary!
+  const code = new Set(proposal.changes.concat(proposal.revised!.previous.changes).filter(change => change.kind === 'code').map(change => change.id))
+  const names = (ids: string[]) => { const files = ids.filter(id => code.has(id)).length, tokens = ids.filter(id => !code.has(id))
+    const parts = [...tokens.slice(0, 6), ...(tokens.length > 6 ? [plural(tokens.length - 6, 'more token')] : []), ...(files ? [plural(files, 'file')] : [])]
+    return parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0] ?? '' }
+  const said = [['Added', summary.added], ['Changed', summary.changed], ['Took out', summary.removed], ['Kept', summary.kept]].filter(([, ids]) => ids.length).map(([verb, ids]) => verb + ' ' + names(ids as string[]) + '.').join(' ')
+  return <div className="blk rev"><p><b>Revised {ago(proposal.revised!.at)}.</b> {said}</p>
+    <button className="d-btn quiet" disabled={busy} onClick={() => { setBusy(true); void changesApi.undoRevision(repo, proposal.id).then(next => onUndone?.(next)).finally(() => setBusy(false)) }}><Icon name="arrow-counter-clockwise" size={14} />Undo revision</button></div>
+}
 export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, onPicked, onReady, checks, you, fromCheck }: {
   /** A fix for a Check finding (sc-check-readable-change): the line names what it changes, "1 token · by Declar" */ fromCheck?: boolean
   workspace: Workspace; /** The person's own name (Settings): a change they made reads "by you", as change-applied draws it */ you?: string; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo: () => Promise<void>; onRevert: () => Promise<void>; onRedraft: () => void; checks?: string
@@ -388,7 +400,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const line = undone ? <><span className="d-status">Reverted</span><span className="dim">&nbsp;{st.label.replace(/^Reverted ?/, '')} by </span>
     <a className="rv-l" href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: undone.id })}>{undone.title}</a>
     {versionOf(workspace.proposals, proposal.id) ? <span className="dim">&nbsp;· was version {versionOf(workspace.proposals, proposal.id)}</span> : null}</>
-    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', when, asks ? plural(asks, 'question') + ' before you can apply' : '', second && !second.pick ? 'choose one before you can apply' : ''].filter(Boolean).join(' · ')}</span></>
+    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', when, proposal.status === 'pending' && proposal.revised ? 'revised ' + ago(proposal.revised.at) : '', asks ? plural(asks, 'question') + ' before you can apply' : '', second && !second.pick ? 'choose one before you can apply' : ''].filter(Boolean).join(' · ')}</span></>
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
   // A change that edits the app's stylesheet shows its lines instead (sc-reach-apply-css draws no Now/After)
   const stage = useMemo(() => scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
@@ -403,13 +415,15 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       {/* Under the actions that failed, not below a long list of tokens (journey sims round 2, Kai: Revert's error was off screen) */}
       {error && <p className="d-err" role="alert" style={{ marginBottom: 16 }}>{error}</p>}
       {stale && <StaleBanner onRedraft={onRedraft} />}
-      {second ? <SecondBody workspace={workspace} proposal={proposal} second={second} onPicked={onPicked} /> : proposal.origin?.kind === 'color-roles' ? <ColorRolesBody proposal={proposal} applied={applied} workspace={workspace} /> : <>
+      {second ? <SecondBody workspace={workspace} proposal={proposal} second={second} onPicked={onPicked} /> : proposal.origin?.kind === 'color-roles' && !proposal.revised?.summary ? <ColorRolesBody proposal={proposal} applied={applied} workspace={workspace} /> : <>
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new
           mode's too, its row saying what it starts as a copy of (sc-change-new-mode) */}
       {previewOf(workspace.system, proposal, applied) ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} undone={!!undone} />
         : stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} undone={!!undone} />}
       {!added && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
+      {/* D131 (sc-change-revised-adds): what the last follow-up did to the draft, and Undo revision */}
+      {proposal.status === 'pending' && proposal.revised?.summary && <RevisedLine proposal={proposal} repo={repo} onUndone={onPicked} />}
       <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>{fix ? plural(fix.areas.reduce((n, a) => n + a.findings.length, 0), 'finding') + ' · ' + (fix.area && fix.areas.length === 1 && !fix.tokens ? plural(fix.lines, 'line') + ' in ' + plural(fix.files, 'file') : fixCounts(fix)) : scale ? plural(scale.tokens.length, 'token') + ' · ' + plural(scale.lines, 'line') : wrote ? plural(proposal.changes.filter(c => c.kind === 'token').length, 'token') + ' · ' + writeBackCounts(wrote) : newModeOf(proposal) ? plural(Object.keys(workspace.system.tokens).length, 'token') : touches(proposal)}</small></h2>
         {fix ? <FixRows fix={fix} /> : scale ? <ScaleRows scale={scale} workspace={workspace} proposal={proposal} applied={applied} /> : wrote ? <WriteBackTable files={wrote} applied={applied} system={workspace.system} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
       {wrote && <WriteBackRows workspace={workspace} proposal={proposal} files={wrote} />}</>}

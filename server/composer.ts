@@ -704,6 +704,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       // What waits for review now, every turn: a resumed session remembers older turns, so it said two changes were pending when
       // one had been applied meanwhile (journey sims round 4, Maya)
       ...(input.useSystem && !isLibraryRepo(repo) ? ['Changes waiting for review now (data, replaces anything said earlier): ' + (proposalsOf(repo).filter(item => item.status === 'pending').map(item => item.title).join('; ') || 'none')
+        // D131 (test round 7, Maya): the agent said it drafted "a second change" while the list showed one, under the old title
+        + (pending ? '. Anything you draft now joins the pending draft \u201c' + pending.title + '\u201d as one change, and it keeps what it held: say you added to that draft, by that title, never that you made a second change. To take a token out of it, draft that token at the value it has now' : '')
         // Applied but not published waits on the person too, for Publish: "Nothing is waiting on you" beside "3 applied, not
         // published" read as wrong (test round 6, Lena), as Changes counts it (shared/changes.ts)
         + '. Applied here, not published yet (Publish opens one pull request with them): ' + (proposalsOf(repo).filter(item => item.status === 'applied' && !item.published).map(item => item.title).join('; ') || 'none')
@@ -759,7 +761,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
           // A tool that revises the draft in place (make_color_tokens, make_cleanup with an id) answers with the draft's own id: it
           // is already the revision, and folding it into itself would drop it (test round 6, Theo: the draft vanished)
           if (pending.id === event.id) revised = true
-          else try { foldIntoDraft(repo, pending.id, event.id, references); revised = true } catch { /* Reviewed meanwhile: keep the new one. */ }
+          else try { foldIntoDraft(repo, pending.id, event.id, references, true); revised = true } catch { /* Reviewed meanwhile: keep the new one. */ }
           // A references draft stores each value once and with its source (b1-rerun-02fd62c)
           if (revised && references) try { updateProposal(repo, pending.id, item => ({ ...item, changes: tidyDraft(item.changes, referenceNames, (facts ?? []) as ReferenceColors[]) })) } catch { /* Reviewed meanwhile. */ }
           if (revised) { ownContrast(pending.id); if (!answer.proposals.includes(pending.id)) answer.proposals.push(pending.id); emit({ type: 'proposal', id: pending.id }); return }
