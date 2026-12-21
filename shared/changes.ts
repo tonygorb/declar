@@ -279,9 +279,14 @@ const lookNames: Record<keyof Look, RegExp[]> = {
   radius: [/^radius$/, /^(radius[.-](md|default|base)|rounded|corner)$/],
   charts: []
 }
-function lookOf(system: System, mode?: string): Look {
+// A token the change moves takes its role first, of the names that fit it: brand drawn as the primary button when the change
+// moves brand and leaves primary (test round 7, Maya: "Calm the brand color everywhere" showed no Preview)
+function lookOf(system: System, mode?: string, moving?: Set<string>): Look {
   const keys = Object.keys(system.tokens)
-  const found = (role: keyof Look) => { for (const name of lookNames[role]) { const key = keys.find(k => name.test(k.toLowerCase())); if (key) return key } }
+  const found = (role: keyof Look) => {
+    const first = moving && keys.find(k => moving.has(k) && lookNames[role].some(name => name.test(k.toLowerCase())))
+    if (first) return first
+    for (const name of lookNames[role]) { const key = keys.find(k => name.test(k.toLowerCase())); if (key) return key } }
   const color = (key?: string) => key ? cssColor(system, key, mode) : undefined
   const radius = found('radius')
   let r: string | undefined
@@ -302,7 +307,8 @@ export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | '
   } catch { return undefined }
   const modes = modesOf(system)
   const m = mode && modes.includes(mode) ? mode : modes[0]
-  const now = lookOf(before, m || undefined), next = lookOf(after, m || undefined)
+  const moving = new Set(proposal.changes.filter(change => change.kind === 'token').map(change => change.id))
+  const now = lookOf(before, m || undefined, moving), next = lookOf(after, m || undefined, moving)
   const moved = (Object.keys(lookNames) as (keyof Look)[]).filter(role => String(now[role]) !== String(next[role]))
   if (!now.page || !now.ink || moved.length < 1) return undefined
   return { now, after: next, modes }
