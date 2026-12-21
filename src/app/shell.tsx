@@ -410,7 +410,21 @@ export function Popover({ className, style, close, children, anchor, at, align }
   }, [host])
   useEffect(() => {
     const down = (event: PointerEvent) => { if (box.current && !box.current.contains(event.target as Node) && !(event.target as Element).closest?.('[aria-expanded="true"], .msheet-scrim')) close() }
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    // Arrow keys, Home and End move through the menu's items, wrapping, as a menu does (test round 7, Priya: Up stopped at the
+    // current item, so Overview was out of reach by keyboard)
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') return close()
+      const menu = box.current, at = document.activeElement
+      if (!menu || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || event.defaultPrevented) return
+      const inside = !!at && menu.contains(at), typing = at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement
+      if ((!inside && !(at instanceof HTMLElement && at.getAttribute('aria-expanded') === 'true')) || (typing && (event.key === 'Home' || event.key === 'End'))) return
+      const items = [...menu.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [role="menuitem"], [role="option"]')].filter(el => el.offsetParent !== null)
+      if (!items.length) return
+      event.preventDefault()
+      const i = inside ? items.indexOf(at as HTMLElement) : -1
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : event.key === 'ArrowDown' ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1)
+      items[next].focus()
+    }
     document.addEventListener('pointerdown', down); document.addEventListener('keydown', key)
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
   }, [close])

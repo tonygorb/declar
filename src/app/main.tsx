@@ -62,6 +62,10 @@ const scrollers = () => [...document.querySelectorAll<HTMLElement>('.apage, :whe
 // meant nothing to testers who hadn't opened Check (test round 7, Nia, Sam, Jo)
 // The name the tokens share before their step (chart.1 to chart.5: chart), so two Remove chips read apart (round 7, Theo)
 const family = (keys: string[]) => { const head = keys[0].split(/[.-]/)[0]; return keys.every(key => key.split(/[.-]/)[0] === head) ? head : '' }
+// When Apply or Reject goes from the page, focus lands on the page's title, not the window's start (test round 7, Priya: the
+// next Tab skipped Revert and Publish)
+const refocus = () => setTimeout(() => { const at = document.activeElement; if (at && at !== document.body && at.isConnected) return
+  const h = document.querySelector<HTMLElement>('.d-main h1, main h1, h1'); if (h) { if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }) } }, 60)
 const chipOf = (f: { kind: string; area?: string; tokens?: string[]; action?: string; literal?: string }) =>
   f.kind === 'unused' && f.tokens?.length ? 'Remove ' + (f.tokens.length === 1 ? 'unused ' + f.tokens[0] : f.tokens.length + ' unused ' + (family(f.tokens) ? family(f.tokens) + ' ' : '') + (f.area === 'Color' ? 'colors' : 'tokens'))
   : f.kind === 'duplicate' && f.action === 'Remove the old block' ? 'Remove the duplicate theme block'
@@ -526,7 +530,7 @@ function App() {
   const applyDraft = async (id: string, say?: string) => {
     if (!workspace) return
     const origin = workspace.proposals.find(item => item.id === id)?.origin?.kind
-    setWorkspace(await api.decision(workspace.repo.id, id, 'apply', say)); void loadProjects(); void conversation.reload()
+    setWorkspace(await api.decision(workspace.repo.id, id, 'apply', say)); void loadProjects(); void conversation.reload(); refocus()
     if (origin === 'library') go({ page: 'project', id: workspace.repo.id, area: 'overview' })  // library-applied: version 1 on the Overview
   }
   // Import from Figma or a tokens file: after Declar's steps, the change it made opens, and its conversation
@@ -629,7 +633,7 @@ function App() {
       // A way that edits the system writes the empty one first, in a repo that has none yet
       const ready = async () => workspace.initialized ? workspace : api.init(workspace.repo.id, 'blank', workspace.repo.name).then(next => { setWorkspace(next); return next })
       const importing = (imports.run?.status === 'starting' || imports.run?.status === 'capturing') && !imports.run.recapture && conversation.thread?.id === imports.run.thread
-      const decide = (id: string) => async (decision: 'apply' | 'reject') => { setWorkspace(await api.decision(workspace.repo.id, id, decision)); void loadProjects(); await checker.start(false); // The conversation the change came from, with its Applied reply, stays on (or comes back to) the left, never an empty one
+      const decide = (id: string) => async (decision: 'apply' | 'reject') => { setWorkspace(await api.decision(workspace.repo.id, id, decision)); void loadProjects(); refocus(); await checker.start(false); // The conversation the change came from, with its Applied reply, stays on (or comes back to) the left, never an empty one
         const list = await api.threads(workspace.repo.id)
         const from = list.find(item => item.messages.some(m => m.proposals?.includes(id))) ?? (imports.run?.proposal === id ? list.find(item => item.id === imports.run!.thread) : undefined)
         const t = from ?? list.find(item => item.id === conversation.thread?.id); if (t) conversation.show(t)
