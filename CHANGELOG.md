@@ -5,12 +5,12 @@
 The first beta of Declar, a local web app for your app's design system. Run `npx declarapp` in your app's folder.
 
 - **See your system.** Every token of your app with its value in each mode (Light and Dark, or more), by part: color, typography, spacing, radius and borders, elevation, motion, layout, layers and opacity, plus components and guidelines. Values your code writes that no token holds yet are shown as "Not tokens yet", with a way to make tokens from them.
-- **Bring it in.** Import from your code, a Figma file, a DTCG tokens file or references (sites and images), start from an open system in the Library, or start blank. The system lives in your repo as `.declar/system.json` (DTCG 2025.10).
-- **Fix it with your agent or by hand.** Ask Declar's conversation in plain words, using the agent you already have on your own sign-in: Claude Code, Codex, OpenCode or Grok Build. Every change is a draft you review, with a preview, before you apply it. A follow-up adds to the same draft.
+- **Bring it in.** Import from your code, a Figma file, a DTCG tokens file or references (sites and images), start from an open system in the Library, or start blank. The system lives in your repo as `.declar/system.json`, and exports as DTCG 2025.10.
+- **Fix it with your agent or by hand.** Ask Declar's conversation in plain words, using the agent you already have on your own sign-in: Claude Code, Codex, OpenCode or Grok Build. Every change an agent suggests is a draft you review, with a preview, before you apply it. An edit you make by hand is saved right away. A follow-up adds to the same draft.
 - **Check.** Finds low contrast, hard-coded values, unused and duplicate tokens, and proposes fixes.
 - **Rules your agents follow.** Turn down a change and say why; Declar offers to save it as a rule. Rules are guidelines in your repo, and both Declar's agent and your own agents (over MCP) get them.
-- **Ship.** Publish opens a draft pull request with the system file and the stylesheet lines that change. Nothing changes on main until you merge it. Revert undoes any applied change as a new change.
-- **Connect your agents.** Connect Claude Code, Claude Desktop, Codex, Grok Build or OpenCode once in Settings. They search, read and export the system and draft changes, and can't apply or publish.
+- **Ship.** Publish opens a draft pull request with the system file and the stylesheet lines that change. Main doesn't change until you merge it. If your app isn't on GitHub yet, Declar offers to create the repo first. Revert undoes any applied change as a new change.
+- **Connect your agents.** Connect Claude Code, Codex, Grok Build or OpenCode once in Settings. They search, read and export the system and draft changes, and can't apply or publish.
 - **Every screen size.** Desktop, tablet and phone.
 
 Beta: expect rough edges. Built and tested on a Mac; not tested on Windows or Linux yet. Declar is AGPL-3.0.
