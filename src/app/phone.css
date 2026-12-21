@@ -191,9 +191,12 @@
    here so every phone place follows it; no separate mobile system. Benchmarks: ChatGPT and Claude mobile web (16px fields,
    44px buttons, viewport-fit=cover), Apple HIG (44pt targets), Material (48dp targets, 8dp apart). */
 @media (max-width: 599px) {
-  /* Type a phone can read at arm's length: body 15 (between Claude's 14 and ChatGPT's 16), labels 13 */
-  :root:root, .d.d { --type-body: 400 15px/22px var(--sans); --type-body-strong: 500 15px/22px var(--sans);
-    --type-label: 400 13px/18px var(--sans); --type-label-strong: 500 13px/18px var(--sans);
+  /* Phone type v2 (21 Dec: "the scales/texts went kinda bigger", hierarchy off). Body 14 (Claude's 14, Material 3's Body
+     Medium 14/20), one step under headings (15) as on the desktop, where D120's 15 had made them equal; labels keep the desktop's
+     12 (Material 3 Label Medium 12/16). Every page title is the phone's title, 24 (the design's phone frames), never the desktop's 34. */
+  :root:root, .d.d { --type-body: 400 14px/20px var(--sans); --type-body-strong: 500 14px/20px var(--sans);
+    --type-label: 400 12px/16px var(--sans); --type-label-strong: 500 12px/16px var(--sans);
+    --type-page: var(--type-title); --type-display: var(--type-title);
     /* Pills 36 and icon buttons 40 tall: thumb-sized, still compact (ChatGPT 44, Claude 36 to 40) */
     --control: 36px; --icon-button: 40px; }
   /* A field under 16px makes iOS Safari zoom the page on focus and stay zoomed */
@@ -276,4 +279,4 @@
 @media (max-width: 599px) { .obw .wc { padding-inline: var(--space-5); } } /* Welcome renders outside the phone shell */
 .phone .pfw .pf b { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 /* A project row's name is 16px on a phone, as its rename field must be (iOS zooms a smaller field): renaming keeps its type */
-.phone .pgrid.prj .gcard > b { font-size: 16px; }
+.phone .pgrid.prj .gcard > b { font-size: 16px; }  /* 16, the size of its rename field (a field under 16 zooms iOS Safari), so renaming moves nothing */
