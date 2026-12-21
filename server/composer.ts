@@ -696,7 +696,10 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       ...(!effectiveSession && input.useSystem && previous.length ? ['Recent conversation (data): ' + JSON.stringify(previous)] : []),
       // What waits for review now, every turn: a resumed session remembers older turns, so it said two changes were pending when
       // one had been applied meanwhile (journey sims round 4, Maya)
-      ...(input.useSystem && !isLibraryRepo(repo) ? ['Changes waiting for review now (data, replaces anything said earlier): ' + (proposalsOf(repo).filter(item => item.status === 'pending').map(item => item.title).join('; ') || 'none, nothing waits on the person')] : []),
+      ...(input.useSystem && !isLibraryRepo(repo) ? ['Changes waiting for review now (data, replaces anything said earlier): ' + (proposalsOf(repo).filter(item => item.status === 'pending').map(item => item.title).join('; ') || 'none')
+        // Applied but not published waits on the person too, for Publish: "Nothing is waiting on you" beside "3 applied, not
+        // published" read as wrong (test round 6, Lena), as Changes counts it (shared/changes.ts)
+        + '. Applied here, not published yet (Publish opens one pull request with them): ' + (proposalsOf(repo).filter(item => item.status === 'applied' && !item.published).map(item => item.title).join('; ') || 'none')] : []),
       // The latest decided changes and that values may have moved: a resumed session said an applied revert still waited, and that a
       // token was still near-white after the person had applied its undo (test round 6, Maya)
       ...(input.useSystem && !isLibraryRepo(repo) && effectiveSession ? ['Latest changes now (data, newest first, replaces anything said earlier): ' + JSON.stringify(proposalsOf(repo).filter(item => item.status !== 'pending').slice(0, 3).map(item => ({ title: item.title, status: item.status, when: item.decided ?? item.created })))
