@@ -150,11 +150,13 @@ export function turnExtras({ workspace, onAnswer, onNext, publish }: {
 // ---------- The duplicate as one change (library.proposal): the same plain group list as Import from Figma
 const rows = 40
 import { LibraryUpdateBody, updateLine } from './library-update.tsx'
-export function LibraryProposal({ workspace, proposal, onApply, onReject, question, onKeep }: {
+export function LibraryProposal({ workspace, proposal, onApply, onReject, question, onKeep, onRevert }: {
   workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void; question?: ReactNode
+  /** Applied, Revert, as every change page has it until it's merged (test round 7, Kai found no way back) */ onRevert?: () => Promise<void>
   /** Keep current on a Replaces row, and its Undo (sc-library-replaces) */ onKeep?: (token: string, keep: boolean) => void
 }) {
   const compact = useCompact()
+  const [reverting, setReverting] = useState(false)
   const origin = proposal.origin?.kind === 'library' ? proposal.origin : undefined
   const [data, setData] = useState<LibraryData & { entry: LibraryEntry }>()
   useEffect(() => { if (origin) void api.librarySystem(origin.id).then(setData).catch(() => undefined) }, [origin?.id])
@@ -183,6 +185,7 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
   const name = origin ? (data?.entry.name || proposal.title.replace(/^Duplicate /, '')) : proposal.title
   const decide = proposal.status === 'pending' && <><button className="d-btn danger" onClick={onReject}>Reject</button>
     <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? 'Answer the question first' : undefined} onClick={() => { if (!waiting) onApply(); else askFirst() }}>Apply change</button></>
+    || proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert && <button className="d-btn" disabled={reverting} onClick={() => { setReverting(true); void onRevert().finally(() => setReverting(false)) }}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
   return <>
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
       <div className="row"><h1>{origin?.update ? proposal.title : 'Duplicate ' + name}</h1><div className="acts">{decide}</div></div>

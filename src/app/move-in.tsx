@@ -17,9 +17,11 @@ const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('e
 // A Library system can add hundreds: the first dozen by name, then the count
 const names = (ids: string[]) => ids.length <= 12 ? ids.join(', ') : ids.slice(0, 12).join(', ') + ' and ' + (ids.length - 12) + ' more'
 
-export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChanged }: {
+export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChanged, onRevert }: {
   workspace: Workspace; proposal: Proposal; agentReady: boolean; onDecide: (decision: 'apply' | 'reject') => void; onChanged: (next: Workspace) => void
+  /** Applied, Revert, as every change page has it until it's merged (test round 7, Kai: a duplicated Library system had no way back) */ onRevert?: () => Promise<void>
 }) {
+  const [reverting, setReverting] = useState(false)
   const origin = proposal.origin as Origin
   const compact = useCompact()
   // While Declar's agent pairs by use or renames, the page reads the change again every 2 seconds
@@ -51,6 +53,7 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
   const linesOf = (edits: { line: number }[]) => { const n = edits.map(edit => edit.line); return (n.length === 1 ? 'line ' : 'lines ') + (n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]) }
   const side = (look: { text: string; swatch?: string }, name: string) => <span className="mvc">{look.swatch && <i className="mv-sw" style={{ background: look.swatch }} />}<b>{name}</b><small>{look.text}</small></span>
   const decideActs = pending && <><button className="d-btn quiet" disabled={busy} onClick={() => onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={busy} onClick={() => onDecide('apply')}>Apply</button></>
+    || proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert && <button className="d-btn" disabled={reverting} onClick={() => { setReverting(true); void onRevert().finally(() => setReverting(false)) }}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
   return <>
     {/* Design answer (D077 undrawn states): the import note is one quiet line under the header's summary */}
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: workspace.repo.id, area: 'changes' }) }}
