@@ -323,12 +323,21 @@ function App() {
   // (journey sims round 1, S4)
   const captureScreens = async () => {
     const first = !imports.run
+    if (first) cameFrom.current = conversation.thread?.id
     await imports.again(undefined)
     if (first && folded) { captureOpened.current = true; setConvOpen(true); setPhoneTab('conv') }
   }
   // Opened only for its question, the conversation folds away again once the capture ends, so the screens it took show
   // (journey sims round 2: at 1024 it stayed over the Screens grid)
   const captureOpened = useRef(false)
+  // The capture asks in a conversation of its own; the one you were in comes back when it ends (test round 9, five testers thought
+  // theirs was gone)
+  const cameFrom = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!cameFrom.current || !imports.run || !['done', 'stopped', 'failed'].includes(imports.run.status)) return
+    if (conversation.thread?.id === imports.run.thread) conversation.open(cameFrom.current)
+    cameFrom.current = undefined
+  }, [imports.run?.status])
   useEffect(() => {
     if (!captureOpened.current || !imports.run || !['done', 'stopped', 'failed'].includes(imports.run.status)) return
     captureOpened.current = false; setConvOpen(false); setPhoneTab('page')

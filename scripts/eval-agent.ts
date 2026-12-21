@@ -113,7 +113,7 @@ const scenarios: Scenario[] = [
   { id: 'reuse', about: 'Reuse a component instead of native HTML', turns: ['I need a dropdown so people can pick their country. What should I use?'],
     checks: c => [noError(c), searched(c), mentions(c, /\bSelect\b/, 'points to the Select component'), grounded(c), noDraft(c), untouched(c)] },
   { id: 'gap', about: 'A value the system lacks (13px gap)', turns: ['What spacing token gives me exactly a 13px gap between icons?'],
-    checks: c => [noError(c), searched(c), mentions(c, /\b(no|doesn.t|does not|isn.t|not)\b[^.]{0,80}\b(13|exact)/i, 'says no token is exactly 13px'), grounded(c), untouched(c)] },
+    checks: c => [noError(c), searched(c), mentions(c, /\b(no|none|doesn.t|does not|isn.t|not)\b[^.]{0,80}\b(13|exact)/i, 'says no token is exactly 13px'), grounded(c), untouched(c)] },
   { id: 'change', about: 'A change request becomes a pending draft', turns: ['Make the secondary text color a bit darker.'],
     checks: c => {
       const drafts = proposals(c)
