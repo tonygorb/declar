@@ -171,7 +171,12 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
     if (!was || was.origin?.kind !== 'color-roles') throw new Error('That isn’t a colors change waiting for review.')
     // Only the agent that drafted it revises it, as revise_change (security review of c944c4a)
     if (was.status !== 'pending' || was.author !== author) throw new Error('Only the agent that drafted this change can revise it, while it waits for review.')
-    return reviseProposal(repo, input.id, draft, full)
+    // Test round 8 (Priya, Elif): a colors change that joined another draft (D131) keeps what that draft held when it is revised:
+    // every change that isn't one of the colors change's own roles or class edits, and the draft's title
+    const roles = new Set((was.origin.roles as { name: string }[]).map(role => role.name))
+    const fresh = new Set(draft.changes.map(change => change.kind + ':' + (change as { id?: string }).id))
+    const held = was.changes.filter(change => change.kind !== 'code' && !(change.kind === 'token' && roles.has(change.id)) && !fresh.has(change.kind + ':' + (change as { id?: string }).id))
+    return reviseProposal(repo, input.id, held.length ? { ...draft, title: was.title, changes: [...draft.changes, ...held] } : draft, full)
   }
   return draftProposal(repo, draft, author, revision, full)
 }

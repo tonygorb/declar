@@ -95,3 +95,20 @@ test('Publish describes a colors change: version, roles, and the class edits in 
   assert.equal(rows['app/globals.css'], '2 roles under :root and .dark, and in @theme inline')
   assert.deepEqual(preview.files.filter(f => f.classes !== undefined).map(f => [f.path, f.classes]), [['app/(dashboard)/page.tsx', 6], ['app/(dashboard)/second.tsx', 2]])
 })
+
+// Test round 8 (Priya, Elif): "turn the orange into tokens" joined a pending draft (D131); answering its questions revised that
+// draft with the colors change alone, and the draft's own change was gone
+test('answering a colors change folded into another draft keeps what that draft held', () => {
+  const repo = app('folded')
+  const tool = (name: string, data: unknown) => systemTool(repo, name, data, { author: 'Declar' }) as { id: string }
+  const first = tool('propose_change', { title: 'Label buttons', rationale: 'You asked for it.', changes: [{ kind: 'guideline', id: 'note', value: { name: 'Note', body: 'Label every button.' } }] })
+  const colors = tool('make_color_tokens', { names: [{ value: 'orange-500', name: 'brand' }, { value: 'gray-900', name: 'ink' }], questions: [{ value: 'white', text: 'a fill 2 times and text once: one token, or two?' }] })
+  store.foldIntoDraft(repo, first.id, colors.id, false, true)
+  tool('make_color_tokens', { id: first.id, names: [{ value: 'orange-500', name: 'brand' }, { value: 'gray-900', name: 'ink' }], questions: [], keep: ['white'] })
+  const draft = store.workspace(repo).proposals.find(p => p.id === first.id)!
+  assert.deepEqual(draft.changes.filter(c => c.kind !== 'code').map(c => c.kind + ':' + c.id).sort(), ['guideline:note', 'token:brand', 'token:ink'])
+  assert.ok(draft.changes.some(c => c.kind === 'code' && c.id === 'app/(dashboard)/page.tsx'))
+  assert.equal(draft.title, 'Label buttons')
+  store.decideProposal(repo, first.id, 'apply')
+  assert.ok(store.readSystem(repo).system.guidelines.note)
+})
