@@ -646,9 +646,12 @@ export function addToDraft(draft: Proposal, newer: Proposal, keepTitle = false):
   const fresh = new Map(newer.changes.map((change, i) => [key(change), i]))
   let changes: Change[] = [], before: Proposal['before'] = []
   const added: string[] = [], changed: string[] = [], kept: string[] = [], removed: string[] = []
+  // A whole new take drafts again everything the draft held, at the same values or new ones (the eval "widened", R7-13: the
+  // charts drafted again with the whole app's roles)
+  let missed = 0
   draft.changes.forEach((change, i) => {
     const j = fresh.get(key(change))
-    if (j === undefined) { changes.push(change); before.push(draft.before[i]); kept.push(change.id); return }
+    if (j === undefined) { changes.push(change); before.push(draft.before[i]); kept.push(change.id); missed++; return }
     fresh.delete(key(change))
     const next = newer.changes[j]
     if (change.kind === 'code' && next.kind === 'code' && change.value && next.value) {
@@ -670,7 +673,7 @@ export function addToDraft(draft: Proposal, newer: Proposal, keepTitle = false):
     const was = files.get(file.path)
     files.set(file.path, was ? { path: file.path, rows: [...was.rows.filter(row => !file.rows.some(other => other.line === row.line && other.mode === row.mode)), ...file.rows].sort((a, b) => a.line - b.line), left: [...was.left.filter(row => !file.left.some(other => other.line === row.line)), ...file.left] } : file)
   }
-  const whole = !kept.length && !removed.length
+  const whole = !missed && !removed.length
   return {
     title: !keepTitle && whole && newer.title ? newer.title : draft.title,
     rationale: whole ? newer.rationale : draft.rationale.trimEnd() + '\n\n' + newer.rationale,

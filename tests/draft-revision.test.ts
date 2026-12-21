@@ -117,3 +117,16 @@ test('a follow-up adds to the pending draft: kept, changed, added, taken out, an
   store.undoRevision(repo, draft.id)
   assert.deepEqual(store.workspace(repo).proposals.find(item => item.id === draft.id)!.changes.map(change => change.id), ['gap.a', 'gap.b', 'app/globals.css'])
 })
+
+test('a follow-up that drafts again all the draft held, at the same values, is a whole new take and brings its title', () => {
+  const path = join(root, 'widened')
+  mkdirSync(path)
+  execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
+  const repo = store.getRepo(path)
+  store.initSystem(repo, { mode: 'starter' })
+  const draft = store.draftProposal(repo, { title: 'Calmer chart colors', rationale: 'Charts.', changes: [token('gap.a', 4), token('gap.b', 8)] }, 'Declar')
+  const newer = store.draftProposal(repo, { title: 'Calmer app colors', rationale: 'The whole app.', changes: [token('gap.a', 4), token('gap.b', 8), token('gap.c', 12)] }, 'Declar')
+  const revised = store.foldIntoDraft(repo, draft.id, newer.id, false, true)
+  assert.equal(revised.title, 'Calmer app colors')
+  assert.deepEqual(revised.changes.map(change => change.id), ['gap.a', 'gap.b', 'gap.c'])
+})
