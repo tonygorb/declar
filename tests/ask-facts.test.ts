@@ -41,3 +41,21 @@ test('an ask about a change gets the drafts that wait, as not applied', () => {
   assert.match(askFacts(repo, 'Is this change in my code now?').join('\n'), /Not applied yet \(data\): “Calmer primary” waits/)
   assert.deepEqual(askFacts(repo, 'What is the radius?'), [])
 })
+
+// Agent eval empty-look: a described look in an empty project got "Make tokens from them first" and no draft. Eval warmer: a
+// near-gray primary stayed a near-gray. Both now come as data.
+test('a described look in an empty project is drafted first, and a mood names a near-gray primary', () => {
+  const path = join(root, 'empty')
+  mkdirSync(path, { recursive: true })
+  execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
+  const repo = store.getRepo(path)
+  const empty = askFacts(repo, 'Make it calm and rounded.', true).join('\n')
+  assert.match(empty, /no tokens yet/)
+  assert.doesNotMatch(empty, /turns them into tokens first/)
+  store.initSystem(repo, { mode: 'starter' })
+  store.draftProposal(repo, { title: 'Gray primary', rationale: 'Test.', changes: [{ kind: 'token', id: 'primary', value: { type: 'color', value: { colorSpace: 'srgb', components: [0.1, 0.1, 0.1], hex: '#1a1a1a' } } }] }, 'Declar')
+  const id = store.proposalsOf(repo)[0].id
+  store.decideProposal(repo, id, 'apply')
+  assert.match(askFacts(repo, 'Make it warmer.').join('\n'), /primary today \(data\): oklch\(\S+ 0\.0\d\d \S+\), a near-gray/)
+  assert.doesNotMatch(askFacts(repo, 'Make it warmer.', true).join('\n'), /no tokens yet/)
+})
