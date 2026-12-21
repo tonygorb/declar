@@ -7,14 +7,16 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { fromReference, refusedLine, revisionAsk, withoutRefusals, type RevisionAsk } from '../shared/revision.ts'
-import type { Change, Proposal } from '../shared/system.ts'
+import { fromReference, refusedLine, revisionAsk, withoutRefusals, withoutUnknownTokens, type RevisionAsk } from '../shared/revision.ts'
+import type { Change, Proposal, System } from '../shared/system.ts'
 /** A references draft's next steps */
 const draftNexts = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }]
-import { applyChanges, exportSystem, searchSystem, section, tidyDraft, type EntryKind, type ReferenceColors } from '../shared/system.ts'
+import { applyChanges, resolveToken, exportSystem, searchSystem, section, tidyDraft, type EntryKind, type ReferenceColors } from '../shared/system.ts'
+import { toOklch, toRgb } from '../shared/color.ts'
 import { draftContrastNote, revisionContrastNote } from '../shared/check-run.ts'
 import { providers, seesImages, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Reference, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
 import { pagesOf } from './pdf.ts'
+import { standardOf } from './standard.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { fixDraftContrast, shareDraftValues } from '../shared/check.ts'
 import { lastCheck } from './check.ts'
@@ -78,7 +80,7 @@ export const systemInstructions = [
   // code", then "not until you publish", then "I can't write files"; DESIGN.md offered, but Export has no such format)
   'When the person asks how Declar works, these are the facts. Apply saves a change in the system file, .declar/system.json, in their repo. A change that also edits the app\u2019s code (a cleanup, colors made into tokens) writes those lines into the app\u2019s files on disk at Apply, not committed, and its page says which files. Publish opens one pull request on GitHub with what is applied and not yet published. Their own coding agent (Claude Code, Codex, OpenCode or Grok Build) uses this system through Declar\u2019s agent tools, set up once per agent in Settings, Outside agents, Connect. Export, in the project\u2019s menu, gives DTCG JSON, CSS variables or Figma variables. You write no files yourself and offer no other format. When asked where the design lives, read it: read_code_only names the files each value is written in, read_styles reads a stylesheet, and a change\u2019s own rows name the file and line it writes; say those names, never that you can\u2019t see the files. To undo an applied change, the person presses Revert on that change\u2019s page in Changes: it puts back what the change replaced, names included, and goes to the same review. Point them there; never say an applied change can\u2019t be undone, and never draft a reverse change yourself.',
   // Test round 6 (R6-26, R6-36, R6-38, R6-44) and round 7 (Pia): claims the agent made without checking
-  'Say only what you checked. Never say a font cannot be used without its license in front of you: many site fonts are open (Geist and Inter are under the SIL Open Font License). A site named in chat is not read: say a look drafted from a site\u2019s name is from memory, and that Start from references on Home reads the site itself (Home, Start from references, then this project); it is not in this composer, so never point to a + menu for it. Read a token\u2019s value and its modes from the system before you describe it; a token with no mode values is the same in every mode, so never call it Light only. Label a suggested reply by what it does (Keep it pending, Draft it), never as a handoff to someone else. A change that moves two or more colors or the radius shows a Preview on its page, a sample page painted Now and After in each mode: point to it when asked to see a look before saying yes, and call it a sample in the system\u2019s colors, not the app\u2019s own screens; to see the app itself, Screens captures its pages. When asked for the whole app or its look, draft the roles a page shows (background, primary and its text, muted text, border, ring, radius), not one group. Colors typed into the code as classes or literals (the Color page\u2019s In the code only, read_code_only) are not changed by tokens: before drafting a change to a named color (less orange, no blue) or to the app\u2019s whole look, call read_code_only with part Color; when the color asked about lives there, say how many places hold it and that Make tokens from them on Color turns them into tokens first. When a revision widens or narrows a draft, give it a title that says what it now does. A look someone asks for (warmer, calmer, bolder) must be visible at a glance: when the color asked about is near black, white or gray, move its hue and saturation enough to see, and keep ring and primary together when they matched. Say contrast in plain words (readable, or too faint) unless asked for the ratio, and never say how a number was worked out.',
+  'Say only what you checked. Never say a font cannot be used without its license in front of you: many site fonts are open (Geist and Inter are under the SIL Open Font License). A site named in chat is not read: say a look drafted from a site\u2019s name is from memory, and that Start from references on Home reads the site itself (Home, Start from references, then this project); it is not in this composer, so never point to a + menu for it. Read a token\u2019s value and its modes from the system before you describe it; a token with no mode values is the same in every mode, so never call it Light only. Label a suggested reply by what it does (Keep it pending, Draft it), never as a handoff to someone else. A change that moves two or more colors or the radius shows a Preview on its page, a sample page painted Now and After in each mode: point to it when asked to see a look before saying yes, and call it a sample in the system\u2019s colors, not the app\u2019s own screens; to see the app itself, Screens captures its pages. When asked for the whole app or its look, draft the roles a page shows (background, primary and its text, muted text, border, ring, radius), not one group. Colors typed into the code as classes or literals (the Color page\u2019s In the code only, read_code_only) are not changed by tokens: when the system has tokens, before drafting a change to a named color (less orange, no blue) or to the app\u2019s whole look, call read_code_only with part Color; when the color asked about lives there, say how many places hold it and that Make tokens from them on Color turns them into tokens first. When a revision widens or narrows a draft, give it a title that says what it now does, and name the parts it now covers, never more than it changed. A look someone asks for (warmer, calmer, bolder) must be visible at a glance: when the color asked about is near black, white or gray, move its hue and saturation enough to see (at least 0.04 OKLCH chroma, the tint of sand or stone, not a near-gray), and keep ring and primary together when they matched. Say contrast in plain words (readable, or too faint) unless asked for the ratio, and never say how a number was worked out.',
   // A contrast finding with no passing step on its scale (design thread, 14 Dec 02:09)
   'When asked to make a text token readable because no step on its own scale passes on every surface, measure with measure_contrast, then draft ONE propose_change: a new value between two steps, a value for only the failing mode, or a different surface pairing. Say the tradeoff in one sentence, for example “No step on accent’s scale passes on every surface, so this uses a new value, #0550AE, between accent.6 and accent.7.”',
   writing
@@ -160,6 +162,35 @@ export function systemIndex(system: ReturnType<typeof readSystem>['system'], lim
   for (const id of Object.keys(system.tokens)) { const group = id.split('.')[0]; groups.set(group, (groups.get(group) ?? 0) + 1) }
   text = 'tokens by group: ' + [...groups].map(([group, count]) => group + '.* (' + count + ')').join(' ') + '\n' + parts.slice(1).map(([kind, ids]) => kind + ': ' + ids.join(' ')).join('\n')
   return text.slice(0, limit)
+}
+/** What Declar reads for an ask before the agent answers (data lines): the sites it names, which chat doesn't read, and the colors
+ *  the app's code writes as classes that tokens don't reach, when the ask is about color or the look */
+export function askFacts(repo: Repo, text: string, described = false) {
+  const lines: string[] = []
+  const sites = [...new Set([...text.matchAll(/\b(?:https?:\/\/)?((?:[a-z0-9-]+\.)+(?:com|io|app|dev|so|co|ai|design|org|net|xyz|studio))\b/gi)].map(match => match[1].toLowerCase()))]
+  if (sites.length) lines.push('Sites named in this message (data): ' + sites.join(', ') + '. Declar has not read them: chat does not read sites. Say that a look drafted from a site\u2019s name is from memory, and that Home, Start from references (then this project) reads the site itself.')
+  // A pending draft is not applied: "Is this change in my code now?" was answered "applied" beside a pending draft (agent eval in-code)
+  const waiting = proposalsOf(repo).filter(item => item.status === 'pending')
+  if (waiting.length && /\b(change|draft|code|appl|saved|live|in my|done)\b/i.test(text)) lines.push('Not applied yet (data): ' + waiting.map(item => '\u201c' + item.title + '\u201d').join(', ') + (waiting.length === 1 ? ' waits' : ' wait') + ' for review. Nothing from ' + (waiting.length === 1 ? 'it' : 'them') + ' is in the system file or the app\u2019s code until the person presses Apply on its page in Changes.')
+  const lookAsk = /colou?r|palette|look|feel|theme|warm|cool|calm|bold|bright|dark|light|orange|red|blue|green|purple|pink|yellow|teal|brand/i.test(text)
+  let tokens: System['tokens'] = {}
+  try { tokens = readSystem(repo).system.tokens } catch { /* no system file yet */ }
+  // A system with no tokens starts from the look asked for: the code's colors are for later (agent eval empty-look: in 1 of 3 runs
+  // "calm and rounded" in an empty project got "Make tokens from them first" and no draft)
+  if (described && !Object.keys(tokens).length) { lines.push('This project has no tokens yet (data). Draft the look asked for now, as a new system with the roles a page shows (background, primary and its text, muted text, border, ring, radius). Make tokens from them, on Color, can bring the code\u2019s own colors in later; don\u2019t ask for it first.'); return lines }
+  // A mood must be visible: "warmer" was drafted as a near-gray primary (c 0.029) in 1 of 3 runs (agent eval warmer)
+  if (/warm|cool|bold|vibrant|bright|colou?rful|playful/i.test(text)) try {
+    const rgb = toRgb(resolveToken(tokens, 'primary').value as never), now = rgb && toOklch(rgb)
+    if (now && now.c < 0.04) lines.push('primary today (data): oklch(' + now.l.toFixed(2) + ' ' + now.c.toFixed(3) + ' ' + now.h.toFixed(0) + '), a near-gray. For this look, draft primary (and ring with it) at 0.04 OKLCH chroma or more, or the change won\u2019t show.')
+  } catch { /* no primary token */ }
+  if (lookAsk) try {
+    const colors = standardOf(repo).parts.find(part => part.part === 'Color')?.groups.flatMap(group => group.values) ?? []
+    if (colors.length) {
+      const top = [...colors].sort((a, b) => (b.uses ?? 0) - (a.uses ?? 0)).slice(0, 12)
+      lines.push('Colors the app\u2019s code writes as classes or literals, which tokens don\u2019t change (data, read_code_only Color has the files): ' + top.map(value => value.key + ' ' + value.uses + '\u00d7').join(', ') + (colors.length > top.length ? ', and ' + (colors.length - top.length) + ' more' : '') + '. When a color asked about is here, say how many places hold it and that Make tokens from them, on Color, turns them into tokens first.')
+    }
+  } catch { /* an app Declar can't read */ }
+  return lines
 }
 type Emit = (event: ComposerEvent) => void
 // A turn may run this long before Declar ends it
@@ -725,6 +756,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       ...(brief ? ['From Declar (data): ' + brief] : []),
       ...(onMain ? ['From Declar (data): ' + onMain.text] : []),
       ...(redoing ? ['From Declar (data): ' + redoBrief(redoing, input.text, readReview(repo).screens.find(item => item.path === redoing.path && item.mode === redoing.mode)?.rejected?.spot)] : []),
+      // Facts for this ask, read by Declar, so the answer doesn't rest on the agent remembering to look (agent evals 21 Dec: in 1 of
+      // 3 runs "less orange" recolored the charts without reading the orange classes, and a site named in chat got a look from memory)
+      ...(input.useSystem && !references && !isLibraryRepo(repo) ? askFacts(repo, input.text, described) : []),
       'User asks: ' + input.text
     ].join('\n\n')
     // A reference added by this message has nothing in the draft yet: it is to be used, not asked about
@@ -799,6 +833,11 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     await adapter({ images: pictures, guard, ...(onMain ? { main: onMain.upstream } : {}), repo, cwd: providerDirectory, text, session: effectiveSession, base: source.revision, useSystem: input.useSystem, instructions: references ? referenceInstructions : systemInstructions + (isLibraryRepo(repo) ? ' This is an open system from Declar’s Library, shown read-only. Answer questions about it from its tokens. Do not draft proposals; if the person wants to change it, tell them to duplicate it into their repo first.' : ''), signal, emit: onEvent })
     // A revision's reply never speaks of Declar's checks, even after a later try passed (97ef4a8 recheck)
     if (guard) answer.text = withoutRefusals(answer.text)
+    if (input.useSystem && !references) try {
+      const { system } = readSystem(repo), drafted = new Set(answer.proposals.flatMap(id => proposalsOf(repo).find(item => item.id === id)?.changes.map(change => change.id) ?? []))
+      const groups = new Set(Object.keys(system.tokens).map(id => id.split('.')[0]))
+      answer.text = withoutUnknownTokens(answer.text, id => id in system.tokens || id in (system.components ?? {}) || id in (system.guidelines ?? {}) || drafted.has(id), groups)
+    } catch { /* no system file yet */ }
     if (contrastMoved.length && answer.proposals.length) answer.text = answer.text.trimEnd() + '\n\n' + contrastLine(contrastMoved)
     // D067: a closing choice becomes next-step buttons, the recommended one first; the options line leaves the text
     const choice = closingChoice(answer.text)
