@@ -9,17 +9,20 @@ import { request } from '../api.ts'
 import { EmptyRow } from './areas-code.tsx'
 import { plural } from './model.ts'
 
+// The last reading of each project, kept across pages: each foundation page read the code again on opening and showed "No
+// tokens yet" for seconds first (test round 7, Sam and Nia)
+const lastRead = new Map<string, StandardRead & { repo?: string }>()
 export function useStandard(workspace: Workspace): StandardRead | undefined {
   const { repo, revision, library } = workspace
   const live = repo.id !== 'example' && !library && workspace.initialized
-  const [read, setRead] = useState<StandardRead & { repo?: string }>()
+  const [read, setRead] = useState<StandardRead & { repo?: string } | undefined>(() => lastRead.get(repo.id))
   useEffect(() => {
     // A new version keeps the last reading until the next one arrives: clearing it showed "No tokens yet" and every count at 0
     // for a moment after each Apply, as if the code had been thrown away (test round 6, Sam). Another project starts empty.
-    setRead(was => was?.repo === repo.id ? was : undefined)
+    setRead(was => was?.repo === repo.id ? was : lastRead.get(repo.id))
     if (!live) return
     let current = true
-    void request<StandardRead>('/api/workspace/' + repo.id + '/standard').then(next => { if (current) setRead({ ...next, repo: repo.id }) }, () => undefined)
+    void request<StandardRead>('/api/workspace/' + repo.id + '/standard').then(next => { lastRead.set(repo.id, { ...next, repo: repo.id }); if (current) setRead({ ...next, repo: repo.id }) }, () => undefined)
     return () => { current = false }
   }, [repo.id, revision, live])
   return live && read?.repo === repo.id ? read : undefined
