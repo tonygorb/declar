@@ -3,6 +3,14 @@
   "version": "0.1.0",
   "type": "module",
   "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tonygorb/declar.git"
+  },
+  "homepage": "https://github.com/tonygorb/declar#readme",
+  "bugs": {
+    "url": "https://github.com/tonygorb/declar/issues"
+  },
   "engines": {
     "node": ">=22.18"
   },
