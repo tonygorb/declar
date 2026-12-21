@@ -228,7 +228,7 @@ export const rowMode = (system: System, row: { token: string; mode: string }) =>
 function WriteBackTable({ files, applied, system }: { files: WriteBacks; applied?: boolean; system: System }) {
   const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
   return <div className="sptbl"><div className="h"><span>Line</span><span>Variable</span><span>Mode</span><span>{l1}</span><span>{l2}</span></div>
-    {files.flatMap(file => file.rows.map(row => <div key={file.path + row.line}><span className="n">{row.line}</span><span className="r" title={files.length > 1 ? file.path : undefined}>{row.variable}</span><span>{rowMode(system, row)}</span>
+    {files.flatMap(file => file.rows.map(row => <div key={file.path + row.line}><span className="n">{row.line}</span><span className="r" title={files.length > 1 ? file.path : undefined}>{row.variable}<small className="pm">{rowMode(system, row)}</small></span><span>{rowMode(system, row)}</span>
       <span className="o" title={row.now}><u>{row.now}</u></span><span title={row.after}><u>{row.after}</u></span></div>))}</div>
 }
 function WriteBackRows({ workspace, proposal, files }: { workspace: Workspace; proposal: Proposal; files: WriteBacks }) {
@@ -264,7 +264,7 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const code = proposal.changes.filter(c => c.kind === 'code')
   const sheet = code[0], files = code.slice(1)
   const lines = sheet?.kind === 'code' && sheet.value ? sheet.value.edits.reduce((n, e) => n + e.after.split('\n').length - e.before.split('\n').length, 0) : 0
-  const classes = o.roles.reduce((n, r) => n + r.classes, 0)
+  const classes = o.roles.reduce((n, r) => n + r.classes, 0) + (o.merged ?? []).reduce((n, m) => n + m.classes, 0)
   const kept = o.kept ?? []
   // "version 2 · 32 colors" (sc-std-change): the version this change makes or made, and the colors the system holds with it
   const tracked = workspace?.proposals ?? []
@@ -282,7 +282,7 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const edits = shown?.kind === 'code' && shown.value ? shown.value.edits : []
   // The class as the code writes it: border-gray-300 on a border, no prefix when it is used as several (test round 9, Mo: the row
   // said text-gray-300 while the lines were borders)
-  const role = o.roles[0], prefixes = new Set(role ? others.flatMap(editsOf).flatMap(e => [...e.before.matchAll(new RegExp('(?<![\\w-])(' + utility + '-)' + role.value.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'g'))].map(m => m[1])) : [])
+  const role = o.roles[0] ?? (o.merged?.[0] && { value: o.merged[0].value, name: o.merged[0].into }), prefixes = new Set(role ? others.flatMap(editsOf).flatMap(e => [...e.before.matchAll(new RegExp('(?<![\\w-])(' + utility + '-)' + role.value.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'g'))].map(m => m[1])) : [])
   const prefix = prefixes.size === 1 ? [...prefixes][0] : ''
   const swapped = role ? prefix + role.value + ' → ' + prefix + role.name : ''
   return <div className={cx('std', clean && 'clean')}>
@@ -330,7 +330,7 @@ function FileRows({ rows }: { rows: { key: string; icon: string; name: string; w
  *  than one color, or a question, reads as Declar's own colors change. */
 export function ColorRolesAgent({ proposal, applied, modes, why }: { proposal: Proposal; applied: boolean; modes: string[]; why: ReactNode }) {
   const o = proposal.origin as ColorRoles
-  if (o.roles.length !== 1 || o.questions.length) return <>{why}<ColorRolesBody proposal={proposal} applied={applied} agent /></>
+  if (o.roles.length !== 1 || o.questions.length || o.merged?.length) return <>{why}<ColorRolesBody proposal={proposal} applied={applied} agent /></>
   const r = o.roles[0]
   const code = proposal.changes.filter(c => c.kind === 'code')
   const files = code.length - 1

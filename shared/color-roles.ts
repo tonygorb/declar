@@ -17,7 +17,7 @@ export type SizeRole = { name: string; value: string; px: string; classes: numbe
 /** D124: copies of one look, merged onto the app's own component; places is how many copies the change replaces */
 export type CopyGroup = { title: string; where: string; into: string; places: number }
 export type ComponentEdit = { path: string; what: string; unit: string }
-export type ColorRoles = { kind: 'color-roles'; thread?: string; roles: ColorRole[]; questions: ColorQuestion[]; stay: string[]; kept?: string[]
+export type ColorRoles = { kind: 'color-roles'; thread?: string; roles: ColorRole[]; /** Classes that read a token of another shade, as the person asked: these places change on screen */ merged?: { value: string; into: string; classes: number }[]; questions: ColorQuestion[]; stay: string[]; kept?: string[]
   /** D124 Clean up: text sizes named, copies merged, and what was left alone, in the agent's words */ sizes?: SizeRole[]; copies?: CopyGroup[]; components?: ComponentEdit[]; note?: string
   /** An outside agent's draft (D119, sc-agent-draft): who, and the calls it made before proposing */ agent?: string; calls?: string[] }
 export type Source = { path: string; text: string }
@@ -63,7 +63,7 @@ export type CleanupInput = {
   component?: { path: string; what: string; unit: string; edits: Omit<CodeEdit, 'path'>[] }[]
   note?: string
 }
-export function colorRolesDraft(input: { names: { value: string; name: string }[]; questions: ColorQuestion[]; title?: string; why?: string } & CleanupInput, colors: CodeValue[], sources: Source[], stylesheet: Source, modes: string[], taken: (name: string) => boolean): { draft: Draft; origin: ColorRoles } {
+export function colorRolesDraft(input: { names: { value: string; name: string }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; title?: string; why?: string } & CleanupInput, colors: CodeValue[], sources: Source[], stylesheet: Source, modes: string[], taken: (name: string) => boolean, isColor: (name: string) => boolean = () => false): { draft: Draft; origin: ColorRoles } {
   const byKey = new Map(colors.map(c => [c.key, c]))
   const typedIn = input.typed ?? [], sizesIn = input.sizes ?? [], copiesIn = input.copies ?? []
   const seen = new Set<string>()
@@ -80,6 +80,15 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
     if (color.uses < 3 && !input.title) throw new Error(value + ' is used ' + color.uses + (color.uses === 1 ? ' time' : ' times') + ': a color used once or twice stays a class.')
     named(name)
     if (input.names.filter(n => n.value === value).length > 1) throw new Error(value + ' has two names. Give it one, or ask the person.')
+  }
+  // Two shades made one, or a last stray class pointed at the brand, when the person asks for it (test round 9: Dana's grays, Theo's
+  // and Priya's login button): the class reads a token that holds another color, so it changes on screen and the change says so
+  const mergeIn = input.merge ?? []
+  for (const { value, into } of mergeIn) {
+    if (!byKey.has(value)) throw new Error(value + ' isn’t a color your classes use outside the system.')
+    if (input.names.some(n => n.value === value)) throw new Error(value + ' has a name in this change already. Name it or merge it, not both.')
+    if (!input.names.some(n => n.name === into) && !isColor(into)) throw new Error(into + ' isn’t a color token. Merge into a token the system has, or one this change names.')
+    if (!input.title || !input.why) throw new Error('A merge changes colors on screen: give a title and a why that say which color becomes which.')
   }
   // D124: what the code writes by hand, read the way the swaps below read it
   const own = sources.filter(source => source.path !== stylesheet.path)
@@ -105,11 +114,11 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
     if (/^#/.test(q.value) && count(hexIn(hexOf(q.value)), own)) continue
     throw new Error(q.value + ' isn’t a color in the code only.')
   }
-  if (!input.names.length && !typedIn.length && !sizesIn.length && !copiesIn.length) throw new Error('Name at least one color.')
+  if (!input.names.length && !mergeIn.length && !typedIn.length && !sizesIn.length && !copiesIn.length) throw new Error('Name at least one color.')
   const roles: ColorRole[] = input.names.map(({ value, name }) => ({ name, value, uses: usesText(byKey.get(value)!.kinds), classes: byKey.get(value)!.uses, css: byKey.get(value)!.value }))
   const asked = new Set(input.questions.map(q => q.value)), namedValues = new Set(input.names.map(n => n.value))
   // Only a color used once or twice stays a class by the rule; one this change doesn't name is just left for later
-  const stay = colors.filter(c => !asked.has(c.key) && !namedValues.has(c.key) && c.uses < 3).map(c => c.key)
+  const stay = colors.filter(c => !asked.has(c.key) && !namedValues.has(c.key) && !mergeIn.some(m => m.value === c.key) && c.uses < 3).map(c => c.key)
   // Tokens: the exact value, the same in every mode (nothing moves on screen)
   const changes: Change[] = []
   const colorToken = (name: string, css: string, description: string) => {
@@ -158,7 +167,7 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
       throw new Error(e.path + ' line ' + e.line + ': a copy’s edit only swaps the copy for <' + tag + '>, in no more lines than the copy.')
   }
   // The swaps: every class that writes a named color or size, and every typed-out color in a class or a quoted string
-  const names = new Map(roles.map(r => [r.value, r.name]))
+  const names = new Map([...roles.map(r => [r.value, r.name] as const), ...mergeIn.map(m => [m.value, cssName(m.into).slice(2)] as const)])
   const swap = names.size ? new RegExp('(?<![\\w-])((?:[\\w-]+:)*' + utility + ')-(' + [...names.keys()].sort((a, b) => b.length - a.length).map(v => v.replace(/-/g, '\\-')).join('|') + ')(\\/\\d+)?(?![\\w-])', 'g') : undefined
   const swapLine = (text: string, path: string) => {
     let out = swap && markup.test(path) ? text.replace(swap, (_, prefix: string, value: string, alpha = '') => prefix + '-' + names.get(value) + alpha) : text
@@ -193,5 +202,5 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
       + (input.questions.length ? ' ' + input.questions.length + (input.questions.length === 1 ? ' question' : ' questions') + ' before it can be applied.' : '')
   const questions = input.questions.map(q => ({ ...q, ...(byKey.get(q.value) ? { css: byKey.get(q.value)!.value } : /^#/.test(q.value) ? { css: hexOf(q.value) } : {}) }))
   return { draft: { title: input.title?.trim() || (cleanup ? 'Clean up the code' : 'Colors as tokens'), rationale: input.why?.trim() || rationale, changes },
-    origin: { kind: 'color-roles', roles: [...roles, ...typedRoles], questions, stay, ...(cleanup ? { sizes, copies, components: (input.component ?? []).map(({ path, what, unit }) => ({ path, what, unit })), ...(input.note?.trim() ? { note: input.note.trim() } : {}) } : {}) } }
+    origin: { kind: 'color-roles', roles: [...roles, ...typedRoles], ...(mergeIn.length ? { merged: mergeIn.map(m => ({ ...m, classes: byKey.get(m.value)!.uses })) } : {}), questions, stay, ...(cleanup ? { sizes, copies, components: (input.component ?? []).map(({ path, what, unit }) => ({ path, what, unit })), ...(input.note?.trim() ? { note: input.note.trim() } : {}) } : {}) } }
 }

@@ -298,6 +298,10 @@ function ColorOverview(p: AreaProps) {
   const timer = useRef<number>(0)
   const grab = (key: string, text: string) => { copy(text); setCopied(key); clearTimeout(timer.current); timer.current = window.setTimeout(() => setCopied(''), 1200) }
   const swatch = ([key, token]: Entry) => {
+    // A mode whose value couldn't be read has no color to show: it drew the first mode's, a brand that isn't there (test round 9, Rosa)
+    const missing = keptModesOf(system, key)?.modes, gone = (m: string) => !!missing && Object.hasOwn(missing, m)
+    if (gone(mode)) return <div className="csw" key={key}><span className="t1 gone" title={'Kept as written · ' + keptModesOf(system, key)!.reason} />
+      <div className="cm"><div><b title={key}>{token.name ?? key}</b><small title={keptText(missing![mode])}>Kept as written</small></div></div></div>
     const color = css(system, key, mode || undefined)
     const raw = valueIn(token, mode || undefined)
     const text = hex(tokenValue(token, mode || undefined))
@@ -307,7 +311,7 @@ function ColorOverview(p: AreaProps) {
         <span className="cp"><span className="go"><Icon name="copy" size={12} />{text}</span><span className="ok"><Icon name="check" size={12} />Copied</span></span></button>
       <div className="cm"><div><b title={key}>{token.name ?? key}</b>{isAlias(raw) ? <small>→ {system.tokens[raw.slice(1, -1)]?.name ?? raw.slice(1, -1)}</small> : <small className="v" onClick={() => grab(key, text)}>{text}</small>}
         {!!changed && changed.length > 0 && <span className="pd"><Icon name="circle-dashed" size={12} />Pending in {changed.join(', ')}</span>}</div>
-        {modes.length > 1 && <span className="ms">{modes.map(m => <i key={m} className={m === mode ? 'on' : ''} title={m} style={{ background: css(system, key, m) }} />)}</span>}</div>
+        {modes.length > 1 && <span className="ms">{modes.map(m => <i key={m} className={m === mode ? 'on' : ''} title={m} style={gone(m) ? { background: 'none', boxShadow: 'inset 0 0 0 1px var(--ink-4)' } : { background: css(system, key, m) }} />)}</span>}</div>
     </div>
   }
   // sc-library-color-tailwind: an imported system with no modes says so ("288 tokens · no modes")

@@ -8,7 +8,7 @@ import type { GithubSetup } from '../../server/gh.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Brand, Icon } from './icons.tsx'
-import { plural } from './model.ts'
+import { plural, version } from './model.ts'
 import { cx, Dialog, Popover } from './shell.tsx'
 import { Banner } from './states.tsx'
 import { changesApi } from './changes.tsx'
@@ -165,7 +165,7 @@ function NewRepo({ workspace, preview, thread, close, done, reload }: { workspac
       <span className="oi"><Icon name={icon} size={18} /></span><div><b>{title}</b><small>{line}</small></div><span className="rd" /></button>
   return <Dialog title="Publish to GitHub" icon="git-pull-request" close={close} width={520}
     lede={preview.newRepo!.app ? workspace.repo.name + ' has no GitHub remote yet. Declar creates the repo with your GitHub sign-in, pushes main, then opens the pull request.'
-      : workspace.repo.name + ' isn’t on GitHub yet. Declar creates the repo with your GitHub sign-in, then pushes version 1.'}>
+      : workspace.repo.name + ' isn’t on GitHub yet. Declar creates the repo with your GitHub sign-in, then pushes version ' + version(workspace) + '.'}>
     <div className="dlab">New repository</div>
     {editing ? <div className="repo nrepo" style={{ position: 'relative' }}><span className="oi"><Brand name="github" size={18} /></span>
       <button className={cx('d-btn on-window', menu && 'is-press')} aria-label="Owner" aria-expanded={menu} onClick={() => setMenu(!menu)}>{owner}<Icon name="caret-down" size={12} /></button>

@@ -155,14 +155,14 @@ export function stylesheetOf(repo: Repo, files: { path: string; text: string }[]
 }
 
 /** "Make tokens from them" (sc-std-change): the agent's role names as one change, or that change revised (same id) */
-export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string } & CleanupInput, author: string, calls?: string[]) {
+export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string } & CleanupInput, author: string, calls?: string[]) {
   const files = sources(repo)
   const read = standardOf(repo)
   const colors = read.parts.find(p => p.part === 'Color')!.groups.flatMap(g => g.values)
   const stylesheet = stylesheetOf(repo, files)
   if (!stylesheet) throw new Error('The app has no stylesheet with :root to add tokens to.')
   const { system, revision } = readSystem(repo)
-  const { draft, origin } = colorRolesDraft(input, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name])
+  const { draft, origin } = colorRolesDraft(input, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name], name => system.tokens[name]?.type === 'color')
   const kept = [...new Set(input.keep ?? [])]
   // An outside agent's draft keeps the calls it made, as every agent draft does (sc-agent-draft)
   const full = { ...origin, ...(kept.length ? { kept } : {}), ...(calls ? { agent: author, calls } : {}) }

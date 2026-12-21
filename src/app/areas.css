@@ -524,3 +524,5 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 /* D118 sc-std-components: where the components came from, and a tile no captured screen shows */
 .cjson { font: var(--type-body); color: var(--ink-2); margin: 0 0 var(--space-6); }
 .ctile .stage .none { font: var(--type-label); color: var(--ink-3); }
+/* A mode whose value Declar couldn’t read shows no color */
+.csw .t1.gone { cursor: default; background: none; }
