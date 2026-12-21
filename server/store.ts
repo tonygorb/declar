@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { resolveSecond } from '../shared/second.ts'
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -457,11 +458,19 @@ export function updateProposal(repo: Repo, id: string, revise: (item: Proposal) 
 }
 export const proposalsOf = proposals
 
-export function decideProposal(repo: Repo, id: string, decision: 'apply' | 'reject') {
+export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject') {
   withLock(area(repo, 'system.lock'), () => {
     const source = workspace(repo)
     const item = source.proposals.find(p => p.id === id)
     if (!item || item.status !== 'pending') throw new Error('This proposal has already been reviewed or removed.')
+    // D126 K2 (sc-d126-k2-second-start): a second system applies as picked; Keep sets the new one aside, rejected
+    const second = item.origin?.kind === 'references' ? item.origin.second : undefined
+    if (asked === 'apply' && second && !second.pick) throw new Error('Choose one first: keep yours, replace it, or merge.')
+    const decision = asked === 'apply' && second?.pick === 'keep' ? 'reject' : asked
+    if (decision === 'apply' && second?.pick && second.pick !== 'keep') {
+      item.changes = resolveSecond(source.system, item.changes, second.pick)
+      item.before = beforeOf(source.system, item.changes)
+    }
     item.decided = new Date().toISOString()
     if (item.outside) {
       // An edit made outside Declar (fix 2): Apply approves the file as it was edited; Reject writes the approved one back

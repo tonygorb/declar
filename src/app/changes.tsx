@@ -9,6 +9,7 @@ import { changesLine, describe, failRange, stageOf, surfacesLine, statusOf, reve
 import type { Change, Proposal, Token } from '../../shared/system.ts'
 import type { ColorRoles } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
+import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
 import { request } from '../api.ts'
 import { diffRows } from './check.tsx'
 import { Icon } from './icons.tsx'
@@ -292,10 +293,11 @@ export function ColorRolesAgent({ proposal, applied, modes, why }: { proposal: P
 }
 
 // ---------- The change page: one page for every state (D042)
-export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, checks, you, fromCheck }: {
+export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, onPicked, checks, you, fromCheck }: {
   /** A fix for a Check finding (sc-check-readable-change): the line names what it changes, "1 token · by Declar" */ fromCheck?: boolean
   workspace: Workspace; /** The person's own name (Settings): a change they made reads "by you", as change-applied draws it */ you?: string; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo: () => Promise<void>; onRevert: () => Promise<void>; onRedraft: () => void; checks?: string
   /** On a phone, an applied change's bar holds Revert and Publish (sc-phone-change-applied), the page bar having no Publish */ onPublish?: () => void
+  /** D126 K2: the pick on a second system was saved */ onPicked?: (next: Workspace) => void
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -312,8 +314,10 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const removes = proposal.changes.length > 0 && proposal.changes.every(c => (c.kind === 'token' || c.kind === 'unread') && c.value === null)
   // D118: a colors change with questions waits for the answers (sc-std-change: Apply off, "Answer the 3 questions first")
   const asks = proposal.origin?.kind === 'color-roles' && proposal.status === 'pending' ? proposal.origin.questions.length : 0
-  const off = stale || asks > 0
-  const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button></>
+  // D126 K2: a second system waits for a pick (sc-d126-k2-second-start: Apply off, "choose one before you can apply")
+  const second = proposal.status === 'pending' && proposal.origin?.kind === 'references' ? proposal.origin.second : undefined
+  const off = stale || asks > 0 || (!!second && !second.pick)
+  const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : second && !second.pick ? 'Choose one first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button></>
     // Published: the pull request is one click away, where the person's reviewer sees it (journey sims round 2: "PR #1" was plain text)
     : applied ? (proposal.published?.state === 'merged' && !proposal.published.url ? undefined : <>{proposal.published?.url && <a className="d-btn" href={proposal.published.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a>}
       {proposal.published?.state === 'merged' || undone ? null : <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>}</>)
@@ -330,7 +334,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const line = undone ? <><span className="d-status">Reverted</span><span className="dim">&nbsp;{st.label.replace(/^Reverted ?/, '')} by </span>
     <a className="rv-l" href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: undone.id })}>{undone.title}</a>
     {versionOf(workspace.proposals, proposal.id) ? <span className="dim">&nbsp;· was version {versionOf(workspace.proposals, proposal.id)}</span> : null}</>
-    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', when, asks ? plural(asks, 'question') + ' before you can apply' : '', ''].filter(Boolean).join(' · ')}</span></>
+    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', when, asks ? plural(asks, 'question') + ' before you can apply' : '', second && !second.pick ? 'choose one before you can apply' : ''].filter(Boolean).join(' · ')}</span></>
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
   // A change that edits the app's stylesheet shows its lines instead (sc-reach-apply-css draws no Now/After)
   const stage = useMemo(() => scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
@@ -345,7 +349,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       {/* Under the actions that failed, not below a long list of tokens (journey sims round 2, Kai: Revert's error was off screen) */}
       {error && <p className="d-err" role="alert" style={{ marginBottom: 16 }}>{error}</p>}
       {stale && <StaleBanner onRedraft={onRedraft} />}
-      {proposal.origin?.kind === 'color-roles' ? <ColorRolesBody proposal={proposal} applied={applied} workspace={workspace} /> : <>
+      {second ? <SecondBody workspace={workspace} proposal={proposal} second={second} onPicked={onPicked} /> : proposal.origin?.kind === 'color-roles' ? <ColorRolesBody proposal={proposal} applied={applied} workspace={workspace} /> : <>
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new
           mode's too, its row saying what it starts as a copy of (sc-change-new-mode) */}
@@ -479,4 +483,33 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
         : proposal.status === 'pending' ? <span className={cx('d-status', st.cls)}>{st.label}</span> : <button className={cx('d-status', st.cls)} onClick={onReview} style={{ background: 'none' }}>{st.label}</button>}
     </div>
   </div>
+}
+
+// ---------- D126 K2 (sc-d126-k2-second-start): yours and the new one side by side, then the pick Apply waits for
+function SecondBody({ workspace, proposal, second, onPicked }: { workspace: Workspace; proposal: Proposal; second: NonNullable<Extract<Proposal['origin'], { kind: 'references' }>['second']>; onPicked?: (next: Workspace) => void }) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const mine = sideOf(workspace.system), next = useMemo(() => sideOf(draftedSystem(workspace.system, proposal.changes)), [workspace.system, proposal.changes])
+  const adds = useMemo(() => newTokens(workspace.system, proposal.changes).length, [workspace.system, proposal.changes])
+  const first = workspace.proposals.filter(p => p.status === 'applied').sort((a, b) => (a.decided ?? a.created).localeCompare(b.decided ?? b.created))[0]
+  const how = first?.title === 'Import the styles in this repo' ? 'imported from code' : first?.origin?.kind === 'figma' ? 'imported from Figma' : first?.origin?.kind === 'references' ? 'started from references' : ''
+  const side = (title: string, sub: string, s: ReturnType<typeof sideOf>) => <div className="k2c"><div className="k2h"><b>{title}</b><small>{sub}</small></div>
+    <div className="k2r"><div><span>Colors</span><b>{s.colors}</b></div><div><span>Themes</span><b>{s.themes}{s.themeNames ? ' · ' + s.themeNames : ''}</b></div><div><span>Text styles</span><b>{s.textStyles}</b></div><div><span>Radius</span><b>{s.radius}</b></div></div></div>
+  const pick = async (value: SecondPick) => {
+    setBusy(true); setError('')
+    try { onPicked?.(await request<Workspace>('/api/workspace/' + workspace.repo.id + '/second-pick', { id: proposal.id, pick: value })) } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+  }
+  const options: [SecondPick, string, string][] = [
+    ['keep', 'Keep yours', 'Nothing changes. The new one is set aside, and stays in Changes as rejected.'],
+    ['replace', 'Replace with the new one', 'Your ' + plural(mine.colors, 'color') + ' become ' + next.colors + ' and your ' + plural(mine.themes, 'theme') + ' become ' + next.themes + '.'],
+    ['merge', 'Merge', 'Adds the ' + plural(adds, 'token') + ' yours doesn’t have. Keeps your ' + plural(mine.themes, 'theme') + ' and every value you have.']]
+  return <>
+    <p className="k2l">{workspace.repo.name} has a system already. The one from {second.lead} would change it, so Declar drafted a choice instead of merging the two on its own.</p>
+    <h2 className="ovs">Side by side</h2>
+    <div className="k2">{side('Yours now', ['version ' + version(workspace), how].filter(Boolean).join(' · '), mine)}{side('From references', second.from, next)}</div>
+    <h2 className="ovs">Choose one</h2>
+    <div className="k2os" role="radiogroup" aria-label="Choose one">{options.map(([value, title, text]) =>
+      <button key={value} role="radio" aria-checked={second.pick === value} disabled={busy} className={cx('k2o', second.pick === value && 'on')} onClick={() => void pick(value)}>
+        <span className="d-radio" /><span><b>{title}</b><small>{text}</small></span></button>)}</div>
+    {error && <p className="d-err" role="alert">{error}</p>}
+  </>
 }

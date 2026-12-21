@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { fromReference, refusedLine, revisionAsk, withoutRefusals, type RevisionAsk } from '../shared/revision.ts'
-import type { Change } from '../shared/system.ts'
+import type { Change, Proposal } from '../shared/system.ts'
 /** A references draft's next steps */
 const draftNexts = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }]
 import { applyChanges, exportSystem, searchSystem, section, tidyDraft, type EntryKind, type ReferenceColors } from '../shared/system.ts'
@@ -586,7 +586,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   // Another agent picked mid-conversation keeps the conversation (usability review-2ac90be, 5: switching hid the history): the
   // thread takes the new agent and drops the old one's session, so the new agent gets the recent conversation as data
   if (existing) switchAgent(existing, input.provider)
-  const thread: Thread = existing || { id: randomUUID(), title: input.text.slice(0, 54), provider: input.provider, created: new Date().toISOString(), messages: [], ...(input.described && !input.references ? { kind: 'described' as const } : {}), ...(input.references ? { kind: 'references' as const, references: input.references } : {}) }
+  const thread: Thread = existing || { id: randomUUID(), title: input.text.slice(0, 54), provider: input.provider, created: new Date().toISOString(), messages: [], ...(input.described && !input.references ? { kind: 'described' as const } : {}), ...(input.references && Object.keys(source.system.tokens).length ? { second: true as const } : {}), ...(input.references ? { kind: 'references' as const, references: input.references } : {}) }
   const id = repo.id + ':' + thread.id
   if (runs.has(id)) throw new Error('This thread already has a running turn.')
   const controller = new AbortController()
@@ -734,7 +734,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         }
         if (references) {
           for (const earlier of thread.messages.flatMap(message => message.proposals ?? [])) { try { decideProposal(repo, earlier, 'reject') } catch { /* Already reviewed. */ } }
-          try { updateProposal(repo, event.id, item => ({ ...item, changes: tidyDraft(item.changes, referenceNames, (facts ?? []) as ReferenceColors[]), origin: { kind: 'references', thread: thread.id } })) } catch { /* Not pending any more. */ }
+          // D126 K2: on a project that has a system, the draft is a choice, never a silent merge (sc-d126-k2-second-start)
+          const second = thread.second ? secondFrom(thread.references ?? []) : undefined
+          try { updateProposal(repo, event.id, item => ({ ...item, changes: tidyDraft(item.changes, referenceNames, (facts ?? []) as ReferenceColors[]), origin: { kind: 'references', thread: thread.id, ...(second ? { second } : {}) }, ...(second ? { title: 'A second system' } : {}) })) } catch { /* Not pending any more. */ }
         }
         // Drafted on main's lines: applying it moves this copy to main first (D114)
         if (onMain) try { updateProposal(repo, event.id, item => ({ ...item, main: onMain.upstream })) } catch { /* Reviewed meanwhile. */ }
@@ -773,7 +775,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       // The draft counts only the references it was drafted from: a link Declar couldn't read isn't one (sc-references-unread-draft)
       // A revision from a link sent in the chat counts it too (sc-references-chat-link)
       const read = (facts ?? []).filter(fact => !String((fact as { note?: string }).note ?? '').startsWith('Declar could not read')).length
-      if (draft && (!revised || addedLinks.length) && read) try { updateProposal(repo, draft.id, item => ({ ...item, title: 'Draft from ' + read + (read === 1 ? ' reference' : ' references') })) } catch { /* Reviewed meanwhile. */ }
+      if (draft && (!revised || addedLinks.length) && read && !secondOf(draft)) try { updateProposal(repo, draft.id, item => ({ ...item, title: 'Draft from ' + read + (read === 1 ? ' reference' : ' references') })) } catch { /* Reviewed meanwhile. */ }
       // After a revision, the real counts before and after; the agent's own words about contrast don't decide (b1-redo-return)
       try {
         const base = readSystem(repo).system
@@ -787,11 +789,14 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       // questions 16 Dec 16:05)
       else if (!revised && !(facts ?? []).some(fact => ((fact as { fonts?: unknown[] }).fonts ?? []).length)) answer.text = answer.text.trimEnd() + ' ' + noFontLine(thread.references ?? [])
     }
+    // D126 K2: a second system is answered as sc-d126-k2-second-start draws it, with no Apply below: the page asks for a pick
+    const second = references && answer.proposals.length ? proposalsOf(repo).find(item => item.id === answer.proposals[answer.proposals.length - 1]) : undefined
+    if (second && secondOf(second) && second.status === 'pending') answer.text = repo.name + ' already has a system, so the new one doesn’t merge into it on its own. They’re side by side on the right.\n\nKeep yours, replace it with the new one, or merge: add what’s new and keep everything you have.'
     // A redo answers once (usability redo-c7cc929, a): the words after its last tool call; what it wrote while working is dropped
     if (redoing && worked && answer.text.slice(worked).trim()) answer.text = answer.text.slice(worked).trim()
     if (redoing && !signal.aborted) await finishRedo(repo, redoing.id, answer, emit, signal)
     if (answer.proposals.length && revised && !redoing) answer.next = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }]
-    else if (references && answer.proposals.length) answer.next = draftNexts
+    else if (references && answer.proposals.length && !(second && secondOf(second))) answer.next = draftNexts
     // A first-run brief's draft reads as a references draft does (sc-first-run-typed-draft): its own title, Apply and the redos
     else if (cleanup && answer.proposals.length) {
       let findings = 0
@@ -856,3 +861,12 @@ export function linksIn(text: string): string[] {
   }
   return out
 }
+
+/** D126 K2: what a second system is from, as its page names it: "primer.style · 2 screenshots"; and the one the lede names */
+export function secondFrom(references: Reference[]) {
+  const links = [...new Set(references.filter(item => item.kind === 'link').map(label))]
+  const images = references.filter(item => item.kind === 'image').length, pdfs = references.filter(item => item.kind === 'pdf').length
+  const from = [...links, images ? images + (images === 1 ? ' screenshot' : ' screenshots') : '', pdfs ? pdfs + (pdfs === 1 ? ' PDF' : ' PDFs') : ''].filter(Boolean).join(' · ')
+  return { from: from || 'your references', lead: links[0] ?? (references[0] ? label(references[0]) : 'your references') }
+}
+const secondOf = (item: Proposal) => item.origin?.kind === 'references' ? item.origin.second : undefined

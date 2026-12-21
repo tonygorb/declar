@@ -130,6 +130,34 @@ try {
     const left = execFileSync(process.execPath, ['--input-type=module', '-e', `import { readFileSync } from 'node:fs'; import { check } from '${root}shared/check.ts'; console.log(JSON.stringify(check(JSON.parse(readFileSync(${JSON.stringify(file)}, 'utf8')), []).findings.map(f => f.area + ': ' + f.title)))`], { encoding: 'utf8' })
     expect(!/Typography/.test(left), 'A fresh type scale: Check still finds ' + left.trim())
     await page.close()
+    // ---------- D126 K2 (sc-d126-k2-second-start): references again on the project that now has a system: a choice, side by
+    // side, Apply off until one is picked; Merge adds only the tokens the system doesn't have
+    // The project the first start made: references again on it, as the composer's first turn sends them
+    const made = (await (await fetch(url + '/api/projects')).json())[0], id = made?.id, name = made?.path.split('/').pop()
+    const sent = await fetch(url + '/api/workspace/' + id + '/compose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: 'claude', text: 'Start from openai.com/codex.', references: [{ kind: 'link', url: 'openai.com/codex' }] }) })
+    const streamed = await sent.text()
+    const reply = streamed.split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(event => event.type === 'delta' || event.type === 'done').map(event => event.text ?? event.answer?.text ?? '').join('')
+    const again = await open(url)
+    await again.goto(url + '/#/p/' + id + '/overview'); await again.waitForTimeout(1200); await conversation(again)
+    const shown = await thread(again)
+    expect(new RegExp(name + ' already has a system, so').test(shown) && /already has a system, so the new one doesn’t merge into it on its own\. They’re side by side on the right\.\s+Keep yours, replace it with the new one, or merge: add what’s new and keep everything you have\./.test(shown), 'sc-d126-k2-second-start: the reply reads ' + JSON.stringify(shown.slice(-300) || reply.slice(-300)))
+    expect(!(await again.locator('.d-thread').getByRole('button', { name: 'Apply' }).count()), 'sc-d126-k2-second-start: the reply offers Apply before a pick')
+    const second = (await (await fetch(url + '/api/workspace/' + id)).json()).proposals.find(p => p.status === 'pending')
+    await again.goto(url + '/#/p/' + id + '/changes/all/' + second.id); await again.waitForTimeout(1200)
+    const k2 = (await pageText(again)).replace(/\s+/g, ' ')
+    expect(/A second system/.test(k2) && /Pending · by Declar, [^·]+ · choose one before you can apply/.test(k2), 'sc-d126-k2-second-start: the head reads ' + JSON.stringify(k2.slice(0, 200)))
+    expect(k2.includes(name + ' has a system already.') && /has a system already\. The one from openai\.com\/codex would change it, so Declar drafted a choice instead of merging the two on its own\./.test(k2), 'sc-d126-k2-second-start: the lede reads ' + JSON.stringify(k2.slice(0, 400)))
+    expect(/Side by side Yours now version \d+ · started from references Colors \d+ Themes \d+/.test(k2) && /From references openai\.com\/codex Colors \d+ Themes \d+/.test(k2), 'sc-d126-k2-second-start: the sides read ' + JSON.stringify(k2))
+    expect(/Choose one Keep yours Nothing changes\. The new one is set aside, and stays in Changes as rejected\. Replace with the new one Your \d+ colors? become \d+ and your \d+ themes? become \d+\. Merge Adds the \d+ tokens? yours doesn’t have\. Keeps your \d+ themes? and every value you have\./.test(k2), 'sc-d126-k2-second-start: the options read ' + JSON.stringify(k2))
+    const applyBtn = again.locator('main').getByRole('button', { name: 'Apply change' })
+    expect(await applyBtn.getAttribute('aria-disabled') === 'true', 'sc-d126-k2-second-start: Apply is on before a pick')
+    const before = (await (await fetch(url + '/api/workspace/' + id)).json()).system, had = Object.keys(before.tokens)
+    await again.getByRole('radio', { name: /^Merge/ }).click(); await again.waitForTimeout(800)
+    expect(await again.getByRole('radio', { name: /^Merge/ }).getAttribute('aria-checked') === 'true' && await applyBtn.getAttribute('aria-disabled') !== 'true', 'sc-d126-k2-second-start: Merge picked doesn’t turn Apply on')
+    await applyBtn.click(); await again.waitForTimeout(1500)
+    const after = (await (await fetch(url + '/api/workspace/' + id)).json()).system
+    expect(had.every(key => JSON.stringify(after.tokens[key]) === JSON.stringify(before.tokens[key])) && (after.modes ?? []).join() === (before.modes ?? []).join() && Object.keys(after.tokens).length >= had.length, 'Merge: a token, value or theme of yours changed')
+    await again.close()
   }
   // ---------- A link Declar can't read (sc-references-unread-working, -unread-draft)
   {
