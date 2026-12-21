@@ -23,7 +23,7 @@ import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
 import { aliasChains, pagePath, withAliases } from './capture.ts'
 import { componentDoc } from './props.ts'
-import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
+import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startOwn, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { baselineFile, baselineFindings, headCommit, nameOf, readReview, reviewOf, sinceCapture } from './review.ts'
 import { changePrompt, changesSince, changeText, crop, diffBox, readPng, readSaid, type Compare, type Said } from './compare.ts'
 import { textTurn } from './composer.ts'
@@ -630,7 +630,7 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
     return true
   }, error => { failed(install, error); return false })
   void installed().then(ok => { if (ok) void runningApp(repo).then(found => found ? already(found, 'Found the app already running') : start(), () => start()) })
-  const start = () => startApp(repo, dev!, abort.signal).then(app => {
+  const start = () => startOwn(repo, dev!, abort.signal).then(app => {
     const job = active.get(repo.id)
     if (!job || abort.signal.aborted) { app.stop(); return }
     job.app = app
@@ -642,8 +642,8 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
     return capture(repo, abort.signal)
   }, async error => {
     // The port was taken: when what holds it answers, it's most likely this app, started before
-    const held = await heldPort((error as Error).message)
-    if (held) return already(held, 'Found the app already running')
+    const held = await heldPort(repo, (error as Error).message)
+    if (held && 'url' in held) return already(held.url, 'Found the app already running')
     failed(dev!.command, error as Error)
   })
   return run
@@ -851,7 +851,7 @@ export function retryCapture(repo: Repo, id: string) {
   save(repo, { ...current, status: 'capturing', ...(current.finished ? { started: new Date(Date.now() - took).toISOString() } : {}) })
   const dev = devScript(repo, run.script)
   const started = run.steps.some(step => step.text.startsWith('Started '))
-  if (started && dev) void startApp(repo, dev, abort.signal).then(app => {
+  if (started && dev) void startOwn(repo, dev, abort.signal).then(app => {
     active.get(repo.id)!.app = app
     save(repo, { ...importRun(repo)!, url: app.url })
     return capture(repo, abort.signal, id)

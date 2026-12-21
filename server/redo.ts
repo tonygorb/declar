@@ -4,13 +4,12 @@
 // port, the app's own node_modules linked, never written to) and the screen is back In review with Approve and apply. When the
 // agent can't run or drafts nothing, the screen stays Rejected with the reason and the conversation offers Try again.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { applyChanges, modesOf, type Proposal } from '../shared/system.ts'
 import type { ChatMessage, ComposerEvent, Repo } from '../shared/workspace.ts'
-import { browser, captureDir, devScript, shoot, startApp, viewport, type Running } from './capture.ts'
+import { browser, captureDir, devScript, shoot, freePort, startApp, viewport, type Running } from './capture.ts'
 import { diffBox, readPng, type Box, type ChangedFile } from './compare.ts'
 import { formatLike } from './format.ts'
 import { importRun, pixelsOf, probeFor, update, type Capture, type ImportRun } from './adopt.ts'
@@ -54,11 +53,6 @@ export function redoReply(text: string, previewed: boolean) {
   return previewed ? reply.replace(/([^.!?])$/, '$1.') + ' I captured it in a copy of your app, so your app is unchanged until you approve.' : reply
 }
 
-const freePort = () => new Promise<number>((done, fail) => {
-  const server = createServer()
-  server.once('error', fail)
-  server.listen(0, '127.0.0.1', () => { const port = (server.address() as { port: number }).port; server.close(() => done(port)) })
-})
 
 /** The app's packages, linked one by one into the preview copy: its tools resolve as in the app, while what a dev server writes
  *  into node_modules (Vite's .vite, Next's cache) lands in the copy, never in the app's own folder */

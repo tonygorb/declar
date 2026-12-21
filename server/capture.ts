@@ -2,6 +2,7 @@
 // links on the first one, and photographs each in Light (and Dark when the system has it) with Playwright. In each
 // capture it marks what the page uses: the system's tokens (rules that read them, counted on visible elements), the
 // system's components, and values written out where a token fits (Check's findings), with where they sit on the image.
+import { createServer } from 'node:net'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -111,13 +112,26 @@ export async function runningApp(repo: Repo): Promise<string | undefined> {
   }
   return undefined
 }
-/** A port the dev script found taken: when what holds it answers like a web app, that is most likely this app, already running. */
-export async function heldPort(error: string): Promise<string | undefined> {
+/** A port the dev script found taken: this app when the process holding it runs in this repo's folder, or when no folder can be read
+ *  (no lsof). Another project's app is never captured as this one (test round 9, Tess: her pages showed another copy, still orange);
+ *  the port that is free is where this app starts instead. */
+export async function heldPort(repo: Repo, error: string): Promise<{ url: string } | { free: number } | undefined> {
   const port = /(?:EADDRINUSE :|Port )(\d{2,5})/.exec(error)?.[1]
   if (!port) return undefined
+  const holders = (await out('lsof', ['-nP', '-iTCP:' + port, '-sTCP:LISTEN', '-t']) ?? '').split('\n').filter(Boolean)
+  const folders: string[] = []
+  for (const pid of holders) { const cwd = /\nn(.+)/.exec('\n' + (await out('lsof', ['-a', '-p', pid, '-d', 'cwd', '-Fn']) ?? ''))?.[1]; if (cwd) folders.push(realpath(cwd) + '/') }
+  if (folders.length && !folders.some(folder => folder.startsWith(realpath(repo.path) + '/'))) return { free: await freePort() }
   const url = 'http://localhost:' + port + '/'
-  return await answers(url) ? url : undefined
+  return await answers(url) ? { url } : undefined
 }
+/** Starts the app; when another project holds its port, starts it on a free one, as PORT asks (Next, Remix, Nuxt and most dev servers read it) */
+export const startOwn = (repo: Repo, dev: DevScript, signal: AbortSignal) => startApp(repo, dev, signal).catch(async (error: Error) => {
+  const held = await heldPort(repo, error.message)
+  if (held && 'free' in held) return startApp(repo, dev, signal, undefined, { PORT: String(held.free) })
+  throw error
+})
+export const freePort = () => new Promise<number>((done, fail) => { const server = createServer(); server.once('error', fail); server.listen(0, '127.0.0.1', () => { const { port } = server.address() as { port: number }; server.close(() => done(port)) }) })
 async function answers(url: string) {
   try { const res = await fetch(url, { signal: AbortSignal.timeout(2500) }); return res.status < 500 && /html/i.test(res.headers.get('content-type') ?? '') } catch { return false }
 }
