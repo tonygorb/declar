@@ -883,7 +883,7 @@ export function matchNote(system: System, draft: Draft, finding: Finding) {
 /** The person's words when they pick a finding's fix: the next step they pressed */
 /** A contrast finding with no passing step on its scale goes to Declar in the conversation, the token attached (design thread,
  *  14 Dec 02:09): the person's line names the finding with its real numbers */
-export const readableAsk = (finding: Finding) => 'Make ' + finding.token + ' readable: ' + (finding.said ?? finding.title + ', ' + finding.sub.replace(/^Contrast · /, '')) + '. No step on its scale passes on every surface.'
+export const readableAsk = (finding: Finding) => 'Make ' + finding.token + (finding.pairs?.[0]?.border ? ' visible: ' : ' readable: ') + (finding.said ?? finding.title + ', ' + finding.sub.replace(/^Contrast · /, '')) + '. No step on its scale passes on every surface.'
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 
 // ---------- Fix all (D112): one change for every finding shown that has one fix; the others are left for you
