@@ -57,6 +57,14 @@ type Overlay = '' | 'project-context' | 'mac' | 'clone' | 'search' | 'account' |
 // A new page starts at the top; Back and Forward return to where that page was (12 Dec 23:50). place is the route
 // without its selected entry, so picking a row in a table doesn't move the page. Each history entry keeps a key in its state.
 const scrollers = () => [...document.querySelectorAll<HTMLElement>('.apage, :where(.page) > .body, .phone .body')]
+
+// A finding's chip in a new conversation says what it removes, not only how many: "Remove 9 tokens" and "Remove the old block"
+// meant nothing to testers who hadn't opened Check (test round 7, Nia, Sam, Jo)
+const chipOf = (f: { kind: string; area?: string; tokens?: string[]; action?: string; literal?: string }) =>
+  f.kind === 'unused' && f.tokens?.length ? 'Remove ' + (f.tokens.length === 1 ? 'unused ' + f.tokens[0] : f.tokens.length + ' unused ' + (f.area === 'Color' ? 'colors' : 'tokens'))
+  : f.kind === 'duplicate' && f.action === 'Remove the old block' ? 'Remove the duplicate theme block'
+  : (f.action ?? '') + (f.literal ? ' for ' + f.literal : '')
+
 function useScrollMemory(place: string) {
   const saved = useRef(new Map<string, number[]>())
   useEffect(() => {
@@ -696,7 +704,7 @@ function App() {
       const first = isPublic ? opening : blank ? blankTurn(workspace.system.name || workspace.repo.name, homeInfo?.standalone === false) : workspace.initialized && !blank && !lib ? opener({
         name: workspace.system.name || workspace.repo.name, version: version(workspace),
         pending: workspace.proposals.filter(item => item.status === 'pending').map(item => ({ id: item.id, title: item.title })),
-        findings: (checker.run?.findings ?? []).filter(f => f.action && !checker.pendingFix(f)).map(f => ({ id: f.id, label: f.action + (f.literal ? ' for ' + f.literal : '') })),
+        findings: (checker.run?.findings ?? []).filter(f => f.action && !checker.pendingFix(f)).map(f => ({ id: f.id, label: chipOf(f) })),
         noApp: !!homeInfo?.standalone && !homeInfo.apps.length
       }) : undefined
       const extras = turnExtras({ workspace, publish: true, onAnswer: answerQuestion, onNext: nextStep })
