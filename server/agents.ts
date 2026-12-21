@@ -87,11 +87,10 @@ export function installCommand() {
 // A pasted command's argument, quoted for the terminal it is pasted in
 const shell = (text: string) => (windows ? /^[\w@%+=:,.\/\\-]+$/ : /^[\w@%+=:,.\/-]+$/).test(text) ? text : windows ? '"' + text + '"' : "'" + text.replace(/'/g, "'\\''") + "'"
 const have = (tool: string) => !!which(tool)
-/** What an agent runs to start Declar's tools. On Windows a program can't start a .cmd by its name, so it is cmd's to run
- *  (with call, or cmd drops the quotes around a path with a space). On
- *  Linux ~/.local/bin is on PATH only on some computers; where it isn't, the agent gets the full path. */
-export const declarCommand = (platform: string = process.platform, path = commandPath(), on = startPath) => platform === 'win32' ? ['cmd', '/c', 'call', path]
-  : platform === 'linux' && !on.split(delimiter).includes(dirname(path)) ? [path] : ['declar']
+/** What an agent runs to start Declar's tools: the script's full path. A bare `declar` is found only where ~/.local/bin is on PATH,
+ *  which a new Mac's isn't, and Claude Code and Codex then start without Declar and say nothing. On Windows a program can't start
+ *  a .cmd by its name, so it is cmd's to run (with call, or cmd drops the quotes around a path with a space). */
+export const declarCommand = (platform: string = process.platform, path = commandPath()) => platform === 'win32' ? ['cmd', '/c', 'call', path] : [path]
 const declar = declarCommand(), typed = declar.map(part => shell(part)).join(' ')
 const codexHome = () => process.env.CODEX_HOME || join(homedir(), '.codex')
 // A path for a command someone pastes: ~/… when it needs no quoting, so it reads as the design draws it; quoted in full otherwise
@@ -482,7 +481,8 @@ export function connectAgent(repo: Repo | undefined, id: AgentId, toolNames: str
 }
 function connectSteps(repo: Repo | undefined, id: AgentId, spec: ReturnType<typeof specOf>, dir: string, app?: string) {
   if (!commandState().installed) installCommand()
-  // Global (D106): the agent's own command, in its user scope
+  // Global (D106): the agent's own command, in its user scope. The script's full path, as Claude Desktop's entry has: an agent opened from
+  // the Dock, or a shell without ~/.local/bin in its PATH, can't find a bare `declar` and Declar's tools never start
   if (!app || !repo) {
     if (spec.configured) { if (id === 'codex') approveReadOnly(spec.file); return }
     if (id === 'claude-code') run('claude', ['mcp', 'add', serverName, '--scope', 'user', '--', ...declar, 'mcp'], dir)

@@ -104,7 +104,9 @@ test('Declarâ€™s own conversation is not an outside agent', async () => {
 test('Claude Code and Codex get Declar in their user settings, each as its own tool writes it, and no repo is touched (D106)', () => {
   assert.equal(agents.connectAgent(repo, 'claude-code', tools).agents[0].state, 'waiting')
   const claude = JSON.parse(readFileSync(join(process.env.HOME!, '.claude.json'), 'utf8')).mcpServers.declar
-  assert.equal(claude.command, 'declar')
+  // The script's full path: an agent opened from the Dock has no ~/.local/bin in its PATH, so a bare `declar` never starts
+  const script = join(process.env.HOME!, '.local', 'bin', 'declar')
+  assert.equal(claude.command, script)
   assert.deepEqual(claude.args, ['mcp'])
   assert.equal(existsSync(join(path, '.mcp.json')), false)
   assert.equal(state('claude-code').manual, 'claude mcp add declar --scope user \\\n  -- declar mcp')
@@ -115,7 +117,7 @@ test('Claude Code and Codex get Declar in their user settings, each as its own t
   assert.equal(agents.connectAgent(repo, 'codex', tools).agents.find(a => a.id === 'codex')!.state, 'waiting')
   // Codex asks before every MCP call: Connect approves Declar's read-only tools; proposing still asks (card 17 Dec 11:52)
   const codexConfig = readFileSync(join(process.env.CODEX_HOME!, 'config.toml'), 'utf8')
-  assert.ok(codexConfig.startsWith('[mcp_servers.declar]\ncommand = "declar"\nargs = ["mcp"]\n\n[mcp_servers.declar.tools.search_system]\napproval_mode = "approve"\n'))
+  assert.ok(codexConfig.startsWith('[mcp_servers.declar]\ncommand = "' + script + '"\nargs = ["mcp"]\n\n[mcp_servers.declar.tools.search_system]\napproval_mode = "approve"\n'))
   assert.deepEqual([...codexConfig.matchAll(/\[mcp_servers\.declar\.tools\.(\w+)\]/g)].map(m => m[1]), agents.readOnlyTools)
   assert.ok(!/propose_change|revise_change|propose_token_import/.test(codexConfig))
   agents.disconnectAgent(repo, 'codex', tools)
@@ -238,7 +240,7 @@ test('OpenCode: Connect runs opencode mcp add --global; Disconnect cuts Declarâ€
   assert.equal(off.manual, 'opencode mcp add declar --global \\\n  -- declar mcp')
   assert.equal(agents.connectAgent(undefined, 'opencode', tools).agents.find(a => a.id === 'opencode')!.state, 'waiting')
   const file = join(process.env.HOME!, '.config', 'opencode', 'opencode.json')
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).mcp.servers.declar, { type: 'local', command: ['declar', 'mcp'] })
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).mcp.servers.declar, { type: 'local', command: [join(process.env.HOME!, '.local', 'bin', 'declar'), 'mcp'] })
   agents.disconnectAgent(undefined, 'opencode', tools)
   assert.equal(agents.agentsStatus(undefined, tools).agents.find(a => a.id === 'opencode')!.state, 'off')
   // Settings with comments (opencode.jsonc): only Declar's entry goes
