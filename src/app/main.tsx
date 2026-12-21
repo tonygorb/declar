@@ -60,8 +60,10 @@ const scrollers = () => [...document.querySelectorAll<HTMLElement>('.apage, :whe
 
 // A finding's chip in a new conversation says what it removes, not only how many: "Remove 9 tokens" and "Remove the old block"
 // meant nothing to testers who hadn't opened Check (test round 7, Nia, Sam, Jo)
+// The name the tokens share before their step (chart.1 to chart.5: chart), so two Remove chips read apart (round 7, Theo)
+const family = (keys: string[]) => { const head = keys[0].split(/[.-]/)[0]; return keys.every(key => key.split(/[.-]/)[0] === head) ? head : '' }
 const chipOf = (f: { kind: string; area?: string; tokens?: string[]; action?: string; literal?: string }) =>
-  f.kind === 'unused' && f.tokens?.length ? 'Remove ' + (f.tokens.length === 1 ? 'unused ' + f.tokens[0] : f.tokens.length + ' unused ' + (f.area === 'Color' ? 'colors' : 'tokens'))
+  f.kind === 'unused' && f.tokens?.length ? 'Remove ' + (f.tokens.length === 1 ? 'unused ' + f.tokens[0] : f.tokens.length + ' unused ' + (family(f.tokens) ? family(f.tokens) + ' ' : '') + (f.area === 'Color' ? 'colors' : 'tokens'))
   : f.kind === 'duplicate' && f.action === 'Remove the old block' ? 'Remove the duplicate theme block'
   : (f.action ?? '') + (f.literal ? ' for ' + f.literal : '')
 
