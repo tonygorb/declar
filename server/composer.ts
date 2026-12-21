@@ -87,7 +87,7 @@ export const systemInstructions = [
   'When asked to make a text token readable because no step on its own scale passes on every surface, measure with measure_contrast, then draft ONE propose_change: a new value between two steps, a value for only the failing mode, or a different surface pairing. Say the tradeoff in one sentence, for example “No step on accent’s scale passes on every surface, so this uses a new value, #0550AE, between accent.6 and accent.7.”',
   writing,
   // D132 (ah-gets-better): something said to hold from now on becomes a rule the person saves with one tap
-  'When the person says something meant to hold from now on in this repo, such as “never pure black” or “keep the chart colors”, do what they asked, then call offer_rule once with it as a rule.'
+  'When the person says something meant to hold from now on in this repo, such as “never pure black” or “keep the chart colors”, do what they asked, then call offer_rule once with it as a rule. Never promise to do something after the person acts (\u201conce this is applied, I\u2019ll draft\u2026\u201d): you act only when they write, so end with what they can ask for next.'
 ].join(' ')
 
 /** The fonts a draft uses that a reference marked as its own (build questions, 13 Dec 11:55: never adopted). */
