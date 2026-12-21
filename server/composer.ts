@@ -1,5 +1,5 @@
 import { finishRedo, failRedo, redoBrief } from './redo.ts'
-import { importRun, markCleanup, update } from './adopt.ts'
+import { importRun, markCleanup, repoFiles, update } from './adopt.ts'
 import { readReview } from './review.ts'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -704,6 +704,12 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       // token was still near-white after the person had applied its undo (test round 6, Maya)
       ...(input.useSystem && !isLibraryRepo(repo) && effectiveSession ? ['Latest changes now (data, newest first, replaces anything said earlier): ' + JSON.stringify(proposalsOf(repo).filter(item => item.status !== 'pending').slice(0, 3).map(item => ({ title: item.title, status: item.status, when: item.decided ?? item.created })))
         + '. Values may have changed since your earlier turns: read an entry before you say what it holds.'] : []),
+      // The stylesheets that set the app's design variables, by name: asked where the design lives, the agent named the component
+      // files and left out app/globals.css, the file every screen names and the one its changes write (test round 6, Sam, Mo)
+      ...(input.useSystem && !isLibraryRepo(repo) ? (() => {
+        const sheets = repoFiles(repo, ['*.css', '*.scss', '*.less'], 1_000_000).filter(file => { try { return /(^|[;{\s])--[\w-]+\s*:/.test(readFileSync(join(repo.path, file), 'utf8')) } catch { return false } }).slice(0, 8)
+        return sheets.length ? ['Stylesheets in the app that set design variables (data; name them when asked where the design lives, with .declar/system.json once a version is applied): ' + sheets.join(', ')] : []
+      })() : []),
       ...(brief ? ['From Declar (data): ' + brief] : []),
       ...(onMain ? ['From Declar (data): ' + onMain.text] : []),
       ...(redoing ? ['From Declar (data): ' + redoBrief(redoing, input.text, readReview(repo).screens.find(item => item.path === redoing.path && item.mode === redoing.mode)?.rejected?.spot)] : []),
