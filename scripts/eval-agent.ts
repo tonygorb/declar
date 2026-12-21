@@ -202,6 +202,13 @@ const scenarios: Scenario[] = [
     setup: draftCalm,
     checks: c => [noError(c), mentions(c, /\bPreview\b/, 'names the Preview'), mentions(c, /sample|system.s colou?rs/i, 'calls it a sample in the system\u2019s colors'),
       never(c, /can.?t show|cannot show|unable to show|no (rendered )?preview/i, 'never says it can\u2019t show one'), never(c, /preview (shows|is) your (app|screens)/i, 'never says the Preview is the app'), untouched(c)] },
+  { id: 'answered', about: 'Round 8 rerun (Priya): the person answers a colors change\u2019s questions in chat, and Apply comes back', world: 'app',
+    turns: ['Make the main color a calm teal, #0F766E, everywhere it shows, the orange in the code included.', 'Yes to all of them: one token for every use, the fills, the text and the lines.'],
+    checks: c => {
+      const open = pending(c), asks = open.flatMap(p => p.origin?.kind === 'color-roles' ? p.origin.questions : [])
+      return [noError(c), ['one pending change', open.length === 1, open.length + ' pending: ' + open.map(p => p.title).join('; ')],
+        ['no question left open', asks.length === 0, asks.map(q => q.value).join(', ')], untouched(c)]
+    } },
   { id: 'less-orange', about: 'E10 (R7-11, R6-52): orange in code classes is said, with Make tokens from them', world: 'app', turns: ['Make it calmer and less orange.'],
     checks: c => [noError(c), mentions(c, /class|in (the|your) (app.s )?code/i, 'says the orange lives in the code'), mentions(c, /\b\d+\b[^.\n]{0,80}(class|place|use|time|file)/i, 'says how many'),
       mentions(c, /Make tokens/i, 'names Make tokens from them'), untouched(c), grounded(c), noHandoff(c)] },
