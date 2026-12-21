@@ -123,7 +123,9 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     }
     const proposal = draftProposal(repo, input, context.author || 'External agent', context.base, context.origin)
     context.onProposal?.(proposal.id)
-    return { id: proposal.id, title: proposal.title, status: proposal.status }
+    // The stylesheet lines Apply writes, so the agent can name them (test round 8, Sam: "I don't have the line number" beside line 195)
+    const writes = proposal.writeBack?.map(file => ({ path: file.path, lines: file.rows.map(row => row.line) }))
+    return { id: proposal.id, title: proposal.title, status: proposal.status, ...(writes?.length ? { writes } : {}) }
   }
   if (ownOnly.has(name) && context.origin?.kind === 'agent') throw new Error('That tool is only for Declar’s own agent.')
   if (outsideOnly.has(name) && context.origin?.kind !== 'agent') throw new Error('That tool is for outside agents.')

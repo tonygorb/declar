@@ -96,3 +96,11 @@ test('An own edit writes the line at once; saving it back takes the line back an
   assert.equal(line(), '  --destructive: hsl(0 84.2% 60.2%);')
   assert.equal(store.workspace(repo).proposals.filter(p => p.status === 'applied').length, 0)
 })
+
+// Test round 8, Sam: the agent said it had no line number while the change page showed line 195
+test('propose_change tells the agent the stylesheet lines Apply writes', async () => {
+  const { systemTool } = await import('../server/tools.ts')
+  const repo = repoWith('lines')
+  const result = systemTool(repo, 'propose_change', { title: 'Darken destructive', rationale: 'Destructive text was 3.7 on background.', changes: [{ kind: 'token', id: 'destructive', value: { ...destructive, value: hex('#c81e1e') } }] }, {}) as { writes?: { path: string; lines: number[] }[] }
+  assert.deepEqual(result.writes, [{ path: 'app/globals.css', lines: [8] }])
+})
