@@ -1,14 +1,18 @@
-// The npm page can't show the repo's relative images or the dark banner, so the package ships the beta kit's npm README
-// (docs/release/npm-README.md, absolute image links) in place of README.md: swapped in before npm pack, put back after.
+// The npm page can't show the repo's relative images and links or the dark banner, so the package ships README.md with full
+// links in its place: swapped in before npm pack, put back after. One README, so the two can't say different things.
 // Usage: node scripts/npm-readme.mjs swap | restore
-import { copyFileSync, existsSync, renameSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
-const root = new URL('..', import.meta.url).pathname
-const readme = root + 'README.md', kept = root + '.README.github.md', npm = root + 'docs/release/npm-README.md'
+const root = fileURLToPath(new URL('..', import.meta.url))
+const readme = root + 'README.md', kept = root + '.README.github.md'
+const raw = 'https://raw.githubusercontent.com/tonygorb/declar/main/', blob = 'https://github.com/tonygorb/declar/blob/main/'
+const forNpm = text => text.replace(/<picture>[\s\S]*?(<img [^>]*>)\s*<\/picture>/, '$1')
+  .replace(/src="(?!https?:)/g, 'src="' + raw).replace(/\]\((?!https?:|#)/g, '](' + blob)
 if (process.argv[2] === 'swap') {
   if (existsSync(kept)) throw new Error('README.md is already swapped: run node scripts/npm-readme.mjs restore first.')
   renameSync(readme, kept)
-  copyFileSync(npm, readme)
+  writeFileSync(readme, forNpm(readFileSync(kept, 'utf8')))
 } else if (process.argv[2] === 'restore') {
   if (existsSync(kept)) renameSync(kept, readme)
 } else throw new Error('Usage: node scripts/npm-readme.mjs swap | restore')

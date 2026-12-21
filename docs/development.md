@@ -1,7 +1,5 @@
 # Working on Declar
 
-Moved here from the README when the beta README (D102 beta kit) replaced it, 14 Dec. The text is unchanged.
-
 ## Work on Declar
 
 ```sh
@@ -42,4 +40,4 @@ Claude Code and Codex can register the same command with their MCP CLI. In Curso
 
 ## Contribute
 
-See [PRODUCT.md](../PRODUCT.md) for product decisions and [AGENTS.md](../AGENTS.md) for development and verification. Licensed under the GNU Affero General Public License v3.0 ([LICENSE](../LICENSE)). The fonts, icons and Library systems keep their upstream licenses.
+We take issues, not outside code, for now: see [CONTRIBUTING.md](../CONTRIBUTING.md). See [PRODUCT.md](../PRODUCT.md) for product decisions and [AGENTS.md](../AGENTS.md) for development and verification. Licensed under the GNU Affero General Public License v3.0 ([LICENSE](../LICENSE)). The fonts, icons and Library systems keep their upstream licenses.

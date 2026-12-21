@@ -10,4 +10,4 @@ Declar is the home of an app's design system. People who build apps with AI agen
 - Ways in: start blank, start from references, import from Figma or a tokens file, import from code, or start from an open system in the Library. Check finds problems such as low contrast and proposes fixes.
 - Declar runs the agent the person already has, on their own sign-in: Claude Code, Codex, OpenCode or Grok Build. Outside agents connect once for every project on the computer.
 - Declar keeps the system, not the app's screens: it does not design pages.
-- Later: a hosted version. Everything Declar writes stays AGPL-3.0, so a hosted copy must share its source.
+- Later: a hosted version. The app in this repo stays AGPL-3.0.
