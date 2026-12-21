@@ -70,7 +70,7 @@ export function hoverLost(before: string, after: string) {
   const was = pairs(before), now = pairs(after)
   return now.length > was.length ? now.find(name => !was.includes(name)) : undefined
 }
-export function colorRolesDraft(input: { names: { value: string; name: string }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; title?: string; why?: string } & CleanupInput, colors: CodeValue[], sources: Source[], stylesheet: Source, modes: string[], taken: (name: string) => boolean, isColor: (name: string) => boolean = () => false): { draft: Draft; origin: ColorRoles } {
+export function colorRolesDraft(input: { names: { value: string; name: string }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; title?: string; why?: string } & CleanupInput, colors: CodeValue[], sources: Source[], stylesheet: Source, modes: string[], taken: (name: string) => boolean, colorOf: (name: string, mode?: string) => string | undefined = () => undefined): { draft: Draft; origin: ColorRoles } {
   const byKey = new Map(colors.map(c => [c.key, c]))
   const typedIn = input.typed ?? [], sizesIn = input.sizes ?? [], copiesIn = input.copies ?? []
   const seen = new Set<string>()
@@ -94,7 +94,7 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
   for (const { value, into } of mergeIn) {
     if (!byKey.has(value)) throw new Error(value + ' isn’t a color your classes use outside the system.')
     if (input.names.some(n => n.value === value)) throw new Error(value + ' has a name in this change already. Name it or merge it, not both.')
-    if (!input.names.some(n => n.name === into) && !isColor(into)) throw new Error(into + ' isn’t a color token. Merge into a token the system has, or one this change names.')
+    if (!input.names.some(n => n.name === into) && !colorOf(into)) throw new Error(into + ' isn’t a color token. Merge into a token the system has, or one this change names.')
     if (!input.title || !input.why) throw new Error('A merge changes colors on screen: give a title and a why that say which color becomes which.')
   }
   // D124: what the code writes by hand, read the way the swaps below read it
@@ -143,27 +143,31 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
   const tokened = [...roles.map(r => ({ name: r.name, css: byKey.get(r.value)!.value, ns: 'color' })), ...typedIn.map(t => ({ name: t.name, css: hexOf(t.value).toUpperCase(), ns: 'color' })), ...sizes.map(z => ({ name: z.name, css: z.px, ns: 'text' }))]
   // A class can read a token only through its Tailwind name in the stylesheet: a class that names nothing paints nothing (test round
   // 9, Ines: an invisible button). Missing, it is added beside the others
+  const fresh: string[] = []
   const mapped = [...new Set(mergeIn.map(m => m.into))].filter(into => !input.names.some(n => n.name === into)).flatMap(into => {
     const name = cssName(into).slice(2), at = (variable: string) => new RegExp('(?:^|[\\s;{])' + variable + '\\s*:\\s*([^;]+);').exec(css)?.[1].trim()
     if (at('--color-' + name)) return []
     const value = at('--' + name)
-    if (!value) throw new Error(into + ' isn’t in ' + stylesheet.path + ', so a class can’t read it. Merge into a color the stylesheet holds, or name the color instead.')
-    return ['--color-' + name + ': ' + (/^-?[\d.]+(deg)?\s+[\d.]+%\s+[\d.]+%/.test(value) ? 'hsl(var(--' + name + '))' : 'var(--' + name + ')') + ';']
+    // A token only the system holds (a look drafted from references) comes into the stylesheet with its value, so the pages can read it
+    // (test round 9, Leo: every page lost its color)
+    if (!value) fresh.push(into)
+    return ['--color-' + name + ': ' + (value && /^-?[\d.]+(deg)?\s+[\d.]+%\s+[\d.]+%/.test(value) ? 'hsl(var(--' + name + '))' : 'var(--' + name + ')') + ';']
   })
-  if (mapped.length && !tokened.length) {
+  if (mapped.length && !tokened.length && !fresh.length) {
     if (!theme) throw new Error(stylesheet.path + ' has no @theme inline block, so its classes can’t read ' + mergeIn[0].into + '. Name the color instead.')
     changes.push({ kind: 'code', id: stylesheet.path, value: { edits: [{ line: theme.line, before: theme.text, after: [theme.text, ...mapped.map(l => indent(theme.text) + l)].join('\n') }] } })
   }
-  if (tokened.length) {
+  if (tokened.length || fresh.length) {
     if (!root) throw new Error(stylesheet.path + ' has no :root block to add the tokens to.')
     const edits = new Map<number, { before: string; after: string }>()
     const add = (at: { line: number; text: string }, lines: string[]) => { const was = edits.get(at.line); edits.set(at.line, { before: at.text, after: [was?.after ?? at.text, ...lines.map(l => indent(at.text) + l)].join('\n') }) }
-    add(root, tokened.map(t => cssName(t.name) + ': ' + t.css + ';'))
+    add(root, [...tokened.map(t => cssName(t.name) + ': ' + t.css + ';'), ...fresh.map(name => cssName(name) + ': ' + colorOf(name) + ';')])
     const colored = tokened.filter(t => t.ns === 'color')
-    if (dark && colored.length) add(dark, colored.map(t => cssName(t.name) + ': ' + t.css + ';'))
+    const darkMode = modes.find(m => /dark/i.test(m))
+    if (dark && (colored.length || fresh.length)) add(dark, [...colored.map(t => cssName(t.name) + ': ' + t.css + ';'), ...fresh.map(name => cssName(name) + ': ' + (colorOf(name, darkMode) ?? colorOf(name)) + ';')])
     if (theme) add(theme, [...tokened.map(t => '--' + t.ns + '-' + t.name + ': var(' + cssName(t.name) + ');'), ...mapped])
     const cssEdits = [...edits].map(([line, e]) => ({ line, ...e }))
-    if (!theme) { const lines = css.split(/\r?\n/); let last = lines.length; while (last > 1 && !lines[last - 1].trim()) last--; cssEdits.push({ line: last, before: lines[last - 1], after: lines[last - 1] + '\n\n@theme inline {\n' + tokened.map(t => '  --' + t.ns + '-' + t.name + ': var(' + cssName(t.name) + ');').join('\n') + '\n}' }) }
+    if (!theme) { const lines = css.split(/\r?\n/); let last = lines.length; while (last > 1 && !lines[last - 1].trim()) last--; cssEdits.push({ line: last, before: lines[last - 1], after: lines[last - 1] + '\n\n@theme inline {\n' + tokened.map(t => '  --' + t.ns + '-' + t.name + ': var(' + cssName(t.name) + ');').concat(mapped.map(l => '  ' + l)).join('\n') + '\n}' }) }
     changes.push({ kind: 'code', id: stylesheet.path, value: { edits: cssEdits.sort((a, b) => a.line - b.line) } })
   }
   // The agent's edits for the copies and the component, checked against the code as it reads now

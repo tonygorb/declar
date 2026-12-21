@@ -587,7 +587,7 @@ function ContrastPage(p: AreaProps) {
     const swatch = pair.kind !== 'text' ? <span className="aa" style={{ background: bg, boxShadow: `inset 0 0 0 2px ${fg}` }} /> : <span className="aa" style={{ background: bg, color: fg }}>Aa</span>
     return <span className="cr">{swatch}<span className="v">{m.ratio >= 21 ? '21' : (Math.floor(m.ratio * 10 + 1e-9) / 10).toFixed(1)}</span>
       {m.pass ? <span className="lv">{m.level}</span> : <span className="lv fail"><Icon name="x-circle" size={12} />Fails</span>}
-      {next && <span className="lv" style={{ color: 'var(--ink-3)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }} title="After the pending change"><Icon name="arrow-right" size={12} />{ratioText(next.ratio)}</span>}</span>
+      {next && ratioText(next.ratio) !== ratioText(m.ratio) && <span className="lv" style={{ color: 'var(--ink-3)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }} title="After the pending change"><Icon name="arrow-right" size={12} />{ratioText(next.ratio)}</span>}</span>
   }
   const rowFor = (pair: Pair) => ({ key: pair.fg + '|' + pair.bg, cells: [
     <span className="blk" key="n"><span className="k" style={{ display: 'block' }}><TokenName text={pair.fg} /></span><span className="m" style={{ font: 'var(--type-label)' }}>on {pair.bg}</span></span>,

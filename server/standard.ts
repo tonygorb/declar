@@ -7,6 +7,8 @@ import { declaredOf, fontsOf, readStandard, type Standard } from '../shared/stan
 import { sources } from './adopt.ts'
 import { draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
 import { colorRolesDraft, type ColorQuestion, type CleanupInput } from '../shared/color-roles.ts'
+import { colorLike } from '../shared/css-writeback.ts'
+import { resolveToken } from '../shared/system.ts'
 import { copiesOf, measureMess, placesOf, type Place } from '../shared/mess.ts'
 
 export type FoundComponent = { name: string; file: string; parts: number; variants?: number; sizes?: number; importedIn: number
@@ -162,7 +164,7 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   const stylesheet = stylesheetOf(repo, files)
   if (!stylesheet) throw new Error('The app has no stylesheet with :root to add tokens to.')
   const { system, revision } = readSystem(repo)
-  const { draft, origin } = colorRolesDraft(input, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name], name => system.tokens[name]?.type === 'color')
+  const { draft, origin } = colorRolesDraft(input, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name], (name, mode) => { try { const token = resolveToken(system.tokens, name, mode); return token.type === 'color' ? colorLike('#ffffff', token.value as never) : undefined } catch { return undefined } })
   const kept = [...new Set(input.keep ?? [])]
   // An outside agent's draft keeps the calls it made, as every agent draft does (sc-agent-draft)
   const full = { ...origin, ...(kept.length ? { kept } : {}), ...(calls ? { agent: author, calls } : {}) }

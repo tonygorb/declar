@@ -236,7 +236,8 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
   const ids = new Set(proposal.changes.filter(change => change.kind === 'token' && change.value).map(change => change.id))
   const tokens = ids.size + proposal.changes.filter(change => change.kind === 'unread' && change.value && !ids.has(change.id)).length
   const modes = proposal.changes.find(change => change.kind === 'modes')?.value as string[] | null | undefined
-  const where = 'written to .declar/system.json'
+  const files = proposal.changes.flatMap(change => change.kind === 'code' && change.value ? [change.id] : [])
+  const where = 'written to .declar/system.json' + (files.length === 1 ? ' and ' + files[0] : files.length ? ' and ' + files.length + ' files of the app' : '')
   // A second start on a system that has one (Kai, journey sims round 2: references after Primer) isn't its first version
   const version = versionOf(proposalsOf(repo))
   const first = version === 1 ? 'its first version' : 'version ' + version
@@ -255,7 +256,7 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
     const entry = libraryEntry(origin.id)
     text = `Applied${modes && modes.length > 1 ? ', with ' + (origin.themes === 'default' ? modes[0] + ' and ' + modes[1] : 'all ' + modes.length + ' themes') : ''}. ${name} has ${first}: ${plural(tokens, 'token')} from ${entry.name}, ${where}. Change anything now; Publish opens a pull request.`
   } else {
-    text = `Applied. ${name} has ${first}: ${plural(tokens, 'token')}${modes && modes.length > 1 ? ' in ' + modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : ''}, ${where}. Publish opens a pull request.`
+    text = !tokens ? `Applied. ${name} has ${first}, ${where}. Publish opens a pull request.` : `Applied. ${name} has ${first}: ${plural(tokens, 'token')}${modes && modes.length > 1 ? ' in ' + modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : ''}, ${where}. Publish opens a pull request.`
   }
   const messages: ChatMessage[] = [
     ...(say ? [{ role: 'user' as const, text: say }] : []),

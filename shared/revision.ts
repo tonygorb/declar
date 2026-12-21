@@ -41,7 +41,9 @@ export function revisionAsk(text: string, references: string[] = []): RevisionAs
     return [{ from, name: said.charAt(0).toUpperCase() + said.slice(1) }]
   })
   return {
-    ...(named.length && (keep || named.length === 1) ? { scope: named } : {}),
+    // One area named holds the rest only when it is all that was asked (test round 9, Leo: "one purple, readable buttons, and tighter
+    // corners" was held to the corners)
+    ...(named.length && (keep || named.length === 1 && asks <= 1) ? { scope: named } : {}),
     ...(found.length ? { references: found } : {}),
     merge: /\b(merge|combine|collapse|fewer|same as|consolidate)\b/.test(words)
   }

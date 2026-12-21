@@ -621,6 +621,12 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   const input = inputSchema.parse(body)
   const source = readSystem(repo)
   const existing = threads(repo).find(thread => thread.id === input.thread)
+  // Once the look a conversation drafted is applied, the conversation is one like any other: its next asks are changes with their
+  // own names, never "Draft from 2 references" again (test round 9, Leo: four changes with that title)
+  if (existing && (existing.kind === 'references' || existing.kind === 'described') && !input.references) {
+    const drafted = new Set(existing.messages.flatMap(message => message.proposals ?? []))
+    if (proposalsOf(repo).some(item => drafted.has(item.id) && item.status === 'applied') && !proposalsOf(repo).some(item => drafted.has(item.id) && item.status === 'pending')) { delete existing.kind; delete existing.session }
+  }
   const references = !!input.references || existing?.kind === 'references'
   const described = !references && (!!input.described || existing?.kind === 'described')
   // D124: the cleanup is Declar's own turn in the import's conversation; its report becomes the import's reply

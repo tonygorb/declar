@@ -318,6 +318,11 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   const std = useStandard(workspace)
   const partOfArea = (area: Area) => partOf(std, ({ color: 'Color', typography: 'Typography', spacing: 'Spacing', radius: 'Radius and borders', elevation: 'Elevation', motion: 'Motion', layout: 'Layout', 'z-index': 'Z-index', opacity: 'Opacity' } as Partial<Record<Area, Part>>)[area] ?? 'Components')
   const codeVals = (area: Area, title?: string) => partOfArea(area)?.groups.filter(g => !title || g.title.startsWith(title)).flatMap(g => g.values) ?? []
+  // Until the code is read, or while the import that brings the tokens waits for you, "No tokens yet" isn't so (test round 9, eight
+  // testers thought the import had failed)
+  const checking = !to && !std && !empty && !workspace.library && workspace.initialized && repo.id !== 'example'
+  const importing = !to && !workspace.initialized && pending.some(item => item.changes.some(change => change.kind === 'token' && change.value))
+  const noTokens = checking ? 'Checking…' : importing ? 'Waiting for your review' : 'No tokens yet'
   const shadows = tokensIn(system, 'elevation').map(([key]) => css(system, key)).filter(Boolean).slice(0, 3)
   const durations = tokensIn(system, 'motion').filter(([, token]) => token.type === 'duration').map(([key]) => css(system, key)).filter(Boolean)
   const font = fontOf(system)
@@ -339,8 +344,8 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
     radius: radii.length ? <RadiusTile radii={radii} /> : null,
     elevation: shadows.length ? <ElevationTile shadow={shadows[shadows.length - 1]!} />
       // Shadows Declar keeps as written (Primer's, D072) are counted here but can't be drawn yet: say so, never "No tokens yet"
-      : <span className="ove"><Icon name="stack" size={22} /><em>{n.elevation ? 'Kept as written' : 'No tokens yet'}</em></span>,
-    motion: <span className="ove"><Icon name="wave-sine" size={22} /><em>{n.motion ? plural(n.motion, 'token') : 'No tokens yet'}</em></span>,
+      : <span className="ove"><Icon name="stack" size={22} /><em>{n.elevation ? 'Kept as written' : noTokens}</em></span>,
+    motion: <span className="ove"><Icon name="wave-sine" size={22} /><em>{n.motion ? plural(n.motion, 'token') : noTokens}</em></span>,
     components: n.components ? <ComponentsTile primary={primary} ink={ink} />
       // 0 components or 0 guidelines: the empty tile Elevation and Motion use, never a blank box (D086)
       : <span className="ove"><Icon name={emptyIcon.components} size={22} /><em>No components yet</em></span>,
@@ -377,9 +382,9 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   const others = tokensIn(system, 'other')
   if (n.other) spec.other = <OtherTile total={others.length} rows={others.slice(0, 4).map(([key, token]) => { const value = css(system, key) ?? ''; return { name: key.split('.').slice(-2).join('.'), value: token.type === 'color' ? value.toUpperCase() : value, color: token.type === 'color' ? value : undefined } })} />
   // Every other area with nothing to draw gets the same tile (D086: never a blank box), over its blank-system icon
-  for (const key of ['color', 'typography', 'spacing', 'radius'] as const) spec[key] ??= <span className="ove"><Icon name={emptyIcon[key]} size={22} /><em>No tokens yet</em></span>
+  for (const key of ['color', 'typography', 'spacing', 'radius'] as const) spec[key] ??= <span className="ove"><Icon name={emptyIcon[key]} size={22} /><em>{noTokens}</em></span>
   // Layout, Z-index and Opacity draw no specimen (17 Dec 12:15, cards like Motion's empty one): the area's icon, and "No tokens yet" until it has some
-  for (const key of ['layout', 'z-index', 'opacity'] as const) spec[key] ??= <span className="ove"><Icon name={emptyIcon[key]} size={22} />{!n[key] && <em>No tokens yet</em>}</span>
+  for (const key of ['layout', 'z-index', 'opacity'] as const) spec[key] ??= <span className="ove"><Icon name={emptyIcon[key]} size={22} />{!n[key] && <em>{noTokens}</em>}</span>
   const label: Record<string, string> = { color: 'token', typography: 'token', spacing: 'token', radius: 'token', elevation: 'token', motion: 'token', layout: 'token', 'z-index': 'token', opacity: 'token', other: 'token', components: 'component', guidelines: 'guideline' }
   // An area with no tokens yet says what the code writes out for it ("0 tokens · 9 shadows in the code", D053)
   const inCode: Partial<Record<Area, string>> = {
@@ -405,7 +410,7 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   // are counted as components, as their page lists them
   const summary = (area: Area) => n[area] && !empty ? plural(n[area], label[area])
     : area === 'components' && std && !to && std.components.length ? plural(std.components.length, 'component')
-    : !to && (stdLine(area) || inCode[area]) ? 'Not tokens yet' : 'No ' + label[area] + 's'
+    : !to && (stdLine(area) || inCode[area]) ? 'Not tokens yet' : checking ? 'Checking…' : importing && area !== 'guidelines' ? 'Not applied yet' : 'No ' + label[area] + 's'
   // sc-std-overview: the colors in the code only are the next step, until a change for them is drafted
   const cc = codeVals('color')
   // sc-overview-repo, on a repository page's conventions: a banner only when something waits for the person, one at a time

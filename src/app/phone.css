@@ -180,7 +180,7 @@
 .phone .pgrid.prj .gcard > small { padding: 0; }
 /* Settings on a phone (sc-phone-settings): the pane on the page's 20px edges, 16px above its title; rows keep no padding of
    their own */
-.phone .apage .spg { padding: 0; } .phone .apage .spane { padding: var(--space-4) 0 0; } .phone .apage .sl .r { padding: 0; }
+.phone .apage .spg { padding: 0; } .phone .apage .spane { padding: var(--space-4) 0 0; } .phone .apage .sl .r { padding: var(--space-3) 0; }
 
 /* A banner with an action on a phone reads like a pending row (design, 20 Dec comments 12 and 18) */
 .phone .d-banner:has(> .tx) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); padding: var(--space-3); }

@@ -493,7 +493,7 @@ function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
     const done = run.captures.filter(capture => capture.status === 'done'), names = [...new Set(done.map(capture => capture.name.replace(/, (Dark|Light)$/, '')))]
     // A page that answered with an HTTP error was captured, but what shows is the error, so the line says so (journey sims round 2)
     const errors = [...new Set(done.filter(capture => capture.marks?.http).map(capture => capture.name.replace(/, (Dark|Light)$/, '') + ' (' + capture.marks!.http + ')'))]
-    run.summary = run.steps.some(step => step.text === 'Skipped screens') ? 'Screens skipped. Capture them from Preview or Screens when you’re ready.'
+    run.summary = run.steps.some(step => step.text === 'Skipped screens') ? 'Screens skipped. Capture them from Screens when you’re ready.'
       : back ? 'I couldn’t capture your app this time' + (why ? ': ' + why : '') + '. The screens from before are still here.'
       : !done.length ? 'No pages were captured.'
       : 'Captured ' + names.length + ' page' + (names.length === 1 ? '' : 's') + ': ' + names.join(', ') + '. Screens shows them now.' + (errors.length ? ' ' + errors.join(', ') + (errors.length === 1 ? ' shows' : ' show') + ' an error page, not its design.' : '')
