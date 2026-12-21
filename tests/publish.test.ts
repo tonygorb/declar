@@ -250,3 +250,25 @@ test('D129: a branch with its own commits, while main moved on, publishes from w
   assert.ok(result.number > 0)
   assert.ok(git(remote, 'diff', '--name-only', 'main...' + branch).split('\n').includes('notes.md'))
 })
+
+test('D134: Leave them out publishes from main with only the change\u2019s files, and refuses a file the branch also edits', async () => {
+  const path = clone('devapp2')
+  const dev = store.getRepo(path)
+  git(path, 'checkout', '-q', '-b', 'dev')
+  writeFileSync(join(path, 'notes.md'), 'dev work\n'); git(path, 'add', 'notes.md'); git(path, 'commit', '-q', '-m', 'Dev work')
+  const draft = store.draftProposal(dev, { title: 'Dev change kept apart', rationale: 'From dev.', changes: [{ kind: 'guideline', id: 'dev-apart', value: { name: 'Dev apart', body: 'Written on dev.' } }] }, 'Declar')
+  store.decideProposal(dev, draft.id, 'apply')
+  const preview = await previewPublish(dev)
+  assert.equal(preview.from, 'dev')
+  await publish(dev, { title: preview.title, digest: preview.digest, mode: 'new', leaveOut: true })
+  const branch = store.workspace(dev).proposals.find(item => item.id === draft.id)!.published!.branch!
+  const files = git(remote, 'diff', '--name-only', 'main...' + branch).split('\n')
+  assert.ok(!files.includes('notes.md'))
+  assert.deepEqual(files, preview.files.map(file => file.path))
+  // A commit on dev that edits the system file too: leaving it out would carry its lines, so Publish says so
+  git(path, 'add', '.declar/system.json'); git(path, 'commit', '-q', '-m', 'Dev edits the system')
+  const next = store.draftProposal(dev, { title: 'Second dev change', rationale: 'From dev.', changes: [{ kind: 'guideline', id: 'dev-second', value: { name: 'Dev second', body: 'Also on dev.' } }] }, 'Declar')
+  store.decideProposal(dev, next.id, 'apply')
+  const again = await previewPublish(dev)
+  await assert.rejects(publish(dev, { title: again.title, digest: again.digest, mode: 'new', leaveOut: true }), /dev’s commits also edit \.declar\/system\.json/)
+})

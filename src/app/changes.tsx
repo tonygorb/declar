@@ -35,7 +35,7 @@ export const changesApi = {
   revert: (repo: string, id: string) => request<Proposal>(scope(repo) + '/revert', { id }),
   context: (repo: string, id: string) => request<Context[][]>(scope(repo) + '/code-context', { id }),
   preview: (repo: string) => request<PublishPreview>(scope(repo) + '/publish'),
-  publish: (repo: string, input: { title: string; digest: string; mode: 'new' | 'update'; update?: boolean; thread?: string }) => request<{ number: number; url: string; updated: boolean; thread: string }>(scope(repo) + '/publish', input),
+  publish: (repo: string, input: { title: string; digest: string; mode: 'new' | 'update'; update?: boolean; thread?: string; leaveOut?: boolean }) => request<{ number: number; url: string; updated: boolean; thread: string }>(scope(repo) + '/publish', input),
   publishNew: (repo: string, input: { owner: string; name: string; visibility: 'private' | 'public'; digest: string; thread?: string }) => request<{ url: string; slug: string; thread: string }>(scope(repo) + '/publish-new', input),
   updateMain: (repo: string, thread?: string) => request<{ pulled: number; thread?: string }>(scope(repo) + '/update-main', thread ? { thread } : {}),
   ready: (repo: string, number: number) => request(scope(repo) + '/pr-ready', { number }),
@@ -291,16 +291,37 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
       <div className="sl">{copies.map(c => <div key={c.title}><span className="nm"><Icon name="copy" size={14} /><b>{c.title}</b></span><small title={c.where + ' → ' + c.into}>{c.where} → {c.into}</small><small className="u">{plural(c.places, 'place')}</small></div>)}</div></>}
     {o.note && <div className="cnote"><p>{o.note}</p></div>}
     <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(files.length + 2, 'file')}</small></h2>
-    <div className="sl">
+    {clean ? <CleanFiles all={code} sheet={sheet} components={components} others={others} into={into} sysLine={sysLine} tokens={[...o.roles.map(r => [r.name, r.value] as const), ...sizes.map(z => [z.name, z.px] as const)]} lines={lines} /> : <div className="sl">
       <div><span className="nm"><Icon name="file-code" size={14} /><b>.declar/system.json</b></span><small>{sysLine}</small><small className="u">+{o.roles.length + sizes.length} tokens</small></div>
       {sheet && <div><span className="nm"><Icon name="file-css" size={14} /><b>{sheet.id}</b></span><small>:root, .dark and @theme inline</small><small className="u">+{lines} lines</small></div>}
       {components.map(c => <div key={c.path}><span className="nm"><Icon name="file-code" size={14} /><b>{c.path}</b></span><small>{c.what}</small><small className="u">{c.unit}</small></div>)}
-      {clean ? others.length > 0 && <div><span className="nm"><Icon name="file-code" size={14} /><b>{plural(others.length, 'file')}</b></span><small>{'classes read the tokens' + (into.length ? ', copies use ' + into.join(' and ') : '')}</small><small className="u" /></div>
-        : <div><span className="nm"><Icon name="file-code" size={14} /><b>{plural(files.length, 'file')}</b></span><small>text-{o.roles[0]?.value} → text-{o.roles[0]?.name}</small><small className="u">{classes} classes</small></div>}
-    </div>
+      {<div><span className="nm"><Icon name="file-code" size={14} /><b>{plural(files.length, 'file')}</b></span><small>text-{o.roles[0]?.value} → text-{o.roles[0]?.name}</small><small className="u">{classes} classes</small></div>}
+    </div>}
     {shown?.kind === 'code' && edits.length > 0 && <div className="dblk cdiff"><div className="dh"><b>{shown.id}</b><span className="sp" /><span className="st"><i className="p">+{edits.reduce((n, e) => n + e.after.split('\n').length, 0)}</i> <i className="m">−{edits.reduce((n, e) => n + e.before.split('\n').length, 0)}</i></span></div>
       {edits.flatMap(e => diffRows(e, shown.id))}</div>}
   </div>
+}
+
+// D134 (sc-clean-change-row-open): a cleanup's What changes rows open to their lines, as a change page's file rows do. On a
+// phone a row keeps one line: its count, not its description (sc-phone-clean-change-row-open)
+function CleanFiles({ all, sheet, components, others, into, sysLine, tokens, lines }: { all: Change[]; sheet?: Change; components: { path: string; what: string; unit: string }[]; others: Change[]; into: string[]; sysLine: string; tokens: (readonly [string, string])[]; lines: number }) {
+  const [open, setOpen] = useState<string>()
+  const editsOf = (c?: Change) => c?.kind === 'code' && c.value ? c.value.edits : []
+  const count = (cs: Change[]) => { const all = cs.flatMap(editsOf); return '+' + all.reduce((n, e) => n + e.after.split('\n').length, 0) + ' −' + all.reduce((n, e) => n + e.before.split('\n').length, 0) }
+  const block = (path: string, edits: { line: number; before: string; after: string }[]) => <div className="dblk" key={path}><div className="dh"><b>{path}</b><span className="sp" /><span className="st"><i className="p">+{edits.reduce((n, e) => n + e.after.split('\n').length, 0)}</i> <i className="m">−{edits.reduce((n, e) => n + e.before.split('\n').length, 0)}</i></span></div>{edits.flatMap(e => diffRows(e, path))}</div>
+  // Its tokens are the Colors and Text sizes above, so its row doesn't open
+  const own = (path: string) => all.find(c => c.id === path)
+  const rows: { key: string; icon: string; name: string; what: string; unit: string; detail?: ReactNode }[] = [
+    { key: '.declar/system.json', icon: 'file-code', name: '.declar/system.json', what: sysLine, unit: '+' + plural(tokens.length, 'token'), detail: undefined },
+    ...(sheet ? [{ key: sheet.id, icon: 'file-css', name: sheet.id, what: ':root, .dark and @theme inline', unit: '+' + plural(lines, 'line'), detail: editsOf(sheet).length ? block(sheet.id, editsOf(sheet)) : undefined }] : []),
+    ...components.map(c => ({ key: c.path, icon: 'file-code', name: c.path, what: c.what, unit: c.unit, detail: editsOf(own(c.path)).length ? block(c.path, editsOf(own(c.path))) : undefined })),
+    ...(others.length ? [{ key: 'others', icon: 'file-code', name: plural(others.length, 'file'), what: 'classes read the tokens' + (into.length ? ', copies use ' + into.join(' and ') : ''), unit: count(others), detail: <>{others.filter(c => editsOf(c).length).map(c => block(c.id, editsOf(c)))}</> }] : [])]
+  return <div className="pfl">{rows.map(row => {
+    const on = open === row.key, toggle = () => setOpen(on ? undefined : row.key)
+    return <div className="pfw" key={row.key}><div className={cx('pf', !!row.detail && 'tap')} onClick={row.detail ? toggle : undefined}><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.name}</b><small title={row.what + ' · ' + row.unit}><span className="w">{row.what} · </span>{row.unit}</small>
+      {row.detail && <button className="cv cvb" aria-expanded={on} aria-label={on ? 'Hide' : 'Show'} onClick={event => { event.stopPropagation(); toggle() }}><Icon name={on ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
+      {on && row.detail && <div className="pfx">{row.detail}</div>}</div>
+  })}</div>
 }
 
 /** An agent's colors change (sc-agent-draft): Now and After for one color, then the token, the stylesheet and the files. More

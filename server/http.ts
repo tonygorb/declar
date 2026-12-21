@@ -419,7 +419,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           return json(res, answerLibrary(repo, input.id, input.themes))
         }
         if (action === 'publish') {
-          const input = z.object({ title: z.string().max(200), digest: z.string().max(64), mode: z.enum(['new', 'update']), update: z.boolean().optional(), thread: z.uuid().optional() }).parse(payload)
+          const input = z.object({ title: z.string().max(200), digest: z.string().max(64), mode: z.enum(['new', 'update']), update: z.boolean().optional(), thread: z.uuid().optional(), leaveOut: z.boolean().optional() }).parse(payload)
           return json(res, await publish(repo, input))
         }
         if (action === 'publish-new') {

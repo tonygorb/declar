@@ -15,7 +15,7 @@ export const checkAreas: Area[] = ['Contrast', 'Color', 'Typography', 'Spacing',
 // Check reads values from the code for these areas; Elevation and Motion have no check of their own yet, so they are never reported clean
 const notChecked: Area[] = ['Other', 'Elevation', 'Motion']
 export type Place = { file: string; line: number; selector: string; property: string; value: string; before: string; after: string }
-export type Pair = { fg: string; bg: string; mode: string; ratio: number; needs: number }
+export type Pair = { fg: string; bg: string; mode: string; ratio: number; needs: number; /** D134: an input border (sc-check-border), checked at 3 like a ring */ border?: boolean }
 export type Finding = {
   id: string; kind: 'hard-coded' | 'type-scale' | 'contrast' | 'unused' | 'duplicate' | 'missing-source'; area: Area; title: string; sub: string
   /** A component whose source file is gone (missing-source) */ component?: string
@@ -272,10 +272,11 @@ export function deEmphasized(key: string, system: System) {
 
 /** A text or ring token in plain words (20 Dec; sc-std-check): muted.foreground is "Muted text", destructive.foreground
  *  "Danger text", foreground "Text", ring "Ring". The token's own name stays in the row's sub. */
-export function plainName(key: string, ring: boolean) {
+export function plainName(key: string, ring: boolean, border = false) {
   const words = key.replace(/^colou?r[.-]/i, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[.\-_\s]+/)
-    .filter(w => w && !/^(fg|foreground|text|on|ink|default|color|ring|outline|focus)$/.test(w)).map(w => w === 'destructive' ? 'danger' : w)
-  const name = [...words, ring ? 'ring' : 'text'].join(' ')
+    .filter(w => w && !/^(fg|foreground|text|on|ink|default|color|ring|outline|focus)$/.test(w) && !(border && /^(border|line|stroke|rest)$/.test(w))).map(w => w === 'destructive' ? 'danger' : w)
+  // D134: an input border reads "Input border" (shadcn's input, line.input, border.input)
+  const name = [...words, border ? 'border' : ring ? 'ring' : 'text'].join(' ')
   return name[0].toUpperCase() + name.slice(1)
 }
 
@@ -284,18 +285,18 @@ function contrastFindings(failing: Map<string, Pair[]>, modes: string[], system:
     const inModes = [...new Set(list.map(p => p.mode).filter(Boolean))]
     const ratios = list.map(p => p.ratio)
     const lo = Math.min(...ratios), hi = Math.max(...ratios)
-    const ring = list[0].needs === 3
+    const border = !!list[0].border, ring = list[0].needs === 3 && !border
     const surfaces = [...new Set(list.map(p => p.bg))]
     const where = inModes.length && inModes.length < Math.max(1, modes.length) ? ' in ' + inModes.join(' and ') : ''
     const fix = contrastFix(system, fg, list)
-    const numbers = (r1(lo) === r1(hi) ? r1(lo) : r1(lo) + ' to ' + r1(hi)) + ', ' + (ring ? 'a ring' : 'text') + ' needs ' + list[0].needs
+    const numbers = (r1(lo) === r1(hi) ? r1(lo) : r1(lo) + ' to ' + r1(hi)) + ', ' + (border ? 'input borders' : ring ? 'a ring' : 'text') + ' need' + (border ? '' : 's') + ' ' + list[0].needs
     const dash = (key: string) => key.replace(/\./g, '-')
     return {
       id: 'contrast|' + fg, kind: 'contrast', area: 'Contrast', token: fg, pairs: list,
       // Plain words on the row (20 Dec: "Muted text too faint in Light"); the pair by its names in the sub
-      title: plainName(fg, ring) + ' too faint' + (surfaces.length > 1 ? ' on ' + surfaces.length + ' surfaces' : '') + where,
+      title: plainName(fg, ring, border) + ' too faint' + (surfaces.length > 1 ? ' on ' + surfaces.length + ' surfaces' : '') + where,
       sub: 'Contrast · ' + dash(fg) + (surfaces.length === 1 ? ' on ' + dash(surfaces[0]) : '') + ', ' + numbers,
-      said: (ring ? fg + ' too faint' + where : surfaces.length === 1 ? fg + ' on ' + surfaces[0] + ' too low' + where : fg + ' too low on ' + surfaces.length + ' surfaces' + where) + ', ' + numbers,
+      said: (ring || border ? fg + ' too faint' + where : surfaces.length === 1 ? fg + ' on ' + surfaces[0] + ' too low' + where : fg + ' too low on ' + surfaces.length + ' surfaces' + where) + ', ' + numbers,
       ...(fix ? { action: fix.title } : {}),
       // "Disabled only" is a second answer, only for de-emphasized text, never alone (design, 14 Dec 01:47)
       ...(!ring && fix && deEmphasized(fg, system) ? { asks: true } : {})
@@ -447,7 +448,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
       // A high-contrast mode needs 7 for text and 4.5 for a ring or border (00:50, 6)
       const need = highContrast(mode) ? (pair.kind === 'text' ? 7 : 4.5) : pair.kind !== 'text' ? 3 : needsText
       if (measured.ratio >= need) continue
-      if (pair.confirmed) failing.set(pair.fg, [...(failing.get(pair.fg) ?? []), { fg: pair.fg, bg: pair.bg, mode, ratio, needs: need }])
+      if (pair.confirmed) failing.set(pair.fg, [...(failing.get(pair.fg) ?? []), { fg: pair.fg, bg: pair.bg, mode, ratio, needs: need, ...(pair.kind === 'border' ? { border: true } : {}) }])
       else quiet.push({ mode, ratio, needs: need })
     }
     if (quiet.length) unconfirmed.push({ fg: pair.fg, bg: pair.bg, kind: pair.kind, ratios: quiet })

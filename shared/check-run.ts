@@ -81,9 +81,9 @@ function said(f: Finding, other: boolean) {
     const ratios = f.pairs.map(p => p.ratio), lo = cut(Math.min(...ratios)), hi = cut(Math.max(...ratios))
     const modes = [...new Set(f.pairs.map(p => p.mode).filter(Boolean))]
     const surfaces = [...new Set(f.pairs.map(p => p.bg))]
-    const ring = f.pairs[0].needs === 3
+    const border = !!f.pairs[0].border, ring = f.pairs[0].needs === 3 && !border
     return (other ? 'The other is ' + f.token + ', too faint' : f.token + ' is too faint') + (modes.length ? ' in ' + modes.join(' and ') : '') + ': ' + (lo === hi ? lo : lo + ' to ' + hi)
-      + ' on ' + (surfaces.length === 1 ? surfaces[0] : 'the surfaces') + ', and ' + (ring ? 'a focus ring needs 3' : 'text needs ' + f.pairs[0].needs) + '.'
+      + ' on ' + (surfaces.length === 1 ? surfaces[0] : 'the surfaces') + ', and ' + (border ? 'input borders need 3' : ring ? 'a focus ring needs 3' : 'text needs ' + f.pairs[0].needs) + '.'
   }
   if (f.kind === 'duplicate' && f.token && f.tokens?.length)
     return (other ? 'The other is ' + f.token + ', which is' : f.token + ' is') + ' the same as ' + f.tokens.join(' and ') + '.'

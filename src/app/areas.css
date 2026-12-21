@@ -513,6 +513,8 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 .std .cnote { margin-top: var(--space-3); }
 .std .cnote p { font: var(--type-label); color: var(--ink-3); margin: 0; }
 .std .cdiff { margin-top: var(--space-3); }
+/* D134 (sc-phone-clean-change-row-open): on a phone a cleanup's file row keeps one line, its count */
+.phone .std.clean .pfl .pf small .w { display: none; }
 .std .sl > div.q small { white-space: normal; }
 @media (max-width: 767px) { .std .sl > div.q { grid-template-columns: minmax(0,1fr); } }
 /* D118 sc-std-components: where the components came from, and a tile no captured screen shows */

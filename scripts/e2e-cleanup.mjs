@@ -93,7 +93,15 @@ try {
     expect(rows.includes('brand #9BDF26 · logo and pill 3 places'), at('the typed-out color is a role, counted in places: ' + JSON.stringify(rows.slice(0, 3))))
     expect(rows.includes('caption text-[11px] · 11px 3 classes'), at('the pixel size is named: ' + JSON.stringify(rows.slice(0, 3))))
     expect(rows.some(r => /^Made with pill 2 copies → Button, new variant pill 2 places$/.test(r)), at('sc-clean-change-copies: the copies merged: ' + JSON.stringify(rows)))
-    expect(rows.some(r => /^\.declar\/system\.json version 2 · 1 color and 1 text size added \+2 tokens$/.test(r)), at('What changes: the system file: ' + JSON.stringify(rows)))
+    // D134 (sc-clean-change-row-open): What changes is a list of file rows that open to their lines; a phone shows each row's count only
+    const files = (await page.locator('.std .pfl .pf').allInnerTexts()).map(r => r.replace(/\s+/g, ' ').trim())
+    const sysRow = width === 390 ? '.declar/system.json +2 tokens' : '.declar/system.json version 2 · 1 color and 1 text size added · +2 tokens'
+    expect(files[0] === sysRow, at('What changes: the system file: ' + JSON.stringify(files)))
+    const sheetRow = page.locator('.std .pfl .pfw', { hasText: 'globals.css' })
+    await sheetRow.locator('.pf').click(); await page.waitForTimeout(300)
+    const opened = (await sheetRow.locator('.pfx').innerText().catch(() => '')).replace(/\s+/g, ' ')
+    expect(/--brand: #9BDF26;/.test(opened) && /--color-brand: var\(--brand\);/.test(opened), at('sc-clean-change-row-open: the stylesheet row opens to its lines: ' + opened.slice(0, 200)))
+    expect(await page.locator('.std .pfl .pf.tap').count() === files.length - 1, at('every row but the system file opens'))
     expect((await page.locator('.std .cnote').innerText()) === 'Content colors stay as they are.', at('the note on what was left alone'))
     // One copy's diff: the hand-made button becomes Button, its classes read the tokens
     const diff = (await page.locator('.std .cdiff').innerText().catch(() => '')).replace(/\s+/g, ' ')

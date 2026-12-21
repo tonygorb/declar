@@ -52,6 +52,8 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
   const repo = workspace.repo.id
   const [preview, setPreview] = useState<PublishPreview>()
   const [title, setTitle] = useState('')
+  // D134: a branch's own commits go along unless the person leaves them out
+  const [leave, setLeave] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [fresh, setFresh] = useState(false)  // "Open a new one" instead of updating the open pull request
@@ -78,7 +80,7 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
   const go = async () => {
     if (!preview) return
     setBusy(true); setError('')
-    try { const result = await changesApi.publish(repo, { title, digest: preview.digest, mode: update ? 'update' : 'new', update: preview.behind > 0, ...(thread ? { thread } : {}) }); done({ thread: result.thread }) }
+    try { const result = await changesApi.publish(repo, { title, digest: preview.digest, mode: update ? 'update' : 'new', update: preview.behind > 0, ...(thread ? { thread } : {}), ...(leave && preview.from ? { leaveOut: true } : {}) }); done({ thread: result.thread }) }
     catch (e) { setError((e as Error).message); void load() } finally { setBusy(false) }
   }
   // D073 (frame publish-new-repo): a system's own folder that isn't on GitHub yet
@@ -116,7 +118,10 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
       {!!preview.ahead && <span className="rs"><Icon name="git-commit" size={14} />{plural(preview.ahead, 'commit')} not on {preview.from ? preview.base : 'GitHub'}</span>}</div>
     if (behind && preview.conflict.length) note = <Banner icon="x-circle" text={preview.base + ' changed ' + preview.conflict.join(' and ') + ' on the same lines. Nothing was merged.'} action="Ask Declar to redraft" onAction={() => { close(); onRedraft('Redraft “' + preview.title + '” on the latest ' + preview.base + '.') }} />
     // D129, sc-publish-branch-commits: a branch with its own commits; the pull request starts from it
-    else if (preview.ahead && preview.from) note = <div className="pnote">{preview.from + ' has ' + plural(preview.ahead, 'commit') + ' that ' + (preview.ahead === 1 ? 'isn’t' : 'aren’t') + ' on ' + preview.base + '. The pull request takes ' + (preview.ahead === 1 ? 'it' : 'them') + ' along with the change.'}</div>
+    // D134, sc-publish-leave-out: take them along (the default, D129) or leave them out
+    else if (preview.ahead && preview.from) { const them = preview.ahead === 1 ? 'it' : 'them'; note = <><div className="pnote">{preview.from + ' has ' + plural(preview.ahead, 'commit') + ' that ' + (preview.ahead === 1 ? 'isn’t' : 'aren’t') + ' on ' + preview.base + '.'}</div>
+      <div className="k2os" role="radiogroup" aria-label={'Commits on ' + preview.from}>{([[false, 'Take ' + them + ' along', 'The pull request starts from ' + preview.from + ', with its ' + plural(preview.ahead, 'commit') + '.'], [true, 'Leave ' + them + ' out', 'The pull request starts from ' + preview.base + ' and holds only ' + (files.length === 1 ? 'this file' : 'these ' + plural(files.length, 'file')) + '.']] as const).map(([value, name, text]) =>
+        <button key={name} type="button" role="radio" aria-checked={leave === value} disabled={busy} className={cx('k2o', leave === value && 'on')} onClick={() => setLeave(value)}><span className="d-radio" /><span><b>{name}</b><small>{text}</small></span></button>)}</div></> }
     else if (preview.ahead) note = <div className="pnote">{preview.base + ' here has ' + plural(preview.ahead, 'commit') + ' that ' + (preview.ahead === 1 ? 'isn’t' : 'aren’t') + ' on GitHub yet. The pull request takes ' + (preview.ahead === 1 ? 'it' : 'them') + ' along with the change.'}</div>
     else if (behind) note = <div className="pnote">{preview.base + ' moved since you updated. ' + (preview.behind === 1 ? 'The new commit ' : 'The new commits ') + (preview.touching.length ? 'edit' + (preview.behind === 1 ? 's ' : ' ') + preview.touching.join(' and ') + ' elsewhere' : (preview.behind === 1 ? 'doesn’t' : 'don’t') + ' touch ' + files.map(f => f.path).join(' or ')) + ', so Publish brings ' + (preview.behind === 1 ? 'it' : 'them') + ' in first.'}</div>
     action = <button className="d-btn primary" disabled={busy || !files.length || !title.trim() || preview.conflict.length > 0} onClick={() => void go()}>

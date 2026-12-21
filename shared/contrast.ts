@@ -155,6 +155,15 @@ const fillLike = (key: string, token: Token) => token.type === 'color' && !nameW
 // doesn't win (background-brand is Carbon's blue brand fill). (b) A transient state fill (a name word hover, active or pressed) is
 // a momentary tint under an item whose rest state is checked: never paired with text, not counted. selected stays a surface.
 const plainFill = new Set(['layer', 'field', 'surface'])
+/** D134: a border that marks a control: shadcn's input, or a line or border token named for an input or a control (line.input,
+ *  border.input, borderColor.control); never its text, fill or ring */
+export function inputBorder(key: string) {
+  const all = key.split('.').flatMap(part => part.split(/(?<=[a-z0-9])(?=[A-Z])/)).flatMap(part => part.toLowerCase().split(/[-_]/)).filter(Boolean)
+  const parts = all.filter(word => word !== 'color' && word !== 'colour')
+  if (parts.length === 1 && parts[0] === 'input') return true
+  return parts.some(word => word === 'input' || word === 'control') && parts.some(word => ['border', 'line', 'stroke', 'outline'].includes(word))
+    && !parts.some(word => ['text', 'fg', 'foreground', 'bg', 'background', 'fill', 'surface', 'ring', 'focus', 'placeholder', 'disabled'].includes(word))
+}
 // On-color goes only on a bare colored role or a primary fill, never a secondary, tertiary, ghost, separator, highlight or
 // notification one, and an outline is never a fill (build questions, 14 Dec 00:50, 3)
 const notOnColor = new Set(['secondary', 'tertiary', 'ghost', 'separator', 'highlight', 'notification', 'outline', 'inverse', 'inverted'])
@@ -350,6 +359,12 @@ function pairsOf(system: System): Pair[] {
   const plainGlobal = (bg: string) => family(bg) !== '' ? family(bg) === undefined : !nameWords(bg).some(word => colored.has(word)) || nameWords(bg).some(word => plainFill.has(word))
   // The focus ring pairs only with global plain fills (00:25); a ring of a scope (shadcn's sidebar.ring) on its own surfaces
   for (const [fg, role] of roles) if (role === 'ring') { const scope = scopeOf(fg, 'ring'); for (const bg of scoped.get(scope) ?? (scope ? named(scope) : [])) if (scope || plainGlobal(bg) && !transient(bg)) add(fg, bg, 'ring', true) }
+  // D134 (sc-check-border): a border that marks a control (shadcn's input, line.input, border.input) on the global plain fills, at 3
+  // (WCAG 1.4.11); a decorative divider or a plain border isn't checked
+  // A system that lists its own pairs (Primer's config) is checked by those, so this adds none there; a state or a feedback border
+  // (hover, checked, danger) isn't the one that marks the control at rest
+  if (!system.contrastPairs?.pairs.length) for (const [fg] of roles) if (inputBorder(fg) && system.tokens[fg].type === 'color' && !nameWords(fg).some(word => word !== 'rest' && (states.has(word) || colored.has(word))))
+    for (const bg of surfaces) if (scopeOf(bg, 'surface') === '' && plainGlobal(bg) && !transient(bg)) add(fg, bg, 'border', true)
   // A colored fill an on-token covers belongs to it: plain text isn't paired with it (build questions, 14 Dec 00:18). With no
   // on-token covering a colored fill, plain text pairs with it as before, so the text that must sit there is still checked
   const covered = new Set<string>()

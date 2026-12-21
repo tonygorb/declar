@@ -418,7 +418,8 @@ test('Text levels after a role word are global, fills read by the same rule, and
   const named = (pairs: typeof loose) => pairs.map(pair => pair.fg + ' on ' + pair.bg + (pair.confirmed ? '' : ' (quiet)')).sort()
   // 0 before the text levels (text.primary read as the family "primary"); 352 before fills read by the same rule (16:05); a fill
   // family with no text of its own (handle, panel, control, track, neutral, alpha) is global (16:08)
-  assert.equal(loose.length, 90)
+  // 105 with border.control, the border that marks a control, on the 15 global surfaces (D134, sc-check-border)
+  assert.equal(loose.length, 105)
   // Both routes give the same pairs: origin. is the recorded collection, and the pairs keep each token's own key
   assert.deepEqual(named(folders).map(pair => pair.replaceAll('origin.', '')), named(loose))
   assert.deepEqual(named(fromZip).map(pair => pair.replaceAll('origin.', '')), named(loose))
@@ -428,7 +429,7 @@ test('Text levels after a role word are global, fills read by the same rule, and
   // A color's text goes only on that color's fills; a fill with no text of its own family (surface.handle) is global, so only global
   // text goes on it
   assert.deepEqual(loose.filter(pair => pair.fg === 'text.purple').map(pair => pair.bg).sort(), ['surface.purple', 'surface.purple-strong'])
-  assert.deepEqual(loose.filter(pair => pair.bg === 'surface.handle').map(pair => pair.fg).sort(), ['text.critical', 'text.link', 'text.primary', 'text.secondary', 'text.tertiary'])
+  assert.deepEqual(loose.filter(pair => pair.bg === 'surface.handle' && pair.kind === 'text').map(pair => pair.fg).sort(), ['text.critical', 'text.link', 'text.primary', 'text.secondary', 'text.tertiary'])
   assert.ok(!loose.some(pair => pair.fg === 'text.primary' && /purple|red/.test(pair.bg)))
   // The role-first rule only applies when the role word comes first: a component's text keeps its family
   const button = validateSystem({ ...emptySystem('Buttons'), contrast: 'AA', tokens: {

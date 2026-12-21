@@ -413,7 +413,7 @@ function body(items: Proposal[], files: PublishFile[]) {
 }
 
 /** Opens a draft pull request with every applied change, or adds them to Declar's open one (mode "update"). */
-export async function publish(repo: Repo, input: { title: string; digest: string; mode: 'new' | 'update'; update?: boolean; thread?: string }, lead = '') {
+export async function publish(repo: Repo, input: { title: string; digest: string; mode: 'new' | 'update'; update?: boolean; thread?: string; leaveOut?: boolean }, lead = '') {
   // An edit to the system file Declar didn't make is reviewed before anything goes out (fix 2)
   assertApprovedOnDisk(repo)
   if (active.has(repo.id)) throw new Error('Publish is already running for this project.')
@@ -428,6 +428,8 @@ export async function publish(repo: Repo, input: { title: string; digest: string
       preview = (await updateFromMain(repo, input.thread, true)).preview
     }
     const update = input.mode === 'update' && preview.open
+    // D134 (sc-publish-leave-out): the branch's own commits stay out; the pull request starts from main with only the change's files
+    const leave = !update && !!input.leaveOut && !!preview.from && !!preview.ahead
     // Update #N carries what differs from that pull request's branch; a new one carries what differs from main
     const files = update ? preview.openFiles ?? preview.files : preview.files
     const notes = update ? preview.notes ?? [] : []
@@ -443,7 +445,7 @@ export async function publish(repo: Repo, input: { title: string; digest: string
     // Only the description changes: no branch, no commit (sc-publish-update)
     if (files.length) try {
       if (update) await git(repo.path, 'fetch', '--no-tags', 'origin', 'refs/heads/' + branch)
-      await git(repo.path, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', checkout, update ? 'FETCH_HEAD' : preview.ahead ? preview.head! : preview.upstream!)
+      await git(repo.path, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', checkout, update ? 'FETCH_HEAD' : preview.ahead && !leave ? preview.head! : preview.upstream!)
       created = true
       for (const file of files) {
         const target = resolve(checkout, file.path)
@@ -451,6 +453,9 @@ export async function publish(repo: Repo, input: { title: string; digest: string
         mkdirSync(dirname(target), { recursive: true })
         // Checked again as the file is copied: an edit made since the preview doesn't go out unreviewed
         if (file.path === systemFile) assertApprovedOnDisk(repo)
+        // Left out, a file the branch's commits also edit would carry their lines along with the change's: say so instead
+        if (leave && await git(repo.path, 'diff', '--quiet', preview.upstream!, preview.head!, '--', file.path).then(() => false, () => true))
+          throw new Error(preview.from + '’s commits also edit ' + file.path + ', so the change can’t go without them. Take them along, or publish from ' + preview.base + '.')
         writeFileSync(target, readFileSync(join(repo.path, file.path)))
       }
       const paths = files.map(file => file.path)
@@ -481,7 +486,7 @@ export async function publish(repo: Repo, input: { title: string; digest: string
     const draft = update ? proposalsOf(repo).find(item => item.published?.number === number)?.published?.draft : true
     markPublished(repo, preview.proposals, { number, url, state: 'open', branch, ...(draft === undefined ? {} : { draft }) })
     const text = update && !files.length ? 'Updated pull request #' + number + '’s description: ' + notes.join('; ') + '. The code doesn’t change.'
-      : (update ? 'Updated pull request #' + number + ' with ' : 'Opened draft pull request #' + number + ' with ') + (!update && preview.ahead ? 'your ' + plural(preview.ahead, 'commit') + ' and ' : '') + filesSentence(files) + (notes.length ? ', and its description' : '') + '. Nothing changes on ' + preview.base + ' until you merge it.'
+      : (update ? 'Updated pull request #' + number + ' with ' : 'Opened draft pull request #' + number + ' with ') + (!update && preview.ahead && !leave ? 'your ' + plural(preview.ahead, 'commit') + ' and ' : '') + filesSentence(files) + (notes.length ? ', and its description' : '') + '. Nothing changes on ' + preview.base + ' until you merge it.'
     const thread = say(repo, input.thread, [{ role: 'user', text: 'Publish it.' }, {
       // How long Publish took, beside Declar's name like a run's (sc-publish-focus-done: "9s")
       role: 'assistant', text: lead + text, seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), next: [{ icon: 'arrow-square-out', label: 'Open on GitHub', action: 'url:' + url }, ...(update ? [] : [{ icon: 'git-pull-request', label: 'Ready for review', action: 'ready:' + number }])]
