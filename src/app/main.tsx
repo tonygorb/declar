@@ -549,7 +549,10 @@ function App() {
   const review = (id: string) => { go({ page: 'project', id: projectId, area: 'changes', view: 'all', entry: id }); if (compact) setPhoneTab('page') }
   const reject = async (id: string) => { if (!workspace) return; setWorkspace(await api.decision(workspace.repo.id, id, 'reject')) }
   // D132 (ah-reject-reason): Reject in the conversation turns the card Rejected, and the composer, focused, asks what was wrong
-  const rejectInChat = async (id: string) => { await reject(id); conversation.askReason(id); setFocus(f => f + 1) }
+  // D133: every Reject, in the chat or on a page, asks "What was wrong? Optional" in the composer; a phone opens the Conversation tab on it (ah-page-reject-phone)
+  // A Reject that leaves no system (an import, or the first change of a new project) asks nothing: there's no agent to tell yet
+  const askWhy = (id: string, next?: Workspace) => { if (!next?.initialized) return; conversation.askReason(id); setPhoneTab('conv'); if (folded) setConvOpen(true); setFocus(f => f + 1) }
+  const rejectInChat = async (id: string) => { if (!workspace) return; const next = await api.decision(workspace.repo.id, id, 'reject'); setWorkspace(next); askWhy(id, next) }
   const undo = async (id: string) => { if (!workspace) return; setWorkspace(await changesApi.undo(workspace.repo.id, id)); void loadProjects() }
 
   canPublish.current = false
@@ -635,10 +638,11 @@ function App() {
       // A way that edits the system writes the empty one first, in a repo that has none yet
       const ready = async () => workspace.initialized ? workspace : api.init(workspace.repo.id, 'blank', workspace.repo.name).then(next => { setWorkspace(next); return next })
       const importing = (imports.run?.status === 'starting' || imports.run?.status === 'capturing') && !imports.run.recapture && conversation.thread?.id === imports.run.thread
-      const decide = (id: string) => async (decision: 'apply' | 'reject') => { setWorkspace(await api.decision(workspace.repo.id, id, decision)); void loadProjects(); refocus(); await checker.start(false); // The conversation the change came from, with its Applied reply, stays on (or comes back to) the left, never an empty one
+      const decide = (id: string) => async (decision: 'apply' | 'reject') => { const next = await api.decision(workspace.repo.id, id, decision); setWorkspace(next); void loadProjects(); refocus(); await checker.start(false); // The conversation the change came from, with its Applied reply, stays on (or comes back to) the left, never an empty one
         const list = await api.threads(workspace.repo.id)
         const from = list.find(item => item.messages.some(m => m.proposals?.includes(id))) ?? (imports.run?.proposal === id ? list.find(item => item.id === imports.run!.thread) : undefined)
         const t = from ?? list.find(item => item.id === conversation.thread?.id); if (t) conversation.show(t)
+        if (decision === 'reject') askWhy(id, next)
         // D124 (sc-clean-report): an import from code whose code writes its styles by hand: Declar's agent cleans it up next, in
         // the import's conversation, and its health report becomes the import's reply
         if (decision === 'apply' && from && imports.run?.proposal === id && (await importApi.get(workspace.repo.id).catch(() => undefined))?.run?.cleanup === 'due')
@@ -785,8 +789,8 @@ function App() {
       // The draft opens as its change page too (D045, sc-references-draft): it was blank there (walkthrough B1, finding 5)
       else if (draft && (area === 'overview' || (area === 'changes' && entry?.id === draft.id))) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={draftLine(workspace)}
         acts={<button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button>} />
-        <div className="body"><DraftOverview workspace={workspace} proposal={draft} applying={false} onApply={() => void applyDraft(draft.id, 'Apply')} onReject={() => void reject(draft.id)} /></div><FloatBar /></>
-      else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void reject(entry.id)} question={inline(entry.id)} onChanged={setWorkspace}
+        <div className="body"><DraftOverview workspace={workspace} proposal={draft} applying={false} onApply={() => void applyDraft(draft.id, 'Apply')} onReject={() => void rejectInChat(draft.id)} /></div><FloatBar /></>
+      else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void rejectInChat(entry.id)} question={inline(entry.id)} onChanged={setWorkspace}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
       else if (area === 'changes' && entry && (isPlainChange(entry) || ((entry.origin?.kind === 'references' || entry.origin?.kind === 'described') && entry.id !== draftOf(workspace)?.id))) page = <>{bar}<ChangePage you={profile.name} workspace={workspace} proposal={entry} onPicked={setWorkspace} fromCheck={!!checker.run?.fixes[entry.id] || entry.author === 'Declar' && !!checker.run?.findings.some(f => f.kind === 'contrast' && !!f.token && entry.changes.some(c => c.kind === 'token' && c.id === f.token))} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}
         onPublish={workspace.initialized && !isPublic && !allMerged(workspace) && entry.published?.state !== 'merged' ? () => setOverlay('publish') : undefined}
@@ -797,7 +801,7 @@ function App() {
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }}
         agentReady={connections?.[profile.provider as keyof typeof connections]?.state === 'ready'} /></>
       else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)}
-        onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} onReject={() => void reject(entry.id)} question={inline(entry.id)}
+        onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} onReject={() => void rejectInChat(entry.id)} question={inline(entry.id)}
         onKeep={(token, keep) => void api.keepLibraryToken(workspace.repo.id, entry.id, token, keep).then(() => refresh())} /></>
       // A blank system (sc-blank-overview, D056 as redone on #172-#175): Primer's Blankslate, the system's own parts drawn
       // empty, the name and one line, no buttons. Every way to start sits in the conversation only.

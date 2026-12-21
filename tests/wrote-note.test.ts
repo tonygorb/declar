@@ -11,7 +11,7 @@ test('an applied change names the stylesheet first, then counts the rest', () =>
 })
 
 test('a change that wrote no app file says so; pending or published changes say nothing', () => {
-  assert.equal(wroteNote({ status: 'applied', changes: [{ kind: 'token', id: 'brand' }] }), 'Your app’s code isn’t touched. Publish sends it for review.')
+  assert.equal(wroteNote({ status: 'applied', changes: [{ kind: 'token', id: 'brand' }] }), 'Wrote .declar/system.json. Your app’s code isn’t touched; Publish sends it for review.')
   assert.equal(wroteNote({ status: 'pending', changes: [] }), undefined)
   assert.equal(wroteNote({ status: 'applied', published: { number: 3 }, changes: [] }), undefined)
 })

@@ -118,11 +118,28 @@ try {
     expect(/^Rejected\s*· Don’t point focus rings at text colors\. · by Declar, /.test(line), at('ah-changes-reason: the page line, ' + JSON.stringify(line)))
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '-page-' + width + '.png' })
 
+    // D133 (ah-page-reject, ah-page-reject-phone): Reject on the change's page asks the same, in the composer beside it; a
+    // phone opens the Conversation tab on it, a tablet the folded conversation
+    step = at('page reject')
+    const second = store.draftProposal(r, { title: 'Wider focus ring', rationale: 'Easier to see.', changes: [{ kind: 'token', id: 'spacing.4', value: dim(24) }] }, 'Declar')
+    const t0 = store.threads(r).find(t => t.id === uuid(1))
+    store.saveThread(r, { ...t0, messages: [...t0.messages, { role: 'user', text: 'Make the focus ring wider.' },
+      { role: 'assistant', text: 'A wider ring is easier to see.', proposals: [second.id], seconds: 4, log: [] }] })
+    await page.goto(url + '/#/p/' + id + '/changes/all/' + second.id); await page.waitForTimeout(1200)
+    if (width === 390 && await page.getByRole('tab', { name: 'Page' }).count()) { await page.getByRole('tab', { name: 'Page' }).click(); await page.waitForTimeout(500) }
+    await page.locator(width === 390 ? '.d-cbar' : '.d-ph').getByRole('button', { name: 'Reject' }).click()
+    await page.waitForTimeout(800)
+    const pageAsks = await page.getByLabel('Message Declar').evaluate(area => ({ placeholder: area.placeholder, focused: document.activeElement === area, shown: area.getBoundingClientRect().width > 0 }))
+    expect(pageAsks.placeholder === 'What was wrong? Optional' && pageAsks.focused && pageAsks.shown, at('ah-page-reject: the focused composer asks ' + JSON.stringify(pageAsks)))
+    expect(store.workspace(r).proposals.find(p => p.id === second.id)?.status === 'rejected', at('ah-page-reject: the change is rejected'))
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '-page-reject-' + width + '.png' })
+
     step = at('not now')
     const t1 = store.threads(r).find(t => t.id === uuid(1))
     store.saveThread(r, { ...t1, messages: [...t1.messages, { role: 'user', text: 'Never use pure black.' },
       { role: 'assistant', text: 'Done.', rule: { name: 'No pure black', body: 'Never use pure black for text or surfaces.' }, seconds: 3 }] })
-    await page.goto(url + '/#/p/' + id); await page.waitForTimeout(1200); await conversation()
+    // A fresh load: the page Reject above left the tablet's conversation open
+    await page.goto(url + '/#/p/' + id); await page.reload(); await page.waitForTimeout(1200); await conversation()
     const offer = page.locator('.qcard', { hasText: 'Never use pure black for text or surfaces.' })
     await offer.waitFor()
     const count = store.workspace(r).proposals.length
@@ -134,4 +151,4 @@ try {
 } catch (error) { failures.push(step + ': ' + error.message.split('\n')[0]); if (process.env.SHOT && shot) await shot.screenshot({ path: process.env.SHOT }).catch(() => {}) }
 finally { await browser.close(); server.kill() }
 if (failures.length) { console.error(failures.map(f => '✗ ' + f).join('\n')); process.exit(1) }
-console.log('Reject reason and Save as a rule at 1440, 768 and 390: the reason line, the offer, Save, Undo, Not now, and the reason on Changes')
+console.log('Reject reason (in the conversation and on the page) and Save as a rule at 1440, 768 and 390: the reason line, the offer, Save, Undo, Not now, and the reason on Changes')

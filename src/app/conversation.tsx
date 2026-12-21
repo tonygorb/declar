@@ -135,7 +135,8 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   }, [repo, thread])
   // The reason line ends with the message that answers it, or once the conversation changes
   useEffect(() => { if (!run) return; setReasonFor(undefined) }, [run])
-  useEffect(() => setReasonFor(undefined), [thread?.id, repo])
+  // A Reject on a change's page shows the conversation that change came from and asks there (D133): that ask stays
+  useEffect(() => setReasonFor(asked => asked && thread?.messages.some(m => m.proposals?.includes(asked)) ? asked : undefined), [thread?.id, repo])
   return { list, thread, run, last, engine, setEngine, pick, send, stop, fresh, open, show, reload, loaded: loaded === repo, busy: !!run, reasonFor, askReason: setReasonFor, refresh }
 }
 export type ConversationState = ReturnType<typeof useConversation>
