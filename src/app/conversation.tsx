@@ -152,6 +152,7 @@ function statusLine(activity?: string) {
   if (/export_system/.test(tool)) return 'Preparing an export'
   if (/propose_token_import/.test(tool)) return 'Previewing the import'
   if (/propose_change/.test(tool)) return 'Drafting a change'
+  if (/run_check|Running Check/.test(tool)) return 'Running Check'
   if (/measure_contrast|Measuring contrast/.test(tool)) return 'Measuring contrast'
   if (/Searching the design system/.test(tool)) return 'Searching the system'
   if (/Reading an approved entry/.test(tool)) return 'Reading the system'

@@ -66,7 +66,7 @@ export const toolSpecs = [
 export const ownOnly = new Set(['propose_pairs', 'read_rename_uses', 'propose_rename_edits', 'note_pull_request', 'make_cleanup', 'offer_rule'])
 export const outsideTools = toolSpecs.filter(tool => !ownOnly.has(tool.name))
 /** Tools only outside agents get: Declar's own conversation shows changes and Check in the app itself */
-export const outsideOnly = new Set(['list_changes', 'revise_change', 'run_check'])
+export const outsideOnly = new Set(['list_changes', 'revise_change'])
 export const ownTools = toolSpecs.filter(tool => !outsideOnly.has(tool.name))
 /** What an outside agent reads when it connects: when to reach for Declar without being told (agentic validation 17 Dec, fix 1) */
 export const outsideInstructions = 'Declar holds this repo\u2019s design system: its approved tokens, components and guidelines. Use it without being asked whenever a task touches UI. Before you add or restyle UI, call search_system for the components and tokens to reuse, and read_styles or read_source before changing a component. Changing a token\u2019s value, or how a shared component looks everywhere, is a design-system change: send it with propose_change for a person to review in Declar. Never hand-edit .declar/system.json or a file generated from it, and don\u2019t swap a semantic token for a raw value or a raw token. A draft is not applied: tell the person it is waiting for their review in Declar. Use measure_contrast for readability, run_check to find drift, and list_changes to see drafts waiting. Skip Declar for work that doesn\u2019t touch UI.'
@@ -143,7 +143,7 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     }
     case 'run_check': {
       const run = runCheck(repo)
-      return { revision, clean: run.clean, findings: run.findings.slice(0, 40).map(f => ({ kind: f.kind, title: f.title, detail: f.sub, ...(f.token ? { token: f.token } : {}), ...(f.literal ? { literal: f.literal } : {}), ...(f.places?.length ? { places: f.places.slice(0, 5) } : {}) })), total: run.findings.length }
+      return { revision, clean: run.clean, findings: run.findings.slice(0, 40).map(f => ({ kind: f.kind, title: f.title, detail: f.sub, ...(f.token ? { token: f.token } : {}), ...(f.tokens?.length ? { tokens: f.tokens.slice(0, 40) } : {}), ...(f.literal ? { literal: f.literal } : {}), ...(f.places?.length ? { places: f.places.slice(0, 5) } : {}) })), total: run.findings.length }
     }
     case 'search_system': {
       const input = toolSpecs[0].input.parse(data)
@@ -448,6 +448,7 @@ export function stepOf(name: string, input: any, result: any): TurnStep | undefi
     }
     case 'export_system': return { label: 'Exported the system', detail: input?.format }
     case 'read_source': return { label: 'Read the code of ' + String(input?.id ?? '').slice(0, 40), detail: result.file + (result.truncated ? ', in part' : '') }
+    case 'run_check': return { label: 'Ran Check', detail: (result.total ?? 0) + (result.total === 1 ? ' finding' : ' findings') }
     case 'read_styles': return { label: 'Read the styles of ' + String(input?.id ?? '').slice(0, 40), detail: result.sheets?.length ? result.sheets.map((sheet: { file: string }) => sheet.file).join(', ') : 'no rule found' }
     case 'propose_change': case 'propose_token_import': return { label: 'Drafted 1 change', detail: 'pending' }
     case 'read_code_only': return { label: 'Read ' + String(input?.part ?? '').toLowerCase() + ' in the code only', detail: (result.groups ?? []).map((g: { title: string; values: unknown[] }) => g.values.length + ' ' + g.title.toLowerCase().replace(/ in the code( only)?$/, '')).join(', ') }
