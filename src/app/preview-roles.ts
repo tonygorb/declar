@@ -5,7 +5,7 @@ import { modesOf, resolveToken, type System, type Token } from '../../shared/sys
 import { toRgba, contrastRatio } from '../../shared/contrast.ts'
 import { valueText } from '../../shared/tokens.ts'
 import { isCorner, tokensIn } from './model.ts'
-import { starterSystem } from '../../shared/starter.ts'
+import { declarSystem } from '../../shared/starter.ts'
 
 export type ColorRole = 'canvas' | 'panel' | 'quiet' | 'hover' | 'ink' | 'muted' | 'line' | 'primary' | 'on' | 'soft' | 'atext' | 'ok' | 'bad'
 const patterns: [ColorRole, string[]][] = [
@@ -116,7 +116,7 @@ export function previewColors(system: System, roles: Roles, mode: string | undef
   const out = {} as Record<ColorRole, string>
   for (const role of colorRoles) {
     const key = roles.colors[role]
-    out[role] = (key && hexIn(system, key, mode)) || hexIn(starterSystem, ownKey[role], own)
+    out[role] = (key && hexIn(system, key, mode)) || hexIn(declarSystem, ownKey[role], own)
   }
   if (!roles.colors.on && roles.colors.primary) out.on = onFor(system, roles.colors.primary, mode)
   return out

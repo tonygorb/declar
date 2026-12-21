@@ -302,7 +302,7 @@ export function readVersion(repo: Repo, n: number) {
 
 // The shipped starter file, so a new starter system is written exactly as Declar ships it.
 function starterText() {
-  try { return readFileSync(new URL('../.declar/system.json', import.meta.url), 'utf8') } catch { return undefined }
+  try { return readFileSync(new URL('../library/starter.json', import.meta.url), 'utf8') } catch { return undefined }
 }
 
 const proposals = (repo: Repo) => read<Proposal[]>(area(repo, 'proposals.json'), [])

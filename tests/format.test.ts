@@ -12,7 +12,7 @@ process.env.DECLAR_DATA_DIR = join(root, 'data')
 const store = await import('../server/store.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
 
-const starter = readFileSync(new URL('../.declar/system.json', import.meta.url), 'utf8')
+const starter = readFileSync(new URL('../library/starter.json', import.meta.url), 'utf8')
 function repo(name: string) {
   const path = join(root, name)
   mkdirSync(path)

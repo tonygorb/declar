@@ -30,7 +30,7 @@ git(join(home, 'Projects'), 'clone', '-q', remote, app)
 git(app, 'config', 'user.name', 'Test user'); git(app, 'config', 'user.email', 'test@example.invalid')
 git(app, 'remote', 'set-url', 'origin', origin); git(app, 'config', 'url.' + remote + '.insteadOf', origin); git(app, 'checkout', '-q', '-b', 'main')
 mkdirSync(join(app, '.declar'))
-writeFileSync(join(app, '.declar/system.json'), readFileSync(join(root, '.declar/system.json')))
+writeFileSync(join(app, '.declar/system.json'), readFileSync(join(root, 'library/starter.json')))
 git(app, 'add', '.'); git(app, 'commit', '-q', '-m', 'Initial'); git(app, 'push', '-q', 'origin', 'main')
 const step = { title: 'Space step', rationale: 'A 4px step.', changes: [{ kind: 'token', id: 'space.phone', value: { type: 'dimension', value: { value: 8, unit: 'px' }, description: '' } }] }
 const [id, applied] = execFileSync(process.execPath, ['--input-type=module', '-e', "const s = await import(process.argv[1]); const r = s.getRepo(process.argv[2]); const d = s.draftProposal(r, JSON.parse(process.argv[3]), 'Declar'); s.decideProposal(r, d.id, 'apply'); console.log(r.id + ' ' + d.id)",

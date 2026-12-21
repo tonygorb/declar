@@ -20,7 +20,7 @@ writeFileSync(join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Te
 const app = join(home, 'Projects', 'studio')
 mkdirSync(join(app, '.declar'), { recursive: true })
 execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: app })
-writeFileSync(join(app, '.declar/system.json'), readFileSync(join(root, '.declar/system.json')))
+writeFileSync(join(app, '.declar/system.json'), readFileSync(join(root, 'library/starter.json')))
 // One pending change, so the conversation offers Review
 const step = { title: 'Space step', rationale: 'A 4px step.', changes: [{ kind: 'token', id: 'space.tablet', value: { type: 'dimension', value: { value: 8, unit: 'px' }, description: '' } }] }
 const [id, pending] = execFileSync(process.execPath, ['--input-type=module', '-e', "const s = await import(process.argv[1]); const r = s.getRepo(process.argv[2]); const d = s.draftProposal(r, JSON.parse(process.argv[3]), 'Declar'); console.log(r.id + ' ' + d.id)",

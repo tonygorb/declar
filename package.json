@@ -64,7 +64,6 @@
     "dist-cli",
     "dist-local",
     "library",
-    ".declar/system.json",
     "README.md",
     "LICENSE",
     "CHANGELOG.md",

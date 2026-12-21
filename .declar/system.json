@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "name": "Declar Starter",
-  "description": "The tokens, components, and guidelines that power Declar. Use them as a starting point for your own product.",
+  "name": "Declar",
+  "description": "The design system of the Declar app: black and white with true grays, Onest, Phosphor icons and soft, rounded windows. The interface never adds color, so the only color on screen is the system being edited.",
   "tokens": {
     "amber.400": {
       "type": "color",
@@ -30,7 +30,7 @@
     "bar": {
       "type": "dimension",
       "value": "{size.44}",
-      "description": ""
+      "description": "A window’s header."
     },
     "black.a12": {
       "type": "color",
@@ -113,12 +113,12 @@
     "control": {
       "type": "dimension",
       "value": "{size.26}",
-      "description": ""
+      "description": "The height of a pill: buttons, tabs, the context chip, send."
     },
     "danger": {
       "type": "color",
       "value": "{red.600}",
-      "description": "",
+      "description": "Errors, and quiet destructive actions.",
       "modes": {
         "Dark": "{red.400}"
       }
@@ -134,7 +134,7 @@
         ],
         "alpha": 0.08
       },
-      "description": "",
+      "description": "The tile behind the icon of a destructive dialog.",
       "modes": {
         "Dark": {
           "colorSpace": "srgb",
@@ -147,13 +147,25 @@
         }
       }
     },
+    "destroy": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.7843137254901961,
+          0.18823529411764706,
+          0.1843137254901961
+        ]
+      },
+      "description": "The fill of a destructive button. One red in both modes, with white text at 5.4:1."
+    },
     "dur": {
       "type": "duration",
       "value": {
         "value": 240,
         "unit": "ms"
       },
-      "description": ""
+      "description": "Dialogs, the sidebar folding, and anything new in the conversation."
     },
     "dur.fast": {
       "type": "duration",
@@ -161,7 +173,7 @@
         "value": 120,
         "unit": "ms"
       },
-      "description": ""
+      "description": "Hover, press and every exit. Leaving is quicker than arriving."
     },
     "dur.mid": {
       "type": "duration",
@@ -169,7 +181,7 @@
         "value": 160,
         "unit": "ms"
       },
-      "description": ""
+      "description": "Menus and the page cross-fade."
     },
     "ease": {
       "type": "cubicBezier",
@@ -179,7 +191,7 @@
         0,
         1
       ],
-      "description": ""
+      "description": "The one curve, in and out."
     },
     "elev.card": {
       "type": "shadow",
@@ -223,7 +235,7 @@
           }
         }
       ],
-      "description": "",
+      "description": "The change card: a white object on a gray window, with a faint ring.",
       "modes": {
         "Dark": {
           "color": "{ring}",
@@ -307,7 +319,7 @@
           }
         }
       ],
-      "description": "",
+      "description": "Dialogs.",
       "modes": {
         "Dark": [
           {
@@ -420,7 +432,7 @@
           }
         }
       ],
-      "description": "",
+      "description": "Things over the work: a status pill, a toast.",
       "modes": {
         "Dark": [
           {
@@ -533,7 +545,7 @@
           }
         }
       ],
-      "description": "",
+      "description": "Menus and popovers.",
       "modes": {
         "Dark": [
           {
@@ -614,7 +626,7 @@
           "unit": "px"
         }
       },
-      "description": "Tooltips: none in Light, the float shadow in Dark",
+      "description": "Tooltips: none in Light, the float shadow in Dark.",
       "modes": {
         "Dark": "{elev.float}"
       }
@@ -661,7 +673,7 @@
           }
         }
       ],
-      "description": ""
+      "description": "The focus ring: a black ring with a gap in the page color. Never blue."
     },
     "gray.0": {
       "type": "color",
@@ -685,7 +697,7 @@
           0.9607843137254902
         ]
       },
-      "description": ""
+      "description": "Primitive. Windows in Light."
     },
     "gray.100": {
       "type": "color",
@@ -697,7 +709,7 @@
           0.9254901960784314
         ]
       },
-      "description": ""
+      "description": "Primitive. Insets inside a window in Light."
     },
     "gray.150": {
       "type": "color",
@@ -745,7 +757,7 @@
           0.5607843137254902
         ]
       },
-      "description": ""
+      "description": "Primitive. 3.2:1 on white: hints and placeholders, never reading text."
     },
     "gray.500": {
       "type": "color",
@@ -757,7 +769,7 @@
           0.4196078431372549
         ]
       },
-      "description": ""
+      "description": "Primitive. 5.3:1 on white, 4.9:1 on a window: the quietest readable text."
     },
     "gray.600": {
       "type": "color",
@@ -769,7 +781,7 @@
           0.3215686274509804
         ]
       },
-      "description": ""
+      "description": "Primitive. 7.7:1 on white."
     },
     "gray.800": {
       "type": "color",
@@ -858,7 +870,7 @@
     "hover": {
       "type": "color",
       "value": "{black.a4}",
-      "description": "",
+      "description": "The fill a control takes on hover.",
       "modes": {
         "Dark": "{white.a6}"
       }
@@ -866,17 +878,17 @@
     "icon": {
       "type": "dimension",
       "value": "{size.16}",
-      "description": ""
+      "description": "Icons in the app’s chrome."
     },
     "icon.button": {
       "type": "dimension",
       "value": "{size.28}",
-      "description": ""
+      "description": "Icon buttons in a window’s header."
     },
     "ink.2": {
       "type": "color",
       "value": "{gray.600}",
-      "description": "",
+      "description": "Supporting text.",
       "modes": {
         "Dark": "{gray.300}"
       }
@@ -884,7 +896,7 @@
     "ink.3": {
       "type": "color",
       "value": "{gray.500}",
-      "description": "",
+      "description": "Labels, meta: the quietest text that is read.",
       "modes": {
         "Dark": "{gray.400}"
       }
@@ -892,7 +904,7 @@
     "ink.4": {
       "type": "color",
       "value": "{gray.400}",
-      "description": "",
+      "description": "Placeholders, hints and disabled only. Never for text people read.",
       "modes": {
         "Dark": "{gray.600}"
       }
@@ -900,7 +912,7 @@
     "ink": {
       "type": "color",
       "value": "{gray.1000}",
-      "description": "",
+      "description": "Titles and what a person reads.",
       "modes": {
         "Dark": "{gray.50}"
       }
@@ -908,7 +920,7 @@
     "inset": {
       "type": "color",
       "value": "{gray.100}",
-      "description": "",
+      "description": "A tag or a pressed fill inside a window.",
       "modes": {
         "Dark": "{gray.800}"
       }
@@ -916,15 +928,87 @@
     "line": {
       "type": "color",
       "value": "{black.a6}",
-      "description": "",
+      "description": "The only hairline: between table rows and inside a card. It has alpha, so it reads on any layer.",
       "modes": {
         "Dark": "{white.a6}"
       }
     },
+    "mark.check": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.08627450980392157,
+          0.6392156862745098,
+          0.2901960784313726
+        ]
+      },
+      "description": "The filled tile that leads a row about Check."
+    },
+    "mark.code": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.1450980392156863,
+          0.38823529411764707,
+          0.9215686274509803
+        ]
+      },
+      "description": "The filled tile that leads a row about code."
+    },
+    "mark.library": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9176470588235294,
+          0.34509803921568627,
+          0.047058823529411764
+        ]
+      },
+      "description": "The filled tile that leads a row about the Library."
+    },
+    "mark.refs": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.5764705882352941,
+          0.2,
+          0.9176470588235294
+        ]
+      },
+      "description": "The filled tile that leads a row about references."
+    },
+    "mark.repo": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.3254901960784314,
+          0.3254901960784314,
+          0.3254901960784314
+        ]
+      },
+      "description": "The filled tile that leads a row about a repo. Same in both modes."
+    },
+    "mark.tokens": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.03137254901960784,
+          0.5686274509803921,
+          0.6980392156862745
+        ]
+      },
+      "description": "The filled tile that leads a row about a tokens file."
+    },
     "object": {
       "type": "color",
       "value": "{gray.0}",
-      "description": "",
+      "description": "Things inside a window: your message, the change card, a pill.",
       "modes": {
         "Dark": "{gray.850}"
       }
@@ -932,15 +1016,39 @@
     "on.primary": {
       "type": "color",
       "value": "{gray.0}",
-      "description": "",
+      "description": "Text and icons on the primary action.",
       "modes": {
         "Dark": "{gray.1000}"
       }
     },
+    "on.destroy": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          1,
+          1,
+          1
+        ]
+      },
+      "description": "Text on a destructive button."
+    },
+    "on.mark": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          1,
+          1,
+          1
+        ]
+      },
+      "description": "The icon on a row tile."
+    },
     "page": {
       "type": "color",
       "value": "{gray.0}",
-      "description": "",
+      "description": "The app and the canvas: white in Light.",
       "modes": {
         "Dark": "{gray.950}"
       }
@@ -948,7 +1056,7 @@
     "positive": {
       "type": "color",
       "value": "{green.600}",
-      "description": "",
+      "description": "Status dots and icons: applied, connected, passing.",
       "modes": {
         "Dark": "{green.400}"
       }
@@ -956,7 +1064,7 @@
     "press": {
       "type": "color",
       "value": "{black.a8}",
-      "description": "",
+      "description": "The fill a control takes while pressed.",
       "modes": {
         "Dark": "{white.a12}"
       }
@@ -964,7 +1072,7 @@
     "primary.fill": {
       "type": "color",
       "value": "{gray.1000}",
-      "description": "",
+      "description": "The one action in a region: Review, Send or Publish. Black is the only action color.",
       "modes": {
         "Dark": "{gray.50}"
       }
@@ -972,7 +1080,7 @@
     "primary.fill-hover": {
       "type": "color",
       "value": "{gray.800}",
-      "description": "",
+      "description": "The primary action on hover.",
       "modes": {
         "Dark": "{gray.0}"
       }
@@ -980,27 +1088,32 @@
     "r.app": {
       "type": "dimension",
       "value": "{radius.28}",
-      "description": ""
+      "description": "The app’s own frame."
     },
     "r.inner": {
       "type": "dimension",
       "value": "{radius.8}",
-      "description": ""
+      "description": "Inside an object: a color bar, a swatch."
+    },
+    "r.tile": {
+      "type": "dimension",
+      "value": "{radius.10}",
+      "description": "The tile that leads a row; an object less its 4 px inset."
     },
     "r.object": {
       "type": "dimension",
       "value": "{radius.14}",
-      "description": ""
+      "description": "Your message, the change card, a selected row."
     },
     "r.pill": {
       "type": "dimension",
       "value": "{radius.pill}",
-      "description": ""
+      "description": "Buttons, tabs, chips and send."
     },
     "r.window": {
       "type": "dimension",
       "value": "{radius.20}",
-      "description": ""
+      "description": "The conversation and the composer."
     },
     "radius.4": {
       "type": "dimension",
@@ -1022,6 +1135,22 @@
       "type": "dimension",
       "value": {
         "value": 8,
+        "unit": "px"
+      },
+      "description": ""
+    },
+    "radius.10": {
+      "type": "dimension",
+      "value": {
+        "value": 10,
+        "unit": "px"
+      },
+      "description": ""
+    },
+    "radius.12": {
+      "type": "dimension",
+      "value": {
+        "value": 12,
         "unit": "px"
       },
       "description": ""
@@ -1085,7 +1214,7 @@
     "ring": {
       "type": "color",
       "value": "{black.a8}",
-      "description": "",
+      "description": "The faint ring that lifts a change card. Nothing else has one.",
       "modes": {
         "Dark": "{white.a8}"
       }
@@ -1093,7 +1222,7 @@
     "row": {
       "type": "dimension",
       "value": "{size.48}",
-      "description": ""
+      "description": "Rows in tables and lists."
     },
     "sans": {
       "type": "fontFamily",
@@ -1103,12 +1232,12 @@
         "system-ui",
         "sans-serif"
       ],
-      "description": ""
+      "description": "Onest, for everything. There is no monospace font."
     },
     "scrim": {
       "type": "color",
       "value": "{black.a20}",
-      "description": "",
+      "description": "Behind a dialog.",
       "modes": {
         "Dark": {
           "colorSpace": "srgb",
@@ -1127,12 +1256,12 @@
         "value": 1.6,
         "unit": "s"
       },
-      "description": ""
+      "description": "The skeleton sheen and Declar’s status line."
     },
     "tip": {
       "type": "color",
       "value": "{ink}",
-      "description": "Tooltip fill: an ink bubble in Light, a raised gray in Dark (Primer; 17 Dec 14:40)",
+      "description": "The fill of a tooltip: an ink bubble in Light, a raised gray in Dark.",
       "modes": {
         "Dark": "{gray.800}"
       }
@@ -1140,7 +1269,7 @@
     "tip-ink": {
       "type": "color",
       "value": "{page}",
-      "description": "Text on a tooltip",
+      "description": "Text on a tooltip.",
       "modes": {
         "Dark": "{ink}"
       }
@@ -1191,7 +1320,7 @@
         "value": 4,
         "unit": "px"
       },
-      "description": ""
+      "description": "The unit: every space.N is N times 4 px."
     },
     "space.2": {
       "type": "dimension",
@@ -1199,7 +1328,7 @@
         "value": 8,
         "unit": "px"
       },
-      "description": ""
+      "description": "Between windows."
     },
     "space.3": {
       "type": "dimension",
@@ -1207,7 +1336,7 @@
         "value": 12,
         "unit": "px"
       },
-      "description": ""
+      "description": "Padding inside a window."
     },
     "space.4": {
       "type": "dimension",
@@ -1287,7 +1416,7 @@
         "value": 2,
         "unit": "px"
       },
-      "description": ""
+      "description": "Only inside a control."
     },
     "type.body": {
       "type": "typography",
@@ -1304,7 +1433,7 @@
         },
         "lineHeight": 1.4615
       },
-      "description": ""
+      "description": "What a person reads and types: messages, answers, rows, the composer."
     },
     "type.body-strong": {
       "type": "typography",
@@ -1321,7 +1450,7 @@
         },
         "lineHeight": 1.4615
       },
-      "description": ""
+      "description": "Names: a token’s name, a conversation’s title."
     },
     "type.code": {
       "type": "typography",
@@ -1338,7 +1467,24 @@
         },
         "lineHeight": 1.3333
       },
-      "description": ""
+      "description": "Values: hex, ratios, counts. Onest, not monospace."
+    },
+    "type.dialog": {
+      "type": "typography",
+      "value": {
+        "fontFamily": "{sans}",
+        "fontSize": {
+          "value": 18,
+          "unit": "px"
+        },
+        "fontWeight": 500,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        },
+        "lineHeight": 1.3333
+      },
+      "description": "A dialog’s title, next to its icon."
     },
     "type.display": {
       "type": "typography",
@@ -1355,7 +1501,7 @@
         },
         "lineHeight": 1.1
       },
-      "description": ""
+      "description": "The Home prompt only."
     },
     "type.heading": {
       "type": "typography",
@@ -1372,7 +1518,7 @@
         },
         "lineHeight": 1.4667
       },
-      "description": ""
+      "description": "Section headings, and a small dialog’s title."
     },
     "type.label": {
       "type": "typography",
@@ -1389,7 +1535,7 @@
         },
         "lineHeight": 1.3333
       },
-      "description": ""
+      "description": "Everything around the reading: meta, captions, the status line."
     },
     "type.label-strong": {
       "type": "typography",
@@ -1406,7 +1552,7 @@
         },
         "lineHeight": 1.3333
       },
-      "description": ""
+      "description": "Buttons, tabs and pills."
     },
     "type.page": {
       "type": "typography",
@@ -1423,7 +1569,7 @@
         },
         "lineHeight": 1.1765
       },
-      "description": ""
+      "description": "A page’s title, one per page."
     },
     "type.reading": {
       "type": "typography",
@@ -1440,7 +1586,7 @@
         },
         "lineHeight": 1.6
       },
-      "description": ""
+      "description": "Prose someone reads through: a change’s reason, a guideline."
     },
     "type.title": {
       "type": "typography",
@@ -1457,12 +1603,12 @@
         },
         "lineHeight": 1.25
       },
-      "description": ""
+      "description": "Small headers: a phone page, a settings box, a big number."
     },
     "warn": {
       "type": "color",
       "value": "{amber.600}",
-      "description": "",
+      "description": "Status dots and icons: out of date, needs sign-in.",
       "modes": {
         "Dark": "{amber.400}"
       }
@@ -1477,6 +1623,32 @@
           1
         ],
         "alpha": 0.12
+      },
+      "description": ""
+    },
+    "white.a14": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          1,
+          1,
+          1
+        ],
+        "alpha": 0.14
+      },
+      "description": ""
+    },
+    "white.a18": {
+      "type": "color",
+      "value": {
+        "colorSpace": "srgb",
+        "components": [
+          1,
+          1,
+          1
+        ],
+        "alpha": 0.18
       },
       "description": ""
     },
@@ -1509,7 +1681,7 @@
     "window": {
       "type": "color",
       "value": "{gray.50}",
-      "description": "",
+      "description": "The conversation, the composer and other panels: one soft gray.",
       "modes": {
         "Dark": "{gray.900}"
       }
@@ -1520,7 +1692,7 @@
         "value": 6,
         "unit": "px"
       },
-      "description": ""
+      "description": "Half step, for the tight rhythm inside a control or a turn."
     },
     "space.2-5": {
       "type": "dimension",
@@ -1528,7 +1700,7 @@
         "value": 10,
         "unit": "px"
       },
-      "description": ""
+      "description": "Half step, for the tight rhythm inside a control or a turn."
     },
     "space.3-5": {
       "type": "dimension",
@@ -1536,7 +1708,7 @@
         "value": 14,
         "unit": "px"
       },
-      "description": ""
+      "description": "Half step, for the tight rhythm inside a control or a turn."
     },
     "space.4-5": {
       "type": "dimension",
@@ -1544,7 +1716,7 @@
         "value": 18,
         "unit": "px"
       },
-      "description": ""
+      "description": "Half step, for the tight rhythm inside a control or a turn."
     },
     "space.7": {
       "type": "dimension",
@@ -1566,69 +1738,237 @@
   "components": {
     "button": {
       "name": "Button",
-      "description": "Use a button to perform an action. Use the primary treatment for the most important action in a region.",
-      "source": "src/ui.tsx",
-      "example": "<Button>Save changes</Button>",
-      "story": "",
-      "specimen": "button"
+      "description": "One height, a pill, set by the class `d-btn` on a button or link. Add `primary` for the one black action in a region, `on-window` on a gray window, `quiet` for Cancel, `danger` for a quiet destructive row action, and `destroy` for the red button that confirms a removal.",
+      "source": "src/app/hub/components.css",
+      "example": "<button className=\"d-btn primary\">Publish</button>",
+      "story": ""
     },
-    "input": {
-      "name": "Text input",
-      "description": "Collect one line of text, such as a name or email, in a labeled text field with an optional hint. Import `TextInput`; do not use a native input.",
-      "source": "src/ui.tsx",
-      "example": "<TextInput label=\"Workspace name\" />",
-      "story": "",
-      "specimen": "input"
+    "icon-button": {
+      "name": "Icon button",
+      "description": "A 28 px square button with one icon and an `aria-label`, set by the class `d-ib`. Add `is-on` while its menu is open. In the composer use `round` to attach and `send` to send; send stays off until there is text.",
+      "source": "src/app/hub/components.css",
+      "example": "<button className=\"d-ib\" title=\"Conversations\" aria-label=\"Conversations\"><Icon name=\"clock-counter-clockwise\" /></button>",
+      "story": ""
     },
-    "badge": {
-      "name": "Badge",
-      "description": "Show a short, passive status alongside the thing it describes.",
-      "source": "src/ui.tsx",
-      "example": "<Badge tone=\"success\">Ready</Badge>",
-      "story": "",
-      "specimen": "badge"
+    "text-field": {
+      "name": "Text field",
+      "description": "A filled field with no outline: a label with the class `d-field` around a native input or textarea. Add `area` for several lines and `is-error` for a value that can’t be saved.",
+      "source": "src/app/hub/components.css",
+      "example": "<label className=\"d-field\"><input value={text} aria-label={label} onChange={onChange} /></label>",
+      "story": ""
     },
-    "card": {
-      "name": "Card",
-      "description": "Group a title, context, and related actions into a single readable surface.",
-      "source": "src/ui.tsx",
-      "example": "<Card title=\"Project settings\" />",
-      "story": "",
-      "specimen": "card"
+    "search-field": {
+      "name": "Search field",
+      "description": "A filled pill with a magnifying glass that filters the page it sits on. It is the widest thing in its row.",
+      "source": "src/app/hub/components.css",
+      "example": "<label className=\"d-find\"><Icon name=\"magnifying-glass\" size={14} /><input value={q} placeholder=\"Search components\" aria-label=\"Search components\" onChange={onChange} /></label>",
+      "story": ""
+    },
+    "tabs": {
+      "name": "Tabs",
+      "description": "A row of pills that switches what a small area shows; the current one takes the class `on`.",
+      "source": "src/app/hub/components.css",
+      "example": "<span className=\"d-tabs\" role=\"tablist\"><button type=\"button\" role=\"tab\" aria-selected={true} className=\"on\">Colors</button><button type=\"button\" role=\"tab\" aria-selected={false}>Custom</button></span>",
+      "story": ""
+    },
+    "tag": {
+      "name": "Tag",
+      "description": "A small gray label that says where something came from or what kind it is. It is never pressed.",
+      "source": "src/app/hub/components.css",
+      "example": "<span className=\"d-tag\">Beta</span>",
+      "story": ""
+    },
+    "status": {
+      "name": "Status",
+      "description": "A dot and one word: Pending, `applied`, `rejected` or `stale`. The color sits on the dot; the word stays ink.",
+      "source": "src/app/hub/components.css",
+      "example": "<span className=\"d-status applied\">Applied</span>",
+      "story": ""
+    },
+    "next-steps": {
+      "name": "Next steps",
+      "description": "What to do next, under Declar’s reply. The first button is the likely step and is filled.",
+      "source": "src/app/hub/screens.css",
+      "example": "<div className=\"d-next\"><button className=\"d-btn primary\">Try again</button></div>",
+      "story": ""
     },
     "select": {
       "name": "Select",
-      "description": "Let users choose one value from a short list of options.",
-      "source": "src/ui.tsx",
-      "example": "<Select label=\"Appearance\" />",
-      "story": "",
-      "specimen": "select"
+      "description": "Picks one value from a short list in Declar’s own menu, with a check on the current one. Use it instead of a native select.",
+      "source": "src/app/shell.tsx",
+      "example": "<Select label=\"Mode\" value={mode} options={modes.map(m => ({ value: m, label: m }))} onChange={setMode} />",
+      "story": ""
     },
-    "toggle": {
-      "name": "Toggle",
-      "description": "Use a switch for an immediate on or off preference.",
-      "source": "src/ui.tsx",
-      "example": "<Toggle label=\"Show previews\" />",
-      "story": "",
-      "specimen": "toggle"
+    "menu": {
+      "name": "Menu",
+      "description": "One menu for every list that opens: project, area, account, history and a row’s actions. Use Popover with the class `d-menu` and rows with the class `it`.",
+      "source": "src/app/shell.tsx",
+      "example": "<Popover className=\"d-menu\" close={close}><button className=\"it\" onClick={onExport}><Icon name=\"export\" /><span>Export…</span></button></Popover>",
+      "story": ""
+    },
+    "dialog": {
+      "name": "Dialog",
+      "description": "Centered, with its icon in a soft tile, a title, one line and one action. Set `danger` when it confirms a removal.",
+      "source": "src/app/shell.tsx",
+      "example": "<Dialog title=\"Add a screen\" icon=\"app-window\" width={460} close={close} lede=\"Declar finds pages by following links from your first page.\">{children}</Dialog>",
+      "story": ""
+    },
+    "page-header": {
+      "name": "Page header",
+      "description": "One title, one factual line and the page’s own action at the right. A detail page has a way back above the title.",
+      "source": "src/app/shell.tsx",
+      "example": "<PageHead title=\"Color\" line=\"46 tokens in 2 modes\" acts={<ModePick modes={modes} mode={mode} setMode={setMode} />} />",
+      "story": ""
+    },
+    "area-bar": {
+      "name": "Area bar",
+      "description": "The top of every project page: the area at the left, its views in the center and Publish at the right.",
+      "source": "src/app/shell.tsx",
+      "example": "<AreaBar id={id} area={area} view={view} open={open} onArea={onArea} right={publish} />",
+      "story": ""
+    },
+    "float-bar": {
+      "name": "Bottom bar",
+      "description": "Floats at the bottom of a page: the view’s filter, and the check status at the right.",
+      "source": "src/app/shell.tsx",
+      "example": "<FloatBar seg={['All', 'In review']} on={filter} onSeg={setFilter} checks={checks} />",
+      "story": ""
+    },
+    "phone-action-bar": {
+      "name": "Phone action bar",
+      "description": "Below 600 px a page’s actions sit in a bar at the bottom, in reach of a thumb, with the main one at the right.",
+      "source": "src/app/shell.tsx",
+      "example": "<ChangeBar><button className=\"d-btn primary\">Approve</button></ChangeBar>",
+      "story": ""
+    },
+    "toolbar": {
+      "name": "Toolbar",
+      "description": "Above a list: a search that filters it, the page’s own controls, then the one add action.",
+      "source": "src/app/areas-parts.tsx",
+      "example": "<Toolbar placeholder=\"Search components\" q={q} setQ={setQ} onAdd={onAdd} add=\"Add component\" />",
+      "story": ""
+    },
+    "table": {
+      "name": "Token table",
+      "description": "Tokens in groups, with a column for each mode. Values start their column, so modes line up.",
+      "source": "src/app/areas-parts.tsx",
+      "example": "<Table cols={cols} labels={['Light', 'Dark']} groups={groups} selected={entry} onSelect={onSelect} />",
+      "story": ""
+    },
+    "mode-picker": {
+      "name": "Mode picker",
+      "description": "Switches the mode a page shows, such as Light or Dark. Use it only when the system has more than one mode.",
+      "source": "src/app/areas-parts.tsx",
+      "example": "<ModePick modes={modes} mode={mode} setMode={setMode} />",
+      "story": ""
+    },
+    "row": {
+      "name": "Settings row",
+      "description": "A mark, a name and one line, then its state and one action. Rows sit straight on the page inside Rows, one hairline between them, with no card.",
+      "source": "src/app/settings.tsx",
+      "example": "<Row mark={<AgentMark name=\"Claude Code\" />} name=\"Claude Code\" line={line} state={state} act={act} />",
+      "story": ""
+    },
+    "banner": {
+      "name": "Banner",
+      "description": "Inside a page or a panel, for a state the person needs to act on, with its one action.",
+      "source": "src/app/states.tsx",
+      "example": "<Banner icon=\"warning\" text=\"This change is out of date.\" action=\"Redraft\" onAction={onRedraft} />",
+      "story": ""
+    },
+    "empty": {
+      "name": "Empty state",
+      "description": "One line and the one action that fills it.",
+      "source": "src/app/states.tsx",
+      "example": "<Empty icon=\"magnifying-glass\" text=\"No screens match.\" action=\"Clear\" onAction={onClear} />",
+      "story": ""
+    },
+    "info-tip": {
+      "name": "Info tip",
+      "description": "A small icon that explains the label beside it in one sentence, on hover, focus or tap.",
+      "source": "src/app/info-tip.tsx",
+      "example": "<InfoTip text=\"Every mode starts with this value. Give a mode its own in Edit.\" />",
+      "story": ""
+    },
+    "code-block": {
+      "name": "Code block",
+      "description": "Code or a command with a Copy button. It is set in Onest, not a monospace font.",
+      "source": "src/app/code-block.tsx",
+      "example": "<CodeBlock text={command} lang=\"shell\" />",
+      "story": ""
+    },
+    "icon": {
+      "name": "Icon",
+      "description": "Phosphor Regular, by name. 16 px in the app’s chrome, 14 inside a control and 20 in an empty state.",
+      "source": "src/app/icons.tsx",
+      "example": "<Icon name=\"plus\" />",
+      "story": ""
+    },
+    "tile": {
+      "name": "Row tile",
+      "description": "The filled square that leads a row, in the color of its kind, with a white icon.",
+      "source": "src/app/icons.tsx",
+      "example": "<Tile icon=\"folder\" color={tileColor.repo} />",
+      "story": ""
+    },
+    "agent-mark": {
+      "name": "Agent mark",
+      "description": "An agent’s own mark, such as Claude Code or Codex. Agents and brands always keep their own mark.",
+      "source": "src/app/icons.tsx",
+      "example": "<AgentMark name=\"Codex\" size={20} />",
+      "story": ""
+    },
+    "composer": {
+      "name": "Composer",
+      "description": "Where a person writes to Declar: its own window under the conversation, with context chips above the text and the agent’s mark in the pill.",
+      "source": "src/app/conversation.tsx",
+      "example": "<Composer state={conversation} connections={connections} attached={attached} setAttached={setAttached} />",
+      "story": ""
+    },
+    "change-card": {
+      "name": "Change card",
+      "description": "A drafted change in the conversation: the change itself on a stage, its values in one line, then where it stands. A rejected change folds to one line.",
+      "source": "src/app/changes.tsx",
+      "example": "<ChangeCard workspace={workspace} proposal={proposal} onReview={onReview} onReject={onReject} onUndo={onUndo} />",
+      "story": ""
     }
   },
   "guidelines": {
-    "action-hierarchy": {
-      "name": "Action hierarchy",
-      "body": "Use one primary action per region. Use a secondary button for alternatives and a plain text link for navigation.\n\n**Example**\n\nUse **Save changes** as the primary action and **Cancel** as a secondary action."
-    },
     "color-roles": {
       "name": "Color roles",
-      "body": "Use semantic tokens such as `primary.fill` and `ink.2` in product code. Reference the role that describes the decision.\n\nUse status colors alongside a text label."
+      "body": "Use role tokens such as `page`, `window`, `ink` and `primary.fill`, never primitives such as `gray.500`. The interface never adds color: there is no accent, and color appears only for status, errors, row tiles and the system being edited. Make text quieter by stepping down `ink`, `ink.2`, `ink.3`, never with opacity. `ink.4` is never read. Text needs 4.5:1 on its surface."
+    },
+    "shape-from-fill": {
+      "name": "Shape from fill",
+      "body": "Use no outlines. Shape comes from fill: a gray `window` on the white `page`, a white `object` on the window, an `inset` inside it. `line` is the only hairline. Only the change card and things that float over the work have a shadow."
+    },
+    "action-hierarchy": {
+      "name": "Action hierarchy",
+      "body": "Use one primary, black action per region: Review, Send or Publish. Every other button is secondary or quiet."
+    },
+    "type": {
+      "name": "Type",
+      "body": "Use Onest for everything, with no monospace font. Use two weights, 400 and 500, and nothing bold inside a sentence. Nothing is under 12 px, except the 11 px letter in a pin or badge. One title per page. Use tabular figures only in columns that line up."
+    },
+    "space-and-radius": {
+      "name": "Space and radius",
+      "body": "Use the `space` steps; half steps and 2 px are only for the inside of a control or a turn. Windows have 12 px of padding and sit 8 px apart. Corners nest: an inner corner is the outer corner less the padding. Hover changes fill, never size or position."
+    },
+    "icons": {
+      "name": "Icons",
+      "body": "Use Phosphor Regular icons through `Icon`: 16 px in the app’s chrome, 20 px in empty states."
+    },
+    "motion": {
+      "name": "Motion",
+      "body": "Use the one curve, `ease`, and the three durations. Exits use `dur.fast`. Move only opacity and transform. Nothing bounces or slides in from off screen. With reduced motion, fades stay and nothing moves."
     },
     "focus-and-keyboard": {
       "name": "Focus and keyboard",
-      "body": "Give every interactive control a visible focus state. Keep keyboard order aligned with visual order and return focus to the trigger when a dialog closes."
+      "body": "Give every control a visible focus state: the `focus` ring, or the field’s own line. Keep keyboard order the same as visual order, and return focus to the trigger when a dialog closes."
     },
-    "writing-actions": {
-      "name": "Writing actions",
-      "body": "Use sentence case. Name the action with a verb and a concrete object, such as **Open draft PR** or **Import tokens**."
+    "writing": {
+      "name": "Writing",
+      "body": "Use sentence case, with no all caps, and US English. Name an action with a verb, and add its object when the page doesn’t say it: **Add component**, **Publish**."
     }
   },
   "modes": [

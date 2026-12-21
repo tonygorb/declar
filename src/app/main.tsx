@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createRoot } from 'react-dom/client'
 import './fonts.css'
 import { modesOf, writeCss } from '../../shared/system.ts'
-import { starterSystem } from '../../shared/starter.ts'
+import { declarSystem } from '../../shared/starter.ts'
 import { blankTurn, defaultProfile, providerNames, providers, type Boot, type ChatMessage, type Connections, type MarkName, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, readRepos } from '../api.ts'
 import { AgentDraft, ConnectDialog } from './agents.tsx'
@@ -238,7 +238,8 @@ function App() {
     apply(); media.addEventListener('change', apply)
     return () => media.removeEventListener('change', apply)
   }, [profile.theme])
-  const own = workspace?.initialized && (workspace.repo.path === boot?.appRepo || isExample(workspace.repo.id)) && workspace.system.tokens.ink ? workspace.system : starterSystem
+  const own = workspace?.initialized && (workspace.repo.path === boot?.appRepo || isExample(workspace.repo.id)) && workspace.system.tokens.ink
+    ? { ...declarSystem, tokens: { ...declarSystem.tokens, ...workspace.system.tokens } } : declarSystem
   const themeCss = useMemo(() => writeCss(own), [own])
   const saveProfile = (next: Profile) => { setProfile(next); return api.profile(next).then(saved => { setProfile(saved); return saved }) }
   const setTheme = (theme: Profile['theme']) => { const next = { ...profile, theme }; setProfile(next); void api.profile(next) }
