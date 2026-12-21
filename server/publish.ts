@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { describe } from '../shared/changes.ts'
 import type { Proposal } from '../shared/system.ts'
 import { versionOf, type ChatMessage, type Repo, type Thread } from '../shared/workspace.ts'
@@ -449,7 +449,7 @@ export async function publish(repo: Repo, input: { title: string; digest: string
       created = true
       for (const file of files) {
         const target = resolve(checkout, file.path)
-        if (!target.startsWith(checkout + '/') || [dirname(target), target].some(path => existsSync(path) && lstatSync(path).isSymbolicLink())) throw new Error(file.path + ' must be a regular file inside the repository.')
+        if (!target.startsWith(checkout + sep) || [dirname(target), target].some(path => existsSync(path) && lstatSync(path).isSymbolicLink())) throw new Error(file.path + ' must be a regular file inside the repository.')
         mkdirSync(dirname(target), { recursive: true })
         // Checked again as the file is copied: an edit made since the preview doesn't go out unreviewed
         if (file.path === systemFile) assertApprovedOnDisk(repo)

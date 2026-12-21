@@ -2,6 +2,7 @@
 // A Figma variables export, a .fig, or a loose tokens file dropped on the composer opens one plain dialog: the file, one sentence of what
 // it holds, the repo it goes into, Review tokens. Declar reads the files on this computer (server/figma.ts), shows its steps on the
 // work stage, and the import is one pending change with its questions; Apply writes the system through the proposal path.
+import { here } from '../../shared/platform.ts'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { modesOf, type Proposal, type Token } from '../../shared/system.ts'
 import { howChanged } from '../../shared/reimport.ts'
@@ -118,7 +119,7 @@ export function ImportDialog({ state, onStarted }: { state: FileImport; onStarte
   // Open with the folder row final: wait for the repos read at start (readRepos), never "Looking for repos…" swapping in
   if (!choice.searched) return null
   if (choice.cloning) return <CloneDialog close={() => choice.setCloning(false)} onDone={choice.cloned} />
-  return <Dialog title={title} icon="file-arrow-up" lede="Read on this Mac. Nothing is uploaded." close={state.close}>
+  return <Dialog title={title} icon="file-arrow-up" lede={'Read on ' + here + '. Nothing is uploaded.'} close={state.close}>
     <div className={cx('ifile', over && 'drop')} onDragOver={event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)} onDrop={event => void drop(event)}>
       <span className="oi">{figma ? <Brand name="figma-color" size={18} /> : <Tile icon="brackets-curly" color={tileColor.tokens} />}</span>
       <div><b>{name}</b><small>{line}</small></div>
@@ -142,7 +143,7 @@ const source = (run: Run) => run.kind === 'figma' ? <Brand name="figma-color" si
 export function ImportWorking({ run }: { run: Run }) {
   const pills: StagePill[] = run.pills.map((pill, i) => ({ icon: pill.icon, label: pill.label, state: i < run.at ? 'd' : i === run.at ? 'n' : '' }))
   const now = run.pills[Math.min(run.at, run.pills.length - 1)]
-  return <div className="f-figma-working"><WorkStage sources={[source(run)]} line={now.line} meta={<>{run.file && /\.fig$/i.test(run.file) ? run.file + ' · read on this Mac' : run.name} · nothing changes until you apply</>} pills={pills} /></div>
+  return <div className="f-figma-working"><WorkStage sources={[source(run)]} line={now.line} meta={<>{run.file && /\.fig$/i.test(run.file) ? run.file + ' · read on ' + here : run.name} · nothing changes until you apply</>} pills={pills} /></div>
 }
 export function ImportRunThread({ run }: { run: Run }) {
   const seconds = useSeconds()

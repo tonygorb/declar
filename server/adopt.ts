@@ -6,7 +6,9 @@ import { componentsOf } from './standard.ts'
 import { previewOf, type Preview } from '../shared/preview.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join, posix } from 'node:path'
+import { inside } from './platform.ts'
 import { inflateSync } from 'node:zlib'
 import { check, typeSizesIn, type Finding } from '../shared/check.ts'
 import { typeScaleDraft } from '../shared/code-tokens.ts'
@@ -358,7 +360,7 @@ const save = (repo: Repo, run: ImportRun) => { writeData(repo, runFile, run); re
 /** D124: the cleanup after the import, due once Check has run and started when Declar's agent takes it */
 export function markCleanup(repo: Repo, cleanup: NonNullable<ImportRun['cleanup']>) { const run = importRun(repo); if (run) save(repo, { ...run, cleanup }) }
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
-const home = (path: string) => process.env.HOME && path.startsWith(process.env.HOME + '/') ? '~' + path.slice(process.env.HOME.length) : path
+const home = (path: string) => inside(path, homedir()) ? '~' + path.slice(homedir().length) : path
 
 /** The font sizes the repo's stylesheets write out, as px, each once. */
 export function fontSizesIn(files: { path: string; text: string }[]) {

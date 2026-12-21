@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { resolveSecond } from '../shared/second.ts'
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
 import { applyChanges, beforeOf, cardColors, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
@@ -23,7 +23,7 @@ export const gitSync = (cwd: string, ...args: string[]) => execFileSync('git', a
 export function getRepo(path: string): Repo {
   let root: string
   // A pasted ~/Projects/app is the home folder's, as in a terminal
-  try { root = realpathSync(gitSync(resolve(path.replace(/^~(?=\/|$)/, homedir())), 'rev-parse', '--show-toplevel')) }
+  try { root = realpathSync(gitSync(resolve(path.replace(/^~(?=[\\/]|$)/, homedir())), 'rev-parse', '--show-toplevel')) }
   catch { throw new Error('Choose an existing Git repository folder.') }
   let branch: string
   try { branch = gitSync(root, 'symbolic-ref', '--quiet', '--short', 'HEAD') }
@@ -212,15 +212,17 @@ const approvedFile = (repo: Repo) => area(repo, 'approved-system.json')
 function noteApproved(repo: Repo, raw: string) { try { writeText(approvedFile(repo), raw) } catch { /* a read-only data folder: the check stays off */ } }
 /** The approved text, or undefined when the file on disk is the approved one. The first look, a file that matches the last
  *  commit (a pull, a merged pull request, a discarded edit) and a Library copy are approved as they are. */
+const lf = (text: string) => text.replace(/\r\n/g, '\n')
 function approvedText(repo: Repo, raw: string) {
   // Declar's own copies (a Library system's, in its data folder) are written by Declar alone
-  if (resolve(repo.path).startsWith(dataPath + '/')) return undefined
+  if (resolve(repo.path).startsWith(dataPath + sep)) return undefined
   let approved: string
   try { approved = readFileSync(approvedFile(repo), 'utf8') } catch { noteApproved(repo, raw); return undefined }
   if (approved === raw) return undefined
   let committed: string | undefined
   try { committed = execFileSync('git', ['show', 'HEAD:' + systemFile], { cwd: repo.path, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }) } catch { committed = undefined }
-  if (committed === raw) { noteApproved(repo, raw); return undefined }
+  // Git for Windows checks files out with CRLF line ends: the same text all the same
+  if (committed !== undefined && lf(committed) === lf(raw)) { noteApproved(repo, raw); return undefined }
   return approved
 }
 const keyed = [['tokens', 'token'], ['components', 'component'], ['guidelines', 'guideline'], ['groups', 'group'], ['unread', 'unread'], ['settings', 'setting']] as const
@@ -402,7 +404,7 @@ export function codeEdits(repo: Repo, changes: Change[]) {
   for (const change of changes) {
     if (change.kind !== 'code' || !change.value) continue
     const path = resolve(repo.path, change.id)
-    if (!path.startsWith(repo.path + '/') || realpathSync(path) !== path) throw new Error(change.id + ' must be a file inside this repository.')
+    if (!path.startsWith(repo.path + sep) || realpathSync(path) !== path) throw new Error(change.id + ' must be a file inside this repository.')
     const text = out.get(path) ?? readFileSync(path, 'utf8')
     const eol = text.includes('\r\n') ? '\r\n' : '\n'
     const lines = text.split(/\r?\n/)
@@ -426,7 +428,7 @@ export function codeContext(repo: Repo, id: string) {
   return item.changes.map(change => {
     if (change.kind !== 'code' || !change.value) return []
     const path = resolve(repo.path, change.id)
-    if (!path.startsWith(repo.path + '/') || !existsSync(path) || realpathSync(path) !== path) return change.value.edits.map(() => ({}))
+    if (!path.startsWith(repo.path + sep) || !existsSync(path) || realpathSync(path) !== path) return change.value.edits.map(() => ({}))
     const lines = files.get(path) ?? readFileSync(path, 'utf8').split(/\r?\n/)
     files.set(path, lines)
     // Once applied the file holds every earlier edit's new lines: later edits sit that much further down

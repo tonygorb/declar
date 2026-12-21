@@ -1,6 +1,8 @@
 // The app frame, drawn with the design's own markup and classes (tools/screens.py: sidebar, rail, appshell, conv, composer, shell;
 // tools/components.py: abar, area_menu, fbar, phead, toolbar). Class names stay the design's so hub/screens.css and
 // hub/components.css apply unchanged.
+import { api } from '../api.ts'
+import { keys, terminal } from '../../shared/platform.ts'
 import { Children, Fragment, createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { clashingFolders, initialOf, projectMarks, type Project, type ProviderState } from '../../shared/workspace.ts'
@@ -84,8 +86,8 @@ export function Rail({ on, account, onSearch, onAccount, onConversation, news }:
     <a className={cx('d-ri', on === key && 'on')} title={title} aria-label={title} href={to || '#'} onClick={action ? e => { e.preventDefault(); action() } : undefined}><Icon name={icon} /></a>
   return <nav className="d-rail" aria-label="Declar">
     <a className="mark" href={href({ page: 'home' })} title="Home" aria-label="Declar, Home"><Logo size={14} /></a>
-    <button className="d-ri conv" title="Conversation (⌘J)" aria-label="Conversation" onClick={onConversation}><Icon name="chat-teardrop-text" />{news && <i className="cdot" />}</button>
-    {ri('search', 'magnifying-glass', 'Search (⌘K)', undefined, onSearch)}
+    <button className="d-ri conv" title={'Conversation (' + keys('J') + ')'} aria-label="Conversation" onClick={onConversation}><Icon name="chat-teardrop-text" />{news && <i className="cdot" />}</button>
+    {ri('search', 'magnifying-glass', 'Search (' + keys('K') + ')', undefined, onSearch)}
     {ri('home', 'house', 'Home', href({ page: 'home' }))}
     {ri('projects', 'squares-four', 'Projects', href({ page: 'projects' }))}
     {ri('library', 'books', 'Library', href({ page: 'library' }))}
@@ -269,7 +271,7 @@ export function Conversation({ name, color, menuOpen, onMenu, historyOpen, onHis
         <span className="pjdot" style={{ background: color, width: 12, height: 12, borderRadius: 'var(--radius-4)' }} />{name}<Icon name="caret-down" size={14} /></button>
       <span className="sp" />
       <button className={cx('d-ib', historyOpen && 'is-on')} title="Conversations" aria-label="Conversations" onClick={onHistory}><Icon name="clock-counter-clockwise" /></button>
-      <button className="d-ib" title="New conversation (⌘N)" aria-label="New conversation" onClick={onNew}><Icon name="plus" /></button>
+      <button className="d-ib" title={'New conversation (' + keys('N') + ')'} aria-label="New conversation" onClick={onNew}><Icon name="plus" /></button>
     </div>
     <div className="d-thread" ref={box} onScroll={onScroll} tabIndex={0} role="log" aria-label="Conversation">{children}</div>
   </div>
@@ -632,6 +634,12 @@ export function PhoneShell({ tab, onTab, title, account, onAccount, sheet, onShe
 // A toast (design: sc-export-done): a pill at the bottom of the page that says what just happened, then goes by itself.
 // It can carry one action, as Undo after Remove from Declar (sc-project-removed)
 type ToastAction = { label: string; run: () => void }
+/** Sign in to an agent or GitHub: Declar opens a terminal with its command. Where it can't open one (Linux without a desktop),
+ *  it says what to run. */
+export const signIn = async (tool: Parameters<typeof api.signIn>[0]) => {
+  const { command, opened } = await api.signIn(tool)
+  if (!opened && command) toast(<>Run <b>{command}</b> in {terminal}, then come back.</>)
+}
 export const toast = (text: ReactNode, action?: ToastAction) => window.dispatchEvent(new CustomEvent('declar-toast', { detail: { text, action } }))
 // It stays 5 s, and holds while the pointer is on it or focus is in it, then runs out the rest (Radix Toast, Sonner; WCAG 2.2.2)
 export function Toasts() {

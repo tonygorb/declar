@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
+import { which } from './platform.ts'
 import { getRepo, proposalsOf, readSystem } from './store.ts'
 import { versionOf, type Repo } from '../shared/workspace.ts'
 
@@ -59,12 +60,20 @@ function quickRepo(path: string): Repo & { origin?: string } {
   return { id: digest(root).slice(0, 24), name: basename(root), path: root, branch, ...(origin ? { origin } : {}) }
 }
 
-// The system's own folder picker. macOS has one through AppleScript; elsewhere zenity, when it's installed.
+// The system's own folder picker: Finder's through AppleScript, Windows' through PowerShell, and on Linux zenity (GNOME) or
+// kdialog (KDE), whichever is there.
 const prompts = { repo: 'Choose a Git repository', system: 'Choose an empty folder for the system', app: 'Choose your app’s folder' }
+export function folderPicker(prompt: string, platform: string = process.platform, find: (tool: string) => string | undefined = which): [string, string[]] | undefined {
+  if (platform === 'darwin') return ['osascript', ['-e', 'POSIX path of (choose folder with prompt "' + prompt + '")']]
+  // The prompt is Declar's own text; PowerShell reads ’ as a quote, so it is written as ’’. The answer is printed as UTF-8.
+  if (platform === 'win32') return ['powershell.exe', ['-NoProfile', '-STA', '-Command', "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '" + prompt.replace(/’/g, '’’') + "'; $top = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }; if ($d.ShowDialog($top) -eq 'OK') { $d.SelectedPath }"]]
+  if (find('zenity')) return ['zenity', ['--file-selection', '--directory', '--title=' + prompt]]
+  if (find('kdialog')) return ['kdialog', ['--title', prompt, '--getexistingdirectory', homedir()]]
+  return undefined
+}
+export const noPicker = 'Declar can’t open a folder window here. Stop it, go to your app’s folder in a terminal, and run npx declarapp there.'
 export function chooseFolder(kind: keyof typeof prompts = 'repo'): Promise<string | undefined> {
-  const prompt = prompts[kind]
-  const [file, args] = process.platform === 'darwin'
-    ? ['osascript', ['-e', 'POSIX path of (choose folder with prompt "' + prompt + '")']]
-    : ['zenity', ['--file-selection', '--directory', '--title=' + prompt]]
-  return new Promise(done => execFile(file, args, { timeout: 300_000 }, (error, stdout) => done(error ? undefined : stdout.trim().replace(/\/$/, '') || undefined)))
+  const picker = folderPicker(prompts[kind])
+  if (!picker) return Promise.reject(new Error(noPicker))
+  return new Promise(done => execFile(...picker, { timeout: 300_000, windowsHide: true }, (error, stdout) => done(error ? undefined : stdout.trim().replace(/(?<=.)\/$/, '') || undefined)))
 }

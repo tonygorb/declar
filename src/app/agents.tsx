@@ -1,4 +1,5 @@
 // Outside agents (design flow "Outside agents"): the Connect dialog, Settings' list of connected agents, and a change an agent drafted.
+import { here, shortPath } from '../../shared/platform.ts'
 import { CodeBlock } from './code-block.tsx'
 import { Prose } from './reply.tsx'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -21,7 +22,7 @@ const installUrl: Record<AgentId, string> = { 'claude-code': 'https://code.claud
 const lastLine = (agent: AgentStatus) => agent.last ? 'Last call ' + ago(agent.last.at) + ': ' + agent.last.tool : agent.how
 
 // ---------- Connect an outside agent (sc-connect-agent, -claude-code, -codex, -agent-done)
-const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
+const home = shortPath
 // Connect an app (sc-connect-app, -done, -cases, D056) is the same dialog with an app folder: the agent's settings go in the app's
 // folder and point at this system, so an app in any stack builds with it.
 /** Connect an outside agent opens in place inside Settings › Outside agents (D064: no dialog on a dialog). Keep it separate writes
@@ -74,7 +75,7 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
       // D106: Connect is one click (sc-settings-agents)
       : <button className="d-btn primary" disabled={!!working || !!agent.error}
         onClick={() => void act('on:' + agent.id, () => api.agentConnectGlobal(agent.id))}>{working === 'on:' + agent.id ? 'Connecting…' : 'Connect'}</button>
-    const line = agent.error || (agent.state === 'off' && !agent.installed ? agent.name + ' isn’t on this Mac yet. Install it, then connect.'
+    const line = agent.error || (agent.state === 'off' && !agent.installed ? agent.name + ' isn’t on ' + here + ' yet. Install it, then connect.'
       : agent.state === 'off' && agent.other ? agent.other
       : lastLine(agent))
     // Disconnect asks in its row first: Declar removes only its own entry; drafts already in Changes stay

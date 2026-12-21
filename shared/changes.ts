@@ -1,6 +1,7 @@
 // What a change is, in words and numbers, for every place that shows one: the conversation's card, the change page
 // (Now/After stage, why, "What changes" rows), the Changes list and Publish. Everything here is read from the proposal and
 // the system it changes; nothing is invented. Revert is built here too: the opposite change, reviewed like any other.
+import { here } from './platform.ts'
 import { contrastPairs, ratioText, roleOf, type Pair } from './contrast.ts'
 import { applyChanges, modesOf, resolveToken, tokenValue, valueIn, type Change, type Proposal, type System, type Token } from './system.ts'
 import { isAlias, valueText } from './tokens.ts'
@@ -151,7 +152,7 @@ function newLine(system: Pick<System, 'modes' | 'settings'>, token: Token, id: s
   const source = (token.extensions?.[fontKey] as { source?: FontSource } | undefined)?.source
   if (token.type === 'fontFamily' && source && !isAlias(value)) {
     const name = [value as string | string[]].flat()[0]
-    return name + (source === 'mac' ? ', installed on this Mac · falls back to system-ui' : ', from ' + (source === 'google' ? 'Google Fonts' : 'Fontshare') + ' · the exported CSS loads it')
+    return name + (source === 'mac' ? ', installed on ' + here + ' · falls back to system-ui' : ', from ' + (source === 'google' ? 'Google Fonts' : 'Fontshare') + ' · the exported CSS loads it')
   }
   if (token.type === 'shadow' && !isAlias(value)) return shadowText(value)
   // The linear curve reads as its CSS keyword (sc-change-motion: "New · linear")

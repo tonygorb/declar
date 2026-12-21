@@ -1,4 +1,5 @@
 // Declar's app, built from the design's Screens (beta build, step 2: the shell).
+import { yours } from '../../shared/platform.ts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from 'react'
 import { createRoot } from 'react-dom/client'
 import './fonts.css'
@@ -32,7 +33,7 @@ import { AccountMenu, Export, History, Home, NewProject, NewProjectButton, Start
 import { SettingsPage, SettingsPane, SettingsSide, ShortcutsDialog, openSettings } from './settings.tsx'
 import { areas, go, href, parse, settingsSlugs, useRoute, type Area, type Route } from './route.ts'
 import { AgentAtWork, CouldntOpen, EngineBanner, Loading, Notices, disconnect, useWatch } from './states.tsx'
-import { AppShell, AreaBar, ChangeBar, Mark, cx, AreaMenu, Conversation, squareOf, DraftHead, EnginePicker, FloatBar, OpenCheck, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts, toast } from './shell.tsx'
+import { AppShell, AreaBar, ChangeBar, Mark, cx, AreaMenu, Conversation, squareOf, DraftHead, EnginePicker, FloatBar, OpenCheck, PageHead, PhoneShell, ProjectShell, Rail, Sidebar, useCompact, useFolded, Toasts, signIn, toast } from './shell.tsx'
 import './hub/components.css'
 import './overlay-scroll.ts'
 import { useSkeleton } from './skeleton.ts'
@@ -432,7 +433,7 @@ function App() {
     try { await api.trash(id) } catch (e) { toast((e as Error).message); return }
     await Promise.all([loadProjects(), loadTrash()])
     if (projectId === id) go({ page: 'projects' })
-    toast(<>Moved <b>{name}</b> to Trash. Its folder stays on your Mac.</>, { label: 'Undo', run: () => void restore(id) })
+    toast(<>Moved <b>{name}</b> to Trash. Its folder stays on {yours}.</>, { label: 'Undo', run: () => void restore(id) })
   }
   const restore = async (id: string) => { await api.restore(id); await Promise.all([loadProjects(), loadTrash()]) }
   // Restore from Trash (design questions, "Trash: Restore feedback"): the card leaves at once; the toast names it, with Open
@@ -814,13 +815,13 @@ function App() {
       // A blank system (sc-blank-overview, D056 as redone on #172-#175): Primer's Blankslate, the system's own parts drawn
       // empty, the name and one line, no buttons. Every way to start sits in the conversation only.
       else if (area === 'overview' && blank) page = <>{bar}
-        <div className="body"><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /></div>
+        <div className="body"><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void signIn(tool).then(loadConnections)} /></div>
         <div className="bs"><div className="bs-v" aria-hidden="true"><i className="sw" /><i>Aa</i><i className="co" /></div>
           <h2>{(workspace.system.name || workspace.repo.name) + ' is empty'}</h2><p>Describe the look in the conversation and Declar drafts every area as one change.</p></div>
         <FloatBar checks="No findings" /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} rename={isPublic || !workspace.initialized ? undefined : name => api.saveSettings(workspace.repo.id, { name }).then(() => { void refresh(); void loadProjects() }, e => toast((e as Error).message))} line={homeLine(homeInfo, version(workspace)) ?? factsLine(workspace, isPublic)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized || conversation.busy} title={conversation.busy ? busyNote : undefined} onClick={askCheck}><Icon name="list-checks" size={14} />Check</button><button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button></>} />
-        <div className={cx('body', arrive && 'arrive')} onAnimationEnd={e => { if (e.target === e.currentTarget) setArrive(false) }}><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void api.signIn(tool).then(loadConnections)} /><AgentAtWork watch={watch} onDisconnect={agent => void disconnect(workspace.repo.id, agent)} />{<Overview workspace={workspace} onReview={review} onMake={isPublic ? undefined : () => { setPhoneTab('conv'); void conversation.send('Make tokens from them.', ['part:Color'], undefined, undefined, true) }} screens={screensCard(workspace.repo.id, imports)} findings={shownFindings(checker).length ? <FindingRows state={checker} onReview={review} /> : undefined}
+        <div className={cx('body', arrive && 'arrive')} onAnimationEnd={e => { if (e.target === e.currentTarget) setArrive(false) }}><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void signIn(tool).then(loadConnections)} /><AgentAtWork watch={watch} onDisconnect={agent => void disconnect(workspace.repo.id, agent)} />{<Overview workspace={workspace} onReview={review} onMake={isPublic ? undefined : () => { setPhoneTab('conv'); void conversation.send('Make tokens from them.', ['part:Color'], undefined, undefined, true) }} screens={screensCard(workspace.repo.id, imports)} findings={shownFindings(checker).length ? <FindingRows state={checker} onReview={review} /> : undefined}
             flagged={checker.run?.findings.reduce<Partial<Record<Area, number>>>((all, f) => { const a = areaOfFinding(f); return a ? { ...all, [a]: (all[a] || 0) + 1 } : all }, {})} />}</div>
         <FloatBar checks={checker.label} /></>
       else if (draft && draftArea) {

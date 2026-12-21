@@ -2,6 +2,7 @@
 // the account menu or ⌘, at #/settings/:tab. Its tabs take the sidebar's place under "Back to app"; the tab's content is centered
 // at 720 under its name. The rows sit straight on the page with one 1px line between them, no cards (#177-181). Real data only: the name kept here, GitHub's login, each agent's own sign-in
 // state and its own reported limits, Declar's own runs; no invented numbers.
+import { keyName, yours } from '../../shared/platform.ts'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { href, settingsSlugs, slugOf, type SettingsSlug } from './route.ts'
 import { initialOf, providerNames, providers, type Connections, type Profile, type Provider, type ProviderState } from '../../shared/workspace.ts'
@@ -11,7 +12,7 @@ import type { GithubSetup } from '../../server/gh.ts'
 import { AgentMark, Brand, Icon, Tile } from './icons.tsx'
 import { useSkeleton } from './skeleton.ts'
 import { ago } from './pages.tsx'
-import { cx, useEdgeCut, useExit } from './shell.tsx'
+import { cx, signIn as openSignIn, useEdgeCut, useExit } from './shell.tsx'
 import './settings.css'
 
 export const settingsTabs = [['user-circle', 'Profile'], ['robot', 'Agents'], ['gauge', 'Usage'], ['plugs-connected', 'Outside agents'],
@@ -54,7 +55,7 @@ export function SettingsPage({ tab, connections, profile, saveProfile, setTheme,
   tab: SettingsTab; connections?: Connections; profile: Profile; saveProfile: (next: Profile) => void
   setTheme: (theme: Profile['theme']) => void; refresh: () => void; version: string; outside: ReactNode; onOpenChange: (project: string, proposal: string) => void
 }) {
-  const signIn = (tool: Provider | 'github') => void api.signIn(tool).then(refresh)
+  const signIn = (tool: Provider | 'github') => void openSignIn(tool).then(refresh)
   const body: Record<SettingsTab, () => ReactNode> = {
     Profile: () => <ProfileTab profile={profile} saveProfile={saveProfile} github={connections?.github} refresh={refresh} />,
     Agents: () => <><Rows>{providers.map(id => {
@@ -70,7 +71,7 @@ export function SettingsPage({ tab, connections, profile, saveProfile, setTheme,
       // Theme: three preview cards, the picked one outlined in ink (sc-settings-appearance, -appearance-dark; 16 Dec 22:30)
       const theme = (value: Profile['theme'], label: string) => <button className={cx(profile.theme === value && 'on')} aria-pressed={profile.theme === value} onClick={() => setTheme(value)}>
         <span className="thv">{value !== 'dark' && <ThemePreview dark={false} />}{value !== 'light' && <ThemePreview dark />}</span>{label}</button>
-      return <Rows><Row name="Theme" line="Declar follows your Mac unless you pick one" />
+      return <Rows><Row name="Theme" line={'Declar follows ' + yours + ' unless you pick one'} />
         <div className="thm">{theme('light', 'Light')}{theme('dark', 'Dark')}{theme('system', 'System')}</div></Rows>
     },
     About: () => <><div className="who"><span className="av app"><img src="./app-icon.svg" alt="" /></span><div><b>Declar</b><small className="ver">Version {version}<span className="d-tag">Beta</span></small></div></div>
@@ -122,7 +123,7 @@ function ProfileTab({ profile, saveProfile, github, refresh }: { profile: Profil
     setBusy(true); setError('')
     try {
       const next = await api.github(!on)
-      if (on && next.github.state !== 'ready') await api.signIn('github')
+      if (on && next.github.state !== 'ready') await openSignIn('github')
     } catch (e) { setError((e as Error).message) } finally { setBusy(false); refresh() }
   }
   // gh missing (sc-settings-no-gh): Install gh, as Publish does (D115): GitHub's own release in Declar's folder, then the
@@ -291,7 +292,7 @@ export function ShortcutsDialog({ close }: { close: () => void }) {
   }, [])
   const scrim = useRef<HTMLDivElement>(null)
   useExit(scrim)
-  const k = (text: string, ...keys: string[]) => <div className="kr" key={text}><span>{text}</span><span className="k">{keys.map((key, i) => <i key={i}>{key}</i>)}</span></div>
+  const k = (text: string, ...keys: string[]) => <div className="kr" key={text}><span>{text}</span><span className="k">{keys.map((key, i) => <i key={i}>{keyName(key)}</i>)}</span></div>
   const g = (title: string, rows: ReactNode[]) => <section><h4>{title}</h4><div className="kb">{rows}</div></section>
   return <div ref={scrim} className="scrim" onPointerDown={event => { if (event.target === event.currentTarget) close() }}>
     <div ref={box} className="d-dialog kdlg" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabIndex={-1}>

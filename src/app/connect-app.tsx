@@ -2,6 +2,7 @@
 // system lives from now on. Move it into the app opens a pull request there; Keep it separate writes the app's .declar/link.json
 // right here and Declar says so (16 Dec 16:25, sc-connect-app-linked); agents are global (D106). Connected apps sit under the choices (build questions: inside Connect an app), each on the
 // version its .declar/link.json pins, with Update (a pull request in the app) and Disconnect.
+import { here, shortPath } from '../../shared/platform.ts'
 import { useCallback, useEffect, useState } from 'react'
 import type { HomeApp, HomeState } from '../../server/home.ts'
 import type { Workspace } from '../../shared/workspace.ts'
@@ -11,7 +12,7 @@ import { plural } from './model.ts'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import { Dialog, cx } from './shell.tsx'
 
-const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
+const home = shortPath
 
 /** The header line of a system kept in its own folder (project-menu-blank, design answer 13 Dec 12:45). */
 export function homeLine(state: HomeState | undefined, version: number) {
@@ -85,7 +86,7 @@ export function ConnectApp({ workspace, thread, close, onLinked, onSaid, onMoved
   const apps = state?.apps ?? []
   const moving = state?.moving
   return <Dialog title={'Connect ' + name + ' to an app'} icon="app-window" close={close}
-    lede={'Your app’s repo, on this Mac or on GitHub. Then choose where ' + name + ' lives from now on.'}>
+    lede={'Your app’s repo, on ' + here + ' or on GitHub. Then choose where ' + name + ' lives from now on.'}>
     {moving ? <>
       <div className="repo"><span className="oi"><RepoTile /></span><div><b>{moving.name}</b><small>Moving into {moving.name} · {moving.url ? 'pull request open' : 'change waiting in ' + moving.name}</small></div>
         {moving.url ? <a className="d-btn on-window" href={moving.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a>

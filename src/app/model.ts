@@ -1,4 +1,5 @@
 // What the pages read from a system: which tokens belong to which area, counts, versions, and the values the specimens draw.
+import { shortPath } from '../../shared/platform.ts'
 import { applyChanges, cssValue, inOrder, type Proposal, modesOf, resolveToken, valueIn, type System, type Token, keptWhole } from '../../shared/system.ts'
 import { valueText } from '../../shared/tokens.ts'
 import { versionOf, type ChatMessage, type Workspace } from '../../shared/workspace.ts'
@@ -147,7 +148,7 @@ export function fontOf(system: System) {
 export const roleColor = (system: System, role: string, fallback: string) => system.tokens[role]?.type === 'color' ? css(system, role) || fallback : fallback
 
 /** The home folder as ~, as Declar shows paths. */
-export const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
+export const home = shortPath
 /** A system with nothing in it yet and nothing waiting (Start blank, D056). */
 export const isBlank = (workspace: Workspace) => workspace.initialized && !Object.keys(workspace.system.tokens).length && !Object.keys(workspace.system.components).length
   && !Object.keys(workspace.system.guidelines).length && !workspace.proposals.some(p => p.status === 'pending')

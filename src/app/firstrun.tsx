@@ -1,5 +1,6 @@
 // First run (design flow "First run", tools/more.py first_launch): a welcome that asks nothing, then one conversation with
 // four questions (your name, agent, repo, how to start; #199, D057) and the result as area cards. Modeled on Surf's walked onboarding.
+import { here, lastPart, onMac, shortPath, terminal } from '../../shared/platform.ts'
 import { Chips, PlusMenu, ShownItems, imageTypes, importAccept, isImage, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
 import { fileImportApi, uploads, type Summary, type Upload } from './figma.tsx'
 import { figmaLinkLine, isFigmaLink, isPdf, linkReference, pdfReference, refusedLine } from './references.tsx'
@@ -10,11 +11,10 @@ import { AgentMark, Brand, Icon, Logo, RepoTile, Tile, tileColor } from './icons
 import { css, fontOf, gotReferences, modesLine, plural, px, tokensIn } from './model.ts'
 import { Mark, cx } from './shell.tsx'
 
-const here = /Mac/.test(navigator.platform) ? 'this Mac' : 'this computer'
 // The agents Declar runs (card 12 Dec 21:18), in the design's order (more.AGENTS), with the plan each signs in with
 const plans: Record<Provider, string> = { claude: 'your Claude plan', codex: 'your ChatGPT plan', opencode: 'any model provider', grok: 'your xAI account' }
 const engines = providers.map(id => ({ id, name: providerNames[id], plan: plans[id] }))
-const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
+const home = shortPath
 
 export function Welcome({ onStart }: { onStart: () => void }) {
   return <div className="ob obw"><div className="top"><span className="sp" style={{ flex: 1 }} /></div>
@@ -71,7 +71,7 @@ export type Brought = { items: Shown[]; files: Upload[]; read: Summary } | { ite
 // Figma and references ask in the conversation, then open the project at the import's or the draft's own work (sc-first-run-
 // figma-ask, -refs-ask; build questions 15 Dec 19:15, 19:25)
 const asks = {
-  figma: { line: 'Drop your .fig file here, or choose it with +. I read it on this Mac; nothing is uploaded.', placeholder: 'Drop your .fig file here' },
+  figma: { line: 'Drop your .fig file here, or choose it with +. I read it on ' + here + '; nothing is uploaded.', placeholder: 'Drop your .fig file here' },
   references: { line: 'Show me a few apps or sites whose look you like. Paste links, or drop screenshots or PDFs here, then send.', placeholder: 'Paste links or drop screenshots or PDFs' }
 }
 const counted = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']
@@ -161,6 +161,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   // (its Ollama row only when Ollama lists it here), one of the four agents that isn't ready yet, or a name Declar doesn't know
   type Typed = { text: string; kind: 'model'; label: string; ollama?: string; opencode?: string; providers?: string[] } | { text: string; kind: 'agent'; agent: Provider } | { text: string; kind: 'unknown' }
   const [typed, setTyped] = useState<Typed>()
+  // The command to run by hand, for an agent whose terminal Declar couldn't open (Linux without a desktop)
+  const [byHand, setByHand] = useState<Partial<Record<Provider, string>>>({})
   // Rows whose Install opened Terminal; "With a provider key" waiting for `opencode auth login` (Declar never holds a key)
   const [installing, setInstalling] = useState<Provider[]>([])
   const [keyFor, setKeyFor] = useState<{ model?: string; copied?: boolean }>()
@@ -205,7 +207,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     if (state === 'ready') return pickAgent(id, model)
     if (state === 'unavailable') setInstalling(list => list.includes(id) ? list : [...list, id])
     // Not on this computer: Terminal runs its official install, then its sign-in (build questions 15 Dec 18:05, A2)
-    void api.signIn(id, state === 'unavailable')
+    void api.signIn(id, state === 'unavailable').then(sent => { if (!sent.opened && sent.command) setByHand(all => ({ ...all, [id]: sent.command })) }, e => setError((e as Error).message))
   }
   const skipAgent = () => { setAgent('none'); onSkipAgent(); setStep(1); setError('') }
   const lookAround = () => { setSkipped(true); keepApp({ skipped: true }); setSetup(undefined); setError(''); setStep(2) }
@@ -239,7 +241,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
       // The way's own work, when it makes something (Start blank: the system's folder), as a real step
       const made = madeRef.current ?? (make && await make())
       if (made && !madeRef.current) { madeRef.current = made; await tick(made.row) }
-      if (!has('Saved your settings')) { await api.onboarded(); await tick(['Saved your settings', 'On this Mac only']) }
+      if (!has('Saved your settings')) { await api.onboarded(); await tick(['Saved your settings', 'On ' + here + ' only']) }
       await pause(1500)
       await onEnd(to, made?.repo ?? repo?.repo)
     } catch (e) { setError((e as Error).message); setBusy(false) }
@@ -341,10 +343,10 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
       // Another app starts the start question over: a Figma or references step left open no longer reopens (round 6, Ana)
       setRepo(opened); setScan(await api.scan(opened.repo.id)); setStart(undefined); setResult(undefined); if (!sent) { setAsk(undefined); setHeld([]) } setStep(2)
     // The first run never says "Git" (rev 1002): a folder that isn't a repo asks for the app's project folder, as its row does
-    } catch (e) { const message = (e as Error).message; setError(/Git repository/.test(message) ? `${path.split('/').filter(Boolean).pop()} isn’t an app’s project folder. Choose the folder that holds your app’s code.` : message) } finally { setBusy(false) }
+    } catch (e) { const message = (e as Error).message; setError(/Git repository/.test(message) ? `${lastPart(path)} isn’t an app’s project folder. Choose the folder that holds your app’s code.` : message) } finally { setBusy(false) }
   }
   // The Mac's folder window asks for the app's folder (build questions 15 Dec 18:05, B2); the answer is the path you picked
-  const choose = async () => { const picked = await api.chooseFolder('app').catch(() => ({ path: undefined })); if (picked.path) await openRepo(picked.path, true) }
+  const choose = async () => { try { const picked = await api.chooseFolder('app'); if (picked.path) await openRepo(picked.path, true) } catch (e) { setError((e as Error).message) } }
   const begin = async (way: Start) => {
     if (!repo) return
     setStart(way); setError('')
@@ -415,7 +417,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   const agentRow = (e: typeof engines[number]) => {
     const s = connections?.[e.id], waiting = s?.state !== 'ready' && installing.includes(e.id)
     return <Pk key={e.id} mark={<AgentMark name={e.name} />} title={e.name} onClick={() => tryAgent(e.id)}
-      line={waiting ? <><span className="d-dots"><i /><i /><i /><i /></span> Installing in Terminal · come back when it’s done</>
+      line={s?.state !== 'ready' && byHand[e.id] ? <>Run this in {terminal}, then come back: {byHand[e.id]}</> : waiting ? <><span className="d-dots"><i /><i /><i /><i /></span> Installing in {terminal} · come back when it’s done</>
         : e.id === 'opencode' ? (s?.state === 'ready' ? `Found on ${here} · ` : '') + 'Any model provider, or local models with Ollama'
         : s?.state === 'ready' ? `${installing.includes(e.id) ? 'Installed' : 'Found on ' + here} · signed in with ${e.plan}` : s?.state === 'unavailable' ? `Not installed · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}` : `Not signed in · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}`}
       right={s?.state === 'ready' ? <Ok text="Ready" /> : <span className="d-btn on-window">{s?.state === 'unavailable' ? 'Install' : 'Sign in'}</span>} />
@@ -436,14 +438,14 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     } else {
       const local = typed.ollama, model = local?.split('/').slice(1).join('/')
       // With one row there is nothing to choose: no question (build questions, onboarding copy follow-ups, 13 Dec)
-      thread.push(<Say key="t1" text={local ? `${typed.label} runs through OpenCode, either on this Mac with Ollama or with your own key from a provider. Which one?` : `${typed.label} isn’t on this Mac, so it runs through OpenCode with your own key from a provider.`}><Pick label={`Run ${typed.label} with`}>
-        {local && <Pk mark={<AgentMark name="Ollama" />} title="On this Mac, with Ollama" line={model + ' · free, private, slower on large repos'} right={REC} onClick={() => opencode ? pickAgent('opencode', local) : tryAgent('opencode')} />}
+      thread.push(<Say key="t1" text={local ? `${typed.label} runs through OpenCode, either on ${here} with Ollama or with your own key from a provider. Which one?` : `${typed.label} isn’t on ${here}, so it runs through OpenCode with your own key from a provider.`}><Pick label={`Run ${typed.label} with`}>
+        {local && <Pk mark={<AgentMark name="Ollama" />} title={'On ' + here + ', with Ollama'} line={model + ' · free, private, slower on large repos'} right={REC} onClick={() => opencode ? pickAgent('opencode', local) : tryAgent('opencode')} />}
         <Pk mark={<AgentMark name="OpenCode" />} title="With a provider key" line={typed.providers?.length ? typed.providers.join(', ') + ' or any provider OpenCode supports' : 'Any provider OpenCode supports'} onClick={() => opencode ? setKeyFor({ model: typed.opencode }) : tryAgent('opencode')} />
       </Pick></Say>)
       if (keyFor) {
         thread.push(<You key="k0" text="With a provider key" onClick={() => setKeyFor(undefined)} />)
-        thread.push(<Say key="k1" text="OpenCode keeps your key, not me. Run opencode auth login in Terminal, pick your provider, then come back."><Pick label="In Terminal">
-          <Pk mark={<Tile icon="terminal-window" color={tileColor.code} />} title="opencode auth login" line={keyFor.copied ? <><span className="d-dots"><i /><i /><i /><i /></span> In Terminal · come back when it’s done</> : 'Copy it, run it in Terminal, then come back'}
+        thread.push(<Say key="k1" text={'OpenCode keeps your key, not me. Run opencode auth login in ' + terminal + ', pick your provider, then come back.'}><Pick label={'In ' + terminal}>
+          <Pk mark={<Tile icon="terminal-window" color={tileColor.code} />} title="opencode auth login" line={keyFor.copied ? <><span className="d-dots"><i /><i /><i /><i /></span> In {terminal} · come back when it’s done</> : 'Copy it, run it in ' + terminal + ', then come back'}
             right={<span className="d-btn on-window">{keyFor.copied ? 'Copied' : 'Copy'}</span>} onClick={() => { void navigator.clipboard?.writeText('opencode auth login'); setKeyFor({ ...keyFor, copied: true }) }} />
         </Pick></Say>)
       }
@@ -461,11 +463,11 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
       {(repos || []).slice(0, 3).map(r => <Pk key={r.id} mark={<RepoTile />} title={r.name} line={home(r.path) + (r.stack ? ' · ' + r.stack : '')} right={r.id === best ? REC : undefined} disabled={busy} onClick={() => void openRepo(r.path)} />)}
       <Pk mark={<Tile icon="folder-plus" color={tileColor.repo} />} title="Choose another folder" line="Your app’s project folder" disabled={busy} onClick={() => void choose()} />
     </Pick><button className="d-btn skip" disabled={busy} onClick={lookAround}>Skip for now, look around first</button></>
-    thread.push(<Say key="q2" text={tools ? (agentName ? `${agentName} it is, on your own sign-in. Next, your app` : 'Next, your app') + '. Declar needs Apple’s command line tools to keep versions of it.' : q2}>{tools ? <Pick label="Apple’s command line tools">
-      <Pk mark={<Icon name="terminal-window" />} title="Command line tools"
-        line={toolsDone ? 'Installed by Apple’s installer' : toolsInstalling ? 'Installing with Apple’s installer · this can take a few minutes' : 'Not installed · Apple’s free installer, a few minutes'}
+    thread.push(<Say key="q2" text={tools ? (agentName ? `${agentName} it is, on your own sign-in. Next, your app` : 'Next, your app') + (onMac ? '. Declar needs Apple’s command line tools to keep versions of it.' : '. Declar needs Git to keep versions of it.') : q2}>{tools ? <Pick label={onMac ? 'Apple’s command line tools' : 'Git'}>
+      <Pk mark={<Icon name="terminal-window" />} title={onMac ? 'Command line tools' : 'Git'}
+        line={toolsDone ? 'Installed by Apple’s installer' : toolsInstalling ? 'Installing with Apple’s installer · this can take a few minutes' : onMac ? 'Not installed · Apple’s free installer, a few minutes' : 'Not installed · free, from git-scm.com'}
         right={toolsDone ? <Ok text="Ready" /> : toolsInstalling ? <span className="cst2"><span className="d-dots"><i /><i /><i /><i /></span></span> : <span className="d-btn on-window">Install</span>}
-        onClick={toolsDone ? undefined : () => { if (/Mac/.test(navigator.platform)) { setToolsInstalling(true); void api.installTools() } else window.open('https://git-scm.com/downloads', '_blank', 'noreferrer') }} />
+        onClick={toolsDone ? undefined : () => { if (onMac) { setToolsInstalling(true); void api.installTools() } else window.open('https://git-scm.com/downloads', '_blank', 'noreferrer') }} />
     </Pick> : apps}{tools && !toolsDone && step === 1 && <button className="d-btn skip" disabled={busy} onClick={lookAround}>Skip for now, look around first</button>}</Say>)
     if (toolsDone) thread.push(<Say key="q2b" text="Thanks. Next, your app: I keep its system in the app’s own folder, next to its code. Which app?">{apps}</Say>)
   }

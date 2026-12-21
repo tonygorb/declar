@@ -1,9 +1,10 @@
 // Outside agents (Claude Code, Claude Desktop, Codex, Grok Build, OpenCode) that work in a project through Declar's MCP server (design flow "Outside agents").
 // Connect writes the agent's own config; the config calls the `declar` command, which Declar installs once as a small script.
-import { spawnSync } from 'node:child_process'
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join, relative, sep } from 'node:path'
+import { inside, launch, which, windows } from './platform.ts'
 import { fileURLToPath } from 'node:url'
 import { dataPath, draftProposal, getRepo, projects, readData, readSystem, saveVersion, workspace, writeData } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
@@ -51,13 +52,20 @@ function forgetCalls(repoPath: string, agent: AgentId) {
 
 // ---------- The declar command: ~/.local/bin/declar runs server/cli.ts with this Node's absolute path
 const binDir = () => join(homedir(), '.local', 'bin')
-export const commandPath = () => join(binDir(), 'declar')
-export function commandScript() {
+export const commandPath = () => join(binDir(), windows ? 'declar.cmd' : 'declar')
+export function commandScript(platform: string = process.platform) {
   const [major, minor] = process.versions.node.split('.').map(Number)
   const flags = major === 22 && minor < 18 && cliPath.endsWith('.ts') ? ' --experimental-strip-types' : ''
   // Run from npx (`npx declarapp`), the code lives in npm's cache, which npm may clear: then the same version runs through npx
   const version = (JSON.parse(readFileSync(join(dirname(cliPath), '..', 'package.json'), 'utf8')) as { version: string }).version
-  const fallback = cliPath.includes(sep + '_npx' + sep) ? `if [ ! -f "${cliPath}" ]; then exec npx -y declarapp@${version} "$@"; fi\n` : ''
+  const fromNpx = cliPath.includes(sep + '_npx' + sep)
+  if (platform === 'win32') {
+    // In a .cmd file a % in a path is written twice
+    const path = (text: string) => '"' + text.replace(/%/g, '%%') + '"'
+    return ['@echo off', 'rem Installed by Declar: runs it with the Node that started it',
+      ...(fromNpx ? [`if not exist ${path(cliPath)} (`, `  npx -y declarapp@${version} %*`, '  exit /b', ')'] : []), `${path(process.execPath)}${flags} ${path(cliPath)} %*`, ''].join('\r\n')
+  }
+  const fallback = fromNpx ? `if [ ! -f "${cliPath}" ]; then exec npx -y declarapp@${version} "$@"; fi\n` : ''
   return `#!/bin/sh\n# Installed by Declar: runs it with the Node that started it\n${fallback}exec "${process.execPath}"${flags} "${cliPath}" "$@"\n`
 }
 export function commandState() {
@@ -75,12 +83,16 @@ export function installCommand() {
 }
 
 // ---------- Each agent's config, written the way its own tool writes it
-const have = (tool: string) => spawnSync('sh', ['-c', 'command -v ' + tool], { stdio: 'ignore' }).status === 0
-const shell = (text: string) => /^[\w@%+=:,./-]+$/.test(text) ? text : "'" + text.replace(/'/g, "'\\''") + "'"
+// A pasted command's argument, quoted for the terminal it is pasted in
+const shell = (text: string) => (windows ? /^[\w@%+=:,.\/\\-]+$/ : /^[\w@%+=:,.\/-]+$/).test(text) ? text : windows ? '"' + text + '"' : "'" + text.replace(/'/g, "'\\''") + "'"
+const have = (tool: string) => !!which(tool)
+/** What an agent runs to start Declar's tools. On Windows a program can't start a .cmd by its name, so it is cmd's to run. */
+export const declarCommand = (platform: string = process.platform, path = commandPath()) => platform === 'win32' ? ['cmd', '/c', path] : ['declar']
+const declar = declarCommand(), typed = declar.map(part => shell(part)).join(' ')
 const codexHome = () => process.env.CODEX_HOME || join(homedir(), '.codex')
 // A path for a command someone pastes: ~/… when it needs no quoting, so it reads as the design draws it; quoted in full otherwise
 const homeArg = (path: string) => { const short = tilde(path); return short.startsWith('~/') && /^[\w@%+=:,./-]+$/.test(short.slice(1)) ? short : shell(path) }
-const tilde = (path: string) => path.startsWith(homedir() + '/') ? '~' + path.slice(homedir().length) : path
+const tilde = (path: string) => inside(path, homedir()) ? '~' + path.slice(homedir().length) : path
 
 type Parsed = { mcpServers?: Record<string, unknown> } & Record<string, unknown>
 function readJson(path: string): Parsed | undefined {
@@ -88,7 +100,7 @@ function readJson(path: string): Parsed | undefined {
   try { const value = JSON.parse(readFileSync(path, 'utf8')); if (value && typeof value === 'object' && !Array.isArray(value)) return value } catch { /* below */ }
   throw new Error(tilde(path) + ' isn’t valid JSON, so Declar won’t change it. Fix or remove the file, then try again.')
 }
-const claudeEntry = { type: 'stdio', command: 'declar', args: ['mcp', '--repo', '.'], env: {} }
+const claudeEntry = { type: 'stdio', command: declar[0], args: [...declar.slice(1), 'mcp', '--repo', '.'], env: {} }
 // Two-space JSON with short lists of values on one line, as the design draws the file
 const pretty = (value: unknown) => JSON.stringify(value, null, 2).replace(/\[\s+((?:"(?:[^"\\]|\\.)*"|[-\w.]+)(?:,\s+(?:"(?:[^"\\]|\\.)*"|[-\w.]+))*)\s+\]/g, (_all, list: string) => '[' + list.replace(/,\s+/g, ', ') + ']') + '\n'
 const jsonWith = (existing: Parsed | undefined, entry: unknown) => pretty({ ...existing, mcpServers: { ...existing?.mcpServers, [serverName]: entry } })
@@ -237,9 +249,11 @@ const pointsAt = (entry: unknown, path: string) => Array.isArray((entry as { arg
 // Declar writes nothing into repos. The entry has no --repo, so it serves the system of the folder the agent works in (servedFrom).
 // Claude Desktop (16 Dec 16:35, modelcontextprotocol.io/docs/develop/connect-local-servers): mcpServers in its own config file,
 // with the declar script's absolute path, because the Dock app has no shell PATH. It reads the file only at launch.
-export const desktopConfig = () => join(homedir(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
-const desktopInstalled = () => ['/Applications/Claude.app', join(homedir(), 'Applications', 'Claude.app'), dirname(desktopConfig())].some(path => existsSync(path))
-const desktopEntry = () => ({ command: commandPath(), args: ['mcp'] })
+// The file's place on each system is the one that page gives
+export const desktopConfig = (platform: string = process.platform) => join(...(platform === 'darwin' ? [homedir(), 'Library', 'Application Support']
+  : platform === 'win32' ? [process.env.APPDATA || join(homedir(), 'AppData', 'Roaming')] : [process.env.XDG_CONFIG_HOME || join(homedir(), '.config')]), 'Claude', 'claude_desktop_config.json')
+const desktopInstalled = () => [...(process.platform === 'darwin' ? ['/Applications/Claude.app', join(homedir(), 'Applications', 'Claude.app')] : []), dirname(desktopConfig())].some(path => existsSync(path))
+const desktopEntry = () => windows ? { command: declar[0], args: [...declar.slice(1), 'mcp'] } : { command: commandPath(), args: ['mcp'] }
 // OpenCode (opencode.ai/docs/config, /docs/mcp-servers): every project's settings are ~/.config/opencode/opencode.json(c), its
 // servers under mcp.servers; `opencode mcp add <name> --global -- <command>` adds a local one there. It has no remove command:
 // "delete its entry from the configuration", so Disconnect cuts Declar's entry out of the file.
@@ -266,40 +280,40 @@ function globalSpec(id: AgentId) {
       step: { kind: 'write', file: tilde(file), text: pretty({ mcpServers: { [serverName]: desktopEntry() } }) } as Step }
   }
   if (id === 'opencode') {
-    const command = 'opencode mcp add declar --global \\\n  -- declar mcp'
+    const command = 'opencode mcp add declar --global \\\n  -- ' + typed + ' mcp'
     return { file: opencodeConfig(), shown: tilde(opencodeConfig()), installed: have('opencode'), configured: !!opencodePath(), other: undefined as string | undefined, how, manual: command,
-      step: { kind: 'run', command: 'opencode mcp add declar --global -- declar mcp', file: tilde(opencodeConfig()) } as Step }
+      step: { kind: 'run', command: 'opencode mcp add declar --global -- ' + typed + ' mcp', file: tilde(opencodeConfig()) } as Step }
   }
   if (id === 'claude-code') {
     const file = join(homedir(), '.claude.json')
     let configured = false
     try { configured = !!readJson(file)?.mcpServers?.[serverName] } catch { /* an unreadable file shows as not set up */ }
-    const command = 'claude mcp add declar --scope user \\\n  -- declar mcp'
+    const command = 'claude mcp add declar --scope user \\\n  -- ' + typed + ' mcp'
     return { file, shown: '~/.claude.json', installed: have('claude'), configured, other: undefined as string | undefined, how, manual: command,
-      step: { kind: 'run', command: 'claude mcp add declar --scope user -- declar mcp', file: '~/.claude.json' } as Step }
+      step: { kind: 'run', command: 'claude mcp add declar --scope user -- ' + typed + ' mcp', file: '~/.claude.json' } as Step }
   }
   if (id === 'grok') {
     const file = join(homedir(), '.grok', 'config.toml')
     let text = ''
     try { text = readFileSync(file, 'utf8') } catch { /* none yet */ }
-    const command = 'grok mcp add declar \\\n  -- declar mcp'
+    const command = 'grok mcp add declar \\\n  -- ' + typed + ' mcp'
     return { file, shown: '~/.grok/config.toml', installed: have('grok'), configured: !!codexTable(text), other: undefined as string | undefined, how, manual: command,
-      step: { kind: 'run', command: 'grok mcp add declar -- declar mcp', file: '~/.grok/config.toml' } as Step }
+      step: { kind: 'run', command: 'grok mcp add declar -- ' + typed + ' mcp', file: '~/.grok/config.toml' } as Step }
   }
   const file = join(codexHome(), 'config.toml')
   let text = ''
   try { text = readFileSync(file, 'utf8') } catch { /* none yet */ }
   const table = codexTable(text)
-  const command = 'codex mcp add declar \\\n  -- declar mcp'
+  const command = 'codex mcp add declar \\\n  -- ' + typed + ' mcp'
   return { file, shown: '~/.codex/config.toml', installed: have('codex'), configured: !!table && table.repo === undefined,
     other: table && table.repo !== undefined ? 'Set up for ' + tilde(table.repo) + ' only. Set it up again so it reads the folder Codex works in.' : undefined,
-    how, manual: command, step: { kind: 'run', command: 'codex mcp add declar -- declar mcp', file: '~/.codex/config.toml' } as Step }
+    how, manual: command, step: { kind: 'run', command: 'codex mcp add declar -- ' + typed + ' mcp', file: '~/.codex/config.toml' } as Step }
 }
 function specOf(repo: Repo | undefined, id: AgentId, app?: string) {
   if (!app || !repo || id === 'claude-desktop' || id === 'opencode') return globalSpec(id)
   const dir = app ?? repo.path, where = app ? basename(app) : 'the repo'
   const grokFile = join(dir, '.grok', 'config.toml'), claudeFile = join(dir, '.mcp.json'), codexFile = join(codexHome(), 'config.toml')
-  const claudeMine = app ? { ...claudeEntry, args: ['mcp', '--repo', repo.path] } : claudeEntry
+  const claudeMine = app ? { ...claudeEntry, args: [...declar.slice(1), 'mcp', '--repo', repo.path] } : claudeEntry
   const isMine = (entry: unknown) => !!entry && (!app || pointsAt(entry, repo.path))
   const target = app ? homeArg(repo.path) : '.'
   if (id === 'grok') {
@@ -307,13 +321,13 @@ function specOf(repo: Repo | undefined, id: AgentId, app?: string) {
     let text = ''
     try { text = readFileSync(grokFile, 'utf8') } catch { /* none yet */ }
     const table = codexTable(text)
-    const command = 'grok mcp add declar --scope project \\\n  -- declar mcp --repo ' + target
+    const command = 'grok mcp add declar --scope project \\\n  -- ' + typed + ' mcp --repo ' + target
     return { file: grokFile, shown: '.grok/config.toml', installed: have('grok'), configured: !!table && (!app || table.repo === repo.path), other: undefined as string | undefined,
       how: 'Adds .grok/config.toml to ' + where, manual: command, step: { kind: 'run', command: command.replace(' \\\n ', ''), file: '.grok/config.toml' } as Step }
   }
   if (id === 'claude-code') {
     const existing = readJson(claudeFile)
-    const command = 'claude mcp add declar --scope project \\\n  -- declar mcp --repo ' + target
+    const command = 'claude mcp add declar --scope project \\\n  -- ' + typed + ' mcp --repo ' + target
     return { file: claudeFile, shown: '.mcp.json', installed: have('claude'), configured: isMine(existing?.mcpServers?.[serverName]), other: undefined,
       how: 'Adds .mcp.json to ' + where, manual: command,
       step: have('claude') ? { kind: 'run', command: command.replace(' \\\n ', ''), file: '.mcp.json' } as Step : { kind: 'write', file: '.mcp.json', text: jsonWith(existing, claudeMine) } as Step }
@@ -323,10 +337,10 @@ function specOf(repo: Repo | undefined, id: AgentId, app?: string) {
   const table = codexTable(text)
   // Codex has only a global config (D083): one entry with no --repo, which serves the system of whatever folder Codex works in
   // (servedFrom below), so the same entry reads each project, and an app that pins a version reads that version
-  const command = 'codex mcp add declar \\\n  -- declar mcp'
+  const command = 'codex mcp add declar \\\n  -- ' + typed + ' mcp'
   return { file: codexFile, shown: '~/.codex/config.toml', installed: have('codex'), configured: !!table && table.repo === undefined,
     other: table && table.repo !== undefined ? 'Set up for ' + tilde(table.repo) + ' only. Set it up again so it reads the folder Codex works in.' : undefined,
-    how: 'Adds Declar to ~/.codex/config.toml', manual: command, step: { kind: 'run', command: 'codex mcp add declar -- declar mcp', file: '~/.codex/config.toml' } as Step }
+    how: 'Adds Declar to ~/.codex/config.toml', manual: command, step: { kind: 'run', command: 'codex mcp add declar -- ' + typed + ' mcp', file: '~/.codex/config.toml' } as Step }
 }
 
 export function agentsStatus(repo: Repo | undefined, toolNames: string[], app?: string): AgentsStatus {
@@ -347,7 +361,7 @@ export function agentsStatus(repo: Repo | undefined, toolNames: string[], app?: 
     const state = spec.configured && calls ? 'connected' : spec.configured ? 'waiting' : 'off'
     const install: Step[] = command.installed ? [] : [{ kind: 'install', file: tilde(command.path), text: commandScript() }]
     const hand = spec as { lang?: 'json'; label?: string }
-    return { id, name: agentNames[id], installed: spec.installed, configured: spec.configured, state, how: spec.how, manual: spec.manual, other: spec.other,
+    return { id, name: agentNames[id], installed: spec.installed, configured: spec.configured, state, how: spec.how, manual: windows ? spec.manual.replace(' \\\n ', '') : spec.manual, other: spec.other,
       ...(hand.lang ? { lang: hand.lang, label: hand.label } : {}),
       steps: [...install, spec.step], ...(calls ? { last: { at: calls.last, tool: calls.tool }, since: calls.since } : {}),
       recent: (calls?.recent ?? []).filter(at => now - Date.parse(at) < 120_000).length }
@@ -366,7 +380,7 @@ export type ConnectedApp = AppLink & { name: string; shown: string; found: boole
 // ---------- The pin (D080): .declar/link.json in the app, beside its agent's settings, names the system and the version it reads
 export const linkFile = '.declar/link.json'
 export type AppPin = { system: string; version: number }
-const expand = (path: string) => path.startsWith('~/') ? join(homedir(), path.slice(2)) : path
+const expand = (path: string) => /^~[\\/]/.test(path) ? join(homedir(), path.slice(2)) : path
 export function pinOf(app: string, systemPath?: string): AppPin | undefined {
   const pin = readJson(join(app, linkFile)) as AppPin | undefined
   if (!pin || typeof pin.version !== 'number' || typeof pin.system !== 'string') return undefined
@@ -436,7 +450,8 @@ export function moveApp(repo: Repo, from: string, to: string | undefined, toolNa
 }
 
 function run(command: string, args: string[], cwd: string) {
-  const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout: 20_000 })
+  const start = launch(command, args)
+  const result = spawnSync(start.file, start.args, { ...start.options, cwd, encoding: 'utf8', timeout: 20_000 }) as SpawnSyncReturns<string>
   if (result.error) throw new Error(command + ' couldn’t run: ' + result.error.message)
   if (result.status !== 0) throw new Error((result.stderr || result.stdout || command + ' failed.').trim().split('\n').slice(-2).join(' '))
 }
@@ -466,31 +481,31 @@ function connectSteps(repo: Repo | undefined, id: AgentId, spec: ReturnType<type
   // Global (D106): the agent's own command, in its user scope
   if (!app || !repo) {
     if (spec.configured) { if (id === 'codex') approveReadOnly(spec.file); return }
-    if (id === 'claude-code') run('claude', ['mcp', 'add', serverName, '--scope', 'user', '--', 'declar', 'mcp'], dir)
+    if (id === 'claude-code') run('claude', ['mcp', 'add', serverName, '--scope', 'user', '--', ...declar, 'mcp'], dir)
     // Merged into its config: every other server and setting stays
     else if (id === 'claude-desktop') write(spec.file, jsonWith(readJson(spec.file), desktopEntry()))
-    else if (id === 'opencode') run('opencode', ['mcp', 'add', serverName, '--global', '--', 'declar', 'mcp'], dir)
-    else if (id === 'grok') run('grok', ['mcp', 'add', serverName, '--', 'declar', 'mcp'], dir)
-    else { if (spec.other) { try { run('codex', ['mcp', 'remove', serverName], dir) } catch { /* add replaces it */ } } run('codex', ['mcp', 'add', serverName, '--', 'declar', 'mcp'], dir); approveReadOnly(spec.file) }
+    else if (id === 'opencode') run('opencode', ['mcp', 'add', serverName, '--global', '--', ...declar, 'mcp'], dir)
+    else if (id === 'grok') run('grok', ['mcp', 'add', serverName, '--', ...declar, 'mcp'], dir)
+    else { if (spec.other) { try { run('codex', ['mcp', 'remove', serverName], dir) } catch { /* add replaces it */ } } run('codex', ['mcp', 'add', serverName, '--', ...declar, 'mcp'], dir); approveReadOnly(spec.file) }
     return
   }
   if (id === 'grok') {
     if (!spec.configured) {
       if (app && existsSync(spec.file) && codexTable(readFileSync(spec.file, 'utf8'))) run('grok', ['mcp', 'remove', serverName, '--scope', 'project'], dir)
-      run('grok', ['mcp', 'add', serverName, '--scope', 'project', '--', 'declar', 'mcp', '--repo', app ? repo.path : '.'], dir)
+      run('grok', ['mcp', 'add', serverName, '--scope', 'project', '--', ...declar, 'mcp', '--repo', app ? repo.path : '.'], dir)
     }
   } else if (id === 'claude-code') {
     if (!spec.configured) {
       if (spec.step.kind === 'run') {
         // Another declar entry in the app (an older system) is replaced, as Connect says
         if (app && readJson(spec.file)?.mcpServers?.[serverName]) run('claude', ['mcp', 'remove', '--scope', 'project', serverName], dir)
-        run('claude', ['mcp', 'add', '--scope', 'project', serverName, '--', 'declar', 'mcp', '--repo', app ? repo.path : '.'], dir)
+        run('claude', ['mcp', 'add', '--scope', 'project', serverName, '--', ...declar, 'mcp', '--repo', app ? repo.path : '.'], dir)
       }
       else write(spec.file, (spec.step as { text: string }).text)
     }
   } else {
     if (spec.other) { try { run('codex', ['mcp', 'remove', serverName], repo.path) } catch { /* a stale entry; add replaces it */ } }
-    if (!spec.configured) run('codex', ['mcp', 'add', serverName, '--', 'declar', 'mcp'], dir)
+    if (!spec.configured) run('codex', ['mcp', 'add', serverName, '--', ...declar, 'mcp'], dir)
     approveReadOnly(spec.file)
   }
 }

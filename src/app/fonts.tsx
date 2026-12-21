@@ -2,6 +2,7 @@
 // search over every source, a tab row to show one source, groups in this order: Tokens (a text style's family, D017), the
 // system font, Google Fonts, Fontshare, then the fonts on this Mac. Each name is drawn in its own font. It opens from a font
 // family field as a popover over the dialog, its list 264px high and scrolling inside.
+import { here } from '../../shared/platform.ts'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api.ts'
 import type { FontSource } from '../../shared/edits.ts'
@@ -31,11 +32,11 @@ function load(name: string, source: 'google' | 'fontshare') {
 }
 
 export type Picked = { name: string; source?: FontSource; token?: string }
-const tabs = ['All', 'Google', 'Fontshare', 'On this Mac'] as const
+const tabs = ['All', 'Google', 'Fontshare', 'On ' + here]
 export function FontPicker({ value, tokens, close, onPick }: { value?: string; tokens?: string[]; close: () => void; onPick: (picked: Picked) => void }) {
   const catalog = useFonts()
   const [query, setQuery] = useState('')
-  const [tab, setTab] = useState<typeof tabs[number]>('All')
+  const [tab, setTab] = useState('All')
   const q = query.trim().toLowerCase()
   const match = (name: string) => !q || name.toLowerCase().includes(q)
   // A long source shows its first 100 matches; search finds the rest
@@ -46,7 +47,7 @@ export function FontPicker({ value, tokens, close, onPick }: { value?: string; t
       { title: 'System', source: 'system', names: tab === 'All' && match('System font system-ui') ? ['system-ui'] : [] },
       { title: 'Google Fonts', source: 'google', names: tab === 'All' || tab === 'Google' ? catalog.google.filter(match).slice(0, 100) : [] },
       { title: 'Fontshare', source: 'fontshare', names: tab === 'All' || tab === 'Fontshare' ? catalog.fontshare.filter(match).slice(0, 100) : [] },
-      { title: 'On this Mac', source: 'mac', names: tab === 'All' || tab === 'On this Mac' ? catalog.mac.filter(match).slice(0, 100) : [] }]
+      { title: 'On ' + here, source: 'mac', names: tab === 'All' || tab === 'On ' + here ? catalog.mac.filter(match).slice(0, 100) : [] }]
     return all.filter(group => group.names.length)
   }, [catalog, q, tab, tokens])
   useEffect(() => {

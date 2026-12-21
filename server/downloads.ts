@@ -1,9 +1,9 @@
 // Export saves into the person's Downloads folder and can show the file there (sc-export-done, card 14 Dec 20:19;
 // design questions 19:40). The browser demo keeps a plain browser download.
-import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join, relative, isAbsolute } from 'node:path'
+import { basename, join, relative, isAbsolute } from 'node:path'
+import { showInFiles } from './platform.ts'
 
 export const downloadsDir = () => join(homedir(), 'Downloads')
 
@@ -29,7 +29,6 @@ export function saveDownload(name: string, text: string, dir = downloadsDir()) {
 export function revealDownload(name: string, dir = downloadsDir()) {
   const path = join(dir, basename(name)), inside = relative(dir, path)
   if (!inside || inside.startsWith('..') || isAbsolute(inside) || !existsSync(path)) throw new Error('That export isn’t in Downloads any more.')
-  const [cmd, args] = process.platform === 'darwin' ? ['open', ['-R', path]] : process.platform === 'win32' ? ['explorer', ['/select,' + path]] : ['xdg-open', [dirname(path)]]
-  spawn(cmd, args as string[], { stdio: 'ignore', detached: true }).unref()
+  showInFiles(path, true)
   return { revealed: true }
 }

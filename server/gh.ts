@@ -33,12 +33,13 @@ export function checksumMatches(bytes: Buffer, sums: string, name: string) {
   return !!listed && /^[0-9a-f]{64}$/.test(listed) && createHash('sha256').update(bytes).digest('hex') === listed
 }
 
-/** The gh binary inside an unpacked release: <dir>/<archive name>/bin/gh, a plain file that stays inside dir (no link out) */
+/** The gh binary inside an unpacked release: <dir>/<archive name>/bin/gh, or <dir>/bin/gh when the archive has no folder of its
+ *  own; a plain file that stays inside dir (no link out) */
 export function binaryIn(dir: string, archive: string) {
   const top = archive.replace(/\.(zip|tar\.gz)$/, '')
   if (!/^gh_[\d.]+_\w+_\w+$/.test(top)) return undefined
-  const path = join(dir, top, 'bin', exe)
-  if (!existsSync(path) || !lstatSync(path).isFile()) return undefined
+  const path = [join(dir, top, 'bin', exe), join(dir, 'bin', exe)].find(file => existsSync(file))
+  if (!path || !lstatSync(path).isFile()) return undefined
   const root = realpathSync(dir) + sep
   return realpathSync(path).startsWith(root) ? path : undefined
 }
@@ -64,7 +65,9 @@ export async function installGh(root = dataPath) {
     writeFileSync(file, bytes)
     const unpacked = join(dir, 'out')
     mkdirSync(unpacked)
-    if (asset.archive.name.endsWith('.zip')) await run('unzip', ['-q', file, '-d', unpacked], { timeout: 120000 })
+    // Windows has no unzip, but its own tar reads zip files
+    if (process.platform === 'win32') await run('tar', ['-xf', file, '-C', unpacked], { timeout: 120000 })
+    else if (asset.archive.name.endsWith('.zip')) await run('unzip', ['-q', file, '-d', unpacked], { timeout: 120000 })
     else await run('tar', ['-xzf', file, '-C', unpacked], { timeout: 120000 })
     const binary = binaryIn(unpacked, asset.archive.name)
     if (!binary) throw new Error('The gh release didn’t have gh where GitHub puts it.')

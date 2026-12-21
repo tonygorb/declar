@@ -81,7 +81,7 @@ export function readJsTokens(repoPath: string, name: string, used: string[] = []
     entry = realpathSync(packageEntry(root))
     if (!inside(modules, realpathSync(repoPath)) || !inside(real, modules) || !inside(entry, real)) return { name, installed: true, file: 'node_modules/' + name, error: 'it points outside this folder' }
   } catch { return { name, installed: true, file: 'node_modules/' + name, error: 'its package.json names a file that isn’t there' } }
-  const file = 'node_modules/' + name + '/' + entry.slice(realpathSync(root).length + 1)
+  const file = 'node_modules/' + name + '/' + entry.slice(realpathSync(root).length + 1).split(sep).join('/')
   const ran = runSandboxed(entry, join(repoPath, 'node_modules'))
   if ('error' in ran) return { name, installed: true, file, error: ran.error }
   // A module's exports come back in name order; the themes keep the order the entry writes them in (webLightTheme first)

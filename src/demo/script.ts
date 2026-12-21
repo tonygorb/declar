@@ -1,6 +1,7 @@
 // The browser demo's conversation (D085; design answers 1, 3 and 4, 13 Dec 17:15). Two prompts run: Check the system (the
 // real Check, through the check route) and Make cards rounder (one pending change, r.object from {radius.14} to {radius.20},
 // the same in Light and Dark). Anything else typed gets one fixed line and the two prompts as buttons.
+import { yours } from '../../shared/platform.ts'
 import { makeProposal, type Proposal } from '../../shared/system.ts'
 import type { ChatMessage, ComposerEvent, Provider, Thread, TurnNext, TurnStep } from '../../shared/workspace.ts'
 import type { DemoState } from './store.ts'
@@ -12,7 +13,7 @@ export const demoNext: TurnNext[] = [
 ]
 /** The demo's only conversation at start: Declar's line from sc-demo-overview and the two prompts */
 export const opening: ChatMessage = { role: 'assistant', text: 'This is Declar Starter, an example system. In the demo I can run two things for you.', next: demoNext }
-export const onlyThese = 'In the demo I can run these two. Run Declar on your Mac for the rest.'
+export const onlyThese = 'In the demo I can run these two. Run Declar on ' + yours + ' for the rest.'
 const asked = (text: string, prompt: string) => text.trim().replace(/[.!]+$/, '').toLowerCase() === prompt.toLowerCase()
 /** "Check the system", typed or picked, runs Check itself */
 export const asksCheck = (text: string) => asked(text, prompts.check)
