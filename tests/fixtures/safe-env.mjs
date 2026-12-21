@@ -4,24 +4,30 @@
 //   The stand-ins (tests/fixtures/bin) are what a test adds in front.
 // - HOME is a scratch folder (a test may point it at its own scratch folder).
 // - DECLAR_OPEN_LOG is set, so Declar writes the pages it would open to a file and never opens Terminal or a browser.
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs'
+import { accessSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, statSync, symlinkSync } from 'node:fs'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 export const realTools = ['gh', 'claude', 'codex', 'opencode', 'grok', 'ollama']
-export const standInBin = join(dirname(new URL(import.meta.url).pathname), 'bin')
+export const standInBin = join(dirname(fileURLToPath(import.meta.url)), 'bin')
+const windows = process.platform === 'win32', endings = windows ? ['.exe', '.cmd', '.bat', '.com'] : ['']
+/** The tool a folder of PATH would run, if any */
+const inFolder = (dir, tool) => endings.map(ending => join(dir, tool + ending)).find(file => { try { accessSync(file, constants.X_OK); return statSync(file).isFile() } catch { return false } })
 
 if (!process.env.DECLAR_SAFE_ENV) {
   const scratch = mkdtempSync(join(tmpdir(), 'declar-safe-'))
   const nodeBin = join(scratch, 'node-bin')
-  mkdirSync(nodeBin); symlinkSync(process.execPath, join(nodeBin, 'node'))
-  const kept = (process.env.PATH || '').split(':').filter(dir => dir && dir !== standInBin && !realTools.some(tool => existsSync(join(dir, tool))))
-  process.env.PATH = [nodeBin, ...kept].join(':')
+  mkdirSync(nodeBin)
+  // Windows makes links only for admins
+  if (windows) copyFileSync(process.execPath, join(nodeBin, 'node.exe')); else symlinkSync(process.execPath, join(nodeBin, 'node'))
+  const kept = (process.env.PATH || '').split(delimiter).filter(dir => dir && dir !== standInBin && !realTools.some(tool => existsSync(join(dir, tool)) || inFolder(dir, tool)))
+  process.env.PATH = [nodeBin, ...kept].join(delimiter)
   // The design is read only, from the real home (logo.test.ts compares against it)
   process.env.DECLAR_HUB_HOME = process.env.DECLAR_HUB_HOME || process.env.HOME || ''
   process.env.HOME = join(scratch, 'home'); mkdirSync(process.env.HOME)
+  if (windows) process.env.USERPROFILE = process.env.HOME
   process.env.DECLAR_OPEN_LOG = join(scratch, 'opened.txt')
   process.env.DECLAR_SAFE_ENV = scratch
   assertStandIns(process.env.PATH, [])
@@ -30,7 +36,7 @@ if (!process.env.DECLAR_SAFE_ENV) {
 /** Fails the run if any real tool resolves on this PATH outside the stand-in folders */
 export function assertStandIns(path, allowed = [standInBin]) {
   for (const tool of realTools) {
-    const found = execFileSync('/bin/sh', ['-c', 'command -v ' + tool + ' || true'], { env: { PATH: path }, encoding: 'utf8' }).trim()
+    const found = path.split(delimiter).filter(Boolean).map(dir => inFolder(dir, tool)).find(Boolean)
     if (found && !allowed.includes(dirname(found))) throw new Error('Unsafe test PATH: ' + tool + ' resolves to ' + found + ', outside the stand-ins')
   }
   return path
