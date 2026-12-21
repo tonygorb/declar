@@ -30,7 +30,6 @@ export function useStandard(workspace: Workspace): StandardRead | undefined {
 
 export const partOf = (read: StandardRead | undefined, part: Part) => read?.parts.find(p => p.part === part)
 const count = (reading?: PartReading) => reading ? reading.groups.reduce((n, g) => n + g.values.length, 0) : 0
-const uses = (reading?: PartReading) => reading ? reading.groups.reduce((n, g) => n + g.values.reduce((m, v) => m + v.uses, 0), 0) : 0
 
 const icons: Record<Part, string> = { Color: 'palette', Typography: 'text-aa', Spacing: 'ruler', 'Radius and borders': 'corners-out', Elevation: 'stack', Motion: 'wave-sine', Layout: 'layout', 'Z-index': 'stack-simple', Opacity: 'drop-half', Components: 'squares-four' }
 
