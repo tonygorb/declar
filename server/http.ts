@@ -388,7 +388,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           // anything … Nothing changed" beside the applied change (test round 6, Jo)
           const decided = next.proposals.find(item => item.id === input.id)?.origin
           const moving = decided?.kind === 'move-in' ? decided : undefined
-          if (moving?.thread && (moving.roles === 'running' || moving.pairs.some(pair => pair.renaming === 'running'))) stopRun(repo, moving.thread)
+          if (moving?.thread && (moving.roles === 'running' || moving.pairs.some(pair => pair.renaming === 'running'))) stopRun(repo, moving.thread, 'decided')
           noteDecision(repo, input.id, input.decision)
           if (input.decision === 'apply') { afterApply(repo, input.id, input.say); afterUpload(repo, input.id); checkAfterImport(repo, input.id) }
           return json(res, next)

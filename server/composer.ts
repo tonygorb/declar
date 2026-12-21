@@ -542,7 +542,7 @@ export async function textTurn(repo: Repo, provider: Provider, text: string, ins
   return said
 }
 
-export function stopRun(repo: Repo, thread: string) { runs.get(repo.id + ':' + thread)?.abort() }
+export function stopRun(repo: Repo, thread: string, reason?: 'decided') { runs.get(repo.id + ':' + thread)?.abort(reason) }
 /** Remove from Declar (D065): a running answer in that project stops and leaves nothing behind */
 export function stopRuns(repoId: string) { for (const [key, run] of runs) if (key.startsWith(repoId + ':')) run.abort('removed') }
 
@@ -844,6 +844,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     if (cwd) rmSync(cwd, { recursive: true, force: true })
     // The project was removed while this ran: its history is gone and stays gone
     if (controller.signal.reason === 'removed') return
+    // Declar's own turn on a change the person decided meanwhile (a move-in's pairing) ends without a word: a bare "Stopped."
+    // the person never asked for read as a failure (test round 6, Kai)
+    if (controller.signal.reason === 'decided') return
     // Asked to change a Library system: the agent says it's read-only, and the turn offers Duplicate (sc-library-readonly)
     // A tool refused to change a Library system in this run (its mark, from any agent's process): the reply offers Duplicate
     if (isLibraryRepo(repo) && existsSync(refusedMark(repo))) { rmSync(refusedMark(repo), { force: true }); if (!answer.error) answer.next = [{ icon: 'copy', label: 'Duplicate', action: 'duplicate' }] }

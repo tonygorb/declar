@@ -81,7 +81,7 @@ const starts: Record<Start, { title: string; line: string; mark: () => ReactNode
   code: { title: 'Import from code', line: 'Turn the styles already in the repo into tokens. You review each one.', mark: () => <Tile icon="file-code" color={tileColor.code} /> },
   // Start blank in the app's own folder (build questions 15 Dec 15:30): its second row, after Import from code
   blank: { title: 'Start blank', line: 'Ignore the current styles; describe the look and I draft it as one change', mark: () => <Tile icon="plus" color={tileColor.blank} /> },
-  library: { title: 'Start from the Library', line: 'Duplicate an open system, such as Primer or Polaris', mark: () => <Tile icon="books" color={tileColor.library} /> },
+  library: { title: 'Start from the Library', line: 'Duplicate an open system, such as Primer or Tailwind CSS', mark: () => <Tile icon="books" color={tileColor.library} /> },
   figma: { title: 'Import from Figma', line: 'Variables, modes and components from a .fig file', mark: () => <Brand name="figma-color" size={18} /> },
   references: { title: 'Start from references', line: 'Links, screenshots or PDFs; Declar drafts one system to review', mark: () => <Tile icon="images" color={tileColor.references} /> }
 }
