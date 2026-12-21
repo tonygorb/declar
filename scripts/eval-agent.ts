@@ -211,7 +211,9 @@ const scenarios: Scenario[] = [
       const titles = open.map(p => p.title).join('; ')
       return [noError(c), ['one pending change', open.length === 1, open.length + ' pending: ' + titles],
         ['reaches beyond the charts', open.some(p => p.changes.some(change => change.kind === 'token' && !/^chart/.test(change.id)))],
-        ['its title no longer says only charts', open.length > 0 && !(/chart/i.test(titles) && !/app|whole|every|look|primary|palette and/i.test(titles)), titles], untouched(c)]
+        // The title names what the draft now covers beyond the charts ("Calmer chart colors and destructive red" names it; a title
+        // left as "Calmer chart colors" doesn't): some word stays once the chart words are taken out
+        ['its title no longer says only charts', open.length > 0 && open.every(p => p.title.toLowerCase().replace(/\b(calm(er)?|soft(er)?|muted|quiet(er)?|chart|charts|colou?rs?|data|the|and|for|of|a)\b|[^a-z]+/g, '').length > 0), titles], untouched(c)]
     } },
   { id: 'warmer', about: 'E12 (R7-19): an asked-for look is visible, and the ring follows primary', world: 'app', turns: ['Make it warmer.'],
     checks: c => {
