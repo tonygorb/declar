@@ -22,7 +22,7 @@ import { exportSystem, importTokens, modesOf, type ExportFormat } from '../share
 import { showInFiles, startAside, terminalFor } from './platform.ts'
 import { providers, terminalCommand, type Repo } from '../shared/workspace.ts'
 import { compose, connections, pickAgent, shownSchema, stopRun, stopRuns } from './composer.ts'
-import { dismissRule, saveRule, undoRule, foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, updateProposal, saveOwnEdit, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setProjectMark, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { noteOpen, dismissRule, saveRule, undoRule, foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, updateProposal, saveOwnEdit, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setProjectMark, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, moveToMain, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMainInThread } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp, unlinkApp } from './agents.ts'
@@ -477,6 +477,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
   })
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Could not start Declar.')
+  noteOpen('http://127.0.0.1:' + address.port)
   return { url: 'http://127.0.0.1:' + address.port, close: () => { server.close(); void vite?.close() } }
 }
 

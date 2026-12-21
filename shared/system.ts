@@ -348,8 +348,10 @@ function expand(word: string) {
   return [...new Set([word, stem, ...(group ?? [])])]
 }
 
-/** The component name to import, taken from the example, such as TextInput from <TextInput />. */
-export function exportName(component: { example?: string; name: string }) {
+/** The component name to import, taken from the example, such as TextInput from <TextInput />. Undefined for one that is classes
+ *  in a stylesheet (<button class="btn">): there is nothing to import. */
+export function exportName(component: { example?: string; name: string; source?: string }) {
+  if (/\.(css|scss|less)$/i.test(component.source ?? '')) return undefined
   return /^\s*<([A-Z][A-Za-z0-9]*)/.exec(component.example ?? '')?.[1] ?? component.name.replace(/(?:^|\s+)(\w)/g, (_, letter: string) => letter.toUpperCase())
 }
 
@@ -365,7 +367,7 @@ export function searchSystem(system: System, query: string, kind?: EntryKind) {
   const words = [...new Set(searchWords(query))]
   if (!words.length) return entries
   return entries.map((entry, order) => {
-    const title = ' ' + searchWords(entry.id + ' ' + entry.name + ('example' in entry.value ? ' ' + exportName(entry.value) : '')).join(' ') + ' '
+    const title = ' ' + searchWords(entry.id + ' ' + entry.name + ('example' in entry.value ? ' ' + (exportName(entry.value) ?? '') : '')).join(' ') + ' '
     const raw = JSON.stringify(entry).toLowerCase()
     const body = title + searchWords(JSON.stringify(entry.value)).join(' ') + ' ' + raw
     let matched = 0

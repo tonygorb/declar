@@ -13,7 +13,7 @@ import type { Repo, TurnStep } from '../shared/workspace.ts'
 import type { Change, Proposal } from '../shared/system.ts'
 import { revisionIssues, type RevisionAsk } from '../shared/revision.ts'
 import { agentNames, agentOf, readOnlyTools, recordCall } from './agents.ts'
-import { draftProposal, foldIntoDraft, notePullRequest as noteOnChange, proposalsOf, readSystem, readVersion } from './store.ts'
+import { draftProposal, foldIntoDraft, listRepo, notePullRequest as noteOnChange, openAddress, proposalsOf, readSystem, readVersion } from './store.ts'
 import { runCheck } from './check.ts'
 import { areaOf } from '../shared/check.ts'
 import { handWrittenOf, makeColorTokens, standardOf } from './standard.ts'
@@ -27,10 +27,10 @@ export const toolSpecs = [
   { name: 'search_system', description: 'Search the repo’s approved tokens, components and guidelines by name or role, such as “text field”, “primary action” or “border width”. Results are ranked and include the import name, source, CSS variable and value. An empty query lists every entry of the kind. When nothing matches, the result lists every component and dimension token: check them before reporting a gap.', input: z.object({ query: z.string().max(500), kind: kind.optional() }) },
   { name: 'read_entry', description: 'Read an approved entry by its kind and identifier. A token or component also returns usage when the app has been captured: the screens it appears on with how many times, out of how many screens, and the capture\u2019s time and commit.', input: z.object({ id: z.string().max(160), kind }) },
   { name: 'export_system', description: 'Return the approved system as text: json is one DTCG file in the first mode, resolver is a DTCG 2025.10 resolver document with every mode, css is CSS variables per mode, md is DESIGN.md.', input: z.object({ format }) },
-  { name: 'propose_change', description: 'Store a design-system draft for a human to review in Declar. Does not apply or publish. A token is { type, value, description, modes? } with DTCG 2025.10 types and value shapes; value is the first mode\u2019s value and modes maps each other mode to its value. To add, rename or remove a mode, include { kind: "modes", id: "modes", value: [every mode, first is the default] }. To change how a component looks, put the stylesheet edit in the same draft: { kind: "code", id: "<the file read_styles returned>", value: { edits: [{ line, before, after }] } }, where before is the exact text of that line (or lines, joined with \\n) as read_styles returned it; only a CSS, SCSS or Less file in the repo. Nothing is written until a person applies the draft.', input: proposalInput },
+  { name: 'propose_change', description: 'Store a design-system draft for a human to review in Declar. Does not apply or publish. Use it for one token or a few, with a title that says what changes in plain words (\u201cTighten window corners to 16px\u201d). A token is { type, value, description, modes? } with DTCG 2025.10 types and value shapes; a token that is an alias such as "{radius.20}" stays one: point it at another step, or add the step it needs in the same draft. value is the first mode\u2019s value and modes maps each other mode to its value. To add, rename or remove a mode, include { kind: "modes", id: "modes", value: [every mode, first is the default] }. To change how a component looks, put the stylesheet edit in the same draft: { kind: "code", id: "<the file read_styles returned>", value: { edits: [{ line, before, after }] } }, where before is the exact text of that line (or lines, joined with \\n) as read_styles returned it; only a CSS, SCSS or Less file in the repo. Nothing is written until a person applies the draft.', input: proposalInput },
   { name: 'measure_contrast', description: 'Measure a color token against every surface token, in each mode, with WCAG 2.2 ratios: text needs 4.5; a focus ring, border, divider or icon needs 3 (non-text). Give candidate (an alias such as "{ink.primary}" or a hex color) to measure what the token would read with that value, in one mode or all. Give on (a surface token such as "background") to measure the color on that one surface, when the person asks about a pair the default list leaves out. Read-only.', input: z.object({ id: z.string().max(160), candidate: z.string().max(200).optional(), mode: z.string().max(40).optional(), on: z.string().max(160).optional() }) },
   { name: 'read_source', description: 'Read the code of an approved component from its source file in the repo, to see which tokens and props it really uses before recommending or changing it. Read-only; only the file a component entry names.', input: z.object({ id: z.string().max(160) }) },
-  { name: 'propose_token_import', description: 'Validate a DTCG JSON file, or a DTCG resolver document whose sources are inline, and draft the import for review. A resolver\u2019s modifier becomes the system\u2019s modes.', input: z.object({ tokens: z.record(z.string(), z.unknown()), rationale: z.string().max(4000) }) },
+  { name: 'propose_token_import', description: 'Only for a whole tokens file the person gave you; for one token or a few, use propose_change. Validate a DTCG JSON file, or a DTCG resolver document whose sources are inline, and draft the import for review. A resolver\u2019s modifier becomes the system\u2019s modes.', input: z.object({ tokens: z.record(z.string(), z.unknown()), rationale: z.string().max(4000) }) },
   { name: 'read_styles', description: 'Read the stylesheet rules that style an approved component: the class names its code sets, and every rule in the repo\u2019s CSS, SCSS or Less files whose selector uses one of them, with line numbers. For a CSS variable give its name as id (--radius): every line that sets it, by mode, and which one the browser uses. Read-only. To change how the component looks, include these lines as a code change in propose_change.', input: z.object({ id: z.string().max(160) }) },
   // A move into an app that has tokens (D077): the agent pairs tokens by use, and renames the uses only it can edit
   { name: 'propose_pairs', description: 'On the move-in change waiting in this project: pair tokens by use that the name and value passes left apart, such as two tokens that are both the page background. app is the app’s token id, incoming the moving system’s. Pair only when sure, with one short reason a person reads under the pair (“Both are the page background”). Unsure tokens stay unpaired. Only tokens still unpaired on both sides can pair.', input: z.object({ pairs: z.array(z.object({ app: z.string().max(160), incoming: z.string().max(160), reason: z.string().trim().min(3).max(120) })).min(1).max(200) }) },
@@ -44,7 +44,7 @@ export const toolSpecs = [
   { name: 'read_code_only', description: 'Read the values the app’s code uses that no token holds yet, for one part of the system (Color, Typography, Spacing, Radius and borders, Elevation, Motion, Layout, Z-index, Opacity), at their exact values from the app’s own Tailwind: each with how many times it is used, in which files, and for a color how its uses read (fill, text, line, placeholder, hover fill). Read-only.', input: z.object({ part: z.enum(['Color', 'Typography', 'Spacing', 'Radius and borders', 'Elevation', 'Motion', 'Layout', 'Z-index', 'Opacity']) }) },
   { name: 'make_color_tokens', description: 'Make tokens from the colors the app writes only in its Tailwind classes (read_code_only with part Color), as one change for the person to review. Name a color by its role (brand, ink, ink-muted, surface-subtle, danger) only when all of its uses agree on one role; values stay exact, so nothing moves on screen. A color used two ways (a fill and a text color, a line and a fill) is a question to the person, in one sentence that names its uses, and the change cannot be applied until it is answered. A color used once or twice stays a class: leave it out, unless the person asked for that color or for none of it left, which a title allows. The values stay exact here; when the person also wants those colors changed (make the orange teal), call propose_change right after, in the same turn, with the new values for the names you gave: Declar keeps both as one change. For one or a few colors from your own task, give a short title (Brand orange as a token) and why, in the person’s words: what you were asked and why a token helps. Declar writes the token, the stylesheet lines (:root, .dark, @theme inline) and points every class at the role. The person answers the questions in the conversation, not on the change page (it lists them with no controls): ask each in your reply, never send them to Changes to answer. To revise the change after the person answers, call again with its id and the whole set: a color the person keeps as a class goes in keep.', input: z.object({ names: z.array(z.object({ value: z.string().max(40), name: z.string().max(60) })).max(200), questions: z.array(z.object({ value: z.string().max(40), text: z.string().max(400) })).max(100).default([]), keep: z.array(z.string().max(40)).max(200).optional(), id: z.string().max(80).optional(), title: z.string().max(120).optional(), why: z.string().max(1200).optional() }) },
   // Outside agents see, revise and check their work as the app does (agentic validation 17 Dec, fix 4)
-  { name: 'list_changes', description: 'List the design-system changes waiting for review in Declar, newest first: id, title, who drafted it, and what it changes. Read-only. Use it before drafting, to revise your own draft instead of adding a second one.', input: z.object({}) },
+  { name: 'list_changes', description: 'List the design-system changes waiting for review in Declar, newest first: id, title, who drafted it, what it changes and where to review it; and the last five the person applied or rejected. Read-only. Use it before drafting, to revise your own draft instead of adding a second one.', input: z.object({}) },
   { name: 'revise_change', description: 'Replace the contents of a draft you made that is still waiting for review (its id from propose_change or list_changes), with the whole revised draft in the same shape as propose_change. The person sees one change, revised. Nothing is applied.', input: proposalInput.extend({ id: z.string().max(80) }) },
   { name: 'run_check', description: 'Run Declar\u2019s Check on the repo: hard-coded values that should use a token, contrast failures, unused and duplicate tokens, components whose source is gone. Returns the findings with where they are. Read-only; the person sees the same results in Declar.', input: z.object({}) },
   // D124 (sc-clean-report): the hand-written half of a cleanup, listed with file and line for the agent to judge
@@ -69,7 +69,22 @@ export const outsideTools = toolSpecs.filter(tool => !ownOnly.has(tool.name))
 export const outsideOnly = new Set(['list_changes', 'revise_change', 'run_check'])
 export const ownTools = toolSpecs.filter(tool => !outsideOnly.has(tool.name))
 /** What an outside agent reads when it connects: when to reach for Declar without being told (agentic validation 17 Dec, fix 1) */
-export const outsideInstructions = 'Declar holds this repo\u2019s design system: its approved tokens, components and guidelines. Use it without being asked whenever a task touches UI. Before you add or restyle UI, call search_system for the components and tokens to reuse, and read_styles or read_source before changing a component. Changing a token\u2019s value, or how a shared component looks everywhere, is a design-system change: send it with propose_change for a person to review in Declar. Never hand-edit .declar/system.json or a file generated from it, and don\u2019t swap a semantic token for a raw value or a raw token. A draft is not applied: tell the person it is waiting for their review in Declar. Use measure_contrast for readability, run_check to find drift, and list_changes to see drafts waiting. Skip Declar for work that doesn\u2019t touch UI.'
+export const outsideInstructions = 'Declar holds this repo\u2019s design system: its approved tokens, components and guidelines. Use it without being asked whenever a task touches UI. Before you add or restyle UI, call search_system for the tokens and components to reuse. To change a token, or how a shared component looks everywhere, call propose_change: a person reviews it in Declar. Never hand-edit .declar/system.json or a file made from it. Skip Declar for work that doesn\u2019t touch UI.\n\nRead a component with read_styles or read_source before you change it. Don\u2019t swap a semantic token for a raw value or a raw token. A draft is not applied: tell the person it is waiting, and give them the link in review. list_changes says what is waiting and what they decided. measure_contrast checks readability; run_check finds drift.'
+/** Claude Code keeps the first 4,096 characters of a server's instructions, so the rules stop at a whole one before that */
+const instructionLimit = 4000
+export function outsideText(repo: Repo) {
+  const rules = rulesOf(repo)
+  if (!rules) return outsideInstructions
+  const lines = rules.split('\n'), more = '\nMore rules: search_system with kind guideline.'
+  let text = outsideInstructions + '\n\n' + lines[0], at = 1
+  while (at < lines.length && text.length + 1 + lines[at].length + more.length <= instructionLimit) text += '\n' + lines[at++]
+  return at < lines.length ? text + more : text
+}
+/** Where the person reviews a draft: its page in the Declar that is open now, or how to open it */
+function reviewAt(repo: Repo, id: string) {
+  const url = openAddress()
+  return url ? url + '/#/p/' + repo.id + '/changes/all/' + id : 'Declar isn\u2019t open. The person runs npx declarapp in this repo, then opens Changes.'
+}
 
 /** D132 (ah-rules-outside): every guideline is a rule both agents follow, appended under "Rules for this repo:" to what Declar's
  *  connection tells an outside agent and to Declar's own turns. Bounded, so a system with long guideline pages stays readable. */
@@ -91,7 +106,7 @@ export function summarize(system: System, entry: ReturnType<typeof searchSystem>
   const { id, kind, name, value } = entry
   if ('body' in value) return { id, kind, name, summary: value.body.slice(0, 280) }
   // D118's agent entry: each value says its part of the standard and its state (in the system, in the code only, not found)
-  if ('example' in value) return { id, kind, name, part: 'Components', state: 'in-system', import: exportName(value), source: value.source, description: value.description, example: value.example }
+  if ('example' in value) return { id, kind, name, part: 'Components', state: 'in-system', ...(exportName(value) ? { import: exportName(value) } : {}), source: value.source, description: value.description, example: value.example }
   const modes = modesOf(system)
   return {
     id, kind, name, part: areaOf(id, value), state: 'in-system', type: value.type, css: 'var(' + cssName(id) + ')', value: tokenValue(resolveToken(system.tokens, id)), description: value.description,
@@ -124,14 +139,17 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     }
     const proposal = draftProposal(repo, input, context.author || 'External agent', context.base, context.origin)
     context.onProposal?.(proposal.id)
+    // A repo only an agent has worked in isn't in Declar's list yet, so its draft would wait where nobody looks
+    const outside = context.origin?.kind === 'agent'
+    if (outside) listRepo(repo)
     // The stylesheet lines Apply writes, so the agent can name them (test round 8, Sam: "I don't have the line number" beside line 195)
     const writes = proposal.writeBack?.map(file => ({ path: file.path, lines: file.rows.map(row => row.line) }))
-    return { id: proposal.id, title: proposal.title, status: proposal.status, ...(writes?.length ? { writes } : {}) }
+    return { id: proposal.id, title: proposal.title, status: proposal.status, ...(outside ? { review: reviewAt(repo, proposal.id) } : {}), ...(writes?.length ? { writes } : {}) }
   }
   if (ownOnly.has(name) && context.origin?.kind === 'agent') throw new Error('That tool is only for Declar’s own agent.')
   if (outsideOnly.has(name) && context.origin?.kind !== 'agent') throw new Error('That tool is for outside agents.')
   switch (name) {
-    case 'list_changes': return { revision, changes: proposalsOf(repo).filter(item => item.status === 'pending').slice(0, 30).map(item => ({ id: item.id, title: item.title, author: item.author, outOfDate: item.base !== revision, changes: item.changes.map(change => change.kind + ' ' + change.id) })) }
+    case 'list_changes': return { revision, changes: proposalsOf(repo).filter(item => item.status === 'pending').slice(0, 30).map(item => ({ id: item.id, title: item.title, author: item.author, outOfDate: item.base !== revision, review: reviewAt(repo, item.id), changes: item.changes.map(change => change.kind + ' ' + change.id) })), decided: proposalsOf(repo).filter(item => item.status !== 'pending').slice(0, 5).map(item => ({ id: item.id, title: item.title, status: item.status })) }
     case 'revise_change': {
       const { id, ...input } = toolSpecs.find(tool => tool.name === 'revise_change')!.input.parse(data) as { id: string }
       const draft = proposalsOf(repo).find(item => item.id === id)
@@ -139,7 +157,7 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       if (draft.author !== context.author) throw new Error('That draft is ' + draft.author + '\u2019s. Revise only your own drafts; propose a new change instead.')
       const newer = propose(input) as { id: string }
       const revised = foldIntoDraft(repo, id, newer.id)
-      return { id: revised.id, title: revised.title, status: revised.status }
+      return { id: revised.id, title: revised.title, status: revised.status, review: reviewAt(repo, revised.id) }
     }
     case 'run_check': {
       const run = runCheck(repo)
@@ -147,12 +165,14 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     }
     case 'search_system': {
       const input = toolSpecs[0].input.parse(data)
-      const matches = searchSystem(system, input.query, input.kind).slice(0, 30).map(entry => summarize(system, entry))
+      const found = searchSystem(system, input.query, input.kind)
+      const matches = found.slice(0, 30).map(entry => summarize(system, entry))
+      const more = found.length > 30 ? { total: found.length, more: 'These are the first 30. Search a narrower word for the rest, or call export_system for all of them.' } : {}
       // A value no token holds is found too, as code-only, so the agent sees it has no token yet (D119: "found orange-500 in the
       // code only, then proposed this")
       const words = input.query.toLowerCase().split(/[^a-z0-9.-]+/).filter(w => w.length > 1)
       const codeOnly = words.length && !isLibraryRepo(repo) ? standardOf(repo).parts.flatMap(p => p.groups.flatMap(g => g.values.filter(v => words.some(w => v.key.toLowerCase().includes(w))).map(v => ({ id: v.key, part: p.part, state: 'code-only', value: v.value, uses: v.uses, usedIn: v.files.slice(0, 12) })))).slice(0, 20) : []
-      if (matches.length || codeOnly.length) return { system: system.name, revision, matches, ...(codeOnly.length ? { codeOnly } : {}) }
+      if (matches.length || codeOnly.length) return { system: system.name, revision, matches, ...more, ...(codeOnly.length ? { codeOnly } : {}) }
       const catalog = searchSystem(system, '').filter(entry => entry.kind === 'component' || ('type' in entry.value && entry.value.type === 'dimension'))
       return {
         system: system.name, revision, matches,
@@ -208,14 +228,14 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       const input = toolSpecs[5].input.parse(data)
       const component = system.components?.[input.id]
       if (!component) throw new Error('That component does not exist in the approved system. Search for it first.')
-      return { id: input.id, ...readSource(repo, component.source, component.name), revision }
+      return { id: input.id, ...readSource(repo, component.source, exportName(component) ?? component.name), revision }
     }
     case 'read_styles': {
       const input = toolSpecs[7].input.parse(data)
       if (input.id.startsWith('--')) return { id: input.id, ...readVariable(repo, input.id, modesOf(system)[0] ?? 'Default'), revision }
       const component = system.components?.[input.id]
       if (!component) throw new Error('That component does not exist in the approved system. Search for it first.')
-      return { id: input.id, ...readStyles(repo, component.source, exportName(component)), revision }
+      return { id: input.id, ...readStyles(repo, component.source, exportName(component) ?? component.name, component.example), revision }
     }
     case 'propose_token_import': {
       const input = toolSpecs[6].input.parse(data)
@@ -316,9 +336,10 @@ export function readVariable(repo: Repo, name: string, first: string) {
   })
   return { lines, ...(lines.length ? {} : { note: 'No stylesheet in the repo sets ' + name + '.' }) }
 }
-export function readStyles(repo: Repo, source: string, name: string) {
+export function readStyles(repo: Repo, source: string, name: string, example = '') {
   const code = readSource(repo, source, name)
-  const classes = classNamesIn(definitionOf(code.text, name))
+  // A component that is classes in a stylesheet: the classes its example sets
+  const classes = classNamesIn(styleFiles.test(code.file) ? example : definitionOf(code.text, name))
   if (!classes.length) return { file: code.file, classes, sheets: [], note: 'This component sets no class names in its code, so no stylesheet rule names it. It may be styled inline or by its element.' }
   const pattern = new RegExp('\\.(?:' + classes.map(c => c.replace(/[-]/g, '\\-')).join('|') + ')(?![\\w-])')
   const root = realpathSync(repo.path)
@@ -468,18 +489,21 @@ function said(tool: string, data: unknown) {
 }
 
 /** The server for a folder with no system to read (D083): the same tools, each answering with the reason, never a loading state */
+// What an agent's own window shows for a tool, and what it may assume: nothing here deletes or reaches the internet, and a draft
+// waits for the person (modelcontextprotocol.io, tool annotations; Codex asks before a tool that isn't marked read-only)
+const about = (name: string) => ({ title: (name[0].toUpperCase() + name.slice(1)).replaceAll('_', ' '), annotations: readOnlyTools.includes(name) ? { readOnlyHint: true, openWorldHint: false } : { readOnlyHint: false, destructiveHint: false, openWorldHint: false } })
 export async function startMcpWithout(reason: string) {
-  const mcp = new McpServer({ name: 'Declar', version: '0.1.0' })
-  for (const tool of outsideTools) mcp.registerTool(tool.name, { description: tool.description, inputSchema: tool.input }, () => ({ isError: true, content: [{ type: 'text' as const, text: reason }] }))
+  // Said when it connects, so an agent in a repo without a system doesn't call fourteen tools to learn it
+  const mcp = new McpServer({ name: 'Declar', version: '0.1.0' }, { instructions: reason + ' Leave these tools alone unless the person asks about Declar.' })
+  for (const tool of outsideTools) mcp.registerTool(tool.name, { ...about(tool.name), description: tool.description, inputSchema: tool.input }, () => ({ isError: true, content: [{ type: 'text' as const, text: reason }] }))
   await mcp.connect(new StdioServerTransport())
 }
 
 export async function startMcp(repo: Repo, context: ToolContext = {}) {
-  const rules = context.author ? '' : rulesOf(repo)
-  const mcp = new McpServer({ name: 'Declar', version: '0.1.0' }, context.author ? undefined : { instructions: outsideInstructions + (rules ? '\n\n' + rules : '') })
+  const mcp = new McpServer({ name: 'Declar', version: '0.1.0' }, context.author ? undefined : { instructions: outsideText(repo) })
   const calls: string[] = []
   for (const tool of context.author ? ownTools : outsideTools) {
-    mcp.registerTool(tool.name, { description: tool.description, inputSchema: tool.input, ...(readOnlyTools.includes(tool.name) ? { annotations: { readOnlyHint: true } } : {}) }, (data: unknown) => {
+    mcp.registerTool(tool.name, { ...about(tool.name), description: tool.description, inputSchema: tool.input }, (data: unknown) => {
       try {
         // Declar's own conversation passes --author; an outside agent doesn't, so Declar names it from what it announces
         // (Cursor, Claude Code, Codex) and counts its calls, which is how Connect knows it is connected.

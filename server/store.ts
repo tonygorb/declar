@@ -99,6 +99,24 @@ export function rememberRepo(repo: Repo) {
   })
 }
 
+/** An outside agent drafted in this repo: it joins Declar's list, at the end, if it isn't there. One in Trash stays in Trash. */
+export function listRepo(repo: Repo) {
+  const known = (value: Settings) => !value.onboarded || [...value.recent, ...(value.trash ?? [])].some(item => item.id === repo.id)
+  if (known(settings())) return
+  withLock(join(dataPath, 'settings.lock'), () => {
+    const value = settings()
+    if (!known(value)) write(settingsPath, { ...value, recent: [...value.recent.slice(0, 11), { ...repo, opened: new Date().toISOString() }] })
+  })
+}
+// The Declar that is open now, so an agent's reply can link to the change it drafted
+const openPath = join(dataPath, 'open.json')
+export const noteOpen = (url: string) => write(openPath, { url, pid: process.pid })
+export function openAddress() {
+  const at = read<{ url?: string; pid?: number }>(openPath, {})
+  if (!at.url || !at.pid) return undefined
+  try { process.kill(at.pid, 0); return at.url } catch { return undefined }
+}
+
 export const getSettings = settings
 // Remove from Declar: the repo and its .declar folder stay on disk; only Declar's list forgets it.
 /** Remove from Declar (D065): drops the project and deletes Declar's own history for it (conversations, pending changes,
