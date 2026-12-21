@@ -599,9 +599,12 @@ export function useCompact() {
   const [compact, setCompact] = useState(() => matchMedia(compactQuery).matches)
   useEffect(() => {
     const list = matchMedia(compactQuery)
-    const change = () => setCompact(list.matches)
+    let wait = 0
+    // The phone and the desktop draw the page in different shells, so switching ends an open dialog with what was typed in it (test
+    // round 9, Noa): a phone that turns keeps its shell until the dialog closes
+    const change = () => { clearTimeout(wait); if (document.querySelector('.d-dialog')) wait = window.setTimeout(change, 250); else setCompact(list.matches) }
     list.addEventListener('change', change)
-    return () => list.removeEventListener('change', change)
+    return () => { clearTimeout(wait); list.removeEventListener('change', change) }
   }, [])
   return compact
 }

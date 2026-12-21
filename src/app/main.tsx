@@ -299,7 +299,7 @@ function App() {
   useEffect(() => {
     if (shape.current === compact) return
     shape.current = compact
-    if (compact) setPhoneTab(convOpen ? 'conv' : 'page'); else if (phoneTab === 'conv') setConvOpen(true)
+    if (compact) setPhoneTab(convOpen ? 'conv' : 'page'); else if (folded) setConvOpen(phoneTab === 'conv')
   }, [compact])
   // The rail's conversation button shows a dot when Declar has said something new while the conversation is folded away (design: Rail, D041)
   const said = conversation.list.reduce((n, t) => n + t.messages.length, 0) + (workspace?.proposals.length ?? 0)
