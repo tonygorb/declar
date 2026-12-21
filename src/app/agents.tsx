@@ -53,7 +53,8 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
     setWorking(key); setError(''); setFailed(undefined)
     try { setStatus(await run()); setOpen(undefined); setMenu(undefined) } catch (e) {
       const text = (e as Error).message
-      if (key.startsWith('on:') && text.startsWith('Couldn’t add Declar')) { setFailed({ id: key.slice(3) as AgentId, text }); setOpen(undefined) } else setError(text)
+      // Any failure to connect shows on its row, not at the page's foot (test round 7, Sam missed the sandbox's line there)
+      if (key.startsWith('on:')) { setFailed({ id: key.slice(3) as AgentId, text }); setOpen(undefined) } else setError(text)
     } finally { setWorking('') }
   }
 

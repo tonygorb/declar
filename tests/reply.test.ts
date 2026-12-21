@@ -45,7 +45,7 @@ test('D067: a closing choice becomes next-step buttons, recommended first, and l
   const { closingChoice } = await import('../server/composer.ts')
   const out = closingChoice('Rename every token so primitives sort first?\n\nOptions: Draft it this way | Drop the semantic. prefix')
   assert.equal(out?.text, 'Rename every token so primitives sort first?')
-  assert.deepEqual(out?.next.map(step => [step.icon, step.label, step.action]), [['check', 'Draft it this way', 'ask:Draft it this way'], ['arrow-right', 'Drop the semantic. prefix', 'ask:Drop the semantic. prefix']])
+  assert.deepEqual(out?.next.map(step => [step.icon, step.label, step.action]), [['arrow-right', 'Draft it this way', 'ask:Draft it this way'], ['arrow-right', 'Drop the semantic. prefix', 'ask:Drop the semantic. prefix']])
   assert.equal(closingChoice('No options here.'), undefined)
   // Token names in a label lose their backticks: a button shows plain text
   assert.deepEqual(closingChoice('Pick one.\n\nOptions: Keep 8px | Lower `radius.control`')!.next.map(step => step.label), ['Keep 8px', 'Lower radius.control'])

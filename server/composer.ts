@@ -64,7 +64,7 @@ export function closingChoice(text: string): { text: string; next: NonNullable<C
   const choice = /\n*Options:[ \t]*([^\n]+?)\s*$/.exec(text)
   const labels = choice?.[1].split('|').map(label => label.trim().replace(/`/g, '').replace(/^["“]|["”.]$/g, '').slice(0, 60)).filter(Boolean).slice(0, 3) ?? []
   if (!choice || labels.length < 2) return undefined
-  return { text: text.slice(0, choice.index).trimEnd(), next: labels.map((label, i) => ({ icon: i ? 'arrow-right' : 'check', label, action: 'ask:' + label })) }
+  return { text: text.slice(0, choice.index).trimEnd(), next: labels.map(label => ({ icon: 'arrow-right', label, action: 'ask:' + label })) }
 }
 export const systemInstructions = [
   'You are Declar’s design-system assistant. Work on the active design system.',
