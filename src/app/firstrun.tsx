@@ -603,10 +603,11 @@ function Result({ busy, result, scan, name, onOpen }: { busy: boolean; result?: 
   const areaCards: { key: string; count: number; title: string; spec: ReactNode; sub?: string; unit?: string; line?: string; none?: boolean }[] = [
     { key: 'color', count: colors.length, title: 'Color', line: plural(plain, 'token') + (aliases ? ' and ' + plural(aliases, 'alias', 'aliases') : '') + ' · ' + (others.length ? modesLine(system) : 'Light only'),
       spec: <span className="bndw"><span className="bnd">{shown.map((c, i) => <i key={i} style={{ background: c }} />)}</span>{colors.length > 8 && <em>+{colors.length - 8}</em>}</span> },
-    // Nothing set reads as the browser's default, faded (sc-first-run-done-little)
+    // Nothing set reads as the browser's default, faded (sc-first-run-done-little); an app's stylesheet with no type tokens says
+    // only that, since its code may set a font (next/font) the stylesheet doesn't name (test round 6, R6-12; round 7, Pia)
     fontTokens ? { key: 'typography', count: fontTokens, title: 'Typography', sub: font ? font.split(',')[0].replace(/["']/g, '') : undefined,
       spec: <span style={{ font: `500 40px/1 ${font || 'system-ui'}`, letterSpacing: '-.03em' }}>Aa</span> }
-      : { key: 'typography', count: 1, title: 'Typography', line: 'Not set · browser default', none: true, spec: <span className="ghost" style={{ font: '400 40px/1 Times New Roman,serif' }}>Aa</span> },
+      : { key: 'typography', count: 1, title: 'Typography', line: scan?.file ? 'No type tokens yet' : 'Not set · browser default', none: true, spec: <span className="ghost" style={{ font: '400 40px/1 Times New Roman,serif' }}>Aa</span> },
     { key: 'spacing', count: tokensIn(system, 'spacing').length, title: 'Spacing', spec: <span className="ovb">{space.map((v, i) => <span key={i}><i style={{ width: Math.min(v * 2, 72) }} /><em>{v}</em></span>)}</span> },
     { key: 'radius', count: tokensIn(system, 'radius').length, title: 'Radius', spec: <span className="ovr">{radii.map((v, i) => <span key={i}><i style={{ borderRadius: v }} /><em>{v}</em></span>)}</span> },
     { key: 'elevation', count: tokensIn(system, 'elevation').length, title: 'Elevation', spec: <span style={{ display: 'flex', gap: 16 }}>{shadows.map((v, i) => <i key={i} style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--page)', boxShadow: v }} />)}</span> },
