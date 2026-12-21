@@ -87,7 +87,7 @@ const dark = (css?: string) => { const m = css?.match(/^#([0-9a-f]{6})/i); if (!
 // field, a primary and a plain button, and the chart colors when the system has them, in the system's own colors and radius
 function LookSample({ look }: { look: Look }) {
   const r = look.radius ?? '8px', line = look.border ?? look.muted
-  return <div className="lk" style={{ background: look.page, color: look.ink }}>
+  return <div className="lks" style={{ background: look.page, color: look.ink }}>
     <div className="lk-card" style={{ background: look.card, borderColor: line, borderRadius: r }}>
       <b>Your account</b><small style={{ color: look.muted }}>Change your plan or billing.</small>
       <span className="lk-in" style={{ borderColor: line, borderRadius: r, color: look.muted, boxShadow: look.ring ? '0 0 0 2px ' + look.ring : undefined }}>name@example.com</span>
@@ -497,15 +497,16 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
   // On a phone the open change sits behind the Conversation tab, so its card keeps Review (test round 7, Nia: after a revision
   // the card had no Review and didn't open)
   if (useCompact()) shown = false
+  // Every hook before the Rejected card's early return: a card rejected while open rendered fewer hooks and crashed (gate, demo)
+  const applied = proposal.status === 'applied'
+  const stage = useMemo(() => proposal.status === 'rejected' || scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" size={16} /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div>
     <span className="sp" /><button className="d-btn on-window" onClick={onUndo}>Undo</button></div>
-  const applied = proposal.status === 'applied'
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
   // A type scale's card names the change, not its first token (sc-check-type-scale)
   // A change that edits the app's stylesheet (sc-reach-apply-css): its title, the tokens and the file, and the modes it touches
   const wrote = fixOf(proposal) || scaleOf(proposal) || !proposal.writeBack?.length ? undefined : proposal.writeBack
   const wroteModes = wrote ? [...new Set(wrote.flatMap(f => f.rows.map(r => rowMode(workspace.system, r))))] : []
-  const stage = useMemo(() => scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
   const rows = describe(workspace.system, proposal)
   // The card says what the change did here: "Applied · version 3" stays after it goes out (sc-after-pr, sc-publish-focus-done,
   // -merged); Changes and the change page say where it is on GitHub

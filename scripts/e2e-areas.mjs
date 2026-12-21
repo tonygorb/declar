@@ -200,7 +200,8 @@ try {
         const cards = await page.locator('.ovg2 .ovk').evaluateAll(ks => ks.map(k => k.querySelector('b').textContent + ':' + k.querySelector('small').textContent + ':' + (k.querySelector('.ove em')?.textContent ?? '')))
         const at3 = cards.findIndex(c => c.startsWith('Motion'))
         // Every area a tile, an empty one with its empty tile (sc-overview-repo, card 20 Dec 12:50Z)
-        expect(cards.slice(at3 + 1, at3 + 4).join('|') === 'Layout:0 tokens:No tokens yet|Z-index:0 tokens:No tokens yet|Opacity:0 tokens:No tokens yet', at('sc-overview: three empty cards after Motion, ' + JSON.stringify(cards)))
+        // Z-index and Opacity show only when the system or the code has some (D118 pick 1a); this fixture's code has neither
+        expect(cards.slice(at3 + 1, at3 + 3).join('|') === 'Layout:0 tokens:No tokens yet|Components:0 components:No components yet', at('sc-overview: Layout empty after Motion, no Z-index or Opacity, ' + JSON.stringify(cards)))
         step = 'sc-overview-tiles'
         // Every tile draws its area's values (sc-overview-tiles, 20 Dec: "some preview cards look good and correct while some
         // others are empty or completely broken"): nothing leaves its tile, no label wraps, and a filled area never falls back to its icon
