@@ -102,6 +102,12 @@ export function colorLike(old: string, color: DtcgColor): string | undefined {
     const [r, g, b] = [rgb.r, rgb.g, rgb.b].map(c => String(Math.round(c * 255)))
     return fn + '(' + (commas ? [r, g, b].join(', ') : [r, g, b].join(' ')) + tail + ')'
   }
+  // A bare HSL triple ("0 0% 98%", read through the stylesheet's own hsl(var(--x))) stays a bare triple
+  if (!fn && /^-?[\d.]+(deg)?\s+[\d.]+%\s+[\d.]+%(\s*\/\s*[\d.]+%?)?$/.test(old.trim())) {
+    const hsl = hslOf(color)
+    if (!hsl) return undefined
+    return [trim(hsl[0], 1), trim(hsl[1], 1) + '%', trim(hsl[2], 1) + '%'].join(' ') + (alpha < 1 ? ' / ' + trim(alpha, 3) : '')
+  }
   return undefined
 }
 

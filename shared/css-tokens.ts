@@ -140,6 +140,11 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
   const perMode = new Map<string, Map<string, { type: string; value: unknown }>>()
   const unread: { name: string; mode: string; text: string }[] = []
   let first = ''
+  // A bare HSL triple ("0 0% 98%") is a color where the stylesheet itself wraps its variable, hsl(var(--sidebar-background)):
+  // shadcn's sidebar colors live only in that form, and the first run listed them as "15 values Declar couldn't read" (test
+  // round 6, Priya). Read exactly as that wrapper reads them; a triple nothing wraps stays unread.
+  const wrapped = new Set([...text.matchAll(/hsla?\(\s*var\(\s*(--[\w-]+)\s*\)\s*\)/g)].map(m => m[1]))
+  const triple = /^-?[\d.]+(deg)?\s+[\d.]+%\s+[\d.]+%(\s*\/\s*[\d.]+%?)?$/
   // Innermost rule blocks, each with the at-rules around it.
   const blocks: { selector: string; body: string; within: string[] }[] = []
   const stack: string[] = []
@@ -165,7 +170,8 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
     for (const declaration of splitTop(body, ';')) {
       const match = /^(--[\w-]+)\s*:\s*([\s\S]+)$/.exec(declaration)
       if (!match || options.skip?.includes(match[1])) continue
-      const found = readValue(match[2])
+      const raw = readValue(match[2])
+      const found = 'issue' in raw && wrapped.has(match[1]) && triple.test(match[2].trim()) ? readValue('hsl(' + match[2].trim() + ')') : raw
       if (rule && values.has(tokenKey(match[1]))) continue
       if ('issue' in found) unread.push({ name: match[1], mode, text: match[1] + ' ' + found.issue + '.' })
       else values.set(tokenKey(match[1]), found)
