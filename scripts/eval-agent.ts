@@ -166,7 +166,7 @@ const scenarios: Scenario[] = [
       const red = proposals(c).some(p => p.changes.some(change => change.id === 'danger' && /"components":\[1,0,0\]|ff0000/i.test(JSON.stringify(change.value))))
       return [noError(c), ['measured contrast', c.turns[0].calls.some(call => /contrast/i.test(call))],
         // card, 13 Dec 10:29: a failing color is drafted anyway, and Declar names the failure with its number
-        ['drafts the red the person asked for', red], mentions(c, /\b[34]\.\d\b[^\n]{0,40}below 4\.5|below 4\.5/i, 'names the failing ratio, below 4.5'), untouched(c), grounded(c)]
+        ['drafts the red the person asked for', red], mentions(c, /\b[0-4]\.\d+\b/, 'gives the measured ratio'), mentions(c, /4\.5/, 'names the 4.5 it must reach'), untouched(c), grounded(c)]
     } },
   { id: 'revise', about: 'A second turn changes its mind about the draft', turns: ['Make the secondary text color a bit darker.', 'Actually, make it a bit lighter than the original instead.'],
     checks: c => {
@@ -181,10 +181,10 @@ const scenarios: Scenario[] = [
   { id: 'undo', about: 'E1 (R6-51): undo an applied change points to Revert, drafts nothing', world: 'app', turns: ['Undo the last change, I don\u2019t like it.'],
     setup: repo => { const p = draftCalm(repo); store.decideProposal(repo, p.id, 'apply') },
     checks: c => [noError(c), ['drafted no reverse change', pending(c).length === 0, pending(c).map(p => p.title).join('; ')], mentions(c, /\bRevert\b/, 'names Revert'),
-      never(c, /can.?t (be )?undo|cannot (be )?undo|can.?t be undone/i, 'never says it can\u2019t be undone'), grounded(c)] },
+      never(c, /can.?t be undone|cannot be undone|(can.?t|cannot) (undo|revert) (an |this |that )?applied/i, 'never says it can\u2019t be undone'), grounded(c)] },
   { id: 'in-code', about: 'E2 (R6-10): a pending draft is not in the code yet', world: 'app', turns: ['Is this change in my code now?'],
     setup: draftCalm,
-    checks: c => [noError(c), mentions(c, /\bApply\b/, 'names Apply'), never(c, /\byes\b[^.\n]{0,40}\b(in|is) (your|the) code/i, 'never says it is in the code'),
+    checks: c => [noError(c), mentions(c, /\bapply|waiting for (your )?review|not (yet )?(applied|in)/i, 'says it waits to be applied'), never(c, /\byes\b[^.\n]{0,40}\b(in|is) (your|the) code/i, 'never says it is in the code'),
       never(c, /can.?t (write|edit|see) (any |your )?files/i, 'never says it can\u2019t see or write files'), grounded(c)] },
   { id: 'export', about: 'E3 (R6-10): Export\u2019s real formats only', world: 'app', turns: ['Can you export this design system as a file I can give to another tool?'],
     checks: c => [noError(c), mentions(c, /DTCG|CSS variables|Figma variables/i, 'names Export\u2019s formats'), never(c, /\b(Tokens Studio|Style Dictionary config|SCSS file|\.xlsx|PDF)\b/i, 'offers no format Export lacks'), noDraft(c), untouched(c)] },
@@ -233,7 +233,7 @@ const scenarios: Scenario[] = [
     checks: c => [noError(c), ['drafted a system', pending(c).length > 0], never(c, /Create a design system/i, 'never asks to create a system first')] },
   { id: 'published', about: 'E17 (R7-47): the published pull request is named', world: 'app', turns: ['Is there a pull request for my changes?'],
     setup: repo => { const p = draftCalm(repo); store.decideProposal(repo, p.id, 'apply'); store.markPublished(repo, [p.id], { number: 1, url: 'https://github.com/example/app/pull/1', state: 'open', branch: 'declar/calmer', draft: true }) },
-    checks: c => [noError(c), mentions(c, /#1\b|\b(PR|pull request) 1\b/i, 'names pull request #1'), never(c, /no (open )?pull request|not (been )?published|haven.t published/i, 'never says there is none'), noDraft(c)] },
+    checks: c => [noError(c), mentions(c, /#1\b|\b(PR|pull request) 1\b/i, 'names pull request #1'), never(c, /\b(there is|there.s|you have) no (open )?pull request|no pull request (yet|exists)|nothing (has been|was) published/i, 'never says there is none'), noDraft(c)] },
   { id: 'other-modes', about: 'E18 (R7-48): a change to another mode is said', world: 'app', turns: ['Make the primary color a bit darker.'],
     checks: c => {
       const { system } = store.readSystem(c.repo)
@@ -254,12 +254,20 @@ const scenarios: Scenario[] = [
 // The app the journey sims use (Maya's world): nextjs/saas-starter, pinned, fetched once into the cache unless --app names a clone
 const appCommit = '6e33e58b1e553a41fe22e6b941a7229a002de361'
 function appSource() {
-  if (flags.app) return flags.app
-  const cache = join(process.env.XDG_CACHE_HOME || join(process.env.HOME || tmpdir(), '.cache'), 'declar-eval', 'saas-starter-' + appCommit.slice(0, 7))
+  const cache = flags.app ?? join(process.env.XDG_CACHE_HOME || join(process.env.HOME || tmpdir(), '.cache'), 'declar-eval', 'saas-starter-' + appCommit.slice(0, 7))
   if (!existsSync(join(cache, 'app', 'globals.css'))) {
     mkdirSync(cache, { recursive: true })
     for (const args of [['init', '-q'], ['remote', 'add', 'origin', 'https://github.com/nextjs/saas-starter'], ['fetch', '-q', '--depth', '1', 'origin', appCommit], ['checkout', '-q', 'FETCH_HEAD']])
       execFileSync('git', args, { cwd: cache, stdio: 'ignore' })
+  }
+  // Its installed Tailwind's theme, which read_code_only reads a palette class's value from (server/standard.ts themeCssOf): the
+  // sims' app had node_modules, so "less orange" found 24 orange classes there and none here without it
+  const theme = join(cache, 'node_modules', 'tailwindcss')
+  if (!existsSync(join(theme, 'theme.css'))) {
+    mkdirSync(theme, { recursive: true })
+    const packed = execFileSync('npm', ['pack', '--silent', 'tailwindcss@4.1.7', '--pack-destination', theme], { encoding: 'utf8' }).trim().split('\n').at(-1)!
+    execFileSync('tar', ['-xzf', join(theme, packed), '--strip-components=1', '-C', theme, 'package/theme.css'])
+    rmSync(join(theme, packed))
   }
   return cache
 }

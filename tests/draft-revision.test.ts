@@ -25,7 +25,8 @@ test('a follow-up folds into the pending draft, and Undo revision restores it', 
   store.saveThread(repo, { id: '1b0c8e42-77f3-4e4a-9a3c-2f6c1d9e0b11', title: 'Start from a.com', provider: 'claude', created: new Date().toISOString(),
     messages: [{ role: 'assistant', text: 'Revised.', proposals: [draft.id], next: [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrow-counter-clockwise', label: 'Undo revision', action: 'undo-revision' }] }] })
 
-  store.foldIntoDraft(repo, draft.id, newer.id)
+  // A references draft keeps Declar's own title
+  store.foldIntoDraft(repo, draft.id, newer.id, true)
   let all = store.workspace(repo).proposals
   assert.equal(all.length, 1, 'still one change')
   assert.deepEqual(all[0].changes.map(change => [change.id, (change.value as ReturnType<typeof px>).value.value]), [['space.1', 4], ['space.2', 10], ['space.3', 12]])

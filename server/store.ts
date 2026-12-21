@@ -610,7 +610,10 @@ function ownTitle(system: System, changes: Change[], before: Proposal['before'])
 /** D066: a follow-up on a pending draft revises that draft instead of making a second change. The newer proposal is the whole
  *  revised draft (propose_change checks a draft as a whole: its modes, its aliases), so its changes take the draft's place under
  *  the draft's id and title; the newer proposal is dropped. */
-export function foldIntoDraft(repo: Repo, draftId: string, newerId: string) {
+/** keepTitle: a references draft keeps Declar's own title ("Draft from 3 references"); any other take brings its title, so a draft
+ *  widened from the charts to the whole app no longer reads "Calmer chart colors" (test round 7, Maya, R7-13; caught by the eval
+ *  "widened": the agent retitled it and the fold dropped the new title) */
+export function foldIntoDraft(repo: Repo, draftId: string, newerId: string, keepTitle = false) {
   return withLock(area(repo, 'system.lock'), () => {
     const all = proposals(repo)
     const draft = all.find(item => item.id === draftId), newer = all.find(item => item.id === newerId)
@@ -621,6 +624,7 @@ export function foldIntoDraft(repo: Repo, draftId: string, newerId: string) {
     // The description follows the latest take, so it never disagrees with the rows (live re-test, 13 Dec)
     // A redraft is made on the current system, so it is no longer out of date (sc-change-redrafted)
     draft.changes = newer.changes; draft.before = newer.before; draft.rationale = newer.rationale; draft.base = newer.base
+    if (!keepTitle && newer.title) draft.title = newer.title
     // The stylesheet lines it writes follow the take too: the page's Now/After table kept the first take's values (test round 6, Nia)
     draft.writeBack = newer.writeBack
     write(area(repo, 'proposals.json'), all.filter(item => item.id !== newerId))
