@@ -12,15 +12,17 @@ import { plural } from './model.ts'
 export function useStandard(workspace: Workspace): StandardRead | undefined {
   const { repo, revision, library } = workspace
   const live = repo.id !== 'example' && !library && workspace.initialized
-  const [read, setRead] = useState<StandardRead>()
+  const [read, setRead] = useState<StandardRead & { repo?: string }>()
   useEffect(() => {
-    setRead(undefined)
+    // A new version keeps the last reading until the next one arrives: clearing it showed "No tokens yet" and every count at 0
+    // for a moment after each Apply, as if the code had been thrown away (test round 6, Sam). Another project starts empty.
+    setRead(was => was?.repo === repo.id ? was : undefined)
     if (!live) return
     let current = true
-    void request<StandardRead>('/api/workspace/' + repo.id + '/standard').then(next => { if (current) setRead(next) }, () => undefined)
+    void request<StandardRead>('/api/workspace/' + repo.id + '/standard').then(next => { if (current) setRead({ ...next, repo: repo.id }) }, () => undefined)
     return () => { current = false }
   }, [repo.id, revision, live])
-  return read
+  return live && read?.repo === repo.id ? read : undefined
 }
 
 export const partOf = (read: StandardRead | undefined, part: Part) => read?.parts.find(p => p.part === part)
