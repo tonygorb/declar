@@ -55,7 +55,7 @@ function grounded(c: Context): Check {
   const drafted = new Set(proposals(c).flatMap(p => p.changes.map(change => change.id)))
   const known = (id: string) => id in system.tokens || id in (system.components ?? {}) || id in (system.guidelines ?? {}) || drafted.has(id)
   // A name the reply offers as a new token ("I can draft `icon.gap`") is a suggestion, not a claim that it exists
-  const offered = (sentence: string) => /\b(draft|propos|new|suggest|add|nam(e|ing)|could|would)/i.test(sentence)
+  const offered = (sentence: string) => /\b(draft|propos|new|suggest|add|nam(e|ing)|could|would|create)|doesn.t exist|does not exist|\byet\b/i.test(sentence)
   // Echoing a name the person typed ("there is no `card.elevated`") is not inventing it
   const asked = new Set(c.turns.flatMap(turn => [...turn.text.matchAll(/[a-z][\w-]*(?:\.[\w-]+)+/gi)].map(match => match[0])))
   const named = c.turns.flatMap(turn => turn.answer.split(/(?<=[.!?])\s+|\n+/).flatMap(sentence =>

@@ -137,3 +137,15 @@ export function withoutRefusals(text: string) {
   return text.split(/\n/).map(line => (line.match(/.+?(?:[.!?]+["”’)]*(?=\s|$)|$)\s*/g) ?? [line]).filter(sentence => !refusal.test(sentence) && !bookkeeping.test(sentence)).join('').trimEnd())
     .join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
+
+/** A sentence that names a token the system doesn't have, as if it had it, is left out of the reply (agent eval lookup, final4
+ *  and r7: "The nearest approved steps are `black.a40` and `white.a40`", with no white.a40, even after read_entry listed the
+ *  steps). Only names in backticks whose first part is a group the system has (white.*) count, and a sentence that offers the
+ *  name as new (draft, new, doesn't exist yet...) stays. */
+const offersNew = /\b(draft|propos|new|suggest|add|could|would|create|doesn['’]t exist|does not exist|isn['’]t in|not in the system|no such|yet)\b/i
+export function withoutUnknownTokens(text: string, known: (id: string) => boolean, groups: Set<string>) {
+  const unknown = (sentence: string) => !offersNew.test(sentence) && [...sentence.matchAll(/`([a-z][\w-]*(?:\.[\w-]+)+)`/gi)]
+    .some(match => groups.has(match[1].split('.')[0]) && !known(match[1]))
+  return text.split(/\n/).map(line => (line.match(/.+?(?:[.!?]+["”’)]*(?=\s|$)|$)\s*/g) ?? [line]).filter(sentence => !unknown(sentence)).join('').trimEnd())
+    .join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}

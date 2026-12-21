@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { fromReference, refusedLine, revisionAsk, withoutRefusals, type RevisionAsk } from '../shared/revision.ts'
+import { fromReference, refusedLine, revisionAsk, withoutRefusals, withoutUnknownTokens, type RevisionAsk } from '../shared/revision.ts'
 import type { Change, Proposal, System } from '../shared/system.ts'
 /** A references draft's next steps */
 const draftNexts = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }]
@@ -831,6 +831,11 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     await adapter({ images: pictures, guard, ...(onMain ? { main: onMain.upstream } : {}), repo, cwd: providerDirectory, text, session: effectiveSession, base: source.revision, useSystem: input.useSystem, instructions: references ? referenceInstructions : systemInstructions + (isLibraryRepo(repo) ? ' This is an open system from Declar’s Library, shown read-only. Answer questions about it from its tokens. Do not draft proposals; if the person wants to change it, tell them to duplicate it into their repo first.' : ''), signal, emit: onEvent })
     // A revision's reply never speaks of Declar's checks, even after a later try passed (97ef4a8 recheck)
     if (guard) answer.text = withoutRefusals(answer.text)
+    if (input.useSystem && !references) try {
+      const { system } = readSystem(repo), drafted = new Set(answer.proposals.flatMap(id => proposalsOf(repo).find(item => item.id === id)?.changes.map(change => change.id) ?? []))
+      const groups = new Set(Object.keys(system.tokens).map(id => id.split('.')[0]))
+      answer.text = withoutUnknownTokens(answer.text, id => id in system.tokens || id in (system.components ?? {}) || id in (system.guidelines ?? {}) || drafted.has(id), groups)
+    } catch { /* no system file yet */ }
     if (contrastMoved.length && answer.proposals.length) answer.text = answer.text.trimEnd() + '\n\n' + contrastLine(contrastMoved)
     // D067: a closing choice becomes next-step buttons, the recommended one first; the options line leaves the text
     const choice = closingChoice(answer.text)
