@@ -730,7 +730,10 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         // A new take replaces the earlier draft from this conversation, so the project holds one draft (D045).
         // A follow-up on the pending draft folds into it: still one change (D066)
         if (pending) {
-          try { foldIntoDraft(repo, pending.id, event.id); revised = true } catch { /* Reviewed meanwhile: keep the new one. */ }
+          // A tool that revises the draft in place (make_color_tokens, make_cleanup with an id) answers with the draft's own id: it
+          // is already the revision, and folding it into itself would drop it (test round 6, Theo: the draft vanished)
+          if (pending.id === event.id) revised = true
+          else try { foldIntoDraft(repo, pending.id, event.id); revised = true } catch { /* Reviewed meanwhile: keep the new one. */ }
           // A references draft stores each value once and with its source (b1-rerun-02fd62c)
           if (revised && references) try { updateProposal(repo, pending.id, item => ({ ...item, changes: tidyDraft(item.changes, referenceNames, (facts ?? []) as ReferenceColors[]) })) } catch { /* Reviewed meanwhile. */ }
           if (revised) { ownContrast(pending.id); if (!answer.proposals.includes(pending.id)) answer.proposals.push(pending.id); emit({ type: 'proposal', id: pending.id }); return }

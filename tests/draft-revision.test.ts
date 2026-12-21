@@ -63,3 +63,16 @@ test('a redrawn draft keeps one before per change, so its Revert works after App
   const revert = store.draftRevert(repo, draft.id, 'You')
   assert.deepEqual(revert.changes.map(change => [change.id, change.value]), [['kai.wide', null], ['kai.gap', null]])
 })
+
+// Test round 6 (Theo): a tool that revises a draft in place answers with the draft's own id; folding it into itself kept nothing
+test('a draft revised in place, folded into itself, stays', () => {
+  const path = join(root, 'self')
+  mkdirSync(path)
+  execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
+  const repo = store.getRepo(path)
+  store.initSystem(repo, { mode: 'starter' })
+  const draft = store.draftProposal(repo, { title: 'Brand orange as tokens', rationale: 'Names it.', changes: [token('space.1', 4)] }, 'Declar')
+  store.foldIntoDraft(repo, draft.id, draft.id)
+  const all = store.workspace(repo).proposals
+  assert.deepEqual(all.map(item => [item.id, item.status]), [[draft.id, 'pending']])
+})

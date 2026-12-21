@@ -614,6 +614,8 @@ export function foldIntoDraft(repo: Repo, draftId: string, newerId: string) {
   return withLock(area(repo, 'system.lock'), () => {
     const all = proposals(repo)
     const draft = all.find(item => item.id === draftId), newer = all.find(item => item.id === newerId)
+    // A draft revised in place is its own newer take: nothing to fold, and nothing to drop
+    if (draftId === newerId && draft?.status === 'pending') return draft
     if (!draft || draft.status !== 'pending' || !newer || newer.status !== 'pending') throw new Error('This draft has already been reviewed.')
     draft.revised = { at: new Date().toISOString(), previous: { title: draft.title, rationale: draft.rationale, changes: draft.changes, before: draft.before } }
     // The description follows the latest take, so it never disagrees with the rows (live re-test, 13 Dec)
