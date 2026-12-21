@@ -534,6 +534,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   const pct = [4, 8, 34, 62, 100][step + 1]
   // The ways are open: words typed here are a brief for Start blank
   const ways = step === 2 && !setup && !ask && !sent && !busy && (!!repo || skipped)
+  // Enter sends only when Send would: at a step that takes no words, what's typed stays in the box instead of vanishing (test round 6, Dana)
+  const sendOff = ask === 'references' && !sent ? !text.trim() && !held.length : !text.trim() || (step >= 2 && !ways)
   const placeholder = setup || sent ? 'Ask Declar anything' : ask ? asks[ask].placeholder : ['Your name', 'Or name another agent or model', 'Or paste a folder path', 'Or describe the system you want', 'Ask about the result'][step + 1]
   return <div className="ob" style={{ position: 'relative' }} onDragOver={event => { if ((ask && !sent) || ways) event.preventDefault() }}
     onDrop={event => { if (!((ask && !sent) || ways)) return; event.preventDefault(); const list = [...event.dataTransfer.files]; if (list.length) take(list.map(file => ({ file, path: file.name }))) }}>
@@ -542,10 +544,10 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     <div className="th2" ref={box} onScroll={onScroll} role="log" aria-live="polite" aria-label="First run">{sequenced(thread)}{error && (setup && handoff && !busy ? <div className="d-banner" role="alert"><Icon name="x-circle" size={14} /><span>{error}</span><span className="sp" /><button className="d-btn on-window" onClick={() => retry.current?.()}>Try again</button></div>
       : <div className="d-turn"><div className="d-note"><Icon name="x-circle" size={14} /><span>{error}</span></div></div>)}</div>
     <div className="d-win d-comp cmp2">{ask === 'references' && !sent && <Chips items={held} onRemove={key => setHeld(held.filter(item => item.key !== key))} onClear={() => setHeld([])} />}<div className="ta"><textarea ref={composer} rows={1} value={text} placeholder={placeholder} aria-label={placeholder} maxLength={step === -1 ? 70 : undefined} onChange={e => setText(e.target.value)}
-      onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} /></div>
+      onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!sendOff) send() } }} /></div>
       <div className="bar"><PlusMenu onFiles={pick} disabled={!onFiles && !ask} off={plusOff} />
         <input ref={picker} type="file" multiple hidden accept={ask === 'references' ? imageTypes.join(',') + ',application/pdf,.pdf' : ask === 'figma' ? '.fig' : ways ? importAccept + ',' + imageTypes.join(',') + ',application/pdf,.pdf' : importAccept} onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) take(list.map(file => ({ file, path: file.name }))) }} /><span className="sp" />
-        <button className={cx('d-ib send', !text.trim() && !(ask === 'references' && held.length) && 'is-disabled')} disabled={ask === 'references' && !sent ? !text.trim() && !held.length : !text.trim() || (step >= 2 && !ways)} aria-label="Send" onClick={send}><Icon name="arrow-up" size={14} /></button></div></div>
+        <button className={cx('d-ib send', !text.trim() && !(ask === 'references' && held.length) && 'is-disabled')} disabled={sendOff} aria-label="Send" onClick={send}><Icon name="arrow-up" size={14} /></button></div></div>
     {/* The name stops at 70 characters; only once it's reached does the line say so (build questions 13 Dec 12:25) */}
     {step === -1 && text.length >= 70 && <p className="obft">Up to 70 characters</p>}
   </div>

@@ -581,7 +581,10 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   if (cleanup) markCleanup(repo, 'started')
   // A new project has no system file yet; a references draft is what creates it, so it is the one thing that may start without one.
   // A move-in change in an app with tokens only in its CSS is the one other turn that may run before the system file exists
-  if (!source.initialized && !references && existing?.kind !== 'move-in') throw new Error('Create a design system before asking an agent.')
+  // An import waiting to be applied is the usual reason there's no system yet: say that step, not a generic one (test round 6, Dana)
+  if (!source.initialized && !references && existing?.kind !== 'move-in') throw new Error(proposalsOf(repo).some(item => item.status === 'pending')
+    ? 'Apply the pending change first, then ask: Declar’s agent works on an applied system.'
+    : 'Create a design system before asking an agent.')
   if (input.thread && !existing) throw new Error('This conversation is gone. Start a new one.')
   // Another agent picked mid-conversation keeps the conversation (usability review-2ac90be, 5: switching hid the history): the
   // thread takes the new agent and drops the old one's session, so the new agent gets the recent conversation as data
