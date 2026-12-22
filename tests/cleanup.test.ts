@@ -48,3 +48,36 @@ test('an edit that doesn’t read as the code does, or a size used once or twice
   assert.throws(() => colorRolesDraft({ ...base, sizes: [{ value: 'text-[13px]', name: 'small' }] }, [], files, sheet, [], () => false), /used 0 times/)
   assert.throws(() => colorRolesDraft({ ...base, typed: [{ value: '#123456', name: 'x', uses: 'y' }] }, [], files, sheet, [], () => false), /isn’t typed out/)
 })
+
+// 22 Dec, Declar on its own code: :root on one line got its new lines after the closing brace, which broke the rule under it
+const apply = (css: string, edits: { line: number; before: string; after: string }[]) => {
+  const lines = css.split('\n')
+  for (const edit of [...edits].sort((a, b) => b.line - a.line)) { assert.equal(lines[edit.line - 1], edit.before); lines[edit.line - 1] = edit.after }
+  return lines.join('\n')
+}
+const clean = (css: string, more: { path: string; text: string }[] = []) => {
+  const file = { path: 'app.css', text: css }
+  const { draft } = colorRolesDraft({ names: [], questions: [], typed: [{ value: '#9BDF26', name: 'brand', uses: 'logo' }] }, [], [file, share, ...more], file, ['Light', 'Dark'], () => false)
+  const change = draft.changes.find(c => c.kind === 'code' && c.id === 'app.css')
+  return apply(css, change?.kind === 'code' ? change.value!.edits : [])
+}
+
+test('new lines go inside :root however it is written, and every other rule stays as it was', () => {
+  const after = 'html, body { margin: 0; }\n'
+  assert.equal(clean(':root { --a: 1px; }\n' + after), ':root { --a: 1px;\n  --brand: #9BDF26;\n}\n' + after)
+  assert.equal(clean(':root{--a:1px}html{margin:0}\n'), ':root{--a:1px;\n  --brand: #9BDF26;\n}html{margin:0}\n')
+  assert.equal(clean(':root{--a:1px}.dark{--a:2px}\n'), ':root{--a:1px;\n  --brand: #9BDF26;\n}.dark{--a:2px;\n  --brand: #9BDF26;\n}\n')
+  assert.equal(clean(':root {\n  --a: 1px;\n  --b: 2px\n}\n' + after), ':root {\n  --a: 1px;\n  --b: 2px;\n  --brand: #9BDF26;\n}\n' + after)
+  assert.equal(clean(':root {\n  --a: 1px; }\n' + after), ':root {\n  --a: 1px;\n  --brand: #9BDF26;\n}\n' + after)
+  // A brace or a semicolon in a comment or a string is text; the comment after the last value stays beside it
+  assert.equal(clean(':root {\n  --a: "}"; /* } ; */\n}\n' + after), ':root {\n  --a: "}"; /* } ; */\n  --brand: #9BDF26;\n}\n' + after)
+})
+
+test('@theme inline is added only to an app with Tailwind', () => {
+  assert.doesNotMatch(clean(':root { --a: 1px; }\n'), /@theme/)
+  assert.match(clean('@import "tailwindcss";\n:root { --a: 1px; }\n'), /@theme inline \{\n  --color-brand: var\(--brand\);\n\}\n$/)
+})
+
+test('a name the code already uses as a variable is refused', () => {
+  assert.throws(() => clean(':root { --a: 1px; }\nbody { color: var(--brand); }\n'), /The code already uses --brand/)
+})
