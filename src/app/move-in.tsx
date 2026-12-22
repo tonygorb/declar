@@ -76,7 +76,7 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
         {origin.pairs.map(pair => {
           const blocked = pair.elsewhere.length > 0 && !pair.agentEdits && !agentReady
           const renaming = pair.renaming === 'running', failed = typeof pair.renaming === 'object' ? pair.renaming.failed : undefined
-          const why = blocked ? 'Renaming needs an agent to edit the code' : failed || pair.reason
+          const why = blocked ? 'Renaming needs an agent to edit the code' : failed?.replace(/`/g, '') || pair.reason
           return <div className={cx('mvr', menu === pair.app && 'is-hover')} key={pair.app} {...(pending ? rowMenu(pair.app) : {})}>
             {side(pair.look.app, pair.app)}
             {side(pair.look.incoming, pair.incoming)}

@@ -256,7 +256,7 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
     const entry = libraryEntry(origin.id)
     text = `Applied${modes && modes.length > 1 ? ', with ' + (origin.themes === 'default' ? modes[0] + ' and ' + modes[1] : 'all ' + modes.length + ' themes') : ''}. ${name} has ${first}: ${plural(tokens, 'token')} from ${entry.name}, ${where}. Change anything now; Publish opens a pull request.`
   } else {
-    text = !tokens ? `Applied. ${name} has ${first}, ${where}. Publish opens a pull request.` : `Applied. ${name} has ${first}: ${plural(tokens, 'token')}${modes && modes.length > 1 ? ' in ' + modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1] : ''}, ${where}. Publish opens a pull request.`
+    text = !tokens ? `Applied. ${name} has ${first}, ${where}. Publish opens a pull request.` : `Applied. ${name} has ${first}: ${plural(tokens, 'token')}${modes && modes.length > 1 ? ' in ' + (modes.length > 4 ? modes.length + ' modes' : modes.slice(0, -1).join(', ') + ' and ' + modes[modes.length - 1]) : ''}, ${where}. Publish opens a pull request.`
   }
   const messages: ChatMessage[] = [
     ...(say ? [{ role: 'user' as const, text: say }] : []),
