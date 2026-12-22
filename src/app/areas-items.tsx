@@ -19,14 +19,18 @@ import type { FoundComponent } from '../../server/standard.ts'
 type Crop = { x: number; y: number; w: number; h: number }
 type Spot = { id: string; crop: Crop; bg: string }
 type Usage = { count: number; total: number; screens: { id: string; name: string; count: number; src: string; boxes: SpotOn[] }[]; first?: Spot & { screen: string }
-  variants: Map<string, { count: number; first: Spot & { screen: string } }>; words?: string[]; tokens: string[] }
+  variants: Map<string, { count: number; first: Spot & { screen: string } }>; words?: string[]; tokens: string[]; /** The mode its picture is in, when the one asked for has none */ from?: string }
 const cropSrc = (repo: string, spot: Spot) => '/api/workspace/' + repo + '/crop?id=' + spot.id + '&x=' + spot.crop.x + '&y=' + spot.crop.y + '&w=' + spot.crop.w + '&h=' + spot.crop.h
 function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
+  const modes = modesOf(p.workspace.system).length
   const done = (p.run?.captures ?? []).filter(c => c.status === 'done' && c.file && c.marks)
   if (!done.length) return undefined
   const inMode = done.filter(c => c.mode === mode)
-  const shown = inMode.length ? inMode : done.filter(c => c.mode === done[0].mode)
-  const usage: Usage = { count: 0, total: shown.length, screens: [], variants: new Map(), tokens: [] }
+  // Only the first page is captured in a second mode: a component that isn't on it shows as the first mode's pages have it, and says so
+  const has = (list: typeof done) => list.some(c => c.marks!.components.some(m => m.name === name && m.count))
+  const rest = done.filter(c => c.mode === done[0].mode), borrowed = inMode.length > 0 && !has(inMode) && has(rest)
+  const shown = inMode.length && !borrowed ? inMode : rest
+  const usage: Usage = { count: 0, total: shown.length, screens: [], variants: new Map(), tokens: [], ...(borrowed && modes > 1 ? { from: done[0].mode } : {}) }
   const tokens = new Set<string>()
   for (const capture of shown) {
     const mark = capture.marks!.components.find(c => c.name === name)
@@ -45,7 +49,7 @@ function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
   return usage
 }
 /** "12 on 6 screens", "2 on Settings", "Not on a screen yet" (sc-components) */
-const usedLine = (usage?: Usage) => !usage?.count ? 'Not on a screen yet' : usage.count + ' on ' + (usage.screens.length === 1 ? usage.screens[0].name : usage.screens.length + ' screens')
+const usedLine = (usage?: Usage) => !usage?.count ? 'Not on a screen yet' : usage.count + ' on ' + (usage.screens.length === 1 ? usage.screens[0].name : usage.screens.length + ' screens') + (usage.from ? ' · ' + usage.from : '')
 /** Check's finding for a component whose source file is gone */
 const missingOf = (p: AreaProps, id: string) => p.check?.run?.findings.find(f => f.kind === 'missing-source' && f.component === id)
 const word = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
@@ -69,8 +73,10 @@ function palette(system: System, mode?: string) {
   }
   return out
 }
+/** No capture shows it and Declar has no drawing of its kind (sc-std-components). Never its example: that is code (22 Dec) */
+const NoPicture = () => <small className="none">Not on a captured screen</small>
 /** variant: one variant no screen uses, drawn plain with its name, since Declar can't know how it looks (sc-component) */
-export function Specimen({ system, kind, mode, name, example, variant }: { system: System; kind?: string; mode?: string; name: string; example?: string; variant?: string }) {
+export function Specimen({ system, kind, mode, name, variant }: { system: System; kind?: string; mode?: string; name: string; variant?: string }) {
   const c = palette(system, mode)
   const style = { '--sp-primary': c.primary, '--sp-on': c.on, '--sp-ink': c.ink, '--sp-muted': c.muted, '--sp-panel': c.panel, '--sp-line': c.line, '--sp-font': fontOf(system) } as CSSProperties
   const body: Record<string, ReactNode> = {
@@ -81,7 +87,7 @@ export function Specimen({ system, kind, mode, name, example, variant }: { syste
     select: <label className="sp-in">Appearance<span>System<b style={{ fontWeight: 400, color: c.muted }}>⌄</b></span></label>,
     toggle: <label className="sp-tg">Show previews<i /></label>
   }
-  return <span style={{ ...style, display: 'contents' }}>{kind && body[kind] ? body[kind] : <span className="sample">{example || name}</span>}</span>
+  return <span style={{ ...style, display: 'contents' }}>{kind && body[kind] ? body[kind] : variant ? <span className="sample">{variant}</span> : <NoPicture />}</span>
 }
 
 // ---------- Components
@@ -111,7 +117,7 @@ export function Components(p: AreaProps) {
       tools={all.length ? <Toolbar placeholder="Search components" q={q} setQ={setQ} more={<More onExport={p.onExport} />} onAdd={() => p.ui.setEditing('component:new')} add="Add component" /> : undefined} />
     <div className="body">{json && <p className="cjson">Found through components.json, which puts shadcn’s components in {std!.componentsFrom}. Pages and one-off parts stay screens.</p>}{shown.length
       ? <div className="ctiles">{shown.map(([id, item]) => <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
-        {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : json && onScreens !== undefined ? <div className="stage"><small className="none">Not on a captured screen</small></div> : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} example={item.example} /></div>}
+        {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : json && onScreens !== undefined ? <div className="stage"><NoPicture /></div> : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} /></div>}
         <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <small className="w"><Icon name="warning" size={14} />Source file missing</small> : json && found!.has(item.source) ? <small>{caption(found!.get(item.source)!)}</small> : onScreens !== undefined ? <small className="un">{usedLine(usages.get(id))}</small> : <small>{item.source}</small>}</div></a>)}</div>
       : q ? <Empty icon="magnifying-glass" text={'No components match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="cube" text="No components yet." action="Add component" onAction={() => p.ui.setEditing('component:new')} />}</div></Frame>
 }
@@ -174,7 +180,7 @@ export function ComponentPage(p: AreaProps & { id: string }) {
       <div className="canvas"><div className="bar"><span className="t">{usage?.first ? (firstWord ? word(firstWord) : item.name) + ' · ' + usage.first.screen : item.name}</span><span className="sp" style={{ flex: 1 }} />
         {modes.length > 1 && <span className="minitab">{modes.map(m => <button key={m} className={cx(m === mode && 'on')} onClick={() => setMode(m)}>{m}</button>)}</span>}
 </div>
-        {usage?.first ? realStage(workspace.repo.id, usage.first, true, crop(usage.first, firstWord)) : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} example={item.example} /></div>}
+        {usage?.first ? realStage(workspace.repo.id, usage.first, true, crop(usage.first, firstWord)) : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} /></div>}
         {item.example && <CodeBlock className="code" text={item.example} />}</div></section>
     {found?.variantList && <section className="sec"><div className="sh"><h2>Variants</h2><small>{found.variantList.length}</small></div>
       <div className="inst3">{[...found.variantList].sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault) || b.places - a.places).map(v => { const shot = usage?.variants.get(v.name); return <div className="canvas" key={v.name}><div className="bar"><span className="t">{word(v.name)}</span><span className="sp" style={{ flex: 1 }} />

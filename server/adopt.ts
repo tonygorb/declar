@@ -4,18 +4,19 @@
 // doesn't have yet. It never suggests merging values, near-identical or not: those are Check's findings (D092). Everything Declar keeps about a run sits in its data folder.
 import { componentsOf } from './standard.ts'
 import { loadedSheets, unsetVariables } from './loaded.ts'
+import { selectorByName, selectorOf, styledClasses } from './found.ts'
 import { previewOf, type Preview } from '../shared/preview.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, posix } from 'node:path'
+import { join, posix, sep } from 'node:path'
 import { inside } from './platform.ts'
 import { inflateSync } from 'node:zlib'
 import { check, typeSizesIn, type Finding } from '../shared/check.ts'
 import { typeScaleDraft } from '../shared/code-tokens.ts'
 import { hexOf, toRgb, type DtcgColor } from '../shared/color.ts'
 import { cssToResolver, readColor, spacedStyles } from '../shared/css-tokens.ts'
-import { applyChanges, cssName, importPlan, importTokens, type ImportPlan, modesOf, resolveToken, tokenValue, type Change, type System, type Token, keptWhole } from '../shared/system.ts'
+import { applyChanges, cssName, exportName, importPlan, importTokens, type ImportPlan, modesOf, resolveToken, tokenValue, type Change, type System, type Token, keptWhole } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
 import { afterRest, figmaRestToResolver, isFigmaRest } from '../shared/figma-rest.ts'
 import { codeNames } from '../shared/generated.ts'
@@ -695,13 +696,22 @@ function variantProbe(repo: Repo, component: { source: string; name: string }) {
   try { const found = componentDoc(repo, component.source, component.name)?.variants; return found ? { variants: { words: found.words, fallback: found.fallback } } : {} } catch { return {} }
 }
 
+/** A component's own file, when it is code Declar may read */
+function codeOfComponent(repo: Repo, source: string) {
+  if (!/\.([cm]?[jt]sx?|vue|svelte)$/.test(source)) return undefined
+  try { const path = realpathSync(join(repo.path, source)); return path.startsWith(realpathSync(repo.path) + sep) ? readFileSync(path, 'utf8') : undefined } catch { return undefined }
+}
+
 export function probeFor(repo: Repo, run: ImportRun): { probe: Probe; findings: Finding[] } {
   const { system } = readSystem(repo)
   let after = system
   try { const item = workspace(repo).proposals.find(p => p.id === run.proposal); if (item?.status === 'pending') after = applyChanges(system, item.changes) } catch { /* the system as it is */ }
   const vars = withAliases(Object.fromEntries(Object.keys(after.tokens).map(key => [cssName(key), key])), sources(repo).filter(file => /\.(css|scss|less)$/i.test(file.path)).map(file => file.text))
   const builtIn: Record<string, string> = { button: 'button, [role="button"], .btn, .button', input: 'input:not([type="hidden"]), textarea', select: 'select, [role="combobox"]', card: '[class*="card"]', badge: '[class*="badge"], [class*="tag"], [class*="chip"]', toggle: '[role="switch"], input[type="checkbox"]' }
-  const components = Object.values(after.components).map(c => ({ name: c.name, ...variantProbe(repo, c), selector: builtIn[c.specimen ?? c.name.toLowerCase()] ?? '[class*="' + c.name.toLowerCase().replace(/[^a-z0-9-]/g, '') + '"]' }))
+  // A kind Declar knows is found by what it is; any other by what its own code puts on the page, else by its name
+  const styled = styledClasses(sources(repo).filter(file => /\.(css|scss|less)$/i.test(file.path)).map(file => file.text))
+  const components = Object.values(after.components).map(c => ({ name: c.name, drawn: exportName(c), ...variantProbe(repo, c),
+    selector: (c.specimen && builtIn[c.specimen]) || selectorOf(c, codeOfComponent(repo, c.source), styled) || builtIn[c.name.toLowerCase()] || selectorByName(c.name) }))
   const findings = check(after, sources(repo)).findings.filter(f => f.kind === 'hard-coded')
   return {
     findings,
@@ -723,6 +733,9 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
     if (!only) {
       const page = await context.newPage()
       await page.goto(run.url!, { waitUntil: 'load', timeout: 30000 })
+      // An app that draws itself in the browser has no links yet when the page loads: settled first, as each capture is, or the
+      // same app gave 1, 3 or 7 pages by chance
+      await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
       const found = await routes(page, run.url!, 7)
       await page.close()
       run = importRun(repo)!

@@ -221,7 +221,7 @@ export type Marks = {
    *  app, but it isn't the page's design, so Screens says so instead of "No findings" (journey sims round 2) */ http?: number
 }
 export type Probe = { vars: Record<string, string>
-  /** A token that points at others (color.action → color.brand): an element reading it uses those too (usability recheck-3378320) */ through?: Record<string, string[]>; components: { name: string; selector: string; /** The variant prop's words, the default last-resort (sc-component) */ variants?: { words: string[]; fallback?: string } }[]; findings: { id: string; label: string; why: string; selectors: string[] }[] }
+  /** A token that points at others (color.action → color.brand): an element reading it uses those too (usability recheck-3378320) */ through?: Record<string, string[]>; components: { name: string; selector: string; /** The function the app's code draws it with (Button), found exactly in React's development build */ drawn?: string; /** The variant prop's words, the default last-resort (sc-component) */ variants?: { words: string[]; fallback?: string } }[]; findings: { id: string; label: string; why: string; selectors: string[] }[] }
 
 export const viewport = { width: 1440, height: 900 }
 
@@ -318,7 +318,25 @@ function mark(probe: Probe): Marks {
   const at = (el: Element) => { const r = el.getBoundingClientRect(); return { x: Math.round(Math.min(W - 10, Math.max(10, r.left + Math.min(r.width / 2, 24))) / W * 1000) / 10, y: Math.round(Math.min(H - 10, Math.max(10, r.top + r.height / 2)) / H * 1000) / 10 } }
   const all = (selector: string) => { try { return [...document.querySelectorAll(selector)].filter(visible) } catch { return [] } }
   // Each component's elements, so the rules that style them name its tokens
-  const compEls = probe.components.map(c => new Set(all(c.selector)))
+  // React's development build records which component drew each element (what React DevTools reads), so an instance is found by
+  // the component itself, whatever its classes. A production build renames them: there, and in other frameworks, the selector finds it
+  const drawn = new Map<string, Element[]>()
+  type Fiber = { type?: unknown; return?: Fiber; alternate?: Fiber; _debugInfo?: { name?: string }[] }
+  const nameOf = (type: unknown): string | undefined => { const t = type as { displayName?: string; name?: string; render?: unknown; type?: unknown } | null | undefined; return !t || typeof t === 'string' ? undefined : t.displayName || t.name || nameOf(t.render) || nameOf(t.type) }
+  const counted = new Set<unknown>()
+  for (const el of document.querySelectorAll('body *')) {
+    const key = Object.keys(el).find(k => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'))
+    if (!key || !visible(el)) continue
+    const draw = (name: string | undefined, by: unknown) => { if (name && !counted.has(by)) { counted.add(by); drawn.set(name, [...(drawn.get(name) ?? []), el]) } }
+    let fiber: Fiber | undefined = (el as unknown as Record<string, Fiber>)[key]
+    // Up to the next element: every component between them starts at this one. Server components are named in _debugInfo
+    do {
+      for (const info of fiber!._debugInfo ?? []) draw(info.name, info)
+      fiber = fiber!.return
+      if (fiber && typeof fiber.type !== 'string' && !counted.has(fiber.alternate)) draw(nameOf(fiber.type), fiber)
+    } while (fiber && typeof fiber.type !== 'string')
+  }
+  const compEls = probe.components.map(c => new Set((c.drawn && drawn.get(c.drawn)) || all(c.selector)))
   const compTokens = probe.components.map(() => new Set<string>())
   // Only the declaration that wins counts, as the browser resolves it (usability color-usage-c5905ef): for each element and
   // property, the matched rule with the highest !important, layer, specificity and source order, unless the element's own style
