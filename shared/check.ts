@@ -281,6 +281,7 @@ export function plainName(key: string, ring: boolean, border = false) {
 }
 
 function contrastFindings(failing: Map<string, Pair[]>, modes: string[], system: System): Finding[] {
+  const all = failing.size ? contrastPairs(system) : []
   return [...failing].map(([fg, list]) => {
     const inModes = [...new Set(list.map(p => p.mode).filter(Boolean))]
     const ratios = list.map(p => p.ratio)
@@ -288,7 +289,7 @@ function contrastFindings(failing: Map<string, Pair[]>, modes: string[], system:
     const border = !!list[0].border, ring = list[0].needs === 3 && !border
     const surfaces = [...new Set(list.map(p => p.bg))]
     const where = inModes.length && inModes.length < Math.max(1, modes.length) ? ' in ' + inModes.join(' and ') : ''
-    const fix = contrastFix(system, fg, list)
+    const fix = contrastFix(system, fg, list, all)
     const numbers = (r1(lo) === r1(hi) ? r1(lo) : r1(lo) + ' to ' + r1(hi)) + ', ' + (border ? 'input borders' : ring ? 'a ring' : 'text') + ' need' + (border ? '' : 's') + ' ' + list[0].needs
     const dash = (key: string) => key.replace(/\./g, '-')
     return {
@@ -595,9 +596,11 @@ export function fixFor(system: System, finding: Finding, choice?: 'disabled' | '
 /** A contrast finding's fix: in each mode it fails, the token points at the step of its own scale nearest to what it holds now
  *  that passes on every surface it is read on in that mode (ink.4 at gray.600 in Dark becomes the nearest gray that reads).
  *  Only a token that points at a scale step has one; a value written out has none to offer. */
-export function contrastFix(system: System, fg: string, failing: Pair[]): Draft | undefined {
+/** `all`: the system's pairs when the caller has them. Measured again per finding, a Library system's 150 findings kept Check busy for
+ *  minutes (test round 9, Vera on Primer) */
+export function contrastFix(system: System, fg: string, failing: Pair[], all = contrastPairs(system)): Draft | undefined {
   const modes = modesOf(system)
-  const pairs = contrastPairs(system).filter(pair => pair.confirmed && pair.fg === fg)
+  const pairs = all.filter(pair => pair.confirmed && pair.fg === fg)
   const token = system.tokens[fg]
   if (!token || !pairs.length) return undefined
   const picks: [string, string][] = []
@@ -637,9 +640,9 @@ export function contrastFix(system: System, fg: string, failing: Pair[]): Draft 
  *  600, then 700; lighter is 400), and the token points at it in that mode only. A scale with no numbered steps, or no free
  *  step, or no lightness that passes: nothing, and Check reports the pair as today. */
 const ladder = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
-export function newStepFix(system: System, fg: string, failing: Pair[]): Draft | undefined {
+export function newStepFix(system: System, fg: string, failing: Pair[], all = contrastPairs(system)): Draft | undefined {
   const modes = modesOf(system)
-  const pairs = contrastPairs(system).filter(pair => pair.confirmed && pair.fg === fg)
+  const pairs = all.filter(pair => pair.confirmed && pair.fg === fg)
   const token = system.tokens[fg]
   if (!token || !pairs.length) return undefined
   const value = { ...token, modes: { ...token.modes } } as Token
@@ -702,9 +705,10 @@ export function fixDraftContrast(system: System, changes: Change[], { every = fa
       .filter(f => f.kind === 'contrast' && f.token && f.pairs?.length)
       .map(f => ({ ...f, pairs: f.pairs!.filter(pair => !before.has(key(pair))) })).filter(f => f.pairs.length)
     let moved = false
+    const all = failing.length ? contrastPairs(after) : []
     for (const finding of failing) {
       // No step of its own scale passes: a new step (card 17 Dec 14:48)
-      const fix = contrastFix(after, finding.token!, finding.pairs!) ?? newStepFix(after, finding.token!, finding.pairs!)
+      const fix = contrastFix(after, finding.token!, finding.pairs!, all) ?? newStepFix(after, finding.token!, finding.pairs!, all)
       if (!fix) continue
       // A step that reads the same as another text token in that mode isn't taken (D111 follow-up, build questions 23:40): muted
       // text never becomes primary text; that pair stays as it is, and Check reports it as when no step passes
