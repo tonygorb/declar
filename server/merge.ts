@@ -5,7 +5,7 @@
 // from code first, inside the same change. Use renames the app's token: Declar edits every CSS variable use itself; a pair
 // whose name the code writes another way needs the agent, and never ships without every edit.
 import { cssName, modesOf } from '../shared/system.ts'
-import { syncAddedLines, withoutEdit, writeBack } from '../shared/css-writeback.ts'
+import { mergeLineEdits, syncAddedLines, withoutEdit, writeBack } from '../shared/css-writeback.ts'
 import { lookOf, renameEdits, pairUp, unpair, mergeChanges, type Pick, type PickedPair } from '../shared/merge.ts'
 import type { Change, Proposal, System } from '../shared/system.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
@@ -36,7 +36,7 @@ function draftOf(app: Repo, incoming: System, origin: MoveOrigin, appName: strin
   const system = mergeChanges(base.system, incoming, origin.pairs, origin.added)
   const using = origin.pairs.filter(pair => pair.pick === 'use')
   const code = [...using.flatMap(pair => renameEdits(files, pair.app, pair.incoming).changes),
-    ...using.flatMap(pair => (pair.agentEdits ?? []).map(file => ({ kind: 'code' as const, id: file.path, value: { edits: file.edits }, agent: true })))]
+    ...using.flatMap(pair => (pair.agentEdits ?? []).map(file => ({ kind: 'code' as const, id: file.path, value: { edits: file.edits } })))]
   // Imported tokens first; the move's changes replace an imported token's entry rather than repeat it
   const byKey = new Map<string, Change>()
   for (const change of [...(base.imported?.changes ?? []), ...system as Change[]]) {
@@ -51,16 +51,17 @@ function draftOf(app: Repo, incoming: System, origin: MoveOrigin, appName: strin
     for (const edit of change.value.edits) {
       const same = list.find(item => item.line === edit.line)
       if (!same) list.push({ ...edit })
-      // The agent's edit is the whole line as it should read, every rename on it included
-      else if ('agent' in change) same.after = edit.after
     }
     edits.set(change.id, list.sort((a, b) => a.line - b.line))
   }
   // Every rename a line holds, all at once and by its own name: one after the other, only the line's first variable was looked at, and
   // the second kept a name nothing sets any more (22 Dec: a page lost its background)
   const names = new Map(using.map(pair => [cssName(pair.app), cssName(pair.incoming)]))
-  const byAgent = new Map(using.flatMap(pair => (pair.agentEdits ?? []).flatMap(file => file.edits.map(edit => [file.path + ':' + edit.line, edit.after] as const))))
-  for (const [id, list] of edits) for (const edit of list) edit.after = (byAgent.get(id + ':' + edit.line) ?? edit.before).replace(/--[\w-]+/g, name => names.get(name) ?? name)
+  // Each of the agent's edits holds its own pair's rename only (proposeRenameEdits), so two on one line are merged: the later one alone
+  // dropped the earlier's class
+  const byAgent = new Map<string, { line: number; before: string; after: string }>()
+  for (const pair of using) for (const file of pair.agentEdits ?? []) for (const edit of file.edits) { const at = file.path + ':' + edit.line, was = byAgent.get(at); byAgent.set(at, was ? mergeLineEdits(was, edit) : edit) }
+  for (const [id, list] of edits) for (const edit of list) edit.after = (byAgent.get(id + ':' + edit.line)?.after ?? edit.before).replace(/--[\w-]+/g, name => names.get(name) ?? name)
   const drafted = [...byKey.values(), ...[...edits].map(([id, list]) => ({ kind: 'code' as const, id, value: { edits: list } }))] as Change[]
   // Use the incoming one's brings its value with its name (D077), into the stylesheet too: the renamed line kept the app's old value,
   // so the record said Primer's green and the app stayed black (test round 9, Kai and Ines)

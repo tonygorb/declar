@@ -160,7 +160,7 @@ test('A font, a shadow, a duration, an easing and a text style reach the stylesh
   const repo = app(css, { title: of('fontFamily', ['Newsreader', 'serif']), shadow: shadow(2), fast: of('duration', { value: 150, unit: 'ms' }), ease: of('cubicBezier', [0.4, 0, 0.2, 1]), 'type.title': text(600) })
   const change = store.draftProposal(repo, { title: 'T', rationale: 'r', changes: [['title', of('fontFamily', ['Georgia', 'serif'])], ['shadow', shadow(9)], ['fast', of('duration', { value: 200, unit: 'ms' })], ['ease', of('cubicBezier', [0, 0, 1, 1])], ['type.title', text(700)]].map(([id, value]) => ({ kind: 'token' as const, id: id as string, value: value as Token })) }, 'Claude')
   const after = applied(repo, change.id)
-  for (const line of [/--title: "?Georgia"?, serif;/, /--shadow: 0px 1px 9px 0px #000000;/i, /--fast: 200ms;/, /--ease: cubic-bezier\(0, 0, 1, 1\);/, /--type-title: 700 20px\/1\.4 "?Inter"?, sans-serif;/]) assert.match(after, line)
+  for (const line of [/--title: "?Georgia"?, serif;/, /--shadow: 0px 1px 9px 0px #000000;/i, /--fast: 200ms;/, /--ease: cubic-bezier\(0, 0, 1, 1\);/, /--type-title: 700 20px\/28px "?Inter"?, sans-serif;/]) assert.match(after, line)
 })
 
 test('Taking a system’s names renames every variable a line reads, picked together or one by one', () => {
@@ -176,4 +176,22 @@ test('Taking a system’s names renames every variable a line reads, picked toge
     assert.deepEqual([...css.matchAll(/var\((--[\w-]+)/g)].map(m => m[1]).filter(name => !set.has(name)), [], css)
     assert.match(css, /--text-main: #222222;/)
   }
+})
+
+test('Two names the agent renames on one class line both land, in CSS and in React, and Revert gives every line back', () => {
+  const css = '@import "tailwindcss";\n:root {\n  --ink: #111111;\n  --paper: #ffffff;\n}\n@theme inline {\n  --color-muted-ink: #666666;\n}\n'
+  const code = "import './app.css'\nexport const A = () => <p style={{ color: 'var(--ink)', background: 'var(--paper)' }} className=\"p-2\">x</p>\nexport const B = () => <p className=\"text-muted-ink bg-soft-paper\">x</p>\n"
+  const repo = app(css, { ink: color('#111111'), paper: color('#ffffff'), 'muted-ink': color('#666666'), 'soft-paper': color('#eeeeee') }, undefined, { 'src/b.tsx': code })
+  const incoming = { version: 2, name: 'Other', description: '', components: {}, guidelines: {}, tokens: { 'text.main': color('#111111'), 'surface.main': color('#ffffff'), quiet: color('#666666'), soft: color('#eeeeee'), extra: color('#aabbcc') } } as never
+  const { id } = merge.draftMoveIn(repo, incoming, 'Other', { path: '/x/other' }), line = code.split('\n')[2]
+  const pair = (app: string, to: string, agent?: [string, string]) => ({ app, incoming: to, by: 'role' as const, reason: '', pick: 'keep' as const, elsewhere: agent ? ['src/b.tsx'] : [], look: { app: { text: '' }, incoming: { text: '' } }, ...(agent ? { agentEdits: [{ path: 'src/b.tsx', edits: [{ line: 3, before: line, after: line.replace(...agent) }] }] } : {}) })
+  store.updateProposal(repo, id, item => ({ ...item, origin: { ...item.origin as never as object, pairs: [pair('ink', 'text.main'), pair('paper', 'surface.main'), pair('muted-ink', 'quiet', ['text-muted-ink', 'text-quiet']), pair('soft-paper', 'soft', ['bg-soft-paper', 'bg-soft'])], added: ['extra'], left: [] } as never }))
+  merge.pickMoveIn(repo, incoming, id, { pick: 'use' })
+  applied(repo, id)
+  const read = (file: string) => readFileSync(join(repo.path, file), 'utf8')
+  assert.match(read('src/b.tsx'), /color: 'var\(--text-main\)', background: 'var\(--surface-main\)'/)
+  assert.match(read('src/b.tsx'), /className="text-quiet bg-soft"/)
+  applied(repo, store.draftRevert(repo, id, 'Declar').id)
+  assert.equal(read('src/b.tsx'), code)
+  assert.equal(read('src/app.css'), css)
 })

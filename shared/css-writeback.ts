@@ -172,7 +172,7 @@ function written(line: string, token: Token, value: unknown, declared: (name: st
   // said Georgia, the app stayed in Newsreader, and the page said "Your app shows it now" (22 Dec). A part that points at a token
   // reads its variable, or its value when the stylesheet doesn't hold it
   try {
-    return valueText(token.type, value, key => {
+    const text = valueText(token.type, value, key => {
       if (declared(cssName(key)) !== undefined) return 'var(' + cssName(key) + ')'
       const comes = resolve?.(key)
       if (typeof comes === 'number') return String(comes)
@@ -181,6 +181,9 @@ function written(line: string, token: Token, value: unknown, declared: (name: st
       if (Array.isArray(comes) && comes.every(part => typeof part === 'string')) return valueText('fontFamily', comes, () => '', true)
       throw new Error('Nothing to write for ' + key)
     }, true)
+    // A text style whose line height is in px keeps it so (600 20px/28px): as a plain number, Import no longer read the line
+    const size = token.type === 'typography' && /\/\s*[\d.]+px\b/.test(old) ? (value as { fontSize?: { value?: number; unit?: string }; lineHeight?: number }) : undefined
+    return size?.fontSize?.unit === 'px' && typeof size.lineHeight === 'number' ? text.replace(/(px)\/[\d.]+/, (_, unit) => unit + '/' + trim(size.fontSize!.value! * size.lineHeight!, 2) + 'px') : text
   } catch { return undefined }
 }
 
