@@ -2,6 +2,7 @@ import { finishRedo, failRedo, redoBrief } from './redo.ts'
 import { importRun, markCleanup, repoFiles, update } from './adopt.ts'
 import { readReview } from './review.ts'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { removeSoon } from './platform.ts'
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -941,7 +942,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         if (line) { answer.text = line; answer.error = false; answer.proposals = [pending.id]; answer.next = draftNexts; answer.log = answer.log.filter(step => !/^Not drafted\./.test(step.detail ?? '')) }
       } catch { /* the agent's own reply stands */ }
     }
-    if (cwd) rmSync(cwd, { recursive: true, force: true })
+    if (cwd) removeSoon(cwd)
     // The project was removed while this ran: its history is gone and stays gone
     if (controller.signal.reason === 'removed') return
     // Declar's own turn on a change the person decided meanwhile (a move-in's pairing) ends without a word: a bare "Stopped."

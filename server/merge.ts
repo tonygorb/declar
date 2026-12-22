@@ -155,7 +155,7 @@ export function renameUses(app: Repo, pairId: string) {
   const dotted = pair.app, dashed = cssName(pair.app).slice(2)
   return {
     from: pair.app, to: pair.incoming, cssVariable: { from: cssName(pair.app), to: cssName(pair.incoming) },
-    files: files.map(file => ({ path: file.path, lines: file.text.split('\n').flatMap((text, i) => text.includes(dotted) || text.includes(dashed) ? [{ line: i + 1, text }] : []) }))
+    files: files.map(file => ({ path: file.path, lines: file.text.split(/\r?\n/).flatMap((text, i) => text.includes(dotted) || text.includes(dashed) ? [{ line: i + 1, text }] : []) }))
   }
 }
 
@@ -176,7 +176,7 @@ export function proposeRenameEdits(app: Repo, pairId: string, edits: { path: str
     byFile.set(edit.path, [...(byFile.get(edit.path) ?? []), { line: edit.line, before: edit.before, after: edit.after }])
   }
   const edited = files.filter(file => pair.elsewhere.includes(file.path)).map(file => {
-    const lines = file.text.split('\n')
+    const lines = file.text.split(/\r?\n/)
     for (const edit of byFile.get(file.path) ?? []) {
       if (lines[edit.line - 1] !== edit.before) throw new Error(file.path + ' line ' + edit.line + ' doesn’t read “' + edit.before + '”. Read the uses again.')
       if (mask(edit.before) !== mask(edit.after)) throw new Error(file.path + ' line ' + edit.line + ' changes more than the name. An edit may only rename ' + pair.app + ' to ' + pair.incoming + '.')

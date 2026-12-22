@@ -130,7 +130,7 @@ export function renameEdits(files: { path: string; text: string }[], from: strin
   const elsewhere: string[] = []
   for (const file of files) {
     const edits: { line: number; before: string; after: string }[] = []
-    file.text.split('\n').forEach((before, i) => {
+    file.text.split(/\r?\n/).forEach((before, i) => {
       if (css.test(before)) edits.push({ line: i + 1, before, after: before.replace(css, newVar) })
       css.lastIndex = 0
     })

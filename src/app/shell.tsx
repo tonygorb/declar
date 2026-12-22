@@ -634,6 +634,9 @@ export function PhoneShell({ tab, onTab, title, account, onAccount, sheet, onShe
 // A toast (design: sc-export-done): a pill at the bottom of the page that says what just happened, then goes by itself.
 // It can carry one action, as Undo after Remove from Declar (sc-project-removed)
 type ToastAction = { label: string; run: () => void }
+/** GitHub's one-time code, while its sign-in page waits for it (sc-publish-blocked-signin) */
+export const codeLine = (setup: { code?: string; copied?: boolean; url?: string }) => setup.copied ? 'Code ' + setup.code + ' is copied. Paste it on the page that opened; this goes on by itself.'
+  : 'Type code ' + setup.code + ' at ' + (setup.url ?? 'https://github.com/login/device').replace('https://', '') + '; this goes on by itself.'
 /** Sign in to an agent or GitHub: Declar opens a terminal with its command. Where it can't open one (Linux without a desktop),
  *  it says what to run. */
 export const signIn = async (tool: Parameters<typeof api.signIn>[0]) => {

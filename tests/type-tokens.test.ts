@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { describe } from '../shared/changes.ts'
+import { here } from '../shared/platform.ts'
 import { addTokenDraft } from '../shared/edits.ts'
 import { areaOf } from '../shared/check.ts'
 import { emptySystem, makeProposal, validateSystem, writeCss, applyChanges } from '../shared/system.ts'
@@ -27,7 +28,7 @@ test('a font from Google Fonts is loaded by the exported CSS; a font on this Mac
   const share = addTokenDraft(system, { key: 'font.brand', type: 'fontFamily', description: '', values: { Light: 'General Sans' }, font: 'fontshare' })
   assert.match(writeCss(applyChanges(system, share.changes)), /^@import url\("https:\/\/api\.fontshare\.com\/v2\/css\?f\[\]=general-sans@400&display=swap"\);/)
   const mac = addTokenDraft(system, { key: 'font.local', type: 'fontFamily', description: '', values: { Light: 'Söhne' }, font: 'mac' })
-  assert.equal(row(mac), 'New · Söhne, installed on this Mac · falls back to system-ui')
+  assert.equal(row(mac), 'New · Söhne, installed on ' + here + ' · falls back to system-ui')
   assert.deepEqual(mac.changes[0].kind === 'token' && mac.changes[0].value?.value, ['Söhne', 'system-ui'])
   assert.doesNotMatch(writeCss(applyChanges(system, mac.changes)), /@import/)
 })

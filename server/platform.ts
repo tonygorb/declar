@@ -1,6 +1,7 @@
 // What differs between macOS, Windows and Linux when Declar starts another program, in one place.
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process'
-import { accessSync, constants, readFileSync, statSync } from 'node:fs'
+import { accessSync, constants, readFileSync, renameSync, statSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, sep, win32 } from 'node:path'
 
@@ -52,11 +53,15 @@ export function startAside(file: string, args: string[], options: SpawnOptions =
 export function showInFiles(path: string, file = false) {
   if (process.platform === 'darwin') startAside('open', file ? ['-R', path] : [path])
   else if (windows) startAside('explorer.exe', file ? ['/select,"' + path + '"'] : ['"' + path + '"'], { windowsVerbatimArguments: true })
-  else startAside('xdg-open', [file ? dirname(path) : path])
+  else if (process.env.WSL_DISTRO_NAME) {
+    // Linux inside Windows: its folders open in Windows' own File Explorer
+    const there = spawnSync('wslpath', ['-w', file ? dirname(path) : path], { encoding: 'utf8' }).stdout?.trim()
+    if (there) startAside('explorer.exe', [there])
+  } else startAside('xdg-open', [file ? dirname(path) : path])
 }
 
 type Start = { file: string; args: string[]; options?: SpawnOptions }
-const linuxTerminals: [string, string[]][] = [['x-terminal-emulator', ['-e']], ['gnome-terminal', ['--']], ['kgx', ['--']], ['konsole', ['-e']], ['xfce4-terminal', ['-x']], ['xterm', ['-e']]]
+const linuxTerminals: [string, string[]][] = [['x-terminal-emulator', ['-e']], ['gnome-terminal', ['--']], ['ptyxis', ['--']], ['kgx', ['--']], ['konsole', ['-e']], ['xfce4-terminal', ['-x']], ['xterm', ['-e']]]
 /** What opens a terminal window that runs a command, or undefined when this computer has none Declar can open (no desktop, WSL) */
 export function terminalFor(command: string, platform: string = process.platform, find: (tool: string) => string | undefined = which, env: Record<string, string | undefined> = process.env): Start | undefined {
   if (platform === 'darwin') return { file: 'osascript', args: ['-e', `tell application "Terminal" to do script "${command}"`, '-e', 'tell application "Terminal" to activate'] }
@@ -67,9 +72,24 @@ export function terminalFor(command: string, platform: string = process.platform
   return found && { file: found[0], args: [...found[1], 'bash', '-lc', command + '; exec bash'] }
 }
 
+/** Removes a folder a program may still hold: Windows keeps the folder a program runs in until that program ends */
+export const removeSoon = (path: string) => void rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(() => undefined)
+const nap = new Int32Array(new SharedArrayBuffer(4))
+/** Puts a finished file in place of another. Windows refuses while anything reads the old one, so it is tried for a second. */
+export function replaceFile(temp: string, path: string, platform: string = process.platform, rename = renameSync) {
+  for (let tries = 0; ; tries++) {
+    try { return rename(temp, path) } catch (error) {
+      if (platform !== 'win32' || tries >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+      Atomics.wait(nap, 0, 0, 50)
+    }
+  }
+}
+
+/** The PATH Declar was started with: what the person's other tools look in too */
+export const startPath = process.env.PATH || ''
 /** Agents' installers put them in these folders, which a terminal opened before the install doesn't have on its PATH yet */
 export function addAgentFolders() {
   const on = (process.env.PATH || '').split(delimiter)
-  const missing = [join(homedir(), '.local', 'bin'), join(homedir(), '.opencode', 'bin')].filter(dir => !on.includes(dir))
+  const missing = [join(homedir(), '.local', 'bin'), join(homedir(), '.opencode', 'bin'), ...(windows ? [join(homedir(), '.grok', 'bin')] : [])].filter(dir => !on.includes(dir))
   if (missing.length) process.env.PATH = [...on.filter(Boolean), ...missing].join(delimiter)
 }

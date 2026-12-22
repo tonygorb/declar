@@ -23,7 +23,7 @@ if [ "$2" = remove ]; then : > "$f"; fi
 `)
 chmodSync(join(bin, 'codex'), 0o755)
 // The stand-in claude and grok (tests/fixtures/bin) write their settings under this fake home, never a real one (D106)
-process.env.PATH = bin + ':' + fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
+process.env.PATH = join(process.env.HOME, '.local', 'bin') + ':' + bin + ':' + fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
 const store = await import('../server/store.ts')
 const agents = await import('../server/agents.ts')
 const cli = fileURLToPath(new URL('../server/cli.ts', import.meta.url))
@@ -212,7 +212,7 @@ test('Claude Desktop: Connect merges Declar, by the declar script’s absolute p
     const off = agents.agentsStatus(undefined, tools).agents.find(a => a.id === 'claude-desktop')!
     assert.equal(off.how, 'Adds Declar to Claude Desktop, for every chat')
     assert.equal(off.lang, 'json')
-    assert.equal(off.label, 'Or add this to ~/Library/Application Support/Claude/claude_desktop_config.json')
+    assert.equal(off.label, 'Or add this to ' + file.replace(process.env.HOME!, '~'))
     assert.deepEqual(JSON.parse(off.manual), { mcpServers: { declar: { command: join(process.env.HOME!, '.local', 'bin', 'declar'), args: ['mcp'] } } })
     const waiting = agents.connectAgent(undefined, 'claude-desktop', tools).agents.find(a => a.id === 'claude-desktop')!
     assert.equal(waiting.state, 'waiting')

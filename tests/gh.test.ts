@@ -97,7 +97,7 @@ test('Connect GitHub runs gh’s browser sign-in: the code, the page opened, the
   gh.signInGh()
   const wait = async (until: () => boolean) => { for (let i = 0; i < 100 && !until(); i++) await new Promise(done => setTimeout(done, 50)) }
   await wait(() => !!gh.githubSetup().code)
-  assert.deepEqual(gh.githubSetup(), { step: 'signing-in', code: 'WDJB-MJHT', url: 'https://github.com/login/device' })
+  assert.deepEqual(gh.githubSetup(), { step: 'signing-in', code: 'WDJB-MJHT', copied: true, url: 'https://github.com/login/device' })
   assert.equal(readFileSync(process.env.DECLAR_OPEN_LOG!, 'utf8'), 'https://github.com/login/device\n')
   gh.reopenSignIn()
   assert.equal(readFileSync(process.env.DECLAR_OPEN_LOG!, 'utf8').split('\n').filter(Boolean).length, 2)

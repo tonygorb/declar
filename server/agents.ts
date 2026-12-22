@@ -4,7 +4,7 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join, relative, sep } from 'node:path'
-import { inside, launch, which, windows } from './platform.ts'
+import { inside, launch, replaceFile, startPath, which, windows } from './platform.ts'
 import { fileURLToPath } from 'node:url'
 import { dataPath, draftProposal, getRepo, projects, readData, readSystem, saveVersion, workspace, writeData } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
@@ -35,7 +35,7 @@ function writeCalls(all: ReturnType<typeof readCalls>) {
   mkdirSync(dataPath, { recursive: true })
   const temp = callsFile() + '.' + process.pid + '.tmp'
   writeFileSync(temp, JSON.stringify(all, null, 2) + '\n')
-  renameSync(temp, callsFile())
+  replaceFile(temp, callsFile())
 }
 export function recordCall(repoPath: string, agent: AgentId, tool: string) {
   const all = readCalls()
@@ -62,7 +62,8 @@ export function commandScript(platform: string = process.platform) {
   if (platform === 'win32') {
     // In a .cmd file a % in a path is written twice
     const path = (text: string) => '"' + text.replace(/%/g, '%%') + '"'
-    return ['@echo off', 'rem Installed by Declar: runs it with the Node that started it',
+    // Folders can have names in any language: 65001 is UTF-8
+    return ['@echo off', 'chcp 65001 >nul', 'rem Installed by Declar: runs it with the Node that started it',
       ...(fromNpx ? [`if not exist ${path(cliPath)} (`, `  npx -y declarapp@${version} %*`, '  exit /b', ')'] : []), `${path(process.execPath)}${flags} ${path(cliPath)} %*`, ''].join('\r\n')
   }
   const fallback = fromNpx ? `if [ ! -f "${cliPath}" ]; then exec npx -y declarapp@${version} "$@"; fi\n` : ''
@@ -86,8 +87,11 @@ export function installCommand() {
 // A pasted command's argument, quoted for the terminal it is pasted in
 const shell = (text: string) => (windows ? /^[\w@%+=:,.\/\\-]+$/ : /^[\w@%+=:,.\/-]+$/).test(text) ? text : windows ? '"' + text + '"' : "'" + text.replace(/'/g, "'\\''") + "'"
 const have = (tool: string) => !!which(tool)
-/** What an agent runs to start Declar's tools. On Windows a program can't start a .cmd by its name, so it is cmd's to run. */
-export const declarCommand = (platform: string = process.platform, path = commandPath()) => platform === 'win32' ? ['cmd', '/c', path] : ['declar']
+/** What an agent runs to start Declar's tools. On Windows a program can't start a .cmd by its name, so it is cmd's to run
+ *  (with call, or cmd drops the quotes around a path with a space). On
+ *  Linux ~/.local/bin is on PATH only on some computers; where it isn't, the agent gets the full path. */
+export const declarCommand = (platform: string = process.platform, path = commandPath(), on = startPath) => platform === 'win32' ? ['cmd', '/c', 'call', path]
+  : platform === 'linux' && !on.split(delimiter).includes(dirname(path)) ? [path] : ['declar']
 const declar = declarCommand(), typed = declar.map(part => shell(part)).join(' ')
 const codexHome = () => process.env.CODEX_HOME || join(homedir(), '.codex')
 // A path for a command someone pastes: ~/… when it needs no quoting, so it reads as the design draws it; quoted in full otherwise

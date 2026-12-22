@@ -44,12 +44,12 @@ test('any model OpenCode can run matches, from the catalog OpenCode keeps on thi
   assert.deepEqual((await fresh('zorblax')).opencode, [])
 })
 
-test('with no Git, Start blank says what is needed and never says Git', () => {
+test('with no Git, Start blank says what is needed; on a Mac it never says Git', () => {
   const path = process.env.PATH
   process.env.PATH = bin
   try {
     assert.equal(versionsReady(), false)
-    assert.throws(() => createFolder({ path: join(root, 'blank') }), (error: Error) => error.message === noToolsLine && !/git/i.test(error.message))
+    assert.throws(() => createFolder({ path: join(root, 'blank') }), (error: Error) => error.message === noToolsLine && /git/i.test(error.message) === (process.platform !== 'darwin'))
   } finally { process.env.PATH = path }
   assert.equal(versionsReady(), true)
 })

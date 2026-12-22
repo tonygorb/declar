@@ -3,7 +3,7 @@
 // Usage: npm pack, then node scripts/smoke-pack.mjs declarapp-0.1.0.tgz
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,6 +19,7 @@ cpSync(join(root, '.declar'), join(app, '.declar'), { recursive: true })
 
 const installed = join(temp, 'node_modules/declarapp'), cli = join(installed, 'dist-cli/cli.js')
 const run = (...args) => execFileSync(process.execPath, [cli, ...args], { cwd: app, env, encoding: 'utf8' })
+for (const file of ['guard.mjs', 'read.mjs']) assert.ok(existsSync(join(installed, 'dist-cli/sandbox', file)), 'the package is missing the JS tokens sandbox’s ' + file)
 const version = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')).version
 assert.equal(run('--version').trim(), version)
 assert.match(run('export', 'css'), /^:root \{/)

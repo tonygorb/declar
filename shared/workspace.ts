@@ -1,4 +1,4 @@
-import { onMac } from './platform.ts'
+import { lastPart, onMac } from './platform.ts'
 import type { Proposal, System } from './system.ts'
 import type { SummaryFacts } from './changes.ts'
 
@@ -18,10 +18,12 @@ const windowsInstalls = {
   claude: 'irm https://claude.ai/install.ps1 | iex', codex: installCommands.codex,
   opencode: 'npm install -g @opencode/cli', grok: 'irm https://x.ai/cli/unified/install.ps1 | iex'
 } as const
+// Where those installers put the agent. The terminal that ran one doesn't look there until it is opened again
+const fresh = 'PATH=$HOME/.local/bin:$HOME/.opencode/bin:$PATH '
 /** What Terminal runs for an agent: its sign-in, after its install when it isn't on this computer yet */
 export const terminalCommand = (tool: keyof typeof signInCommands, install = false, platform = 'darwin') =>
   // Windows' own PowerShell has no &&
-  (install && tool in installCommands ? platform === 'win32' ? windowsInstalls[tool as keyof typeof installCommands] + '; ' : installCommands[tool as keyof typeof installCommands] + ' && ' : '') + signInCommands[tool]
+  (install && tool in installCommands ? platform === 'win32' ? windowsInstalls[tool as keyof typeof installCommands] + '; ' : installCommands[tool as keyof typeof installCommands] + ' && ' + (tool === 'codex' ? '' : fresh) : '') + signInCommands[tool]
 // The name is Declar's own, asked in the first run and kept on this computer (D063); the photo is one the person added here.
 // GitHub is optional: it brings only its photo (when none is added here) and Publish.
 // noAgent: the agent question was skipped in the first run (D068); Declar asks for one the first time a message is sent
@@ -107,7 +109,7 @@ export const noStartLine = 'Declar couldn’t start keeping versions in this fol
 export function clashingFolders(projects: { id: string; title: string; path: string }[]) {
   const count = new Map<string, number>()
   for (const project of projects) count.set(project.title, (count.get(project.title) ?? 0) + 1)
-  return new Map(projects.filter(project => (count.get(project.title) ?? 0) > 1).map(project => [project.id, project.path.split('/').filter(Boolean).pop() ?? project.path]))
+  return new Map(projects.filter(project => (count.get(project.title) ?? 0) > 1).map(project => [project.id, lastPart(project.path)]))
 }
 
 /** Which agents receive the pictures themselves (image spike, overnight decision 56): Claude Code as streamed image blocks, Codex as

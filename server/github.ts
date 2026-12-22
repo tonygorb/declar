@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
-import { repoIndex } from './folders.ts'
+import { projectsFolder, repoIndex } from './folders.ts'
 import { command } from './process.ts'
 import { getRepo, getSettings } from './store.ts'
 
@@ -65,7 +65,7 @@ export async function githubRepo(text: string): Promise<GithubRepo | undefined> 
 }
 
 /** Where a clone goes when the person doesn't choose: ~/Projects/<name>, or the first free <name>-N. */
-export function clonePlace(slug: string, parent = join(homedir(), 'Projects')) {
+export function clonePlace(slug: string, parent = projectsFolder()) {
   if (!slugRe.test(slug)) throw new Error('That isn’t a GitHub repo name.')
   const name = slug.split('/')[1]
   for (let n = 1; n < 100; n++) {
@@ -82,7 +82,7 @@ export async function cloneRepo(input: { slug: string; path: string }) {
   const path = resolve(input.path)
   if (!empty(path)) throw new Error(basename(path) + ' already has files in it. Choose another folder.')
   // ~/Projects, the default's parent, is made when it isn't there yet
-  if (dirname(path) === join(homedir(), 'Projects')) mkdirSync(dirname(path), { recursive: true })
+  if (dirname(path) === projectsFolder()) mkdirSync(dirname(path), { recursive: true })
   if (!existsSync(dirname(path))) throw new Error('Declar can’t find ' + dirname(path) + '.')
   try { await command('gh', ['repo', 'clone', input.slug, path], dirname(path), 300000) }
   catch (error) {

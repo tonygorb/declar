@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { addAgentFolders, inside, launch, shimTarget, startAside, terminalFor, which } from '../server/platform.ts'
-import { folderPicker } from '../server/folders.ts'
+import { addAgentFolders, inside, launch, replaceFile, shimTarget, startAside, terminalFor, which } from '../server/platform.ts'
+import { gitCommand, withGh } from '../server/process.ts'
+import { folderPicker, projectsFolder } from '../server/folders.ts'
 import { commandScript, declarCommand, desktopConfig } from '../server/agents.ts'
 import { fontFolders } from '../server/fonts.ts'
 import { keyName, keys, lastPart, shortPath } from '../shared/platform.ts'
@@ -76,8 +78,9 @@ test('the folder window: Windows’ own, zenity or kdialog on Linux, and none is
 })
 
 test('agents on Windows start Declar through cmd, from its full path', () => {
-  assert.deepEqual(declarCommand('win32', 'C:\\Users\\maya\\.local\\bin\\declar.cmd'), ['cmd', '/c', 'C:\\Users\\maya\\.local\\bin\\declar.cmd'])
-  assert.deepEqual(declarCommand('linux'), ['declar'])
+  assert.deepEqual(declarCommand('win32', 'C:\\Users\\maya\\.local\\bin\\declar.cmd'), ['cmd', '/c', 'call', 'C:\\Users\\maya\\.local\\bin\\declar.cmd'])
+  assert.deepEqual(declarCommand('linux', '/home/maya/.local/bin/declar', '/usr/bin:/home/maya/.local/bin'), ['declar'])
+  assert.deepEqual(declarCommand('linux', '/home/maya/.local/bin/declar', '/usr/bin'), ['/home/maya/.local/bin/declar'], 'a Linux without ~/.local/bin on PATH')
   const script = commandScript('win32')
   assert.match(script, /^@echo off\r\n/); assert.ok(script.endsWith(' %*\r\n')); assert.ok(script.includes('"' + process.execPath + '"'))
   assert.equal(desktopConfig('linux'), join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'Claude', 'claude_desktop_config.json'))
@@ -90,6 +93,30 @@ test('an agent installed after Declar started is found: its installer’s folder
   addAgentFolders(); const first = process.env.PATH; addAgentFolders()
   assert.equal(process.env.PATH, first); assert.ok(first.includes(join(homedir(), '.local', 'bin')))
   process.env.PATH = path
+})
+
+test('publishing can sign in with gh when Git holds no sign-in of its own', () => {
+  assert.deepEqual(withGh('gh'), ['-c', 'credential.https://github.com.helper=!"gh" auth git-credential'])
+  assert.equal(withGh('C:\\Declar data\\gh.exe')[1], 'credential.https://github.com.helper=!"C:/Declar data/gh.exe" auth git-credential')
+  assert.equal(gitCommand(['-c', 'core.hooksPath=/dev/null', 'push', 'origin']), 'push'); assert.equal(gitCommand(['stash', 'push']), 'stash')
+  // Git itself asks the helper, last, and only for GitHub
+  const bin = join(dir, 'helper'); writeFileSync(bin, '#!/bin/sh\necho username=maya\necho password=from-gh\n'); chmodSync(bin, 0o755)
+  const fill = (host: string) => spawnSync('git', [...withGh(bin), 'credential', 'fill'], { input: 'protocol=https\nhost=' + host + '\n\n', encoding: 'utf8', env: { PATH: path, HOME: dir, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1' } })
+  assert.match(fill('github.com').stdout, /password=from-gh/)
+  assert.doesNotMatch(fill('example.com').stdout, /from-gh/)
+})
+
+test('repos are found in ~/projects too, and new ones go beside them', () => {
+  const home = join(dir, 'linux-home'); mkdirSync(join(home, 'projects'), { recursive: true })
+  assert.equal(projectsFolder(home), join(home, 'projects'))
+  assert.equal(projectsFolder(join(dir, 'gone')), join(dir, 'gone', 'Projects'))
+})
+
+test('on Windows a file another program is reading is replaced a moment later; elsewhere an error is an error at once', () => {
+  let tries = 0
+  const busy = () => { if (++tries < 3) throw Object.assign(new Error('busy'), { code: 'EPERM' }) }
+  replaceFile('a', 'b', 'win32', busy); assert.equal(tries, 3)
+  tries = 0; assert.throws(() => replaceFile('a', 'b', 'linux', busy), /busy/); assert.equal(tries, 1)
 })
 
 test('paths and shortcuts read as each system writes them', () => {

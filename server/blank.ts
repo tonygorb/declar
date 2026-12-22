@@ -2,15 +2,15 @@
 // under Git that Declar runs itself; the folder holds only the system file, so it forces no stack on the app that uses it later.
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+import { projectsFolder } from './folders.ts'
 import { randomUUID } from 'node:crypto'
 import { blankTurn, noStartLine, noToolsLine } from '../shared/workspace.ts'
 import { versionsReady } from './machine.ts'
 import { markStandalone } from './home.ts'
 import { getRepo, getSettings, initSystem, rememberRepo, saveThread, workspace } from './store.ts'
 
-const projectsDir = () => join(homedir(), 'Projects')
+const projectsDir = () => projectsFolder()
 const empty = (path: string) => !existsSync(path) || readdirSync(path).filter(name => name !== '.DS_Store').length === 0
 
 /** Where a new blank system goes when the person doesn't choose: ~/Projects/my-system, or the first free my-system-N. A Figma

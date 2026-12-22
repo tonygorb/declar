@@ -12,7 +12,7 @@ import type { GithubSetup } from '../../server/gh.ts'
 import { AgentMark, Brand, Icon, Tile } from './icons.tsx'
 import { useSkeleton } from './skeleton.ts'
 import { ago } from './pages.tsx'
-import { cx, signIn as openSignIn, useEdgeCut, useExit } from './shell.tsx'
+import { codeLine, cx, signIn as openSignIn, useEdgeCut, useExit } from './shell.tsx'
 import './settings.css'
 
 export const settingsTabs = [['user-circle', 'Profile'], ['robot', 'Agents'], ['gauge', 'Usage'], ['plugs-connected', 'Outside agents'],
@@ -147,7 +147,7 @@ function ProfileTab({ profile, saveProfile, github, refresh }: { profile: Profil
   const signing = setup?.step === 'signing-in' && !!setup.code
   const ghRow = setup?.step === 'installing'
     ? <Row mark={<Brand name="github" size={18} />} name="GitHub" line="GitHub’s own release, kept in Declar’s folder. Then you sign in once." state={muted('Installing gh…')} />
-    : signing ? <Row mark={<Brand name="github" size={18} />} name="Finish signing in on GitHub" line={'Code ' + setup!.code + ' is copied. Paste it on the page that opened; this goes on by itself.'}
+    : signing ? <Row mark={<Brand name="github" size={18} />} name="Finish signing in on GitHub" line={codeLine(setup!)}
       act={<button className="d-btn" onClick={() => void api.githubSetup('reopen')}><Icon name="arrow-square-out" size={14} />Open GitHub again</button>} />
     : github?.state === 'unavailable' ? <Row mark={<Brand name="github" size={18} />} name="GitHub" line="Publish needs GitHub’s own tool, gh, which isn’t on this computer" state={muted('Not installed')}
       act={<button className="d-btn" disabled={waiting} onClick={() => void install()}>Install gh</button>} />

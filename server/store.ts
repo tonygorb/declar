@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { resolveSecond } from '../shared/second.ts'
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { replaceFile, windows } from './platform.ts'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -17,6 +18,8 @@ import { devScripts } from './capture.ts'
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
 export const systemFile = '.declar/system.json'
 const digest = (data: string) => createHash('sha256').update(data).digest('hex')
+/** A system's revision: the same whether git wrote its lines with LF or CRLF */
+const revisionOf = (data: string) => digest(data.replace(/\r\n/g, '\n'))
 const serialize = (data: unknown) => JSON.stringify(data, null, 2) + '\n'
 export const gitSync = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000 }).trim()
 
@@ -42,7 +45,7 @@ function writeText(path: string, text: string) {
   const temp = path + '.' + randomUUID() + '.tmp'
   try {
     writeFileSync(temp, text, { mode: 0o600, flag: 'wx' })
-    renameSync(temp, path)
+    replaceFile(temp, path)
   } finally { rmSync(temp, { force: true }) }
 }
 
@@ -54,7 +57,9 @@ function withLock<T>(path: string, action: () => T, waitUntil = Date.now() + 300
   mkdirSync(dirname(path), { recursive: true })
   try { writeFileSync(path, String(process.pid), { mode: 0o600, flag: 'wx' }) }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    const code = (error as NodeJS.ErrnoException).code
+    // Windows says EPERM while the last holder's lock is still being deleted
+    if (code !== 'EEXIST' && !(windows && (code === 'EPERM' || code === 'EACCES'))) throw error
     const busy = () => {
       if (Date.now() >= waitUntil) throw new Error('The workspace is busy. Try again.')
       Atomics.wait(pause, 0, 0, 20 + Math.random() * 30)
@@ -190,12 +195,12 @@ export function readSource(repo: Repo) {
   const path = join(repo.path, systemFile)
   try {
     const raw = readFileSync(path, 'utf8')
-    const parsed = { system: validateSystem(JSON.parse(raw)), revision: digest(raw), initialized: true, raw }
+    const parsed = { system: validateSystem(JSON.parse(raw)), revision: revisionOf(raw), initialized: true, raw }
     const approved = approvedText(repo, raw)
     if (approved === undefined || approved === raw) return parsed
     // The file differs from what Declar last approved, and not through Git: keep serving the approved file, and put the edit
     // in Changes to review (fix 2, option A)
-    const kept = { system: validateSystem(JSON.parse(approved)), revision: digest(approved), initialized: true, raw: approved }
+    const kept = { system: validateSystem(JSON.parse(approved)), revision: revisionOf(approved), initialized: true, raw: approved }
     return outsideEdit(repo, kept, parsed) ? kept : parsed
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { system: emptySystem(repo.name), revision: 'empty', initialized: false, raw: undefined }
@@ -292,7 +297,7 @@ export function readVersion(repo: Repo, n: number) {
   const name = readSystem(repo).system.name || repo.name
   let raw: string
   try { raw = readFileSync(area(repo, join('versions', n + '.json')), 'utf8') } catch { throw new Error('Version ' + n + ' of ' + name + ' isn’t kept in Declar. Update the app to version ' + current + '.') }
-  return { system: validateSystem(JSON.parse(raw)), revision: digest(raw), initialized: true }
+  return { system: validateSystem(JSON.parse(raw)), revision: revisionOf(raw), initialized: true }
 }
 
 // The shipped starter file, so a new starter system is written exactly as Declar ships it.
@@ -489,7 +494,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       writeText(join(repo.path, systemFile), text)
       noteApproved(repo, text)
       item.status = decision === 'apply' ? 'applied' : 'rejected'
-      if (decision === 'apply') item.appliedRevision = digest(text)
+      if (decision === 'apply') item.appliedRevision = revisionOf(text)
     }
     else if (decision === 'reject') item.status = 'rejected'
     else if (item.changes.every(change => change.kind === 'code')) {
@@ -506,7 +511,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       const updated: System = applyChanges(source.system, item.changes)
       // Keep the file's own layout so the diff, and the published PR, show only the approved changes.
       const text = formatLike(updated, readSource(repo).raw)
-      item.appliedRevision = digest(text)
+      item.appliedRevision = revisionOf(text)
       // Record the intended revision before writing the system so an interrupted approval can be recognized.
       write(area(repo, 'proposals.json'), source.proposals)
       if (readSystem(repo).revision !== item.base) throw new Error('The system changed during approval.')

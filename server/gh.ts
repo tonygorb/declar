@@ -66,7 +66,7 @@ export async function installGh(root = dataPath) {
     const unpacked = join(dir, 'out')
     mkdirSync(unpacked)
     // Windows has no unzip, but its own tar reads zip files
-    if (process.platform === 'win32') await run('tar', ['-xf', file, '-C', unpacked], { timeout: 120000 })
+    if (process.platform === 'win32') await run(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', file, '-C', unpacked], { timeout: 120000 })
     else if (asset.archive.name.endsWith('.zip')) await run('unzip', ['-q', file, '-d', unpacked], { timeout: 120000 })
     else await run('tar', ['-xzf', file, '-C', unpacked], { timeout: 120000 })
     const binary = binaryIn(unpacked, asset.archive.name)
@@ -86,7 +86,7 @@ export function openUrl(url: string) {
   spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => undefined).unref()
 }
 
-export type GithubSetup = { step: 'idle' | 'installing' | 'signing-in' | 'done' | 'failed'; code?: string; url?: string; error?: string }
+export type GithubSetup = { step: 'idle' | 'installing' | 'signing-in' | 'done' | 'failed'; code?: string; /** gh put the code on the clipboard; a Linux without a clipboard tool can't */ copied?: boolean; url?: string; error?: string }
 let setup: GithubSetup = { step: 'idle' }
 export const githubSetup = () => setup
 
@@ -102,6 +102,7 @@ export function signInGh() {
     const code = /\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/.exec(said)?.[1]
     const url = /(https:\/\/\S+\/login\/device)\b/.exec(said)?.[1]
     if (code && !setup.code) setup = { ...setup, code }
+    if (!setup.copied && /copied to clipboard/i.test(said)) setup = { ...setup, copied: true }
     if (url && !setup.url) { setup = { ...setup, url }; openUrl(url); child.stdin.write('\n') }
   }
   child.stdout.on('data', read); child.stderr.on('data', read)

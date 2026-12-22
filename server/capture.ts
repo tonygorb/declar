@@ -4,7 +4,7 @@
 // system's components, and values written out where a token fits (Check's findings), with where they sit on the image.
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { here } from '../shared/platform.ts'
-import { inside, launch, stopTree, windows } from './platform.ts'
+import { inside, launch, stopTree, which, windows } from './platform.ts'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -158,9 +158,11 @@ async function waitFor(url: string, signal: AbortSignal) {
 // or the repo's Playwright, often there for tests) is the next choice. Only with none of these does Declar say what to install.
 type Browser = { newContext: (options: object) => Promise<any>; close: () => Promise<void> }
 export async function browser(repo: Repo): Promise<Browser> {
-  const tries: { place: string; name: string; channel?: string }[] = [
+  const tries: { place: string; name: string; channel?: string; executablePath?: string }[] = [
     { place: import.meta.url, name: 'playwright-core', channel: 'chrome' },
     { place: import.meta.url, name: 'playwright-core', channel: 'msedge' },
+    // Linux: the Chromium its own store installs
+    ...['chromium', 'chromium-browser'].flatMap(name => { const executablePath = process.platform === 'linux' && which(name); return executablePath ? [{ place: import.meta.url, name: 'playwright-core', executablePath }] : [] }),
     { place: import.meta.url, name: 'playwright-core' },
     ...['playwright', '@playwright/test', 'playwright-core'].map(name => ({ place: pathToFileURL(join(repo.path, 'package.json')).href, name }))
   ]
@@ -171,7 +173,7 @@ export async function browser(repo: Repo): Promise<Browser> {
     const module = await import(pathToFileURL(path).href)
     const chromium = module.chromium ?? module.default?.chromium
     if (!chromium) continue
-    try { return await chromium.launch({ headless: true, ...(item.channel ? { channel: item.channel } : {}) }) } catch (error) {
+    try { return await chromium.launch({ headless: true, ...(item.channel ? { channel: item.channel } : {}), ...(item.executablePath ? { executablePath: item.executablePath } : {}) }) } catch (error) {
       if (item.channel) continue
       const message = (error as Error).message
       if (!/Executable doesn.t exist|install/i.test(message)) lastError = message.split('\n')[0]

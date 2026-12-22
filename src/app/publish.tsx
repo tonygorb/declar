@@ -9,7 +9,7 @@ import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Brand, Icon } from './icons.tsx'
 import { plural } from './model.ts'
-import { cx, Dialog, Popover } from './shell.tsx'
+import { codeLine, cx, Dialog, Popover } from './shell.tsx'
 import { Banner } from './states.tsx'
 import { changesApi } from './changes.tsx'
 import './changes.css'
@@ -98,7 +98,7 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
     // D115: Install gh keeps GitHub's own release in Declar's folder, then the sign-in runs in the browser, with no Terminal
     const signing = setup?.step === 'signing-in' && !!setup.code
     const row = setup?.step === 'installing' ? ['Installing gh', 'GitHub’s own release, kept in Declar’s folder. Then you sign in once.']
-      : signing ? ['Finish signing in on GitHub', 'Code ' + setup!.code + ' is copied. Paste it on the page that opened; this goes on by itself.'] : undefined
+      : signing ? ['Finish signing in on GitHub', codeLine(setup!)] : undefined
     lead = <div className="repo"><span className="oi"><Brand name="github" size={18} /></span><div><b>{row ? row[0] : gh ? 'GitHub isn’t connected' : b.reason === 'no-remote' ? 'No GitHub remote' : b.reason === 'diverged' ? 'Not on the latest main' : 'GitHub can’t find the repo'}</b><small>{row ? row[1] : b.text}</small></div>
       {row && <span className="d-dots" style={{ marginLeft: 'auto' }}><i /><i /><i /><i /></span>}</div>
     action = setup?.step === 'installing' ? null

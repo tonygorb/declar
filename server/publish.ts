@@ -267,11 +267,13 @@ async function merged(repo: Repo, paths: string[], head: string, upstream: strin
     const temp = mkdtempSync(join(tmpdir(), 'declar-merge-'))
     try {
       const [ours, base, theirs] = ['ours', 'base', 'theirs'].map(name => join(temp, name))
-      writeFileSync(ours, readFileSync(join(repo.path, path), 'utf8'))
-      writeFileSync(base, await showFile(repo, head, path))
-      writeFileSync(theirs, await showFile(repo, upstream, path))
+      // A Windows checkout can write CRLF where git keeps LF: compared as git keeps it, written back as it was
+      const mine = readFileSync(join(repo.path, path), 'utf8'), crlf = mine.includes('\r\n')
+      writeFileSync(ours, mine.replace(/\r\n/g, '\n'))
+      writeFileSync(base, (await showFile(repo, head, path)).replace(/\r\n/g, '\n'))
+      writeFileSync(theirs, (await showFile(repo, upstream, path)).replace(/\r\n/g, '\n'))
       const text = await rawCommand('git', ['merge-file', '-p', '--quiet', ours, base, theirs], temp)
-      out.push({ path, text })
+      out.push({ path, text: crlf ? text?.replace(/\n/g, '\r\n') : text })
     } finally { rmSync(temp, { recursive: true, force: true }) }
   }
   return out

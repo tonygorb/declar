@@ -1,7 +1,7 @@
 // Home, Projects, Settings and the dialogs and menus around them (design flow "Home and projects"), plus a project's
 // Overview and the project-level dialogs (design flow "Project"). Markup and copy follow tools/screens.py, tools/system.py
 // and tools/more.py; values are the user's own.
-import { here, keys, lastPart, shortPath, showInFiles, yours } from '../../shared/platform.ts'
+import { here, keys, lastPart, onMac, shortPath, showInFiles, yours } from '../../shared/platform.ts'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { searchSystem, writeCss, writeDtcg, type ExportFormat } from '../../shared/system.ts'
 import { noStartLine, projectMarks, versionOf, type Connections, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../../shared/workspace.ts'
@@ -45,7 +45,7 @@ export const ways = [
   { id: 'github', title: 'Start from GitHub', line: 'Clone a repo of yours, then import its styles', mark: () => <Brand name="github" size={18} />, small: () => <span className="ft2 bt"><Brand name="github" size={14} /></span> },
   { id: 'figma', title: 'Import from Figma', line: 'A .fig file or a variables export', mark: () => <Brand name="figma-color" size={18} />, small: () => <span className="ft2 bt"><Brand name="figma-color" size={14} /></span> },
   { id: 'library', title: 'Start from the Library', line: 'Duplicate an open system', mark: () => <Tile icon="books" color={tileColor.library} />, small: () => <Tile icon="books" color={tileColor.library} size={13} /> },
-  { id: 'references', title: 'Start from references', line: 'Links, images or PDFs to start from', mark: () => <Tile icon="images" color={tileColor.references} />, small: () => <Tile icon="images" color={tileColor.references} size={13} /> }
+  { id: 'references', title: 'Start from references', line: onMac ? 'Links, images or PDFs to start from' : 'Links or images to start from', mark: () => <Tile icon="images" color={tileColor.references} />, small: () => <Tile icon="images" color={tileColor.references} size={13} /> }
   // D100 (card 13 Dec 22:31): Check an existing system left the ways in; every import ends with a Check summary
 ] as const
 export type Way = typeof ways[number]['id']

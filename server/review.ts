@@ -2,7 +2,8 @@
 // baseline, a rejection with its reason, and how far the repo has moved since the last capture. Approvals live in the repo
 // (.declar/review.json: screen, mode, commit, approved image fingerprint, note) so a teammate who clones sees the same states;
 // the images stay on this computer, as captures do today. Every call here is a person's act or a read: nothing approves itself.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { replaceFile } from './platform.ts'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -54,7 +55,7 @@ function writeReview(repo: Pick<Repo, 'path'>, review: Review) {
   // Sorted, so the file diffs cleanly in a pull request
   const screens = [...review.screens].sort((a, b) => a.path.localeCompare(b.path) || a.mode.localeCompare(b.mode))
   writeFileSync(temp, JSON.stringify(reviewSchema.parse({ version: 1, screens }), null, 2) + '\n')
-  renameSync(temp, path)
+  replaceFile(temp, path)
 }
 
 const same = (a: Pick<Captured, 'path' | 'mode'>, b: Pick<Captured, 'path' | 'mode'>) => a.path === b.path && a.mode === b.mode

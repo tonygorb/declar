@@ -3,7 +3,7 @@
 import { here, lastPart, onMac, shortPath, terminal } from '../../shared/platform.ts'
 import { Chips, PlusMenu, ShownItems, imageTypes, importAccept, isImage, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
 import { fileImportApi, uploads, type Summary, type Upload } from './figma.tsx'
-import { figmaLinkLine, isFigmaLink, isPdf, linkReference, pdfReference, refusedLine } from './references.tsx'
+import { orPdfs, pdfAccept, figmaLinkLine, isFigmaLink, isPdf, linkReference, pdfReference, refusedLine } from './references.tsx'
 import { cloneElement, isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { providerNames, providers, type Connections, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
@@ -72,7 +72,7 @@ export type Brought = { items: Shown[]; files: Upload[]; read: Summary } | { ite
 // figma-ask, -refs-ask; build questions 15 Dec 19:15, 19:25)
 const asks = {
   figma: { line: 'Drop your .fig file here, or choose it with +. I read it on ' + here + '; nothing is uploaded.', placeholder: 'Drop your .fig file here' },
-  references: { line: 'Show me a few apps or sites whose look you like. Paste links, or drop screenshots or PDFs here, then send.', placeholder: 'Paste links or drop screenshots or PDFs' }
+  references: { line: 'Show me a few apps or sites whose look you like. Paste links, or drop screenshots' + orPdfs + ' here, then send.', placeholder: 'Paste links or drop screenshots' + orPdfs }
 }
 const counted = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']
 /** A folder name from a file's own name: "Fluent 2 Web" is fluent-2-web */
@@ -83,7 +83,7 @@ const starts: Record<Start, { title: string; line: string; mark: () => ReactNode
   blank: { title: 'Start blank', line: 'Ignore the current styles; describe the look and I draft it as one change', mark: () => <Tile icon="plus" color={tileColor.blank} /> },
   library: { title: 'Start from the Library', line: 'Duplicate an open system, such as Primer or Tailwind CSS', mark: () => <Tile icon="books" color={tileColor.library} /> },
   figma: { title: 'Import from Figma', line: 'Variables, modes and components from a .fig file', mark: () => <Brand name="figma-color" size={18} /> },
-  references: { title: 'Start from references', line: 'Links, screenshots or PDFs; Declar drafts one system to review', mark: () => <Tile icon="images" color={tileColor.references} /> }
+  references: { title: 'Start from references', line: (onMac ? 'Links, screenshots or PDFs' : 'Links or screenshots') + '; Declar drafts one system to review', mark: () => <Tile icon="images" color={tileColor.references} /> }
 }
 
 // The step lives in the address (#/first/1 to 5), so the browser's Back and Forward move between the questions, and a
@@ -162,7 +162,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   type Typed = { text: string; kind: 'model'; label: string; ollama?: string; opencode?: string; providers?: string[] } | { text: string; kind: 'agent'; agent: Provider } | { text: string; kind: 'unknown' }
   const [typed, setTyped] = useState<Typed>()
   // The command to run by hand, for an agent whose terminal Declar couldn't open (Linux without a desktop)
-  const [byHand, setByHand] = useState<Partial<Record<Provider, string>>>({})
+  const [byHand, setByHand] = useState<Partial<Record<Provider, { command: string; copied?: boolean }>>>({})
   // Rows whose Install opened Terminal; "With a provider key" waiting for `opencode auth login` (Declar never holds a key)
   const [installing, setInstalling] = useState<Provider[]>([])
   const [keyFor, setKeyFor] = useState<{ model?: string; copied?: boolean }>()
@@ -207,7 +207,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     if (state === 'ready') return pickAgent(id, model)
     if (state === 'unavailable') setInstalling(list => list.includes(id) ? list : [...list, id])
     // Not on this computer: Terminal runs its official install, then its sign-in (build questions 15 Dec 18:05, A2)
-    void api.signIn(id, state === 'unavailable').then(sent => { if (!sent.opened && sent.command) setByHand(all => ({ ...all, [id]: sent.command })) }, e => setError((e as Error).message))
+    void api.signIn(id, state === 'unavailable').then(sent => { if (!sent.opened && sent.command) setByHand(all => ({ ...all, [id]: { command: sent.command } })) }, e => setError((e as Error).message))
   }
   const skipAgent = () => { setAgent('none'); onSkipAgent(); setStep(1); setError('') }
   const lookAround = () => { setSkipped(true); keepApp({ skipped: true }); setSetup(undefined); setError(''); setStep(2) }
@@ -416,11 +416,12 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   // read again when the window comes back (build questions 13 Dec 12:25)
   const agentRow = (e: typeof engines[number]) => {
     const s = connections?.[e.id], waiting = s?.state !== 'ready' && installing.includes(e.id)
-    return <Pk key={e.id} mark={<AgentMark name={e.name} />} title={e.name} onClick={() => tryAgent(e.id)}
-      line={s?.state !== 'ready' && byHand[e.id] ? <>Run this in {terminal}, then come back: {byHand[e.id]}</> : waiting ? <><span className="d-dots"><i /><i /><i /><i /></span> Installing in {terminal} · come back when it’s done</>
+    const run = s?.state === 'ready' ? undefined : byHand[e.id]
+    return <Pk key={e.id} mark={<AgentMark name={e.name} />} title={e.name} onClick={() => { if (!run) return tryAgent(e.id); void navigator.clipboard?.writeText(run.command); setByHand(all => ({ ...all, [e.id]: { ...run, copied: true } })) }}
+      line={run ? <>Run this in {terminal}, then come back: {run.command}</> : waiting ? <><span className="d-dots"><i /><i /><i /><i /></span> Installing in {terminal} · come back when it’s done</>
         : e.id === 'opencode' ? (s?.state === 'ready' ? `Found on ${here} · ` : '') + 'Any model provider, or local models with Ollama'
         : s?.state === 'ready' ? `${installing.includes(e.id) ? 'Installed' : 'Found on ' + here} · signed in with ${e.plan}` : s?.state === 'unavailable' ? `Not installed · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}` : `Not signed in · ${e.id === 'grok' ? 'signs in with' : 'runs on'} ${e.plan}`}
-      right={s?.state === 'ready' ? <Ok text="Ready" /> : <span className="d-btn on-window">{s?.state === 'unavailable' ? 'Install' : 'Sign in'}</span>} />
+      right={s?.state === 'ready' ? <Ok text="Ready" /> : <span className="d-btn on-window">{run ? run.copied ? 'Copied' : 'Copy' : s?.state === 'unavailable' ? 'Install' : 'Sign in'}</span>} />
   }
   if (step >= 0) thread.push(...(!connections ? [<div key="look" className="d-turn"><div className="d-meta"><Mark /><b>Declar</b></div>
     <div className="d-status-line" role="status" aria-live="polite"><span className="shine">Looking for agents on {here}…</span></div></div>] : [<Say key="q1" text={q1}>{step === 0 && !typed && <Pick label="Pick your agent">{engines.map(agentRow)}</Pick>}
@@ -566,7 +567,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
     <div className="d-win d-comp cmp2">{ask === 'references' && !sent && <Chips items={held} onRemove={key => setHeld(held.filter(item => item.key !== key))} onClear={() => setHeld([])} />}<div className="ta"><textarea ref={composer} rows={1} value={text} placeholder={placeholder} aria-label={placeholder} maxLength={step === -1 ? 70 : undefined} onChange={e => setText(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!sendOff) send() } }} /></div>
       <div className="bar"><PlusMenu onFiles={pick} disabled={!onFiles && !ask} off={plusOff} />
-        <input ref={picker} type="file" multiple hidden accept={ask === 'references' ? imageTypes.join(',') + ',application/pdf,.pdf' : ask === 'figma' ? '.fig' : ways ? importAccept + ',' + imageTypes.join(',') + ',application/pdf,.pdf' : importAccept} onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) take(list.map(file => ({ file, path: file.name }))) }} /><span className="sp" />
+        <input ref={picker} type="file" multiple hidden accept={ask === 'references' ? imageTypes.join(',') + pdfAccept : ask === 'figma' ? '.fig' : ways ? importAccept + ',' + imageTypes.join(',') + pdfAccept : importAccept} onChange={event => { const list = [...(event.target.files || [])]; event.target.value = ''; if (list.length) take(list.map(file => ({ file, path: file.name }))) }} /><span className="sp" />
         <button className={cx('d-ib send', !text.trim() && !(ask === 'references' && held.length) && 'is-disabled')} disabled={sendOff} aria-label="Send" onClick={send}><Icon name="arrow-up" size={14} /></button></div></div>
     {/* The name stops at 70 characters; only once it's reached does the line say so (build questions 13 Dec 12:25) */}
     {step === -1 && text.length >= 70 && <p className="obft">Up to 70 characters</p>}

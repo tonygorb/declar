@@ -108,7 +108,7 @@ export async function previewDraft(repo: Repo, run: ImportRun, capture: Capture,
     await instance?.close().catch(() => undefined)
     app?.stop()
     unlinkPackages(join(dir, 'node_modules'))
-    try { gitSync(repo.path, 'worktree', 'remove', '--force', dir) } catch { rmSync(dir, { recursive: true, force: true }); try { gitSync(repo.path, 'worktree', 'prune') } catch { /* nothing to prune */ } }
+    try { gitSync(repo.path, 'worktree', 'remove', '--force', dir) } catch { try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch { /* Windows still holds it; it is in the temp folder */ } try { gitSync(repo.path, 'worktree', 'prune') } catch { /* nothing to prune */ } }
   }
 }
 

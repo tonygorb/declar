@@ -5,9 +5,14 @@ import { ghBin } from './gh.ts'
 import { launch, stopTree, windows } from './platform.ts'
 
 const exec = promisify(execFile)
+// Git reaches GitHub on the person's own sign-in. When Git holds none (a fresh Linux has nowhere to keep one), gh's is asked last:
+// gh sets this up only when it signs in inside a terminal, and Declar's sign-in has none.
+const reaches = new Set(['fetch', 'push'])
+export const gitCommand = (args: string[]) => { let i = 0; while (args[i] === '-c') i += 2; return args[i] }
+export const withGh = (bin = ghBin()) => ['-c', 'credential.https://github.com.helper=!"' + bin.replace(/\\/g, '/') + '" auth git-credential']
 export async function command(file: string, args: string[], cwd?: string, timeout = 10000) {
   // gh is the one Install gh put in Declar's folder when there is one (D115)
-  const start = launch(file === 'gh' ? ghBin() : file, args)
+  const start = launch(file === 'gh' ? ghBin() : file, file === 'git' && reaches.has(gitCommand(args)) ? [...withGh(), ...args] : args)
   return (await exec(start.file, start.args, { ...start.options, cwd, timeout, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' } as { encoding: 'utf8' })).stdout.trim()
 }
 
