@@ -101,7 +101,7 @@ try {
     const opened = (await sheetRow.locator('.pfx').innerText().catch(() => '')).replace(/\s+/g, ' ')
     expect(/--brand: #9BDF26;/.test(opened) && /--color-brand: var\(--brand\);/.test(opened), at('sc-clean-change-row-open: the stylesheet row opens to its lines: ' + opened.slice(0, 200)))
     expect(await page.locator('.std .pfl .pf.tap').count() === files.length - 1, at('every row but the system file opens'))
-    expect((await page.locator('.std .cnote').innerText()) === '1 color typed elsewhere in your code was left as it is.', at('the note on what was left alone'))
+    expect((await page.locator('.std .cnote').innerText()) === '1 other color typed in your code was left as it is.', at('the note on what was left alone'))
     const diff = (await page.locator('.std .cdiff').innerText().catch(() => '')).replace(/\s+/g, ' ')
     expect(/src\/app\/share\/page\.tsx/.test(diff) && /bg-brand/.test(diff), at('the page file’s diff: ' + diff.slice(0, 300)))
     expect(/2 questions|before you can apply/.test(await page.locator('body').innerText()) === false, at('no questions asked, so nothing blocks Apply'))

@@ -311,7 +311,7 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
         : <div className="sl">{kept.map(k => <div key={k}><span className="nm"><b>{k}</b></span><small>stays a class</small><small className="u" /></div>)}</div>}</>}
     {o.stay.some(s => !kept.includes(s)) && <><h2 className="ovs">Stay classes<small>{o.stay.filter(s => !kept.includes(s)).length}</small></h2>
       <p className="gnote">{o.stay.filter(s => !kept.includes(s)).join(', ')}. Each is used once or twice, in one place.</p></>}
-    {!!o.left && <div className="cnote"><p>{plural(o.left, 'color')} typed elsewhere in your code {o.left === 1 ? 'was' : 'were'} left as {o.left === 1 ? 'it is' : 'they are'}.</p></div>}
+    {!!o.left && <div className="cnote"><p>{plural(o.left, 'other color')} typed in your code {o.left === 1 ? 'was' : 'were'} left as {o.left === 1 ? 'it is' : 'they are'}.</p></div>}
     <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(files.length + (sheet ? 2 : 1), 'file')}</small></h2>
     <FileRows rows={[
       // Its tokens are the rows above, so the system file's row doesn't open
