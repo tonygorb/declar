@@ -133,12 +133,19 @@ test('a line asked for in the pull request updates only its description (sc-publ
 test('when main moves, Publish brings it in first; a conflict stops it and changes nothing', async () => {
   // PR #1 merged; Declar says so in the conversation it was published from
   const state = JSON.parse(readFileSync(join(root, 'gh/state.json'), 'utf8'))
+  // A slower check that began before the merge, still open when GitHub answered it
+  const views = () => calls().filter(args => args[1] === 'view' && args[0] === 'pr').length, seen = views()
+  writeFileSync(join(root, 'gh/state.json'), JSON.stringify({ ...state, delayMs: 5000 }))
+  const early = pullRequestState(app)
+  while (views() === seen) await new Promise(done => setTimeout(done, 20))
+  await new Promise(done => setTimeout(done, 300))
   state.prs[0].state = 'MERGED'
   writeFileSync(join(root, 'gh/state.json'), JSON.stringify(state))
   git(other, 'pull', '-q', 'origin', 'main')
   writeFileSync(join(other, 'src/styles.css'), css.replace('.rule-2 {', '.rule-2b {'))
   git(other, 'commit', '-q', '-am', 'Rename rule 2'); git(other, 'push', '-q', 'origin', 'main')
   assert.deepEqual(await pullRequestState(app), { state: 'merged' })
+  await early  // answers last, and doesn't put the pull request back to open
   assert.ok(store.workspace(app).proposals.every(item => item.published?.state === 'merged'))
   const merged = store.threads(app).flatMap(t => t.messages).find(m => /^PR #1 was merged\./.test(m.text))!
   assert.match(merged.text, /main has 1 new commit, and it touches src\/styles\.css\. Bring it in before you publish again\?/)

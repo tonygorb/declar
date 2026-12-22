@@ -537,6 +537,9 @@ export async function pullRequestState(repo: Repo) {
   const slug = await slugOf(repo)
   if (!slug) return { state: undefined }
   const pr = await gh(repo, ['pr', 'view', String(pending.number), '--repo', slug, '--json', 'state,isDraft']).then(JSON.parse).catch(() => undefined)
+  // Two checks can overlap: one that asked before the pull request was merged or closed must not put it back to open
+  const now = publicationState(repo)
+  if (now?.merged || now?.number !== pending.number) return { state: 'done' }
   // D129: marked ready (or back to draft) on GitHub shows on the change page too
   if (pr?.state === 'OPEN' && typeof pr.isDraft === 'boolean') setPublishedState(repo, pending.number, 'open', pr.isDraft)
   if (!pr || pr.state === 'OPEN') return { state: 'open' }
