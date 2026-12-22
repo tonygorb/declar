@@ -120,7 +120,7 @@ export function writePart(plan: PartPlan, sources: Source[]): Written {
   if (out.length) out.push('')
   const styled = plan.variants[0].style, fixedAttrs = [...shared].map(([n, v]) => attr(n, v))
   if (many) out.push('const looks = {', ...plan.variants.map((v, i) => '  ' + code(v.name!, quote).replace(/^(["'])([A-Za-z_$][\w$]*)\1$/, '$2') + ': ' + code(asWritten(v), quote) + (i < plan.variants.length - 1 ? ',' : '')), '}' + end, '')
-  if (plan.purpose) out.push('/** ' + plan.purpose.replace(/\*\//g, '').replace(/\s+/g, ' ').trim() + ' */')
+  if (plan.purpose) out.push('/** ' + plan.purpose.replace(/[*/]+/g, ' ').replace(/\s+/g, ' ').trim() + ' */')
   const cls = many ? ['className={looks[' + prop + ']}'] : asWritten(plan.variants[0]) ? [attr('className', asWritten(plan.variants[0]))] : []
   const args = many ? '{ ' + prop + ' = ' + code(plan.variants[0].name!, quote) + ', ...props }' : 'props'
   const base2 = host ? "ComponentProps<'" + plan.tag + "'>".replace(/'/g, "'") : 'ComponentProps<typeof ' + plan.tag + '>'

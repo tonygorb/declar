@@ -68,6 +68,8 @@ function run(file: string, args: string[], cwd: string, env: Record<string, stri
 }
 /** A build script that only builds. One that also migrates a database or deploys is never run */
 const plainBuild = /^(?:(?:NODE_ENV=production|NODE_OPTIONS=\S+|cross-env)\s+)*(?:(?:vue-)?tsc(?:\s+-b|\s+--build|\s+--noEmit|\s+-p\s+[\w./-]+)*\s*&&\s*)?(?:next|vite|astro|react-scripts|react-router|remix(?:\s+vite:)?)\s*build(?:\s+--(?:turbopack|webpack|no-lint|emptyOutDir|mode[ =]\w+|sourcemap|debug))*$/
+/** The same for the script that opens the app: a dev server alone, never one that also seeds a database or starts other things */
+const plainDev = /^(?:(?:NODE_ENV=development|NODE_OPTIONS=\S+|cross-env)\s+)*(?:next\s+dev|vite(?:\s+dev|\s+serve)?|astro\s+dev|react-scripts\s+start|react-router\s+dev|remix\s+vite:dev)(?:\s+(?:--?[\w-]+(?:[ =][\w.:-]+)?))*$/
 const plainHook = (scripts: Record<string, string>, name: string) => !scripts['pre' + name] && !scripts['post' + name]
 /** Type errors by file and message: the lines move, and an app may have some already */
 const typeErrors = (output: string) => [...output.matchAll(/^(.+?)\(\d+,\d+\): error (TS\d+: .*)$/gm)].map(m => m[1] + ' ' + m[2]).sort()
@@ -159,7 +161,7 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
 
     // ---------- Its pages, before and after
     const found = devScript(copy)
-    if (!found || found.storybook) throw new Unproven('I couldn’t run your app')
+    if (!found || found.storybook || !plainDev.test(found.line.trim()) || !plainHook(scripts, found.script)) throw new Unproven('I couldn’t run your app')
     const dev = npm ? { ...found, manager: npm } : found
     step('Opening its pages')
     const shots = captureDir(dataPath, repo), temp = join(dir + '-home', 'shots')
@@ -221,7 +223,7 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
                 const el = document.createElement(tag); el.id = 'declar-sample'; el.className = cls; Object.assign(el.style, style); el.textContent = says
                 document.body.append(el)
                 const read = getComputedStyle(el)
-                return [...read].map(name => name + ':' + read.getPropertyValue(name)).join(';')
+                return [...read].map(name => name + ':' + read.getPropertyValue(name)).sort().join('\n')
               }, { tag: made.plan.tag, cls: variant.className, style: Object.fromEntries(Object.entries(variant.style ?? {}).map(([k, v]) => [k, typeof v === 'number' && !/opacity|zIndex|fontWeight|lineHeight|flex|order|zoom/i.test(k) ? v + 'px' : String(v)])), says }))
             }
             await tab.locator(at).first().screenshot({ path: join(shots, file), animations: 'disabled' })
@@ -253,7 +255,11 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     }
     if (!good.size) throw new Unproven('I couldn’t run your app')
     await pictures(now, 'after')
-    for (const variant of made.plan.variants) { const look = variant.name ?? ''; if (samples.get(look + 'before') !== samples.get(look + 'after')) throw Object.assign(new Unproven('the pages didn’t look the same after'), { detail: 'styles of ' + variant.className }) }
+    for (const variant of made.plan.variants) {
+      const look = variant.name ?? '', then = samples.get(look + 'before')?.split('\n') ?? [], later = samples.get(look + 'after')?.split('\n') ?? []
+      const off = then.length && later.length ? then.filter((rule, i) => rule !== later[i]) : []
+      if (off.length) throw Object.assign(new Unproven('the pages didn’t look the same after'), { detail: 'styles of ' + variant.className + ': ' + off.slice(0, 5).join('; ') + ' / ' + later.filter((rule, i) => rule !== then[i]).slice(0, 5).join('; ') })
+    }
     proof.pictures = proof.pictures.filter(p => p.before && p.after)
     proof.pages = [...good].filter(p => !skipped.has(p)); proof.modes = modes; proof.seen = [...seen].sort((a, b) => a - b)
     if (!proof.pages.length) throw new Unproven('I couldn’t run your app')

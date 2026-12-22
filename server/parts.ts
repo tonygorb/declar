@@ -157,6 +157,9 @@ export function makePart(repo: Repo, ask: PartAsk, marked?: string): MadePart {
   if (picked.length > 1 && new Set(picked.map(l => l.variant)).size !== picked.length || picked.length > 1 && picked.some(l => !l.variant)) throw new Error('Give each look its own variant name.')
   const app = apps(repo).find(a => a.root === root)!
   if (!/^[A-Z][A-Za-z0-9]{1,40}$/.test(ask.name)) throw new Error('A component’s name is in PascalCase, like StatusBadge.')
+  // Words that go into the code or beside it are words only: letters, numbers and plain punctuation
+  if (ask.purpose && !/^[\p{L}\p{N} ,.;:'’"()&%+-]{1,160}$/u.test(ask.purpose)) throw new Error('purpose is one plain sentence, 160 characters at most.')
+  if (picked.some(l => l.variant !== undefined && !/^[a-z][A-Za-z0-9]{0,30}$/.test(l.variant))) throw new Error('A variant’s name is one word, like muted or strong.')
   const variants = picked.map(l => ({ name: l.variant, className: l.group!.className, style: l.group!.style, all: l.group!.places, places: l.places ? l.group!.places.filter(p => l.places!.includes(p.n)) : l.group!.places }))
   // Half of a pair that React swaps can't be left behind (readParts keeps only whole pairs, so a pick must too)
   for (const v of variants) if (v.places.length < v.all.length && v.places.length < enough) throw new Error('Fewer than ' + enough + ' places aren’t worth a component. Leave these as they are.')
@@ -203,6 +206,9 @@ function proven(written: Written, files: Source[], app: App, plan: PartPlan): Pi
   const resolve = (from: string, name: string) => { const found = /^[.@~#/]/.test(name) ? resolveIn(from, name, list, endings) : []; return found.length === 1 ? found[0] : found.includes(plan.file) ? plan.file : app.around.resolve(from, name) }
   const part: Part | undefined = written.file && readPart(written.file, plan.name, resolve)
   if (!part || !written.file) throw new Error('Declar couldn’t read the component back, so nothing was drafted.')
+  // The file holds the component, what it imports and its table of looks, and nothing else
+  const body = parseCode(plan.file, written.file.text)!.program.body as Node[]
+  if (body.filter(n => n.type === 'ExportNamedDeclaration').length !== 1 || body.some(n => !/^(ImportDeclaration|ExportNamedDeclaration)$/.test(n.type) && !(n.type === 'VariableDeclaration' && n.declarations.length === 1 && n.declarations[0].id.name === 'looks'))) throw new Error('Declar couldn’t read the component back, so nothing was drafted.')
   const changes: Change[] = [{ kind: 'code', id: plan.file, value: { file: 'new', edits: [{ line: 1, before: '', after: written.file.text }] } }]
   const out: MadePart['files'] = [{ path: plan.file, before: '', after: written.file.text }]
   for (const [path, spans] of written.edits) {
