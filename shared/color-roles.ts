@@ -260,7 +260,7 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
   const rationale = cleanup
     ? 'Your colors, text sizes and buttons are written by hand, so each new screen makes them up again. This gives them names and one home. Values stay exact, so nothing on your screens moves.'
     : 'These colors live only in classes, so a new page has no name to reach for. A role says what each one is for. The values stay exact, so nothing on your screens moves. '
-      + roles.length + (roles.length === 1 ? ' color gets a role' : ' colors get a role') + '; ' + classEdits + ' classes in ' + files + (files === 1 ? ' file' : ' files') + ' read them.'
+      + roles.length + (roles.length === 1 ? ' color gets a role' : ' colors get a role') + '; ' + classEdits + (classEdits === 1 ? ' class in ' : ' classes in ') + files + (files === 1 ? ' file' : ' files') + (classEdits === 1 ? ' reads' : ' read') + (roles.length === 1 ? ' it.' : ' them.')
       + (input.questions.length ? ' ' + input.questions.length + (input.questions.length === 1 ? ' question' : ' questions') + ' before it can be applied.' : '')
   const questions = input.questions.map(q => ({ ...q, ...(byKey.get(q.value) ? { css: byKey.get(q.value)!.value } : /^#/.test(q.value) ? { css: hexOf(q.value) } : {}) }))
   return { draft: { title: input.title?.trim() || (cleanup ? 'Clean up the code' : 'Colors as tokens'), rationale: input.why?.trim() || rationale, changes },

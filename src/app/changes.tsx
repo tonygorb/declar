@@ -272,6 +272,8 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const sheet = /\.(css|scss|sass|less|pcss)$/.test(code[0]?.id ?? '') ? code[0] : undefined, files = code.filter(c => c !== sheet)
   const lines = sheet?.kind === 'code' && sheet.value ? sheet.value.edits.reduce((n, e) => n + e.after.split('\n').length - e.before.split('\n').length, 0) : 0
   const classes = o.roles.reduce((n, r) => n + r.classes, 0) + (o.merged ?? []).reduce((n, m) => n + m.classes, 0)
+  // Every class that reads the new token: its own color's, and the ones merged into it
+  const readBy = (r: ColorRoles['roles'][number]) => r.classes + (o.merged ?? []).reduce((n, m) => n + (m.into === r.name ? m.classes : 0), 0)
   const kept = o.kept ?? []
   // "version 2 · 32 colors" (sc-std-change): the version this change makes or made, and the colors the system holds with it
   const tracked = workspace?.proposals ?? []
@@ -297,12 +299,12 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   return <div className={cx('std', clean && 'clean')}>
     {!agent && <p className="cwhy"><Prose text={proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')} system={workspace?.system} /></p>}
     {o.roles.length > 0 && <><h2 className="ovs">{clean ? 'Colors' : 'New tokens'}<small>{o.roles.length}</small></h2>
-      <div className="sl">{o.roles.map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{plural(r.classes, r.typed ? 'place' : 'class', r.typed ? 'places' : 'classes')}</small></div>)}</div></>}
+      <div className="sl">{o.roles.map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{plural(readBy(r), r.typed ? 'place' : 'class', r.typed ? 'places' : 'classes')}</small></div>)}</div></>}
     {/* Every color that changes on screen, before and after: the swatch and class it was, then the token it reads (coordinator, 22 Dec) */}
     {(o.merged?.length ?? 0) > 0 && <><h2 className="ovs">Colors that change<small>{o.merged!.length}</small></h2>
       <div className="sl mg">{o.merged!.map(m => <div key={m.value}><span className="nm">{m.css && sw(m.css)}<b>{m.value}</b></span><small className="to" title={m.value + ' → ' + m.into}><Icon name="arrow-right" size={14} />{m.intoCss && sw(m.intoCss)}{m.into}</small><small className="u">{plural(m.classes, 'class', 'classes')}</small></div>)}</div></>}
     {sizes.length > 0 && <><h2 className="ovs">Text sizes<small>{sizes.length}</small></h2>
-      <div className="sl">{sizes.map(z => <div key={z.name}><span className="nm"><b>{z.name}</b></span><small>{z.value} · {z.px}</small><small className="u">{z.classes} classes</small></div>)}</div></>}
+      <div className="sl">{sizes.map(z => <div key={z.name}><span className="nm"><b>{z.name}</b></span><small>{z.value} · {z.px}</small><small className="u">{plural(z.classes, 'class', 'classes')}</small></div>)}</div></>}
     {(o.questions.length > 0 || kept.length > 0) && <><h2 className="ovs">{o.questions.length ? 'Questions' : 'Kept as classes'}<small>{o.questions.length || kept.length}</small></h2>
       {o.questions.length ? <div className="sl">{o.questions.map(q => <div className="q" key={q.value}><span className="nm">{q.css && sw(q.css)}<b>{q.value}</b></span><small>{q.text}</small></div>)}</div>
         : <div className="sl">{kept.map(k => <div key={k}><span className="nm"><b>{k}</b></span><small>stays a class</small><small className="u" /></div>)}</div>}</>}
@@ -356,7 +358,7 @@ export function ColorRolesAgent({ proposal, applied, modes, why }: { proposal: P
       <FileRows rows={[
         { key: 'token', icon: 'palette', name: r.name, what: 'new · ' + r.css + (modes.length > 1 ? ' · ' + modes.join(' and ') : '') },
         ...(code[0] ? [{ key: code[0].id, icon: 'file-css', name: code[0].id, what: 'adds --' + r.name + ' under ' + listed(blocks.filter(b => b !== '@theme inline')) + (blocks.includes('@theme inline') ? ', and --color-' + r.name + ' in @theme inline' : ''), code: [code[0]] }] : []),
-        { key: 'files', icon: 'file-code', name: plural(files, 'file'), what: r.classes + ' ' + r.value + ' classes become ' + r.name, code: code.slice(1) }]} /></div>
+        { key: 'files', icon: 'file-code', name: plural(files, 'file'), what: r.classes + ' ' + r.value + (r.classes === 1 ? ' class becomes ' : ' classes become ') + r.name, code: code.slice(1) }]} /></div>
   </>
 }
 
