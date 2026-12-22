@@ -94,6 +94,23 @@ test('an outside agent’s call connects it, and its proposal is a pending chang
   assert.equal(state('grok').state, 'off')
 })
 
+test('a first search with no query lists the system, as its description says: Claude Code leaves an empty one out', async () => {
+  const client = new Client({ name: 'any-agent', version: '1.0.0' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp', '--repo', path], env: { ...process.env } as Record<string, string> }))
+  try {
+    const search = (await client.listTools()).tools.find(tool => tool.name === 'search_system')!
+    assert.ok(!search.inputSchema.required?.includes('query'), 'the schema an agent reads says query can be left out')
+    const read = async (args?: Record<string, unknown>) => {
+      const answer = await client.callTool({ name: 'search_system', ...(args ? { arguments: args } : {}) }) as { isError?: boolean; content: { text: string }[] }
+      assert.ok(!answer.isError, answer.content[0].text)
+      return JSON.parse(answer.content[0].text)
+    }
+    assert.deepEqual(await read({}), await read({ query: '' }))
+    assert.deepEqual(await read({ kind: 'token' }), await read({ query: '', kind: 'token' }))
+    assert.ok((await read({})).matches.length > 0)
+  } finally { await client.close() }
+})
+
 test('Declar’s own conversation is not an outside agent', async () => {
   const client = new Client({ name: 'claude-code', version: '1.0.0' })
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp', '--repo', path, '--author', 'Claude Code'], env: { ...process.env } as Record<string, string> }))
