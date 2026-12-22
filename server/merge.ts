@@ -5,15 +5,16 @@
 // from code first, inside the same change. Use renames the app's token: Declar edits every CSS variable use itself; a pair
 // whose name the code writes another way needs the agent, and never ships without every edit.
 import { cssName, modesOf } from '../shared/system.ts'
-import { syncAddedLines, writeBack } from '../shared/css-writeback.ts'
+import { syncAddedLines, withoutEdit, writeBack } from '../shared/css-writeback.ts'
 import { lookOf, renameEdits, pairUp, unpair, mergeChanges, type Pick, type PickedPair } from '../shared/merge.ts'
 import type { Change, Proposal, System } from '../shared/system.ts'
 import type { Repo, Thread } from '../shared/workspace.ts'
 import { codeSystem, sources } from './adopt.ts'
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { librarySystem } from './library.ts'
 import { connections, compose } from './composer.ts'
-import { draftProposal, updateProposal, threads, getRepo, getSettings, proposalsOf, readSystem, resolver, reviseProposal, saveThread } from './store.ts'
+import { addToDraft, draftProposal, updateProposal, threads, getRepo, getSettings, proposalsOf, readSystem, resolver, reviseProposal, saveThread } from './store.ts'
 
 type MoveOrigin = Extract<NonNullable<Proposal['origin']>, { kind: 'move-in' }>
 export type MoveSource = { path: string } | { library: string }
@@ -112,6 +113,28 @@ export function draftMoveIn(app: Repo, incoming: System, from: string, source: M
   return proposal
 }
 
+/** The draft for other picks, with what a conversation added to this one still in it (D131). Built from the pairs alone, a green asked
+ *  for in chat left the draft at "Set all to" without a word (test round 9, Vic). A name the picks take away takes its edit with it. */
+function redraft(app: Repo, incoming: System, proposal: Proposal, next: MoveOrigin) {
+  const was = draftOf(app, incoming, proposal.origin as MoveOrigin, app.name), draft = draftOf(app, incoming, next, app.name)
+  const key = (change: Change) => change.kind + ':' + change.id, had = new Map(was.changes.map(change => [key(change), change]))
+  const gone = new Set(draft.changes.flatMap(change => change.kind === 'token' && change.value === null ? [change.id] : []))
+  const own = proposal.changes.flatMap((change): Change[] => {
+    const from = had.get(key(change))
+    if (from && isDeepStrictEqual(from.value, change.value)) return []
+    if (change.kind === 'token' && change.value && gone.has(change.id)) return []
+    if (change.kind !== 'code' || !change.value || from?.kind !== 'code' || !from.value) return [change]
+    const lines = new Map(from.value.edits.map(edit => [edit.line, edit]))
+    const edits = change.value.edits.filter(edit => lines.get(edit.line)?.after !== edit.after).map(edit => { const base = lines.get(edit.line); return base ? withoutEdit(edit, base) : edit })
+    return edits.length ? [{ ...change, value: { ...change.value, edits } }] : []
+  })
+  if (!own.length) return draft
+  const blank = (changes: Change[]) => changes.map(() => undefined) as unknown as Proposal['before']
+  const { changes } = addToDraft({ ...proposal, changes: draft.changes, before: blank(draft.changes) }, { ...proposal, changes: own, before: blank(own) }, true)
+  const { system } = readSystem(app), modes = (changes.find(change => change.kind === 'modes')?.value as string[] | undefined) ?? modesOf(system)
+  return { ...draft, title: proposal.title, rationale: proposal.rationale, changes: syncAddedLines(sources(app), changes, modes, new Set(own.flatMap(change => change.kind === 'token' && change.value ? [change.id] : [])), resolver(system, changes)) }
+}
+
 /** A choice on the change page: one pair's (Keep or Use, or Not a pair) or every pair's (Set all to). Use on a pair whose name the
  *  code writes another way is refused: that rename needs the agent's edits, and a rename never ships without every edit. */
 export function pickMoveIn(app: Repo, incoming: System, proposalId: string, choice: { pair?: string; pick: Pick | 'unpair' }) {
@@ -131,7 +154,7 @@ export function pickMoveIn(app: Repo, incoming: System, proposalId: string, choi
     const pick = choice.pick
     origin = { ...origin, pairs: origin.pairs.map(pair => (!choice.pair || pair.app === choice.pair) && (pick === 'keep' || can(pair)) ? { ...pair, pick } : pair) }
   }
-  return reviseProposal(app, proposalId, draftOf(app, incoming, origin, app.name), origin)
+  return reviseProposal(app, proposalId, redraft(app, incoming, proposal, origin), origin)
 }
 
 /** The system a move-in change brings in: the system's own folder, or the Library system duplicated */
@@ -160,7 +183,7 @@ export function addRolePairs(app: Repo, pairs: { app: string; incoming: string; 
   }
   const next: MoveOrigin = { ...origin, roles: 'done', pairs: [...origin.pairs, ...added],
     left: origin.left.filter(id => !added.some(pair => pair.app === id)), added: origin.added.filter(id => !added.some(pair => pair.incoming === id)) }
-  reviseProposal(app, proposal.id, draftOf(app, incoming, next, app.name), next)
+  reviseProposal(app, proposal.id, redraft(app, incoming, proposal, next), next)
   return { paired: added.map(pair => ({ app: pair.app, incoming: pair.incoming, reason: pair.reason })), skipped: pairs.length - added.length }
 }
 
@@ -207,7 +230,7 @@ export function proposeRenameEdits(app: Repo, pairId: string, edits: { path: str
   const varLeft = edits.some(edit => new RegExp(cssName(pair.app).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])').test(edit.after))
   if (left.elsewhere.length || varLeft) throw new Error('Not every use is renamed: ' + [...new Set([...left.elsewhere, ...(varLeft ? ['a line you edited'] : [])])].join(', ') + ' still name' + (left.elsewhere.length + Number(varLeft) === 1 ? 's ' : ' ') + pair.app + '. The pair stays on Keep.')
   const next: MoveOrigin = { ...origin, pairs: origin.pairs.map(item => item.app === pairId ? { ...item, agentEdits: [...byFile].map(([path, list]) => ({ path, edits: list.sort((a, b) => a.line - b.line) })), pick: 'use' as const, renaming: undefined } : item) }
-  reviseProposal(app, proposal.id, draftOf(app, incomingOf(origin.source), next, app.name), next)
+  reviseProposal(app, proposal.id, redraft(app, incomingOf(origin.source), proposal, next), next)
   return { renamed: pair.app + ' to ' + pair.incoming, files: [...byFile.keys()] }
 }
 

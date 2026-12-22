@@ -12,6 +12,7 @@ const root = mkdtempSync(join(tmpdir(), 'declar-one-line-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
 const store = await import('../server/store.ts')
 const standard = await import('../server/standard.ts')
+const merge = await import('../server/merge.ts')
 const { mergeLineEdits, declarations } = await import('../shared/css-writeback.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
 
@@ -93,4 +94,31 @@ test('A stylesheet as large as Primer’s is read in well under a second', () =>
   const start = performance.now()
   assert.equal(declarations(css, 'Light').length, 21000)
   assert.ok(performance.now() - start < 3000)
+})
+
+test('Setting pairs to Use or Keep keeps what was asked for in chat, its line and its title (test round 9, Vic: a green left the draft)', () => {
+  const css = ':root {\n  --ink: #111111;\n  --brand: #ff6600;\n  --radius: 0.5rem;\n}\nbody { color: var(--ink); background: var(--brand) }\n'
+  const repo = app(css, { ink: color('#111111'), brand: color('#ff6600'), radius: rem(0.5) })
+  const incoming = { version: 2, name: 'Other', description: '', components: {}, guidelines: {}, tokens: { ink: color('#222222'), 'text.main': color('#111111'), warn: color('#aabbcc') } } as never
+  const { id } = merge.draftMoveIn(repo, incoming, 'Other', { path: '/x/other' })
+  const find = () => store.proposalsOf(repo).find(item => item.id === id)!
+  const pairs = (find().origin as { pairs: { app: string }[] }).pairs.map(pair => pair.app)
+  // Untouched, the picks give the same draft there and back
+  const plain = JSON.stringify(find().changes)
+  if (pairs.length) { merge.pickMoveIn(repo, incoming, id, { pick: 'use' }); merge.pickMoveIn(repo, incoming, id, { pick: 'keep' }) }
+  assert.equal(JSON.stringify(find().changes), plain)
+  const green = store.draftProposal(repo, { title: 'Other with a green brand', rationale: 'r', changes: [{ kind: 'token', id: 'brand', value: color('#1f883d') }] }, 'Claude')
+  store.foldIntoDraft(repo, id, green.id, false, true)
+  const title = find().title
+  for (const pick of ['use', 'keep', 'use'] as const) {
+    merge.pickMoveIn(repo, incoming, id, { pick })
+    const brand = find().changes.find(change => change.kind === 'token' && change.id === 'brand')
+    assert.equal(((brand?.value as Token | undefined)?.value as { hex?: string })?.hex, '#1f883d', pick)
+    assert.equal(find().title, title)
+  }
+  const after = applied(repo, id)
+  assert.match(after, /--brand: #1f883d;/)
+  assert.match(after, /background: var\(--brand\)/)
+  if (pairs.includes('ink')) assert.match(after, /--ink: #222222;/)
+  assert.ok(pairs.includes('ink'), 'the fixture pairs ink: ' + pairs)
 })

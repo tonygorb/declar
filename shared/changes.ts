@@ -327,8 +327,11 @@ export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | '
   } catch { return undefined }
   const modes = modesOf(system)
   const m = mode && modes.includes(mode) ? mode : modes[0]
-  const moving = new Set(proposal.changes.filter(change => change.kind === 'token').map(change => change.id))
   const taken = proposal.origin?.kind === 'move-in' ? proposal.origin : reverted?.kind === 'move-in' ? reverted : undefined
+  // What a Library look only adds moves nothing the app draws: with every row on Keep, Primer's outline was drawn as the app's border
+  // (test round 9, Vic)
+  const adds = new Set(taken?.added)
+  const moving = new Set(proposal.changes.filter(change => change.kind === 'token' && !adds.has(change.id)).map(change => change.id))
   const renamed = new Map(taken?.pairs.filter(pair => pair.pick === 'use').map(pair => [pair.app, pair.incoming] as const))
   const look = (mode?: string) => ({ now: lookOf(before, mode, moving, renamed), after: lookOf(after, mode, moving, renamed) })
   const moves = ({ now, after }: { now: Look; after: Look }) => (Object.keys(lookNames) as (keyof Look)[]).some(role => String(now[role]) !== String(after[role]))

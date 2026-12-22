@@ -277,3 +277,10 @@ export function mergeLineEdits(older: { line: number; before: string; after: str
   const keep = (lines: string[]) => lines.filter(text => !said.has(nameOf(text) ?? text))
   return { ...newer, after: [...keep(a.above), ...b.above, line, ...keep(a.below), ...b.below].join('\n') }
 }
+
+/** An edit with another edit of its line taken out of it: a rename the picks may take back, under what a conversation changed there */
+export function withoutEdit<T extends { before: string; after: string }>(edit: T, other: { before: string; after: string }): T {
+  if (edit.after.includes(other.after)) return { ...edit, after: edit.after.replace(other.after, () => other.before) }
+  const words = (line: string) => line.split(/(\s+|["'`;])/), [was, x, y] = [words(edit.before), words(other.after), words(edit.after)]
+  return was.length === x.length && x.length === y.length ? { ...edit, after: y.map((word, i) => word === x[i] ? was[i] : word).join('') } : edit
+}

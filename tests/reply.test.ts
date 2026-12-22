@@ -79,3 +79,12 @@ test('a color chip keeps the punctuation it touches on its line', () => {
   assert.deepEqual(classed(tree, 'd-nw').map(text), ['(#f5f1f0),'])
   assert.deepEqual(classed(tree, 'd-hex').map(text), ['#f5f1f0', '#fff'])
 })
+
+test('Options stay buttons when Declar adds a line of its own under the reply, and that line names a few tokens, not twenty (test round 9, Vic)', async () => {
+  const { closingChoice, contrastLine } = await import('../server/composer.ts')
+  const line = contrastLine(Array.from({ length: 20 }, (_, i) => 'label.' + i))
+  assert.equal(line, 'To keep text readable on it, the draft also changes `label.0`, `label.1`, `label.2` and 17 more.')
+  const out = closingChoice('Still one change.\n\nOptions: Make green text darker | Leave it as is\n\n' + line)!
+  assert.equal(out.text, 'Still one change.\n\n' + line)
+  assert.deepEqual(out.next.map(step => step.label), ['Make green text darker', 'Leave it as is'])
+})

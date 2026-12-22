@@ -35,7 +35,8 @@ const runs = new Map<string, AbortController>()
 /** The reply's line for what D111's contrast fix added to a draft: the change and the words agree (card 20 Dec) */
 export function contrastLine(ids: string[]) {
   const names = ids.map(id => '`' + id + '`'), list = names.length < 3 ? names.join(' and ') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]
-  return 'To keep text readable on it, the draft also changes ' + list + '.'
+  // A system the size of Primer changes twenty at once: the change's page lists them all (test round 9, Vic: a wall of names)
+  return 'To keep text readable on it, the draft also changes ' + (ids.length > 5 ? names.slice(0, 3).join(', ') + ' and ' + (ids.length - 3) + ' more' : list) + '.'
 }
 
 export const shownSchema = z.array(z.object({ kind: z.enum(['figma', 'link', 'image', 'pdf']), name: z.string().min(1).max(300) })).min(1).max(20)
@@ -68,10 +69,11 @@ const inputSchema = z.object({
 const writing = 'Write in US English, for a narrow chat: lead with the answer and keep the whole reply under about 120 words unless the person asks for detail; keep paragraphs short, keep lists to one level, and put token, file and variable names in backticks. Never print the system file or raw JSON, and never name Declar’s tools: say what you did (searched, measured, drafted). When you end with a choice, give 2 or 3 short options on the last line as Options: first | second | third, the one you recommend first, and do not repeat them as prose. Never use Markdown tables: the conversation shows them as raw pipes. Give measurements as a short list or one sentence.'
 /** D067: the reply's last line "Options: a | b | c" as next-step buttons, the first recommended; the line leaves the text */
 export function closingChoice(text: string): { text: string; next: NonNullable<ChatMessage['next']> } | undefined {
-  const choice = /\n*Options:[ \t]*([^\n]+?)\s*$/.exec(text)
+  // Declar may add a line of its own under the reply (contrastLine): the options are read above it, not printed as words (Vic)
+  const choice = /(?:^|\n+)Options:[ \t]*([^\n]+?)[ \t]*(?=\n|$)(?![\s\S]*\nOptions:)/.exec(text)
   const labels = choice?.[1].split('|').map(label => label.trim().replace(/`/g, '').replace(/^["“]|["”.]$/g, '').slice(0, 60)).filter(Boolean).slice(0, 3) ?? []
   if (!choice || labels.length < 2) return undefined
-  return { text: text.slice(0, choice.index).trimEnd(), next: labels.map(label => ({ icon: 'arrow-right', label, action: 'ask:' + label })) }
+  return { text: [text.slice(0, choice.index).trimEnd(), text.slice(choice.index + choice[0].length).trim()].filter(Boolean).join('\n\n'), next: labels.map(label => ({ icon: 'arrow-right', label, action: 'ask:' + label })) }
 }
 export const systemInstructions = [
   'You are Declar’s design-system assistant. Work on the active design system.',

@@ -66,4 +66,8 @@ test('The Preview follows the names a Library look renamed, on the change and on
   const keep = { changes: [token('button.main', color('#1f883d'))], before: [null], origin: taken('keep') } as never
   assert.equal(previewOf(app, keep), undefined)
   assert.equal(previewOf(app, keep, false, undefined, undefined, true)?.after.primary, '#222222')
+  // What the look only adds never draws in the app's place (Vic: borders darkened with every row on Keep)
+  const adds = { changes: [token('outline', color('#000000')), token('surface', color('#000000'))], before: [null, null], origin: { ...taken('keep'), added: ['outline', 'surface'] } } as never
+  const still = previewOf({ ...app, tokens: { ...app.tokens, border: color('#eeeeee') } } as never, adds, false, undefined, undefined, true)
+  assert.deepEqual(still?.after, still?.now)
 })
