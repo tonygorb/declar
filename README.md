@@ -11,7 +11,7 @@ It runs on your computer and uses the agent you already have: Claude Code, Codex
 
 ## Quick start
 
-You need [Git](https://git-scm.com) and [Node](https://nodejs.org) 22.18 or later. In your app's folder (if it isn't a Git repo yet, run `git init` there first):
+You need [Git](https://git-scm.com) and [Node](https://nodejs.org) 24, or 22.19 or later. In your app's folder (if it isn't a Git repo yet, run `git init` there first):
 
 ```sh
 cd your-app
@@ -58,7 +58,7 @@ Add `> tokens.css` to save it as a file. The app's own export has every mode, an
 
 ## Beta
 
-Declar is built and tested on a Mac. It hasn't been tested on Windows or Linux yet. Expect rough edges, and please [open an issue](https://github.com/tonygorb/declar/issues) when something breaks or doesn't make sense. We aren't taking outside code yet; [CONTRIBUTING.md](CONTRIBUTING.md) says why. For a security problem, see [SECURITY.md](SECURITY.md).
+Declar is built and tested on a Mac. It should also run on Windows and Linux, but nobody has tried it on a real computer with either yet. Reading PDFs as references works only on a Mac for now. Expect rough edges, and please [open an issue](https://github.com/tonygorb/declar/issues) when something breaks or doesn't make sense. We aren't taking outside code yet; [CONTRIBUTING.md](CONTRIBUTING.md) says why. For a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 
