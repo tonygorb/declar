@@ -228,7 +228,7 @@ test('Claude Desktop: Connect merges Declar, by the declar script’s absolute p
     assert.equal(agents.agentsStatus(undefined, tools).agents.find(a => a.id === 'claude-desktop')!.state, 'off')
     // A read-only file: the same failure line as the others
     chmodSync(file, 0o444)
-    assert.throws(() => agents.connectAgent(undefined, 'claude-desktop', tools), { message: 'Couldn’t add Declar to ~/Library/Application Support/Claude/claude_desktop_config.json: the file is read-only.' })
+    assert.throws(() => agents.connectAgent(undefined, 'claude-desktop', tools), { message: 'Couldn’t add Declar to ' + file.replace(process.env.HOME!, '~') + ': the file is read-only.' })
   } finally { chmodSync(file, 0o644); rmSync(join(process.env.HOME!, 'Library'), { recursive: true, force: true }) }
 })
 
