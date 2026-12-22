@@ -292,8 +292,10 @@ function lookOf(system: System, mode?: string, moving?: Set<string>, renamed: Ma
   const keys = Object.keys(system.tokens)
   const names = [...[...renamed].filter(([was, now]) => !system.tokens[was] && system.tokens[now]).map(([was]) => was), ...keys]
   const found = (role: keyof Look) => {
-    const first = moving && names.find(k => moving.has(k) && lookNames[role].some(name => name.test(k.toLowerCase())))
-    const key = first ?? lookNames[role].map(name => names.find(k => name.test(k.toLowerCase()))).find(key => key)
+    // By how well the name fits, whether or not it moves: when everything moves (an undo of a whole look), primary comes before
+    // accent, whatever their order in the file (test round 9, Mina: a pale, unreadable button on her undo)
+    const best = (list: string[]) => lookNames[role].map(name => list.find(k => name.test(k.toLowerCase()))).find(key => key)
+    const key = (moving && best(names.filter(k => moving.has(k)))) ?? best(names)
     return key && !system.tokens[key] ? renamed.get(key) : key
   }
   const color = (key?: string) => key ? cssColor(system, key, mode) : undefined
@@ -339,7 +341,8 @@ export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | '
   const picked = look(m || undefined)
   const shown = moves(picked) ? picked : mode ? modes.some(other => moves(look(other))) ? picked : undefined : modes.map(look).find(moves)
   const drawn = shown ?? (always ? picked : undefined)
-  if (!drawn || !drawn.now.page || !drawn.now.ink) return undefined
+  // An undo of the change that brought the system in leaves none to draw: no After made of nothing (Mina)
+  if (!drawn || !drawn.now.page || !drawn.now.ink || !drawn.after.page || !drawn.after.ink) return undefined
   return { ...drawn, modes, mode: drawn === picked ? m : modes.find(other => moves(look(other))) }
 }
 

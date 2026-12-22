@@ -70,4 +70,10 @@ test('The Preview follows the names a Library look renamed, on the change and on
   const adds = { changes: [token('outline', color('#000000')), token('surface', color('#000000'))], before: [null, null], origin: { ...taken('keep'), added: ['outline', 'surface'] } } as never
   const still = previewOf({ ...app, tokens: { ...app.tokens, border: color('#eeeeee') } } as never, adds, false, undefined, undefined, true)
   assert.deepEqual(still?.after, still?.now)
+  // The undo of a whole look (Mina): primary before accent, whatever their order; and none when the undo leaves no system
+  const all = { ...app, tokens: { accent: color('#f1f1f1'), background: color('#ffffff'), foreground: color('#111111'), primary: color('#222222') } } as never
+  const other = { accent: '#eeeeee', background: '#fefefe', foreground: '#121212', primary: '#333333' }
+  const undo = (to: (id: keyof typeof other) => unknown) => ({ changes: (Object.keys(other) as (keyof typeof other)[]).map(id => token(id, to(id))), before: [null, null, null, null] }) as never
+  assert.equal(previewOf(all, undo(id => color(other[id])))?.now.primary, '#222222')
+  assert.equal(previewOf(all, undo(() => null)), undefined)
 })
