@@ -126,7 +126,7 @@ function written(old: string, token: Token, value: unknown, declared: (name: str
     // The token it points at isn't in the stylesheet (a palette color of a Library system): the line gets the color itself. It was
     // left as it was, so an applied deep blue stayed orange in the app while Declar said it shows it now (test round 9, Elif)
     const end = resolve?.(value.slice(1, -1))
-    return end === undefined || typeof end === 'string' ? undefined : written(/^var\(/.test(old.trim()) ? '#000000' : old, token, end)
+    return end === undefined || typeof end === 'string' ? undefined : written(/^var\(/.test(old.trim()) ? '#ffffff' : old, token, end)
   }
   if (/^var\(/.test(old.trim())) return undefined
   if (token.type === 'color' && value && typeof value === 'object') return colorLike(old, value as DtcgColor)

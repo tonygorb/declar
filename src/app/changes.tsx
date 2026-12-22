@@ -7,14 +7,14 @@ import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
-import { utility, type ColorRoles } from '../../shared/color-roles.ts'
+import { holdsExact, utility, type ColorRoles } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
 import type { System } from '../../shared/system.ts'
 import { request } from '../api.ts'
 import { diffRows, lineCount } from './check.tsx'
 import { Icon } from './icons.tsx'
-import { areaOf, authorName, plural, version, wroteNote } from './model.ts'
+import { areaOf, authorName, plural, version, writesNote, wroteNote } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
 import { ChangeBar, FloatBar, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
@@ -92,7 +92,7 @@ function LookSample({ look }: { look: Look }) {
   return <div className="lks" style={{ background: look.page, color: look.ink }}>
     <div className="lk-card" style={{ background: look.card, borderColor: line, borderRadius: r }}>
       <b>Your account</b><small style={{ color: look.muted }}>Change your plan or billing.</small>
-      <span className="lk-in" style={{ borderColor: line, borderRadius: r, color: look.muted, boxShadow: look.ring ? '0 0 0 2px ' + look.ring : undefined }}>name@example.com</span>
+      <span className="lk-in" style={{ borderColor: look.field ?? line, borderRadius: r, color: look.muted, boxShadow: look.ring ? '0 0 0 2px ' + look.ring : undefined }}>name@example.com</span>
       <span className="lk-acts"><span className="lk-b" style={{ background: look.primary ?? look.ink, color: look.onPrimary ?? look.page, borderRadius: r }}>Save changes</span>
         <span className="lk-b" style={{ borderColor: line, borderRadius: r }}>Cancel</span></span>
       {!!look.charts?.length && <span className="lk-ch">{look.charts.map((c, i) => <i key={i} style={{ background: c, height: [60, 90, 45, 75, 100, 55, 80, 65][i % 8] + '%', borderRadius: r === '0' ? 0 : 3 }} />)}</span>}
@@ -103,10 +103,11 @@ export function LookPreview({ workspace, proposal, applied, undone }: { workspac
   // The mode picked stays picked while the draft is revised or another change opens (test round 7, Nia)
   const [mode, pick] = useState(() => lookMode)
   const setMode = (m: string) => { lookMode = m; pick(m) }
-  const preview = useMemo(() => previewOf(workspace.system, proposal, applied, mode || undefined), [workspace.system, proposal, applied, mode])
+  const undid = proposal.revertOf ? workspace.proposals.find(p => p.id === proposal.revertOf)?.origin : undefined
+  const preview = useMemo(() => previewOf(workspace.system, proposal, applied, mode || undefined, undid), [workspace.system, proposal, applied, mode, undid])
   if (!preview) return null
   const [l1, l2] = undone ? ['Before', 'After'] : applied ? ['Before', 'Now'] : ['Now', 'After']
-  const shown = mode && preview.modes.includes(mode) ? mode : preview.modes[0] ?? ''
+  const shown = mode && preview.modes.includes(mode) ? mode : preview.mode ?? preview.modes[0] ?? ''
   return <div className="blk lkp"><div className="lkh"><h2 className="s">Preview<small>your system’s colors</small></h2>
     {preview.modes.length > 1 && <ModePick modes={preview.modes} mode={shown} setMode={setMode} />}</div>
     <div className="lkg"><div><div className="lkl">{l1}</div><LookSample look={preview.now} /></div><div><div className="lkl">{l2}</div><LookSample look={preview.after} /></div></div></div>
@@ -228,7 +229,7 @@ export const rowMode = (system: System, row: { token: string; mode: string }) =>
 function WriteBackTable({ files, applied, system }: { files: WriteBacks; applied?: boolean; system: System }) {
   const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
   return <div className="sptbl"><div className="h"><span>Line</span><span>Variable</span><span>Mode</span><span>{l1}</span><span>{l2}</span></div>
-    {files.flatMap(file => file.rows.map(row => <div key={file.path + row.line}><span className="n">{row.line}</span><span className="r" title={files.length > 1 ? file.path : undefined}>{row.variable}</span><span>{rowMode(system, row)}</span>
+    {files.flatMap(file => file.rows.map(row => <div key={file.path + row.line}><span className="n">{row.line}</span><span className="r" title={files.length > 1 ? file.path : undefined}>{row.variable}<small className="pm">{rowMode(system, row)}</small></span><span>{rowMode(system, row)}</span>
       <span className="o" title={row.now}><u>{row.now}</u></span><span title={row.after}><u>{row.after}</u></span></div>))}</div>
 }
 function WriteBackRows({ workspace, proposal, files }: { workspace: Workspace; proposal: Proposal; files: WriteBacks }) {
@@ -262,9 +263,10 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const o = proposal.origin as ColorRoles
   const sw = (css?: string) => <span className="sw" style={{ background: css }} />
   const code = proposal.changes.filter(c => c.kind === 'code')
-  const sheet = code[0], files = code.slice(1)
+  // A change that only points classes at tokens the stylesheet has edits no stylesheet
+  const sheet = /\.(css|scss|sass|less|pcss)$/.test(code[0]?.id ?? '') ? code[0] : undefined, files = code.filter(c => c !== sheet)
   const lines = sheet?.kind === 'code' && sheet.value ? sheet.value.edits.reduce((n, e) => n + e.after.split('\n').length - e.before.split('\n').length, 0) : 0
-  const classes = o.roles.reduce((n, r) => n + r.classes, 0)
+  const classes = o.roles.reduce((n, r) => n + r.classes, 0) + (o.merged ?? []).reduce((n, m) => n + m.classes, 0)
   const kept = o.kept ?? []
   // "version 2 · 32 colors" (sc-std-change): the version this change makes or made, and the colors the system holds with it
   const tracked = workspace?.proposals ?? []
@@ -282,9 +284,9 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const edits = shown?.kind === 'code' && shown.value ? shown.value.edits : []
   // The class as the code writes it: border-gray-300 on a border, no prefix when it is used as several (test round 9, Mo: the row
   // said text-gray-300 while the lines were borders)
-  const role = o.roles[0], prefixes = new Set(role ? others.flatMap(editsOf).flatMap(e => [...e.before.matchAll(new RegExp('(?<![\\w-])(' + utility + '-)' + role.value.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'g'))].map(m => m[1])) : [])
+  const role = o.roles[0] ?? (o.merged?.[0] && { value: o.merged[0].value, name: o.merged[0].into }), prefixes = new Set(role ? others.flatMap(editsOf).flatMap(e => [...e.before.matchAll(new RegExp('(?<![\\w-])(' + utility + '-)' + role.value.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'g'))].map(m => m[1])) : [])
   const prefix = prefixes.size === 1 ? [...prefixes][0] : ''
-  const swapped = role ? prefix + role.value + ' → ' + prefix + role.name : ''
+  const swapped = role ? prefix + role.value + ' → ' + prefix + role.name + (o.roles.length > 1 ? ' and ' + plural(o.roles.length - 1, 'more color') : '') : ''
   return <div className={cx('std', clean && 'clean')}>
     {!agent && <p className="cwhy"><Prose text={proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')} system={workspace?.system} /></p>}
     {o.roles.length > 0 && <><h2 className="ovs">{clean ? 'Colors' : 'New tokens'}<small>{o.roles.length}</small></h2>
@@ -295,11 +297,11 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
       {o.questions.length ? <div className="sl">{o.questions.map(q => <div className="q" key={q.value}><span className="nm">{q.css && sw(q.css)}<b>{q.value}</b></span><small>{q.text}</small></div>)}</div>
         : <div className="sl">{kept.map(k => <div key={k}><span className="nm"><b>{k}</b></span><small>stays a class</small><small className="u" /></div>)}</div>}</>}
     {o.stay.some(s => !kept.includes(s)) && <><h2 className="ovs">Stay classes<small>{o.stay.filter(s => !kept.includes(s)).length}</small></h2>
-      <p className="gnote">{o.stay.filter(s => !kept.includes(s)).join(', ')}. Each is used once or twice, in one place; Check lists them.</p></>}
+      <p className="gnote">{o.stay.filter(s => !kept.includes(s)).join(', ')}. Each is used once or twice, in one place.</p></>}
     {copies.length > 0 && <><h2 className="ovs">Copies merged<small>{plural(copies.reduce((n, c) => n + c.places, 0), 'place')}</small></h2>
       <div className="sl">{copies.map(c => <div key={c.title}><span className="nm"><Icon name="copy" size={14} /><b>{c.title}</b></span><small title={c.where + ' → ' + c.into}>{c.where} → {c.into}</small><small className="u">{plural(c.places, 'place')}</small></div>)}</div></>}
     {o.note && <div className="cnote"><p>{o.note}</p></div>}
-    <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(files.length + 2, 'file')}</small></h2>
+    <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(files.length + (sheet ? 2 : 1), 'file')}</small></h2>
     <FileRows rows={[
       // Its tokens are the rows above, so the system file's row doesn't open
       { key: '.declar/system.json', icon: 'file-code', name: '.declar/system.json', what: sysLine, unit: '+' + plural(o.roles.length + sizes.length, 'token') },
@@ -330,7 +332,7 @@ function FileRows({ rows }: { rows: { key: string; icon: string; name: string; w
  *  than one color, or a question, reads as Declar's own colors change. */
 export function ColorRolesAgent({ proposal, applied, modes, why }: { proposal: Proposal; applied: boolean; modes: string[]; why: ReactNode }) {
   const o = proposal.origin as ColorRoles
-  if (o.roles.length !== 1 || o.questions.length) return <>{why}<ColorRolesBody proposal={proposal} applied={applied} agent /></>
+  if (o.roles.length !== 1 || o.questions.length || o.merged?.length) return <>{why}<ColorRolesBody proposal={proposal} applied={applied} agent /></>
   const r = o.roles[0]
   const code = proposal.changes.filter(c => c.kind === 'code')
   const files = code.length - 1
@@ -373,7 +375,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const compact = useCompact()
   const repo = workspace.repo.id
   const applied = proposal.status === 'applied'
-  const v0 = applied && proposal.published?.state === 'open' ? versionOf(workspace.proposals, proposal.id) : undefined
+  const v0 = applied && proposal.published?.state === 'open' && !revertedBy(workspace.proposals, proposal) ? versionOf(workspace.proposals, proposal.id) : undefined
   // D129: an open pull request's line keeps the version, as sc-change-published-draft draws it
   const st = v0 ? { ...statusOf(workspace.proposals, proposal), label: statusOf(workspace.proposals, proposal).label + ' · version ' + v0 } : statusOf(workspace.proposals, proposal)
   // Undone by an applied revert: Reverted, a link to the revert, no second Revert; its stage reads Before and After (sc-change-reverted)
@@ -395,7 +397,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const copyLink = () => { if (!pr) return; copy(pr.url); setCopied(true); window.setTimeout(() => setCopied(false), 1200) }
   const linkActs = pr ? <><button className="d-btn" onClick={copyLink}><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy link'}</button>
     <a className="d-btn" href={pr.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a></> : null
-  const readyAct = pr?.draft && onReady ? <button className="d-btn primary" disabled={busy} onClick={() => run(() => onReady(pr.number))}><Icon name="git-pull-request" size={14} />Ready for review</button> : null
+  const readyAct = pr?.draft && onReady && !undone ? <button className="d-btn primary" disabled={busy} onClick={() => run(() => onReady(pr.number))}><Icon name="git-pull-request" size={14} />Ready for review</button> : null
   const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : second && !second.pick ? 'Choose one first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button></>
     // D129: an open pull request, draft or ready: Revert, Copy link, Open on GitHub, and Ready for review while it is a draft
     // (sc-change-published-draft, -ready; test round 6, R6-39: Ready for review lived only in the conversation)
@@ -432,18 +434,18 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const one = proposal.changes.length === 1 && proposal.changes[0].kind === 'token' && !proposal.before[0] ? proposal.changes[0] : undefined
   const added = (!reverts && !!newModeOf(proposal)) || (!!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': '))
   return <>
-    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={!undone && !stale ? wroteNote(proposal) : undefined} acts={acts} />
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={!undone && !stale ? (workspace.initialized ? wroteNote : writesNote)(proposal) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">
       {/* Under the actions that failed, not below a long list of tokens (journey sims round 2, Kai: Revert's error was off screen) */}
       {error && <p className="d-err" role="alert" style={{ marginBottom: 16 }}>{error}</p>}
       {stale && <StaleBanner onRedraft={onRedraft} />}
-      {second ? <SecondBody workspace={workspace} proposal={proposal} second={second} onPicked={onPicked} /> : proposal.origin?.kind === 'color-roles' && !proposal.revised?.summary ? <ColorRolesBody proposal={proposal} applied={applied} workspace={workspace} /> : <>
+      {second ? <SecondBody workspace={workspace} proposal={proposal} second={second} onPicked={onPicked} /> : proposal.origin?.kind === 'color-roles' && !proposal.revised?.summary && holdsExact(proposal) ? <ColorRolesBody proposal={proposal} applied={applied} workspace={workspace} /> : <>
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new
           mode's too, its row saying what it starts as a copy of (sc-change-new-mode) */}
-      {previewOf(workspace.system, proposal, applied) ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} undone={!!undone} />
+      {previewOf(workspace.system, proposal, applied, undefined, reverts?.origin) ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} undone={!!undone} />
         : stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} undone={!!undone} />}
       {!added && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
       {/* D131 (sc-change-revised-adds): what the last follow-up did to the draft, and Undo revision */}
@@ -575,7 +577,8 @@ export function ChangeCard({ workspace, proposal, onReview, onReject, onUndo, sh
       {preview && proposal.status === 'pending' ? <><Icon name="check" size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{preview}</span></> : measured ? <><Icon name={ok ? 'check' : reverted ? 'warning' : 'x-circle'} size={12} /><span style={{ whiteSpace: 'nowrap' }}>&nbsp;{ok ? measured.need + ' or more on every surface' : reverted ? 'Below ' + measured.need + ' again' : surfacesLine(measured.surfaces, measured.failing, measured.need)}</span></> : fixOf(proposal) || scaleOf(proposal) ? null : wrote && (workspace.system.modes?.length ?? 0) > 1 ? <span>{wroteModes.length === 1 ? (wroteModes[0] === 'Every mode' ? 'Every mode' : wroteModes[0] + ' only') : wroteModes.includes('Every mode') ? 'Every mode' : wroteModes.join(' and ')}</span> : <span>{touches(proposal)}</span>}
       <span className="sp" />
       {/* Out of date at Apply (sc-change-stale): the card says so, wherever the change is open */}
-      {proposal.status === 'pending' && note ? <span className="dim">{note}</span>
+      {/* An earlier take's card stays history once the change is decided: "Applied" sat under the green nobody applied (test round 9, Ben) */}
+      {note && (proposal.status === 'pending' || /^Replaced/.test(note)) ? <span className="dim">{note}</span>
         : proposal.status === 'pending' && proposal.base !== workspace.revision && proposal.base !== 'empty' ? <span className="d-status stale">Out of date</span>
         : proposal.status === 'pending' && !shown && !preview ? <><button className="d-btn quiet" onClick={onReject}>Reject</button><button className="d-btn primary" onClick={onReview}>Review</button></>
         : proposal.status === 'pending' ? <span className={cx('d-status', st.cls)}>{st.label}</span> : <button className={cx('d-status', st.cls)} onClick={onReview} style={{ background: 'none' }}>{st.label}</button>}

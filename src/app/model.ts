@@ -114,7 +114,7 @@ export function modesLine(system: System) {
 // example: the browser demo's Declar Starter (sc-demo-overview), "Example" where a repo shows its version and branch
 export function factsLine(workspace: Workspace, example = false) {
   const pending = workspace.proposals.filter(item => item.status === 'pending').length
-  return [...(example ? ['Example'] : ['Version ' + version(workspace), workspace.repo.branch]), modesLine(workspace.system), pending ? plural(pending, 'pending change') : ''].filter(Boolean).join(' · ')
+  return [...(example ? ['Example'] : [workspace.initialized ? 'Version ' + version(workspace) : 'No version yet', workspace.repo.branch]), modesLine(workspace.system), pending ? plural(pending, 'pending change') : ''].filter(Boolean).join(' · ')
 }
 
 export function css(system: System, key: string, mode?: string) {
@@ -268,6 +268,8 @@ export const isBreakpoint = (key: string) => /(^|[.\-_])breakpoints?([.\-_]|$)/i
 export const isCorner = (key: string) => /(^|[.-])(radius|radii|rounded|corner)|[a-z]Radius|^r\./i.test(key)
 
 /** D126 C1 (sc-d126-c1-applied): an applied, unpublished change says which of the app's files it wrote, or that it wrote none */
+/** D142, decided overnight 22 Dec: an import says what Apply writes before you press it (test round 9: six testers feared for their code) */
+export const writesNote = (proposal: Parameters<typeof wroteNote>[0]) => proposal.status === 'pending' && !proposal.changes.some(c => c.kind === 'code') ? 'Apply writes .declar/system.json. Your app’s code isn’t touched.' : wroteNote(proposal)
 export function wroteNote(proposal: { status: string; published?: unknown; changes: { kind: string; id: string }[]; writeBack?: { path: string }[] }) {
   if (proposal.status !== 'applied' || proposal.published) return undefined
   const files = [...new Set([...proposal.changes.filter(c => c.kind === 'code').map(c => c.id), ...(proposal.writeBack ?? []).map(f => f.path)])]

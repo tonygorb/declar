@@ -23,6 +23,10 @@ export function revisionAsk(text: string, references: string[] = []): RevisionAs
   const named = areaWords.filter(([, re]) => re.test(words)).map(([area]) => area)
   const keep = /\b(keep everything else|keep the rest|only|just)\b/.test(words)
   // A reference is named by its site's first word, as people say it ("Linear" for linear.app)
+  // One thing asked ("less Linear", "Linear's blue is too strong") holds the rest; a message that asks for several names a site as
+  // the look it wants, never as the only values that may change (test round 9, Jo: "one accent, Linear's indigo. The light grays
+  // calmer. Fix the contrast." was refused twice)
+  const asks = text.split(/[.!?](?:\s|$)|\n/).filter(part => part.trim().split(/\s+/).length > 2).length
   const found = references.flatMap(from => {
     const address = from.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')
     const name = address.split('.')[0]
@@ -30,13 +34,16 @@ export function revisionAsk(text: string, references: string[] = []): RevisionAs
     // The address as a whole token, dots included; the name only in "less X", "more X", "like X" or "X's"
     const whole = new RegExp('(?<![\\w.-])' + esc(address) + '(?![\\w-]|\\.\\w)', 'i')
     const phrased = new RegExp('\\b(?:less|more|like)\\s+(' + esc(name) + ')(?![\\w.-]|\\.\\w)|(?<![\\w.-])(' + esc(name) + ')[’\']s\\b', 'i')
-    const hit = text.match(whole) ?? text.match(phrased)
+    // "less X", "more X", "like X" and its address always hold the rest; "X's" only when that is the one thing asked
+    const by = text.match(phrased), hit = text.match(whole) ?? (asks > 1 && !by?.[1] ? null : by)
     if (!hit || name.length < 2) return []
     const said = hit[2] ?? hit[1] ?? hit[0]
     return [{ from, name: said.charAt(0).toUpperCase() + said.slice(1) }]
   })
   return {
-    ...(named.length && (keep || named.length === 1) ? { scope: named } : {}),
+    // One area named holds the rest only when it is all that was asked (test round 9, Leo: "one purple, readable buttons, and tighter
+    // corners" was held to the corners)
+    ...(named.length && (keep || named.length === 1 && asks <= 1) ? { scope: named } : {}),
     ...(found.length ? { references: found } : {}),
     merge: /\b(merge|combine|collapse|fewer|same as|consolidate)\b/.test(words)
   }

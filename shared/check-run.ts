@@ -41,10 +41,18 @@ export function* runCheckSteps(input: { system: System; code: Source[]; /** The 
   // Unused and duplicate tokens in the areas no step names
   if (!retrying) try { parts.push(check(system, code, { only: { areas: unsteppedAreas }, shadcn: input.shadcn })) } catch { /* nothing to show for them */ }
   const result = joinSteps(system, code, parts, failed.flatMap(f => f.areas))
-  // A contrast failure a pending change already fixes: the row says Review fix, and Declar says so
+  // A contrast failure a pending change already fixes: the row says Review fix, and Declar says so. Each change is checked once, for
+  // contrast only: checked again for every finding, a big system never finished
+  const left = new Map<string, Set<string> | undefined>()
+  const fixes = (p: Proposal, id: string) => {
+    if (!left.has(p.id)) left.set(p.id, (() => { try { return new Set(check(applyChanges(system, p.changes), code, { only: { areas: ['Contrast'] }, shadcn: input.shadcn }).findings.map(f => f.id)) } catch { return undefined } })())
+    const still = left.get(p.id)
+    return !!still && !still.has(id)
+  }
+  const pending = input.proposals.filter(p => p.status === 'pending' && p.changes.some(c => c.kind === 'token'))
   for (const finding of result.findings) {
     if (finding.kind !== 'contrast') continue
-    const fix = input.proposals.find(p => p.status === 'pending' && p.changes.some(c => c.kind === 'token') && (() => { try { return !check(applyChanges(system, p.changes), code, { shadcn: input.shadcn }).findings.some(g => g.id === finding.id) } catch { return false } })())
+    const fix = pending.find(p => fixes(p, finding.id))
     if (fix) finding.fixedBy = fix.id
   }
   // A finding a pending Fix all change fixes (D112): Review fix too

@@ -72,6 +72,36 @@ test('an outside agent drafts one color with its own title and reason, and keeps
   assert.deepEqual(made.stayClasses, ['red-500'])
 })
 
+test('two shades become one when the person asks: the class reads a token of another color, said in the title and why (test round 9, Dana and Theo)', () => {
+  const repo = app('merge')
+  const call = (data: object) => systemTool(repo, 'make_color_tokens', data, { author: 'Claude Code', origin: { kind: 'agent', agent: 'Claude Code', calls: [] } }) as { id: string }
+  assert.throws(() => call({ names: [{ value: 'orange-500', name: 'brand' }], merge: [{ value: 'red-500', into: 'brand' }] }), /give a title and a why/)
+  assert.throws(() => call({ title: 'T', why: 'W', merge: [{ value: 'red-500', into: 'nowhere' }] }), /isn’t a color token/)
+  const { id } = call({ title: 'Red reads the brand', why: 'You asked for one color.', names: [{ value: 'orange-500', name: 'brand' }], merge: [{ value: 'red-500', into: 'brand' }] })
+  const proposal = store.workspace(repo).proposals.find(p => p.id === id)!
+  const after = proposal.changes.flatMap(c => c.kind === 'code' && c.value ? c.value.edits.map(e => e.after) : []).join('\n')
+  assert.ok(!/red-500|orange-500/.test(after) && /-brand\b/.test(after), after)
+  assert.deepEqual((proposal.origin as { merged?: unknown }).merged, [{ value: 'red-500', into: 'brand', classes: 1 }])
+})
+
+test('a class pointed at a token only the system holds brings the token into the stylesheet, with its Tailwind name (test round 9, Leo and Ines: pages lost their color)', () => {
+  const repo = app('look')
+  const color = (hex: string) => ({ colorSpace: 'srgb', components: [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) })
+  const look = store.draftProposal(repo, { title: 'Look', rationale: 'R.', changes: [{ kind: 'modes', id: 'modes', value: ['Light', 'Dark'] }, { kind: 'token', id: 'action.primary', value: { type: 'color', value: color('#533afd'), modes: { Dark: color('#8a7bff') }, description: '' } }] }, 'Declar')
+  store.decideProposal(repo, look.id, 'apply')
+  const { id } = systemTool(repo, 'make_color_tokens', { title: 'Orange reads the look', why: 'You asked for the look on your pages.', merge: [{ value: 'orange-500', into: 'action.primary' }] }, { author: 'Claude Code', origin: { kind: 'agent', agent: 'Claude Code', calls: [] } }) as { id: string }
+  const sheet = store.workspace(repo).proposals.find(p => p.id === id)!.changes.find(c => c.kind === 'code' && c.id === 'app/globals.css')
+  const lines = sheet?.kind === 'code' ? sheet.value!.edits.flatMap(e => e.after.split('\n')).map(l => l.trim()) : []
+  assert.ok(lines.includes('--action-primary: #533afd;') && lines.includes('--action-primary: #8a7bff;') && lines.includes('--color-action-primary: var(--action-primary);'), lines.join('|'))
+})
+
+test('a hover keeps its own color: two shades of one button never become one token (test round 9, Gus and Theo)', async () => {
+  const { hoverLost } = await import('../shared/color-roles.ts')
+  assert.equal(hoverLost('className="bg-orange-600 hover:bg-orange-700"', 'className="bg-brand hover:bg-brand"'), 'bg-brand')
+  assert.equal(hoverLost('className="bg-orange-600 hover:bg-orange-700"', 'className="bg-brand hover:bg-brand-strong"'), undefined)
+  assert.equal(hoverLost('className="bg-red-500 hover:bg-red-500"', 'className="bg-danger hover:bg-danger"'), undefined, 'the same before too')
+})
+
 test('an agent searching finds a value no token holds, as code-only with its part, uses and files (D118 agent entry)', () => {
   const repo = app('search')
   const found = systemTool(repo, 'search_system', { query: 'orange' }, { author: 'Claude Code', origin: { kind: 'agent', agent: 'Claude Code', calls: [] } }) as { codeOnly?: { id: string; part: string; state: string; uses: number; usedIn: string[] }[] }

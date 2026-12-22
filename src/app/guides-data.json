@@ -88,7 +88,7 @@
      "icon": "robot",
      "color": "#52525B",
      "title": "Connect an outside agent",
-     "line": "Claude Code, Codex or Grok Build search, read and draft through Declar"
+     "line": "Your own agent searches, reads and drafts through Declar"
     }
    ]
   ]
@@ -372,7 +372,7 @@
    ]
   },
   "Connect an outside agent": {
-   "lead": "Let Claude Code, Codex or Grok Build search, read and draft through Declar.",
+   "lead": "Let Claude Code, Codex or another agent search, read and draft through Declar.",
    "steps": [
     {
      "title": "Open Outside agents",

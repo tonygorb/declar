@@ -3,7 +3,7 @@
 // "Done in 7s · see what I did" when it ends, change cards under the answer, one plain sentence when it fails.
 import { earlierDay } from './dates.ts'
 export { earlierDay }
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import type { Proposal, System } from '../../shared/system.ts'
 import { Linked, Reply } from './reply.tsx'
@@ -152,6 +152,7 @@ function statusLine(activity?: string) {
   if (/export_system/.test(tool)) return 'Preparing an export'
   if (/propose_token_import/.test(tool)) return 'Previewing the import'
   if (/propose_change/.test(tool)) return 'Drafting a change'
+  if (/run_check|Running Check/.test(tool)) return 'Running Check'
   if (/measure_contrast|Measuring contrast/.test(tool)) return 'Measuring contrast'
   if (/Searching the design system/.test(tool)) return 'Searching the system'
   if (/Reading an approved entry/.test(tool)) return 'Reading the system'
@@ -313,7 +314,12 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
 }
 
 // Chips sit above what you type: entries you attached (up to 15). Two show; the rest fold into +N.
-export function Composer({ state, connections, placeholder, attached, setAttached, focusKey, onFiles, noAgent, onAgent, onAgentAsk, onMention, capped, onCapped }: {
+/** Unsent words, by project, for as long as the page is open */
+const typed = new Map<string, string>()
+/** Where the cursor was when the box went away with the turn of a phone, so typing goes on (test round 9, Noa) */
+let left: { box: string; at: [number, number]; when: number } | undefined
+export function Composer({ state, connections, placeholder, attached, setAttached, focusKey, onFiles, noAgent, onAgent, onAgentAsk, onMention, capped, onCapped, box }: {
+  /** Whose words the box holds: the project's id */ box?: string
   noAgent?: boolean; onAgent?: (id: Provider) => void  // D068: the agent question was skipped; sending asks for one first
   /** sc-blank-overview-agent-ask: with no agent, your message goes in the conversation and Declar asks which agent to use */
   onAgentAsk?: (text: string, chips: string[], images: NonNullable<Attached['image']>[]) => void
@@ -324,8 +330,20 @@ export function Composer({ state, connections, placeholder, attached, setAttache
   /** Mention: the @ entry picker (Search), which attaches what you pick */ onMention?: () => void
   /** An add went past the cap (D101): the warning tray says so until one is removed */ capped?: boolean; onCapped?: (capped: boolean) => void
 }) {
-  const [text, setText] = useState('')
+  // What you typed stays while the box goes away: the phone's Page tab, a phone that turns or folds, another project and back (test
+  // round 9, Yuki)
+  const [text, keep] = useState(() => typed.get(box ?? '') ?? '')
+  const setText = (value: string) => { keep(value); if (value) typed.set(box ?? '', value); else typed.delete(box ?? '') }
   const area = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const field = area.current
+    const was = left && left.box === (box ?? '') && Date.now() - left.when < 1500 ? left : undefined
+    left = undefined
+    // The conversation may open a frame after the box is there: a hidden field takes no focus, so it is tried until it does
+    const back = (tries: number) => { if (!field?.isConnected) return; field.focus({ preventScroll: true }); if (document.activeElement === field) field.setSelectionRange(...was!.at); else if (tries) setTimeout(back, 40, tries - 1) }
+    if (was) back(15)
+    return () => { if (field && document.activeElement === field) left = { box: box ?? '', at: [field.selectionStart, field.selectionEnd], when: Date.now() } }
+  }, [])
   const picker = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
   useEffect(() => { if (focusKey) area.current?.focus() }, [focusKey])

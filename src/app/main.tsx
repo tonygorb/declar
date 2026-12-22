@@ -295,6 +295,14 @@ function App() {
   const account = boot ? { name: profile.name || (gh?.account ? '@' + gh.account : ''), photo: profile.photo || gh?.avatar } : undefined
   const compact = useCompact()
   const folded = useFolded()
+  // A phone that turns or unfolds keeps what you were looking at: the conversation stays open, the page stays the page (test round
+  // 9, Yuki: turning closed the chat, folding a change's page landed in the conversation)
+  const shape = useRef(compact)
+  useEffect(() => {
+    if (shape.current === compact) return
+    shape.current = compact
+    if (compact) setPhoneTab(convOpen ? 'conv' : 'page'); else if (folded) setConvOpen(phoneTab === 'conv')
+  }, [compact])
   // The rail's conversation button shows a dot when Declar has said something new while the conversation is folded away (design: Rail, D041)
   const said = conversation.list.reduce((n, t) => n + t.messages.length, 0) + (workspace?.proposals.length ?? 0)
   const [saidSeen, setSaidSeen] = useState<Record<string, number>>({})
@@ -317,12 +325,21 @@ function App() {
   // (journey sims round 1, S4)
   const captureScreens = async () => {
     const first = !imports.run
+    if (first) cameFrom.current = conversation.thread?.id
     await imports.again(undefined)
     if (first && folded) { captureOpened.current = true; setConvOpen(true); setPhoneTab('conv') }
   }
   // Opened only for its question, the conversation folds away again once the capture ends, so the screens it took show
   // (journey sims round 2: at 1024 it stayed over the Screens grid)
   const captureOpened = useRef(false)
+  // The capture asks in a conversation of its own; the one you were in comes back when it ends (test round 9, five testers thought
+  // theirs was gone)
+  const cameFrom = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!cameFrom.current || !imports.run || !['done', 'stopped', 'failed'].includes(imports.run.status)) return
+    if (conversation.thread?.id === imports.run.thread) conversation.open(cameFrom.current)
+    cameFrom.current = undefined
+  }, [imports.run?.status])
   useEffect(() => {
     if (!captureOpened.current || !imports.run || !['done', 'stopped', 'failed'].includes(imports.run.status)) return
     captureOpened.current = false; setConvOpen(false); setPhoneTab('page')
@@ -700,6 +717,7 @@ function App() {
         else if (action === 'fix-all') void checker.fixAll().then(change => { if (change) review(change.id) }, e => toast((e as Error).message))
         else if (action === 'findings') go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' })
         else if (action === 'check') askCheck()
+        else if (action === 'outside-agents') go({ page: 'settings', tab: 'outside-agents' })
         // Add tokens on a blank system: Color › Tokens with Add token open (sc-add-token), since there are no rows yet
         else if (action === 'add-token:color') void ready().then(() => { go({ page: 'project', id: workspace.repo.id, area: 'color', view: 'tokens' }); areaUi.setDialog('add-token:color') })
         // sc-review-big: the app's styles changed since the last capture, so the system may be behind its code (D091: merges)
@@ -750,7 +768,7 @@ function App() {
           </>
           : <Thread state={startRun && start?.repo === workspace.repo.id ? { ...conversation, thread: undefined, last: undefined, busy: true, run: startRun } : ending === 'question' ? quiet(conversation) : conversation} failed={failedLine ? { line: failedLine, retry: tryAgain } : undefined} workspace={workspace} shown={entry?.id} opener={startRun && start?.repo === workspace.repo.id ? undefined : first} onReview={review} onReject={id => void rejectInChat(id)} onUndo={id => void undo(id)} extra={extras} system={(d => d ? draftWorkspace(workspace, d).system : undefined)(draftOf(workspace))} onToken={onEntry} />}
         </Conversation>
-        <Composer noAgent={profile.noAgent && !isPublic} onAgent={setProvider} onAgentAsk={isPublic ? undefined : (text, chips, images) => { setAgentAsk({ repo: workspace.repo.id, text, chips, images }); setPhoneTab('conv') }} state={isPublic ? { ...conversation, send: demoSend } : blank && !workspace.initialized && !conversation.thread ? { ...conversation, send: describeSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : conversation.reasonFor ? 'What was wrong? Optional' : ending === 'question' ? 'Answer Declar' : asksBack ? 'Or type your answer' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus}
+        <Composer key={workspace.repo.id} box={workspace.repo.id} noAgent={profile.noAgent && !isPublic} onAgent={setProvider} onAgentAsk={isPublic ? undefined : (text, chips, images) => { setAgentAsk({ repo: workspace.repo.id, text, chips, images }); setPhoneTab('conv') }} state={isPublic ? { ...conversation, send: demoSend } : blank && !workspace.initialized && !conversation.thread ? { ...conversation, send: describeSend } : importing ? { ...conversation, busy: true, stop: () => void imports.stop() } : fileRun ? { ...conversation, busy: true, stop: () => { files.finish(); void reject(fileRun.proposal.id) } } : conversation} onFiles={found => files.open(found, workspace.repo)} connections={isPublic ? undefined : connections} placeholder={lib ? 'Ask about ' + lib.name : conversation.reasonFor ? 'What was wrong? Optional' : ending === 'question' ? 'Answer Declar' : asksBack ? 'Or type your answer' : ending === 'failed' || figmaFailed?.repo === workspace.repo.id ? 'Ask a follow-up' : blank ? 'Describe the look you want' : conversation.thread?.messages.length ? 'Ask a follow-up' : 'Ask, or describe a change'} attached={attached} setAttached={setAttached} focusKey={focus}
           onMention={() => setOverlay('search')} capped={capped} onCapped={setCapped} />
       </>
       // An app's Preview is its Screens (sc-area-menu-app): an old link to Preview opens Screens
@@ -780,7 +798,7 @@ function App() {
       else if (area === 'preview') page = <>{bar}<PreviewPage system={workspace.system} compact={compact} id={workspace.repo.id} /></>
       else if (area === 'screens') page = <>{bar}{route.view ? <ScreenPage workspace={workspace} state={imports} id={route.view} checks={checker.label} onRedo={redo} redoing={redoing === route.view}
         onFix={async ids => { let last = ''; for (const id of ids) last = (await checker.fix(id)).id; if (last) review(last) }} /> : <ScreensPage workspace={workspace} state={imports} checks={checker.label} onImport={() => openCode(workspace.repo)}
-          onAnswer={folded && !convOpen ? () => { if (imports.run) conversation.open(imports.run.thread); captureOpened.current = true; setConvOpen(true); setPhoneTab('conv') } : undefined}
+          onAnswer={folded && !convOpen ? () => { if (imports.run) conversation.open(imports.run.recapture?.thread ?? imports.run.thread); captureOpened.current = true; setConvOpen(true); setPhoneTab('conv') } : undefined}
           onAgain={behind => { setOverlay(o => o === 'code-import' ? '' : o); // The import's own conversation stays as it was: with it open, Capture again opens its own
             // Capture from "Your app changed" says so in the conversation open, the import's own too (sc-review-changed)
             if (!imports.run) return captureScreens()
@@ -789,7 +807,7 @@ function App() {
       else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /><FloatBar checks={checker.label} /></>
       else if (entry?.origin?.kind === 'agent' || (entry?.origin?.kind === 'color-roles' && !!entry.origin.calls)) page = <>{bar}<AgentDraft workspace={workspace} proposal={entry} onDecide={decide(entry.id)} checks={checker.label} onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} /></>
-      else if (entry && isCodeChange(entry) && entry.origin?.kind !== 'check' && entry.origin?.kind !== 'color-roles') page = <>{bar}<CodeChange key={entry.id} workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label} /></>
+      else if (entry && isCodeChange(entry) && entry.origin?.kind !== 'check' && entry.origin?.kind !== 'color-roles') page = <>{bar}<CodeChange key={entry.id} workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} checks={checker.label} /></>
       else if (area === 'overview' && lib) page = <>{bar}<PageHead title={workspace.system.name} line={libraryLine(lib)}
         acts={compact ? undefined : <a className="d-btn quiet" href={lib.source} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Source</a>} />
         <div className="body"><Overview workspace={workspace} onReview={review} grid shown={(['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity'] as Area[]).filter(a => n[a])} /></div></>

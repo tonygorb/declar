@@ -8,7 +8,7 @@ import type { GithubSetup } from '../../server/gh.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Brand, Icon } from './icons.tsx'
-import { plural } from './model.ts'
+import { plural, version } from './model.ts'
 import { codeLine, cx, Dialog, Popover } from './shell.tsx'
 import { Banner } from './states.tsx'
 import { changesApi } from './changes.tsx'
@@ -109,7 +109,7 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
     lead = <div className="repo"><span className="oi"><Icon name="git-pull-request" size={18} /></span><div><b>#{preview.open!.number} {preview.open!.title}</b><small>Open · {preview.slug} · into {preview.base}</small></div></div>
     // sc-publish-update: lines asked for in the pull request go into its description; the code may not change at all
     const lines = preview.notes?.length ?? 0, gains = lines === 1 ? 'one line' : plural(lines, 'line')
-    note = <div className="pnote">{files.length ? 'This updates the open pull request. It gains ' + plural(files.length, 'changed file') + (lines ? ', and its description gains ' + gains : '') + '.' : lines ? 'This updates the open pull request. Its description gains ' + gains + '; the code doesn’t change.' : 'The open pull request already has everything applied here.'}</div>
+    note = <div className="pnote">{files.length ? 'This updates the open pull request: ' + plural(files.length, 'file') + (files.length === 1 ? ' changes' : ' change') + (lines ? ', and its description gains ' + gains : '') + '.' : lines ? 'This updates the open pull request. Its description gains ' + gains + '; the code doesn’t change.' : 'The open pull request already has everything applied here.'}</div>
     action = <button className="d-btn primary" disabled={busy || (!files.length && !lines)} aria-busy={busy || undefined} onClick={() => void go()}>{busy && <span className="spn" />}{'Update #' + preview.open!.number}</button>
   } else {
     const behind = preview.behind > 0
@@ -129,7 +129,7 @@ export function PublishDialog({ workspace, thread, close, done, onRedraft }: { w
   }
   return <Dialog title="Publish to GitHub" icon="git-pull-request" close={close} width={520} lede="Opens a draft pull request: your change, waiting for review. Your main code changes only when you merge it.">
     {lead}{note}{banner}
-    {preview && !update && files.length > 0 && <label className="pttl"><small>Title</small><input value={title} onChange={e => setTitle(e.target.value)} maxLength={200} aria-label="Pull request title" /></label>}
+    {preview && !update && files.length > 0 && <label className="pttl"><small>Title</small><input autoFocus={matchMedia('(pointer: fine)').matches} value={title} onChange={e => setTitle(e.target.value)} maxLength={200} aria-label="Pull request title" /></label>}
     {preview && (files.length > 0 || (update && !!preview.notes?.length)
       ? <><div className="dlab">{update ? 'What changes' : plural(files.length, 'file')}</div><div className="pfl">{update && !!preview.notes?.length && <NotesRow notes={preview.notes} />}<FileRows files={files} /></div></>
       : !b && !update && <div className="pnote">There’s nothing to publish: apply a change first.</div>)}
@@ -165,7 +165,7 @@ function NewRepo({ workspace, preview, thread, close, done, reload }: { workspac
       <span className="oi"><Icon name={icon} size={18} /></span><div><b>{title}</b><small>{line}</small></div><span className="rd" /></button>
   return <Dialog title="Publish to GitHub" icon="git-pull-request" close={close} width={520}
     lede={preview.newRepo!.app ? workspace.repo.name + ' has no GitHub remote yet. Declar creates the repo with your GitHub sign-in, pushes main, then opens the pull request.'
-      : workspace.repo.name + ' isn’t on GitHub yet. Declar creates the repo with your GitHub sign-in, then pushes version 1.'}>
+      : workspace.repo.name + ' isn’t on GitHub yet. Declar creates the repo with your GitHub sign-in, then pushes version ' + version(workspace) + '.'}>
     <div className="dlab">New repository</div>
     {editing ? <div className="repo nrepo" style={{ position: 'relative' }}><span className="oi"><Brand name="github" size={18} /></span>
       <button className={cx('d-btn on-window', menu && 'is-press')} aria-label="Owner" aria-expanded={menu} onClick={() => setMenu(!menu)}>{owner}<Icon name="caret-down" size={12} /></button>

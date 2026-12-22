@@ -78,7 +78,7 @@ try {
     const report = replies.at(-1)
     expect(/I drafted one change to clean it up\. Nothing on your screens moves\./.test(report?.text ?? ''), at('sc-clean-report: the report ends the import’s conversation: ' + JSON.stringify(report?.text?.slice(0, 160))))
     expect(!replies.some(m => /Applied, as version 1\./.test(m.text)), at('sc-clean-report: the report takes the Applied reply’s place'))
-    expect(JSON.stringify(report?.next?.map(n => n.label)) === JSON.stringify(['Review the cleanup', 'See findings']) || JSON.stringify(report?.next?.map(n => n.label)) === JSON.stringify(['Review the cleanup']), at('sc-clean-report: Review the cleanup is the reply’s button: ' + JSON.stringify(report?.next?.map(n => n.label))))
+    expect(JSON.stringify(report?.next?.map(n => n.label)) === JSON.stringify(['Review the cleanup', 'See findings', 'Use it in Claude Code']) || JSON.stringify(report?.next?.map(n => n.label)) === JSON.stringify(['Review the cleanup', 'Use it in Claude Code']), at('sc-clean-report: Review the cleanup is the reply’s button: ' + JSON.stringify(report?.next?.map(n => n.label))))
     const ws = await get(url, '/api/workspace/' + id)
     const clean = ws.proposals.find(p => p.status === 'pending' && p.origin?.kind === 'color-roles')
     expect(clean?.title === 'Clean up shop-' + width, at('the cleanup is one pending change titled Clean up <app>: ' + JSON.stringify(clean?.title)))

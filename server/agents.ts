@@ -348,6 +348,13 @@ function specOf(repo: Repo | undefined, id: AgentId, app?: string) {
     how: 'Adds Declar to ~/.codex/config.toml', manual: command, step: { kind: 'run', command: 'codex mcp add declar -- ' + typed + ' mcp', file: '~/.codex/config.toml' } as Step }
 }
 
+/** D136 (sc-clean-report-connect), decided overnight 22 Dec: after the first import, the reply's last step sets Declar up in the agent
+ *  the person already codes with. Never again once any outside agent is set up */
+export function useItStep(provider: string) {
+  const name = ({ claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', grok: 'Grok Build' } as Record<string, string>)[provider]
+  const set = agentIds.some(id => { try { return specOf(undefined, id).configured } catch { return false } })
+  return name && !set ? [{ icon: 'plugs-connected', label: 'Use it in ' + name, action: 'outside-agents' }] : []
+}
 export function agentsStatus(repo: Repo | undefined, toolNames: string[], app?: string): AgentsStatus {
   const command = commandState()
   // Global (D106): an agent's last call in any project on this Mac; Connect an app: this system's own calls

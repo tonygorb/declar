@@ -25,7 +25,7 @@ import type { ChatMessage, Repo, Thread } from '../shared/workspace.ts'
 import { jsTokenPackages, readJsTokens, type JsRead } from './js-tokens.ts'
 import { aliasChains, pagePath, withAliases } from './capture.ts'
 import { componentDoc } from './props.ts'
-import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startApp, viewport, type Marks, type Probe, type Running } from './capture.ts'
+import { browser, captureDir, devScript, devScripts, heldPort, installPackages, managerOf, notInstalled, routes, runningApp, shoot, startOwn, viewport, type Marks, type Probe, type Running } from './capture.ts'
 import { baselineFile, baselineFindings, headCommit, nameOf, readReview, reviewOf, sinceCapture } from './review.ts'
 import { changePrompt, changesSince, changeText, crop, diffBox, readPng, readSaid, type Compare, type Said } from './compare.ts'
 import { textTurn } from './composer.ts'
@@ -349,7 +349,7 @@ export type ImportRun = {
   /** Pages added by address (Add screen, D104): kept in the list, so Capture again captures them too, as Percy's list of pages */ added?: { path: string; name: string }[]
   /** Pages taken off Screens (sc-app-screen-menu): Capture again leaves them out; Undo puts their captures back */ removed?: { path: string; captures: Capture[]; added?: { path: string; name: string } }[]
   /** A JavaScript tokens package to read once the install the card asks for has run (D097) */ pending?: string
-  captures: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; /** D124: the import is applied and the code writes its styles by hand: Declar's agent cleans it up next (sc-clean-report) */ cleanup?: 'due' | 'started'; questions: Question[]; changes: Change[]; summary: string; /** What the summary says, written out again when read */ facts?: SummaryFacts
+  captures: Capture[]; /** The screens there were when Capture again began: back in place when it captures none */ held?: Capture[]; proposal?: string; /** The type scale drafted after the import was applied (answer "Make a type scale now") */ typeScale?: string; /** D124: the import is applied and the code writes its styles by hand: Declar's agent cleans it up next (sc-clean-report) */ cleanup?: 'due' | 'started'; questions: Question[]; changes: Change[]; summary: string; /** What the summary says, written out again when read */ facts?: SummaryFacts
   source: { file: string; kind: Read['kind']; tokens: number; colors: number; modes: string[]; /** Every file read, when there was more than one, and the file each token came from */ files?: string[]; from?: Record<string, string> }
 }
 const runFile = 'import.json'
@@ -473,8 +473,18 @@ function summaryFacts(best: Read, result: ReturnType<typeof importTokens>, impor
   return { kind: best.kind, ...(best.leftOut ? { leftOut: best.leftOut } : {}), ...(best.js ? { source: best.js.name, used: best.js.used } : {}), colors, other: tokens.length - colors, modes: result.modes ?? [], matching: imported.matching, replaced: imported.replaced.length, moded: imported.moded.length, newModes: imported.newModes, clashes: imported.clashes.length, added: imported.added.length, kept: importCounts(imported.changes).kept, questions: questions.length, tokens: tokens.length }
 }
 
+/** Capture again sets the screens aside, and brings them back when it takes none: a capture that failed left Screens empty (test
+ *  round 9: Ben and Yuki lost four each) */
+const hold = (run: ImportRun) => { if (run.captures.some(item => item.status === 'done')) run.held = run.captures; run.captures = [] }
+const putBack = (run: ImportRun) => {
+  const none = !run.captures.some(item => item.status === 'done') && !!run.held
+  if (none) run.captures = run.held!
+  delete run.held
+  return none
+}
 function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
   run.status = status
+  const why = run.steps.findLast(step => step.bad)?.value, back = putBack(run)
   // Screens skipped or taken from an address: the package never got installed, so nothing came from it
   if (run.pending && !run.summary) run.summary = 'Nothing came in from ' + run.pending + ': it isn’t installed yet.'
   run.finished = new Date().toISOString()
@@ -485,7 +495,8 @@ function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
     const done = run.captures.filter(capture => capture.status === 'done'), names = [...new Set(done.map(capture => capture.name.replace(/, (Dark|Light)$/, '')))]
     // A page that answered with an HTTP error was captured, but what shows is the error, so the line says so (journey sims round 2)
     const errors = [...new Set(done.filter(capture => capture.marks?.http).map(capture => capture.name.replace(/, (Dark|Light)$/, '') + ' (' + capture.marks!.http + ')'))]
-    run.summary = run.steps.some(step => step.text === 'Skipped screens') ? 'Screens skipped. Capture them from Preview or Screens when you’re ready.'
+    run.summary = run.steps.some(step => step.text === 'Skipped screens') ? 'Screens skipped. Capture them from Screens when you’re ready.'
+      : back ? 'I couldn’t capture your app this time' + (why ? ': ' + why : '') + '. The screens from before are still here.'
       : !done.length ? 'No pages were captured.'
       : 'Captured ' + names.length + ' page' + (names.length === 1 ? '' : 's') + ': ' + names.join(', ') + '. Screens shows them now.' + (errors.length ? ' ' + errors.join(', ') + (errors.length === 1 ? ' shows' : ' show') + ' an error page, not its design.' : '')
     return save(repo, run)
@@ -605,6 +616,7 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
     active.delete(repo.id)
     current.steps.push({ text: command, value: error.message, bad: true })
     // The time beside Declar's name stops where it stopped to ask (sc-adopt-wont-start: "22s"), not while you decide
+    if (current.held) current.captures = current.held
     current.status = 'wont-start'; current.ask = 'url'; current.error = error.message; current.finished = new Date().toISOString()
     if (error.output) current.output = error.output.trim().split('\n').slice(-60).join('\n')
     if (dev && notInstalled(repo)) current.install = dev.manager + ' install'; else delete current.install
@@ -620,7 +632,7 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
     return true
   }, error => { failed(install, error); return false })
   void installed().then(ok => { if (ok) void runningApp(repo).then(found => found ? already(found, 'Found the app already running') : start(), () => start()) })
-  const start = () => startApp(repo, dev!, abort.signal).then(app => {
+  const start = () => startOwn(repo, dev!, abort.signal).then(app => {
     const job = active.get(repo.id)
     if (!job || abort.signal.aborted) { app.stop(); return }
     job.app = app
@@ -632,8 +644,8 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
     return capture(repo, abort.signal)
   }, async error => {
     // The port was taken: when what holds it answers, it's most likely this app, started before
-    const held = await heldPort((error as Error).message)
-    if (held) return already(held, 'Found the app already running')
+    const held = await heldPort(repo, (error as Error).message)
+    if (held && 'url' in held) return already(held.url, 'Found the app already running')
     failed(dev!.command, error as Error)
   })
   return run
@@ -704,7 +716,10 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
     // Capture again ends on one line in the conversation open when it began: how many screens, and how many look different
     if (!only && run.recapture && !signal.aborted) {
       const looks = run.captures.filter(c => { if (c.status !== 'done' || !c.file) return false; const was = run.recapture!.before[c.path + '\n' + c.mode]; return was !== undefined && was !== pixelsOf(join(dir, c.file)) }).length
-      run.recapture.line = 'Captured ' + plural(done, 'screen') + ' again · ' + (looks ? looks + (looks === 1 ? ' looks' : ' look') + ' different' : 'none changed')
+      const why = run.steps.findLast(step => step.bad)?.value
+      run.recapture.line = !done ? 'I couldn’t capture your app this time' + (why ? ': ' + why : '') + '. The screens from before are still here.'
+        : !Object.keys(run.recapture.before).length ? 'Captured ' + plural(done, 'screen')
+        : 'Captured ' + plural(done, 'screen') + ' again · ' + (looks ? looks + (looks === 1 ? ' looks' : ' look') + ' different' : 'none changed')
       const thread = threads(repo).find(item => item.id === run.recapture!.thread)
       // Once screens have a review state (D103), "different" is against each screen's approved baseline, and a capture that
       // began from "Your app changed" says so, with the first screen to review (sc-review-changed)
@@ -715,7 +730,7 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
       await compareScreens(repo, changed, thread?.provider ?? getSettings().profile.provider)
       run.captures = importRun(repo)!.captures
       let message: ChatMessage = { role: 'assistant', text: run.recapture.line, proposals: [] }
-      if (Object.keys(review.states).length) {
+      if (done && Object.keys(review.states).length) {
         const names = changed.map(c => c.name)
         const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]
         // The result only, with "Review <screen>": the commits and the why stay on the compare page (design answer 14 Dec 09:20, a)
@@ -839,7 +854,7 @@ export function retryCapture(repo: Repo, id: string) {
   save(repo, { ...current, status: 'capturing', ...(current.finished ? { started: new Date(Date.now() - took).toISOString() } : {}) })
   const dev = devScript(repo, run.script)
   const started = run.steps.some(step => step.text.startsWith('Started '))
-  if (started && dev) void startApp(repo, dev, abort.signal).then(app => {
+  if (started && dev) void startOwn(repo, dev, abort.signal).then(app => {
     active.get(repo.id)!.app = app
     save(repo, { ...importRun(repo)!, url: app.url })
     return capture(repo, abort.signal, id)
@@ -914,13 +929,13 @@ export function captureAgain(repo: Repo, open?: string, fromBehind?: boolean, me
   // Capture from "Your app changed" (sc-review-changed) adds its line to the conversation open, the import's own included
   if (open === run.thread && !fromBehind) {
     delete run.recapture
-    run.captures = []
+    hold(run)
     run.steps = run.steps.filter(step => !/^(Started|Captured|Couldn’t capture|Skipped|Stopped)/.test(step.text) && !step.bad)
     run.status = 'asking'
     run.ask = started || !run.url ? 'run' : 'url'
     save(repo, run)
     if (started && run.trusted && devScript(repo, run.script)) return answerImport(repo, { choice: 'run' })
-    if (run.url) return answerImport(repo, { choice: 'url', url: run.url })
+    if (!started && run.url) return answerImport(repo, { choice: 'url', url: run.url })
     return run
   }
   // The conversation open now gets the line at the end; with none open, Capture again opens its own
@@ -941,7 +956,7 @@ export function captureAgain(repo: Repo, open?: string, fromBehind?: boolean, me
   delete run.afterMerge
   run.started = run.recapture.started
   delete run.finished
-  run.captures = []
+  hold(run)
   run.steps = run.steps.filter(step => !/^(Started|Captured|Couldn’t capture|Skipped|Stopped|Found the app|Installed)/.test(step.text) && !step.bad)
   run.status = 'asking'
   run.ask = started || !run.url ? 'run' : 'url'
@@ -949,7 +964,8 @@ export function captureAgain(repo: Repo, open?: string, fromBehind?: boolean, me
   // Pressed again with "Don't ask again for this project" left off, Declar asks before it runs the app, as Screens says it does
   // (test round 9, Maya and Elif). A merge or "Your app changed" still goes on with the answer it has
   if (started && (run.trusted || fromBehind || merged) && devScript(repo, run.script)) return answerImport(repo, { choice: 'run' })
-  if (run.url) return answerImport(repo, { choice: 'url', url: run.url })
+  // An address you gave is opened again; an app Declar started is asked about, never looked for where it no longer runs
+  if (!started && run.url) return answerImport(repo, { choice: 'url', url: run.url })
   return run
 }
 

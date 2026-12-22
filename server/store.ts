@@ -365,7 +365,7 @@ function stylesheets(repo: Repo) {
 }
 const count = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
 /** Each token's end value once the change is applied, for a line that can't point at the token's own target */
-const resolver = (system: System, changes: Change[]): Resolve => {
+export const resolver = (system: System, changes: Change[]): Resolve => {
   const tokens = { ...system.tokens }
   for (const change of changes) if (change.kind === 'token') { if (change.value) tokens[change.id] = change.value as Token; else delete tokens[change.id] }
   return (key, mode) => { try { return resolveToken(tokens, key, mode).value } catch { return undefined } }
@@ -712,7 +712,9 @@ export function addToDraft(draft: Proposal, newer: Proposal, keepTitle = false):
   }
   const whole = !missed && !removed.length
   return {
-    title: !keepTitle && whole && newer.title ? newer.title : draft.title,
+    // The agent names the whole change as it now stands, so its title shows; tokens made from classes name only their part (R7-13;
+    // test round 9, Elif and Ravi: "now titled …" and the title never changed)
+    title: !keepTitle && newer.title && (whole || newer.origin?.kind !== 'color-roles') ? newer.title : draft.title,
     // The latest take describes the whole change (the agent is told so), so the page never stacks explanations that disagree (test
     // round 9, Priya: five of them). Tokens made from classes add their own words: that tool only knows its part
     rationale: whole || newer.origin?.kind !== 'color-roles' ? newer.rationale : draft.rationale.trimEnd() + '\n\n' + newer.rationale,
@@ -829,13 +831,21 @@ export function draftRevert(repo: Repo, id: string, author: string) {
   if (open) return open
   // Undone already: nothing left to revert (sc-change-reverted; journey sims round 5, Maya reverted one change twice)
   if (proposals(repo).some(p => p.revertOf === id && p.status === 'applied')) throw new Error('This change was already reverted.')
-  const draft = draftProposal(repo, revertDraft(item), author)
+  let draft: Proposal
+  try { draft = draftProposal(repo, revertDraft(item), author) } catch (error) {
+    // A later change that touched the same place comes first; saying which one is the way out (test round 9, Kai: Revert did nothing)
+    const touched = new Set(item.changes.map(change => change.kind + ':' + change.id)), at = (p: Proposal) => p.decided ?? p.created
+    const later = proposals(repo).filter(p => p.status === 'applied' && p.id !== id && at(p) > at(item) && !proposals(repo).some(r => r.revertOf === p.id && r.status === 'applied') && !p.revertOf && p.changes.some(change => touched.has(change.kind + ':' + change.id)))
+      .sort((a, b) => at(b).localeCompare(at(a)))[0]
+    throw later ? new Error('“' + later.title + '” came after this and changed the same place. Revert that one first, then this.') : error
+  }
   const revert = updateProposalAny(repo, draft.id, next => ({ ...next, revertOf: id }))
   // The conversation that drafted the change gets the record: what was asked, and the opposite change as a card
   const thread = threads(repo).find(t => t.messages.some(m => m.proposals?.includes(id)))
   if (thread) {
     const rows = describe(readSystem(repo).system, revert).filter(row => row.kind !== 'code')
-    const text = 'Drafted the opposite change' + (rows.length ? ': ' + rows.slice(0, 3).map(row => row.name + ', ' + row.what).join('; ') + (rows.length > 3 ? '; and ' + (rows.length - 3) + ' more on its page' : '') : '') + '. It waits for your review like any other.'
+    const names = rows.map(row => row.name)
+    const text = 'Drafted the opposite change' + (names.length ? ' for ' + (names.length > 3 ? names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more' : names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0]) : '') + '. It waits for your review like any other.'
     saveThread(repo, { ...thread, messages: [...thread.messages.map(m => m.next ? { ...m, next: undefined } : m), { role: 'user', text: 'Revert “' + item.title + '”.' }, { role: 'assistant', text, proposals: [revert.id] }] })
   }
   return revert

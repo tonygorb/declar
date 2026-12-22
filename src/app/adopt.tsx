@@ -14,7 +14,7 @@ import './adopt.css'
 import './review.css'
 import { ChangeCard, earlierDay } from './conversation.tsx'
 import { Icon } from './icons.tsx'
-import { css, duration, plural, totalsAfter, wroteNote } from './model.ts'
+import { css, duration, plural, totalsAfter, writesNote } from './model.ts'
 import { href } from './route.ts'
 import { ChangeBar, Dialog, FloatBar, Mark, PageHead, Popover, cx, toast, useCompact, useDiscard } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
@@ -324,6 +324,8 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAns
   const [approving, setApproving] = useState(false)
   const repo = workspace.repo.id
   if (run === undefined) return <div className="body" />
+  const shot = (run?.captures ?? []).flatMap(c => c.status === 'done' && c.at ? [c.at] : []).sort().at(-1)
+  const newer = shot ? workspace.proposals.filter(p => p.status === 'applied' && (p.decided ?? '') > shot && p.changes.some(c => c.kind === 'code')).sort((a, b) => (b.decided ?? '').localeCompare(a.decided ?? ''))[0] : undefined
   const states = state.review?.states ?? {}
   const reviewed = Object.keys(states).length > 0 || !!state.review?.known
   // D103: once screens carry review states, the filters are the states, and In review comes first (sc-review-changed)
@@ -353,6 +355,9 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAns
       {since && !waiting && !busy(run) && <div className="behind"><Icon name="git-commit" size={16} /><span>Your app changed since the last capture</span>
         <small title={since.commits[0] ? since.commits[0].short + ' ' + since.commits[0].subject : undefined}>{plural(since.count, 'commit')}{since.commits[0] ? ' · ' + since.commits[0].short + ' ' + since.commits[0].subject : ''}</small><span className="sp" />
         <button className="d-btn primary" onClick={() => void onAgain(true)}>Capture</button></div>}
+      {/* The same row when a change applied here is newer than the pictures (test round 9, six testers: old colors shown as if current) */}
+      {!since && newer && !waiting && !busy(run) && <div className="behind"><Icon name="git-commit" size={16} /><span>Your app changed since the last capture</span>
+        <small title={newer.title}>{newer.title}</small><span className="sp" /><button className="d-btn primary" onClick={() => void onAgain()}>Capture</button></div>}
       {/* sc-review-big (D104): more than one screen waits, so one row approves them all; no percentage threshold */}
       {waits > 1 && !waiting && !busy(run) && <div className="behind many"><Icon name="stack" size={16} /><div className="tx"><b>Most of your app changed</b>
         <small>Approve all keeps the new captures as the baseline{goneCount ? ' and removes the ' + goneCount + ' not found' : ''}.</small></div><span className="sp" />
@@ -364,7 +369,7 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAns
         // While it waits for your answer or for the app: the first run's quiet stage, not an empty tile grid (rejections 23:55)
         : asking ? <WorkStage still sources={[<Icon key="app" name="app-window" size={22} />]} line={run.status === 'asking' ? 'Waiting for your answer' : 'Your app didn’t start'} meta={<>Then Declar opens each page of your app and captures it{run.status === 'asking' && onAnswer && <><br /><button className="d-btn on-window" style={{ marginTop: 12 }} onClick={onAnswer}>Answer Declar</button></>}</>} pills={[]} />
         : waiting && !run.captures.length ? <div className="sgrid">{[0, 1, 2, 3].map(i => <div className="sitem" key={i}><div className="tile wait"><div className="ph" /></div><div className="meta"><b>&nbsp;</b></div></div>)}</div>
-        : !run.captures.length ? <div className="d-empty"><Icon name="app-window" /><span>{run.steps.some(s => s.text === 'Skipped screens') ? (run.source?.file ? 'Screens were skipped for this import.' : 'The capture was skipped.') : 'No pages were captured.'}</span><span className="sp" /><button className="d-btn on-window" onClick={() => void onAgain()}>Capture again</button></div>
+        : !run.captures.length ? <div className="d-empty"><Icon name="app-window" /><span>{run.steps.some(s => s.text === 'Skipped screens') ? (run.source?.file ? 'Screens were skipped for this import.' : 'The capture was skipped.') : 'No pages were captured.'}</span><span className="sp" /><button className="d-btn on-window" onClick={() => void onAgain()}>{run.steps.some(s => s.text === 'Skipped screens') ? 'Capture screens' : 'Capture again'}</button></div>
         // Nothing to show under a search or a filter: the app's Empty, as Tokens and Components (design answer 14 Dec 08:50)
         : !items.length && query ? <Empty icon="magnifying-glass" text={'No screens match “' + query + '”.'} action="Clear" onAction={() => setQuery('')} />
         : !items.length && stateOf[filter] ? <Empty icon="app-window" text={{ 'In review': 'No screens in review.', Approved: 'No approved screens.', Rejected: 'No rejected screens.' }[filter]!} action="Show all" onAction={() => setFilter('All')} />
@@ -426,7 +431,8 @@ export function ScreenPage({ workspace, state, id, checks, onFix, onRedo, redoin
       <button className="d-ib" aria-label={'More for ' + item.name} aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="dots-three" /></button>
       {menu && <Popover className="d-menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', width: 220, zIndex: 5, textAlign: 'left' }} close={() => setMenu(false)}>
         <button className="it" disabled={busy(run)} onClick={() => { setMenu(false); void state.retry(item.id) }}><Icon name="arrow-counter-clockwise" /><span>Capture again</span></button>
-        {run.url && <a className="it" href={new URL(item.path, run.url).href} target="_blank" rel="noreferrer" onClick={() => setMenu(false)}><Icon name="arrow-square-out" /><span>Open in browser</span></a>}
+        {/* An app Declar started stops with the capture, so its address opens nothing (test round 9, Ada) */}
+        {run.url && !run.steps.some(step => step.text.startsWith('Started ')) && <a className="it" href={new URL(item.path, run.url).href} target="_blank" rel="noreferrer" onClick={() => setMenu(false)}><Icon name="arrow-square-out" /><span>Open in browser</span></a>}
         <div className="sep" />
         <button className="it danger" onClick={() => void remove()}><Icon name="trash" /><span>Remove from Screens</span></button>
       </Popover>}
@@ -606,7 +612,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
   const pair = modes.filter(m => /light/i.test(m) && modes.includes(m.replace(/light/i, k => k[0] === 'L' ? 'Dark' : 'dark'))).sort((a, b) => a.length - b.length)[0]
   const shown = modes.length < 2 ? [0] : pair ? [modes.indexOf(pair), modes.indexOf(pair.replace(/light/i, k => k[0] === 'L' ? 'Dark' : 'dark'))] : [0, 1]
   if (js) return <>
-    <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={wroteNote(proposal)} acts={acts || undefined} />
+    <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={writesNote(proposal)} acts={acts || undefined} />
     <div className="body">
       <div className="sum"><div><b>{jsTotal.toLocaleString('en-US')}</b><small>{jsTotal === 1 ? 'token' : 'tokens'}</small></div><div><b>{jsColors.toLocaleString('en-US')}</b><small>{jsColors === 1 ? 'color' : 'colors'}</small></div>
         <div><b>{Math.max(1, modes.length)}</b><small>{modes.length > 1 ? 'modes' : 'mode'}</small></div><div><b>{(jsTotal - jsColors).toLocaleString('en-US')}</b><small>other tokens</small></div></div>
@@ -623,7 +629,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
     {compact && acts && <ChangeBar>{acts}</ChangeBar>}
   </>
   return <>
-    <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={wroteNote(proposal)} acts={acts || undefined} />
+    <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={writesNote(proposal)} acts={acts || undefined} />
     <div className="body">
       <div className="sum">
         <div><b>{c.changedColors || c.modeColors ? c.newColors + c.changedColors + c.modeColors : totals.colors}{detail.source.kind === 'css' && c.distinctColors > 0 && <s>{c.distinctColors} distinct</s>}</b><small>{c.changedColors || c.modeColors ? [plural(c.newColors, 'new color'), c.changedColors ? c.changedColors + ' changed' : '', c.modeColors ? c.modeColors + ' ' + (c.modeColors === 1 ? 'gets ' : 'get ') + modeValue(detail.newModes) : ''].filter(Boolean).join(', ') : 'color tokens'}</small></div>

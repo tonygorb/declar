@@ -1,6 +1,7 @@
 // First run (design flow "First run", tools/more.py first_launch): a welcome that asks nothing, then one conversation with
 // four questions (your name, agent, repo, how to start; #199, D057) and the result as area cards. Modeled on Surf's walked onboarding.
 import { here, lastPart, onMac, shortPath, terminal } from '../../shared/platform.ts'
+import { previewColors, previewRoles } from './preview-roles.ts'
 import { Chips, PlusMenu, ShownItems, imageTypes, importAccept, isImage, readImage, useAddFilesKey, type Attached } from './composer-parts.tsx'
 import { fileImportApi, uploads, type Summary, type Upload } from './figma.tsx'
 import { orPdfs, pdfAccept, figmaLinkLine, isFigmaLink, isPdf, linkReference, pdfReference, refusedLine } from './references.tsx'
@@ -376,6 +377,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
       return
     }
     if (asking && text.trim()) { const brief = text.trim(); setText(''); return void onEnd('code', repo!.repo, { brief }).catch(e => { setText(brief); setError((e as Error).message) }) }
+    // "Use the styles already in my app's code" is Import from code, not a look to draft (test round 9, Theo)
+    if (ways && repo && scan?.file && /\b(import|use|read|bring( in)?|keep|start (from|with))\b.*\b(code|styles?|css|stylesheet)\b/i.test(text) && /\b(my|the|this|existing|already|current)\b/i.test(text)) { setText(''); return void begin('code') }
     if (ways && text.trim()) { const brief = text.trim(); setText(''); return describe(brief) }
     const value = text.trim(); if (!value) return
     setText('')
@@ -392,7 +395,8 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
         : { text: value, kind: 'unknown' })).catch(() => setTyped({ text: value, kind: 'unknown' }))
     }
     // ~ is the home folder: the server expands it
-    else if (step === 1) void openRepo(value)
+    // The name on a card above opens that app (test round 9, Theo: "e2e-app" was refused under a card called e2e-app)
+    else if (step === 1) void openRepo((repos ?? []).find(r => r.name.toLowerCase() === value.toLowerCase())?.path ?? value)
   }
 
   const ready = engines.filter(e => connections?.[e.id]?.state === 'ready')
@@ -597,6 +601,8 @@ function Result({ busy, result, scan, name, onOpen }: { busy: boolean; result?: 
   const radii = tokensIn(system, 'radius').map(([key]) => px(system, key)).filter((v): v is number => v !== undefined).sort((a, b) => a - b).filter((v, i, all) => all.indexOf(v) === i).slice(0, 3)
   const shadows = tokensIn(system, 'elevation').map(([key]) => css(system, key)).filter(Boolean).slice(0, 3)
   const comps = Object.keys(system.components).length
+  // The sample button in the app's own main color: it was always blue under "drawn from its own values" (test round 9, five testers)
+  const button = previewColors(system, previewRoles(system), undefined, false)
   const card = (key: string, spec: ReactNode, title: string, sub: string, none?: boolean) => <div className="frk" key={key}><div className={cx('t', none && 'none')}>{spec}</div><b>{title}</b><small>{sub}</small></div>
   // sc-first-run-done, -many, -light, -little: the colors read (every value, each theme's too), the other themes, and the colors
   // grouped into tokens with their aliases, all counted from the system the change makes
@@ -620,7 +626,7 @@ function Result({ busy, result, scan, name, onOpen }: { busy: boolean; result?: 
     { key: 'elevation', count: tokensIn(system, 'elevation').length, title: 'Elevation', spec: <span style={{ display: 'flex', gap: 16 }}>{shadows.map((v, i) => <i key={i} style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--page)', boxShadow: v }} />)}</span> },
     { key: 'motion', count: tokensIn(system, 'motion').length, title: 'Motion', spec: <span className="ove"><Icon name="wave-sine" size={22} /></span> },
     // An import that finds none shows the faded None yet
-    comps ? { key: 'components', count: comps, title: 'Components', unit: 'component', spec: <span className="cbt"><span className="b1">Save changes</span><span className="b2">Cancel</span></span> }
+    comps ? { key: 'components', count: comps, title: 'Components', unit: 'component', spec: <span className="cbt"><span className="b1" style={{ background: button.primary, color: button.on }}>Save changes</span><span className="b2">Cancel</span></span> }
       : { key: 'components', count: 1, title: 'Components', unit: 'component', line: 'None yet', none: true, spec: <span className="cbt ghost"><span className="g1" /><span className="g2" /></span> }
   ].filter(area => area.count)
   const sum = Object.keys(system.tokens).length

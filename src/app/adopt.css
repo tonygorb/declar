@@ -32,6 +32,8 @@ a.sitem { display: block; color: inherit; }
   .d .phone .pt.imp .tr, .d .phone .pt.imp .gh { grid-template-columns: var(--cols); gap: 12px; }
   .d .sptbl > div { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); }
   .d .sptbl > div > :nth-child(1), .d .sptbl > div > :nth-child(3) { display: none; }
+  /* The Mode column is hidden here, so each line says its mode under its name (test round 9, Nia: --primary twice, no Light or Dark) */
+  .d .sptbl .r .pm { display: block; }
   .d .ckf { flex-wrap: wrap; row-gap: 8px; }
 }
 .pt.scroll, .sptbl { overflow-x: auto; }
@@ -92,3 +94,5 @@ a.sitem { display: block; color: inherit; }
 .d .ws-line.ws-say.still > span { animation: none; background: none; color: var(--ink); }
 .d .ws-line.ws-say.still > span.in { animation: d-fade var(--dur-fast) var(--ease) both; }
 .d .ws-line.ws-say.still > span.out { animation: d-fade-out var(--dur-fast) var(--ease) both; }
+
+.sptbl .pm { display: none; font: var(--type-label); color: var(--ink-3); }

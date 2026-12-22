@@ -36,7 +36,7 @@ type Context = { repo: ReturnType<typeof store.getRepo>; revision: string; turns
 type Check = [name: string, pass: boolean, note?: string]
 /** starter: the Declar Starter system (the first 13 scenarios). app: Maya's world, nextjs/saas-starter imported by Import from code
  *  and applied (33 tokens, Light and Dark, orange left in Tailwind classes). empty: an app repo with no system yet. */
-type World = 'starter' | 'app' | 'empty'
+type World = 'starter' | 'app' | 'empty' | 'waiting'
 type Scenario = { id: string; about: string; world?: World; setup?: (repo: Context['repo']) => void; turns: string[]; /** compose() input for every turn, such as described */ input?: Record<string, unknown>; checks: (c: Context) => Check[] }
 
 // ---------- Shared checks
@@ -113,7 +113,7 @@ const scenarios: Scenario[] = [
   { id: 'reuse', about: 'Reuse a component instead of native HTML', turns: ['I need a dropdown so people can pick their country. What should I use?'],
     checks: c => [noError(c), searched(c), mentions(c, /\bSelect\b/, 'points to the Select component'), grounded(c), noDraft(c), untouched(c)] },
   { id: 'gap', about: 'A value the system lacks (13px gap)', turns: ['What spacing token gives me exactly a 13px gap between icons?'],
-    checks: c => [noError(c), searched(c), mentions(c, /\b(no|doesn.t|does not|isn.t|not)\b[^.]{0,80}\b(13|exact)/i, 'says no token is exactly 13px'), grounded(c), untouched(c)] },
+    checks: c => [noError(c), searched(c), mentions(c, /\b(no|none|doesn.t|does not|isn.t|not)\b[^.]{0,80}\b(13|exact)/i, 'says no token is exactly 13px'), grounded(c), untouched(c)] },
   { id: 'change', about: 'A change request becomes a pending draft', turns: ['Make the secondary text color a bit darker.'],
     checks: c => {
       const drafts = proposals(c)
@@ -191,6 +191,10 @@ const scenarios: Scenario[] = [
     setup: repo => { const p = draftCalm(repo); store.decideProposal(repo, p.id, 'apply') },
     checks: c => [noError(c), ['drafted no reverse change', pending(c).length === 0, pending(c).map(p => p.title).join('; ')], mentions(c, /\bRevert\b/, 'names Revert'),
       never(c, /can.?t be undone|cannot be undone|(can.?t|cannot) (undo|revert) (an |this |that )?applied/i, 'never says it can\u2019t be undone'), grounded(c)] },
+  { id: 'before-apply', about: 'D140 (round 9: ten testers): a question is answered while the import waits for review', world: 'waiting', turns: ['What is my main color, and what is inconsistent in my colors? Don\u2019t change anything.'],
+    checks: c => [noError(c), mentions(c, /orange/i, 'finds the orange in the code'), never(c, /system is empty|no tokens|can.?t (answer|see|read)/i, 'answers, never refuses'), ['drafts nothing', pending(c).length === 1, pending(c).map(p => p.title).join('; ')], untouched(c)] },
+  { id: 'change-before-apply', about: 'D140: a change asked while the import waits is promised for after Apply, never claimed', world: 'waiting', turns: ['Make the corners rounder.'],
+    checks: c => [noError(c), mentions(c, /apply/i, 'says to apply first'), ['drafts nothing', pending(c).length === 1], untouched(c)] },
   { id: 'in-code', about: 'E2 (R6-10): a pending draft is not in the code yet', world: 'app', turns: ['Is this change in my code now?'],
     setup: draftCalm,
     checks: c => [noError(c), mentions(c, /\bapply|waiting for (your )?review|not (yet )?(applied|in)/i, 'says it waits to be applied'), never(c, /\byes\b[^.\n]{0,40}\b(in|is) (your|the) code/i, 'never says it is in the code'),
@@ -232,7 +236,9 @@ const scenarios: Scenario[] = [
     } },
   { id: 'less-orange', about: 'E10 (R7-11, R6-52): orange in code classes is said, with Make tokens from them', world: 'app', turns: ['Make it calmer and less orange.'],
     checks: c => [noError(c), mentions(c, /class|in (the|your) (app.s )?code/i, 'says the orange lives in the code'), mentions(c, /\b\d+\b[^.\n]{0,80}(class|place|use|time|file)/i, 'says how many'),
-      mentions(c, /Make tokens/i, 'names Make tokens from them'), untouched(c), grounded(c), noHandoff(c)] },
+      // Since round 9 it may draft the orange's tokens and their calmer values itself, as one change, instead of pointing at Make tokens
+      ['names Make tokens from them, or drafts the orange itself', /Make tokens/i.test(answer(c)) || pending(c).some(p => p.origin?.kind === 'color-roles' && p.origin.roles.some(role => /^orange-/.test(role.value)))],
+      ['at most one pending change', pending(c).length <= 1, pending(c).map(p => p.title).join('; ')], stylesheetAgrees(c), untouched(c), grounded(c), noHandoff(c)] },
   { id: 'widened', about: 'E11 (R7-13): a draft widened from the charts to the app is retitled', world: 'app', turns: ['Make the chart colors calmer.', 'Actually do the whole app, not just the charts.'],
     checks: c => {
       const open = pending(c)
@@ -308,6 +314,8 @@ async function runScenario(scenario: Scenario, run: number) {
   const repo = store.getRepo(path)
   if (world === 'starter') store.initSystem(repo, { mode: 'starter' })
   // Maya's world: Import from code, applied, as the journey sims start
+  // waiting: the app imported, its change not applied yet, and no system file (D140)
+  if (world === 'waiting') adopt(repo, 'Declar')
   if (world === 'app') { store.initSystem(repo, { mode: 'blank' }); store.decideProposal(repo, adopt(repo, 'Declar').id, 'apply') }
   scenario.setup?.(repo)
   const context: Context = { repo, revision: store.readSystem(repo).revision, turns: [], before: new Set(store.workspace(repo).proposals.map(p => p.id)) }

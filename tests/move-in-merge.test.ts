@@ -48,6 +48,15 @@ test('a CSS-only app: Import from code first, inside the one change; pairs start
   assert.ok(!ids.some(id => id.startsWith('code:')), 'Keep edits no code')
 })
 
+test('Use brings the value with the name, into the stylesheet, in its notation and in every mode (test round 9, Kai and Ines)', () => {
+  const repo = app('look', ':root {\n  --ink: 240 5.9% 10%;\n  --surface-canvas: #FFFFFF;\n}\n.dark {\n  --ink: 0 0% 98%;\n  --surface-canvas: #0A0A0A;\n}\nbody { background: var(--surface-canvas); color: hsl(var(--ink)); }\n')
+  const theirs = { ...(incoming as unknown as { tokens: object }), tokens: { ...(incoming as unknown as { tokens: Record<string, object> }).tokens, ink: { type: 'color', value: '{leaf}', modes: { Dark: hex('#00FF00') }, description: '' }, leaf: { type: 'color', value: hex('#1F8736'), description: '' } } } as never
+  const { id } = merge.draftMoveIn(repo, theirs, 'my-system', { path: '/x/my-system' })
+  const used = merge.pickMoveIn(repo, theirs, id, { pair: 'ink', pick: 'use' })
+  const code = used.changes.find(c => c.kind === 'code')
+  assert.deepEqual(code?.kind === 'code' && code.value!.edits.map(e => [e.line, e.after]), [[2, '  --ink: 133.3 62.7% 32.5%;'], [6, '  --ink: 120 100% 50%;']])
+})
+
 test('Use renames the token and edits every CSS variable use in the same change', () => {
   const repo = store.getRepo(join(root, 'shop'))
   const pending = store.proposalsOf(repo).find(p => p.status === 'pending')!

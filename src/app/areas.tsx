@@ -298,6 +298,10 @@ function ColorOverview(p: AreaProps) {
   const timer = useRef<number>(0)
   const grab = (key: string, text: string) => { copy(text); setCopied(key); clearTimeout(timer.current); timer.current = window.setTimeout(() => setCopied(''), 1200) }
   const swatch = ([key, token]: Entry) => {
+    // A mode whose value couldn't be read has no color to show: it drew the first mode's, a brand that isn't there (test round 9, Rosa)
+    const missing = keptModesOf(system, key)?.modes, gone = (m: string) => !!missing && Object.hasOwn(missing, m)
+    if (gone(mode)) return <div className="csw" key={key}><span className="t1 gone" title={'Kept as written · ' + keptModesOf(system, key)!.reason} />
+      <div className="cm"><div><b title={key}>{token.name ?? key}</b><small title={keptText(missing![mode])}>Kept as written</small></div></div></div>
     const color = css(system, key, mode || undefined)
     const raw = valueIn(token, mode || undefined)
     const text = hex(tokenValue(token, mode || undefined))
@@ -307,7 +311,7 @@ function ColorOverview(p: AreaProps) {
         <span className="cp"><span className="go"><Icon name="copy" size={12} />{text}</span><span className="ok"><Icon name="check" size={12} />Copied</span></span></button>
       <div className="cm"><div><b title={key}>{token.name ?? key}</b>{isAlias(raw) ? <small>→ {system.tokens[raw.slice(1, -1)]?.name ?? raw.slice(1, -1)}</small> : <small className="v" onClick={() => grab(key, text)}>{text}</small>}
         {!!changed && changed.length > 0 && <span className="pd"><Icon name="circle-dashed" size={12} />Pending in {changed.join(', ')}</span>}</div>
-        {modes.length > 1 && <span className="ms">{modes.map(m => <i key={m} className={m === mode ? 'on' : ''} title={m} style={{ background: css(system, key, m) }} />)}</span>}</div>
+        {modes.length > 1 && <span className="ms">{modes.map(m => <i key={m} className={m === mode ? 'on' : ''} title={m} style={gone(m) ? { background: 'none', boxShadow: 'inset 0 0 0 1px var(--ink-4)' } : { background: css(system, key, m) }} />)}</span>}</div>
     </div>
   }
   // sc-library-color-tailwind: an imported system with no modes says so ("288 tokens · no modes")
@@ -583,7 +587,7 @@ function ContrastPage(p: AreaProps) {
     const swatch = pair.kind !== 'text' ? <span className="aa" style={{ background: bg, boxShadow: `inset 0 0 0 2px ${fg}` }} /> : <span className="aa" style={{ background: bg, color: fg }}>Aa</span>
     return <span className="cr">{swatch}<span className="v">{m.ratio >= 21 ? '21' : (Math.floor(m.ratio * 10 + 1e-9) / 10).toFixed(1)}</span>
       {m.pass ? <span className="lv">{m.level}</span> : <span className="lv fail"><Icon name="x-circle" size={12} />Fails</span>}
-      {next && <span className="lv" style={{ color: 'var(--ink-3)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }} title="After the pending change"><Icon name="arrow-right" size={12} />{ratioText(next.ratio)}</span>}</span>
+      {next && ratioText(next.ratio) !== ratioText(m.ratio) && <span className="lv" style={{ color: 'var(--ink-3)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }} title="After the pending change"><Icon name="arrow-right" size={12} />{ratioText(next.ratio)}</span>}</span>
   }
   const rowFor = (pair: Pair) => ({ key: pair.fg + '|' + pair.bg, cells: [
     <span className="blk" key="n"><span className="k" style={{ display: 'block' }}><TokenName text={pair.fg} /></span><span className="m" style={{ font: 'var(--type-label)' }}>on {pair.bg}</span></span>,
