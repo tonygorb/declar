@@ -22,7 +22,9 @@ export function useStandard(workspace: Workspace): StandardRead | undefined {
     setRead(was => was?.repo === repo.id ? was : lastRead.get(repo.id))
     if (!live) return
     let current = true
-    void request<StandardRead>('/api/workspace/' + repo.id + '/standard').then(next => { lastRead.set(repo.id, { ...next, repo: repo.id }); if (current) setRead({ ...next, repo: repo.id }) }, () => undefined)
+    void request<StandardRead>('/api/workspace/' + repo.id + '/standard').then(next => { lastRead.set(repo.id, { ...next, repo: repo.id }); if (current) setRead({ ...next, repo: repo.id }) },
+      // Code that can't be read ends the wait too: the tiles would say Checking… for good. An earlier reading stays
+      () => { if (current) setRead(was => was?.repo === repo.id ? was : { parts: [], components: [], repo: repo.id }) })
     return () => { current = false }
   }, [repo.id, revision, live])
   return live && read?.repo === repo.id ? read : undefined

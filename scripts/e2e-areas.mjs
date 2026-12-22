@@ -198,6 +198,15 @@ try {
         await page.keyboard.press('Escape')
         step = 'sc-overview'
         await page.goto(url + '/#/p/' + eid + '/overview'); await page.locator('.ovk').first().waitFor()
+        // The tiles say Checking… until the app's code is read; that has to end
+        const read = Date.now()
+        if (!await page.waitForFunction(() => !/Checking…/.test(document.querySelector('.ovg2')?.textContent ?? 'Checking…'), null, { timeout: 60000 }).then(() => true, () => false)) failures.push(at('sc-overview: tiles still say Checking… after a minute'))
+        else if (Date.now() - read > 5000) console.log('sc-overview: the code took ' + (Date.now() - read) + ' ms to read')
+        // Code that can't be read ends the wait too
+        await page.route(/\/standard$/, route => route.fulfill({ status: 500, json: { error: 'x' } })); await page.reload(); await page.locator('.ovk').first().waitFor()
+        if (!await page.waitForFunction(() => !/Checking…/.test(document.querySelector('.ovg2')?.textContent ?? 'Checking…'), null, { timeout: 5000 }).then(() => true, () => false)) failures.push(at('sc-overview: the code can’t be read and the tiles still say Checking…'))
+        await page.unroute(/\/standard$/); await page.reload(); await page.locator('.ovk').first().waitFor()
+        await page.waitForFunction(() => !/Checking…/.test(document.querySelector('.ovg2')?.textContent ?? 'Checking…'), null, { timeout: 60000 }).catch(() => {})
         const cards = await page.locator('.ovg2 .ovk').evaluateAll(ks => ks.map(k => k.querySelector('b').textContent + ':' + k.querySelector('small').textContent + ':' + (k.querySelector('.ove em')?.textContent ?? '')))
         const at3 = cards.findIndex(c => c.startsWith('Motion'))
         // Every area a tile, an empty one with its empty tile (sc-overview-repo, card 20 Dec 12:50Z)
