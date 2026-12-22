@@ -1,69 +1,81 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-banner-dark.png">
-  <img src="docs/assets/readme-banner-light.png" alt="Declar: Design, declared." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/header-dark.png">
+  <img src="docs/assets/header-light.png" alt="Declar. The design system your app never had. A message box says: Make it orange. Below it, a chart, a storage bar and two switches in one app are all orange." width="100%">
 </picture>
 
-# Declar
+[![Version](https://img.shields.io/npm/v/declarapp?label=version&labelColor=0a0a0a&color=525252)](https://www.npmjs.com/package/declarapp) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-525252?labelColor=0a0a0a)](LICENSE) [![Check](https://github.com/tonygorb/declar/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/tonygorb/declar/actions/workflows/check.yml)
 
-**The home of your app's design system.** You build your app with Claude Code, Codex or another agent. Declar shows the colors, type, spacing and components your app really uses, helps you fix them, and gives your agent one place to look them up. Nothing an agent suggests is saved until you say yes.
+**Declar reads the colors, fonts, spacing and components already in your app's code, puts them in one place, and writes your changes back to that code.** You fix things with your own AI agent or by hand, and send them to GitHub as a pull request.
 
-It runs on your computer and uses the agent you already have: Claude Code, Codex, OpenCode or Grok Build. No account, free and open source.
+It's for apps built with Claude Code, Codex or another agent. It runs on your computer, needs no account, and is free and open source. It's in beta.
 
-## Quick start
+## Why
 
-You need [Git](https://git-scm.com) and [Node](https://nodejs.org) 24, or 22.19 or later. In your app's folder (if it isn't a Git repo yet, run `git init` there first):
+Apps built with AI often look fine. Underneath, the same gray is typed in five slightly different ways, and the same button has been built three times. So a small change turns into a search through the whole app, and the next screen your agent makes adds one more gray.
+
+A design system fixes that. It's one list of your app's colors, sizes and components, each with a name, that every screen uses. Declar makes that list from the app you already have, and helps you move the strays into it. From then on you change a color once, and everything that uses it changes.
+
+## Try it
 
 ```sh
 cd your-app
 npx declarapp
 ```
 
-Declar opens in your browser at http://127.0.0.1:4370 and asks a few short questions. Press Ctrl+C in the terminal to stop it.
-
-Want to look first? [Try the demo in your browser](https://tonygorb.github.io/declar/), with nothing to install.
-
-<img src="docs/assets/hero-demo.gif" alt="Someone asks Declar to use a new brand green. Declar finds that white text is hard to read on it and drafts a darker green. They apply the change and open a draft pull request." width="100%">
-
-*Recorded in Declar with a scripted reply. A real agent takes longer.*
+Declar opens in your browser and asks a few short questions. To look around first, [open the demo](https://tonygorb.github.io/declar/). There's nothing to install.
 
 ## How it works
 
-1. **Bring your system in.** Declar reads your colors, type and spacing from your code, a Figma file (.fig), a tokens file, or links and images you like. Each value gets a name, called a token. You can also start from an open system (Primer or Tailwind CSS), or start blank.
-2. **Ask for a change, or edit by hand.** "Use our new brand green." Declar drafts it and shows what changes, down to the line of code. **Apply** writes it to your files. An edit you make by hand is saved right away. **Revert** takes back either one.
-3. **Publish.** Declar opens a draft pull request on GitHub, and main doesn't change until you merge it. If your app isn't on GitHub yet, Declar offers to create the repo first. It uses GitHub's own tool, `gh`, and offers to install it if you don't have it.
+### Bring it in
 
-**Check** finds text that is hard to read, values typed by hand, and tokens that repeat or aren't used, and can draft fixes for most of them. When you turn a change down and say why, Declar can keep the reason as a rule your agents get too.
+Start from your code, and Declar reads what's already there. You can also bring a Figma file (`.fig`), a design tokens file (a list of named colors and sizes, often exported from a design tool), or links and pictures of things you like. With nothing yet, start from Primer (GitHub's own design system), Tailwind CSS, or blank.
 
-## Use it from your own agent
+### See it as it is
 
-Keep working where you work now. Your agent can look up your system while it builds.
+Your colors, type, spacing, corners, shadows and components, with the values your app uses today. Colors typed straight into a screen show up too, marked as not in the system yet. Those are the strays: they won't follow a change until you move them in, and Declar can do that for you.
 
-1. In Declar, open **Settings › Outside agents** and click **Connect** next to Claude Code or Codex. Once is enough for every project on your computer that has a Declar system.
-2. Start a new chat with your agent in your app's folder and ask for something you can see, such as "Add a settings row for the version number". It looks up your tokens and components by itself.
-3. To change the system, say so: "Make the window corners 16px everywhere." Your agent drafts the change and gives you a link. Open it and click **Apply**.
+**Check** looks for problems and can draft fixes for most of them:
 
-An outside agent's tools in Declar can't apply or publish. Grok Build and OpenCode can connect too, but we've tried those less.
+- text without enough contrast to read easily
+- values typed by hand where the system already has one
+- values that repeat, or that nothing uses
 
-## What stays on your computer
+### Fix it
 
-- Your system is one file in your repo, `.declar/system.json`. You can export it any time in the open [DTCG](https://www.designtokens.org) format. Your conversations and drafts stay in a folder on your computer.
-- Declar has no accounts and collects no usage data.
-- What you ask goes to the agent you picked, on your own sign-in and plan. Declar itself goes online for things you use: a link you add as a reference, the font picker (Google Fonts and Fontshare), and GitHub, to see if you're signed in, check your pull requests and publish.
+Ask in your own words:
 
-## Take it out
+> Make it orange.
 
-```sh
-npx declarapp export css    # CSS variables
-npx declarapp export json   # DTCG tokens, first mode only
-npx declarapp export md     # DESIGN.md, for people and agents
-```
+> The gray text is hard to read. Fix it.
 
-Add `> tokens.css` to save it as a file. The app's own export has every mode, and Figma variables too.
+> Put the colors I typed by hand into the system.
 
-## Beta
+Your agent drafts the change, and Declar shows it to you first, down to the line of code. Nothing changes in your files until you click **Apply**, and **Revert** takes it back.
 
-Declar is built and tested on a Mac. It also installs and runs on Linux, with less testing. It hasn't been tested on Windows yet. Reading PDFs as references works only on a Mac for now. Expect rough edges, and please [open an issue](https://github.com/tonygorb/declar/issues) when something breaks or doesn't make sense. We aren't taking outside code yet; [CONTRIBUTING.md](CONTRIBUTING.md) says why. For a security problem, see [SECURITY.md](SECURITY.md).
+You can also skip the agent and edit a value yourself. Your own edits save right away, and you can revert those too.
+
+### Ship it
+
+**Publish** puts your changes on a new branch and opens a draft pull request on GitHub. Your main branch stays as it is until you merge.
+
+## Your agent uses it too
+
+Keep building where you build now. In **Settings › Outside agents**, click **Connect** next to Claude Code or Codex. The next time you ask for a screen, your agent can look up your colors and components instead of making up new ones.
+
+It can suggest changes to the system. Only you can apply or publish them. OpenCode and Grok Build connect too, but we've tried those less.
+
+## What stays yours
+
+- **Your system** is one file in your repo, `.declar/system.json`. When you change it, Declar updates the matching lines in your stylesheet too. Take it out any time as CSS, as [design tokens](https://www.designtokens.org), or as a DESIGN.md your agent can read: `npx declarapp export css`, `json` or `md`.
+- **Your conversations and drafts** stay in a folder on your computer. Declar collects no usage data.
+- **What you ask** goes to the agent you picked, on your own sign-in and plan. Declar itself goes online only for things you use: links you add, the font picker and GitHub.
+
+## Before you start
+
+You need [Git](https://git-scm.com) and [Node](https://nodejs.org) 24, or 22.19 or later. If your app isn't a Git repo yet, run `git init` in its folder first. Declar opens at http://127.0.0.1:4370, and Ctrl+C in the terminal stops it. Publish uses GitHub's own tool, `gh`, and Declar offers to install it if you don't have it.
+
+This is a beta. Declar is built and tested on a Mac. It also runs on Linux, with less testing, and hasn't been tested on Windows yet. When something breaks or doesn't make sense, please [open an issue](https://github.com/tonygorb/declar/issues). We aren't taking outside code yet, and [CONTRIBUTING.md](CONTRIBUTING.md) says why. For a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-Copyright © 2026 Tony Gorb. [AGPL-3.0](LICENSE): use it, change it and share it. If you let other people use a changed version, you share your changes with them under the same license. The license covers the code, not the [Declar name and logo](TRADEMARK.md). Fonts, icons and Library systems [keep their own licenses](THIRD-PARTY-NOTICES.txt).
+Copyright © 2026 Tony Gorb. [AGPL-3.0](LICENSE): use it, change it and share it. If you share a changed version, or let people use one over a network, you share its code under the same license. The [Declar name and logo](TRADEMARK.md) aren't part of that. Fonts, icons and the design systems that come with Declar [keep their own licenses](THIRD-PARTY-NOTICES.txt).
