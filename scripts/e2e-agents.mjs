@@ -20,6 +20,7 @@ import { chromium } from 'playwright-core'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { sized } from './e2e-size.mjs'
+import * as words from '../shared/platform.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-agents-')))
@@ -67,7 +68,7 @@ try {
       expect(JSON.stringify(names) === JSON.stringify(['Claude Code', 'Claude Desktop', 'Codex', 'Grok Build', 'OpenCode']), at + 'sc-settings-agents rows are ' + JSON.stringify(names))
       expect(await line('Claude Desktop') === 'Adds Declar to Claude Desktop, for every chat', at + 'Claude Desktop reads “' + await line('Claude Desktop') + '”')
       expect(await line('OpenCode') === 'Adds Declar to OpenCode, for every project', at + 'OpenCode reads “' + await line('OpenCode') + '”')
-      expect(await line('Codex') === 'Codex isn’t on this Mac yet. Install it, then connect.' && await row('Codex').getByRole('link', { name: 'Install' }).count() === 1, at + 'sc-connect-agent-missing: Codex reads “' + await line('Codex') + '”')
+      expect(await line('Codex') === 'Codex isn’t on ' + words.here + ' yet. Install it, then connect.' && await row('Codex').getByRole('link', { name: 'Install' }).count() === 1, at + 'sc-connect-agent-missing: Codex reads “' + await line('Codex') + '”')
 
       // Claude Desktop (sc-connect-claude-desktop, -done)
       await row('Claude Desktop').getByRole('button', { name: 'Connect', exact: true }).click()

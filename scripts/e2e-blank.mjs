@@ -11,6 +11,7 @@ import { deflateRawSync } from 'node:zlib'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { conversation, sized } from './e2e-size.mjs'
+import * as words from '../shared/platform.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-blank-')))
@@ -90,7 +91,7 @@ try {
     if (wide()) {
     await menu(page)
     const items = (await page.locator('.d-menu .it').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim())
-    expect(JSON.stringify(items) === JSON.stringify(['Rename', 'Color', 'Project settings ⌘,', 'Connect to an app…', 'Show in Finder', 'Export…', 'Remove from Declar']), 'sc-project-menu-blank: the menu is ' + JSON.stringify(items))
+    expect(JSON.stringify(items) === JSON.stringify(['Rename', 'Color', 'Project settings ' + words.keys(','), 'Connect to an app…', words.showInFiles, 'Export…', 'Remove from Declar']), 'sc-project-menu-blank: the menu is ' + JSON.stringify(items))
     await page.keyboard.press('Escape'); await page.waitForTimeout(300)
     }
     await connect(page, 'studio')

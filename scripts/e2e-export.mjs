@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { sized } from './e2e-size.mjs'
+import * as words from '../shared/platform.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-export-')))
@@ -78,21 +79,21 @@ try {
   step = 'sc-export-css'
   await format('CSS variables'); await dialog.getByRole('button', { name: 'Export…' }).click()
   const css = await toast('declar.css')
-  expect(css === 'Exported declar.css to Downloads Show in Finder' && /#\/projects$/.test(page.url()), 'sc-projects-export-done: ' + JSON.stringify([css, page.url()]))
+  expect(css === 'Exported declar.css to Downloads ' + words.showInFiles && /#\/projects$/.test(page.url()), 'sc-projects-export-done: ' + JSON.stringify([css, page.url()]))
   expect(JSON.stringify(files()) === '["declar.css"]', 'sc-export-css-done: Downloads holds ' + JSON.stringify(files()))
 
   step = 'sc-export-figma'
   clear(); await fromCard('two'); await format('Figma variables'); await dialog.getByRole('button', { name: 'Export…' }).click()
   await page.waitForTimeout(800)
   const toasts = await page.locator('.d-toast').allInnerTexts()
-  expect(toasts.length === 1 && toasts[0].replace(/\s+/g, ' ').trim() === 'Exported 2 files to Downloads Show in Finder', 'sc-export-figma-done: one toast, ' + JSON.stringify(toasts))
+  expect(toasts.length === 1 && toasts[0].replace(/\s+/g, ' ').trim() === 'Exported 2 files to Downloads ' + words.showInFiles, 'sc-export-figma-done: one toast, ' + JSON.stringify(toasts))
   expect(JSON.stringify(files()) === '["declar.dark.tokens.json","declar.light.tokens.json"]', 'sc-export-figma-done: ' + JSON.stringify(files()))
 
   step = 'sc-export-light'
   clear(); await fromCard('two'); await pickMode('Light')
   expect((await dialog.getByRole('button', { name: 'Modes' }).innerText()).trim() === 'Light', 'sc-export-light: the select reads Light')
   await dialog.getByRole('button', { name: 'Export…' }).click()
-  expect(await toast('declar.light.tokens.json') === 'Exported declar.light.tokens.json to Downloads Show in Finder' && JSON.stringify(files()) === '["declar.light.tokens.json"]', 'sc-export-light-done: ' + JSON.stringify(files()))
+  expect(await toast('declar.light.tokens.json') === 'Exported declar.light.tokens.json to Downloads ' + words.showInFiles && JSON.stringify(files()) === '["declar.light.tokens.json"]', 'sc-export-light-done: ' + JSON.stringify(files()))
 
   step = 'sc-export-many-modes'
   clear(); await page.reload(); await fromCard('nine')
@@ -103,7 +104,7 @@ try {
   expect(menu.items.join('|') === ['All modes', '—', ...many].join('|') && menu.scrolls && menu.h <= 236, 'sc-export-many-modes: the menu ' + JSON.stringify(menu))
   await page.locator('.d-menu .it', { hasText: /^Dark dimmed$/ }).click()
   await dialog.getByRole('button', { name: 'Export…' }).click()
-  expect(await toast('dark-dimmed') === 'Exported declar.dark-dimmed.tokens.json to Downloads Show in Finder', 'sc-export-many-modes-done: ' + JSON.stringify(files()))
+  expect(await toast('dark-dimmed') === 'Exported declar.dark-dimmed.tokens.json to Downloads ' + words.showInFiles, 'sc-export-many-modes-done: ' + JSON.stringify(files()))
 
   step = 'sc-spacing-export'
   clear(); await page.goto(url + '/#/p/' + two + '/spacing'); await page.waitForTimeout(1200)
@@ -112,7 +113,7 @@ try {
   expect(more.trim() === 'Export…', 'sc-spacing-more: one item, ' + JSON.stringify(more))
   await page.locator('.d-menu .it', { hasText: 'Export…' }).click(); await dialog.waitFor()
   await dialog.getByRole('button', { name: 'Export…' }).click()
-  expect(await toast('declar.resolver.json') === 'Exported declar.resolver.json to Downloads Show in Finder' && /\/spacing$/.test(page.url()), 'sc-spacing-export-done: ' + JSON.stringify([files(), page.url()]))
+  expect(await toast('declar.resolver.json') === 'Exported declar.resolver.json to Downloads ' + words.showInFiles && /\/spacing$/.test(page.url()), 'sc-spacing-export-done: ' + JSON.stringify([files(), page.url()]))
   await page.close()
 } catch (error) { failures.push(step + ': ' + error.message.split('\n')[0]); if (process.env.SHOT && shot) await shot.screenshot({ path: process.env.SHOT }).catch(() => {}) }
 finally { await browser.close(); for (const server of servers) server.kill() }

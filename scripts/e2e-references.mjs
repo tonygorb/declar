@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { conversation, sized } from './e2e-size.mjs'
+import * as words from '../shared/platform.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-references-')))
@@ -75,7 +76,7 @@ const start = async (page, url, folder, links, image = true) => {
   await page.getByRole('button', { name: /New project/ }).first().click(); await page.waitForTimeout(600)
   await page.getByRole('dialog').getByText('Start from references').click()
   const go = page.getByRole('dialog').getByRole('button', { name: 'Continue' }); if (await go.count()) await go.click()
-  const field = page.getByRole('dialog').getByPlaceholder('Paste a link, or drop an image or PDF')
+  const field = page.getByRole('dialog').getByPlaceholder('Paste a link, or drop an image' + (words.onMac ? ' or PDF' : ''))
   for (const link of links) { await field.fill(link); await field.press('Enter'); await page.waitForTimeout(300) }
   if (image) { await page.getByRole('dialog').locator('input[type=file]').setInputFiles(shot); await page.waitForTimeout(600) }
   const into = page.getByRole('dialog').locator('.repo input, input[aria-label="Folder name"]').first()
@@ -89,7 +90,7 @@ try {
     const page = await open(url)
     await start(page, url, 'ui', ['vercel.com', 'openai.com/codex'])
     const dialog = await page.getByRole('dialog').innerText()
-    expect(/Add links, screenshots or PDFs you like\. Declar drafts one system from them, as a change you review\./.test(dialog), 'sc-references: the lede reads ' + JSON.stringify(dialog.slice(0, 160)))
+    expect(/Add links(, screenshots or PDFs| or screenshots) you like\. Declar drafts one system from them, as a change you review\./.test(dialog), 'sc-references: the lede reads ' + JSON.stringify(dialog.slice(0, 160)))
     expect(!/D045|brand-guide/.test(dialog), 'sc-references: the dialog still shows (D045) or brand-guide.pdf')
     const fav = await page.getByRole('dialog').locator('img.fav').count()
     expect(fav === 1, 'Favicons: ' + fav + ' in the dialog rows, not 1 (vercel.com has one, openai.com answers 404 and keeps the link icon)')
@@ -230,7 +231,7 @@ try {
     const url = await serve('figma')
     const page = await open(url)
     await start(page, url, 'ui', ['vercel.com'], false)
-    const field = page.getByRole('dialog').getByPlaceholder('Paste a link, or drop an image or PDF')
+    const field = page.getByRole('dialog').getByPlaceholder('Paste a link, or drop an image' + (words.onMac ? ' or PDF' : ''))
     await field.fill('figma.com/design/Ab12Cd/Brand-kit'); await page.waitForTimeout(200)
     expect(await page.getByRole('dialog').locator('.radd svg').evaluate(svg => !svg.classList.contains('i-plus')), 'sc-references-figma-link: the field keeps its + for a Figma link')
     await field.press('Enter'); await page.waitForTimeout(300)
