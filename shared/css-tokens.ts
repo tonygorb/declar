@@ -124,6 +124,20 @@ export function readValue(text: string): Found {
   return { issue: 'has a value Declar cannot read as a token: ' + value }
 }
 
+/** The letter spacing each text style is drawn with: the variable the app's rules set beside font: var(--type-title), when every rule
+ *  that sets one sets the same. A font shorthand can't hold letter spacing, so it lives in a variable of its own; two different
+ *  ones say nothing about the style, and Declar doesn't pick. */
+export function spacedStyles(sheets: string[]) {
+  const found = new Map<string, Set<string>>()
+  const texts = sheets.map(css => css.replace(/\/\*[\s\S]*?\*\//g, ''))
+  const set = new Set(texts.flatMap(text => [...text.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1])))
+  for (const text of texts) for (const [, body] of text.matchAll(/\{([^{}]*)\}/g)) {
+    const style = /(?:^|[;\s])font\s*:\s*var\(\s*(--[\w-]+)\s*\)/.exec(body)?.[1], spacing = /(?:^|[;\s])letter-spacing\s*:\s*var\(\s*(--[\w-]+)\s*\)/.exec(body)?.[1]
+    if (style && spacing && set.has(spacing)) found.set(style, (found.get(style) ?? new Set()).add(spacing))
+  }
+  return Object.fromEntries([...found].flatMap(([style, spacings]) => spacings.size === 1 ? [[style, [...spacings][0]]] : []))
+}
+
 /** The mode a selector or media query names: [data-theme="dark"], .dark or prefers-color-scheme: dark. */
 function modeOf(selector: string) {
   const named = /data-theme=["']?([\w-]+)/.exec(selector)?.[1] ?? /(?:^|[\s,])\.(dark|light)\b/.exec(selector)?.[1] ?? /prefers-color-scheme:\s*(dark|light)/.exec(selector)?.[1]
@@ -138,7 +152,7 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
   const issues: string[] = []
   const text = css.replace(/\/\*[\s\S]*?\*\//g, '')
   const perMode = new Map<string, Map<string, { type: string; value: unknown }>>()
-  const unread: { name: string; mode: string; text: string }[] = []
+  const unread: { name: string; mode: string; text: string; none: boolean }[] = []
   let first = ''
   // A bare HSL triple ("0 0% 98%") is a color where the stylesheet itself wraps its variable, hsl(var(--sidebar-background)):
   // shadcn's sidebar colors live only in that form, and the first run listed them as "15 values Declar couldn't read" (test
@@ -159,8 +173,10 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
   }
   // Themed blocks first; a prefers-color-scheme block only fills in what no themed block set.
   const media = (within: string[]) => within.find(rule => rule.startsWith('@media'))
-  for (const { selector, body, within } of [...blocks.filter(b => !media(b.within)), ...blocks.filter(b => media(b.within))]) {
+  for (const { selector: whole, body, within } of [...blocks.filter(b => !media(b.within)), ...blocks.filter(b => media(b.within))]) {
     const rule = media(within)
+    // A theme's block sets the page's own variables; .dark .code { --string: … } sets one part's, which are no tokens
+    const selector = splitTop(whole, ',').filter(one => /:root|html|body|data-theme|\.(dark|light)\b|:host|^\*/.test(one.split(/[\s>+~]+/).pop()!)).join(', ')
     const mode = rule ? modeOf(rule) : modeOf(selector) ?? (/:root/.test(selector) ? 'Default' : undefined)
     if (!mode || (rule && !/:root|html|body/.test(selector))) continue
     const isRoot = !rule && /(^|,)\s*:root\s*(,|$)/.test(selector)
@@ -173,9 +189,19 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
       const raw = readValue(match[2])
       const found = 'issue' in raw && wrapped.has(match[1]) && triple.test(match[2].trim()) ? readValue('hsl(' + match[2].trim() + ')') : raw
       if (rule && values.has(tokenKey(match[1]))) continue
-      if ('issue' in found) unread.push({ name: match[1], mode, text: match[1] + ' ' + found.issue + '.' })
+      if ('issue' in found) unread.push({ name: match[1], mode, text: match[1] + ' ' + found.issue + '.', none: /^none$/i.test(match[2].trim()) })
       else values.set(tokenKey(match[1]), found)
     }
+  }
+  // `none` is a shadow only where the variable is one: another mode gives it a shadow, or a rule draws it as box-shadow. It's then
+  // a shadow with nothing to see, so the token and its other modes come in
+  const isShadow = (key: string, seen = new Set<string>()): boolean => !seen.has(key) && !!seen.add(key) && [...perMode.values()].some(values => {
+    const entry = values.get(key)
+    return entry?.type === 'shadow' || (typeof entry?.value === 'string' && !entry.type && isShadow(entry.value.slice(1, -1), seen))
+  })
+  for (const item of unread) {
+    const key = tokenKey(item.name), values = perMode.get(item.mode)!
+    if (item.none && !values.has(key) && (isShadow(key) || new RegExp('box-shadow\\s*:[^;{}]*var\\(\\s*' + item.name + '\\s*[,)]').test(text))) values.set(key, { type: 'shadow', value: { color: color('transparent'), ...Object.fromEntries(['offsetX', 'offsetY', 'blur', 'spread'].map(part => [part, { value: 0, unit: 'px' }])) } })
   }
   // A value another block of the same theme sets in a form Declar reads is no loss: shadcn's older @layer base block repeats
   // every color as a bare HSL triple under the newer :root's hsl() ones, and the first run said "62 values Declar couldn't
