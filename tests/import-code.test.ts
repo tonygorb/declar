@@ -97,3 +97,27 @@ test('Finding the components of a 2,000-file app takes no time to speak of', asy
   assert.deepEqual(resolveIn('src/f2/C2.tsx', '../f1/C1', files, endings), ['src/f1/C1.tsx'])
   assert.deepEqual(resolveIn('src/f2/C2.tsx', '@/f1/C61', files, endings), ['src/f1/C61.tsx'])
 })
+
+test('Pages that name hundreds of files the repo lacks are read quickly, and one that Git ignores still counts as built', async () => {
+  const { loadedSheets } = await import('../server/loaded.ts')
+  const { getRepo } = await import('../server/store.ts')
+  const { execFileSync } = await import('node:child_process')
+  const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const path = mkdtempSync(join(tmpdir(), 'declar-pages-'))
+  try {
+    mkdirSync(join(path, 'site'))
+    writeFileSync(join(path, 'site/app.css'), ':root { --ink: #111 }')
+    writeFileSync(join(path, 'site/old.css'), ':root { --ink: #222 }')
+    writeFileSync(join(path, '.gitignore'), 'dist\n')
+    const page = (extra = '') => writeFileSync(join(path, 'site/index.html'), '<link rel="stylesheet" href="app.css">' + Array.from({ length: 600 }, (_, i) => '<link rel="stylesheet" href="gone/' + i + '.css">').join('') + extra)
+    page()
+    execFileSync('git', ['init', '-q', path])
+    const start = performance.now()
+    assert.deepEqual([...loadedSheets(getRepo(path))!], ['site/app.css'])
+    assert.ok(performance.now() - start < 3000)
+    page('<link rel="stylesheet" href="/dist/app.min.css">')
+    assert.equal(loadedSheets(getRepo(path)), undefined)
+  } finally { rmSync(path, { recursive: true, force: true }) }
+})

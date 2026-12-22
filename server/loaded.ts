@@ -62,6 +62,7 @@ export function resolveIn(from: string, name: string, files: string[], endings =
 export function loadedSheets(repo: Repo): Set<string> | undefined {
   const files = repoFiles(repo, patterns, 1_000_000).filter(file => !/\.(test|spec|d)\.[jt]sx?$/.test(file))
   const sheets = files.filter(file => sheet.test(file))
+  if (!sheets.length) return undefined
   const read = (file: string) => { try { return readFileSync(join(repo.path, file), 'utf8') } catch { return '' } }
   const loaded = new Set<string>()
   const follow = (from: string, name: string) => {
@@ -73,19 +74,30 @@ export function loadedSheets(repo: Repo): Set<string> | undefined {
   }
   // A stylesheet the repo loads but doesn't keep: on disk or git-ignored, so it's built from one of these. A name that is neither
   // is text in code (a template that writes an app's files), not a load
-  const built = (from: string, name: string) => {
+  const maybe = new Set<string>()
+  const builtAt = (from: string, name: string) => {
     const clean = name.replace(/^[@~]\//, '/')
     const paths = clean.startsWith('/') ? ['', 'public/', 'static/', 'src/'].map(dir => dir + clean.slice(1)) : [posix.normalize(posix.join(posix.dirname(from), clean))]
-    return paths.some(path => { if (path.startsWith('..')) return false; try { return existsSync(join(repo.path, path)) || !!gitSync(repo.path, 'check-ignore', '--', path) } catch { return false } })
+    for (const path of paths) if (!path.startsWith('..')) maybe.add(path)
   }
   let shown = false
   for (const file of files) if (!sheet.test(file)) for (const name of named(file, read(file))) {
     const found = follow(file, name)
-    if (!found && !config.test(file) && !/^(\w+:|\/\/)/.test(name) && built(file, name)) return undefined
+    if (!found && !config.test(file) && !/^(\w+:|\/\/)/.test(name)) builtAt(file, name)
     // A CSS module styles its component; it doesn't show how the app loads its own stylesheet
     if (found && !config.test(file) && !/\.module\.\w+$/.test(name)) shown = true
   }
-  return shown ? loaded : undefined
+  if (!shown) return undefined
+  // Git is asked once for all of them: once per name, a folder of web pages held the app up for 14 seconds (22 Dec)
+  const paths = [...maybe]
+  if (paths.some(path => existsSync(join(repo.path, path)))) return undefined
+  // Exit 1: none is ignored. Any other is one path Git refuses (past a link, in a submodule): then that half is asked again
+  const ignored = (list: string[]): boolean => {
+    try { return !!gitSync(repo.path, 'check-ignore', '--', ...list) }
+    catch (error) { if ((error as { status?: number }).status === 1 || list.length < 2) return false; const half = list.length >> 1; return ignored(list.slice(0, half)) || ignored(list.slice(half)) }
+  }
+  for (let i = 0; i < paths.length; i += 500) if (ignored(paths.slice(i, i + 500))) return undefined
+  return loaded
 }
 
 /** The variables the app's styles read with no fallback and nothing in the repo sets: written at runtime, or in a file that isn't
