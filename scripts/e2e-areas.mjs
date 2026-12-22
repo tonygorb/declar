@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { sized } from './e2e-size.mjs'
+import * as words from '../shared/platform.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-areas-')))
@@ -197,6 +198,15 @@ try {
         await page.keyboard.press('Escape')
         step = 'sc-overview'
         await page.goto(url + '/#/p/' + eid + '/overview'); await page.locator('.ovk').first().waitFor()
+        // The tiles say Checking… until the app's code is read; that has to end
+        const read = Date.now()
+        if (!await page.waitForFunction(() => !/Checking…/.test(document.querySelector('.ovg2')?.textContent ?? 'Checking…'), null, { timeout: 60000 }).then(() => true, () => false)) failures.push(at('sc-overview: tiles still say Checking… after a minute'))
+        else if (Date.now() - read > 5000) console.log('sc-overview: the code took ' + (Date.now() - read) + ' ms to read')
+        // Code that can't be read ends the wait too
+        await page.route(/\/standard$/, route => route.fulfill({ status: 500, json: { error: 'x' } })); await page.reload(); await page.locator('.ovk').first().waitFor()
+        if (!await page.waitForFunction(() => !/Checking…/.test(document.querySelector('.ovg2')?.textContent ?? 'Checking…'), null, { timeout: 5000 }).then(() => true, () => false)) failures.push(at('sc-overview: the code can’t be read and the tiles still say Checking…'))
+        await page.unroute(/\/standard$/); await page.reload(); await page.locator('.ovk').first().waitFor()
+        await page.waitForFunction(() => !/Checking…/.test(document.querySelector('.ovg2')?.textContent ?? 'Checking…'), null, { timeout: 60000 }).catch(() => {})
         const cards = await page.locator('.ovg2 .ovk').evaluateAll(ks => ks.map(k => k.querySelector('b').textContent + ':' + k.querySelector('small').textContent + ':' + (k.querySelector('.ove em')?.textContent ?? '')))
         const at3 = cards.findIndex(c => c.startsWith('Motion'))
         // Every area a tile, an empty one with its empty tile (sc-overview-repo, card 20 Dec 12:50Z)
@@ -455,8 +465,8 @@ try {
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '-picker-' + width + '.png' })
     expect(shape.width === Math.min(340, width - 16) && !shape.inside, at('sc-typography-add-family: the picker is 340px and floats over the dialog, ' + JSON.stringify(shape)))
     expect(shape.max === '264px' && shape.scrolls, at('sc-typography-add-family: the list is 264px high and scrolls, ' + shape.max))
-    expect(shape.groups.join('|') === 'System|Google Fonts|Fontshare|On this Mac', at('sc-typography-add-family: groups ' + JSON.stringify(shape.groups)))
-    expect(shape.tabs.join('|') === 'All|Google|Fontshare|On this Mac', at('sc-typography-add-family: tabs ' + JSON.stringify(shape.tabs)))
+    expect(shape.groups.join('|') === 'System|Google Fonts|Fontshare|On ' + words.here + '', at('sc-typography-add-family: groups ' + JSON.stringify(shape.groups)))
+    expect(shape.tabs.join('|') === 'All|Google|Fontshare|On ' + words.here + '', at('sc-typography-add-family: tabs ' + JSON.stringify(shape.tabs)))
     expect(shape.own, at('sc-typography-add-family: each name is drawn in its own font'))
     await picker.getByRole('textbox', { name: 'Search fonts' }).fill('Inter')
     await picker.getByRole('option', { name: 'Inter', exact: true }).click()
@@ -469,14 +479,14 @@ try {
     // sc-typography-add-family-mac: one source's tab, a font on this Mac and what that means
     await open(); await type('Font family'); await named('font.brand')
     await dialog.getByRole('button', { name: 'Value', exact: true }).click(); await picker.waitFor()
-    await picker.getByRole('tab', { name: 'On this Mac' }).click()
+    await picker.getByRole('tab', { name: 'On ' + words.here }).click()
     const only = await picker.locator('[role=group]').evaluateAll(gs => gs.map(g => g.getAttribute('aria-label')))
-    expect(only.join('|') === 'On this Mac', at('sc-typography-add-family-mac: the tab shows only that source, ' + JSON.stringify(only)))
+    expect(only.join('|') === 'On ' + words.here, at('sc-typography-add-family-mac: the tab shows only that source, ' + JSON.stringify(only)))
     await picker.getByRole('textbox', { name: 'Search fonts' }).fill('Söh')
     expect((await picker.getByRole('option').allInnerTexts()).map(t => t.trim()).join('|') === 'Söhne|Söhne Mono', at('sc-typography-add-family-mac: search finds Söhne and Söhne Mono'))
     await picker.getByRole('option', { name: 'Söhne', exact: true }).click()
-    expect((await dialog.innerText()).includes('Söhne is installed on this Mac, not served from the web. Your app shows it only where it ships the font files; elsewhere it falls back to system-ui.'), at('sc-typography-add-family-mac-filled: the note'))
-    await save(); await changeSays('New · Söhne, installed on this Mac · falls back to system-ui', 'sc-change-new-family-mac')
+    expect((await dialog.innerText()).includes('Söhne is installed on ' + words.here + ', not served from the web. Your app shows it only where it ships the font files; elsewhere it falls back to system-ui.'), at('sc-typography-add-family-mac-filled: the note'))
+    await save(); await changeSays('New · Söhne, installed on ' + words.here + ' · falls back to system-ui', 'sc-change-new-family-mac')
 
     step = 'sc-typography-add-size'
     // sc-typography-add-size: drawn at its real size on one line, fading at the edge

@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { conversation as showConversation, sized } from './e2e-size.mjs'
 import { makePdf } from '../tests/fixtures/make-pdf.mjs'
+import * as words from '../shared/platform.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-dialogs-')))
@@ -421,16 +422,16 @@ try {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
       await page.goto(hUrl + '/'); await page.getByText('Get started').click({ timeout: 10000 }); await page.waitForTimeout(600)
       await page.keyboard.type('Tester'); await page.keyboard.press('Enter'); await page.waitForTimeout(900)
-      for (const [typed, said] of [['gemini', 'Gemini isn’t on this Mac, so it runs through OpenCode with your own key from a provider.'], ['zorblax', 'I don’t know zorblax.']]) {
+      for (const [typed, said] of [['gemini', 'Gemini isn’t on ' + words.here + ', so it runs through OpenCode with your own key from a provider.'], ['zorblax', 'I don’t know zorblax.']]) {
         await page.locator('.ob textarea').fill(typed); await page.keyboard.press('Enter')
         if (!await page.getByText(said, { exact: false }).waitFor({ timeout: 15000 }).then(() => true, () => false)) failures.push('Typed model "' + typed + '": Declar doesn’t say "' + said + '"')
       }
       // Kimi (15 Dec 21:30): the provider-key row names Kimi's own provider, and Declar's two turns play in order, the second
       // starting after the first has finished, its row included
       await page.locator('.ob textarea').fill('kimi'); await page.keyboard.press('Enter')
-      await page.getByText('Kimi isn’t on this Mac', { exact: false }).waitFor({ timeout: 15000 }).catch(() => failures.push('Typed model "kimi": no reply'))
+      await page.getByText('Kimi isn’t on ' + words.here + '', { exact: false }).waitFor({ timeout: 15000 }).catch(() => failures.push('Typed model "kimi": no reply'))
       const kimi = await page.evaluate(() => {
-        const turns = [...document.querySelectorAll('.ob .obturn')], first = turns.find(t => /Kimi isn’t on this Mac/.test(t.textContent)), second = turns.find(t => /Any agent with its own app/.test(t.textContent))
+        const turns = [...document.querySelectorAll('.ob .obturn')], first = turns.find(t => /Kimi isn’t on (this Mac|this computer)/.test(t.textContent)), second = turns.find(t => /Any agent with its own app/.test(t.textContent))
         const ms = el => parseFloat(getComputedStyle(el).animationDelay) * (/ms$/.test(getComputedStyle(el).animationDelay) ? 1 : 1000)
         return { line: first?.querySelector('.pk small')?.textContent, firstEnds: first ? Math.max(...[...first.querySelectorAll('.sw, .obin')].map(ms)) + 240 : -1, secondStarts: second ? Math.min(...[...second.querySelectorAll('.sw')].map(ms)) : -1 }
       })
@@ -452,7 +453,7 @@ try {
       await page.keyboard.type('Tester'); await page.keyboard.press('Enter'); await page.waitForTimeout(1500)
       await page.locator('.obin .pk', { hasText: 'Codex' }).click(); await page.waitForTimeout(600)
       if (!signIn?.install || signIn.tool !== 'codex') failures.push('Install: Terminal isn’t asked to install Codex first (' + JSON.stringify(signIn) + ')')
-      if (!await page.locator('.obin .pk', { hasText: 'Installing in Terminal' }).count()) failures.push('Install: the row doesn’t say "Installing in Terminal"')
+      if (!await page.locator('.obin .pk', { hasText: 'Installing in ' + words.terminal }).count()) failures.push('Install: the row doesn’t say "Installing in Terminal"')
       // Back from Terminal, installed and signed in (sc-first-agent-installed)
       codexIn = true; await page.evaluate(() => window.dispatchEvent(new Event('focus'))); await page.waitForTimeout(800)
       if (!await page.locator('.obin .pk', { hasText: 'Installed · signed in with your ChatGPT plan' }).count()) failures.push('Install: once installed, Codex’s row doesn’t read "Installed · signed in with your ChatGPT plan"')
@@ -461,17 +462,17 @@ try {
       await page.route(/\/api\/machine$/, route => route.fulfill({ json: { versions: false } }))
       await page.route(/\/api\/install-tools$/, route => route.fulfill({ json: { opened: true } }))
       await page.evaluate(() => window.dispatchEvent(new Event('focus'))); await page.waitForTimeout(800)
-      const tools = page.locator('.obin .pk', { hasText: 'Command line tools' })
+      const tools = page.locator('.obin .pk', { hasText: words.onMac ? 'Command line tools' : 'Git' })
       if (!await tools.count()) failures.push('Tools: no "Command line tools" row (sc-first-app-tools)')
       else {
-        if (!/Not installed · Apple’s free installer, a few minutes/.test(await tools.innerText()) || !await tools.locator('.d-btn', { hasText: 'Install' }).count()) failures.push('Tools: before Install the row isn’t sc-first-app-tools-needed')
-        await tools.click(); await page.waitForTimeout(300)
-        if (!/Installing with Apple’s installer · this can take a few minutes/.test(await tools.innerText())) failures.push('Tools: the row doesn’t say "Installing with Apple’s installer · this can take a few minutes"')
+        if (!(words.onMac ? /Not installed · Apple’s free installer, a few minutes/ : /Not installed · free, from git-scm.com/).test(await tools.innerText()) || !await tools.locator('.d-btn', { hasText: 'Install' }).count()) failures.push('Tools: before Install the row isn’t sc-first-app-tools-needed')
+        if (words.onMac) { await tools.click(); await page.waitForTimeout(300) }
+        if (words.onMac && !/Installing with Apple’s installer · this can take a few minutes/.test(await tools.innerText())) failures.push('Tools: the row doesn’t say "Installing with Apple’s installer · this can take a few minutes"')
       }
       await page.unroute(/\/api\/machine$/); await page.evaluate(() => window.dispatchEvent(new Event('focus'))); await page.waitForTimeout(800)
       // Installed (sc-first-app-tools-done): the row says so with Ready, and Declar asks for the app in a turn of its own
-      if (!await page.locator('.obin .pk', { hasText: 'Installed by Apple’s installer' }).filter({ hasText: 'Ready' }).count()) failures.push('Tools: once installed, the row doesn’t read "Installed by Apple’s installer · Ready"')
-      if (!await page.locator('.ob .obturn', { hasText: 'Thanks. Next, your app: I keep its system in the app’s own folder, next to its code.' }).locator('.pk', { hasText: 'Choose another folder' }).count()) failures.push('Tools: no "Thanks. Next, your app" turn with the apps once installed')
+      if (words.onMac && !await page.locator('.obin .pk', { hasText: 'Installed by Apple’s installer' }).filter({ hasText: 'Ready' }).count()) failures.push('Tools: once installed, the row doesn’t read "Installed by Apple’s installer · Ready"')
+      if (words.onMac && !await page.locator('.ob .obturn', { hasText: 'Thanks. Next, your app: I keep its system in the app’s own folder, next to its code.' }).locator('.pk', { hasText: 'Choose another folder' }).count()) failures.push('Tools: no "Thanks. Next, your app" turn with the apps once installed')
       // B2: Choose another folder asks for the app's folder, and your answer is the path you picked
       const plain = join(home, 'Projects', 'picked-app')
       mkdirSync(plain, { recursive: true }); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: plain }); writeFileSync(join(plain, 'package.json'), '{"name":"picked-app"}')
@@ -501,7 +502,7 @@ try {
       await page.getByText('Skip for now, look around first').click(); await page.waitForTimeout(1200)
       signedOut = true
       await page.getByText('Skip for now, open Home').click()
-      const banner = page.locator('.ob .d-banner', { hasText: 'Claude Code isn’t signed in on this Mac any more. Sign in to it, then try again.' })
+      const banner = page.locator('.ob .d-banner', { hasText: 'Claude Code isn’t signed in on ' + words.here + ' any more. Sign in to it, then try again.' })
       if (!await banner.waitFor({ timeout: 8000 }).then(() => true, () => false)) failures.push('Setup failed: no banner with what failed (sc-first-setup-failed)')
       else {
         if (!await page.locator('.ob .d-steps li.no', { hasText: 'Checked Claude Code' }).count()) failures.push('Setup failed: the failed step’s row doesn’t say so')
@@ -696,9 +697,9 @@ try {
     for (const way of ['figma', 'references']) {
       const { page, server } = await start('data-ask-' + way, { width: 1440, height: 900 })
       await page.getByText('Skip for now, look around first').click({ timeout: 10000 }); await page.waitForTimeout(1200)
-      if (way === 'references' && !await page.locator('.obin .pk', { hasText: 'Links, screenshots or PDFs; Declar drafts one system to review' }).count()) failures.push('First run: the references way doesn’t read "Links, screenshots or PDFs; Declar drafts one system to review" (sc-first-run-skipped)')
+      if (way === 'references' && !await page.locator('.obin .pk', { hasText: (words.onMac ? 'Links, screenshots or PDFs' : 'Links or screenshots') + '; Declar drafts one system to review' }).count()) failures.push('First run: the references way doesn’t read "Links, screenshots or PDFs; Declar drafts one system to review" (sc-first-run-skipped)')
       await page.locator('.obin .pk', { hasText: way === 'figma' ? 'Import from Figma' : 'Start from references' }).click()
-      const asked = way === 'figma' ? 'Drop your .fig file here, or choose it with +. I read it on this Mac; nothing is uploaded.' : 'Show me a few apps or sites whose look you like. Paste links, or drop screenshots or PDFs here, then send.'
+      const asked = way === 'figma' ? 'Drop your .fig file here, or choose it with +. I read it on ' + words.here + '; nothing is uploaded.' : 'Show me a few apps or sites whose look you like. Paste links, or drop screenshots' + (words.onMac ? ' or PDFs' : '') + ' here, then send.'
       if (!await page.getByText(asked).waitFor({ timeout: 5000 }).then(() => true, () => false)) failures.push('First run ' + way + ': Declar doesn’t ask in the conversation (sc-first-run-' + (way === 'figma' ? 'figma' : 'refs') + '-ask)')
       else {
         await page.waitForTimeout(800)
@@ -710,21 +711,22 @@ try {
           await page.locator('.ob input[type=file]').setInputFiles(clip)
           if (!await page.getByText('I can’t watch videos. Drop a screenshot of the moment you like.').waitFor({ timeout: 3000 }).then(() => true, () => false)) failures.push('First run references: a video doesn’t say "I can’t watch videos…"')
           await page.locator('.ob input[type=file]').setInputFiles(guide)
-          if (!await page.locator('.ob .d-comp', { hasText: 'brand-guide.pdf' }).waitFor({ timeout: 15000 }).then(() => true, () => false)) failures.push('First run references: a PDF isn’t held in the composer')
+          if (!words.onMac) { if (!await page.getByText('I can read PDFs only on a Mac for now. Drop screenshots of its pages.').waitFor({ timeout: 3000 }).then(() => true, () => false)) failures.push('First run references: off a Mac, a PDF doesn’t say it needs one') }
+          else if (!await page.locator('.ob .d-comp', { hasText: 'brand-guide.pdf' }).waitFor({ timeout: 15000 }).then(() => true, () => false)) failures.push('First run references: a PDF isn’t held in the composer')
           await page.locator('.ob textarea').fill('linear.app are.na/about'); await page.keyboard.press('Enter')
         }
-        const line = way === 'figma' ? /^Got it\. Opening [a-z0-9-]+, a new folder for this system, to read the file\.$/ : /^Got it, three references\. Opening my-system(-\d+)?, a new folder for this system, to draft from them\.$/
+        const line = way === 'figma' ? /^Got it\. Opening [a-z0-9-]+, a new folder for this system, to read the file\.$/ : /^Got it, (two|three) references\. Opening my-system(-\d+)?, a new folder for this system, to draft from them\.$/
         const ack = page.locator('.ob .d-turn', { hasText: 'Got it' })
         const seen = await ack.waitFor({ timeout: 10000 }).then(() => Date.now(), () => 0)
         const said = seen ? (await ack.locator('.d-ans').innerText()).trim() : ''
         if (!line.test(said)) failures.push('First run ' + way + ': the acknowledgment reads "' + said + '"')
         if (seen && !await ack.locator('.d-status-line', { hasText: 'Opening ' }).count()) failures.push('First run ' + way + ': no "Opening …" status line')
         const marks = await page.locator('.ob .obyou .shown > span').count()
-        if (marks !== (way === 'figma' ? 1 : 3)) failures.push('First run ' + way + ': your message shows ' + marks + ' items with marks')
+        if (marks !== (way === 'figma' ? 1 : words.onMac ? 3 : 2)) failures.push('First run ' + way + ': your message shows ' + marks + ' items with marks')
         await page.waitForURL(/#\/p\//, { timeout: 15000 }).catch(() => failures.push('First run ' + way + ': never opened the project'))
         if (seen && Date.now() - seen < 400) failures.push('First run ' + way + ': the acknowledgment showed under 400 ms')
         // A .fig file reads on this Mac, and the work stage says so (sc-first-run-figma-working)
-        if (way === 'figma' && !await page.waitForFunction(() => /\.fig · read on this Mac · nothing changes until you apply/.test(document.querySelector('.f-figma-working')?.textContent ?? ''), null, { timeout: 10000, polling: 50 }).then(() => true, () => false)) failures.push('First run figma: the work stage doesn’t read "<file>.fig · read on this Mac · nothing changes until you apply"')
+        if (way === 'figma' && !await page.waitForFunction(() => /\.fig · read on (this Mac|this computer) · nothing changes until you apply/.test(document.querySelector('.f-figma-working')?.textContent ?? ''), null, { timeout: 10000, polling: 50 }).then(() => true, () => false)) failures.push('First run figma: the work stage doesn’t read "<file>.fig · read on this Mac · nothing changes until you apply"')
         if (!await page.locator('.d-you .shown').first().waitFor({ timeout: 8000 }).then(() => true, () => false)) failures.push('First run ' + way + ': the project conversation’s first message doesn’t show what you brought')
       }
       await page.close(); await stopped(server)

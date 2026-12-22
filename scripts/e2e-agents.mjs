@@ -20,12 +20,15 @@ import { chromium } from 'playwright-core'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { sized } from './e2e-size.mjs'
+import * as words from '../shared/platform.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-agents-')))
 const failures = []
 const expect = (ok, what) => { if (!ok) failures.push(what) }
 const servers = []
+// Where Claude Desktop keeps its settings on this system (desktopConfig in server/agents.ts)
+const configPlace = process.platform === 'darwin' ? ['Library', 'Application Support', 'Claude'] : ['.config', 'Claude']
 // Every stand-in but codex, so Codex is "not on this Mac" (sc-connect-agent-missing)
 const bin = join(temp, 'bin'); mkdirSync(bin)
 for (const tool of ['claude', 'grok', 'opencode', 'gh']) { writeFileSync(join(bin, tool), '#!/bin/sh\nexec "' + join(standInBin, tool) + '" "$@"\n'); chmodSync(join(bin, tool), 0o755) }
@@ -36,7 +39,7 @@ const serve = async (home, data) => {
   let port
   port = await freePort()
   const url = 'http://127.0.0.1:' + port
-  const env = { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH }
+  const env = { ...process.env, XDG_CONFIG_HOME: '', HOME: home, DECLAR_DATA_DIR: data, PATH }
   const server = spawn(process.execPath, [join(root, 'server/cli.ts'), 'open', '--no-browser', '--port', String(port)], { cwd: home, env, stdio: 'ignore' })
   servers.push(server)
   for (let i = 0; i < 50; i++) { try { await fetch(url + '/api/boot'); break } catch { await new Promise(done => setTimeout(done, 200)) } }
@@ -49,7 +52,7 @@ try {
     const at = width + ': ', home = join(temp, 'home-' + width), data = join(temp, 'data-' + width)
     mkdirSync(home, { recursive: true })
     // Claude Desktop is on this Mac, with a server and a setting of its own
-    const desktop = join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+    const desktop = join(home, ...configPlace, 'claude_desktop_config.json')
     mkdirSync(join(desktop, '..'), { recursive: true })
     writeFileSync(desktop, JSON.stringify({ globalShortcut: 'Alt+Space', mcpServers: { notes: { command: '/usr/local/bin/notes', args: [] } } }, null, 2) + '\n')
     // A system for the agent's first call to read
@@ -67,7 +70,7 @@ try {
       expect(JSON.stringify(names) === JSON.stringify(['Claude Code', 'Claude Desktop', 'Codex', 'Grok Build', 'OpenCode']), at + 'sc-settings-agents rows are ' + JSON.stringify(names))
       expect(await line('Claude Desktop') === 'Adds Declar to Claude Desktop, for every chat', at + 'Claude Desktop reads “' + await line('Claude Desktop') + '”')
       expect(await line('OpenCode') === 'Adds Declar to OpenCode, for every project', at + 'OpenCode reads “' + await line('OpenCode') + '”')
-      expect(await line('Codex') === 'Codex isn’t on this Mac yet. Install it, then connect.' && await row('Codex').getByRole('link', { name: 'Install' }).count() === 1, at + 'sc-connect-agent-missing: Codex reads “' + await line('Codex') + '”')
+      expect(await line('Codex') === 'Codex isn’t on ' + words.here + ' yet. Install it, then connect.' && await row('Codex').getByRole('link', { name: 'Install' }).count() === 1, at + 'sc-connect-agent-missing: Codex reads “' + await line('Codex') + '”')
 
       // Claude Desktop (sc-connect-claude-desktop, -done)
       await row('Claude Desktop').getByRole('button', { name: 'Connect', exact: true }).click()
@@ -78,7 +81,7 @@ try {
       expect(config.globalShortcut === 'Alt+Space' && config.mcpServers.notes?.command === '/usr/local/bin/notes', at + 'Claude Desktop lost its own settings or servers')
       await row('Claude Desktop').getByRole('button', { name: 'Set up by hand' }).click()
       const snippet = await row('Claude Desktop').locator('.xbody').innerText().catch(() => '')
-      expect(snippet.includes('Or add this to ~/Library/Application Support/Claude/claude_desktop_config.json') && snippet.includes('"mcpServers"') && snippet.includes(script), at + 'Claude Desktop by hand: ' + JSON.stringify(snippet.slice(0, 160)))
+      expect(snippet.includes('Or add this to ~/' + configPlace.join('/') + '/claude_desktop_config.json') && snippet.includes('"mcpServers"') && snippet.includes(script), at + 'Claude Desktop by hand: ' + JSON.stringify(snippet.slice(0, 160)))
       if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-' + width + '.png', fullPage: true })
       await row('Claude Desktop').getByRole('button', { name: 'Set up by hand' }).click()
       // Its first call, as Claude Desktop announces itself

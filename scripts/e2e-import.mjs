@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { chromium } from 'playwright-core'
 import { conversation as showConversation, sized } from './e2e-size.mjs'
+import * as words from '../shared/platform.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-import-')))
@@ -345,7 +346,7 @@ try {
     const go = page.getByRole('dialog').getByRole('button', { name: 'Continue' }); if (await go.count()) await go.click()
     // The field row ends in one quiet Add files, for pictures and PDFs (sc-references, card 15 Dec 20:59)
     const addFiles = await page.getByRole('dialog').locator('.radd').evaluate(row => { const b = [...row.querySelectorAll('button')]; const r = row.getBoundingClientRect(), l = b.at(-1)?.getBoundingClientRect(); return { labels: b.map(x => x.textContent), quiet: !!b.at(-1)?.classList.contains('quiet'), gap: l ? Math.round(r.right - l.right) : -1, accept: row.querySelector('input[type=file]')?.getAttribute('accept') } })
-    if (JSON.stringify(addFiles.labels) !== '["Add files"]' || !addFiles.quiet || addFiles.gap > 10 || !/image/.test(addFiles.accept || '') || !/pdf/.test(addFiles.accept || '')) failures.push('References dialog: the field row’s button reads ' + JSON.stringify(addFiles) + ', not one quiet Add files at its right end')
+    if (JSON.stringify(addFiles.labels) !== '["Add files"]' || !addFiles.quiet || addFiles.gap > 10 || !/image/.test(addFiles.accept || '') || /pdf/.test(addFiles.accept || '') !== words.onMac) failures.push('References dialog: the field row’s button reads ' + JSON.stringify(addFiles) + ', not one quiet Add files at its right end')
     // Into a new folder, the row reads "New folder · <where>" (sc-references)
     const into = await page.getByRole('dialog').locator('.repo small').first().innerText().catch(() => '')
     if (!/^New folder · \S/.test(into) && !/· Git ·|Has a system/.test(into)) failures.push('References dialog: the Into row reads "' + into + '", not "New folder · <where>"')
@@ -492,7 +493,7 @@ try {
       await ex.getByRole('button', { name: /project menu|More/i }).first().click().catch(() => {}); await ex.getByText('Export', { exact: false }).first().click().catch(() => {})
       await ex.locator('.d-dialog .d-btn.primary').click({ timeout: 10000 }).catch(() => {}); await ex.locator('.d-toast').waitFor({ timeout: 10000 }).catch(() => {})
       const said = await ex.locator('.d-toast').innerText().catch(() => '')
-      if (!/^Exported primer\.resolver\.json to Downloads\s*Show in Finder$/.test(said.trim())) failures.push('Export: the toast reads "' + said.replace(/\s+/g, ' ') + '", not "Exported primer.resolver.json to Downloads · Show in Finder"')
+      if (!/^Exported primer\.resolver\.json to Downloads\s*Show in (Finder|folder|File Explorer)$/.test(said.trim())) failures.push('Export: the toast reads "' + said.replace(/\s+/g, ' ') + '", not "Exported primer.resolver.json to Downloads · ' + words.showInFiles + '"')
       if (!existsSync(join(home, 'Downloads', 'primer.resolver.json'))) failures.push('Export: primer.resolver.json is not in Downloads')
       const mid = await ex.evaluate(() => { const t = document.querySelector('.d-toast')?.getBoundingClientRect(), page = document.querySelector('main.page')?.getBoundingClientRect(); return t && page ? Math.round(t.x + t.width / 2 - (page.x + page.width / 2)) : null })
       if (mid === null || Math.abs(mid) > 1) failures.push('Export: the toast sits ' + mid + 'px off the page’s center; sc-export-done centers it on the page')

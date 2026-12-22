@@ -52,7 +52,8 @@ export async function imageReference(file: File): Promise<Extract<Reference, { k
 // each page here as it does a picture, and keeps the colors the pages share
 /** PDFs are read by macOS itself (server/pdf.ts), so they are offered only there */
 export const orPdfs = onMac ? ' or PDFs' : '', pdfAccept = onMac ? ',application/pdf,.pdf' : ''
-export const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+const pdfFile = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+export const isPdf = (file: File) => onMac && pdfFile(file)
 export async function pdfReference(file: File): Promise<Extract<Reference, { kind: 'pdf' }>> {
   if (file.size > 60_000_000) throw new Error(file.name + ' is larger than 60 MB.')
   const data = await new Promise<string>((done, fail) => { const reader = new FileReader(); reader.onload = () => done(String(reader.result).replace(/^[^,]*,/, '')); reader.onerror = () => fail(reader.error); reader.readAsDataURL(file) })
@@ -75,6 +76,7 @@ export async function pdfReference(file: File): Promise<Extract<Reference, { kin
 /** What isn't a reference, in one line saying what to do instead; undefined for what is (build questions 15 Dec 18:45) */
 export function refusedLine(file: File) {
   if (file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|avi|mkv)$/i.test(file.name)) return 'I can’t watch videos. Drop a screenshot of the moment you like.'
+  if (!onMac && pdfFile(file)) return 'I can read PDFs only on a Mac for now. Drop screenshots of its pages.'
   if (/\.(docx?|key|pages|pptx?|odt|odp|rtf|numbers|xlsx?)$/i.test(file.name)) return onMac ? 'Export it as a PDF and drop that.' : 'Take a screenshot of it and drop that.'
   return undefined
 }

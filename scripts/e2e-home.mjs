@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { conversation, sized } from './e2e-size.mjs'
+import * as words from '../shared/platform.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-home-')))
@@ -103,7 +104,7 @@ try {
       // The app shortens /Users/<you> to ~; the scratch home here is a temp folder, so its path shows in full
       const row = (await code.locator('.repo').first().innerText()).replace(/\s+/g, ' ').trim()
       expect(/^studio-design (~|\S+\/home)\/Projects\/studio-design · Git · main Change$/.test(row), at + 'sc-new-project-cloned row reads ' + JSON.stringify(row))
-      expect((await code.innerText()).includes('Read on this Mac. Nothing is uploaded.'), at + 'sc-new-project-cloned: not its line')
+      expect((await code.innerText()).includes('Read on ' + words.here + '. Nothing is uploaded.'), at + 'sc-new-project-cloned: not its line')
       await page.waitForTimeout(800)
       expect(!await code.locator('.d-banner, .d-err').count() && await code.getByRole('button', { name: 'Import', exact: true }).isEnabled(), at + 'sc-new-project-cloned: Import is off or a notice shows')
       if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-' + width + '.png' })
