@@ -943,6 +943,12 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       if (!thread.messages.slice(0, -1).some(message => message.proposals?.includes(draft))) try { updateProposal(repo, draft, item => ({ ...item, title: 'Draft from your description', origin: { kind: 'described', thread: thread.id } })) } catch { /* Reviewed meanwhile. */ }
       answer.next = draftNexts
     }
+    // A colors change has no card in the conversation, and on a phone its page doesn't open by itself: with only the agent's own
+    // suggestions under it, the change was nowhere to be found (22 Dec)
+    else if (answer.proposals.length && !answer.error) {
+      const drafted = proposalsOf(repo).find(item => item.id === answer.proposals[answer.proposals.length - 1])
+      if (drafted?.status === 'pending' && drafted.origin?.kind === 'color-roles') answer.next = [{ icon: 'eye', label: 'Review change', action: 'review:' + drafted.id }, ...(answer.next ?? []).slice(0, 2)]
+    }
     // D140: the way on from an answer before the import is applied: review it, and, when a change was asked, ask for it again after
     if (reading && !answer.error) answer.next = [{ icon: 'eye', label: 'Review change', action: 'review:' + reading.id }, ...(/\bonce you apply|\bafter you apply|\bapply (it|the import|that)\b/i.test(answer.text) ? [{ icon: 'arrows-clockwise', label: 'Ask again after Apply', action: 'ask:' + input.text }] : [])]
   } catch (error) {
