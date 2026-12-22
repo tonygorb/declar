@@ -130,6 +130,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'POST' && url.pathname === '/api/choose-folder') return json(res, { path: await chooseFolder(z.object({ prompt: z.enum(['repo', 'system', 'app']).optional() }).parse(payload ?? {}).prompt) })
       // Outside agents, global (D106): each agent set up once, for every project on this Mac; no repo needed
       if (req.method === 'GET' && url.pathname === '/api/agents/global') return json(res, agentsStatus(undefined, outsideTools.map(tool => tool.name)))
+      // Set up by hand names the declar script, so opening it makes sure the script is there
+      if (req.method === 'POST' && url.pathname === '/api/agents/install') { installCommand(); return json(res, agentsStatus(undefined, outsideTools.map(tool => tool.name))) }
       if (req.method === 'POST' && (url.pathname === '/api/agents/connect' || url.pathname === '/api/agents/disconnect')) {
         const input = z.object({ agent: z.enum(agentIds as [string, ...string[]]) }).parse(payload)
         return json(res, (url.pathname.endsWith('/connect') ? connectAgent : disconnectAgent)(undefined, input.agent as (typeof agentIds)[number], outsideTools.map(tool => tool.name)))

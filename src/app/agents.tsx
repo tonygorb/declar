@@ -50,6 +50,11 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
   const looking = !!status?.agents.some(agent => agent.state !== 'off')
   useEffect(() => { if (!looking) return; const timer = setInterval(() => void load(), 2500); return () => clearInterval(timer) }, [looking, load])
 
+  // The command by hand runs the declar script, so opening it installs the script when it isn't there yet
+  const byHand = (id: AgentId, isOpen: boolean) => {
+    setOpen(isOpen ? undefined : { id, mode: 'hand' })
+    if (!isOpen && !status?.command.installed) api.agentsInstallGlobal().then(setStatus).catch(e => setError((e as Error).message))
+  }
   const act = async (key: string, run: () => Promise<AgentsStatus>) => {
     setWorking(key); setError(''); setFailed(undefined)
     try { setStatus(await run()); setOpen(undefined); setMenu(undefined) } catch (e) {
@@ -71,7 +76,7 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
       // Not installed keeps Install instead of Connect; the others still work (sc-connect-agent-cases)
       : !agent.installed ? <a className="d-btn on-window" href={installUrl[agent.id]} target="_blank" rel="noreferrer">Install</a>
       // An old Codex entry pinned to one repo (D083): its action is the hand setup, the snippet, not Connect
-      : agent.other ? <button className="d-btn on-window" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}>Set up by hand</button>
+      : agent.other ? <button className="d-btn on-window" aria-expanded={mode === 'hand'} onClick={() => byHand(agent.id, mode === 'hand')}>Set up by hand</button>
       // D106: Connect is one click (sc-settings-agents)
       : <button className="d-btn primary" disabled={!!working || !!agent.error}
         onClick={() => void act('on:' + agent.id, () => api.agentConnectGlobal(agent.id))}>{working === 'on:' + agent.id ? 'Connecting…' : 'Connect'}</button>
@@ -87,7 +92,7 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
           : fail ? <small className="afail"><Icon name="x-circle" size={12} />{failed!.text}</small> : <small>{line}</small>}</span><span className="sp" />
         <span className="art">{asking ? <><button className="d-btn quiet" onClick={() => setOpen(undefined)}>Cancel</button>
           <button className="d-btn danger" disabled={!!working} onClick={() => void act('off:' + agent.id, () => api.agentDisconnectGlobal(agent.id))}>{working === 'off:' + agent.id && <span className="spn" />}Disconnect</button></> : right}</span>
-        <button className={cx('d-ib xt', mode === 'hand' && 'on')} title="Set up by hand" aria-label="Set up by hand" aria-expanded={mode === 'hand'} onClick={() => setOpen(mode === 'hand' ? undefined : { id: agent.id, mode: 'hand' })}><Icon name={mode === 'hand' ? 'caret-up' : 'caret-down'} size={14} /></button></div>
+        <button className={cx('d-ib xt', mode === 'hand' && 'on')} title="Set up by hand" aria-label="Set up by hand" aria-expanded={mode === 'hand'} onClick={() => byHand(agent.id, mode === 'hand')}><Icon name={mode === 'hand' ? 'caret-up' : 'caret-down'} size={14} /></button></div>
       {mode === 'hand' && <div className="xbody">
         {/* Codex's entry is global (D083): it runs from anywhere. Claude Desktop's is the JSON for its config file (16 Dec 16:35) */}
         <small>{agent.label ?? 'Or run this once, from any folder'}</small>

@@ -4,7 +4,7 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join, relative, sep } from 'node:path'
-import { inside, launch, replaceFile, startPath, which, windows } from './platform.ts'
+import { inside, launch, replaceFile, which, windows } from './platform.ts'
 import { fileURLToPath } from 'node:url'
 import { dataPath, draftProposal, getRepo, projects, readData, readSystem, saveVersion, workspace, writeData } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
@@ -91,11 +91,13 @@ const have = (tool: string) => !!which(tool)
  *  which a new Mac's isn't, and Claude Code and Codex then start without Declar and say nothing. On Windows a program can't start
  *  a .cmd by its name, so it is cmd's to run (with call, or cmd drops the quotes around a path with a space). */
 export const declarCommand = (platform: string = process.platform, path = commandPath()) => platform === 'win32' ? ['cmd', '/c', 'call', path] : [path]
-const declar = declarCommand(), typed = declar.map(part => shell(part)).join(' ')
+const declar = declarCommand()
 const codexHome = () => process.env.CODEX_HOME || join(homedir(), '.codex')
 // A path for a command someone pastes: ~/… when it needs no quoting, so it reads as the design draws it; quoted in full otherwise
 const homeArg = (path: string) => { const short = tilde(path); return short.startsWith('~/') && /^[\w@%+=:,./-]+$/.test(short.slice(1)) ? short : shell(path) }
 const tilde = (path: string) => inside(path, homedir()) ? '~' + path.slice(homedir().length) : path
+// The same command as a person pastes it: ~/.local/bin/declar, which their shell opens up
+const typed = windows ? declar.map(part => shell(part)).join(' ') : homeArg(commandPath())
 
 type Parsed = { mcpServers?: Record<string, unknown> } & Record<string, unknown>
 function readJson(path: string): Parsed | undefined {
@@ -364,7 +366,10 @@ export function agentsStatus(repo: Repo | undefined, toolNames: string[], app?: 
     const state = spec.configured && calls ? 'connected' : spec.configured ? 'waiting' : 'off'
     const install: Step[] = command.installed ? [] : [{ kind: 'install', file: tilde(command.path), text: commandScript() }]
     const hand = spec as { lang?: 'json'; label?: string }
-    return { id, name: agentNames[id], installed: spec.installed, configured: spec.configured, state, how: spec.how, manual: windows ? spec.manual.replace(' \\\n ', '') : spec.manual, other: spec.other,
+    return { id, name: agentNames[id], installed: spec.installed, configured: spec.configured, state,
+      // Waiting: an agent reads its settings when a chat starts, so an open one never calls Declar (sc-connect-claude-code)
+      how: !app && state === 'waiting' && id !== 'claude-desktop' ? 'Start a new chat in ' + agentNames[id] + ', then ask it about your system' : spec.how,
+      manual: windows ? spec.manual.replace(' \\\n ', '') : spec.manual, other: spec.other,
       ...(hand.lang ? { lang: hand.lang, label: hand.label } : {}),
       steps: [...install, spec.step], ...(calls ? { last: { at: calls.last, tool: calls.tool }, since: calls.since } : {}),
       recent: (calls?.recent ?? []).filter(at => now - Date.parse(at) < 120_000).length }

@@ -50,9 +50,9 @@ test('the declar command is a script with this Node’s absolute path', () => {
 test('Connect runs grok mcp add in its user scope, for every project (D106), and Disconnect takes it out', () => {
   assert.equal(state('grok').state, 'off')
   assert.equal(state('grok').how, 'Adds Declar to Grok Build, for every project')
-  assert.equal(state('grok').manual, 'grok mcp add declar \\\n  -- declar mcp')
+  assert.equal(state('grok').manual, 'grok mcp add declar \\\n  -- ~/.local/bin/declar mcp')
   const plan = state('grok').steps.at(-1)!
-  assert.ok(plan.kind === 'run' && plan.command === 'grok mcp add declar -- declar mcp')
+  assert.ok(plan.kind === 'run' && plan.command === 'grok mcp add declar -- ~/.local/bin/declar mcp')
   assert.equal(agents.connectAgent(repo, 'grok', tools).agents.find(a => a.id === 'grok')!.state, 'waiting')
   const file = join(process.env.HOME!, '.grok', 'config.toml')
   assert.match(readFileSync(file, 'utf8'), /\[mcp_servers\.declar\][\s\S]*"mcp",\s*\]/)
@@ -108,12 +108,13 @@ test('Claude Code and Codex get Declar in their user settings, each as its own t
   const script = join(process.env.HOME!, '.local', 'bin', 'declar')
   assert.equal(claude.command, script)
   assert.deepEqual(claude.args, ['mcp'])
+  assert.equal(state('claude-code').how, 'Start a new chat in Claude Code, then ask it about your system')
   assert.equal(existsSync(join(path, '.mcp.json')), false)
-  assert.equal(state('claude-code').manual, 'claude mcp add declar --scope user \\\n  -- declar mcp')
+  assert.equal(state('claude-code').manual, 'claude mcp add declar --scope user \\\n  -- ~/.local/bin/declar mcp')
   // Codex has one global entry, with no --repo: it reads the folder Codex works in (D083)
-  assert.equal(state('codex').manual, 'codex mcp add declar \\\n  -- declar mcp')
+  assert.equal(state('codex').manual, 'codex mcp add declar \\\n  -- ~/.local/bin/declar mcp')
   const codexStep = state('codex').steps.at(-1)!
-  assert.ok(codexStep.kind === 'run' && codexStep.command === 'codex mcp add declar -- declar mcp')
+  assert.ok(codexStep.kind === 'run' && codexStep.command === 'codex mcp add declar -- ~/.local/bin/declar mcp')
   assert.equal(agents.connectAgent(repo, 'codex', tools).agents.find(a => a.id === 'codex')!.state, 'waiting')
   // Codex asks before every MCP call: Connect approves Declar's read-only tools; proposing still asks (card 17 Dec 11:52)
   const codexConfig = readFileSync(join(process.env.CODEX_HOME!, 'config.toml'), 'utf8')
@@ -195,7 +196,7 @@ test('an old Codex entry pinned to one repo asks to be set up again by hand (D08
   const codex = state('codex')
   assert.equal(codex.configured, false)
   assert.equal(codex.other, 'Set up for ~/old only. Set it up again so it reads the folder Codex works in.')
-  assert.equal(codex.manual, 'codex mcp add declar \\\n  -- declar mcp')
+  assert.equal(codex.manual, 'codex mcp add declar \\\n  -- ~/.local/bin/declar mcp')
   writeFileSync(file, '')
 })
 
@@ -237,7 +238,7 @@ test('Claude Desktop: Connect merges Declar, by the declar script’s absolute p
 test('OpenCode: Connect runs opencode mcp add --global; Disconnect cuts Declar’s entry out of its settings, comments and all else kept', () => {
   const off = agents.agentsStatus(undefined, tools).agents.find(a => a.id === 'opencode')!
   assert.equal(off.how, 'Adds Declar to OpenCode, for every project')
-  assert.equal(off.manual, 'opencode mcp add declar --global \\\n  -- declar mcp')
+  assert.equal(off.manual, 'opencode mcp add declar --global \\\n  -- ~/.local/bin/declar mcp')
   assert.equal(agents.connectAgent(undefined, 'opencode', tools).agents.find(a => a.id === 'opencode')!.state, 'waiting')
   const file = join(process.env.HOME!, '.config', 'opencode', 'opencode.json')
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).mcp.servers.declar, { type: 'local', command: [join(process.env.HOME!, '.local', 'bin', 'declar'), 'mcp'] })

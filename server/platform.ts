@@ -85,8 +85,6 @@ export function replaceFile(temp: string, path: string, platform: string = proce
   }
 }
 
-/** The PATH Declar was started with: what the person's other tools look in too */
-export const startPath = process.env.PATH || ''
 /** Agents' installers put them in these folders, which a terminal opened before the install doesn't have on its PATH yet */
 export function addAgentFolders() {
   const on = (process.env.PATH || '').split(delimiter)

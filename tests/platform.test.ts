@@ -79,8 +79,7 @@ test('the folder window: Windows’ own, zenity or kdialog on Linux, and none is
 
 test('agents on Windows start Declar through cmd, from its full path', () => {
   assert.deepEqual(declarCommand('win32', 'C:\\Users\\maya\\.local\\bin\\declar.cmd'), ['cmd', '/c', 'call', 'C:\\Users\\maya\\.local\\bin\\declar.cmd'])
-  assert.deepEqual(declarCommand('linux', '/home/maya/.local/bin/declar', '/usr/bin:/home/maya/.local/bin'), ['declar'])
-  assert.deepEqual(declarCommand('linux', '/home/maya/.local/bin/declar', '/usr/bin'), ['/home/maya/.local/bin/declar'], 'a Linux without ~/.local/bin on PATH')
+  for (const system of ['darwin', 'linux']) assert.deepEqual(declarCommand(system, '/home/maya/.local/bin/declar'), ['/home/maya/.local/bin/declar'], 'the full path: ~/.local/bin may not be on PATH')
   const script = commandScript('win32')
   assert.match(script, /^@echo off\r\n/); assert.ok(script.endsWith(' %*\r\n')); assert.ok(script.includes('"' + process.execPath + '"'))
   assert.equal(desktopConfig('linux'), join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'Claude', 'claude_desktop_config.json'))
