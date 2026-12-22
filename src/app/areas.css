@@ -439,6 +439,9 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 [data-ty] h3{display:flex;align-items:baseline;gap:var(--space-2);margin:0 0 var(--space-1);font:var(--type-heading);color:var(--ink)}
 [data-ty] h3 small{font:var(--type-label);color:var(--ink-3)}
 [data-tr]{display:grid;grid-template-columns:minmax(0,1fr) 180px 260px;gap:var(--space-4);align-items:baseline;padding:var(--space-4) 0;border-top:1px solid var(--line)}
+/* A sample is cut at the side for its ellipsis, never through its letters: a line as tall as its text (60/60) lost the tail of the y.
+   The padding gives the ink room and the margin takes the same back, so nothing moves */
+[data-tr] [data-s],.std .sp1{padding-block:.25em;margin-block:-.25em}
 [data-tr] [data-s]{min-width:0;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-tr] [data-n]{font:var(--type-body-strong);color:var(--ink)}
 [data-tr] [data-v]{font:var(--type-body);color:var(--ink-2)}
