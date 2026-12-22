@@ -11,6 +11,8 @@ import { referenceLinks } from './references.tsx'
 import { providerNames, seesImages } from '../../shared/workspace.ts'
 import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Shown, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { ChangeCard as Card, changesApi } from './changes.tsx'
+import { PartAsk, PartCard, type PartActions } from './parts.tsx'
+import { partAsks } from './part-words.ts'
 import { importLine } from '../../shared/changes.ts'
 import { api } from '../api.ts'
 import { css, duration, sendsOnPick, showsNext, underPage, type RunEnd } from './model.ts'
@@ -223,7 +225,8 @@ function SavedRule({ name, undone, onUndo }: { name: string; undone: boolean; on
     <span className="sp" />{!undone && <button className="d-btn on-window" disabled={busy} onClick={() => { setBusy(true); void onUndo().finally(() => setBusy(false)) }}>Undo</button>}</div>
 }
 
-export function Thread({ state, workspace, onReview, onReject, onUndo, extra, shown, system, onToken, opener, failed }: {
+export function Thread({ state, workspace, onReview, onReject, onUndo, extra, shown, system, onToken, opener, failed, parts }: {
+  /** A component cleanup's two answers (D146) */ parts?: PartActions
   /** A first-run draft that failed: what failed and "Nothing changed.", with one Try again (sc-first-run-refs-failed) */ failed?: { line: string; retry: () => void }
   opener?: ChatMessage  // a new conversation's first turn (D086): drawn while nothing is sent, never saved
   system?: System; onToken?: (key: string) => void  // what token pills resolve against (the pending draft's, before Apply), and where a click sends them (D067)
@@ -250,6 +253,13 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     const later = messages.findIndex((m, i) => i > index && m.role === 'assistant' && m.proposals?.includes(id))
     if (later >= 0) return redraft(messages[later - 1]?.text) ? 'Replaced by the redraft below' : 'Replaced by the update below'
     return run && index === lastAssistant && !redraft(run.text) ? 'Updating below' : undefined
+  }
+  // A component cleanup's change (D146): its card under the last turn that names it. While its question is open, the two answers are
+  // under the latest turn instead, asked again when a later turn came after it (D108)
+  const part = (message: ChatMessage, index: number) => {
+    const asked = parts && index === latest ? find([...messages.flatMap(m => m.proposals ?? [])].reverse().find(id => partAsks(find(id))) ?? '') : undefined
+    return <>{message.proposals?.map(id => { const item = find(id); return item?.origin?.kind === 'part' && !partAsks(item) && !messages.some((m, i) => i > index && m.proposals?.includes(id)) ? <PartCard key={id} workspace={workspace} proposal={item} shown={shown === id} note={cardNote(id, index)} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
+      {asked && parts && <PartAsk key={asked.id} proposal={asked} actions={parts} said={message.text} still={!message.proposals?.includes(asked.id)} />}</>
   }
   const rule = async (action: 'save' | 'dismiss' | 'undo', index: number) => {
     if (!thread) return
@@ -291,6 +301,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       {message.rule && thread && <RuleOffer rule={message.rule} onPick={action => rule(action, index)} />}
       {message.savedRule && thread && <SavedRule name={message.savedRule.name} undone={workspace.proposals.some(item => item.revertOf === message.savedRule!.change && item.status === 'applied')} onUndo={() => rule('undo', index)} />}
       {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} preview={message.preview} note={cardNote(id, index)} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
+      {part(message, index)}
     </div>
   })
   if (run) {
