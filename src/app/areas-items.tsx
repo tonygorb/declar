@@ -133,7 +133,7 @@ export function ComponentPage(p: AreaProps & { id: string }) {
   // D118 (sc-std-component): a component components.json names is read from its file and the app's tags: each variant's and
   // size's places, the tokens its classes read and the values they write that no token holds
   const std = useStandard(workspace)
-  const found = item ? std?.components.find(c => c.file === item.source) : undefined
+  const found = item ? std?.components.find(c => c.file === item.source && (std.componentsFrom || c.name === item.name)) : undefined
   // Tokens in the system's own order (its file), as the token pages list them
   const keys = Object.keys(system.tokens)
   const order = (name: string) => { const i = keys.indexOf(system.tokens[name] ? name : name.replace(/-/g, '.')); return i < 0 ? keys.length : i }

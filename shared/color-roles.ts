@@ -30,25 +30,56 @@ export const usesText = (kinds: Record<string, number> = {}) => Object.entries(k
   // One of a kind reads as a count first, as the frame writes it: "text 19, 1 fill"
   return n === 1 ? '1 ' + k : word + ' ' + n }).join(', ')
 
-/** Where a block's last declaration sits, to add a line after it: the first block whose selector matches, outside @layer and @media */
-function lastLineOf(css: string, match: (selector: string) => boolean) {
-  const lines = css.split(/\r?\n/)
-  const stack: { selector: string; last: number }[] = []
-  let start = 0, line = 1
-  for (let i = 0; i < css.length; i++) {
-    const c = css[i]
-    if (c === '\n') line++
-    if (c === '{') { stack.push({ selector: css.slice(start, i).trim().split('\n').pop()!.trim(), last: 0 }); start = i + 1 }
-    else if (c === ';') { if (stack.length) stack[stack.length - 1].last = line; start = i + 1 }
+/** Where new lines go inside a block: the first block whose selector matches, outside @layer and @media. `at` is a place in the
+ *  text, never a line, because a block can open and close on one line, or share a line with the next rule (22 Dec: the lines went
+ *  after `:root { … }`, which broke the rule under it). Comments and strings are blanked first, so their braces and semicolons
+ *  don't count. */
+type Spot = { at: number; indent: string; /** The last declaration has no semicolon yet: it goes here */ semicolon?: number; /** The block closes on this line: its brace moves to a line of its own, without the spaces before it */ closes?: { spaces: number } }
+function spotIn(css: string, match: (selector: string) => boolean): Spot | undefined {
+  const text = css.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, m => m.replace(/[^\n]/g, m[0] === '/' ? ' ' : '_'))
+  const stack: { selector: string; open: number }[] = []
+  let start = 0
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === '{') { stack.push({ selector: text.slice(start, i).trim().split('\n').pop()!.trim(), open: i }); start = i + 1 }
+    else if (c === ';') start = i + 1
     else if (c === '}') {
-      const block = stack.pop()
-      if (block && block.last && match(block.selector) && !stack.some(s => /^@(layer|media)/.test(s.selector))) return { line: block.last, text: lines[block.last - 1] }
       start = i + 1
+      const block = stack.pop()
+      if (!block || !match(block.selector) || stack.some(s => /^@(layer|media)/.test(s.selector))) continue
+      const last = block.open + 1 + text.slice(block.open + 1, i).trimEnd().length
+      // Nothing in it
+      if (last === block.open + 1) continue
+      const semicolon = /[;}]/.test(text[last - 1]) ? undefined : last
+      const line = css.lastIndexOf('\n', last - 1) + 1, end = css.indexOf('\n', last)
+      const before = css.slice(0, i).trimEnd().length, closes = end < 0 || end > i ? { spaces: i - before } : undefined
+      // The line's own indent, or two spaces past the block's when its first declaration shares the block's line
+      const own = /^[ \t]*/.exec(css.slice(line))![0]
+      return { at: closes ? before : css[end - 1] === '\r' ? end - 1 : end, indent: line <= block.open ? own + '  ' : own, ...(semicolon === undefined ? {} : { semicolon }), ...(closes ? { closes } : {}) }
     }
   }
   return undefined
 }
-const indent = (text: string) => /^\s*/.exec(text)![0]
+/** Text put in at places in a file, as the edits of the lines they fall in */
+type Insert = { at: number; text: string; /** Characters after `at` the text replaces */ drop?: number }
+function lineEdits(css: string, inserts: Insert[]) {
+  const byLine = new Map<number, Insert[]>()
+  for (const item of inserts) { const line = css.slice(0, item.at).split('\n').length; byLine.set(line, [...(byLine.get(line) ?? []), item]) }
+  const lines = css.split(/\r?\n/)
+  return [...byLine].map(([line, items]) => {
+    const from = line === 1 ? 0 : css.split('\n', line - 1).join('\n').length + 1
+    let after = lines[line - 1]
+    // Last place first, so the places before it stay right; at one place, the first one given comes first
+    for (const item of items.map((item, i) => ({ ...item, i })).sort((a, b) => b.at - a.at || b.i - a.i)) after = after.slice(0, item.at - from) + item.text + after.slice(item.at - from + (item.drop ?? 0))
+    return { line, before: lines[line - 1], after }
+  }).sort((a, b) => a.line - b.line)
+}
+/** New lines at the end of a block */
+const linesIn = (spot: Spot, lines: string[]): Insert[] => {
+  const outer = spot.indent.slice(0, Math.max(0, spot.indent.length - 2))
+  return [...(spot.semicolon === undefined ? [] : [{ at: spot.semicolon, text: ';' }]),
+    { at: spot.at, text: lines.map(line => '\n' + spot.indent + line).join('') + (spot.closes ? '\n' + outer : ''), ...(spot.closes ? { drop: spot.closes.spaces } : {}) }]
+}
 
 /** The one change: tokens, the stylesheet's new lines and the class swaps. Throws, in words the agent can act on, when a name breaks the rules. */
 export type CodeEdit = { path: string; line: number; before: string; after: string }
@@ -77,6 +108,8 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
   const named = (name: string) => {
     if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)) throw new Error(name + ' isn’t a name a class can use: lowercase words joined by hyphens, such as ink-muted.')
     if (seen.has(name) || taken(name)) throw new Error(name + ' is taken. Pick another name.')
+    // A variable the code already sets or reads holds a look of its own: setting it here would repaint those places (22 Dec)
+    if (sources.some(f => new RegExp('(?<![\\w-])' + cssName(name) + '(?![\\w-])').test(f.text))) throw new Error('The code already uses ' + cssName(name) + '. Pick another name.')
     seen.add(name)
   }
   for (const { value, name } of input.names) {
@@ -139,7 +172,7 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
   for (const z of sizes) changes.push({ kind: 'token', id: z.name, value: { type: 'dimension', value: { value: parseFloat(z.px), unit: z.px.endsWith('rem') ? 'rem' : 'px' }, description: 'The text size ' + z.value + ' writes, named.' } as Token })
   // The stylesheet: one new line per name under :root (and .dark for a color), and its Tailwind name in @theme inline
   const css = stylesheet.text
-  const root = lastLineOf(css, s => s === ':root'), dark = lastLineOf(css, s => s === '.dark'), theme = lastLineOf(css, s => /^@theme\s+inline$/.test(s))
+  const root = spotIn(css, s => s === ':root'), dark = spotIn(css, s => s === '.dark'), theme = spotIn(css, s => /^@theme\s+inline$/.test(s))
   const tokened = [...roles.map(r => ({ name: r.name, css: byKey.get(r.value)!.value, ns: 'color' })), ...typedIn.map(t => ({ name: t.name, css: hexOf(t.value).toUpperCase(), ns: 'color' })), ...sizes.map(z => ({ name: z.name, css: z.px, ns: 'text' }))]
   // A class can read a token only through its Tailwind name in the stylesheet: a class that names nothing paints nothing (test round
   // 9, Ines: an invisible button). Missing, it is added beside the others
@@ -155,20 +188,21 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
   })
   if (mapped.length && !tokened.length && !fresh.length) {
     if (!theme) throw new Error(stylesheet.path + ' has no @theme inline block, so its classes can’t read ' + mergeIn[0].into + '. Name the color instead.')
-    changes.push({ kind: 'code', id: stylesheet.path, value: { edits: [{ line: theme.line, before: theme.text, after: [theme.text, ...mapped.map(l => indent(theme.text) + l)].join('\n') }] } })
+    changes.push({ kind: 'code', id: stylesheet.path, value: { edits: lineEdits(css, linesIn(theme, mapped)) } })
   }
   if (tokened.length || fresh.length) {
     if (!root) throw new Error(stylesheet.path + ' has no :root block to add the tokens to.')
-    const edits = new Map<number, { before: string; after: string }>()
-    const add = (at: { line: number; text: string }, lines: string[]) => { const was = edits.get(at.line); edits.set(at.line, { before: at.text, after: [was?.after ?? at.text, ...lines.map(l => indent(at.text) + l)].join('\n') }) }
+    const inserts: Insert[] = []
+    const add = (spot: Spot, lines: string[]) => inserts.push(...linesIn(spot, lines))
     add(root, [...tokened.map(t => cssName(t.name) + ': ' + t.css + ';'), ...fresh.map(name => cssName(name) + ': ' + colorOf(name) + ';')])
     const colored = tokened.filter(t => t.ns === 'color')
     const darkMode = modes.find(m => /dark/i.test(m))
     if (dark && (colored.length || fresh.length)) add(dark, [...colored.map(t => cssName(t.name) + ': ' + t.css + ';'), ...fresh.map(name => cssName(name) + ': ' + (colorOf(name, darkMode) ?? colorOf(name)) + ';')])
     if (theme) add(theme, [...tokened.map(t => '--' + t.ns + '-' + t.name + ': var(' + cssName(t.name) + ');'), ...mapped])
-    const cssEdits = [...edits].map(([line, e]) => ({ line, ...e }))
-    if (!theme) { const lines = css.split(/\r?\n/); let last = lines.length; while (last > 1 && !lines[last - 1].trim()) last--; cssEdits.push({ line: last, before: lines[last - 1], after: lines[last - 1] + '\n\n@theme inline {\n' + tokened.map(t => '  --' + t.ns + '-' + t.name + ': var(' + cssName(t.name) + ');').concat(mapped.map(l => '  ' + l)).join('\n') + '\n}' }) }
-    changes.push({ kind: 'code', id: stylesheet.path, value: { edits: cssEdits.sort((a, b) => a.line - b.line) } })
+    // @theme inline is Tailwind's: an app without it reads var(--name), and a browser would skip the block (22 Dec)
+    const tailwind = roles.length > 0 || sizes.length > 0 || mapped.length > 0 || sources.some(f => /\.(css|pcss)$/.test(f.path) && /@import\s+["']tailwindcss|@tailwind\b|@theme\b/.test(f.text))
+    if (!theme && tailwind) inserts.push({ at: css.trimEnd().length, text: '\n\n@theme inline {\n' + [...tokened.map(t => '--' + t.ns + '-' + t.name + ': var(' + cssName(t.name) + ');'), ...mapped].map(l => '  ' + l).join('\n') + '\n}' })
+    changes.push({ kind: 'code', id: stylesheet.path, value: { edits: lineEdits(css, inserts) } })
   }
   // The agent's edits for the copies and the component, checked against the code as it reads now
   const agentEdits = new Map<string, CodeEdit[]>()
