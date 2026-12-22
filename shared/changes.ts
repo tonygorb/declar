@@ -306,10 +306,10 @@ function lookOf(system: System, mode?: string, moving?: Set<string>, renamed: Ma
     border: color(found('border')), field: color(found('field')), ring: color(found('ring') ?? Object.entries(system.tokens).find(([key, token]) => roleOf(key, token) === 'ring')?.[0]), radius: r && /^[\d.]+(px|rem|em)$/.test(r) ? r : undefined }
 }
 /** Now and After of the sample page for a change that moves two or more of the roles it paints; undefined otherwise. */
-export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | 'before' | 'origin' | 'writeBack'>, applied = false, mode?: string, /** The change a revert undoes */ reverted?: Proposal['origin']): { now: Look; after: Look; modes: string[]; mode?: string } | undefined {
+export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | 'before' | 'origin' | 'writeBack'>, applied = false, mode?: string, /** The change a revert undoes */ reverted?: Proposal['origin'], /** Drawn even while nothing it paints moves yet: every pair on Keep (D143) */ always = false): { now: Look; after: Look; modes: string[]; mode?: string } | undefined {
   // D141, decided overnight 22 Dec: one token has a Preview too when the change edits the app's stylesheet, whose page showed only
   // code values (test round 9: seven testers asked to see it). A token of the system alone keeps its large Now and After
-  if (proposal.changes.filter(change => change.kind === 'token').length < (proposal.writeBack?.length ? 1 : 2)) return undefined
+  if (!always && proposal.changes.filter(change => change.kind === 'token').length < (proposal.writeBack?.length ? 1 : 2)) return undefined
   let before: System, after: System
   try {
     if (applied) { after = applyChanges(system, proposal.changes); before = applyChanges(system, proposal.changes.map((c, i) => reverseOne(c, proposal.before[i]))) }
@@ -334,8 +334,9 @@ export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | '
   // A change that moves only Dark has a Preview too, and opens on Dark (test round 9, Lena: a fainter border in Dark showed none)
   const picked = look(m || undefined)
   const shown = moves(picked) ? picked : mode ? modes.some(other => moves(look(other))) ? picked : undefined : modes.map(look).find(moves)
-  if (!shown || !shown.now.page || !shown.now.ink) return undefined
-  return { ...shown, modes, mode: shown === picked ? m : modes.find(other => moves(look(other))) }
+  const drawn = shown ?? (always ? picked : undefined)
+  if (!drawn || !drawn.now.page || !drawn.now.ink) return undefined
+  return { ...drawn, modes, mode: drawn === picked ? m : modes.find(other => moves(look(other))) }
 }
 
 /** The stage a change page and its card draw, from the system before and after the change. Undefined when the change has no token. */

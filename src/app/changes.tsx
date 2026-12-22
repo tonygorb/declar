@@ -104,12 +104,12 @@ const originOf = (proposals: Proposal[], id?: string): Proposal['origin'] => {
   return undefined
 }
 let lookMode = ''
-export function LookPreview({ workspace, proposal, applied, undone }: { workspace: Workspace; proposal: Proposal; applied: boolean; undone?: boolean }) {
+export function LookPreview({ workspace, proposal, applied, undone, always }: { workspace: Workspace; proposal: Proposal; applied: boolean; undone?: boolean; always?: boolean }) {
   // The mode picked stays picked while the draft is revised or another change opens (test round 7, Nia)
   const [mode, pick] = useState(() => lookMode)
   const setMode = (m: string) => { lookMode = m; pick(m) }
   const undid = originOf(workspace.proposals, proposal.revertOf)
-  const preview = useMemo(() => previewOf(workspace.system, proposal, applied, mode || undefined, undid), [workspace.system, proposal, applied, mode, undid])
+  const preview = useMemo(() => previewOf(workspace.system, proposal, applied, mode || undefined, undid, always), [workspace.system, proposal, applied, mode, undid, always])
   if (!preview) return null
   const [l1, l2] = undone ? ['Before', 'After'] : applied ? ['Before', 'Now'] : ['Now', 'After']
   const shown = mode && preview.modes.includes(mode) ? mode : preview.mode ?? preview.modes[0] ?? ''

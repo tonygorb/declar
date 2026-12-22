@@ -11,6 +11,7 @@ import { Icon } from './icons.tsx'
 import { ChangeBar, PageHead, Popover, cx, useCompact, useRowMenu } from './shell.tsx'
 import { href } from './route.ts'
 import { diffRows } from './check.tsx'
+import { LookPreview } from './changes.tsx'
 
 type Origin = Extract<NonNullable<Proposal['origin']>, { kind: 'move-in' }>
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
@@ -25,7 +26,8 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
   const origin = proposal.origin as Origin
   const compact = useCompact()
   // While Declar's agent pairs by use or renames, the page reads the change again every 2 seconds
-  const working = origin.roles === 'running' || origin.pairs.some(pair => pair.renaming === 'running')
+  const renamingNow = origin.pairs.some(pair => pair.renaming === 'running')
+  const working = origin.roles === 'running' || renamingNow
   useEffect(() => {
     if (!working) return
     const timer = setInterval(() => void api.workspace(workspace.repo.id).then(onChanged, () => undefined), 2000)
@@ -52,7 +54,7 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
   const lineCount = edited.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? change.value.edits.length : 0), 0)
   const linesOf = (edits: { line: number }[]) => { const n = edits.map(edit => edit.line); return (n.length === 1 ? 'line ' : 'lines ') + (n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]) }
   const side = (look: { text: string; swatch?: string }, name: string) => <span className="mvc">{look.swatch && <i className="mv-sw" style={{ background: look.swatch }} />}<b>{name}</b><small>{look.text}</small></span>
-  const decideActs = pending && <><button className="d-btn quiet" disabled={busy} onClick={() => onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={busy} onClick={() => onDecide('apply')}>Apply</button></>
+  const decideActs = pending && <><button className="d-btn quiet" disabled={busy} onClick={() => onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={busy || renamingNow} onClick={() => onDecide('apply')}>Apply</button></>
     || proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert && <button className="d-btn" disabled={reverting} onClick={() => { setReverting(true); void onRevert().finally(() => setReverting(false)) }}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
   return <>
     {/* Design answer (D077 undrawn states): the import note is one quiet line under the header's summary */}
@@ -61,6 +63,9 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
       acts={decideActs} />
     <div className="body" aria-busy={busy || undefined}>
       {origin.roles === 'running' && <div className="d-status-line" role="status" aria-live="polite"><span className="shine">Pairing by use</span></div>}
+      {/* D143, decided overnight 22 Dec: the Preview of D130, from the first pair on, so a row picked shows at once and never moves
+          the rows (test round 9, Vera took Primer without seeing it) */}
+      {origin.pairs.length > 0 && proposal.status !== 'rejected' && <LookPreview workspace={workspace} proposal={proposal} applied={proposal.status === 'applied'} always />}
       {origin.pairs.length > 0 && <>
         <div className="mvh"><span>{app} has</span><span>{from} has</span>
           <span className="sa">Set all to<span style={{ position: 'relative' }}>
