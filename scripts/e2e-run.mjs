@@ -16,7 +16,7 @@ const args = process.argv.slice(2)
 const timeout = Number(args.find(arg => arg.startsWith('--timeout='))?.slice(10) ?? 600)
 const named = args.filter(arg => !arg.startsWith('--'))
 const scripts = named.length
-  ? named.map(name => existsSync(name) ? resolve(name) : join(here, 'e2e-' + name.replace(/^e2e-|\.mjs$/g, '') + '.mjs'))
+  ? named.map(name => name.endsWith('.mjs') && existsSync(name) ? resolve(name) : join(here, 'e2e-' + name.replace(/^e2e-|\.mjs$/g, '') + '.mjs'))
   : readdirSync(here).filter(file => /^e2e-.*\.mjs$/.test(file) && !helpers.includes(file)).sort().map(file => join(here, file))
 
 /** Signals the script's whole group; a group already gone is fine */

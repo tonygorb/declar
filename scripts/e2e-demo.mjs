@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
+import { yours } from '../shared/platform.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const port = await freePort()
@@ -40,14 +41,14 @@ try {
       else if (folded && name === 'Conversation' && !await page.locator('.conv-open').count()) await page.locator('.d-rail button[aria-label="Conversation"]').click()
       else if (folded && name === 'Page' && await page.locator('.conv-open').count()) await page.locator('.d-rail button[aria-label="Conversation"]').click()
     }
-    const mac = async () => { await page.getByRole('dialog', { name: 'This runs on your Mac' }).waitFor({ timeout: 3000 }); await page.getByRole('button', { name: 'Done' }).click(); await page.getByRole('dialog', { name: 'This runs on your Mac' }).waitFor({ state: 'detached', timeout: 3000 }) }
+    const mac = async () => { await page.getByRole('dialog', { name: 'This runs on ' + yours }).waitFor({ timeout: 3000 }); await page.getByRole('button', { name: 'Done' }).click(); await page.getByRole('dialog', { name: 'This runs on ' + yours }).waitFor({ state: 'detached', timeout: 3000 }) }
     try {
       await page.goto(url); await page.waitForURL(/#\/p\/example\/overview/, { timeout: 8000 })
       const bar = page.getByRole('region', { name: 'Demo' })
       expect(await bar.isVisible(), at + 'the bar shows')
       expect((await bar.boundingBox()).height === 36, at + 'the bar is 36px')
       expect(await bar.getByText('Your changes stay in this browser.').isVisible() === !compact, at + 'the sentence shows above 600 only')
-      expect(await bar.getByRole('button', { name: compact ? 'Run on your Mac' : 'Run it on your Mac' }).isVisible(), at + 'the pill reads as drawn')
+      expect(await bar.getByRole('button', { name: compact ? 'Run on ' + yours : 'Run it on ' + yours }).isVisible(), at + 'the pill reads as drawn')
       const right = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
       // Every diff (D105): below 600, one 32px number column (the new line's, or the old one for a deleted line), a 16px mark,
       // then the code, as GitHub's mobile diff (sc-phone-change-diff); two 44px columns and a 20px mark above it (sc-change)
@@ -125,7 +126,7 @@ try {
       step = 'free typing'
       await page.getByRole('textbox', { name: 'Message Declar' }).fill('Make the buttons blue')
       await page.getByRole('textbox', { name: 'Message Declar' }).press('Enter')
-      await page.getByText('In the demo I can run these two. Run Declar on your Mac for the rest.').waitFor({ timeout: 8000 })
+      await page.getByText('In the demo I can run these two. Run Declar on ' + yours + ' for the rest.').waitFor({ timeout: 8000 })
       // "Check the system", typed, runs Check; its finding's fix drafts one change
       step = 'typed check'
       await tab('Conversation')
@@ -166,7 +167,7 @@ try {
       await page.goBack(); await page.waitForTimeout(400)
       // The Mac: the bar's pill and Publish open the one dialog
       step = 'mac'
-      await bar.getByRole('button', { name: compact ? 'Run on your Mac' : 'Run it on your Mac' }).click()
+      await bar.getByRole('button', { name: compact ? 'Run on ' + yours : 'Run it on ' + yours }).click()
       // The dialog's scrim covers the app below the bar and the dialog centers in it, as sc-demo-mac draws it (scrim from 36)
       await page.waitForTimeout(600)
       const macBox = await page.evaluate(() => { const d = document.querySelector('.mac')?.closest('.d-dialog'), sc = d?.closest('.scrim'), bar = document.querySelector('.demo')
