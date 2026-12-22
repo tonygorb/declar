@@ -113,7 +113,7 @@ export function modesLine(system: System) {
 // example: the browser demo's Declar Starter (sc-demo-overview), "Example" where a repo shows its version and branch
 export function factsLine(workspace: Workspace, example = false) {
   const pending = workspace.proposals.filter(item => item.status === 'pending').length
-  return [...(example ? ['Example'] : ['Version ' + version(workspace), workspace.repo.branch]), modesLine(workspace.system), pending ? plural(pending, 'pending change') : ''].filter(Boolean).join(' · ')
+  return [...(example ? ['Example'] : [workspace.initialized ? 'Version ' + version(workspace) : 'No version yet', workspace.repo.branch]), modesLine(workspace.system), pending ? plural(pending, 'pending change') : ''].filter(Boolean).join(' · ')
 }
 
 export function css(system: System, key: string, mode?: string) {

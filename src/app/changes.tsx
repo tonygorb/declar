@@ -14,7 +14,7 @@ import type { System } from '../../shared/system.ts'
 import { request } from '../api.ts'
 import { diffRows, lineCount } from './check.tsx'
 import { Icon } from './icons.tsx'
-import { areaOf, authorName, plural, version, wroteNote } from './model.ts'
+import { areaOf, authorName, plural, version, writesNote, wroteNote } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
 import { ChangeBar, FloatBar, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
@@ -434,7 +434,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const one = proposal.changes.length === 1 && proposal.changes[0].kind === 'token' && !proposal.before[0] ? proposal.changes[0] : undefined
   const added = (!reverts && !!newModeOf(proposal)) || (!!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': '))
   return <>
-    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={!undone && !stale ? wroteNote(proposal) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={!undone && !stale ? (workspace.initialized ? wroteNote : writesNote)(proposal) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">
