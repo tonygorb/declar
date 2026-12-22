@@ -4,6 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { z } from 'zod'
+import { proposalInput } from '../shared/system.ts'
 
 // What an outside agent (Claude Code, Codex) reads and gets back, found by running both on a real repo
 const root = mkdtempSync(join(tmpdir(), 'declar-outside-'))
@@ -87,4 +89,15 @@ test('a component that is classes in a stylesheet has no import, and its styles 
   assert.ok(pill && !('import' in pill))
   const styles = systemTool(a, 'read_styles', { id: 'pill' }, agent) as { classes: string[] }
   assert.deepEqual([...styles.classes].sort(), ['btn', 'primary'])
+})
+
+test('no tool describes a list with a list of item schemas: Codex drops such a tool, and it lost propose_change and revise_change', () => {
+  for (const tool of outsideTools) for (const target of ['draft-7', 'draft-2020-12'] as const) {
+    const lists = JSON.stringify(z.toJSONSchema(tool.input, { target, io: 'input' })).match(/"items":\[/g)
+    assert.equal(lists, null, tool.name + ' ' + target)
+  }
+  // The values are still checked one by one
+  const curve = (value: unknown) => proposalInput.safeParse({ title: 'Curve', rationale: 'Asked.', changes: [{ kind: 'token', id: 'ease', value: { type: 'cubicBezier', value } }] }).success
+  assert.ok(curve([0.2, 0, 0, 1]))
+  assert.ok(!curve([2, 0, 0, 1]) && !curve([0.2, 0, 0]))
 })
