@@ -34,7 +34,7 @@ export const api = {
   /** sc-library-duplicate-update: what Duplicate would update in a folder that holds an older release, or null */
   libraryUpdate: (id: string, path: string) => request<{ update: { from: string; to: string; changes: number; added: number; unchanged: number } | null }>('/api/library/' + id + '/update', { path }),
   /** A folder's repo, its system's version and what an import would find; adds no project */
-  folder: (path: string) => request<Repo & { held?: number; scan: { file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[]; kind?: string; findings?: number; colorValues?: number; js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string } } }>('/api/folder', { path }),
+  folder: (path: string) => request<Repo & { held?: number; scan: { file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[]; kind?: string; findings?: number; unset?: string[]; colorValues?: number; js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string } } }>('/api/folder', { path }),
   // The local app lists only the person's own projects: no Declar Starter example (card 15 Dec 13:26, "Remove it entirely";
   // sc-projects, sc-states-2). In the browser demo, Starter is the live project the demo's own answer describes (D085)
   projects: (): Promise<Project[]> => request<Project[]>('/api/projects').then(list => isPublic ? list : list.filter(item => !isExample(item.id))),
@@ -55,7 +55,7 @@ export const api = {
   installTools: () => request<{ opened: boolean }>('/api/install-tools', {}),
   models: (q: string) => request<{ opencode: string[]; ollama: string[]; providers?: string[] }>('/api/models?q=' + encodeURIComponent(q)),
   signIn: (tool: Provider | 'github', install?: boolean) => request<{ command: string; opened: boolean }>('/api/sign-in', { tool, ...(install ? { install } : {}) }),
-  scan: (repo: string) => request<{ tailwind?: string; file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[]; kind?: string; findings?: number; colorValues?: number; js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string } }>(scope(repo) + '/scan'),
+  scan: (repo: string) => request<{ tailwind?: string; file?: string; colors: number; tokens: number; modes: string[]; issues: string[]; summary?: string; files?: string[]; kind?: string; findings?: number; unset?: string[]; colorValues?: number; js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string } }>(scope(repo) + '/scan'),
   adopt: (repo: string) => request<Workspace['proposals'][number]>(scope(repo) + '/adopt', {}),
   forget: (id: string) => request('/api/forget', { id }),
   trash: (id: string) => request('/api/trash', { id }),
