@@ -97,6 +97,8 @@ export function DuplicateDialog({ entry, initial, close, onDuplicated }: { entry
       <button className="dx" onClick={close} aria-label="Close"><Icon name="x" size={14} /></button>
       <span className="dtile"><Mark entry={entry} size={22} /></span>
       <div><h3>{title}</h3><p>{up && choice.repo ? `${choice.repo.name} already has ${entry.name} ${up.from}. This brings it to ${up.to}. Your own tokens stay as they are.`
+        // Into an app that has a system, it's one change to that system, not a project (test round 9, Vera took it for a new project)
+        : choice.repo && 'held' in choice.repo && choice.repo.held ? `${entry.name} comes into ${choice.repo.name} as one change: beside each of your tokens you keep yours or use ${entry.name}’s. Nothing changes until you apply it.`
         : `${entry.name} becomes a new project in your repo. Change anything after; ${entry.org}’s copy stays as it is.`}</p></div>
     </>}>
     <div className="dlab">Into</div>

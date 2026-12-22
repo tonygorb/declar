@@ -40,3 +40,31 @@ test('a folder no dev script runs is not an app, so Preview keeps the sample', (
   writeFileSync(join(path, '.declar/system.json'), readFileSync(new URL('../.declar/system.json', import.meta.url)))
   assert.equal(store.workspace(store.getRepo(path)).app, undefined)
 })
+
+// Test round 9 (Vera): Declar closed while it captured again, and Screens said "Finding your pages" for good
+test('A capture a closed Declar left behind ends, and the screens there were come back; another open Declar’s is left alone', () => {
+  const repo = store.getRepo(join(root, 'app'))
+  const shown = [{ id: 'p0-light', name: 'Home', path: '/', mode: 'Light', status: 'done' as const, file: 'p0-light.png' }]
+  const left = { ...adopt.importRun(repo)!, status: 'capturing' as const, captures: [], held: shown }
+  store.writeData(repo, 'import.json', { ...left, pid: process.ppid })
+  assert.equal(adopt.importRun(repo)!.status, 'capturing')
+  // The number of a process that has ended
+  const ended = Number(execFileSync(process.execPath, ['-p', 'process.pid']).toString())
+  store.writeData(repo, 'import.json', { ...left, pid: ended })
+  const run = adopt.importRun(repo)!
+  assert.equal(run.status, 'stopped')
+  assert.deepEqual(run.captures, shown)
+  assert.match(run.summary, /Declar closed before it finished\. The screens from before are still here\.$/)
+  assert.equal(adopt.importRun(repo)!.steps.length, run.steps.length)
+})
+
+test('Capture again pressed twice still asks to run the app, and an address where nothing answered isn’t opened again', () => {
+  const repo = store.getRepo(join(root, 'app'))
+  const base = { ...adopt.importRun(repo)!, status: 'done' as const, url: 'http://127.0.0.1:9/', finished: new Date().toISOString() }
+  delete (base as { pid?: number }).pid
+  store.writeData(repo, 'import.json', { ...base, steps: [{ text: 'Started npm run dev, as you allowed', value: ':9' }] })
+  assert.deepEqual([adopt.captureAgain(repo).status, adopt.importRun(repo)!.ask], ['asking', 'run'])
+  assert.deepEqual([adopt.captureAgain(repo).status, adopt.importRun(repo)!.ask], ['asking', 'run'])
+  store.writeData(repo, 'import.json', { ...base, steps: [{ text: 'Using http://127.0.0.1:9, as you asked', value: ':9' }, { text: 'Couldn’t capture the pages', value: 'nothing answers at 127.0.0.1:9', bad: true }] })
+  assert.deepEqual([adopt.captureAgain(repo).status, adopt.importRun(repo)!.ask], ['asking', 'run'])
+})

@@ -36,7 +36,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   const [list, setList] = useState<Thread[]>([])
   const [thread, setThread] = useState<Thread>()
   const [run, setRun] = useState<Run>()
-  const [last, setLast] = useState<{ seconds: number; steps: Step[]; thread: string; error?: string; stopped?: boolean; text?: string; live?: string; items?: Shown[]; /** The changes the run drafted */ drafted?: string[]; own?: true }>()
+  const [last, setLast] = useState<{ seconds: number; steps: Step[]; log?: Run['log']; thread: string; error?: string; stopped?: boolean; text?: string; live?: string; items?: Shown[]; /** The changes the run drafted */ drafted?: string[]; own?: true }>()
   const [engine, setEngine] = useState<Provider>(provider)
   // D132 (ah-reject-reason): a change just rejected in this conversation; the next message says what was wrong
   const [reasonFor, setReasonFor] = useState<string>()
@@ -101,7 +101,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
     catch (issue) { current = controller.signal.aborted ? { ...current, stopped: true } : { ...current, error: (issue as Error).message } }
     finally {
       active.current = null
-      setLast({ seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), steps: current.steps, thread: threadId, error: current.error, stopped: current.stopped, text: current.text, live: current.live, items: current.items, drafted: current.drafted, ...(current.own ? { own: true as const } : {}) })
+      setLast({ seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), steps: current.steps, log: current.log, thread: threadId, error: current.error, stopped: current.stopped, text: current.text, live: current.live, items: current.items, drafted: current.drafted, ...(current.own ? { own: true as const } : {}) })
       setRun(undefined)
       refresh()
       ended.current?.({ repo, thread: threadId, drafted: current.drafted, stopped: current.stopped, error: current.error, ...(redo ? { redo } : {}) })
@@ -305,7 +305,8 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       <div className="d-meta"><Mark /><b>Declar</b></div>
       {last.live && !failed && <div className="d-ans"><Reply text={last.live} system={system ?? workspace.system} /></div>}
       {failed ? <><div className="d-ans"><p>{failed.line}</p></div><div className="d-next"><button className="d-btn primary" onClick={failed.retry}>Try again</button></div></>
-        : last.stopped ? <div className="d-note dim">Stopped.</div>
+        // The steps stay from the moment Stop is pressed, not only once the server saved the turn (sc-change-stopped)
+        : last.stopped ? <>{!!last.log?.length && <ul className="d-steps">{last.log.map((step, i) => <li key={i}><Icon name={step.bad ? 'x-circle' : 'check'} size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}<div className="d-note dim">Stopped.</div></>
         : <><div className="d-ans"><p>{last.error ? couldnt(last.error) : 'Declar couldn’t finish this answer.'}</p></div>
           <div className="d-next"><button className="d-btn primary" onClick={() => last.text && void state.send(last.text, [])}>Try again</button></div></>}
     </div>)

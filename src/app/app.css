@@ -288,6 +288,7 @@ button.d-tk { border: 0; cursor: pointer; }
 .mvh { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 284px; gap: var(--space-4); padding: 0 0 var(--space-2); font: var(--type-label); color: var(--ink-3); }
 .mvh .sa { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); }
 .mvh .sa .d-btn { height: 28px; }
+.lkp + .mvh { margin-top: var(--space-6); }
 .mvr { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 284px; column-gap: var(--space-4); row-gap: 0; align-items: center; padding: var(--space-2) 0; border-top: 1px solid var(--line); }
 .mvc { display: flex; align-items: center; gap: var(--space-2-5); min-width: 0; font: var(--type-body); }
 .mvc b { font: var(--type-body-strong); } .mvc small { font: var(--type-label); color: var(--ink-3); }

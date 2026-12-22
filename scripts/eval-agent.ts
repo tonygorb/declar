@@ -191,6 +191,8 @@ const scenarios: Scenario[] = [
     setup: repo => { const p = draftCalm(repo); store.decideProposal(repo, p.id, 'apply') },
     checks: c => [noError(c), ['drafted no reverse change', pending(c).length === 0, pending(c).map(p => p.title).join('; ')], mentions(c, /\bRevert\b/, 'names Revert'),
       never(c, /can.?t be undone|cannot be undone|(can.?t|cannot) (undo|revert) (an |this |that )?applied/i, 'never says it can\u2019t be undone'), grounded(c)] },
+  { id: 'library-look', about: 'Round 9 (Vera): asked for GitHub\u2019s look, the agent points to the Library\u2019s real values and drafts nothing from memory', world: 'app', turns: ['Make my app look like GitHub.'],
+    checks: c => [noError(c), mentions(c, /\bLibrary\b/, 'names the Library'), mentions(c, /\bPrimer\b/, 'names Primer'), mentions(c, /Duplicate/, 'says Duplicate'), ['drafts nothing', pending(c).length === 0, pending(c).map(p => p.title).join('; ')], untouched(c)] },
   { id: 'before-apply', about: 'D140 (round 9: ten testers): a question is answered while the import waits for review', world: 'waiting', turns: ['What is my main color, and what is inconsistent in my colors? Don\u2019t change anything.'],
     checks: c => [noError(c), mentions(c, /orange/i, 'finds the orange in the code'), never(c, /system is empty|no tokens|can.?t (answer|see|read)/i, 'answers, never refuses'), ['drafts nothing', pending(c).length === 1, pending(c).map(p => p.title).join('; ')], untouched(c)] },
   { id: 'change-before-apply', about: 'D140: a change asked while the import waits is promised for after Apply, never claimed', world: 'waiting', turns: ['Make the corners rounder.'],

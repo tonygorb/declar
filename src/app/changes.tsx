@@ -98,13 +98,18 @@ function LookSample({ look }: { look: Look }) {
       {!!look.charts?.length && <span className="lk-ch">{look.charts.map((c, i) => <i key={i} style={{ background: c, height: [60, 90, 45, 75, 100, 55, 80, 65][i % 8] + '%', borderRadius: r === '0' ? 0 : 3 }} />)}</span>}
     </div></div>
 }
+/** Where a revert's change came from, through a revert of a revert too */
+const originOf = (proposals: Proposal[], id?: string): Proposal['origin'] => {
+  for (let item = proposals.find(p => p.id === id), i = 0; item && i < 50; item = proposals.find(p => p.id === item!.revertOf), i++) if (item.origin) return item.origin
+  return undefined
+}
 let lookMode = ''
-export function LookPreview({ workspace, proposal, applied, undone }: { workspace: Workspace; proposal: Proposal; applied: boolean; undone?: boolean }) {
+export function LookPreview({ workspace, proposal, applied, undone, always }: { workspace: Workspace; proposal: Proposal; applied: boolean; undone?: boolean; always?: boolean }) {
   // The mode picked stays picked while the draft is revised or another change opens (test round 7, Nia)
   const [mode, pick] = useState(() => lookMode)
   const setMode = (m: string) => { lookMode = m; pick(m) }
-  const undid = proposal.revertOf ? workspace.proposals.find(p => p.id === proposal.revertOf)?.origin : undefined
-  const preview = useMemo(() => previewOf(workspace.system, proposal, applied, mode || undefined, undid), [workspace.system, proposal, applied, mode, undid])
+  const undid = originOf(workspace.proposals, proposal.revertOf)
+  const preview = useMemo(() => previewOf(workspace.system, proposal, applied, mode || undefined, undid, always), [workspace.system, proposal, applied, mode, undid, always])
   if (!preview) return null
   const [l1, l2] = undone ? ['Before', 'After'] : applied ? ['Before', 'Now'] : ['Now', 'After']
   const shown = mode && preview.modes.includes(mode) ? mode : preview.mode ?? preview.modes[0] ?? ''
@@ -445,7 +450,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new
           mode's too, its row saying what it starts as a copy of (sc-change-new-mode) */}
-      {previewOf(workspace.system, proposal, applied, undefined, reverts?.origin) ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} undone={!!undone} />
+      {previewOf(workspace.system, proposal, applied, undefined, originOf(workspace.proposals, proposal.revertOf)) ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} undone={!!undone} />
         : stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} undone={!!undone} />}
       {!added && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
       {/* D131 (sc-change-revised-adds): what the last follow-up did to the draft, and Undo revision */}

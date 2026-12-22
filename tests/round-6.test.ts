@@ -46,3 +46,24 @@ test('D130: Preview paints a sample page Now and After from the roles a change m
   assert.equal(preview.after.page, 'hsl(240 20 98)')
   assert.equal(previewOf(system, { changes: changes.slice(0, 1), before: [system.tokens.primary] }), undefined)
 })
+
+// Test round 9 (Vera): with Primer taken, primary is button.primary.bgColor.rest, and the sample drew the pale accent as the button
+test('The Preview follows the names a Library look renamed, on the change and on its revert, and shows before any pair is picked', async () => {
+  const { previewOf } = await import('../shared/changes.ts')
+  const starter = JSON.parse((await import('node:fs')).readFileSync(new URL('../.declar/system.json', import.meta.url), 'utf8')) as System
+  const color = (hex: string) => ({ type: 'color' as const, value: { colorSpace: 'srgb', components: [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), hex }, description: '' })
+  const app = { ...starter, components: {}, tokens: { background: color('#ffffff'), foreground: color('#111111'), primary: color('#222222'), accent: color('#f1f1f1') } } as unknown as System
+  const token = (id: string, value: unknown) => ({ kind: 'token' as const, id, value })
+  const pair = (pick: 'use' | 'keep') => ({ app: 'primary', incoming: 'button.main', by: 'role' as const, reason: '', pick, elsewhere: [], look: { app: { text: '' }, incoming: { text: '' } } })
+  const taken = (pick: 'use' | 'keep') => ({ kind: 'move-in' as const, from: 'Other', pairs: [pair(pick)], added: [], left: [] })
+  const use = { changes: [token('button.main', color('#1f883d')), token('primary', null)], before: [null, app.tokens.primary], origin: taken('use') } as never
+  assert.equal(previewOf(app, use)?.after.primary, '#1f883d')
+  const applied = { ...app, tokens: { ...app.tokens, 'button.main': color('#1f883d') } as Record<string, unknown> }
+  delete applied.tokens.primary
+  const revert = { changes: [token('primary', app.tokens.primary), token('button.main', null)], before: [null, color('#1f883d')] } as never
+  const back = previewOf(applied as never, revert, false, undefined, taken('use') as never)
+  assert.deepEqual([back?.now.primary, back?.after.primary], ['#1f883d', '#222222'])
+  const keep = { changes: [token('button.main', color('#1f883d'))], before: [null], origin: taken('keep') } as never
+  assert.equal(previewOf(app, keep), undefined)
+  assert.equal(previewOf(app, keep, false, undefined, undefined, true)?.after.primary, '#222222')
+})

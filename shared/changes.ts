@@ -286,12 +286,16 @@ const lookNames: Record<keyof Look, RegExp[]> = {
 }
 // A token the change moves takes its role first, of the names that fit it: brand drawn as the primary button when the change
 // moves brand and leaves primary (test round 7, Maya: "Calm the brand color everywhere" showed no Preview)
-function lookOf(system: System, mode?: string, moving?: Set<string>): Look {
+// `renamed`: names the app had that now go by another (Use Primer's: primary is button.primary.bgColor.rest). They keep their role:
+// without them the sample drew the pale accent as the main button, unreadable, while the app's own was green (test round 9, Vera)
+function lookOf(system: System, mode?: string, moving?: Set<string>, renamed: Map<string, string> = new Map()): Look {
   const keys = Object.keys(system.tokens)
+  const names = [...[...renamed].filter(([was, now]) => !system.tokens[was] && system.tokens[now]).map(([was]) => was), ...keys]
   const found = (role: keyof Look) => {
-    const first = moving && keys.find(k => moving.has(k) && lookNames[role].some(name => name.test(k.toLowerCase())))
-    if (first) return first
-    for (const name of lookNames[role]) { const key = keys.find(k => name.test(k.toLowerCase())); if (key) return key } }
+    const first = moving && names.find(k => moving.has(k) && lookNames[role].some(name => name.test(k.toLowerCase())))
+    const key = first ?? lookNames[role].map(name => names.find(k => name.test(k.toLowerCase()))).find(key => key)
+    return key && !system.tokens[key] ? renamed.get(key) : key
+  }
   const color = (key?: string) => key ? cssColor(system, key, mode) : undefined
   const radius = found('radius')
   let r: string | undefined
@@ -303,10 +307,10 @@ function lookOf(system: System, mode?: string, moving?: Set<string>): Look {
     border: color(found('border')), field: color(found('field')), ring: color(found('ring') ?? Object.entries(system.tokens).find(([key, token]) => roleOf(key, token) === 'ring')?.[0]), radius: r && /^[\d.]+(px|rem|em)$/.test(r) ? r : undefined }
 }
 /** Now and After of the sample page for a change that moves two or more of the roles it paints; undefined otherwise. */
-export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | 'before' | 'origin' | 'writeBack'>, applied = false, mode?: string, /** The change a revert undoes */ reverted?: Proposal['origin']): { now: Look; after: Look; modes: string[]; mode?: string } | undefined {
+export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | 'before' | 'origin' | 'writeBack'>, applied = false, mode?: string, /** The change a revert undoes */ reverted?: Proposal['origin'], /** Drawn even while nothing it paints moves yet: every pair on Keep (D143) */ always = false): { now: Look; after: Look; modes: string[]; mode?: string } | undefined {
   // D141, decided overnight 22 Dec: one token has a Preview too when the change edits the app's stylesheet, whose page showed only
   // code values (test round 9: seven testers asked to see it). A token of the system alone keeps its large Now and After
-  if (proposal.changes.filter(change => change.kind === 'token').length < (proposal.writeBack?.length ? 1 : 2)) return undefined
+  if (!always && proposal.changes.filter(change => change.kind === 'token').length < (proposal.writeBack?.length ? 1 : 2)) return undefined
   let before: System, after: System
   try {
     if (applied) { after = applyChanges(system, proposal.changes); before = applyChanges(system, proposal.changes.map((c, i) => reverseOne(c, proposal.before[i]))) }
@@ -324,13 +328,16 @@ export function previewOf(system: System, proposal: Pick<Proposal, 'changes' | '
   const modes = modesOf(system)
   const m = mode && modes.includes(mode) ? mode : modes[0]
   const moving = new Set(proposal.changes.filter(change => change.kind === 'token').map(change => change.id))
-  const look = (mode?: string) => ({ now: lookOf(before, mode, moving), after: lookOf(after, mode, moving) })
+  const taken = proposal.origin?.kind === 'move-in' ? proposal.origin : reverted?.kind === 'move-in' ? reverted : undefined
+  const renamed = new Map(taken?.pairs.filter(pair => pair.pick === 'use').map(pair => [pair.app, pair.incoming] as const))
+  const look = (mode?: string) => ({ now: lookOf(before, mode, moving, renamed), after: lookOf(after, mode, moving, renamed) })
   const moves = ({ now, after }: { now: Look; after: Look }) => (Object.keys(lookNames) as (keyof Look)[]).some(role => String(now[role]) !== String(after[role]))
   // A change that moves only Dark has a Preview too, and opens on Dark (test round 9, Lena: a fainter border in Dark showed none)
   const picked = look(m || undefined)
   const shown = moves(picked) ? picked : mode ? modes.some(other => moves(look(other))) ? picked : undefined : modes.map(look).find(moves)
-  if (!shown || !shown.now.page || !shown.now.ink) return undefined
-  return { ...shown, modes, mode: shown === picked ? m : modes.find(other => moves(look(other))) }
+  const drawn = shown ?? (always ? picked : undefined)
+  if (!drawn || !drawn.now.page || !drawn.now.ink) return undefined
+  return { ...drawn, modes, mode: drawn === picked ? m : modes.find(other => moves(look(other))) }
 }
 
 /** The stage a change page and its card draw, from the system before and after the change. Undefined when the change has no token. */
