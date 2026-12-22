@@ -297,12 +297,8 @@ if (process.env.FAKE_CLAUDE_RETRY) say(answer)
 out({ type: 'result', is_error: !!result.isError, result: answer, session_id: session })
 await client.close()
 
-// D124: names the most typed-out color brand and the most used pixel size caption, merges the first copied button look onto
-// Button (one edit per copy, read from the repo), then writes the health report from the numbers the tools gave
+// D124: names the color most typed out in classes brand, then writes the report from the numbers the tools gave
 async function cleanUp() {
-  const { readFileSync } = await import('node:fs')
-  const { join } = await import('node:path')
-  const repo = mcp.args[mcp.args.indexOf('--repo') + 1]
   const client = new Client({ name: 'fake-claude', version: '0' })
   await client.connect(new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...process.env } }))
   let n = 0
@@ -314,22 +310,13 @@ async function cleanUp() {
     return { error: result.isError ? result.content[0].text : '', data: result.isError ? undefined : JSON.parse(result.content[0].text) }
   }
   const read = (await call('read_hand_written', {})).data
-  const literal = read.literals.find(l => l.uses >= 3), size = read.textSizes.find(z => z.uses >= 3), copy = read.buttons.copies[0]
-  const lineOf = place => { const [file, line] = place.split(':'); return { path: file, line: Number(line), before: readFileSync(join(repo, file), 'utf8').split(/\r?\n/)[Number(line) - 1] } }
-  const edits = copy ? copy.places.map(lineOf).map(e => ({ ...e, after: e.before.replace(/<(button|a)\b[^>]*?className="[^"]*"/, '<Button variant="pill"').replace(/<\/(button|a)>/, '</Button>') })) : []
-  const input = {
-    ...(literal ? { typed: [{ value: literal.value, name: 'brand', uses: 'logo and pill' }] } : {}),
-    ...(size ? { sizes: [{ value: size.cls, name: 'caption' }] } : {}),
-    ...(copy ? { copies: [{ title: 'Made with pill', where: copy.count + ' copies', into: 'Button, new variant pill', edits }] } : {}),
-    note: 'Content colors stay as they are.'
-  }
+  const literal = read.literals.find(l => l.classes >= 3)
+  const input = literal ? { typed: [{ value: literal.value, name: 'brand', uses: 'logo and pill' }] } : {}
   const made = await call('make_cleanup', input)
   await client.close()
-  const said = made.error ? 'FAKE ERROR ' + made.error : 'Read the app. It looks consistent, but most of it is written by hand underneath, so each new screen makes its values and buttons up again.\n\n'
+  const said = made.error ? 'FAKE ERROR ' + made.error : 'Read the app. Its brand color is written by hand, so each new screen makes it up again.\n\n'
     + (literal ? '**Colors.** Your logo’s color, ' + literal.value.toUpperCase() + ', is typed out ' + literal.uses + ' times.\n\n' : '')
-    + (size ? '**Text.** ' + size.cls + ' is used ' + size.uses + ' times.\n\n' : '')
-    + (copy ? '**Components.** ' + read.buttons.handBuilt + ' buttons are built by hand; ' + copy.count + ' are copies of one look.\n\n' : '')
-    + 'I drafted one change to clean it up. Nothing on your screens moves.'
+    + 'I drafted one change to clean it up: the same colors, now with names. I didn’t build your app or compare its screens.'
   out({ type: 'stream_event', event: { delta: { type: 'text_delta', text: said } } })
   out({ type: 'result', is_error: false, result: said, session_id: session })
 }

@@ -582,7 +582,7 @@ export function fixFor(system: System, finding: Finding, choice?: 'disabled' | '
     const n = finding.places.length
     return {
       title: 'Use ' + finding.token + ' for ' + finding.literal,
-      rationale: finding.literal + ' is written out in ' + n + (n === 1 ? ' place' : ' places') + ' where ' + finding.token + ' already holds ' + finding.literal + '. Pointing ' + (n === 1 ? 'it' : 'them') + ' at the token changes nothing on screen today' + (finding.sub.includes('Dark') ? ' in ' + modesOf(system)[0] + '; in the other modes ' + (n === 1 ? 'it follows' : 'they follow') + ' the token' : '') + ', and ' + (n === 1 ? 'it follows' : 'they follow') + ' ' + finding.token + ' from now on.',
+      rationale: finding.literal + ' is written out in ' + n + (n === 1 ? ' place' : ' places') + ' where ' + finding.token + ' already holds ' + finding.literal + '. Pointing ' + (n === 1 ? 'it' : 'them') + ' at the token keeps the same value today' + (finding.sub.includes('Dark') ? ' in ' + modesOf(system)[0] + '; in the other modes ' + (n === 1 ? 'it follows' : 'they follow') + ' the token' : '') + ', and ' + (n === 1 ? 'it follows' : 'they follow') + ' ' + finding.token + ' from now on.',
       changes: [...byFile].map(([file, places]) => ({ kind: 'code' as const, id: file, value: { edits: places.map(p => ({ line: p.line, before: p.before, after: p.after })) } }))
     }
   }
@@ -593,7 +593,7 @@ export function fixFor(system: System, finding: Finding, choice?: 'disabled' | '
   }
   if (finding.kind === 'duplicate' && finding.theme) return {
     title: 'Remove the old theme block',
-    rationale: finding.theme.file + ' defines the theme twice. The @layer base block on lines ' + finding.theme.start + ' to ' + finding.theme.end + ' is overridden by the blocks after it, so removing it changes nothing on screen.',
+    rationale: finding.theme.file + ' defines the theme twice. The @layer base block on lines ' + finding.theme.start + ' to ' + finding.theme.end + ' is overridden by the blocks after it, so no page reads it.',
     changes: [{ kind: 'code' as const, id: finding.theme.file, value: { edits: [{ line: finding.theme.start, before: finding.theme.text, after: '' }] } }]
   }
   if (finding.kind === 'duplicate' && finding.token && finding.tokens?.length) return {

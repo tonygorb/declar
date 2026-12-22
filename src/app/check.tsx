@@ -315,7 +315,7 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, onR
     {compact && acts && proposal.status !== 'rejected' && <ChangeBar>{acts}</ChangeBar>}
     <div className="body">
       <div className="blk"><div className="why"><Prose text={proposal.rationale} system={workspace.system} /></div></div>
-      <div className="blk"><h2 className="s">What changes<small>{plural(changed, 'line')}{finding ? steady ? ' · nothing moves on screen' : ' · other modes follow the token' : ''}</small></h2>
+      <div className="blk"><h2 className="s">What changes<small>{plural(changed, 'line')}{finding ? steady ? ' · same value' : ' · other modes follow the token' : ''}</small></h2>
         <div className="sptbl"><div className="h"><span>Line</span><span>Rule</span><span>Sets</span><span>{proposal.status === 'applied' ? 'Before' : 'Now'}</span><span>{proposal.status === 'applied' ? 'Now' : 'After'}</span></div>
           {edits.map(e => {
             const p = places.get(e.file + ':' + e.line)

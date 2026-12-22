@@ -1,7 +1,7 @@
-// D124 Clean up an app (sc-clean-report, sc-clean-change, sc-clean-change-copies, sc-phone-clean-change): an app whose code
-// writes its styles by hand is imported; once the import is applied, Declar's agent drafts one cleanup change and its health
-// report becomes the import's reply, with Review the cleanup. The change page names what is typed out and the pixel text size,
-// lists the copies merged onto Button, says what was left alone and what changes, at 1440 and 390. Uses the stand-in agent.
+// D124 Clean up an app (sc-clean-report, sc-clean-change, sc-phone-clean-change), colors only: an app whose classes write a color by
+// hand is imported; once the import is applied, Declar's agent drafts one change that names it, and its report becomes the import's
+// reply, with Review the cleanup. The page lists the color, says how many others were left alone, what changes and that Declar
+// doesn't build the app; Apply writes the classes and nothing else, at 1440 and 390. Uses the stand-in agent.
 // Runs the built app (npm run build:local first). Needs Google Chrome.  node scripts/e2e-cleanup.mjs
 import { assertStandIns } from '../tests/fixtures/safe-env.mjs'
 import { freePort } from './e2e-port.mjs'
@@ -16,20 +16,20 @@ const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-cleanup-')))
 const home = join(temp, 'home')
 mkdirSync(home, { recursive: true })
-// A small shadcn-style app: its lime typed out in 3 places, text-[11px] in 3 classes, and one button look built twice
+// A small shadcn-style app: its lime typed out in 3 classes and once as a prop
 const app = name => {
   const path = join(home, 'Projects', name)
   for (const dir of ['src/app/share', 'src/components/ui']) mkdirSync(join(path, dir), { recursive: true })
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
   writeFileSync(join(path, 'components.json'), JSON.stringify({ tailwind: { css: 'src/app/globals.css' } }))
-  writeFileSync(join(path, 'src/app/globals.css'), ':root {\n  --background: #ffffff;\n  --foreground: #0a0a0a;\n}\n.dark {\n  --background: #0a0a0a;\n  --foreground: #fafafa;\n}\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n}\n')
+  writeFileSync(join(path, 'src/app/globals.css'), '@import "tailwindcss";\n:root {\n  --background: #ffffff;\n  --foreground: #0a0a0a;\n}\n.dark {\n  --background: #0a0a0a;\n  --foreground: #fafafa;\n}\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n}\n')
   writeFileSync(join(path, 'src/components/ui/button.tsx'), 'export function Button(props: { variant?: string; children?: unknown }) {\n  return <button {...props} />\n}\n')
   writeFileSync(join(path, 'src/app/share/page.tsx'), [
     'import { Button } from "@/components/ui/button"',
     'export default function Share() {',
     '  return <div>',
     '    <button className="rounded-full px-3 text-[11px] bg-[#9BDF26]">Made with</button>',
-    '    <p className="text-[11px]">Shared</p>',
+    '    <p className="text-[11px] text-[#9BDF26]">Shared</p>',
     '    <button className="rounded-full px-3 text-[11px] bg-[#9BDF26]">Made with</button>',
     '    <Logo color="#9BDF26" />',
     '    <Button>Share</Button>',
@@ -72,11 +72,11 @@ try {
     await page.goto(url + '/#/p/' + id + '/changes/all/' + imported.proposal); await page.waitForTimeout(1500)
     await page.getByRole('button', { name: 'Apply change' }).first().click()
     // sc-clean-report: the report is the import's reply, with Review the cleanup
-    await page.getByText('I drafted one change to clean it up.').first().waitFor({ timeout: 30000 }).catch(() => {})
+    await page.getByText('I drafted one change to clean it up:').first().waitFor({ timeout: 30000 }).catch(() => {})
     const thread = (await get(url, '/api/workspace/' + id + '/threads')).find(t => t.id === run.thread)
     const replies = thread?.messages.filter(m => m.role === 'assistant') ?? []
     const report = replies.at(-1)
-    expect(/I drafted one change to clean it up\. Nothing on your screens moves\./.test(report?.text ?? ''), at('sc-clean-report: the report ends the import’s conversation: ' + JSON.stringify(report?.text?.slice(0, 160))))
+    expect(/I drafted one change to clean it up: the same colors, now with names\. I didn’t build your app or compare its screens\./.test(report?.text ?? ''), at('sc-clean-report: the report ends the import’s conversation: ' + JSON.stringify(report?.text?.slice(0, 160))))
     expect(!replies.some(m => /Applied, as version 1\./.test(m.text)), at('sc-clean-report: the report takes the Applied reply’s place'))
     expect(JSON.stringify(report?.next?.map(n => n.label)) === JSON.stringify(['Review the cleanup', 'See findings', 'Use it in Claude Code']) || JSON.stringify(report?.next?.map(n => n.label)) === JSON.stringify(['Review the cleanup', 'Use it in Claude Code']), at('sc-clean-report: Review the cleanup is the reply’s button: ' + JSON.stringify(report?.next?.map(n => n.label))))
     const ws = await get(url, '/api/workspace/' + id)
@@ -88,34 +88,33 @@ try {
     await page.getByRole('button', { name: 'Review the cleanup' }).first().click(); await page.waitForTimeout(1500)
     expect(page.url().endsWith('/changes/all/' + clean.id), at('Review the cleanup opens the change: ' + page.url()))
     const heads = await page.locator('.std .ovs').allInnerTexts()
-    expect(JSON.stringify(heads.map(h => h.replace(/\s+/g, ' '))) === JSON.stringify(['Colors 1', 'Text sizes 1', 'Copies merged 2 places', 'What changes 3 files']), at('sc-clean-change: the sections, in order: ' + JSON.stringify(heads)))
+    expect(JSON.stringify(heads.map(h => h.replace(/\s+/g, ' '))) === JSON.stringify(['Colors 1', 'What changes 3 files']), at('sc-clean-change: the sections, in order: ' + JSON.stringify(heads)))
     const rows = (await page.locator('.std .sl > div').allInnerTexts()).map(r => r.replace(/\s+/g, ' ').trim())
-    expect(rows.includes('brand #9BDF26 · logo and pill 3 places'), at('the typed-out color is a role, counted in places: ' + JSON.stringify(rows.slice(0, 3))))
-    expect(rows.includes('caption text-[11px] · 11px 3 classes'), at('the pixel size is named: ' + JSON.stringify(rows.slice(0, 3))))
-    expect(rows.some(r => /^Made with pill 2 copies → Button, new variant pill 2 places$/.test(r)), at('sc-clean-change-copies: the copies merged: ' + JSON.stringify(rows)))
+    expect(rows.includes('brand #9BDF26 · logo and pill 3 classes'), at('the typed-out color is a role, counted in classes: ' + JSON.stringify(rows.slice(0, 3))))
+    expect(/Apply edits 2 files in your app\. Declar doesn’t build it or compare its screens/.test(await page.locator('body').innerText()), at('the page says what Declar doesn’t check'))
     // D134 (sc-clean-change-row-open): What changes is a list of file rows that open to their lines; a phone shows each row's count only
     const files = (await page.locator('.std .pfl .pf').allInnerTexts()).map(r => r.replace(/\s+/g, ' ').trim())
-    const sysRow = width === 390 ? '.declar/system.json +2 tokens' : '.declar/system.json version 2 · 1 color and 1 text size added · +2 tokens'
+    const sysRow = width === 390 ? '.declar/system.json +1 token' : '.declar/system.json version 2 · 1 color added · +1 token'
     expect(files[0] === sysRow, at('What changes: the system file: ' + JSON.stringify(files)))
     const sheetRow = page.locator('.std .pfl .pfw', { hasText: 'globals.css' })
     await sheetRow.locator('.pf').click(); await page.waitForTimeout(300)
     const opened = (await sheetRow.locator('.pfx').innerText().catch(() => '')).replace(/\s+/g, ' ')
     expect(/--brand: #9BDF26;/.test(opened) && /--color-brand: var\(--brand\);/.test(opened), at('sc-clean-change-row-open: the stylesheet row opens to its lines: ' + opened.slice(0, 200)))
     expect(await page.locator('.std .pfl .pf.tap').count() === files.length - 1, at('every row but the system file opens'))
-    expect((await page.locator('.std .cnote').innerText()) === 'Content colors stay as they are.', at('the note on what was left alone'))
-    // One copy's diff: the hand-made button becomes Button, its classes read the tokens
+    expect((await page.locator('.std .cnote').innerText()) === '1 other color typed in your code was left as it is.', at('the note on what was left alone'))
     const diff = (await page.locator('.std .cdiff').innerText().catch(() => '')).replace(/\s+/g, ' ')
-    expect(/src\/app\/share\/page\.tsx/.test(diff) && /<Button variant="pill">Made with<\/Button>/.test(diff) && /text-caption/.test(diff), at('one copy’s diff: ' + diff.slice(0, 300)))
+    expect(/src\/app\/share\/page\.tsx/.test(diff) && /bg-brand/.test(diff), at('the page file’s diff: ' + diff.slice(0, 300)))
     expect(/2 questions|before you can apply/.test(await page.locator('body').innerText()) === false, at('no questions asked, so nothing blocks Apply'))
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
     expect(!overflow, at('the page fits its width'))
     await page.screenshot({ path: join(temp, 'clean-' + width + '.png'), fullPage: false })
-    // Apply writes the code: the copies read Button, the classes the tokens, the email-free lime var(--brand)
+    // Apply writes the classes, and leaves the buttons, the text size and the logo's color as they were
+    const before = readFileSync(join(path, 'src/app/share/page.tsx'), 'utf8')
     await page.getByRole('button', { name: 'Apply change' }).first().click(); await page.waitForTimeout(2500)
     const share = readFileSync(join(path, 'src/app/share/page.tsx'), 'utf8')
-    expect(/<Button variant="pill">Made with<\/Button>/.test(share) && /<Logo color="var\(--brand\)" \/>/.test(share) && /className="text-caption"/.test(share) && !/9BDF26/i.test(share), at('applied, the code reads the tokens and Button: ' + share))
+    expect(share === before.replaceAll('[#9BDF26]', 'brand') && /<Logo color="#9BDF26" \/>/.test(share), at('applied, only the color classes changed: ' + share))
     const css = readFileSync(join(path, 'src/app/globals.css'), 'utf8')
-    expect(/--brand: #9BDF26;/.test(css) && /--color-brand: var\(--brand\);/.test(css) && /--text-caption: var\(--caption\);/.test(css), at('applied, the stylesheet has the new lines: ' + css))
+    expect(/--brand: #9BDF26;/.test(css) && /--color-brand: var\(--brand\);/.test(css), at('applied, the stylesheet has the new lines: ' + css))
     await page.close()
   }
 } catch (error) {
@@ -126,4 +125,4 @@ try {
   for (const server of servers) server.kill()
 }
 if (failures.length) { console.error(failures.map(f => '✗ ' + f).join('\n') + '\n' + temp); process.exit(1) }
-console.log('Clean up: the report is the import’s reply, Review the cleanup opens one change with Colors, Text sizes, Copies merged, the note and one copy’s diff; Apply writes it (sc-clean-report, sc-clean-change, sc-clean-change-copies, sc-phone-clean-change)')
+console.log('Clean up: the report is the import’s reply, Review the cleanup opens one change with Colors, how many others were left alone and what Declar doesn’t check; Apply writes only the color classes (sc-clean-report, sc-clean-change, sc-phone-clean-change)')

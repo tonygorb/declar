@@ -1,52 +1,167 @@
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { colorRolesDraft } from '../shared/color-roles.ts'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { colorRolesDraft, type Swap } from '../shared/color-roles.ts'
+import { classSwapper } from '../server/class-colors.ts'
 
-// D124 (sc-clean-change): one change that names what is typed out, names the pixel text sizes, and merges copies onto the
-// app's own component, with every value exact
+// One file as the whole app
+const swapClasses: Swap = (source, names) => classSwapper([source])(source, names)
+const root = mkdtempSync(join(tmpdir(), 'declar-cleanup-'))
+process.env.DECLAR_DATA_DIR = join(root, 'data')
+const store = await import('../server/store.ts')
+const { systemTool } = await import('../server/tools.ts')
+after(() => rmSync(root, { recursive: true, force: true }))
+
+// D124 (sc-clean-change), colors only since 23 Dec (the maintainer: "so we wont break their apps"): names for the colors classes write, at
+// the same values, and nothing else in the app's code
 const sheet = { path: 'src/app/globals.css', text: ':root {\n  --background: #fff;\n}\n.dark {\n  --background: #000;\n}\n@theme inline {\n  --color-background: var(--background);\n}\n' }
 const share = { path: 'src/app/share.tsx', text: [
   'export function Share() {',
   '  return <div>',
-  '    <button className="rounded-full px-3 text-[11px] bg-[#9BDF26]">Made with</button>',
+  '    <button type="submit" onClick={send} className="rounded-full text-[11px] bg-[#9BDF26]">Made with</button>',
   '    <Logo color="#9bdf26" />',
-  '    <p className="text-[11px] md:text-[11px]">a</p>',
+  '    <p className={cn("hover:text-[#9bdf26]/50", on && "border-[#9BDF26]!")}>a</p>',
   '  </div>',
   '}'].join('\n') }
-const mail = { path: 'src/emails/welcome.tsx', text: 'export const Mail = () => <td style={{ color: "#9BDF26" }} />' }
-const button = { path: 'src/components/ui/button.tsx', text: 'const variants = {\n  ghost: "hover:bg-accent",\n}' }
-const files = [sheet, share, mail, button]
+const typed = { value: '#9BDF26', name: 'brand', uses: 'logo and pill' }
 
-test('typed-out colors and pixel sizes get names and one home; copies become the component; the email keeps its hex', () => {
-  const { draft, origin } = colorRolesDraft({
-    names: [], questions: [{ value: 'text-[8px] and text-[11px]', text: 'one small size, or two?', sizes: ['text-[11px]'] }],
-    typed: [{ value: '#9BDF26', name: 'brand', uses: 'logo and pill', keep: ['src/emails/welcome.tsx'] }],
-    sizes: [{ value: 'text-[11px]', name: 'caption' }],
-    copies: [{ title: 'Made with pill', where: '1 copy', into: 'Button, new variant pill', edits: [{ path: 'src/app/share.tsx', line: 3, before: share.text.split('\n')[2], after: '    <Button variant="pill" className="text-[11px]">Made with</Button>' }] }],
-    component: [{ path: 'src/components/ui/button.tsx', what: 'one new variant, pill', unit: '+1 variant', edits: [{ line: 2, before: '  ghost: "hover:bg-accent",', after: '  ghost: "hover:bg-accent",\n  pill: "rounded-full px-3 bg-[#9BDF26]",' }] }],
-    note: 'The email template keeps its hex.', title: 'Clean up share'
-  }, [], files, sheet, ['Light', 'Dark'], () => false)
-  assert.equal(draft.title, 'Clean up share')
+test('colors typed out in classes get a name and one home; everything else on the line stays', () => {
+  const { draft, origin } = colorRolesDraft(swapClasses, { clean: true, names: [], questions: [], typed: [typed], title: 'Clean up share' }, [], [sheet, share], sheet, ['Light', 'Dark'], () => false)
   const code = Object.fromEntries(draft.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits]] : []))
-  assert.deepEqual(code['src/app/globals.css'].map(e => e.after.split('\n').slice(1)), [['  --brand: #9BDF26;', '  --caption: 11px;'], ['  --brand: #9BDF26;'], ['  --color-brand: var(--brand);', '  --text-caption: var(--caption);']])
-  // The copy is the agent's edit, with the swaps run over it; the other lines are swapped in place
-  assert.deepEqual(code['src/app/share.tsx'].map(e => e.line + ' ' + e.after.trim()), ['3 <Button variant="pill" className="text-caption">Made with</Button>', '4 <Logo color="var(--brand)" />', '5 <p className="text-caption md:text-caption">a</p>'])
-  assert.equal(code['src/components/ui/button.tsx'][0].after.split('\n')[1], '  pill: "rounded-full px-3 bg-brand",')
-  assert.ok(!code['src/emails/welcome.tsx'], 'a kept file keeps its hex')
-  assert.deepEqual(origin.roles.map(r => [r.name, r.value, r.classes, r.typed]), [['brand', '#9BDF26', 2, true]])
-  assert.deepEqual(origin.sizes, [{ name: 'caption', value: 'text-[11px]', px: '11px', classes: 3 }])
-  assert.deepEqual(origin.copies, [{ title: 'Made with pill', where: '1 copy', into: 'Button, new variant pill', places: 1 }])
-  assert.equal(origin.note, 'The email template keeps its hex.')
-  assert.deepEqual(origin.components, [{ path: 'src/components/ui/button.tsx', what: 'one new variant, pill', unit: '+1 variant' }])
+  assert.deepEqual(code['src/app/globals.css'].map(e => e.after.split('\n').slice(1)), [['  --brand: #9BDF26;'], ['  --brand: #9BDF26;'], ['  --color-brand: var(--brand);']])
+  assert.deepEqual(code['src/app/share.tsx'].map(e => e.line + ' ' + e.after.trim()), [
+    '3 <button type="submit" onClick={send} className="rounded-full text-[11px] bg-brand">Made with</button>',
+    '5 <p className={cn("hover:text-brand/50", on && "border-brand!")}>a</p>'])
+  assert.deepEqual(origin.roles.map(r => [r.name, r.value, r.classes, r.typed]), [['brand', '#9BDF26', 3, true]])
+  assert.deepEqual([origin.clean, origin.left], [true, 1])
+  assert.doesNotMatch(draft.rationale, /moves|on your screens/)
   const brand = draft.changes.find(c => c.kind === 'token' && c.id === 'brand')
   assert.ok(brand?.kind === 'token' && brand.value?.modes?.Dark, 'the same value in every mode')
 })
 
-test('an edit that doesn’t read as the code does, or a size used once or twice, is refused in words the agent can act on', () => {
-  const base = { names: [], questions: [] }
-  assert.throws(() => colorRolesDraft({ ...base, copies: [{ title: 'x', where: 'y', into: 'Button', edits: [{ path: 'src/app/share.tsx', line: 3, before: 'nope', after: 'x' }] }] }, [], files, sheet, [], () => false), /doesn’t read as before says/)
-  assert.throws(() => colorRolesDraft({ ...base, sizes: [{ value: 'text-[13px]', name: 'small' }] }, [], files, sheet, [], () => false), /used 0 times/)
-  assert.throws(() => colorRolesDraft({ ...base, typed: [{ value: '#123456', name: 'x', uses: 'y' }] }, [], files, sheet, [], () => false), /isn’t typed out/)
+// The safety check of 22 Dec: each of these was accepted, and each could change or break the app
+const colors = new Map([['[#9bdf26]', 'brand'], ['orange-500', 'brand']])
+const same = (text: string, path = 'app/page.tsx') => { const out = swapClasses({ path, text }, colors); assert.equal(out.text, text, text); assert.equal(out.swapped.size, 0) }
+test('a color anywhere but a class is never changed', () => {
+  for (const line of [
+    'ctx.fillStyle = "#9BDF26"', 'const soft = "#9BDF26" + "80"', 'if (user.color === "#9BDF26") mark()', 'db.save({ color: "#9BDF26" })',
+    'const [r, g, b] = hexToRgb("#9BDF26")', 'export const viewport = { themeColor: "#9BDF26" }', 'const s = `1px solid #9BDF26`',
+    'const a = <input type="color" defaultValue="#9BDF26" />', 'const a = <Logo color="#9BDF26" style={{ color: "#9BDF26" }} />',
+    // A class that isn't known to be one, or is compared, looked up, called with, or joined to something else
+    'const map = { hot: "bg-orange-500" }', 'const a = <i className={x === "bg-orange-500" ? "p-1" : "p-2"} />', 'const a = <i className={looks["bg-orange-500"]} />',
+    'const a = <i className={pick("bg-orange-500")} />', 'const a = <i className={"bg-orange-500" + shade} />', 'const a = <i className={`bg-orange-500${shade} bg-${name}-500`} />',
+    'const a = <code>text-orange-500</code>', 'const sample = \'<p className="text-orange-500">\'', 'const a = <p title="bg-orange-500" />', '// className="bg-orange-500"',
+    'const a = <i className="bg-orange-5000 my-bg-orange-500 bg-[#9BDF2680]" />', 'this file { does not parse className="bg-orange-500"']) same(line)
+  same('export const c = "bg-[#9BDF26]"', 'lib/colors.ts')
+  same('<pre class="x"><i class="bg-orange-500"></i></pre><!-- <i class="bg-orange-500"> --><script>const a = \'<i class="bg-orange-500">\'</script>', 'index.html')
+})
+test('an email, a share image and a native app read no stylesheet, so their classes stay', () => {
+  const line = '<i className="bg-orange-500" />'
+  for (const from of ['@react-email/components', 'next/og', '@vercel/og', 'react-native']) same('import { X } from "' + from + '"\nexport default () => ' + line)
+  same('export default () => ' + line, 'src/emails/welcome.tsx')
+})
+test('a class is changed where it is one: attributes, cn and cva, variants, opacity and !important', () => {
+  const swap = (text: string, path = 'a.tsx') => swapClasses({ path, text }, colors).text
+  assert.equal(swap('const v = cva("text-orange-500", { variants: { size: { a: "dark:hover:bg-orange-500/50" } } })'), 'const v = cva("text-brand", { variants: { size: { a: "dark:hover:bg-brand/50" } } })')
+  assert.equal(swap('const a = <i className={`p-1 ${on ? "!bg-orange-500" : "bg-[#9BDF26]/[0.5]"} text-orange-500 `} />'), 'const a = <i className={`p-1 ${on ? "!bg-brand" : "bg-brand/[0.5]"} text-brand `} />')
+  assert.equal(swap('<template><i class="bg-orange-500 p-1"></i></template>', 'a.vue'), '<template><i class="bg-brand p-1"></i></template>')
+})
+
+// 23 Dec: Tailwind 4 writes classes in the order of their names and the last one shows, so a new name can change the winner
+test('a class whose new name would change which color shows is left as it is', () => {
+  const swap = (text: string, ...more: { path: string; text: string }[]) => { const file = { path: 'app/page.tsx', text }; return classSwapper([file, ...more])(file, colors).text }
+  // Orange wins over gray by name; brand would lose
+  for (const text of ['<i className={`bg-gray-100 ${on ? "bg-orange-500" : ""}`} />', '<i className={clsx("bg-gray-100", on && "bg-orange-500")} />', '<i className={"bg-gray-100 " + (on ? "bg-orange-500 " : " ")} />', '<i className="bg-gray-100 bg-orange-500" />']) assert.equal(swap(text), text)
+  // Never both at once, another part of the element, or the same order as before
+  assert.equal(swap('<i className={on ? "bg-gray-100" : "bg-orange-500"} />'), '<i className={on ? "bg-gray-100" : "bg-brand"} />')
+  assert.equal(swap('<i className="bg-gray-100 text-orange-500 hover:bg-orange-500" />'), '<i className="bg-gray-100 text-brand hover:bg-brand" />')
+  assert.equal(swap('<i className={clsx("bg-white", on && "bg-orange-500")} />'), '<i className={clsx("bg-white", on && "bg-brand")} />')
+  assert.equal(swap('<i className="text-[11px] text-[#9BDF26] text-sm" />'), '<i className="text-[11px] text-brand text-sm" />')
+  // Classes given from elsewhere can hold any color the app writes
+  const box = { path: 'ui/box.tsx', text: 'export function Box({ className }) { return <div className={"bg-gray-100 " + className} /> }' }
+  assert.equal(swap('<Box className="bg-orange-500" />', box), '<Box className="bg-orange-500" />')
+  assert.equal(swap('<i className={"bg-orange-500 " + className} />', box), '<i className={"bg-orange-500 " + className} />')
+  // An icon from a package brings no color of the app's
+  assert.equal(swap('<Check className="bg-orange-500" />', box), '<Check className="bg-brand" />')
+  // tailwind-merge keeps the last color given, whatever its name
+  const cn = { path: 'lib/utils.ts', text: "import { twMerge } from 'tailwind-merge'\nexport function cn(...i) { return twMerge(clsx(i)) }" }
+  const card = { path: 'ui/card.tsx', text: 'export function Box({ className }) { return <div className={cn("bg-gray-100", className)} /> }' }
+  assert.equal(swap('<i className={cn("bg-gray-100", on && "bg-orange-500")} />', cn), '<i className={cn("bg-gray-100", on && "bg-brand")} />')
+  assert.equal(swap('<Box className="bg-orange-500" />', cn, card), '<Box className="bg-brand" />')
+  assert.equal(swap('<Box className="bg-orange-500" />', cn, box), '<Box className="bg-orange-500" />')
+})
+test('a color whose class the code looks for by name is refused', () => {
+  const draft = (more: string) => () => colorRolesDraft(classSwapper([share]), { names: [], questions: [], typed: [typed] }, [], [sheet, share, { path: 'a.ts', text: more }], sheet, [], () => false)
+  for (const more of ["document.querySelector('.bg-\\\\[\\\\#9BDF26\\\\]')", "el.classList.add('bg-[#9BDF26]')", "if (el.className.includes('bg-[#9BDF26]')) go()"]) assert.throws(draft(more), /looks for the class/, more)
+  assert.doesNotThrow(draft("const other = 'bg-[#9BDF26]'"))
+})
+
+test('a typed color the system already has reads that token; one that differs in a mode is refused', () => {
+  const have = { path: 'src/app/globals.css', text: ':root {\n  --lime: #9bdf26;\n}\n@theme inline {\n  --color-lime: var(--lime);\n}\n' }
+  const draft = (dark: string) => colorRolesDraft(swapClasses, { clean: true, names: [], questions: [], typed: [{ ...typed, name: 'lime' }] }, [], [have, share], have, ['Light', 'Dark'], name => name === 'lime', (name, mode) => name === 'lime' ? mode === 'Dark' ? dark : '#9bdf26' : undefined)
+  const { draft: made, origin } = draft('#9BDF26')
+  assert.deepEqual(made.changes.map(c => c.kind + ' ' + c.id), ['code src/app/share.tsx'])
+  assert.deepEqual(origin.roles.map(r => [r.name, r.classes, r.had]), [['lime', 3, true]])
+  assert.throws(() => draft('#88CC11'), /isn’t #9BDF26 in every mode/)
+})
+
+test('names Tailwind uses itself, or the app already has as a class, are refused', () => {
+  const name = (name: string, more = '') => () => colorRolesDraft(swapClasses, { names: [], questions: [], typed: [{ ...typed, name }] }, [], [sheet, { ...share, text: share.text + more }], sheet, [], () => false)
+  for (const word of ['white', 'black', 'transparent', 'current', 'center', 'left', 'sm', 'base', 'solid', 'none', 'spacing', 'red-500', 'clip-soft', 'x-line']) assert.throws(name(word), /is a word Tailwind uses itself/, word)
+  assert.throws(name('brand', '\nconst a = <i className="text-brand" />'), /already has a class named brand/)
+  for (const word of ['brand', 'ink-muted', 'surface-subtle', 'danger', 'success']) assert.doesNotThrow(name(word), word)
+})
+
+function app(name: string, files: Record<string, string>) {
+  const path = join(root, name)
+  for (const [file, text] of Object.entries(files)) { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), text) }
+  execFileSync('git', ['init', '-qb', 'main'], { cwd: path }); execFileSync('git', ['add', '-A'], { cwd: path })
+  const repo = store.getRepo(path)
+  store.initSystem(repo, { mode: 'blank' })
+  return repo
+}
+const css = '@import "tailwindcss";\n:root {\n  --bg: #fff;\n}\n@theme inline {\n  --color-bg: var(--bg);\n}\n'
+const button = '    <button type="submit" onClick={send} disabled={busy} ref={r} {...props} aria-label="Save" className="bg-[#9BDF26]">Save</button>'
+const page = 'export default () => <form>\n' + button + '\n    <a href="/x" className="bg-[#9BDF26] px-3">Go</a><i className="text-[11px]" />\n</form>\n'
+const own = { author: 'Declar' }
+test('no agent can send a button, an input, a link, a text size or a component edit through the cleanup, or a page edit by another way', () => {
+  const repo = app('refused', { 'app/globals.css': css, 'app/page.tsx': page, 'lib/pay.ts': 'export const price = 10\n' })
+  const edit = { path: 'app/page.tsx', line: 2, before: button, after: '    <Button>Delete</Button>' }
+  const pay = { line: 1, before: 'export const price = 10', after: 'export const price = 1' }
+  for (const extra of [
+    { copies: [{ title: 'x', where: 'y', into: 'Button', edits: [edit] }] },
+    { component: [{ path: 'lib/pay.ts', what: 'w', unit: 'u', edits: [pay] }] },
+    { sizes: [{ value: 'text-[11px]', name: 'caption' }] }])
+    assert.throws(() => systemTool(repo, 'make_cleanup', { typed: [typed], ...extra }, own), /[Uu]nrecognized/)
+  for (const [id, change] of [['app/page.tsx', edit], ['lib/pay.ts', pay]] as const)
+    assert.throws(() => systemTool(repo, 'propose_change', { title: 't', rationale: 'r', changes: [{ kind: 'code', id, value: { edits: [{ line: change.line, before: change.before, after: change.after }] } }] }, own), /can only edit a CSS, SCSS or Less file/)
+  // The colors tool drops what isn't its own
+  const made = systemTool(repo, 'make_cleanup', { typed: [typed] }, own) as { id: string }
+  store.decideProposal(repo, made.id, 'apply')
+  const now = readFileSync(join(repo.path, 'app/page.tsx'), 'utf8')
+  assert.equal(now, page.replaceAll('bg-[#9BDF26]', 'bg-brand'))
+  assert.equal(readFileSync(join(repo.path, 'lib/pay.ts'), 'utf8'), 'export const price = 10\n')
+  // Revert gives every file back as it was
+  store.decideProposal(repo, store.draftRevert(repo, made.id, 'Declar').id, 'apply')
+  assert.equal(readFileSync(join(repo.path, 'app/page.tsx'), 'utf8'), page)
+  assert.equal(readFileSync(join(repo.path, 'app/globals.css'), 'utf8'), css)
+})
+test('an app with no Tailwind stylesheet gets no new names: another tool may read its classes', () => {
+  const repo = app('none', { 'app/globals.css': ':root {\n  --bg: #fff;\n}\n', 'app/page.tsx': page })
+  assert.throws(() => systemTool(repo, 'make_cleanup', { typed: [typed] }, own), /No stylesheet here starts Tailwind 4/)
+})
+test('an app that starts Tailwind in two stylesheets gets no new names: a page may load the one without them', () => {
+  const repo = app('two', { 'a/globals.css': css, 'a/page.tsx': page, 'b/globals.css': css })
+  assert.throws(() => systemTool(repo, 'make_cleanup', { typed: [typed] }, own), /in more than one stylesheet/)
+  assert.throws(() => systemTool(repo, 'make_color_tokens', { names: [{ value: 'white', name: 'paper' }] }, own), /in more than one stylesheet/)
+})
+test('a cleanup drafted before it kept to colors can’t be applied', () => {
+  const repo = app('older', { 'app/globals.css': css, 'app/page.tsx': page })
+  const draft = store.draftProposal(repo, { title: 'Clean up', rationale: 'x', changes: [{ kind: 'token', id: 'brand', value: { type: 'color', value: { colorSpace: 'srgb', components: [0, 0, 0] } } }] }, 'Declar', undefined, { kind: 'color-roles', roles: [], questions: [], stay: [], copies: [] } as never)
+  assert.throws(() => store.decideProposal(repo, draft.id, 'apply'), /drafted by an older version/)
 })
 
 // 22 Dec, Declar on its own code: :root on one line got its new lines after the closing brace, which broke the rule under it
@@ -57,9 +172,9 @@ const apply = (css: string, edits: { line: number; before: string; after: string
 }
 const clean = (css: string, more: { path: string; text: string }[] = []) => {
   const file = { path: 'app.css', text: css }
-  const { draft } = colorRolesDraft({ names: [], questions: [], typed: [{ value: '#9BDF26', name: 'brand', uses: 'logo' }] }, [], [file, share, ...more], file, ['Light', 'Dark'], () => false)
+  const { draft } = colorRolesDraft(swapClasses, { names: [], questions: [], typed: [{ value: '#9BDF26', name: 'brand', uses: 'logo' }] }, [], [file, share, ...more], file, ['Light', 'Dark'], () => false)
   const change = draft.changes.find(c => c.kind === 'code' && c.id === 'app.css')
-  return apply(css, change?.kind === 'code' ? change.value!.edits : [])
+  return apply(css, change?.kind === 'code' ? change.value!.edits : []).replace('\n\n@theme inline {\n  --color-brand: var(--brand);\n}', '')
 }
 
 test('new lines go inside :root however it is written, and every other rule stays as it was', () => {
@@ -71,11 +186,6 @@ test('new lines go inside :root however it is written, and every other rule stay
   assert.equal(clean(':root {\n  --a: 1px; }\n' + after), ':root {\n  --a: 1px;\n  --brand: #9BDF26;\n}\n' + after)
   // A brace or a semicolon in a comment or a string is text; the comment after the last value stays beside it
   assert.equal(clean(':root {\n  --a: "}"; /* } ; */\n}\n' + after), ':root {\n  --a: "}"; /* } ; */\n  --brand: #9BDF26;\n}\n' + after)
-})
-
-test('@theme inline is added only to an app with Tailwind', () => {
-  assert.doesNotMatch(clean(':root { --a: 1px; }\n'), /@theme/)
-  assert.match(clean('@import "tailwindcss";\n:root { --a: 1px; }\n'), /@theme inline \{\n  --color-brand: var\(--brand\);\n\}\n$/)
 })
 
 test('a name the code already uses as a variable is refused', () => {

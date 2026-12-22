@@ -667,14 +667,15 @@ function App() {
       const ready = async () => workspace.initialized ? workspace : api.init(workspace.repo.id, 'blank', workspace.repo.name).then(next => { setWorkspace(next); return next })
       const importing = (imports.run?.status === 'starting' || imports.run?.status === 'capturing') && !imports.run.recapture && conversation.thread?.id === imports.run.thread
       const decide = (id: string) => async (decision: 'apply' | 'reject') => { const next = await api.decision(workspace.repo.id, id, decision); setWorkspace(next); void loadProjects(); refocus(); await checker.start(false); // The conversation the change came from, with its Applied reply, stays on (or comes back to) the left, never an empty one
-        const list = await api.threads(workspace.repo.id)
-        const from = list.find(item => item.messages.some(m => m.proposals?.includes(id))) ?? (imports.run?.proposal === id ? list.find(item => item.id === imports.run!.thread) : undefined)
+        // Read fresh: Apply can be pressed before this page has the import's run, and its cleanup then never started
+        const [list, run] = await Promise.all([api.threads(workspace.repo.id), decision === 'apply' ? importApi.get(workspace.repo.id).then(r => r.run, () => imports.run) : imports.run])
+        const from = list.find(item => item.messages.some(m => m.proposals?.includes(id))) ?? (run?.proposal === id ? list.find(item => item.id === run.thread) : undefined)
         const t = from ?? list.find(item => item.id === conversation.thread?.id); if (t) conversation.show(t)
         if (decision === 'reject') askWhy(id, next)
         // D124 (sc-clean-report): an import from code whose code writes its styles by hand: Declar's agent cleans it up next, in
         // the import's conversation, and its health report becomes the import's reply
-        if (decision === 'apply' && from && imports.run?.proposal === id && (await importApi.get(workspace.repo.id).catch(() => undefined))?.run?.cleanup === 'due')
-          void conversation.send('Clean up ' + workspace.repo.name + '’s code: names for what it writes by hand, and its copies merged onto its components, as one change.', [], undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, from.id) }
+        if (decision === 'apply' && from && run?.proposal === id && run.cleanup === 'due')
+          void conversation.send('Clean up ' + workspace.repo.name + '’s colors: names for the ones its classes write by hand, as one change.', [], undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, from.id) }
       const entry = route.area === 'changes' && route.entry ? workspace.proposals.find(p => p.id === route.entry) : undefined
       // The demo's composer: "Check the system", typed, runs Check as its button does (design answer 3)
       // A blank project's first message is a described look, as its turn invites (test round 7, Dana: it was refused)

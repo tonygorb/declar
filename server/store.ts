@@ -532,6 +532,8 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       item.status = 'applied'
     } else {
       if (item.origin?.kind === 'library' && !item.origin.themes) throw new Error('Answer the question first.')
+      // Drafted before the cleanup kept to colors (23 Dec): it could also rewrite buttons, links and text sizes
+      if (item.origin?.kind === 'color-roles' && 'copies' in item.origin) throw new Error('This cleanup was drafted by an older version that could also rewrite buttons and links. Reject it, then ask for a new one.')
       if (item.origin?.kind === 'color-roles' && item.origin.questions.length) throw new Error('Answer the questions first.')
       if (item.origin?.kind === 'figma') { const { asks, answers } = item.origin; if (asks.some(ask => !answers[ask])) throw new Error('Answer the questions first.') }
       assertNoOutsideEdit(repo)

@@ -80,7 +80,7 @@ const scale = ['2xs', 'xs', 'sm', '', 'md', 'lg', 'xl', '2xl', '3xl', '4xl', '5x
 const stepOf = (name: string) => { const i = scale.indexOf(name); return i < 0 ? 99 : i }
 
 const colorUtility = /^(bg|text|border(?:-[xytrblse])?|ring(?:-offset)?|outline|fill|stroke|from|via|to|divide|placeholder|decoration|accent|caret|shadow|inset-shadow|inset-ring)-(.+)$/
-const kindOf = (utility: string, variants: string[]) => {
+export const kindOf = (utility: string, variants: string[]) => {
   const k = utility === 'bg' || utility === 'fill' || utility === 'from' || utility === 'via' || utility === 'to' ? 'fill'
     : utility === 'text' || utility === 'decoration' || utility === 'caret' ? 'text'
       : utility === 'placeholder' ? 'placeholder' : 'line'

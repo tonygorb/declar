@@ -23,7 +23,7 @@ const page = 'export const A = () => <><a className="bg-orange-500"/><a classNam
 let n = 0
 function app(css: string, tokens: Record<string, Token>, modes?: string[], files: Record<string, string> = {}) {
   const path = join(root, 'app' + n++)
-  const all: Record<string, string> = { 'src/app.css': css, 'src/a.tsx': "import './app.css'\n" + page, '.gitignore': 'node_modules\n', 'package.json': '{"dependencies":{"tailwindcss":"^4"}}',
+  const all: Record<string, string> = { 'src/app.css': css, 'src/tailwind.css': '@import "tailwindcss";\n', 'src/a.tsx': "import './app.css'\nimport './tailwind.css'\n" + page, '.gitignore': 'node_modules\n', 'package.json': '{"dependencies":{"tailwindcss":"^4"}}',
     'node_modules/tailwindcss/theme.css': '@theme default {\n  --color-orange-500: #ff6600;\n  --color-red-500: #ff0000;\n}\n',
     '.declar/system.json': JSON.stringify({ version: 2, name: 'App', description: '', ...(modes ? { modes } : {}), tokens, components: {}, guidelines: {} }), ...files }
   for (const [file, text] of Object.entries(all)) { mkdirSync(dirname(join(path, file)), { recursive: true }); writeFileSync(join(path, file), text) }

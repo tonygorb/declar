@@ -271,9 +271,12 @@ export const isCorner = (key: string) => /(^|[.-])(radius|radii|rounded|corner)|
 /** D142, decided overnight 22 Dec: an import says what Apply writes before you press it (test round 9: six testers feared for their code) */
 export const writesNote = (proposal: Parameters<typeof wroteNote>[0]) => proposal.status === 'pending' && !proposal.changes.some(c => c.kind === 'code') ? 'Apply writes .declar/system.json. Your app’s code isn’t touched.' : wroteNote(proposal)
 export function wroteNote(proposal: { status: string; published?: unknown; changes: { kind: string; id: string }[]; writeBack?: { path: string }[] }) {
+  // Said on every change that edits the app's code, before and after (23 Dec: "so we wont break their apps")
+  const code = new Set(proposal.changes.filter(c => c.kind === 'code').map(c => c.id)).size
+  if (proposal.status === 'pending' && code) return 'Apply edits ' + plural(code, 'file') + ' in your app. Declar doesn’t build it or compare its screens, so look at it before you publish.'
   if (proposal.status !== 'applied' || proposal.published) return undefined
   const files = [...new Set([...proposal.changes.filter(c => c.kind === 'code').map(c => c.id), ...(proposal.writeBack ?? []).map(f => f.path)])]
   if (!files.length) return 'Wrote .declar/system.json. Your app’s code isn’t touched; Publish sends it for review.'
   const lead = files.find(f => /\.(css|scss|sass|less|pcss)$/.test(f)) ?? files[0], rest = files.length - 1
-  return 'Wrote ' + lead + (rest === 1 ? ' and ' + files.find(f => f !== lead) : rest ? ' and ' + plural(rest, 'file') : '') + '. Your app shows it now; Publish sends it for review.'
+  return 'Wrote ' + lead + (rest === 1 ? ' and ' + files.find(f => f !== lead) : rest ? ' and ' + plural(rest, 'file') : '') + '. Your app shows it now. Declar didn’t build it or compare its screens, so look at it before you publish.'
 }

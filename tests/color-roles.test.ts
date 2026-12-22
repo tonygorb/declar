@@ -177,7 +177,7 @@ test('an app on Tailwind 3 is never given names its classes can’t read, by Dec
   }
   const typed = 'export default () => <><i className="bg-[#24A0ED]" /><i className="bg-[#24A0ED]" /><i className="bg-[#24A0ED]" /></>\n'
   const root3 = ':root {\n  --background: 0 0% 100%;\n}\n'
-  const cleanup = { colors: [], typed: [{ value: '#24A0ED', name: 'brand', uses: 'buttons' }], sizes: [], questions: [], copies: [], component: [] }
+  const cleanup = { colors: [], typed: [{ value: '#24A0ED', name: 'brand', uses: 'buttons' }], questions: [] }
   const three = {
     says: make('three-says', { 'app/globals.css': '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' + root3, 'app/page.tsx': typed }),
     asks: make('three-asks', { 'app/globals.css': '@tailwind utilities;\n' + root3, 'app/page.tsx': typed, 'package.json': '{"devDependencies":{"tailwindcss":"^3.4.17"}}' })

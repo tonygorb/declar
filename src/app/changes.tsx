@@ -286,15 +286,11 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const tracked = workspace?.proposals ?? []
   const version = applied ? versionOf(tracked, proposal.id) : (tracked.filter(p => p.status === 'applied' && p.base !== 'empty').length + 2)
   const colors = workspace ? Object.values(workspace.system.tokens).filter(t => t.type === 'color').length + (applied ? 0 : o.roles.length) : undefined
-  // D124 Clean up (sc-clean-change): names for what is typed out and the text sizes, and the copies merged onto a component
-  const clean = !!(o.sizes || o.copies)
-  const sizes = o.sizes ?? [], copies = o.copies ?? [], components = o.components ?? []
-  const own = new Set(components.map(c => c.path))
-  const others = files.filter(f => !own.has(f.id))
-  const into = [...new Set(copies.map(c => c.into.split(/[ ,]/)[0]))]
-  const added = [o.roles.length ? plural(o.roles.length, 'color') : '', sizes.length ? plural(sizes.length, 'text size') : ''].filter(Boolean).join(' and ')
-  const sysLine = clean ? [version ? 'version ' + version : '', added + ' added'].filter(Boolean).join(' · ') : [version ? 'version ' + version : '', colors !== undefined ? plural(colors, 'color') : ''].filter(Boolean).join(' · ')
-  const shown = clean ? code.find(c => c.kind === 'code' && !own.has(c.id) && c !== sheet && c.value?.edits.some(e => e.before.split('\n').length > 1 || /<[A-Z]/.test(e.after) && !/<[A-Z]/.test(e.before))) ?? others[0] : undefined
+  // D124 Clean up (sc-clean-change), colors only
+  const clean = !!o.clean, fresh = o.roles.filter(r => !r.had).length
+  const others = files
+  const sysLine = clean ? [version ? 'version ' + version : '', fresh ? plural(fresh, 'color') + ' added' : ''].filter(Boolean).join(' · ') : [version ? 'version ' + version : '', colors !== undefined ? plural(colors, 'color') : ''].filter(Boolean).join(' · ')
+  const shown = clean ? others[0] : undefined
   const edits = shown?.kind === 'code' && shown.value ? shown.value.edits : []
   // The class as the code writes it: border-gray-300 on a border, no prefix when it is used as several (test round 9, Mo: the row
   // said text-gray-300 while the lines were borders)
@@ -306,27 +302,22 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   return <div className={cx('std', clean && 'clean')}>
     {!agent && <p className="cwhy"><Prose text={proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')} system={workspace?.system} /></p>}
     {o.roles.length > 0 && <><h2 className="ovs">{clean ? 'Colors' : 'New tokens'}<small>{o.roles.length}</small></h2>
-      <div className="sl">{o.roles.map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{plural(readBy(r), r.typed ? 'place' : 'class', r.typed ? 'places' : 'classes')}</small></div>)}</div></>}
+      <div className="sl">{o.roles.map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{plural(readBy(r), 'class', 'classes')}</small></div>)}</div></>}
     {/* Every color that changes on screen, before and after: the swatch and class it was, then the token it reads (coordinator, 22 Dec) */}
     {(o.merged?.length ?? 0) > 0 && <><h2 className="ovs">Colors that change<small>{o.merged!.length}</small></h2>
       <div className="sl mg">{o.merged!.map(m => <div key={m.value}><span className="nm">{m.css && sw(m.css)}<b>{m.value}</b></span><small className="to" title={m.value + ' → ' + m.into}><Icon name="arrow-right" size={14} />{m.intoCss && sw(m.intoCss)}{m.into}</small><small className="u">{plural(m.classes, 'class', 'classes')}</small></div>)}</div></>}
-    {sizes.length > 0 && <><h2 className="ovs">Text sizes<small>{sizes.length}</small></h2>
-      <div className="sl">{sizes.map(z => <div key={z.name}><span className="nm"><b>{z.name}</b></span><small>{z.value} · {z.px}</small><small className="u">{plural(z.classes, 'class', 'classes')}</small></div>)}</div></>}
     {(o.questions.length > 0 || kept.length > 0) && <><h2 className="ovs">{o.questions.length ? 'Questions' : 'Kept as classes'}<small>{o.questions.length || kept.length}</small></h2>
       {o.questions.length ? <div className="sl">{o.questions.map(q => <div className="q" key={q.value}><span className="nm">{q.css && sw(q.css)}<b>{q.value}</b></span><small>{q.text}</small></div>)}</div>
         : <div className="sl">{kept.map(k => <div key={k}><span className="nm"><b>{k}</b></span><small>stays a class</small><small className="u" /></div>)}</div>}</>}
     {o.stay.some(s => !kept.includes(s)) && <><h2 className="ovs">Stay classes<small>{o.stay.filter(s => !kept.includes(s)).length}</small></h2>
       <p className="gnote">{o.stay.filter(s => !kept.includes(s)).join(', ')}. Each is used once or twice, in one place.</p></>}
-    {copies.length > 0 && <><h2 className="ovs">Copies merged<small>{plural(copies.reduce((n, c) => n + c.places, 0), 'place')}</small></h2>
-      <div className="sl">{copies.map(c => <div key={c.title}><span className="nm"><Icon name="copy" size={14} /><b>{c.title}</b></span><small title={c.where + ' → ' + c.into}>{c.where} → {c.into}</small><small className="u">{plural(c.places, 'place')}</small></div>)}</div></>}
-    {o.note && <div className="cnote"><p>{o.note}</p></div>}
+    {!!o.left && <div className="cnote"><p>{plural(o.left, 'other color')} typed in your code {o.left === 1 ? 'was' : 'were'} left as {o.left === 1 ? 'it is' : 'they are'}.</p></div>}
     <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(files.length + (sheet ? 2 : 1), 'file')}</small></h2>
     <FileRows rows={[
       // Its tokens are the rows above, so the system file's row doesn't open
-      { key: '.declar/system.json', icon: 'file-code', name: '.declar/system.json', what: sysLine, unit: '+' + plural(o.roles.length + sizes.length, 'token') },
+      { key: '.declar/system.json', icon: 'file-code', name: '.declar/system.json', what: sysLine, unit: fresh ? '+' + plural(fresh, 'token') : '' },
       ...(sheet ? [{ key: sheet.id, icon: 'file-css', name: sheet.id, what: listed(blocksOf(o, editsOf(sheet))), unit: '+' + plural(lines, 'line'), code: [sheet] }] : []),
-      ...components.map(c => ({ key: c.path, icon: 'file-code', name: c.path, what: c.what, unit: c.unit, code: files.filter(f => f.id === c.path) })),
-      ...(others.length ? [{ key: 'others', icon: 'file-code', name: plural(others.length, 'file'), what: clean ? 'classes read the tokens' + (into.length ? ', copies use ' + into.join(' and ') : '') : swapped, unit: clean ? '+' + lineCounts(others)[0] + ' −' + lineCounts(others)[1] : plural(classes, 'class', 'classes'), code: others }] : [])]} />
+      ...(others.length ? [{ key: 'others', icon: 'file-code', name: plural(others.length, 'file'), what: clean ? 'classes read the tokens' : swapped, unit: clean ? '+' + lineCounts(others)[0] + ' −' + lineCounts(others)[1] : plural(classes, 'class', 'classes'), code: others }] : [])]} />
     {shown?.kind === 'code' && edits.length > 0 && <div className="dblk cdiff"><div className="dh"><b>{shown.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCount(edits)[0]}</i> <i className="m">−{lineCount(edits)[1]}</i></span></div>
       {diffRows(edits, shown.id)}</div>}
   </div>
@@ -359,7 +350,7 @@ export function ColorRolesAgent({ proposal, applied, modes, why }: { proposal: P
   const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
   return <>
     <div className="cmp"><div className="cc"><div className="cl"><b>{l1}</b><small>{r.value}</small></div><div className="cv2">{sw}</div><div className="cf">A Tailwind class in {plural(r.classes, 'place')}, {plural(files, 'file')}. No token holds it.</div></div>
-      <div className="cc"><div className="cl"><b>{l2}</b><small>{r.name}</small></div><div className="cv2">{sw}</div><div className="cf">Same color. The classes read {r.name}; nothing moves.</div></div></div>
+      <div className="cc"><div className="cl"><b>{l2}</b><small>{r.name}</small></div><div className="cv2">{sw}</div><div className="cf">Same color. The classes read {r.name}.</div></div></div>
     {why}
     <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>1 token · {plural(files + 1, 'file')}</small></h2>
       <FileRows rows={[

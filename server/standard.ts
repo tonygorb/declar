@@ -11,7 +11,8 @@ import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from
 import { colorRolesDraft, type ColorQuestion, type CleanupInput } from '../shared/color-roles.ts'
 import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
 import { resolveToken } from '../shared/system.ts'
-import { copiesOf, measureMess, placesOf, type Place } from '../shared/mess.ts'
+import { typedColors, type Place } from '../shared/mess.ts'
+import { classSwapper } from './class-colors.ts'
 
 export type FoundComponent = { name: string; file: string; parts: number; variants?: number; sizes?: number; importedIn: number
   /** sc-std-component: every <Name> the app writes outside the ui folder, and the files they're in */ uses?: number; usedIn?: number
@@ -175,35 +176,27 @@ export function standardOf(repo: Repo): StandardRead {
   return { ...read, components, ...(folder ? { componentsFrom: folder } : {}) }
 }
 
-/** D124 (sc-clean-report): what the app writes by hand, for the person's agent to sort and clean up. Declar lists, with file and
- *  line; which literal is content and which copies are one component is the agent's call (D119). Places are capped per row. */
+/** How many classes of each color a name could be given to */
+function classCounts(files: { path: string; text: string }[], values: string[]) {
+  const counts = new Map<string, number>(), swap = classSwapper(files), names = new Map(values.map(value => [value, value]))
+  if (names.size) for (const file of files) for (const [value, n] of swap(file, names).swapped) counts.set(value, (counts.get(value) ?? 0) + n.classes)
+  return counts
+}
+/** D124 (sc-clean-report): the colors the app types out, for the person's agent to sort: which literal is content is the agent's
+ *  call (D119). `classes` is how many are color classes in a page file, the only ones a cleanup can name. Places are capped per row. */
 export function handWrittenOf(repo: Repo) {
   const files = sources(repo), sheet = stylesheetOf(repo, files)
-  const components = componentsOf(repo, files).map(c => c.name)
-  const mess = measureMess(files, { skip: path => path === sheet?.path, components })
-  const at = (places: Place[]) => places.slice(0, 20).map(p => p.file + ':' + p.line)
   const literals = new Map<string, Place[]>()
-  for (const l of mess.literals) { const key = l.value.toLowerCase(); literals.set(key, [...(literals.get(key) ?? []), l]) }
-  const looks = (kind: string) => {
-    const all = mess.looks.get(kind) ?? []
-    return { handBuilt: placesOf(all), looks: all.length, copies: copiesOf(all).map(look => ({ tag: look.tag, className: look.className, count: look.places.length, places: at(look.places) })) }
-  }
+  for (const l of typedColors(files, path => path === sheet?.path)) { const key = l.value.toLowerCase(); literals.set(key, [...(literals.get(key) ?? []), l]) }
+  const classes = classCounts(files, [...literals.keys()].filter(value => value[0] === '#').map(value => '[' + value + ']'))
   return {
-    literals: [...literals].sort((a, b) => b[1].length - a[1].length).map(([value, places]) => ({ value, uses: places.length, files: new Set(places.map(p => p.file)).size, places: at(places) })),
-    textSizes: [...mess.textSizes].map(([size, places]) => ({ cls: 'text-[' + size + ']', uses: places.length, places: at(places) })),
-    components: Object.fromEntries(mess.uses),
-    buttons: looks('button'), inputs: looks('input')
+    literals: [...literals].sort((a, b) => b[1].length - a[1].length).map(([value, places]) => ({ value, uses: places.length, classes: classes.get('[' + value + ']') ?? 0, files: new Set(places.map(p => p.file)).size, places: places.slice(0, 20).map(p => p.file + ':' + p.line) }))
   }
 }
 
-/** D124: the code writes its styles by hand when a color is typed out, a pixel text size is used, or a button look is copied,
- *  3 times or more (the rule a color or size used once or twice stays as written). Never for Tailwind 3: its names are in
- *  tailwind.config, where Declar doesn't write */
-export function writesByHand(repo: Repo) {
-  if (tailwind3(repo, styles(repo))) return false
-  const read = handWrittenOf(repo)
-  return read.literals.some(l => l.uses >= 3) || read.textSizes.some(z => z.uses >= 3) || read.buttons.copies.length > 0
-}
+/** D124: worth a cleanup when a color is typed out in classes 3 times or more (one used once or twice stays as written). Never
+ *  where the new names couldn't be read (namesBlocked) */
+export function writesByHand(repo: Repo) { return !namesBlocked(repo) && handWrittenOf(repo).literals.some(l => l.classes >= 3) }
 
 /** The stylesheet a new token's lines go in: components.json's tailwind.css, or the one with @theme inline, or the one with :root */
 export function stylesheetOf(repo: Repo, files: { path: string; text: string }[]) {
@@ -216,18 +209,28 @@ export function stylesheetOf(repo: Repo, files: { path: string; text: string }[]
 }
 
 export const noNames = 'This app uses Tailwind 3. The names Declar adds need Tailwind 4, so these colors would disappear from your screens. Nothing was changed.'
+export const noStart = 'No stylesheet here starts Tailwind 4, so its classes couldn’t read the new names. Nothing was changed.'
+export const twoStarts = 'This app starts Tailwind in more than one stylesheet, and a page that loads another one couldn’t read the new names. Nothing was changed.'
+/** Why a class in this app couldn't read a name Declar adds, or undefined. A class can only read a name Tailwind knows: Tailwind 3
+ *  skips the @theme lines this adds, so every color given a name would stop showing (22 Dec, built with 3.4.19: ten classes, no
+ *  rule for any of them). With two stylesheets that start Tailwind, a page may load the one without the names */
+export function namesBlocked(repo: Repo) {
+  if (tailwind3(repo, styles(repo))) return noNames
+  // Only stylesheets the app loads: a template kept in the repo starts nothing
+  const loaded = new Set(styles(repo)), starts = sources(repo).filter(f => loaded.has(f.path) && /\.css$/.test(f.path) && /@import\s+(?:url\()?["']tailwindcss(?:\/utilities(?:\.css)?)?["']|@tailwind\s+utilities/.test(f.text.replace(/\/\*[\s\S]*?\*\//g, ''))).length
+  return starts > 1 ? twoStarts : starts ? undefined : noStart
+}
 /** "Make tokens from them" (sc-std-change): the agent's role names as one change, or that change revised (same id) */
 export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string } & CleanupInput, author: string, calls?: string[]) {
-  // A class can only read a name Tailwind knows. Tailwind 3 skips the @theme lines this adds, so every color given a name would
-  // stop showing (22 Dec, built with 3.4.19: ten classes, no rule for any of them)
-  if ((input.names.length || input.typed?.length || input.sizes?.length || input.merge?.length) && tailwind3(repo, styles(repo))) throw new Error(noNames)
+  const blocked = namesBlocked(repo)
+  if (blocked) throw new Error(blocked)
   const files = sources(repo)
   const read = standardOf(repo)
   const colors = read.parts.find(p => p.part === 'Color')!.groups.flatMap(g => g.values)
   const stylesheet = stylesheetOf(repo, files)
   if (!stylesheet) throw new Error('The app loads no stylesheet with :root to add tokens to.')
   const { system, revision } = readSystem(repo)
-  const { draft, origin } = colorRolesDraft(input, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name], (name, mode) => { try { const token = resolveToken(system.tokens, name, mode); return token.type === 'color' ? colorLike('#ffffff', token.value as never) : undefined } catch { return undefined } })
+  const { draft, origin } = colorRolesDraft(classSwapper(files), input, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name], (name, mode) => { try { const token = resolveToken(system.tokens, name, mode); return token.type === 'color' ? colorLike('#ffffff', token.value as never) : undefined } catch { return undefined } })
   const kept = [...new Set(input.keep ?? [])]
   // An outside agent's draft keeps the calls it made, as every agent draft does (sc-agent-draft)
   const full = { ...origin, ...(kept.length ? { kept } : {}), ...(calls ? { agent: author, calls } : {}) }
