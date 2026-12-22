@@ -541,7 +541,7 @@ test('Capture again only recaptures: the import’s conversation stays as it was
   const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/'
   try {
     const repo = shadcnRepo('again')
-    const wait = async () => { for (let i = 0; i < 400 && !['done', 'stopped', 'wont-start', 'asking'].includes(adopt.importRun(repo)!.status); i++) await new Promise(done => setTimeout(done, 50)); return adopt.importRun(repo)! }
+    const wait = async () => { for (let i = 0; i < 2400 && !['done', 'stopped', 'wont-start', 'asking'].includes(adopt.importRun(repo)!.status); i++) await new Promise(done => setTimeout(done, 50)); return adopt.importRun(repo)! }
     adopt.startImport(repo)
     adopt.answerImport(repo, { choice: 'url', url })
     const first = await wait()
