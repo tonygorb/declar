@@ -12,7 +12,8 @@ import type { Workspace } from '../../shared/workspace.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
 import type { System } from '../../shared/system.ts'
 import { request } from '../api.ts'
-import { diffRows, lineCount } from './check.tsx'
+import { diffRows } from './check.tsx'
+import { lineCount } from './diff-lines.ts'
 import { Icon } from './icons.tsx'
 import { areaOf, authorName, plural, version, writesNote, wroteNote } from './model.ts'
 import { ago } from './pages.tsx'
@@ -165,7 +166,8 @@ function rowDetail(workspace: Workspace, proposal: Proposal, change: Change, row
   if (change.kind === 'code') {
     const edits = change.value?.edits ?? []
     const context = (line: Line | undefined, key: string) => line && <div className="dl" key={key}><span className="no">{line.a}</span><span className="no">{line.b}</span><span className="mk" /><DiffCode text={line.text} path={change.id} /></div>
-    return <div className="dblk">{edits.flatMap((edit, i) => [context(around?.[i]?.above, 'a' + i), ...diffRows(edit, change.id), context(around?.[i]?.below, 'b' + i)])}</div>
+    const rows = diffRows(edits, change.id)
+    return <div className="dblk">{edits.flatMap((_, i) => [context(around?.[i]?.above, 'a' + i), ...rows[i], context(around?.[i]?.below, 'b' + i)])}</div>
   }
   // Each text field that changed, old then new, as the diff's −/+ lines (recheck-271c2d1, 2: a source or description edit showed
   // empty lines); a new or removed entry shows its fields on one side only
@@ -251,7 +253,7 @@ function WriteBackRows({ workspace, proposal, files }: { workspace: Workspace; p
       const change = proposal.changes.find(c => c.kind === 'code' && c.id === file.path)
       const edits = change?.kind === 'code' && change.value ? change.value.edits : []
       const [n, m] = lineCount(edits)
-      return { key: file.path, icon: 'file-css', title: file.path, sub: 'the full diff · +' + n + ' −' + m, detail: <div className="dblk">{edits.flatMap(e => diffRows(e, file.path))}</div> }
+      return { key: file.path, icon: 'file-css', title: file.path, sub: 'the full diff · +' + n + ' −' + m, detail: <div className="dblk">{diffRows(edits, file.path)}</div> }
     }),
     // The files it edits beside the stylesheet, such as the classes a revised colors change swaps (test round 9, Priya: the page
     // named no page file, and she met those edits only in Publish)
@@ -321,7 +323,7 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
       ...components.map(c => ({ key: c.path, icon: 'file-code', name: c.path, what: c.what, unit: c.unit, code: files.filter(f => f.id === c.path) })),
       ...(others.length ? [{ key: 'others', icon: 'file-code', name: plural(others.length, 'file'), what: clean ? 'classes read the tokens' + (into.length ? ', copies use ' + into.join(' and ') : '') : swapped, unit: clean ? '+' + lineCounts(others)[0] + ' −' + lineCounts(others)[1] : plural(classes, 'class', 'classes'), code: others }] : [])]} />
     {shown?.kind === 'code' && edits.length > 0 && <div className="dblk cdiff"><div className="dh"><b>{shown.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCount(edits)[0]}</i> <i className="m">−{lineCount(edits)[1]}</i></span></div>
-      {edits.flatMap(e => diffRows(e, shown.id))}</div>}
+      {diffRows(edits, shown.id)}</div>}
   </div>
 }
 
@@ -329,7 +331,7 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
 // do. On a phone a row keeps one line: its count, not its description (sc-phone-clean-change-row-open)
 const editsOf = (c: Change) => c.kind === 'code' && c.value ? c.value.edits : []
 const lineCounts = (code: Change[]) => lineCount(code.flatMap(editsOf))
-const CodeBlocks = ({ code }: { code: Change[] }) => <>{code.map(c => <div className="dblk" key={c.id}><div className="dh"><b>{c.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCounts([c])[0]}</i> <i className="m">−{lineCounts([c])[1]}</i></span></div>{editsOf(c).flatMap(e => diffRows(e, c.id))}</div>)}</>
+const CodeBlocks = ({ code }: { code: Change[] }) => <>{code.map(c => <div className="dblk" key={c.id}><div className="dh"><b>{c.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCounts([c])[0]}</i> <i className="m">−{lineCounts([c])[1]}</i></span></div>{diffRows(editsOf(c), c.id)}</div>)}</>
 function FileRows({ rows }: { rows: { key: string; icon: string; name: string; what: string; unit?: string; code?: Change[] }[] }) {
   const [open, setOpen] = useState<string>()
   return <div className="pfl">{rows.map(row => {

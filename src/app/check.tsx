@@ -2,6 +2,7 @@
 // (filters by area, one row per finding with its one action, the evidence under its row, clean areas in one line), a
 // finding's fix as a change that edits the code, and the check status the Overview and the floating bar show.
 import { DiffCode } from './code-block.tsx'
+import { diffLines, lineCount, type CodeEdit } from './diff-lines.ts'
 import { Prose } from './reply.tsx'
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { CheckEvent, CheckRun } from '../../server/check.ts'
@@ -327,8 +328,7 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, onR
       <div className="pfl">
         {files.map(file => { const [n, gone] = lineCount(edits.filter(e => e.file === file)); return <div className="pfw" key={file}><div className="pf tap" onClick={() => setOpen(open === file ? '' : file)}><span className="pi"><Icon name={/\.(css|scss)$/.test(file) ? 'file-css' : 'file-code'} size={14} /></span><b>{file}</b><small>the full diff · +{n} −{gone}</small>
           <button className="cv cvb" aria-expanded={open === file} aria-label="Show the diff" onClick={event => { event.stopPropagation(); setOpen(open === file ? '' : file) }}><Icon name={open === file ? 'caret-up' : 'caret-down'} size={12} /></button></div>
-          {open === file && <div className="pfx"><div className="dblk">{edits.filter(e => e.file === file).flatMap(e => [
-            ...diffRows(e, file)])}</div></div>}</div> })}
+          {open === file && <div className="pfx"><div className="dblk">{diffRows(edits.filter(e => e.file === file), file)}</div></div>}</div> })}
         {finding?.left && <div className="pfw"><div className="pf"><span className="pi"><Icon name="eye-slash" size={14} /></span><b>Left as they are</b><small>{plural(finding.left.count, 'other ' + finding.literal + ' value')}: {finding.left.why}</small></div></div>}
       </div>
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
@@ -336,25 +336,8 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, onR
     <FloatBar checks={checks} />
   </>
 }
-/** An edit's lines that really change: an edit that adds a line after one keeps that one as it reads, so it isn't shown as
- *  removed and added again (test round 9, Mo: "- --radius: 0.6rem;" then "+ --radius: 0.6rem;") */
-const changedLines = (e: { before: string; after: string }) => {
-  const before = e.before.split('\n'), after = e.after.split('\n')
-  let top = 0, end = 0
-  while (top < before.length && top < after.length && before[top] === after[top]) top++
-  while (end < before.length - top && end < after.length - top && before[before.length - 1 - end] === after[after.length - 1 - end]) end++
-  return { before, after, top, end }
-}
-/** How many lines the edits add and take away: [added, removed] */
-export const lineCount = (edits: { before: string; after: string }[]) => edits.map(changedLines).reduce(([a, r], e) => [a + e.after.length - e.top - e.end, r + e.before.length - e.top - e.end], [0, 0])
-/** The lines of one code edit as diff rows: each line it reads now, then each it reads after (an edit may turn one line into several) */
-export const diffRows = (e: { line: number; before: string; after: string }, path = '') => {
-  const { before, after, top, end } = changedLines(e)
-  const same = (from: number, to: number, shift: number, key: string) => before.slice(from, to).map((text, i) => <div className="dl" key={e.line + key + i}><span className="no">{e.line + from + i}</span><span className="no">{e.line + from + i + shift}</span><span className="mk" /><DiffCode text={text} path={path} /></div>)
-  return [
-    ...same(0, top, 0, 't'),
-    ...before.slice(top, before.length - end).map((text, i) => <div className="dl del" key={e.line + '-' + i}><span className="no">{e.line + top + i}</span><span className="no" /><span className="mk">-</span><DiffCode text={text} path={path} /></div>),
-    ...after.slice(top, after.length - end).map((text, i) => <div className="dl add" key={e.line + '+' + i}><span className="no" /><span className="no">{e.line + top + i}</span><span className="mk">+</span><DiffCode text={text} path={path} /></div>),
-    ...same(before.length - end, before.length, after.length - before.length, 'b')]
-}
+/** A file's code edits as diff rows, one list per edit in the edits' order. It takes all of the file's edits, since each one moves
+ *  the lines after it */
+export const diffRows = (edits: CodeEdit[], path = '') => diffLines(edits).map((lines, n) => lines.map((line, i) =>
+  <div className={cx('dl', line.mark === '+' && 'add', line.mark === '-' && 'del')} key={edits[n].line + ' ' + i}><span className="no">{line.a}</span><span className="no">{line.b}</span><span className="mk">{line.mark.trim()}</span><DiffCode text={line.text} path={path} /></div>))
 export const isCodeChange = (proposal: Proposal) => proposal.changes.length > 0 && proposal.changes.every(c => c.kind === 'code')

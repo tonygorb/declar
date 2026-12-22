@@ -97,7 +97,7 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
           const edits = change.kind === 'code' && change.value ? change.value.edits : [], on = file === change.id
           return <div className="pfw" key={change.id}><div className="pf tap" onClick={() => setFile(on ? undefined : change.id)}><span className="pi"><Icon name={/\.(css|scss|less)$/.test(change.id) ? 'file-css' : 'file-code'} size={14} /></span><b>{change.id}</b><small>{linesOf(edits)}</small>
             <button className="cv cvb" aria-expanded={on} aria-label={on ? 'Hide' : 'Show'} onClick={event => { event.stopPropagation(); setFile(on ? undefined : change.id) }}><Icon name={on ? 'caret-up' : 'caret-down'} size={12} /></button></div>
-            {on && <div className="pfx"><div className="dblk">{edits.flatMap(edit => diffRows(edit, change.id))}</div></div>}</div>
+            {on && <div className="pfx"><div className="dblk">{diffRows(edits, change.id)}</div></div>}</div>
         })}</div></div>}
       <div className="mvsec"><h3>Added from {from}</h3><p>{origin.added.length ? plural(origin.added.length, 'token') + ' ' + app + ' doesn’t have: ' + names(origin.added) + '.' : 'Nothing: ' + app + ' has every token ' + from + ' has.'}</p>
         <p className="mvleft">{origin.left.length ? app + '’s other ' + plural(origin.left.length, 'token') + (origin.left.length === 1 ? ' is' : ' are') + ' left as they are. ' : ''}Nothing is deleted.</p></div>
