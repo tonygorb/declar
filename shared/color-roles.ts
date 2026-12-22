@@ -17,7 +17,7 @@ export type SizeRole = { name: string; value: string; px: string; classes: numbe
 /** D124: copies of one look, merged onto the app's own component; places is how many copies the change replaces */
 export type CopyGroup = { title: string; where: string; into: string; places: number }
 export type ComponentEdit = { path: string; what: string; unit: string }
-export type ColorRoles = { kind: 'color-roles'; thread?: string; roles: ColorRole[]; /** Classes that read a token of another shade, as the person asked: these places change on screen */ merged?: { value: string; into: string; classes: number }[]; questions: ColorQuestion[]; stay: string[]; kept?: string[]
+export type ColorRoles = { kind: 'color-roles'; thread?: string; roles: ColorRole[]; /** Classes that read a token of another shade, as the person asked: these places change on screen */ merged?: { value: string; into: string; classes: number; /** Both colors, before and after (none on a change drafted before 22 Dec) */ css?: string; intoCss?: string }[]; /** The stylesheet's blocks this change adds lines to */ blocks?: string[]; questions: ColorQuestion[]; stay: string[]; kept?: string[]
   /** D124 Clean up: text sizes named, copies merged, and what was left alone, in the agent's words */ sizes?: SizeRole[]; copies?: CopyGroup[]; components?: ComponentEdit[]; note?: string
   /** An outside agent's draft (D119, sc-agent-draft): who, and the calls it made before proposing */ agent?: string; calls?: string[] }
 export type Source = { path: string; text: string }
@@ -176,7 +176,7 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
   const tokened = [...roles.map(r => ({ name: r.name, css: byKey.get(r.value)!.value, ns: 'color' })), ...typedIn.map(t => ({ name: t.name, css: hexOf(t.value).toUpperCase(), ns: 'color' })), ...sizes.map(z => ({ name: z.name, css: z.px, ns: 'text' }))]
   // A class can read a token only through its Tailwind name in the stylesheet: a class that names nothing paints nothing (test round
   // 9, Ines: an invisible button). Missing, it is added beside the others
-  const fresh: string[] = []
+  const fresh: string[] = [], blocks = new Set<string>()
   const mapped = [...new Set(mergeIn.map(m => m.into))].filter(into => !input.names.some(n => n.name === into)).flatMap(into => {
     const name = cssName(into).slice(2), at = (variable: string) => new RegExp('(?:^|[\\s;{])' + variable + '\\s*:\\s*([^;]+);').exec(css)?.[1].trim()
     if (at('--color-' + name)) return []
@@ -188,19 +188,21 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
   })
   if (mapped.length && !tokened.length && !fresh.length) {
     if (!theme) throw new Error(stylesheet.path + ' has no @theme inline block, so its classes can’t read ' + mergeIn[0].into + '. Name the color instead.')
+    blocks.add('@theme inline')
     changes.push({ kind: 'code', id: stylesheet.path, value: { edits: lineEdits(css, linesIn(theme, mapped)) } })
   }
   if (tokened.length || fresh.length) {
     if (!root) throw new Error(stylesheet.path + ' has no :root block to add the tokens to.')
     const inserts: Insert[] = []
-    const add = (spot: Spot, lines: string[]) => inserts.push(...linesIn(spot, lines))
-    add(root, [...tokened.map(t => cssName(t.name) + ': ' + t.css + ';'), ...fresh.map(name => cssName(name) + ': ' + colorOf(name) + ';')])
+    const add = (block: string, spot: Spot, lines: string[]) => { blocks.add(block); inserts.push(...linesIn(spot, lines)) }
+    add(':root', root, [...tokened.map(t => cssName(t.name) + ': ' + t.css + ';'), ...fresh.map(name => cssName(name) + ': ' + colorOf(name) + ';')])
     const colored = tokened.filter(t => t.ns === 'color')
     const darkMode = modes.find(m => /dark/i.test(m))
-    if (dark && (colored.length || fresh.length)) add(dark, [...colored.map(t => cssName(t.name) + ': ' + t.css + ';'), ...fresh.map(name => cssName(name) + ': ' + (colorOf(name, darkMode) ?? colorOf(name)) + ';')])
-    if (theme) add(theme, [...tokened.map(t => '--' + t.ns + '-' + t.name + ': var(' + cssName(t.name) + ');'), ...mapped])
+    if (dark && (colored.length || fresh.length)) add('.dark', dark, [...colored.map(t => cssName(t.name) + ': ' + t.css + ';'), ...fresh.map(name => cssName(name) + ': ' + (colorOf(name, darkMode) ?? colorOf(name)) + ';')])
+    if (theme) add('@theme inline', theme, [...tokened.map(t => '--' + t.ns + '-' + t.name + ': var(' + cssName(t.name) + ');'), ...mapped])
     // @theme inline is Tailwind's: an app without it reads var(--name), and a browser would skip the block (22 Dec)
     const tailwind = roles.length > 0 || sizes.length > 0 || mapped.length > 0 || sources.some(f => /\.(css|pcss)$/.test(f.path) && /@import\s+["']tailwindcss|@tailwind\b|@theme\b/.test(f.text))
+    if (!theme && tailwind) blocks.add('@theme inline')
     if (!theme && tailwind) inserts.push({ at: css.trimEnd().length, text: '\n\n@theme inline {\n' + [...tokened.map(t => '--' + t.ns + '-' + t.name + ': var(' + cssName(t.name) + ');'), ...mapped].map(l => '  ' + l).join('\n') + '\n}' })
     changes.push({ kind: 'code', id: stylesheet.path, value: { edits: lineEdits(css, inserts) } })
   }
@@ -262,8 +264,18 @@ export function colorRolesDraft(input: { names: { value: string; name: string }[
       + (input.questions.length ? ' ' + input.questions.length + (input.questions.length === 1 ? ' question' : ' questions') + ' before it can be applied.' : '')
   const questions = input.questions.map(q => ({ ...q, ...(byKey.get(q.value) ? { css: byKey.get(q.value)!.value } : /^#/.test(q.value) ? { css: hexOf(q.value) } : {}) }))
   return { draft: { title: input.title?.trim() || (cleanup ? 'Clean up the code' : 'Colors as tokens'), rationale: input.why?.trim() || rationale, changes },
-    origin: { kind: 'color-roles', roles: [...roles, ...typedRoles], ...(mergeIn.length ? { merged: mergeIn.map(m => ({ ...m, classes: byKey.get(m.value)!.uses })) } : {}), questions, stay, ...(cleanup ? { sizes, copies, components: (input.component ?? []).map(({ path, what, unit }) => ({ path, what, unit })), ...(input.note?.trim() ? { note: input.note.trim() } : {}) } : {}) } }
+    origin: { kind: 'color-roles', roles: [...roles, ...typedRoles], ...(mergeIn.length ? { merged: mergeIn.map(m => ({ ...m, classes: byKey.get(m.value)!.uses, css: byKey.get(m.value)!.value, intoCss: byKey.get(input.names.find(n => n.name === m.into)?.value ?? '')?.value ?? colorOf(m.into) })) } : {}), ...(blocks.size ? { blocks: [...blocks] } : {}), questions, stay, ...(cleanup ? { sizes, copies, components: (input.component ?? []).map(({ path, what, unit }) => ({ path, what, unit })), ...(input.note?.trim() ? { note: input.note.trim() } : {}) } : {}) } }
 }
+
+/** The stylesheet's blocks a colors change adds lines to. One drafted before they were kept is read from its edits: the Tailwind
+ *  names go in @theme inline, the first other edit is :root's and a second one .dark's */
+export const blocksOf = (origin: ColorRoles, edits: { before: string; after: string }[]) => {
+  if (origin.blocks) return origin.blocks
+  const added = edits.map(e => e.after.slice(e.before.length)), own = added.filter(t => /(^|\n)\s*--(?!color-|text-)[\w-]+\s*:/.test(t))
+  return [...(own.length ? [':root'] : []), ...(own.length > 1 ? ['.dark'] : []), ...(added.some(t => /--(color|text)-[\w-]+\s*:\s*(var|hsl)\(/.test(t)) ? ['@theme inline'] : [])]
+}
+/** ":root, .dark and @theme inline" */
+export const listed = (items: string[]) => items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1]
 
 /** Whether each named color still holds the exact value its classes write: then the page lists the roles; once a follow-up (or the
  *  same answer) gave one another color, the page shows the change as any other, with its Preview */

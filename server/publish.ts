@@ -8,7 +8,8 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { describe } from '../shared/changes.ts'
-import type { Proposal } from '../shared/system.ts'
+import { blocksOf } from '../shared/color-roles.ts'
+import { cssName, type Proposal } from '../shared/system.ts'
 import { versionOf, type ChatMessage, type Repo, type Thread } from '../shared/workspace.ts'
 import { captureAgain, importRun } from './adopt.ts'
 import { madeStandalone } from './home.ts'
@@ -84,16 +85,17 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
       const tokens = Object.values(system.tokens).filter(token => token.type === 'color').length
       const modes = system.modes?.length ? system.modes : []
       what.set(systemFile, [...(what.get(systemFile) ?? []), 'version ' + versionOf(proposalsOf(repo)) + ': ' + plural(tokens, 'color') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '')])
-      const roles = item.origin.roles.length
+      const roles = item.origin.roles.length, into = [...new Set((item.origin.merged ?? []).map(m => m.into))]
+      const names = new Set([...item.origin.roles.map(role => role.name), ...into.map(name => cssName(name).slice(2))])
       for (const change of item.changes) {
         if (change.kind !== 'code') continue
         const edits = (change.value as { edits: { before: string; after: string }[] }).edits
         if (/\.(css|scss|sass|less|pcss)$/.test(change.id)) {
-          // One edit under :root, one under .dark when the stylesheet has it, one in @theme inline (colorRolesDraft)
-          const theme = edits.some(edit => /--color-/.test(edit.after)), dark = edits.filter(edit => !/--color-/.test(edit.after)).length > 1
-          what.set(change.id, [...(what.get(change.id) ?? []), plural(roles, 'role') + ' under :root' + (dark ? ' and .dark' : '') + (theme ? ', and in @theme inline' : '')])
+          // Only the blocks it changes: with nothing named, a merge adds a Tailwind name alone
+          const blocks = blocksOf(item.origin, edits), own = blocks.filter(b => b !== '@theme inline'), theme = blocks.length > own.length
+          what.set(change.id, [...(what.get(change.id) ?? []), own.length ? (roles ? plural(roles, 'role') : plural(into.length, 'token')) + ' under ' + own.join(' and ') + (theme ? ', and in @theme inline' : '') : 'a Tailwind name in @theme inline'])
         } else {
-          const swaps = item.origin.roles.reduce((n, role) => n + edits.reduce((m, edit) => m + (edit.after.match(new RegExp('-' + role.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'g'))?.length ?? 0), 0), 0)
+          const swaps = [...names].reduce((n, name) => n + edits.reduce((m, edit) => m + (edit.after.match(new RegExp('-' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'g'))?.length ?? 0), 0), 0)
           classes.set(change.id, (classes.get(change.id) ?? 0) + swaps)
           what.set(change.id, [...(what.get(change.id) ?? []), plural(swaps, 'class', 'classes') + ' read the roles'])
         }

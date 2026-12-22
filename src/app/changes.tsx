@@ -7,7 +7,7 @@ import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, type Row, type Stage } from '../../shared/changes.ts'
 import type { Change, Proposal, Token } from '../../shared/system.ts'
-import { holdsExact, utility, type ColorRoles } from '../../shared/color-roles.ts'
+import { blocksOf, holdsExact, listed, utility, type ColorRoles } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
 import type { System } from '../../shared/system.ts'
@@ -290,12 +290,17 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   // The class as the code writes it: border-gray-300 on a border, no prefix when it is used as several (test round 9, Mo: the row
   // said text-gray-300 while the lines were borders)
   const role = o.roles[0] ?? (o.merged?.[0] && { value: o.merged[0].value, name: o.merged[0].into }), prefixes = new Set(role ? others.flatMap(editsOf).flatMap(e => [...e.before.matchAll(new RegExp('(?<![\\w-])(' + utility + '-)' + role.value.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'g'))].map(m => m[1])) : [])
+  // Every color the classes leave, the merged ones too
+  const more = o.roles.length + (o.merged?.length ?? 0) - 1
   const prefix = prefixes.size === 1 ? [...prefixes][0] : ''
-  const swapped = role ? prefix + role.value + ' → ' + prefix + role.name + (o.roles.length > 1 ? ' and ' + plural(o.roles.length - 1, 'more color') : '') : ''
+  const swapped = role ? prefix + role.value + ' → ' + prefix + role.name + (more > 0 ? ' and ' + plural(more, 'more color') : '') : ''
   return <div className={cx('std', clean && 'clean')}>
     {!agent && <p className="cwhy"><Prose text={proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')} system={workspace?.system} /></p>}
     {o.roles.length > 0 && <><h2 className="ovs">{clean ? 'Colors' : 'New tokens'}<small>{o.roles.length}</small></h2>
-      <div className="sl">{o.roles.map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{r.typed ? plural(r.classes, 'place') : r.classes + ' classes'}</small></div>)}</div></>}
+      <div className="sl">{o.roles.map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{plural(r.classes, r.typed ? 'place' : 'class', r.typed ? 'places' : 'classes')}</small></div>)}</div></>}
+    {/* Every color that changes on screen, before and after: the swatch and class it was, then the token it reads (coordinator, 22 Dec) */}
+    {(o.merged?.length ?? 0) > 0 && <><h2 className="ovs">Colors that change<small>{o.merged!.length}</small></h2>
+      <div className="sl mg">{o.merged!.map(m => <div key={m.value}><span className="nm">{m.css && sw(m.css)}<b>{m.value}</b></span><small className="to" title={m.value + ' → ' + m.into}><Icon name="arrow-right" size={14} />{m.intoCss && sw(m.intoCss)}{m.into}</small><small className="u">{plural(m.classes, 'class', 'classes')}</small></div>)}</div></>}
     {sizes.length > 0 && <><h2 className="ovs">Text sizes<small>{sizes.length}</small></h2>
       <div className="sl">{sizes.map(z => <div key={z.name}><span className="nm"><b>{z.name}</b></span><small>{z.value} · {z.px}</small><small className="u">{z.classes} classes</small></div>)}</div></>}
     {(o.questions.length > 0 || kept.length > 0) && <><h2 className="ovs">{o.questions.length ? 'Questions' : 'Kept as classes'}<small>{o.questions.length || kept.length}</small></h2>
@@ -310,7 +315,7 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
     <FileRows rows={[
       // Its tokens are the rows above, so the system file's row doesn't open
       { key: '.declar/system.json', icon: 'file-code', name: '.declar/system.json', what: sysLine, unit: '+' + plural(o.roles.length + sizes.length, 'token') },
-      ...(sheet ? [{ key: sheet.id, icon: 'file-css', name: sheet.id, what: ':root, .dark and @theme inline', unit: '+' + plural(lines, 'line'), code: [sheet] }] : []),
+      ...(sheet ? [{ key: sheet.id, icon: 'file-css', name: sheet.id, what: listed(blocksOf(o, editsOf(sheet))), unit: '+' + plural(lines, 'line'), code: [sheet] }] : []),
       ...components.map(c => ({ key: c.path, icon: 'file-code', name: c.path, what: c.what, unit: c.unit, code: files.filter(f => f.id === c.path) })),
       ...(others.length ? [{ key: 'others', icon: 'file-code', name: plural(others.length, 'file'), what: clean ? 'classes read the tokens' + (into.length ? ', copies use ' + into.join(' and ') : '') : swapped, unit: clean ? '+' + lineCounts(others)[0] + ' −' + lineCounts(others)[1] : plural(classes, 'class', 'classes'), code: others }] : [])]} />
     {shown?.kind === 'code' && edits.length > 0 && <div className="dblk cdiff"><div className="dh"><b>{shown.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCount(edits)[0]}</i> <i className="m">−{lineCount(edits)[1]}</i></span></div>
@@ -340,7 +345,7 @@ export function ColorRolesAgent({ proposal, applied, modes, why }: { proposal: P
   if (o.roles.length !== 1 || o.questions.length || o.merged?.length) return <>{why}<ColorRolesBody proposal={proposal} applied={applied} agent /></>
   const r = o.roles[0]
   const code = proposal.changes.filter(c => c.kind === 'code')
-  const files = code.length - 1
+  const files = code.length - 1, blocks = code[0] ? blocksOf(o, editsOf(code[0])) : []
   const sw = <span style={{ display: 'block', width: 120, height: 72, borderRadius: 'var(--r-object)', background: r.css }} />
   const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
   return <>
@@ -350,7 +355,7 @@ export function ColorRolesAgent({ proposal, applied, modes, why }: { proposal: P
     <div className="blk"><h2 className="s">{applied ? 'What changed' : 'What changes'}<small>1 token · {plural(files + 1, 'file')}</small></h2>
       <FileRows rows={[
         { key: 'token', icon: 'palette', name: r.name, what: 'new · ' + r.css + (modes.length > 1 ? ' · ' + modes.join(' and ') : '') },
-        ...(code[0] ? [{ key: code[0].id, icon: 'file-css', name: code[0].id, what: 'adds --' + r.name + ' under :root and .dark, and --color-' + r.name + ' in @theme inline', code: [code[0]] }] : []),
+        ...(code[0] ? [{ key: code[0].id, icon: 'file-css', name: code[0].id, what: 'adds --' + r.name + ' under ' + listed(blocks.filter(b => b !== '@theme inline')) + (blocks.includes('@theme inline') ? ', and --color-' + r.name + ' in @theme inline' : ''), code: [code[0]] }] : []),
         { key: 'files', icon: 'file-code', name: plural(files, 'file'), what: r.classes + ' ' + r.value + ' classes become ' + r.name, code: code.slice(1) }]} /></div>
   </>
 }

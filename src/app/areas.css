@@ -151,7 +151,7 @@ a.ctile:hover { background: var(--inset); }
 /* zoom, not transform: a specimen root can be an inline span, which transform skips */
 .phone .ctile .stage > * { zoom: .62; }
 .phone .ctile .ft { display: grid; gap: var(--space-0-5); padding: var(--space-2-5) var(--space-1) 0; }
-.phone .ctile .ft small { margin-left: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone .ctile .ft small, .phone .ctile .ft small.un { margin-left: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone .vgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .phone .glist2 .tr .m { display: none; }
 .phone .body > .rads { gap: 20px 28px; }
@@ -478,8 +478,8 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 /* D118, a part's values in the code only (design standard_frames.py CSS: .ovs, .sl, .sw, .spb, .sp1, .shv) */
 .std { display: grid; }
 .std > .d-empty { margin-bottom: var(--space-2); }
-.std .ovs { display: flex; align-items: baseline; gap: var(--space-2); font: var(--type-heading); margin: var(--space-10) 0 var(--space-3); }
-.std .ovs small { font: var(--type-label); color: var(--ink-3); }
+.std .ovs, .ovs.std-h { display: flex; align-items: baseline; gap: var(--space-2); font: var(--type-heading); margin: var(--space-10) 0 var(--space-3); }
+.std .ovs small, .ovs.std-h small { font: var(--type-label); color: var(--ink-3); }
 .std .gnote { font: var(--type-label); color: var(--ink-3); margin: 0 0 var(--space-2); }
 .std .sl { display: grid; }
 .std .sl > div { display: grid; grid-template-columns: minmax(0,1fr) 232px 72px; align-items: center; gap: var(--space-4); min-height: 44px; padding: var(--space-2) 0; border-top: 1px solid var(--line); }
@@ -489,6 +489,7 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 .std .sl b { font: var(--type-body-strong); }
 .std .sl small { font: var(--type-label); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .std .sl .u { justify-self: end; }
+.std .sl .to { display: flex; align-items: center; gap: var(--space-2); color: var(--ink); } .std .sl .to .i { color: var(--ink-3); flex: none; }
 .std .nm { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .std .sw { width: 28px; height: 28px; border-radius: var(--r-inner); box-shadow: inset 0 0 0 1px var(--black-a8); flex: none; }
 .std .spb { display: block; height: 12px; border-radius: 2px; background: var(--ink-2); flex: none; }
@@ -526,8 +527,11 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 .pfx.many .dh { display: flex; } .pfx.many .dblk + .dblk { margin-top: 6px; }
 .std .sl > div.q small { white-space: normal; }
 @media (max-width: 767px) { .std .sl > div.q { grid-template-columns: minmax(0,1fr); } }
-/* D118 sc-std-components: where the components came from, and a tile no captured screen shows */
+/* D118 sc-std-components: where the components came from. A tile with no picture (sc-components-not-captured, -some-pictures):
+   no stage behind it, only the cube or its one line */
 .cjson { font: var(--type-body); color: var(--ink-2); margin: 0 0 var(--space-6); }
-.ctile .stage .none { font: var(--type-label); color: var(--ink-3); }
+.ctile .stage.none { background: none; box-shadow: none; } .ctile .stage.none .i { color: var(--ink-4); }
+.stage small.none { font: var(--type-label); color: var(--ink-3); text-align: center; text-wrap: balance; }
+.phone .ctile .stage.none { background: var(--window); } .phone .ctile .stage.none > * { zoom: 1; } .phone .ctile .stage.none .i { zoom: .78; }
 /* A mode whose value Declar couldn’t read shows no color */
 .csw .t1.gone { cursor: default; background: none; }

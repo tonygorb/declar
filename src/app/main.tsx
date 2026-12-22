@@ -329,6 +329,7 @@ function App() {
     await imports.again(undefined)
     if (first && folded) { captureOpened.current = true; setConvOpen(true); setPhoneTab('conv') }
   }
+  const capturePage = () => { go({ page: 'project', id: projectId, area: 'screens' }); void captureScreens() }
   // Opened only for its question, the conversation folds away again once the capture ends, so the screens it took show
   // (journey sims round 2: at 1024 it stayed over the Screens grid)
   const captureOpened = useRef(false)
@@ -712,7 +713,7 @@ function App() {
         else if (action.startsWith('finding:')) { const f = checker.run?.findings.find(item => item.id === action.slice(8)); if (f) void checker.fix(f.id).then(change => review(change.id), e => toast((e as Error).message)) }
         // D100: See findings opens the Check that ran after the import, it doesn't run another
         // Capture screens (design answer 13 Dec 23:17): the import's screens, later, with the same steps; it asks first
-        else if (action === 'capture') { go({ page: 'project', id: workspace.repo.id, area: 'screens' }); void captureScreens() }
+        else if (action === 'capture') capturePage()
         else if (action === 'keep-sizes') void checker.keep().catch(e => toast((e as Error).message))
         else if (action === 'fix-all') void checker.fixAll().then(change => { if (change) review(change.id) }, e => toast((e as Error).message))
         else if (action === 'findings') go({ page: 'project', id: workspace.repo.id, area: 'overview', view: 'check' })
@@ -849,7 +850,7 @@ function App() {
           <AreaPage readOnly workspace={concept} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh} /></DraftHead.Provider>
       }
       else if (isAreaPage(area)) page = <AreaPage workspace={workspace} run={imports.run} route={route} bar={bar} compact={compact} ui={areaUi} onEntry={onEntry} onPicture={file => void onPicture(file)} onExport={() => setOverlay('export')} onReview={review} onRefresh={refresh}
-        checks={areaChecks}
+        checks={areaChecks} onCapture={workspace.app && imports.run !== undefined ? capturePage : undefined}
         check={checker} onAsk={(text, context) => { setPhoneTab('conv'); void conversation.send(text, context, undefined, undefined, true) }} />
       else page = <>{bar}<PageHead title={areas[area].title} line={areaLine(area, n)} /><div className="body" /><FloatBar checks={checker.label} /></>
       if (watch.problem) page = <><div className="d-pbar" /><CouldntOpen message={watch.problem} onRetry={() => { watch.retry(); void refresh() }} /></>

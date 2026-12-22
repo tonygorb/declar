@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { blocksOf, type ColorRoles } from '../shared/color-roles.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'declar-roles-'))
 process.env.DECLAR_DATA_DIR = join(root, 'data')
@@ -81,7 +82,27 @@ test('two shades become one when the person asks: the class reads a token of ano
   const proposal = store.workspace(repo).proposals.find(p => p.id === id)!
   const after = proposal.changes.flatMap(c => c.kind === 'code' && c.value ? c.value.edits.map(e => e.after) : []).join('\n')
   assert.ok(!/red-500|orange-500/.test(after) && /-brand\b/.test(after), after)
-  assert.deepEqual((proposal.origin as { merged?: unknown }).merged, [{ value: 'red-500', into: 'brand', classes: 1 }])
+  // Each merged color carries what it was and what it becomes, so the change page can show both (22 Dec: four blues went unlisted)
+  const origin = proposal.origin as ColorRoles, [merged] = origin.merged!
+  assert.equal(origin.merged!.length, 1)
+  assert.deepEqual([merged.value, merged.into, merged.classes], ['red-500', 'brand', 1])
+  assert.ok(merged.css && merged.intoCss && merged.css !== merged.intoCss, JSON.stringify(merged))
+  assert.equal(merged.intoCss, origin.roles[0].css)
+})
+
+test('a colors change names only the stylesheet blocks it adds to: no .dark in an app without one (22 Dec)', () => {
+  const repo = app('blocks'), sheet = join(repo.path, 'app/globals.css')
+  const draft = (id: string) => { const p = store.workspace(repo).proposals.find(item => item.id === id)!, css = p.changes.find(c => c.kind === 'code' && c.id === 'app/globals.css'); return { origin: p.origin as ColorRoles, edits: css?.kind === 'code' ? css.value!.edits : [] } }
+  const make = () => (systemTool(repo, 'make_color_tokens', { names: [{ value: 'orange-500', name: 'brand' }] }, { author: 'Declar' }) as { id: string }).id
+  const all = [':root', '.dark', '@theme inline']
+  const both = draft(make())
+  assert.deepEqual(blocksOf(both.origin, both.edits), all)
+  // One drafted before the blocks were kept is read from its edits
+  assert.deepEqual(blocksOf({ ...both.origin, blocks: undefined }, both.edits), all)
+  writeFileSync(sheet, "@import 'tailwindcss';\n:root {\n  --background: #ffffff;\n}\n@theme inline {\n  --color-background: var(--background);\n}\n")
+  const light = draft(make())
+  assert.deepEqual(blocksOf(light.origin, light.edits), [':root', '@theme inline'])
+  assert.deepEqual(blocksOf({ ...light.origin, blocks: undefined }, light.edits), [':root', '@theme inline'])
 })
 
 test('a class pointed at a token only the system holds brings the token into the stylesheet, with its Tailwind name (test round 9, Leo and Ines: pages lost their color)', () => {
