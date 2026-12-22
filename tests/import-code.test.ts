@@ -87,3 +87,13 @@ p { font: var(--type-b); letter-spacing: var(--track-b); } li { font: var(--type
   // What isn't known stays listed, never guessed
   assert.deepEqual(issues.map(issue => issue.split(' ')[0]).sort(), ['--display', '--track-b'])
 })
+
+test('Finding the components of a 2,000-file app takes no time to speak of', async () => {
+  const { resolveIn } = await import('../server/loaded.ts')
+  const files = Array.from({ length: 2000 }, (_, i) => 'src/f' + i % 60 + '/C' + i + '.tsx'), endings = ['', '.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js']
+  const start = performance.now()
+  for (const file of files) for (const name of ['react', '@acme/kit', 'lodash/fp', '../f1/C1']) resolveIn(file, name, files, endings)
+  assert.ok(performance.now() - start < 1500)
+  assert.deepEqual(resolveIn('src/f2/C2.tsx', '../f1/C1', files, endings), ['src/f1/C1.tsx'])
+  assert.deepEqual(resolveIn('src/f2/C2.tsx', '@/f1/C61', files, endings), ['src/f1/C61.tsx'])
+})

@@ -7,7 +7,7 @@ import { toOklch, toRgb, type DtcgColor } from './color.ts'
 import { cssName, valueIn, type Change, type Token } from './system.ts'
 
 /** One custom property declared in a stylesheet: where, for which mode, and whether it sits inside an @layer */
-type Declaration = { name: string; value: string; line: number; text: string; mode: string; layered: boolean; layer?: string; order: number }
+type Declaration = { name: string; value: string; line: number; /** Where on its line the value starts */ at: number; text: string; mode: string; layered: boolean; layer?: string; order: number }
 /** One line the change edits, as the change page lists it (sc-reach-apply-css: Line, Variable, Mode, Now, After) */
 export type WriteRow = { line: number; variable: string; token: string; mode: string; now: string; after: string }
 /** What a change does to one stylesheet: its rows, and the other declarations of those variables it leaves as they are */
@@ -37,24 +37,13 @@ function modeOfBlock(stack: string[], first: string) {
   const scheme = media && /prefers-color-scheme:\s*(dark|light)/.exec(media)?.[1]
   return scheme ? (isRoot(selector) ? scheme[0].toUpperCase() + scheme.slice(1) : undefined) : media ? undefined : themeOf(selector) ?? (isRoot(selector) ? first : undefined)
 }
-/** The mode of the block a line is in, whatever the line itself says (.dark may end with color-scheme: dark) */
-function modeAtLine(css: string, first: string) {
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, match => match.replace(/[^\n]/g, ' ')), lineAt = lineFinder(text)
-  const blocks: { from: number; to: number; mode?: string }[] = [], stack: { rule: string; from: number }[] = []
-  let start = 0
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]
-    if (c === '{') { stack.push({ rule: text.slice(start, i).trim(), from: lineAt(i) }); start = i + 1 }
-    else if (c === '}') { const mode = modeOfBlock(stack.map(item => item.rule), first), open = stack.pop(); if (open) blocks.push({ from: open.from, to: lineAt(i), mode }); start = i + 1 }
-    else if (c === ';') start = i + 1
-  }
-  // Inner blocks close first, so the first one that holds the line is the nearest
-  return (line: number) => blocks.find(block => line >= block.from && line <= block.to)?.mode
-}
+/** Text put in at places on a line, each over `drop` characters */
+type Put = { at: number; drop: number; text: string }
+const putIn = (line: string, puts: Put[]) => [...puts].sort((a, b) => b.at - a.at).reduce((out, put) => out.slice(0, put.at) + put.text + out.slice(put.at + put.drop), line)
 
 /** Every custom property a stylesheet declares on :root, a theme selector or a prefers-color-scheme block, in file order. The
  *  bare :root is the system's first mode (cssToResolver reads it the same way). Comments are blanked so lines keep their numbers. */
-export function declarations(css: string, first: string): Declaration[] {
+export function declarations(css: string, first: string, themed = false): Declaration[] {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, match => match.replace(/[^\n]/g, ' '))
   const lineAt = lineFinder(text)
   const lines = css.split(/\r?\n/)
@@ -64,22 +53,22 @@ export function declarations(css: string, first: string): Declaration[] {
   for (let i = 0; i < text.length; i++) {
     const c = text[i]
     if (c === '{') { stack.push(text.slice(start, i).trim()); start = i + 1; continue }
-    if (c === '}') { stack.pop(); start = i + 1; continue }
-    if (c !== ';') continue
+    if (c !== ';' && c !== '}') continue
+    // A block's last declaration may end at its brace, with no semicolon (:root { --radius: 0.5rem })
     const piece = text.slice(start, i)
     start = i + 1
-    const selector = stack[stack.length - 1]
-    if (!selector || selector.startsWith('@')) continue
-    const match = /^(\s*)(--[\w-]+)\s*:\s*([\s\S]+?)\s*$/.exec(piece)
-    if (!match) continue
-    const mode = modeOfBlock(stack, first)
-    if (!mode) continue
+    const selector = stack[stack.length - 1], theme = themed && /^@theme\b/.test(selector ?? '')
+    const match = selector && (theme || !selector.startsWith('@')) ? /^(\s*)(--[\w-]+)\s*:\s*([\s\S]+?)\s*$/d.exec(piece) : null
+    const mode = theme ? first : modeOfBlock(stack, first)
+    if (c === '}') stack.pop()
+    if (!match || !mode) continue
     const at = start - 1 - piece.length + match[1].length
+    const value = start - 1 - piece.length + match.indices![3][0]
     const line = lineAt(at)
     // One declaration on one line is what can be edited in place; one that spans lines is left as it is
     if (lineAt(i) !== line) continue
     const layer = stack.find(rule => rule.startsWith('@layer'))
-    out.push({ name: match[2], value: match[3], line, text: lines[line - 1], mode, layered: !!layer, ...(layer ? { layer: layer.replace(/^@layer\s*/, '') } : {}), order: out.length })
+    out.push({ name: match[2], value: match[3], line, at: value - (text.lastIndexOf('\n', value - 1) + 1), text: lines[line - 1], mode, layered: !!layer, ...(layer ? { layer: layer.replace(/^@layer\s*/, '') } : {}), order: out.length })
   }
   return out
 }
@@ -200,7 +189,7 @@ export function writeBack(files: { path: string; text: string }[], changes: Chan
     const all = declarations(file.text, first)
     const lookup = finder(all)
     const rows: WriteRow[] = [], left: WriteBack['left'] = []
-    const edits = new Map<number, { before: string; after: string }>()
+    const edits = new Map<number, { before: string; puts: Put[] }>()
     changes.forEach((change, i) => {
       if (change.kind !== 'token' || !change.value || !before[i]) return
       const now = change.value as Token, was = before[i] as Token
@@ -213,16 +202,16 @@ export function writeBack(files: { path: string; text: string }[], changes: Chan
         const { win, rest } = winner(mine)
         const value = written(win.value, now, b, lookup.value(mode), resolve && (key => resolve(key, mode === first ? undefined : mode)))
         if (value === undefined) continue
-        const line = edits.get(win.line)?.after ?? win.text
-        const after = line.replace(win.value, value)
-        if (after === line) continue
-        edits.set(win.line, { before: win.text, after })
+        if (value === win.value) continue
+        // By its place: on a line with two variables of one value (:root { --gap: 8px; --radius: 8px; }) the other one was written
+        const line = edits.get(win.line) ?? { before: win.text, puts: [] }
+        line.puts.push({ at: win.at, drop: win.value.length, text: value }); edits.set(win.line, line)
         rows.push({ line: win.line, variable: name, token: change.id, mode, now: win.value, after: value })
         for (const other of rest) if (!left.some(l => l.line === other.line)) left.push({ line: other.line, variable: name, why: other.layered && !win.layered ? 'an older @layer ' + other.layer + ' block the app doesn’t use' : 'an earlier line the app doesn’t use' })
       }
     })
     if (!edits.size) continue
-    code.push({ kind: 'code', id: file.path, value: { edits: [...edits].sort(([a], [b]) => a - b).map(([line, edit]) => ({ line, ...edit })) } })
+    code.push({ kind: 'code', id: file.path, value: { edits: [...edits].sort(([a], [b]) => a - b).map(([line, edit]) => ({ line, before: edit.before, after: putIn(edit.before, edit.puts) })) } })
     report.push({ path: file.path, rows: rows.sort((a, b) => a.line - b.line), left: left.sort((a, b) => a.line - b.line) })
   }
   return { code, report }
@@ -238,44 +227,69 @@ export function syncAddedLines(files: { path: string; text: string }[], changes:
   return changes.map(change => {
     const file = change.kind === 'code' && change.value ? files.find(f => f.path === change.id) : undefined
     if (change.kind !== 'code' || !change.value || !file) return change
-    const lookup = finder(declarations(file.text, first)), modeAt = modeAtLine(file.text, first)
-    const edits = change.value.edits.map(edit => {
-      const was = new Set(edit.before.split('\n'))
-      const mode = modeAt(edit.line) ?? first
-      const after = edit.after.split('\n').map(line => {
-        const found = was.has(line) ? null : /^(\s*)(--[\w-]+)(\s*:\s*)([^;]+)(;.*)$/.exec(line)
-        const token = found && tokens.get(found[2])
-        if (!found || !token || /^(var|calc|min|max|clamp)\(/.test(found[4].trim())) return line
-        const value = written(found[4], token, valueIn(token, mode === first ? undefined : mode), lookup.value(mode), resolve && (key => resolve(key, mode === first ? undefined : mode)))
-        return value === undefined ? line : found[1] + found[2] + found[3] + value + found[5]
-      }).join('\n')
+    // Read in the stylesheet as it will be, so each new line has the mode of the block it lands in, one-line blocks included
+    const all = declarations(file.text, first), lookup = finder(all), now = [...change.value.edits].sort((a, b) => a.line - b.line)
+    const lines = file.text.split(/\r?\n/), spans = new Map<number, { from: number; count: number }>()
+    let shift = 0
+    for (const edit of now) { const text = edit.after.split('\n'); spans.set(edit.line, { from: edit.line + shift, count: text.length }); lines.splice(edit.line - 1 + shift, 1, ...text); shift += text.length - 1 }
+    const puts = new Map<number, Put[]>()
+    for (const found of declarations(lines.join('\n'), first, true)) {
+      const token = tokens.get(found.name)
+      // A variable the stylesheet had is written where it stands, by writeBack
+      if (!token || lookup.of(found.name, found.mode) || /^(var|calc|min|max|clamp)\(/.test(found.value)) continue
+      const mode = found.mode === first ? undefined : found.mode
+      const value = written(found.value, token, valueIn(token, mode), lookup.value(found.mode), resolve && (key => resolve(key, mode)))
+      if (value !== undefined && value !== found.value) puts.set(found.line, [...(puts.get(found.line) ?? []), { at: found.at, drop: found.value.length, text: value }])
+    }
+    if (!puts.size) return change
+    return { ...change, value: { ...change.value, edits: change.value.edits.map(edit => {
+      const span = spans.get(edit.line)!, after = edit.after.split('\n').map((text, i) => { const own = puts.get(span.from + i); return own ? putIn(text, own) : text }).join('\n')
       return after === edit.after ? edit : { ...edit, after }
-    })
-    return { ...change, value: { ...change.value, edits } }
+    }) } }
   })
 }
 
-/** Two edits of one line, as one: the lines each adds beside it, and in the line itself the words each changed. The newer wins where
- *  both say something about the same variable or word. Kept whole, the newer dropped the variables the older added on that line,
- *  whose classes then had no color (review, 22 Dec: "make orange a token and tighten the corners") */
+type Hunk = { from: number; to: number; words: string[] }
+const wordsOf = (text: string) => text.split(/(\s+|["'`;:{}])/).filter(Boolean)
+/** What turns one list of words into another: the words from `from` to `to` become `words` */
+function hunksOf(was: string[], now: string[]): Hunk[] {
+  let head = 0, tail = 0
+  while (head < was.length && head < now.length && was[head] === now[head]) head++
+  while (tail < was.length - head && tail < now.length - head && was[was.length - 1 - tail] === now[now.length - 1 - tail]) tail++
+  const a = was.slice(head, was.length - tail), b = now.slice(head, now.length - tail)
+  if (!a.length && !b.length) return []
+  // A minified stylesheet is one line of thousands of words: past this, what changed is one piece
+  if (!a.length || !b.length || a.length * b.length > 4_000_000) return [{ from: head, to: head + a.length, words: b }]
+  const same = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1))
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) same[i][j] = a[i] === b[j] ? same[i + 1][j + 1] + 1 : Math.max(same[i + 1][j], same[i][j + 1])
+  const out: Hunk[] = []
+  let i = 0, j = 0, open: Hunk | undefined
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { i++; j++; open = undefined; continue }
+    if (!open) out.push(open = { from: head + i, to: head + i, words: [] })
+    if (j >= b.length || i < a.length && same[i + 1][j] >= same[i][j + 1]) { i++; open.to = head + i } else open.words.push(b[j++])
+  }
+  return out
+}
+/** Two edits of one line, as one: what each changed, and the lines each adds inside or beside it. The newer wins where both say
+ *  something about the same variable or word. Kept whole, the newer dropped the variables the older added on that line, whose
+ *  classes then had no color (review, 22 Dec: "make orange a token and tighten the corners"), on a one-line :root too */
 export function mergeLineEdits(older: { line: number; before: string; after: string }, newer: { line: number; before: string; after: string }) {
   if (older.before !== newer.before) return newer
-  const nameOf = (line: string) => /^\s*([\w-]+)\s*:/.exec(line)?.[1]
-  const split = (after: string) => {
-    const lines = after.split('\n')
-    let at = lines.indexOf(older.before)
-    if (at < 0) { const name = nameOf(older.before); at = name ? lines.findIndex(line => nameOf(line) === name) : lines.length === 1 ? 0 : -1 }
-    return at < 0 ? undefined : { above: lines.slice(0, at), line: lines[at], below: lines.slice(at + 1) }
+  const was = wordsOf(older.before), theirs = hunksOf(was, wordsOf(newer.after))
+  const nameOf = (line: string) => /^\s*([\w-]+)\s*:/.exec(line)?.[1] ?? line.trim()
+  const hunks = [...theirs]
+  for (const own of hunksOf(was, wordsOf(older.after))) {
+    const met = theirs.filter(hunk => hunk.from < own.to && own.from < hunk.to || hunk.from === own.from && hunk.to === own.to)
+    if (!met.length) { hunks.push(own); continue }
+    // Both add lines at one place: the older's come first, but those the newer says again
+    if (met.length > 1 || was.slice(Math.min(met[0].from, own.from), Math.max(met[0].to, own.to)).some(word => word.trim())) continue
+    const said = new Set(met[0].words.join('').split('\n').map(nameOf)), kept = own.words.join('').split('\n').filter(line => line.trim() && !said.has(nameOf(line)))
+    if (kept.length) hunks[hunks.indexOf(met[0])] = { ...met[0], words: ['\n' + kept.join('\n'), ...met[0].words] }
   }
-  const a = older.before.includes('\n') ? undefined : split(older.after), b = split(newer.after)
-  if (!a || !b) return newer
-  const words = (line: string) => line.split(/(\s+|["'`;])/)
-  const [was, x, y] = [words(older.before), words(a.line), words(b.line)]
-  const line = a.line === older.before ? b.line : b.line === older.before ? a.line
-    : x.length === was.length && y.length === was.length ? y.map((word, i) => word === was[i] ? x[i] : word).join('') : b.line
-  const said = new Set([...b.above, ...b.below].map(text => nameOf(text) ?? text))
-  const keep = (lines: string[]) => lines.filter(text => !said.has(nameOf(text) ?? text))
-  return { ...newer, after: [...keep(a.above), ...b.above, line, ...keep(a.below), ...b.below].join('\n') }
+  let after = '', at = 0
+  for (const hunk of hunks.sort((a, b) => a.from - b.from || a.to - b.to)) { after += was.slice(at, hunk.from).join('') + hunk.words.join(''); at = hunk.to }
+  return { ...newer, after: after + was.slice(at).join('') }
 }
 
 /** An edit with another edit of its line taken out of it: a rename the picks may take back, under what a conversation changed there */

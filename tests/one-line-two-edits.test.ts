@@ -23,7 +23,7 @@ const page = 'export const A = () => <><a className="bg-orange-500"/><a classNam
 let n = 0
 function app(css: string, tokens: Record<string, Token>, modes?: string[], files: Record<string, string> = {}) {
   const path = join(root, 'app' + n++)
-  const all: Record<string, string> = { 'src/app.css': css, 'src/a.tsx': page, '.gitignore': 'node_modules\n', 'package.json': '{"dependencies":{"tailwindcss":"^4"}}',
+  const all: Record<string, string> = { 'src/app.css': css, 'src/a.tsx': "import './app.css'\n" + page, '.gitignore': 'node_modules\n', 'package.json': '{"dependencies":{"tailwindcss":"^4"}}',
     'node_modules/tailwindcss/theme.css': '@theme default {\n  --color-orange-500: #ff6600;\n  --color-red-500: #ff0000;\n}\n',
     '.declar/system.json': JSON.stringify({ version: 2, name: 'App', description: '', ...(modes ? { modes } : {}), tokens, components: {}, guidelines: {} }), ...files }
   for (const [file, text] of Object.entries(all)) { mkdirSync(dirname(join(path, file)), { recursive: true }); writeFileSync(join(path, file), text) }
@@ -121,4 +121,32 @@ test('Setting pairs to Use or Keep keeps what was asked for in chat, its line an
   assert.match(after, /background: var\(--brand\)/)
   if (pairs.includes('ink')) assert.match(after, /--ink: #222222;/)
   assert.ok(pairs.includes('ink'), 'the fixture pairs ink: ' + pairs)
+})
+
+// 22 Dec: Clean up learned to write inside a one-line :root; what a later change writes there must hold too
+test('A :root on one line: a new color and tighter corners both land, whichever came first', () => {
+  for (const reverse of [false, true]) {
+    const repo = app(':root { --ink: #111111; --radius: 0.5rem; }\nbody { margin: 0 }\n@theme inline { --color-ink: var(--ink); }\n', { ink: color('#111111'), radius: rem(0.5) })
+    const steps = [() => colors(repo), () => draft(repo, 'radius', rem(0.25))]
+    if (reverse) steps.reverse()
+    const [first, second] = steps.map(step => step())
+    store.foldIntoDraft(repo, first.id, second.id, false, true)
+    assert.match(applied(repo, first.id), /^:root \{ --ink: #111111; --radius: 0\.25rem;\n\s+--brand: #ff6600;\n\}\nbody \{ margin: 0 \}\n/i)
+  }
+})
+
+test('A :root on one line: the variable changed is the one written, though another has its value or it has no semicolon', () => {
+  const same = app(':root { --gap: 0.5rem; --radius: 0.5rem; }\n', { gap: rem(0.5), radius: rem(0.5) })
+  assert.equal(applied(same, draft(same, 'radius', rem(0.25)).id), ':root { --gap: 0.5rem; --radius: 0.25rem; }\n')
+  const last = app(':root{--gap:0.5rem;--radius:0.5rem}\n', { gap: rem(0.5), radius: rem(0.5) })
+  assert.equal(applied(last, draft(last, 'radius', rem(0.25)).id), ':root{--gap:0.5rem;--radius:0.25rem}\n')
+})
+
+test('Light and Dark on one line: a follow-up gives each its own value', () => {
+  const repo = app(':root { --ink: #111111; } .dark { --ink: #eeeeee; }\n' + theme, { ink: color('#111111', '#eeeeee') }, ['Light', 'Dark'])
+  const first = colors(repo)
+  store.foldIntoDraft(repo, first.id, draft(repo, 'brand', color('#008080', '#66ffff')).id, false, true)
+  const [light, dark] = applied(repo, first.id).split('.dark {')
+  assert.match(light, /--brand: #008080/i)
+  assert.match(dark, /--brand: #66ffff/i)
 })

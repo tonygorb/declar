@@ -30,17 +30,29 @@ function named(path: string, text: string) {
     ...all(code, new RegExp('@import\\s+(?:url\\(\\s*)?["\']' + file + '["\']', 'g'))]
 }
 
+// Every path by name, once per list: compared one by one, 2,000 files held the app up for five seconds (22 Dec)
+const indexes = new WeakMap<string[], { paths: Set<string>; byName: Map<string, string[]> }>()
+function indexOf(files: string[]) {
+  const known = indexes.get(files)
+  if (known) return known
+  const byName = new Map<string, string[]>()
+  for (const file of files) { const name = file.slice(file.lastIndexOf('/') + 1), list = byName.get(name); if (list) list.push(file); else byName.set(name, [file]) }
+  const made = { paths: new Set(files), byName }
+  indexes.set(files, made)
+  return made
+}
 /** The repo's file a load names: beside the file that writes it, else (an alias, a package, a root address) every file ending so */
 export function resolveIn(from: string, name: string, files: string[], endings = ['']) {
   const clean = name.replace(/[?#].*$/, '')
-  const at = (path: string) => { for (const ending of endings) if (files.includes(path + ending)) return [path + ending]; return [] }
+  const { paths, byName } = indexOf(files)
+  const at = (path: string) => { for (const ending of endings) if (paths.has(path + ending)) return [path + ending]; return [] }
   const beside = at(posix.normalize(posix.join(posix.dirname(from), clean)))
   if (beside.length || /^\.\.?\//.test(clean)) return beside
   // @/styles/app.css, ~/app.css, @acme/ui/globals.css, /src/app.css: the longest ending the repo has
   const parts = clean.replace(/^[/~]+/, '').split('/')
   for (let i = 0; i < parts.length; i++) {
     const tail = parts.slice(i).join('/')
-    const found = files.filter(file => endings.some(ending => file === tail + ending || file.endsWith('/' + tail + ending)))
+    const found = [...new Set(endings.flatMap(ending => { const path = tail + ending; return (byName.get(path.slice(path.lastIndexOf('/') + 1)) ?? []).filter(file => file === path || file.endsWith('/' + path)) }))]
     if (found.length) return found
   }
   return []
