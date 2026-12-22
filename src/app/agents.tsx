@@ -5,7 +5,7 @@ import { Prose } from './reply.tsx'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { cssValue, modesOf, resolveToken, type Proposal, type Token } from '../../shared/system.ts'
 import { stageOf } from '../../shared/changes.ts'
-import { ChangeRows, ColorRolesAgent, CompareStage, LookPreview, previewFor } from './changes.tsx'
+import { ChangeRows, ColorRolesAgent, CompareStage, LookPreview, previewFor, writeBackCounts, WriteBackRows, WriteBackTable } from './changes.tsx'
 import type { Workspace } from '../../shared/workspace.ts'
 import type { AgentId, AgentStatus, AgentsStatus } from '../../server/agents.ts'
 import { api } from '../api.ts'
@@ -134,6 +134,8 @@ export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }:
   const applied = proposal.status === 'applied'
   // The same Preview as a change from Declar's own chat; one it can't draw keeps its large Now and After
   const preview = useMemo(() => !!previewFor(workspace, proposal, applied), [workspace, proposal, applied])
+  // A change that edits the app's stylesheet lists its lines in the same table too (sc-reach-apply-css)
+  const wrote = proposal.writeBack?.length ? proposal.writeBack : undefined
   const stage = useMemo(() => stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
   const status = <><span className={cx('d-status', !pending && proposal.status)}>{pending ? 'Pending' : proposal.status === 'applied' ? 'Applied' : 'Rejected'}</span>
     <span className="dim">&nbsp;· from {agent}, {ago(proposal.created)}</span></>
@@ -146,8 +148,9 @@ export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }:
       {roles ? <ColorRolesAgent proposal={proposal} applied={proposal.status === 'applied'} modes={modesOf(workspace.system)} why={<div className="blk"><div className="why"><small>Why, from {agent}</small><Prose text={proposal.rationale} system={workspace.system} /></div></div>} /> : <>
       {preview ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} /> : stage && (stage.now || stage.after) && <CompareStage stage={stage} applied={applied} />}
       <div className="blk"><div className="why"><small>Why, from {agent}</small><Prose text={proposal.rationale} system={workspace.system} /></div></div>
-      <div className="blk"><h2 className="s">What changes<small>{tokens === proposal.changes.length ? plural(tokens, 'token') : plural(proposal.changes.length, 'change')}</small></h2>
-        <ChangeRows workspace={workspace} proposal={proposal} applied={proposal.status === 'applied'} /></div></>}
+      <div className="blk"><h2 className="s">What changes<small>{wrote ? plural(tokens, 'token') + ' · ' + writeBackCounts(wrote) : tokens === proposal.changes.length ? plural(tokens, 'token') : plural(proposal.changes.length, 'change')}</small></h2>
+        {wrote ? <WriteBackTable files={wrote} applied={applied} system={workspace.system} /> : <ChangeRows workspace={workspace} proposal={proposal} applied={applied} />}</div>
+      {wrote && <WriteBackRows workspace={workspace} proposal={proposal} files={wrote} />}</>}
       <div className="via"><AgentMark name={agent as AgentName} size={14} />{agent}{agent === 'Cursor' ? ', working in Cursor,' : agent === 'Claude Code' || agent === 'Codex' || agent === 'Grok Build' || agent === 'OpenCode' ? ', working in your terminal,' : ''} {origin?.calls.length ? origin.calls.join(', ') + ', then proposed this' : 'proposed this'}. It can’t apply or publish.</div>
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>

@@ -238,13 +238,13 @@ export const writeBackCounts = (files: WriteBacks) => plural(files.reduce((n, f)
 // A variable whose token has no value in any other mode reads the same in every mode: its :root line is not "Light only"
 // (test round 7, Pia: radius read "Light only", and she feared Dark would stay square)
 export const rowMode = (system: System, row: { token: string; mode: string }) => (system.modes?.length ?? 0) > 1 && row.mode === system.modes![0] && !Object.keys(system.tokens[row.token]?.modes ?? {}).length ? 'Every mode' : row.mode
-function WriteBackTable({ files, applied, system }: { files: WriteBacks; applied?: boolean; system: System }) {
+export function WriteBackTable({ files, applied, system }: { files: WriteBacks; applied?: boolean; system: System }) {
   const [l1, l2] = applied ? ['Before', 'Now'] : ['Now', 'After']
   return <div className="sptbl"><div className="h"><span>Line</span><span>Variable</span><span>Mode</span><span>{l1}</span><span>{l2}</span></div>
     {files.flatMap(file => file.rows.map(row => <div key={file.path + row.line}><span className="n">{row.line}</span><span className="r" title={files.length > 1 ? file.path : undefined}>{row.variable}<small className="pm">{rowMode(system, row)}</small></span><span>{rowMode(system, row)}</span>
       <span className="o" title={row.now}><u>{row.now}</u></span><span title={row.after}><u>{row.after}</u></span></div>))}</div>
 }
-function WriteBackRows({ workspace, proposal, files }: { workspace: Workspace; proposal: Proposal; files: WriteBacks }) {
+export function WriteBackRows({ workspace, proposal, files }: { workspace: Workspace; proposal: Proposal; files: WriteBacks }) {
   const [open, setOpen] = useState('')
   const tokens = proposal.changes.flatMap((c, i) => c.kind === 'token' ? [{ c, i }] : [])
   const modes = [...new Set(files.flatMap(f => f.rows.map(r => rowMode(workspace.system, r))))]
