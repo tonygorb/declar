@@ -386,7 +386,8 @@ export function stageOf(system: System, proposal: Pick<Proposal, 'changes' | 'be
 export function reverseOne(change: Change, before: Change['value']): Change {
   // An edit that turns one line into several (the variables a change defines) moves the lines after it: the undo names them where they now are
   if (change.kind === 'code') return { kind: 'code', id: change.id, value: change.value ? { edits: change.value.edits.map(edit => ({
-    line: edit.line + change.value!.edits.filter(other => other.line < edit.line).reduce((sum, other) => sum + other.after.split('\n').length - other.before.split('\n').length, 0), before: edit.after, after: edit.before })) } : null }
+    line: edit.line + change.value!.edits.filter(other => other.line < edit.line).reduce((sum, other) => sum + other.after.split('\n').length - other.before.split('\n').length, 0), before: edit.after, after: edit.before })),
+    ...(change.value.file ? { file: change.value.file === 'new' ? 'gone' as const : 'new' as const } : {}) } : null }
   return { ...change, value: before } as Change
 }
 /** A draft that undoes an applied change, in reverse order, for review like any other (D031). */

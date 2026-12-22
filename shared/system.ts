@@ -94,7 +94,8 @@ export const changeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('setting'), id: settingName, value: settingSchema.nullable() }),
   // Edits to one file of the app's code (Check's fixes, Import from code): each line as it reads now and after. Applying
   // checks every line still reads as it did, so nothing is overwritten. The system file itself doesn't change.
-  z.object({ kind: z.literal('code'), id: codePath, value: z.object({ edits: z.array(codeEdit).min(1).max(2000) }).nullable() })
+  z.object({ kind: z.literal('code'), id: codePath, value: z.object({ edits: z.array(codeEdit).min(1).max(2000),
+    /** A component file a cleanup adds (one edit, from nothing), and the same file when that is undone */ file: z.enum(['new', 'gone']).optional() }).nullable() })
 ])
 export const proposalInput = z.object({ title, rationale: z.string().trim().min(1).max(4000), changes: z.array(changeSchema).min(1).max(3000) })
 export const section = { token: 'tokens', component: 'components', guideline: 'guidelines' } as const

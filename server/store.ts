@@ -470,12 +470,27 @@ export const dataDir = (repo: Repo) => join(dataPath, 'workspaces', repo.id)
 // The files a proposal's code changes edit, with their new text. Throws, before anything is written, when a line no longer
 // reads as it did when the change was drafted, or the path leaves the repo.
 export function codeEdits(repo: Repo, changes: Change[]) {
-  const out = new Map<string, string>()
+  /** Each file's new text; null takes it away */
+  const out = new Map<string, string | null>()
   for (const change of changes) {
     if (change.kind !== 'code' || !change.value) continue
     const path = resolve(repo.path, change.id)
-    if (!path.startsWith(repo.path + sep) || realpathSync(path) !== path) throw new Error(change.id + ' must be a file inside this repository.')
+    if (change.value.file === 'new') {
+      // A new file goes in a folder that is really in this repo, and never over one that is there
+      let folder = dirname(path)
+      while (!existsSync(folder)) folder = dirname(folder)
+      if (!path.startsWith(repo.path + sep) || realpathSync(folder) !== folder || folder !== repo.path && !folder.startsWith(repo.path + sep)) throw new Error(change.id + ' must be a file inside this repository.')
+      if (existsSync(path)) throw new Error(change.id + ' is there already. Nothing was changed.')
+      out.set(path, change.value.edits[0].after)
+      continue
+    }
+    if (!path.startsWith(repo.path + sep) || !existsSync(path) || realpathSync(path) !== path) throw new Error(change.id + ' must be a file inside this repository.')
     const text = out.get(path) ?? readFileSync(path, 'utf8')
+    if (change.value.file === 'gone') {
+      if (text.replace(/\r\n/g, '\n') !== change.value.edits[0].before.replace(/\r\n/g, '\n')) throw new Error(change.id + ' changed since it was added, so it stays. Take it out by hand.')
+      out.set(path, null)
+      continue
+    }
     const eol = text.includes('\r\n') ? '\r\n' : '\n'
     const lines = text.split(/\r?\n/)
     // Last line first, so a line that becomes several (the variables a change defines) doesn't move the lines still to come
@@ -487,6 +502,10 @@ export function codeEdits(repo: Repo, changes: Change[]) {
     out.set(path, lines.join(eol))
   }
   return out
+}
+/** Writes what codeEdits worked out */
+export function putCode(files: Map<string, string | null>) {
+  for (const [path, text] of files) if (text === null) rmSync(path); else { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text) }
 }
 /** The line above and the line below each code edit, as the file reads now: before the edit while the change is pending or rejected,
  *  after it once applied (the change page's diff, design sc-change). One list per change, one entry per edit, in the edit's order. */

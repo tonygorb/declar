@@ -213,7 +213,7 @@ export async function publishNewRepo(repo: Repo, input: { owner: string; name: s
   } finally { active.delete(repo.id) }
 }
 
-const contents = (repo: Repo, files: { path: string }[]) => files.map(file => readFileSync(join(repo.path, file.path), 'utf8'))
+const contents = (repo: Repo, files: { path: string }[]) => files.map(file => existsSync(join(repo.path, file.path)) ? readFileSync(join(repo.path, file.path), 'utf8') : null)
 
 export async function previewPublish(repo: Repo): Promise<PublishPreview> {
   const items = unpublished(workspace(repo).proposals)
@@ -296,6 +296,7 @@ async function declarDirty(repo: Repo) {
 async function merged(repo: Repo, paths: string[], head: string, upstream: string) {
   const out: { path: string; text?: string }[] = []
   for (const path of paths) {
+    if (!existsSync(join(repo.path, path))) { out.push({ path }); continue }
     const temp = mkdtempSync(join(tmpdir(), 'declar-merge-'))
     try {
       const [ours, base, theirs] = ['ours', 'base', 'theirs'].map(name => join(temp, name))
@@ -357,7 +358,7 @@ export async function updateFromMain(repo: Repo, threadId?: string, quiet = fals
   if (preview.conflict.length) throw Object.assign(new Error(conflictText(preview)), { preview })
   const ours = await declarDirty(repo)
   const texts = await merged(repo, preview.touching, preview.head!, preview.upstream!)
-  const keep = new Map(ours.map(path => [path, readFileSync(join(repo.path, path), 'utf8')]))
+  const keep = new Map(ours.filter(path => existsSync(join(repo.path, path))).map(path => [path, readFileSync(join(repo.path, path), 'utf8')]))
   // Set our edits aside, move to main, then write them back (merged with main's edits where main touched the same file)
   if (ours.length) await git(repo.path, 'stash', 'push', '--include-untracked', '-m', 'declar: applied changes', '--', ...ours)
   try { await git(repo.path, 'merge', '--ff-only', preview.upstream!) }
@@ -365,6 +366,7 @@ export async function updateFromMain(repo: Repo, threadId?: string, quiet = fals
   // An applied change that was never committed (an import's .declar/system.json) went into the stash with its folder: make the
   // folder again before writing it back
   for (const [path, text] of keep) { mkdirSync(dirname(join(repo.path, path)), { recursive: true }); writeFileSync(join(repo.path, path), texts.find(item => item.path === path)?.text ?? text) }
+  for (const path of ours) if (!keep.has(path)) rmSync(join(repo.path, path), { force: true })
   if (ours.length) await git(repo.path, 'stash', 'drop')
   const n = preview.behind
   let thread = threadId
@@ -490,6 +492,8 @@ export async function publish(repo: Repo, input: { title: string; digest: string
         // Left out, a file the branch's commits also edit would carry their lines along with the change's: say so instead
         if (leave && await git(repo.path, 'diff', '--quiet', preview.upstream!, preview.head!, '--', file.path).then(() => false, () => true))
           throw new Error(preview.from + '’s commits also edit ' + file.path + ', so the change can’t go without them. Take them along, or publish from ' + preview.base + '.')
+        // A component file that was undone after it was published goes from the branch too
+        if (!existsSync(join(repo.path, file.path))) { rmSync(target, { force: true }); continue }
         writeFileSync(target, readFileSync(join(repo.path, file.path)))
       }
       const paths = files.map(file => file.path)
