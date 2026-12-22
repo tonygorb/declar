@@ -401,7 +401,7 @@ export function Overview({ workspace, onReview, findings, flagged, shown, headin
   // D118: "24 tokens · 22 in the code only", or for a part with none, what its classes use ("15 steps in the code")
   const stdLine = (area: Area) => {
     if (to || !std) return ''
-    if (area === 'components') return !n.components && std.components.length ? plural(std.components.length, 'component') + ' in ' + std.componentsFrom : ''
+    if (area === 'components') return !n.components && std.components.length ? plural(std.components.length, 'component') + ' in ' + (std.componentsFrom ?? 'the code') : ''
     // The family counts as its page counts it ("1 family, 10 sizes, 5 weights"; journey sims round 5, F4)
     const reading = partOfArea(area), k = reading ? reading.groups.reduce((m, g) => m + g.values.length, 0) + (reading.family ? 1 : 0) : 0
     return !k ? '' : n[area] ? k + ' in the code only' : codeLine(reading, 0)

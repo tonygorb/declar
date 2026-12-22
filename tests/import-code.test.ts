@@ -1,0 +1,89 @@
+// 22 Dec, Declar imported from its own code: an unused stylesheet became its system, no component was found, and the type styles
+// lost their letter spacing. Import reads what the app loads and what its code reuses
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { after, test } from 'node:test'
+import { cssToResolver, spacedStyles } from '../shared/css-tokens.ts'
+
+const root = mkdtempSync(join(tmpdir(), 'declar-import-code-'))
+process.env.DECLAR_DATA_DIR = join(root, 'data')
+const { codeSystem, scan } = await import('../server/adopt.ts')
+const { loadedSheets, unsetVariables } = await import('../server/loaded.ts')
+const { componentsOf, stylesheetOf } = await import('../server/standard.ts')
+const { sources } = await import('../server/adopt.ts')
+after(() => rmSync(root, { recursive: true, force: true }))
+
+let n = 0
+function app(files: Record<string, string>) {
+  const path = join(root, 'app' + ++n)
+  for (const [file, text] of Object.entries(files)) { mkdirSync(dirname(join(path, file)), { recursive: true }); writeFileSync(join(path, file), text) }
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path }); execFileSync('git', ['add', '-A'], { cwd: path })
+  return { id: 'x', path, name: 'app' } as never
+}
+const loaded = (files: Record<string, string>) => { const found = loadedSheets(app(files)); return found && [...found].sort() }
+const old = ':root { --ink: #111111; --paper: #eeeeee; --a: 1px; --b: 2px; }'
+
+test('a stylesheet the app does not load is not its system, and Clean up does not write to it', () => {
+  const repo = app({ 'src/old.css': old, 'src/app.css': ':root { --ink: #222222; }', 'src/main.tsx': "import './app.css'\n// import './old.css'" })
+  assert.deepEqual([scan(repo).file, scan(repo).tokens], ['src/app.css', 1])
+  assert.equal(stylesheetOf(repo, sources(repo))?.path, 'src/app.css')
+})
+
+test('nothing loaded holds a token: nothing is drafted', () => {
+  const repo = app({ 'src/old.css': old, 'src/app.css': '.card { --pad: 8px; } [data-theme="dark"] .code { --word: #ffffff; }', 'src/main.tsx': "import './app.css'" })
+  assert.equal(scan(repo).file, undefined)
+  assert.equal(codeSystem(repo), undefined)
+})
+
+test('every way an app loads a stylesheet counts', () => {
+  assert.deepEqual(loaded({ 'a.css': old, 'b.css': old, 'index.html': '<link rel="stylesheet" href="/a.css?v=2">' }), ['a.css'])
+  assert.deepEqual(loaded({ 'src/a.css': "@import './deep/b';\n@import url('c.css');", 'src/deep/b.css': old, 'src/c.css': old, 'src/d.css': old, 'src/x.tsx': "import '@/a.css'" }), ['src/a.css', 'src/c.css', 'src/deep/b.css'])
+  assert.deepEqual(loaded({ 'packages/ui/src/t.css': old, 'packages/ui/old.css': old, 'apps/web/x.tsx': "import '@acme/ui/t.css'" }), ['packages/ui/src/t.css'])
+  assert.deepEqual(loaded({ 'src/in.css': old, 'src/x.css': '', 'src/y.ts': "import './x.css'", 'package.json': '{"scripts":{"css":"tailwindcss -i ./src/in.css -o ./out.css"}}' }), ['src/in.css', 'src/x.css'])
+})
+
+test('when the repo does not show what it loads, every stylesheet is read', () => {
+  assert.equal(loaded({ 'tokens.css': old }), undefined)
+  assert.equal(loaded({ 'x.module.css': '.a {}', 'tokens.css': old, 'x.tsx': "import s from './x.module.css'" }), undefined)
+  // The page links a built file that Git leaves out
+  assert.equal(loaded({ 'src/in.css': old, 'src/x.css': '', 'src/y.ts': "import './x.css'", '.gitignore': 'dist\n', 'index.html': '<link rel="stylesheet" href="dist/app.css">' }), undefined)
+  // A name that is text in code is no built file
+  assert.deepEqual(loaded({ 'src/x.css': old, 'src/y.ts': "import './x.css'", 'make.ts': "export const page = `import './ui.css'`" }), ['src/x.css'])
+})
+
+test('variables the styles read and nothing sets are named, unless a fallback, code or a package sets them', () => {
+  const css = '.a { color: var(--ink); background: var(--ink); margin: var(--gap); top: var(--x, 2px); left: var(--js); }'
+  assert.deepEqual(unsetVariables(app({ 'a.css': css, 'a.tsx': "import './a.css'\nel.style.setProperty('--js', '1px')" })), ['--ink', '--gap'])
+  assert.deepEqual(unsetVariables(app({ 'a.css': css, 'a.tsx': "import './a.css'\nimport '@acme/themes/styles.css'" })), [])
+})
+
+test('components: shadcn under src, a ui folder, else what three files draw', () => {
+  const names = (files: Record<string, string>) => { const repo = app(files); return componentsOf(repo, sources(repo)).map(c => c.name) }
+  const button = 'export function Button() { return <button /> }'
+  assert.deepEqual(names({ 'components.json': '{"aliases":{"ui":"@/components/ui"}}', 'src/components/ui/button.tsx': button }), ['Button'])
+  assert.deepEqual(names({ 'src/ui/button.tsx': button, 'src/ui/card.tsx': 'export const CardHeader = () => null\nexport const Card = () => null\nexport const CARD_MS = 2' }), ['Button', 'Card'])
+  const use = (name: string, from: string) => `import { ${name} } from '${from}'\nexport const Page = () => <${name} />`
+  const files = { 'src/shell.tsx': 'export function Dialog() { return null }\nexport function DialogBody() { return null }\nexport function Once() { return null }', 'src/index.ts': "export * from './shell'",
+    'src/a.tsx': "import { Dialog, DialogBody } from './shell'\nexport const Page = () => <Dialog><DialogBody /></Dialog>", 'src/b.tsx': use('Dialog', './index'), 'src/c.tsx': use('Dialog', '@/shell'), 'src/d.tsx': use('Once', './shell') }
+  assert.deepEqual(names(files), ['Dialog'])
+  // They come in with the tokens, each with its own file
+  const system = codeSystem(app({ ...files, 'src/a.css': ':root { --ink: #111111; }', 'src/e.ts': "import './a.css'" }))!.system
+  assert.deepEqual(Object.entries(system.components).map(([id, c]) => [id, c.source]), [['dialog', 'src/shell.tsx']])
+})
+
+test('a style takes the letter spacing its rules set beside it, and none is a shadow where the variable is one', () => {
+  const css = `:root { --type-h: 600 20px/24px Onest, sans-serif; --type-b: 400 14px/20px Onest, sans-serif; --track-h: -0.02em; --track-b: 0.01em; --tip: none; --float: 0 2px 8px rgb(0 0 0 / 0.2); --display: none; }
+[data-theme="dark"] { --tip: var(--float); }
+h1 { font: var(--type-h); letter-spacing: var(--track-h); } h2 { font: var(--type-h); }
+p { font: var(--type-b); letter-spacing: var(--track-b); } li { font: var(--type-b); letter-spacing: var(--track-h); }`
+  assert.deepEqual(spacedStyles([css]), { '--type-h': '--track-h' })
+  const { resolver, issues } = cssToResolver(css, { letterSpacing: spacedStyles([css]) })
+  const text = JSON.stringify(resolver)
+  assert.match(text, /"letterSpacing":\{"value":-0.4,"unit":"px"\}/)
+  assert.match(text, /"tip":\{"\$root":\{"\$type":"shadow","\$value":\{"color":\{[^}]*"alpha":0\}/)
+  // What isn't known stays listed, never guessed
+  assert.deepEqual(issues.map(issue => issue.split(' ')[0]).sort(), ['--display', '--track-b'])
+})

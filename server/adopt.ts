@@ -3,6 +3,7 @@
 // app with its dev script, captures its pages and marks what each uses. It asks only where it can't decide: a mode the system
 // doesn't have yet. It never suggests merging values, near-identical or not: those are Check's findings (D092). Everything Declar keeps about a run sits in its data folder.
 import { componentsOf } from './standard.ts'
+import { loadedSheets } from './loaded.ts'
 import { previewOf, type Preview } from '../shared/preview.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -13,7 +14,7 @@ import { inflateSync } from 'node:zlib'
 import { check, typeSizesIn, type Finding } from '../shared/check.ts'
 import { typeScaleDraft } from '../shared/code-tokens.ts'
 import { hexOf, toRgb, type DtcgColor } from '../shared/color.ts'
-import { cssToResolver, readColor } from '../shared/css-tokens.ts'
+import { cssToResolver, readColor, spacedStyles } from '../shared/css-tokens.ts'
 import { applyChanges, cssName, importPlan, importTokens, type ImportPlan, modesOf, resolveToken, tokenValue, type Change, type System, type Token, keptWhole } from '../shared/system.ts'
 import { countTokens, tokensFormat, tokensStudioToDtcg } from '../shared/tokens-file.ts'
 import { afterRest, figmaRestToResolver, isFigmaRest } from '../shared/figma-rest.ts'
@@ -51,6 +52,13 @@ export function sources(repo: Repo) {
 // file leads (a tokens file before any stylesheet); a token two files define keeps the leading file's value, and each token remembers the file it came from.
 type Part = { file: string; kind: 'css' | 'dtcg' | 'tokens-studio' | 'js'; /** D096: the one line for another version of the system found and left out */ leftOut?: string; /** A JavaScript tokens package (D097): its app files, version and the themes the app uses */ js?: { name: string; version?: string; files: string[]; used: string[]; themes: number }; document: unknown; modes: string[]; issues: string[]; count: number; /** A stylesheet's text */ text?: string; rest?: { names: Record<string, string>; missing: Set<string> } }
 type Read = Part & { parts: Part[] }
+/** The app's own stylesheets: the ones it loads, when the repo shows which (server/loaded.ts) */
+export function styles(repo: Repo) {
+  const loaded = loadedSheets(repo)
+  return repoFiles(repo, ['*.css']).filter(file => !loaded || loaded.has(file))
+}
+/** Whether a tokens document holds any value */
+const holds = (node: unknown): boolean => !!node && typeof node === 'object' && (Object.hasOwn(node, '$value') || Object.values(node).some(holds))
 // A JavaScript tokens package is read once per installed version: the sandbox is a process of its own (D097)
 const jsCache = new Map<string, JsRead>()
 /** The app's JavaScript tokens packages (D097), read only when it has no tokens file: those ship tokens only as code */
@@ -88,11 +96,14 @@ function readCached(repo: Repo, name: string, used: string[]): JsRead {
 /** `js` reads the JavaScript packages; Scan passes one that remembers, so a package that fails isn't run twice */
 function read(repo: Repo, js: () => (JsRead & { files?: string[] })[] = () => jsReads(repo)): Read | undefined {
   const parts: Part[] = []
-  for (const file of repoFiles(repo, ['*.css'])) {
-    const css = readFileSync(join(repo.path, file), 'utf8')
+  const sheets = styles(repo).map(file => ({ file, css: readFileSync(join(repo.path, file), 'utf8') }))
+  const letterSpacing = spacedStyles(sheets.map(item => item.css))
+  for (const { file, css } of sheets) {
     const count = (css.match(/--[\w-]+\s*:/g) || []).length
     if (!count) continue
-    const { resolver, modes, issues } = cssToResolver(css, { name: repo.name })
+    const { resolver, modes, issues } = cssToResolver(css, { name: repo.name, letterSpacing })
+    // Variables of one rule only (.card { --pad: 8px }) are no tokens: a stylesheet with nothing else holds none
+    if (!holds(resolver) && !issues.length) continue
     parts.push({ file, kind: 'css', document: resolver, modes, issues, count, text: css })
   }
   const { parts: versions, taken } = resolvers(repo)
@@ -293,10 +304,11 @@ function importOf(repo: Repo, system: System) {
   const { read: result, ids } = inSystemNames(imported.result, system), files = imported.files
   const from = Object.fromEntries(Object.entries(imported.from).map(([id, file]) => [ids.get(id) ?? id, file]))
   const plan = importPlan(result, system)
-  // D118: the components components.json puts in its ui folder come in with the tokens, one entry per file (sc-std-components)
-  const have = new Set(Object.values(system.components).map(c => c.source))
-  const components = componentsOf(repo, sources(repo)).filter(c => !have.has(c.file)).map(c => ({ kind: 'component' as const,
-    id: c.name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase(),
+  // D118: the app's components come in with the tokens (sc-std-components). One the system has, by file or by name, stays as it is
+  const have = new Set(Object.entries(system.components).flatMap(([id, c]) => [id, c.source + '#' + c.name]))
+  const idOf = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
+  const components = componentsOf(repo, sources(repo)).filter(c => !have.has(idOf(c.name)) && !have.has(c.file + '#' + c.name)).map(c => ({ kind: 'component' as const,
+    id: idOf(c.name),
     // shadcn's file names are the kinds Declar draws specimens for (button.tsx, input.tsx, card.tsx, badge.tsx, select.tsx, switch.tsx)
     value: { name: c.name, description: '', source: c.file, example: '', story: '', ...specimenOf(c.file) } }))
   return { best, result, plan, changes: [...plan.changes, ...components], from, files }
