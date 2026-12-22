@@ -143,7 +143,8 @@ function RowWhat({ what, color }: { what: string; color: boolean }) {
   const parts = color ? rest.split(/(#[0-9a-f]{6}(?:[0-9a-f]{2})?\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lch|lab)\([^()]*\))/i) : [rest]
   return <>{removed && <span className="rmv">Removed</span>}{parts.map((part, i) => i % 2 ? <span key={i}><span className="d-sw rsw" style={{ background: part }} />{part.startsWith('#') ? part.toUpperCase() : part}</span> : part)}</>
 }
-export function ChangeRows({ workspace, proposal, applied }: { workspace: Workspace; proposal: Proposal; applied: boolean }) {
+/** `whole` is the change as saved, when the rows show only some of it: the surrounding lines come one list per saved change */
+export function ChangeRows({ workspace, proposal, applied, whole = proposal }: { workspace: Workspace; proposal: Proposal; applied: boolean; whole?: Proposal }) {
   const [open, setOpen] = useState<number | undefined>(proposal.changes.findIndex(c => c.kind === 'code') >= 0 ? proposal.changes.findIndex(c => c.kind === 'code') : undefined)
   const rows = describe(workspace.system, proposal)
   // The line above and below each code edit, as the file reads (design sc-change)
@@ -153,7 +154,7 @@ export function ChangeRows({ workspace, proposal, applied }: { workspace: Worksp
   const fromCode = placesOf(proposal) !== undefined
   return <div className="pfl">{rows.filter(row => !fromCode || row.kind !== 'code').map(row => {
     const change = proposal.changes[row.index]
-    const detail = rowDetail(workspace, proposal, change, row, applied, around?.[row.index])
+    const detail = rowDetail(workspace, proposal, change, row, applied, around?.[whole.changes.indexOf(change)])
     const on = open === row.index
     const toggle = () => setOpen(on ? undefined : row.index)
     // The whole row opens it, not only the chevron (live re-test, 13 Dec); the chevron stays the keyboard's way in
@@ -219,9 +220,10 @@ function ScaleRows({ scale, workspace, proposal, applied }: { scale: Scale; work
   const [first, last] = [scale.tokens[0], scale.tokens[scale.tokens.length - 1]]
   const rows = [{ key: 'tokens', icon: 'text-aa', title: plural(scale.tokens.length, 'new token') + ' in Typography', sub: first[0] + ' ' + dim(first[1]) + (scale.tokens.length > 1 ? ' to ' + last[0] + ' ' + dim(last[1]) : '') },
     { key: 'code', icon: 'code', title: plural(scale.lines, 'line') + ' in ' + plural(scale.files, 'file'), sub: 'Each font-size reads its token' }]
+  const part = (code: boolean): Proposal => { const mine = (_: unknown, i: number) => (proposal.changes[i].kind === 'code') === code; return { ...proposal, changes: proposal.changes.filter(mine), before: proposal.before.filter(mine) } }
   return <div className="pfl">{rows.map(row => <div className="pfw" key={row.key}><div className="pf tap" onClick={() => setOpen(open === row.key ? '' : row.key)}><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.title}</b><small title={row.sub}>{row.sub}</small>
     <button className="cv cvb" aria-label={open === row.key ? 'Hide' : 'Show'} aria-expanded={open === row.key} onClick={event => { event.stopPropagation(); setOpen(open === row.key ? '' : row.key) }}><Icon name={open === row.key ? 'caret-up' : 'caret-down'} size={12} /></button></div>
-    {open === row.key && <div className="pfx"><ChangeRows workspace={workspace} proposal={{ ...proposal, changes: proposal.changes.filter(c => (c.kind === 'code') === (row.key === 'code')) }} applied={applied} /></div>}</div>)}</div>
+    {open === row.key && <div className="pfx"><ChangeRows workspace={workspace} proposal={part(row.key === 'code')} whole={proposal} applied={applied} /></div>}</div>)}</div>
 }
 
 // ---------- D117: a token change that edits the app's stylesheet (design sc-reach-apply-css): each line as a table, then the files
