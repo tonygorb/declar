@@ -1,6 +1,6 @@
 // The font picker's catalog (build questions 16 Dec 17:45, Components › Overlays "Font picker"): Google Fonts from the
 // shipped list (shared/open-fonts.json), Fontshare through unifont (MIT; its fontshare provider lists the families), and the
-// families installed on this Mac, read from the name table of each font file. A stand-in catalog (DECLAR_FONT_CATALOG, a
+// families installed on this computer, read from the name table of each font file. A stand-in catalog (DECLAR_FONT_CATALOG, a
 // JSON file of { fontshare, mac }) replaces the last two in tests, so a test never reaches the network or reads this Mac's fonts.
 import { readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -52,12 +52,18 @@ export function familiesIn(data: Buffer): string[] {
     return name ? [name] : []
   } catch { return [] }
 }
-function macFamilies() {
-  const dirs = ['/System/Library/Fonts', '/System/Library/Fonts/Supplemental', '/Library/Fonts', join(homedir(), 'Library', 'Fonts')]
+/** Where each system keeps installed fonts (Linux: the folders fontconfig reads, which hold folders of their own) */
+export function fontFolders(platform: string = process.platform) {
+  const home = homedir()
+  if (platform === 'darwin') return ['/System/Library/Fonts', '/System/Library/Fonts/Supplemental', '/Library/Fonts', join(home, 'Library', 'Fonts')]
+  if (platform === 'win32') return [join(process.env.WINDIR || 'C:\\Windows', 'Fonts'), join(process.env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'Microsoft', 'Windows', 'Fonts')]
+  return ['/usr/share/fonts', '/usr/local/share/fonts', join(process.env.XDG_DATA_HOME || join(home, '.local', 'share'), 'fonts'), join(home, '.fonts')]
+}
+function installedFamilies(dirs = fontFolders(), inner = process.platform === 'linux') {
   const names: string[] = []
   for (const dir of dirs) {
     let files: string[] = []
-    try { files = readdirSync(dir) } catch { continue }
+    try { files = readdirSync(dir, inner ? { recursive: true } : {}).map(String) } catch { continue }
     for (const file of files) {
       if (!/\.(ttf|otf|ttc)$/i.test(file)) continue
       // Copy only the file's header and name table would need seeking; the files are small enough to read whole
@@ -67,6 +73,7 @@ function macFamilies() {
   // Names that start with a dot are the system's private faces (.SF NS), not for apps to name
   return sorted(names.filter(name => name.trim() && !name.startsWith('.')))
 }
+// Named mac since the catalog's first system; it holds the families installed on this computer
 let mac: string[] | undefined
 
 export async function fontCatalog(): Promise<FontCatalog> {
@@ -77,6 +84,6 @@ export async function fontCatalog(): Promise<FontCatalog> {
     return { google: given.google ?? google, fontshare: given.fontshare ?? [], mac: given.mac ?? [], load: false }
   }
   fontshare ??= fontshareFamilies()
-  mac ??= process.platform === 'darwin' ? macFamilies() : []
+  mac ??= installedFamilies()
   return { google, fontshare: await fontshare, mac, load: true }
 }

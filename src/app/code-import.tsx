@@ -1,6 +1,7 @@
 // Import from code starts here (sc-code-import, tools/screens.py code_import): the repo, one sentence of what Declar found in
 // it, the note about what happens next. Import then opens the import's own conversation (adopt.tsx), which ends at the proposal
 // with both questions answered (sc-adopt-proposal-ready).
+import { here } from '../../shared/platform.ts'
 import { useEffect, useState } from 'react'
 import type { Repo } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
@@ -30,7 +31,7 @@ export function CodeImportDialog({ initial, close, onImport }: { initial?: Repo;
   const go = () => { if (!repo) return; setBusy(true); setError(''); void onImport(repo).catch(e => { setError((e as Error).message); setBusy(false) }) }
   if (!choice.searched) return null
   if (choice.cloning) return <CloneDialog close={() => choice.setCloning(false)} onDone={choice.cloned} />
-  return <Dialog title="Import from code" lede="Read on this Mac. Nothing is uploaded." icon="file-code" close={close}>
+  return <Dialog title="Import from code" lede={'Read on ' + here + '. Nothing is uploaded.'} icon="file-code" close={close}>
     <SourceRow choice={choice} />
     {/* No source-file row here (sc-code-import, sc-new-project-existing): the files Declar read show in the import's result */}
     {/* D097: a JavaScript package that couldn't be read is one red line; anything else in the folder still comes in */}

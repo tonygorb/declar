@@ -1,5 +1,6 @@
 // Start from references (D045, design flow "Start from references"): add links and images, Declar drafts ONE system as one pending
 // change, shown as the system it would be on the project Overview. Markup follows tools/refs.py and tools/figma_import.py (workstage).
+import { onMac } from '../../shared/platform.ts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { applyChanges, type Proposal } from '../../shared/system.ts'
 import type { Reference, Repo, Workspace } from '../../shared/workspace.ts'
@@ -49,6 +50,8 @@ export async function imageReference(file: File): Promise<Extract<Reference, { k
 
 // ---------- A PDF (card 15 Dec 18:35; build questions 18:45): Declar renders its first 20 pages on this Mac, then measures
 // each page here as it does a picture, and keeps the colors the pages share
+/** PDFs are read by macOS itself (server/pdf.ts), so they are offered only there */
+export const orPdfs = onMac ? ' or PDFs' : '', pdfAccept = onMac ? ',application/pdf,.pdf' : ''
 export const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
 export async function pdfReference(file: File): Promise<Extract<Reference, { kind: 'pdf' }>> {
   if (file.size > 60_000_000) throw new Error(file.name + ' is larger than 60 MB.')
@@ -72,7 +75,7 @@ export async function pdfReference(file: File): Promise<Extract<Reference, { kin
 /** What isn't a reference, in one line saying what to do instead; undefined for what is (build questions 15 Dec 18:45) */
 export function refusedLine(file: File) {
   if (file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|avi|mkv)$/i.test(file.name)) return 'I can’t watch videos. Drop a screenshot of the moment you like.'
-  if (/\.(docx?|key|pages|pptx?|odt|odp|rtf|numbers|xlsx?)$/i.test(file.name)) return 'Export it as a PDF and drop that.'
+  if (/\.(docx?|key|pages|pptx?|odt|odp|rtf|numbers|xlsx?)$/i.test(file.name)) return onMac ? 'Export it as a PDF and drop that.' : 'Take a screenshot of it and drop that.'
   return undefined
 }
 /** A figma.com link isn't a reference: Figma files come in with their own way */
@@ -157,7 +160,7 @@ export function ReferencesDialog({ initial, seed, close, onBack, onDraft }: { in
   if (!choice.searched) return null
   if (choice.cloning) return <CloneDialog close={() => choice.setCloning(false)} onDone={choice.cloned} />
   return <><Dialog title="Start from references" icon="image" close={leave}
-    lede="Add links, screenshots or PDFs you like. Declar drafts one system from them, as a change you review.">
+    lede={(onMac ? 'Add links, screenshots or PDFs' : 'Add links or screenshots') + ' you like. Declar drafts one system from them, as a change you review.'}>
     <div className={cx('rfs', drop && 'drop')} onDragOver={event => { event.preventDefault(); setDrop(true) }} onDragLeave={() => setDrop(false)}
       onDrop={event => { event.preventDefault(); setDrop(false); void addImages([...event.dataTransfer.files]) }}>
       {items.map(({ reference, thumb }, index) => <div className="rf" key={index}>
@@ -166,7 +169,7 @@ export function ReferencesDialog({ initial, seed, close, onBack, onDraft }: { in
         <button className="rx" aria-label={'Remove ' + shown(reference)} onClick={() => setItems(items.filter((_, i) => i !== index))}><Icon name="x" size={14} /></button></div>)}
       {/* A Figma link typed in the field swaps the + for the Figma mark (sc-references-figma-link) */}
       <label className="radd">{isFigmaLink(linkReference(text)) ? <Brand name="figma-color" size={14} /> : <Icon name="plus" size={14} />}
-        <input value={text} disabled={room < 1} onChange={event => { setText(event.target.value); setError('') }} placeholder="Paste a link, or drop an image or PDF" aria-label="Paste a link, or drop an image or PDF" autoFocus
+        <input value={text} disabled={room < 1} onChange={event => { setText(event.target.value); setError('') }} placeholder={'Paste a link, or drop an image' + (onMac ? ' or PDF' : '')} aria-label={'Paste a link, or drop an image' + (onMac ? ' or PDF' : '')} autoFocus
           onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addLink() } }}
           onPaste={event => {
             const pictures = [...event.clipboardData.files].filter(f => f.type.startsWith('image/') || isPdf(f))
@@ -176,7 +179,7 @@ export function ReferencesDialog({ initial, seed, close, onBack, onDraft }: { in
             if (!text.trim() && linkReference(pasted)) { event.preventDefault(); addLink(pasted) }
           }} />
         <button className="d-btn quiet" style={{ height: 28 }} onClick={() => file.current?.click()} disabled={room < 1}>Add files</button>
-        <input ref={file} type="file" accept="image/*,application/pdf,.pdf" multiple hidden onChange={event => { void addImages([...(event.target.files || [])]); event.target.value = '' }} /></label>
+        <input ref={file} type="file" accept={'image/*' + pdfAccept} multiple hidden onChange={event => { void addImages([...(event.target.files || [])]); event.target.value = '' }} /></label>
     </div>
     <div className="dlab">Into</div>
     <SourceRow choice={choice} plain />

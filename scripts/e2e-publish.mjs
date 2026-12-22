@@ -40,7 +40,7 @@ function project(name) {
   const seed = clone(join(temp, 'seed'))
   git(seed, 'checkout', '-q', '-b', 'main')
   mkdirSync(join(seed, '.declar')); mkdirSync(join(seed, 'src'))
-  writeFileSync(join(seed, '.declar/system.json'), readFileSync(join(root, '.declar/system.json')))
+  writeFileSync(join(seed, '.declar/system.json'), readFileSync(join(root, 'library/starter.json')))
   writeFileSync(join(seed, 'src/styles.css'), css)
   git(seed, 'add', '.'); git(seed, 'commit', '-q', '-m', 'Initial'); git(seed, 'push', '-q', 'origin', 'main')
   const app = clone(join(home, 'Projects')), other = clone(join(temp, 'other'))

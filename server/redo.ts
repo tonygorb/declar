@@ -3,8 +3,9 @@
 // draft is captured in a preview copy of the app (a temporary git worktree with the draft applied, its dev script run on a free
 // port, the app's own node_modules linked, never written to) and the screen is back In review with Approve and apply. When the
 // agent can't run or drafts nothing, the screen stays Rejected with the reason and the conversation offers Try again.
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { inside, windows } from './platform.ts'
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { applyChanges, modesOf, type Proposal } from '../shared/system.ts'
@@ -59,7 +60,18 @@ export function redoReply(text: string, previewed: boolean) {
 function linkPackages(from: string, to: string) {
   if (!existsSync(from)) return
   mkdirSync(to, { recursive: true })
-  for (const name of readdirSync(from)) if (!['.vite', '.cache', '.vite-temp'].includes(name)) symlinkSync(join(from, name), join(to, name))
+  for (const name of readdirSync(from)) if (!['.vite', '.cache', '.vite-temp'].includes(name)) linkOne(join(from, name), join(to, name))
+}
+// Windows links folders without asking for admin rights only as junctions, and can't link files that way
+function linkOne(from: string, to: string) {
+  if (!windows) symlinkSync(from, to)
+  else if (statSync(from).isDirectory()) symlinkSync(from, to, 'junction')
+  else copyFileSync(from, to)
+}
+/** Takes the links out before the copy is removed: an older Git for Windows follows a junction and would empty the app's own folder */
+function unlinkPackages(dir: string) {
+  if (!windows || !existsSync(dir)) return
+  for (const name of readdirSync(dir)) if (lstatSync(join(dir, name)).isSymbolicLink()) unlinkSync(join(dir, name))
 }
 
 /** Captures the draft in a preview copy of the app: HEAD plus the app's uncommitted edits, the draft applied, the dev script on a
@@ -89,7 +101,8 @@ export async function previewDraft(repo: Repo, run: ImportRun, capture: Capture,
   } finally {
     await instance?.close().catch(() => undefined)
     app?.stop()
-    try { gitSync(repo.path, 'worktree', 'remove', '--force', dir) } catch { rmSync(dir, { recursive: true, force: true }); try { gitSync(repo.path, 'worktree', 'prune') } catch { /* nothing to prune */ } }
+    unlinkPackages(join(dir, 'node_modules'))
+    try { gitSync(repo.path, 'worktree', 'remove', '--force', dir) } catch { try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch { /* Windows still holds it; it is in the temp folder */ } try { gitSync(repo.path, 'worktree', 'prune') } catch { /* nothing to prune */ } }
   }
 }
 
@@ -98,7 +111,7 @@ export function draftFiles(repo: Repo, proposal: Proposal): ChangedFile[] {
   return proposal.changes.flatMap(change => {
     if (change.kind !== 'code' || !change.value) return []
     const path = resolve(repo.path, change.id)
-    const text = path.startsWith(repo.path + '/') && existsSync(path) ? readFileSync(path, 'utf8').replace(/\r?\n$/, '').split(/\r?\n/) : []
+    const text = inside(path, repo.path) && existsSync(path) ? readFileSync(path, 'utf8').replace(/\r?\n$/, '').split(/\r?\n/) : []
     const lines: ChangedFile['lines'] = []
     let added = 0, removed = 0, shift = 0
     for (const edit of [...change.value.edits].sort((a, b) => a.line - b.line)) {

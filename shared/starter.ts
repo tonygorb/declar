@@ -1,6 +1,7 @@
-import starter from '../.declar/system.json' with { type: 'json' }
+import starter from '../library/starter.json' with { type: 'json' }
 import { validateSystem } from './system.ts'
 
+/** The example system a new project can start from. Its values are fixed; Declar's own system changes without it. */
 export const starterSystem = validateSystem(starter)
 
 export const references = [

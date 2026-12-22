@@ -1,6 +1,7 @@
 // Editing in the app (design: sc-entry, sc-add-token, sc-add-mode): the docked panel (Figma's Edit variable, D042), and the Add token
 // and Add mode dialogs. Saving never writes the repo: it drafts a pending change, the same proposal an agent's edit is, which the
 // person then applies in Changes.
+import { here } from '../../shared/platform.ts'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { addModeDraft, addTokenDraft, componentDraft, editTokenDraft, guidelineDraft, isEditable, parseValue, partsOf, shadowParts, typographyParts, valueToText, type ComponentFields, type FontRole, type FontSource } from '../../shared/edits.ts'
 import { list } from '../../shared/changes.ts'
@@ -535,7 +536,7 @@ export function AddTokenDialog({ workspace, area, close, saved }: { workspace: W
   const sample: React.CSSProperties | undefined = type === 'typography' ? { fontFamily: cssOf(parts.fontFamily, 'fontFamily') ?? 'var(--sans)', fontSize: cssOf(parts.fontSize, 'dimension'), fontWeight: cssOf(parts.fontWeight, 'fontWeight') as React.CSSProperties['fontWeight'], lineHeight: cssOf(parts.lineHeight, 'number'), letterSpacing: cssOf(parts.letterSpacing, 'dimension') }
     : type === 'fontFamily' && values[columns[0]] ? { fontFamily: ownFont(values[columns[0]]), fontSize: 20 }
     : role === 'fontSize' && cssOf(values[columns[0]], 'dimension') ? { fontSize: cssOf(values[columns[0]], 'dimension'), lineHeight: 1.1, maskImage: 'linear-gradient(90deg, #000 80%, transparent)', WebkitMaskImage: 'linear-gradient(90deg, #000 80%, transparent)' } : undefined
-  const fontNote = type === 'fontFamily' && values[columns[0]] && font ? font === 'mac' ? values[columns[0]] + ' is installed on this Mac, not served from the web. Your app shows it only where it ships the font files; elsewhere it falls back to system-ui.'
+  const fontNote = type === 'fontFamily' && values[columns[0]] && font ? font === 'mac' ? values[columns[0]] + ' is installed on ' + here + ', not served from the web. Your app shows it only where it ships the font files; elsewhere it falls back to system-ui.'
     : 'From ' + (font === 'google' ? 'Google Fonts' : 'Fontshare') + '. Declar keeps the source, so the exported CSS loads it.' : undefined
   // Once a value is in, a text or ring color is measured on every surface, as in the panel
   const pairs = useMemo(() => { try { return attempt.draft && type === 'color' ? contrastPairs(applyChanges(system, attempt.draft.changes)).filter(pair => pair.fg === key) : [] } catch { return [] } }, [attempt.draft, system, key, type])

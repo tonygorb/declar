@@ -382,9 +382,9 @@
     },
     {
      "title": "Connect",
-     "text": "One click sets it up once, for every project. Or run this in a terminal:",
+     "text": "One click adds Declar to Codex's settings, for every project. The arrow on its row has the command to run by hand.",
      "shot": "connect-codex",
-     "command": "codex mcp add declar \\\n  -- declar mcp --repo \"$PWD\""
+     "command": ""
     },
     {
      "title": "Connected",

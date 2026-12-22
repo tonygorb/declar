@@ -4,6 +4,8 @@
 // system's components, and values written out where a token fits (Check's findings), with where they sit on the image.
 import { createServer } from 'node:net'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { here } from '../shared/platform.ts'
+import { inside, launch, stopTree, which, windows } from './platform.ts'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -43,9 +45,10 @@ export const notInstalled = (repo: Repo) => existsSync(join(repo.path, 'package.
 /** Installs the app's packages with its own manager, in its folder. Rejects with the last error line, and the output. */
 export function installPackages(repo: Repo, manager: string, signal: AbortSignal, timeout = 600000): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(manager, ['install'], { cwd: repo.path, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, FORCE_COLOR: '0', CI: '1' } })
+    const start = launch(manager, ['install'])
+    const child = spawn(start.file, start.args, { ...start.options, cwd: repo.path, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, FORCE_COLOR: '0', CI: '1' } })
     let output = '', settled = false
-    const stop = () => { try { if (child.pid) process.kill(-child.pid, 'SIGTERM') } catch { child.kill('SIGTERM') } }
+    const stop = () => stopTree(child)
     const done = (error?: string) => { if (settled) return; settled = true; clearTimeout(timer); if (error) { stop(); reject(Object.assign(new Error(error), { output })) } else resolve() }
     const timer = setTimeout(() => done(manager + ' install took over ' + Math.round(timeout / 60000) + ' minutes'), timeout)
     signal.addEventListener('abort', () => done('Stopped'), { once: true })
@@ -68,9 +71,10 @@ const ansi = /\u001b\[[0-9;]*[A-Za-z]/g
 /** Starts the dev script and resolves with the address it prints, once it answers. Rejects with the reason it stopped. */
 export function startApp(repo: Repo, dev: DevScript, signal: AbortSignal, timeout = 60000, env: Record<string, string> = {}): Promise<Running> {
   return new Promise((resolve, reject) => {
-    const child = spawn(dev.manager, ['run', dev.script], { cwd: repo.path, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: 'none', FORCE_COLOR: '0', CI: '1', ...env } })
+    const start = launch(dev.manager, ['run', dev.script])
+    const child = spawn(start.file, start.args, { ...start.options, cwd: repo.path, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: 'none', FORCE_COLOR: '0', CI: '1', ...env } })
     let output = '', settled = false
-    const stop = () => { try { if (child.pid) process.kill(-child.pid, 'SIGTERM') } catch { child.kill('SIGTERM') } }
+    const stop = () => stopTree(child)
     // The error carries the output, which the conversation folds under "see what I did" (build questions, 13 Dec 17:32)
     const fail = (reason: string) => { if (settled) return; settled = true; clearTimeout(timer); stop(); reject(Object.assign(new Error(reason), { output })) }
     const timer = setTimeout(() => fail('No address after ' + Math.round(timeout / 1000) + 's'), timeout)
@@ -104,7 +108,7 @@ export async function runningApp(repo: Repo): Promise<string | undefined> {
   const root = realpath(repo.path)
   for (const [owner, set] of ports) {
     const cwd = /\nn(.+)/.exec('\n' + (await out('lsof', ['-a', '-p', String(owner), '-d', 'cwd', '-Fn']) ?? ''))?.[1]
-    if (!cwd || !(realpath(cwd) + '/').startsWith(root + '/')) continue
+    if (!cwd || realpath(cwd) !== root && !inside(realpath(cwd), root)) continue
     for (const port of [...set].sort((a, b) => a - b)) {
       const url = 'http://localhost:' + port + '/'
       if (await answers(url)) return url
@@ -150,7 +154,7 @@ export function reason(output: string) {
   if (port) return 'Port ' + port[1] + ' is in use'
   // The package manager itself failed to load (journey sims round 5, F8: "Cannot find module …corepack…"): plain words in the
   // sentence; the raw line stays in the output, under see what I did
-  if (/Cannot find module '[^']*[\\/](corepack|pnpm|yarn|npm)[\\/]/.test(output)) return 'the package manager couldn’t run on this Mac'
+  if (/Cannot find module '[^']*[\\/](corepack|pnpm|yarn|npm)[\\/]/.test(output)) return 'the package manager couldn’t run on ' + here
   const line = output.split('\n').map(l => l.trim()).filter(l => /error|cannot|failed|not found/i.test(l)).pop()
   return line?.slice(0, 120)
 }
@@ -170,9 +174,11 @@ async function waitFor(url: string, signal: AbortSignal) {
 // or the repo's Playwright, often there for tests) is the next choice. Only with none of these does Declar say what to install.
 type Browser = { newContext: (options: object) => Promise<any>; close: () => Promise<void> }
 export async function browser(repo: Repo): Promise<Browser> {
-  const tries: { place: string; name: string; channel?: string }[] = [
+  const tries: { place: string; name: string; channel?: string; executablePath?: string }[] = [
     { place: import.meta.url, name: 'playwright-core', channel: 'chrome' },
     { place: import.meta.url, name: 'playwright-core', channel: 'msedge' },
+    // Linux: the Chromium its own store installs
+    ...['chromium', 'chromium-browser'].flatMap(name => { const executablePath = process.platform === 'linux' && which(name); return executablePath ? [{ place: import.meta.url, name: 'playwright-core', executablePath }] : [] }),
     { place: import.meta.url, name: 'playwright-core' },
     ...['playwright', '@playwright/test', 'playwright-core'].map(name => ({ place: pathToFileURL(join(repo.path, 'package.json')).href, name }))
   ]
@@ -183,7 +189,7 @@ export async function browser(repo: Repo): Promise<Browser> {
     const module = await import(pathToFileURL(path).href)
     const chromium = module.chromium ?? module.default?.chromium
     if (!chromium) continue
-    try { return await chromium.launch({ headless: true, ...(item.channel ? { channel: item.channel } : {}) }) } catch (error) {
+    try { return await chromium.launch({ headless: true, ...(item.channel ? { channel: item.channel } : {}), ...(item.executablePath ? { executablePath: item.executablePath } : {}) }) } catch (error) {
       if (item.channel) continue
       const message = (error as Error).message
       if (!/Executable doesn.t exist|install/i.test(message)) lastError = message.split('\n')[0]

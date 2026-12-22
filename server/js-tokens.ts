@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { readValue } from '../shared/css-tokens.ts'
 import { valueText } from '../shared/tokens.ts'
 import { cssValue, modesOf, sourceParts, type System, type Token } from '../shared/system.ts'
@@ -29,7 +29,7 @@ export function runSandboxed(file: string, readable: string, limit = sandboxLimi
   const cwd = mkdtempSync(join(tmpdir(), 'declar-js-'))
   const layers = sandboxLayers()
   const node = [process.execPath, '--permission', '--allow-fs-read=' + realpathSync(readable), '--allow-fs-read=' + guard, '--allow-fs-read=' + reader,
-    '--max-old-space-size=256', '--disallow-code-generation-from-strings', '--import', guard, reader, entry]
+    '--max-old-space-size=256', '--disallow-code-generation-from-strings', '--import', pathToFileURL(guard).href, reader, entry]
   const [command, ...args] = layers.macSandbox ? ['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)(deny network*)', ...node] : node
   try {
     const run = spawnSync(command, args, { cwd, env: {}, timeout: limit, killSignal: 'SIGKILL', encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
@@ -81,7 +81,7 @@ export function readJsTokens(repoPath: string, name: string, used: string[] = []
     entry = realpathSync(packageEntry(root))
     if (!inside(modules, realpathSync(repoPath)) || !inside(real, modules) || !inside(entry, real)) return { name, installed: true, file: 'node_modules/' + name, error: 'it points outside this folder' }
   } catch { return { name, installed: true, file: 'node_modules/' + name, error: 'its package.json names a file that isn’t there' } }
-  const file = 'node_modules/' + name + '/' + entry.slice(realpathSync(root).length + 1)
+  const file = 'node_modules/' + name + '/' + entry.slice(realpathSync(root).length + 1).split(sep).join('/')
   const ran = runSandboxed(entry, join(repoPath, 'node_modules'))
   if ('error' in ran) return { name, installed: true, file, error: ran.error }
   // A module's exports come back in name order; the themes keep the order the entry writes them in (webLightTheme first)

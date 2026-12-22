@@ -1,6 +1,7 @@
 // Where a way in puts its project (D069 as redone on 13 Dec cards): each way's own dialog has the folder row, and its
 // Change opens one menu, the repos on this Mac, Choose a folder… and Clone from GitHub… (frame new-project-source). Clone from
 // GitHub (frame clone-github) lists your repos through the gh sign-in, says which are already here, and returns the folder.
+import { here, lastPart, shortPath, terminal } from '../../shared/platform.ts'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import type { Repo } from '../../shared/workspace.ts'
 import { api, knownRepos, readRepos, type FoundRepo } from '../api.ts'
@@ -8,7 +9,7 @@ import { Brand, Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { useSkeleton } from './skeleton.ts'
 import { Dialog, Popover, cx } from './shell.tsx'
 
-const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
+const home = shortPath
 export type Chosen = Repo & { held?: number }
 
 /** The folder a dialog puts its project in. Starts at the given repo or the one used last; `held` is the version of a system
@@ -52,7 +53,7 @@ export type RepoChoice = ReturnType<typeof useRepoChoice>
 export function SourceRow({ choice, plain, app, release }: { choice: RepoChoice; plain?: boolean; app?: boolean
   /** The Library release the repo already holds (sc-library-duplicate-update: "~/Projects/ui · Git · main · Primer 11.0.0") */ release?: string }) {
   const { repo, place } = choice
-  const folder = (path: string) => path.split('/').filter(Boolean).pop() ?? path
+  const folder = lastPart
   const [menu, setMenu] = useState(false)
   const close = () => setMenu(false)
   const mac = (choice.list() ?? []).slice(0, 6)
@@ -61,7 +62,7 @@ export function SourceRow({ choice, plain, app, release }: { choice: RepoChoice;
     <div><b>{repo ? repo.name : place ? folder(place) : app ? 'Choose your app’s folder' : 'No repo yet'}</b><small>{!repo && place ? 'New folder · ' + home(place) : repo ? home(repo.path) + (release ? ' · Git · ' + repo.branch + ' · ' + release : repo.held ? ' · Has a system · version ' + repo.held : plain ? '' : ' · Git · ' + repo.branch) : app ? '' : 'Any folder with a Git repo'}</small></div>
     <button className={cx('d-btn on-window', menu && 'is-press')} aria-expanded={menu} onClick={() => setMenu(!menu)}>{repo || place ? 'Change' : 'Choose'}</button>
     {menu && <Popover className="d-menu srcm" style={{ width: 288 }} close={close}>
-      {!!mac.length && <><div className="hd">On this Mac</div>
+      {!!mac.length && <><div className="hd">On {here}</div>
         {mac.map(item => <button key={item.id} className={cx('it', item.id === repo?.id && 'on')} title={home(item.path)} onClick={() => { close(); choice.pick(item) }}>
           <Icon name="folder" /><span>{item.name}</span><span className="sp" style={{ flex: 1 }} /><small>{home(item.path)}</small></button>)}
         <div className="sep" /></>}
@@ -133,18 +134,18 @@ export function CloneDialog({ close, onDone }: { close: () => void; onDone: (pat
   useEffect(() => { if (pasted && !pasted.local && slug !== pasted.slug) pick(pasted.slug) }, [pasted?.slug])
   // No match, no selection: Clone is off until a row shows (walkthrough B1 + B3, 13 Dec)
   const selected = shown.find(item => item.slug === slug)
-  const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path
+  const name = lastPart
   const owner = (slug: string) => slug.split('/')[0]
   // Without a GitHub sign-in it asks for that first, as Publish does
-  if (found && found.state !== 'ready') return <Dialog title="Clone from GitHub" lede="Declar copies one of your repos to this Mac." icon="github-logo" close={close}>
+  if (found && found.state !== 'ready') return <Dialog title="Clone from GitHub" lede={'Declar copies one of your repos to ' + here + '.'} icon="github-logo" close={close}>
     <div className="repo"><span className="oi"><Brand name="github" size={18} /></span>
       <div><b>{found.state === 'no-gh' ? 'GitHub’s gh isn’t on this computer' : 'GitHub isn’t connected'}</b><small>{found.state === 'no-gh' ? 'Declar clones with gh and your own sign-in' : found.state === 'off' ? 'Connect it in Settings › Profile' : 'Declar clones with your own sign-in'}</small></div>
-      {found.state === 'signed-out' && <button className="d-btn on-window" onClick={() => void api.signIn('github').then(() => setError('Sign in with gh in Terminal, then Try again.'), e => setError((e as Error).message))}>Sign in</button>}</div>
+      {found.state === 'signed-out' && <button className="d-btn on-window" onClick={() => void api.signIn('github').then(sent => setError(sent.opened ? 'Sign in with gh in ' + terminal + ', then Try again.' : 'Run ' + sent.command + ' in ' + terminal + ', then Try again.'), e => setError((e as Error).message))}>Sign in</button>}</div>
     {error && <p className="d-err">{error}</p>}
     <div className="acts"><button className="d-btn quiet" onClick={close}>Cancel</button><button className="d-btn primary" onClick={load}>Try again</button></div>
   </Dialog>
   const loading = !found || (!link && waiting.length > 0)
-  return <Dialog title="Clone from GitHub" lede="Declar copies one of your repos to this Mac." icon="github-logo" close={close}>
+  return <Dialog title="Clone from GitHub" lede={'Declar copies one of your repos to ' + here + '.'} icon="github-logo" close={close}>
     <label className="d-find" style={{ flex: 'none' }}><Icon name="magnifying-glass" size={14} /><input value={query} placeholder="Search your repos" aria-label="Search your repos" onChange={event => setQuery(event.target.value)} /></label>
     {/* The list is the dialog's growing part: it scrolls between the search and Clone to (the dialog height rule, 13 Dec) */}
     <div className="dbody dlist" aria-busy={loading || undefined} aria-label={loading ? "Reading your repos" : undefined}><div className="np" role="radiogroup">{shown.map((item, i) => <Fragment key={item.slug}>
@@ -152,7 +153,7 @@ export function CloneDialog({ close, onDone }: { close: () => void; onDone: (pat
       {owner(item.slug) !== owner(shown[i - 1]?.slug ?? '') && <div className="dlab">{owner(item.slug)}</div>}
       <button role="radio" aria-checked={slug === item.slug} className={cx('np-o', slug === item.slug && 'on')}
       onClick={() => item.local ? onDone(item.local) : pick(item.slug)}>
-      <span className="oi"><Brand name="github" size={18} /></span><div><b>{item.slug}</b><small>{item.local ? 'Already on this Mac · ' + home(item.local) : ('canPush' in item && item.canPush === false ? 'You can’t publish here' : item.private ? 'Private' : 'Public')}</small></div>
+      <span className="oi"><Brand name="github" size={18} /></span><div><b>{item.slug}</b><small>{item.local ? 'Already on ' + here + ' · ' + home(item.local) : ('canPush' in item && item.canPush === false ? 'You can’t publish here' : item.private ? 'Private' : 'Public')}</small></div>
       {item.local && <span className="rec">Open instead</span>}<span className="rd" /></button></Fragment>)}
       {!shown.length && !loading && <p className="dupnote">{link && linked?.q !== query.trim() ? 'Looking it up…' : repos.length || link ? 'No repo matches' : 'Your GitHub account has no repos yet.'}</p>}</div>
       {/* Reading your repos (D081): repo-shaped rows after 200 ms, kept at least 400 ms; the dialog is full size from the start */}

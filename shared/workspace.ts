@@ -1,3 +1,4 @@
+import { lastPart, onMac } from './platform.ts'
 import type { Proposal, System } from './system.ts'
 import type { SummaryFacts } from './changes.ts'
 
@@ -12,9 +13,17 @@ export const installCommands = {
   claude: 'curl -fsSL https://claude.ai/install.sh | bash', codex: 'npm install -g @openai/codex',
   opencode: 'curl -fsSL https://opencode.ai/v2/install | bash', grok: 'curl -fsSL https://x.ai/cli/unified/install.sh | bash'
 } as const
+/** The same on Windows, in PowerShell (code.claude.com/docs/en/setup, opencode.ai/docs, docs.grok.com/build/overview; read 22 Dec) */
+const windowsInstalls = {
+  claude: 'irm https://claude.ai/install.ps1 | iex', codex: installCommands.codex,
+  opencode: 'npm install -g @opencode/cli', grok: 'irm https://x.ai/cli/unified/install.ps1 | iex'
+} as const
+// Where those installers put the agent. The terminal that ran one doesn't look there until it is opened again
+const fresh = 'PATH=$HOME/.local/bin:$HOME/.opencode/bin:$PATH '
 /** What Terminal runs for an agent: its sign-in, after its install when it isn't on this computer yet */
-export const terminalCommand = (tool: keyof typeof signInCommands, install = false) =>
-  (install && tool in installCommands ? installCommands[tool as keyof typeof installCommands] + ' && ' : '') + signInCommands[tool]
+export const terminalCommand = (tool: keyof typeof signInCommands, install = false, platform = 'darwin') =>
+  // Windows' own PowerShell has no &&
+  (install && tool in installCommands ? platform === 'win32' ? windowsInstalls[tool as keyof typeof installCommands] + '; ' : installCommands[tool as keyof typeof installCommands] + ' && ' + (tool === 'codex' ? '' : fresh) : '') + signInCommands[tool]
 // The name is Declar's own, asked in the first run and kept on this computer (D063); the photo is one the person added here.
 // GitHub is optional: it brings only its photo (when none is added here) and Publish.
 // noAgent: the agent question was skipped in the first run (D068); Declar asks for one the first time a message is sent
@@ -81,7 +90,8 @@ export type Project = Repo & { title: string; initialized: boolean; colors: stri
 export const versionOf = (proposals: { status: string; base: string }[]) => Math.max(1, 1 + proposals.filter(item => item.status === 'applied' && item.base !== 'empty').length)
 
 /** Said where versions can't be kept yet, in the first run and Start blank. Never "Git" (D056; build questions 13 Dec 12:25). */
-export const noToolsLine = 'Declar needs Apple’s command line tools to keep versions. Install them, then come back.'
+export const noToolsLine = onMac ? 'Declar needs Apple’s command line tools to keep versions. Install them, then come back.'
+  : 'Declar needs Git to keep versions. Install it from git-scm.com, then come back.'
 /** Start blank, when Git is there but fails in the chosen folder (build questions, onboarding copy follow-ups, 13 Dec). The
  *  technical error goes to the server's log only; New project offers Choose another folder with it. */
 /** Declar's first turn in an empty system (sc-blank-overview, D056 as redone on #172-#175): one sentence, and every way to
@@ -99,7 +109,7 @@ export const noStartLine = 'Declar couldn’t start keeping versions in this fol
 export function clashingFolders(projects: { id: string; title: string; path: string }[]) {
   const count = new Map<string, number>()
   for (const project of projects) count.set(project.title, (count.get(project.title) ?? 0) + 1)
-  return new Map(projects.filter(project => (count.get(project.title) ?? 0) > 1).map(project => [project.id, project.path.split('/').filter(Boolean).pop() ?? project.path]))
+  return new Map(projects.filter(project => (count.get(project.title) ?? 0) > 1).map(project => [project.id, lastPart(project.path)]))
 }
 
 /** Which agents receive the pictures themselves (image spike, overnight decision 56): Claude Code as streamed image blocks, Codex as

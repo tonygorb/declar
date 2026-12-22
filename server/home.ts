@@ -5,6 +5,7 @@
 // Design answers (build questions, 13 Dec 12:45): while the pull request is open the line reads "Moving into <app> · pull request
 // open"; closed, it goes back to "not used by an app yet"; Move in is off while the system has pending changes.
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { shortPath } from '../shared/platform.ts'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -17,7 +18,7 @@ import { versionOf, type Repo } from '../shared/workspace.ts'
 
 const git = (cwd: string, ...args: string[]) => command('git', args, cwd, 45000)
 const gh = (cwd: string, args: string[]) => command('gh', args, cwd, 45000)
-const tilde = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
+const tilde = shortPath
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
 
 // A plain move-in is a pull request Declar opens; a move into an app that has tokens is a pending change in the app's project

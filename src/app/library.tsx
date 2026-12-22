@@ -1,6 +1,7 @@
 // The Library (design flow "Start from the Library", build step 9): a gallery of open systems, a system opened read-only on the same pages
 // a project has, Duplicate (asks for a repo), and the duplicate as one change with one question. Markup follows tools/library.py and
 // tools/screens.py (lcard, library); values come from the shipped systems (library/, built by scripts/library/build.ts).
+import { shortPath } from '../../shared/platform.ts'
 import type { TurnShown } from './conversation.tsx'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { LibraryData, LibraryEntry } from '../../server/library.ts'
@@ -18,7 +19,7 @@ import { Overview } from './pages.tsx'
 import { ChangeBar, Dialog, cx, useCompact, useEdgeCut } from './shell.tsx'
 
 export type LibraryItem = LibraryEntry & { workspace: string }
-const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
+const home = shortPath
 
 export function useLibrary() {
   const [items, setItems] = useState<LibraryItem[]>()

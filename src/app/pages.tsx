@@ -1,6 +1,7 @@
 // Home, Projects, Settings and the dialogs and menus around them (design flow "Home and projects"), plus a project's
 // Overview and the project-level dialogs (design flow "Project"). Markup and copy follow tools/screens.py, tools/system.py
 // and tools/more.py; values are the user's own.
+import { here, keys, lastPart, onMac, shortPath, showInFiles, yours } from '../../shared/platform.ts'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { searchSystem, writeCss, writeDtcg, type ExportFormat } from '../../shared/system.ts'
 import { noStartLine, projectMarks, versionOf, type Connections, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../../shared/workspace.ts'
@@ -34,7 +35,7 @@ export const ago = (iso?: string) => {
   if (days < 7) return plural(days, 'day') + ' ago'
   return new Date(iso).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })
 }
-const home = (path: string) => path.replace(/^\/(Users|home)\/[^/]+/, '~')
+const home = shortPath
 
 // ---------- Home (D027, D043, #145, D056): one prompt and the six ways in, the same six and order as New project
 export const ways = [
@@ -44,7 +45,7 @@ export const ways = [
   { id: 'github', title: 'Start from GitHub', line: 'Clone a repo of yours, then import its styles', mark: () => <Brand name="github" size={18} />, small: () => <span className="ft2 bt"><Brand name="github" size={14} /></span> },
   { id: 'figma', title: 'Import from Figma', line: 'A .fig file or a variables export', mark: () => <Brand name="figma-color" size={18} />, small: () => <span className="ft2 bt"><Brand name="figma-color" size={14} /></span> },
   { id: 'library', title: 'Start from the Library', line: 'Duplicate an open system', mark: () => <Tile icon="books" color={tileColor.library} />, small: () => <Tile icon="books" color={tileColor.library} size={13} /> },
-  { id: 'references', title: 'Start from references', line: 'Links, images or PDFs to start from', mark: () => <Tile icon="images" color={tileColor.references} />, small: () => <Tile icon="images" color={tileColor.references} size={13} /> }
+  { id: 'references', title: 'Start from references', line: onMac ? 'Links, images or PDFs to start from' : 'Links or images to start from', mark: () => <Tile icon="images" color={tileColor.references} />, small: () => <Tile icon="images" color={tileColor.references} size={13} /> }
   // D100 (card 13 Dec 22:31): Check an existing system left the ways in; every import ends with a Check summary
 ] as const
 export type Way = typeof ways[number]['id']
@@ -76,7 +77,7 @@ export function Home({ greet, engine, projects = [], onWay, onPrompt, onFiles, o
   }
   // On a phone nothing is dropped: the hint reads Add (sc-phone-home, build questions 16 Dec 23:40); desktop keeps its line
   const compact = useCompact()
-  const line = capped ? capLine : imports.length ? 'Opens as an import you review first. Nothing changes until you apply.' : compact ? 'Add a .fig, a tokens file or a screenshot.' : 'Drop a .fig, a tokens file or a screenshot. Declar reads them on this Mac.'
+  const line = capped ? capLine : imports.length ? 'Opens as an import you review first. Nothing changes until you apply.' : compact ? 'Add a .fig, a tokens file or a screenshot.' : 'Drop a .fig, a tokens file or a screenshot. Declar reads them on ' + here + '.'
   return <div className={cx('home', greet && 'arrive')}><h1>{greet ? 'Welcome, ' + greet : 'Start a design system'}</h1>
     <Tray on warn={capped} line={line}><div className={cx('d-comp hc', over && 'drop')} onDragOver={event => { if (hasFiles(event)) { event.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)}
       onDrop={event => { if (!hasFiles(event)) return; event.preventDefault(); setOver(false); void droppedFiles(event.dataTransfer).then(found => found && take(found)) }}>
@@ -176,7 +177,7 @@ export function StartBlank({ close, onBlank }: { close: () => void; onBlank: (pa
     setBusy(true); setError('')
     void onBlank(place).catch(e => { setError(e.message); setBusy(false) })
   }
-  const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path
+  const name = lastPart
   return <Dialog title="Start blank" lede="An empty system in its own folder. Apps connect to it later." icon="plus" close={close}>
     <div className="repo"><span className="oi"><RepoTile /></span>
       <div><b>{place ? name(place) : 'Finding a place…'}</b><small>{place ? 'Saved in ' + home(place) : ' '}</small></div>
@@ -252,7 +253,7 @@ export function Trash({ items, compact, onRestore, onDelete, onDeleteAll }: { it
     return () => watch.disconnect()
   }, [shown.length > count])
   const many = (items?.length ?? 0) > (compact ? 6 : 9)
-  const lede = 'Declar forgets these after 30 days. Their folders stay on your Mac.'
+  const lede = 'Declar forgets these after 30 days. Their folders stay on ' + yours + '.'
   const left = (item: Project) => plural(item.daysLeft ?? 30, 'day') + ' left'
   const search = <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={query} onChange={event => { setQuery(event.target.value); setCount(trashPage) }}
     placeholder={'Search ' + plural(items?.length ?? 0, 'project') + ' in Trash'} aria-label="Search Trash" /></label>
@@ -476,8 +477,8 @@ export function ProjectMenu({ color, close, onRename, onSettings, onReveal, onEx
   const it = (icon: string, text: string, act: () => void, keys?: string, danger?: boolean) => <button className={danger ? 'it danger' : 'it'} onMouseEnter={sub && !compact ? () => setSub(false) : undefined} onClick={() => { close(); act() }}><Icon name={icon} /><span>{text}</span>{keys && !at && !compact && <><span className="sp" /><small>{keys}</small></>}</button>
   return <div style={{ position: 'absolute', left: 72, top: 58, zIndex: 5 }}><Popover className="d-menu" style={{ width: 220 }} close={close} at={at}>
     {onOpen && <>{it('arrow-square-out', 'Open', onOpen)}<div className="sep" /></>}
-    {onDuplicate ? <>{it('copy', 'Duplicate to edit…', onDuplicate)}<div className="sep" />{it('lock-simple', 'About this system', onSettings, '⌘,')}{it('export', 'Export…', onExport)}</>
-      : <>{it('pencil-simple', 'Rename', onRename)}{colorItem}{it('gear-six', 'Project settings', onSettings, '⌘,')}{onConnect && it('app-window', 'Connect to an app…', onConnect)}{!compact && it('folder-simple', 'Show in Finder', onReveal)}{it('export', 'Export…', onExport)}
+    {onDuplicate ? <>{it('copy', 'Duplicate to edit…', onDuplicate)}<div className="sep" />{it('lock-simple', 'About this system', onSettings, keys(','))}{it('export', 'Export…', onExport)}</>
+      : <>{it('pencil-simple', 'Rename', onRename)}{colorItem}{it('gear-six', 'Project settings', onSettings, keys(','))}{onConnect && it('app-window', 'Connect to an app…', onConnect)}{!compact && it('folder-simple', showInFiles, onReveal)}{it('export', 'Export…', onExport)}
         <div className="sep" />{it('trash', 'Remove from Declar', onRemove, undefined, true)}</>}
     {sub && !compact && color && <div className={cx('d-menu pcm', flip && 'flip')} role="menu" aria-label="Project color" style={{ top: (colorRow.current?.offsetTop ?? 0) - 6 }}>{colors.map(choice)}</div>}
   </Popover></div>
@@ -557,7 +558,7 @@ export function Export({ workspace, close }: { workspace: Workspace; close: () =
       }
       const saved: { name: string }[] = []
       for (const { name, data } of ready) saved.push(await api.saveExport(name, data))
-      toast(<>Exported <b>{saved.length === 1 ? saved[0].name : saved.length + ' files'}</b> to Downloads</>, { label: 'Show in Finder', run: () => void api.revealExport(saved[0].name) })
+      toast(<>Exported <b>{saved.length === 1 ? saved[0].name : saved.length + ' files'}</b> to Downloads</>, { label: showInFiles, run: () => void api.revealExport(saved[0].name) })
     } catch (error) { toast((error as Error).message) }
   }
   const run = () => {

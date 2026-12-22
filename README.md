@@ -36,9 +36,13 @@ Want to look first? [Try the demo in your browser](https://tonygorb.github.io/de
 
 ## Use it from your own agent
 
-Keep working where you work now. In Declar, open **Settings › Outside agents** and click **Connect** next to Claude Code, Codex, Grok Build or OpenCode. One time is enough for every project on your computer that has a Declar system. If your agent can't find `declar`, add `~/.local/bin` to your PATH.
+Keep working where you work now. Your agent can look up your system while it builds.
 
-Then ask your agent for screens as you always do. It can look up your tokens, components and rules while it builds. When it wants to change the system, it drafts the change, and the draft waits for you in Declar. An outside agent can't apply or publish.
+1. In Declar, open **Settings › Outside agents** and click **Connect** next to Claude Code or Codex. Once is enough for every project on your computer that has a Declar system.
+2. Start a new chat with your agent in your app's folder and ask for something you can see, such as "Add a settings row for the version number". It looks up your tokens and components by itself.
+3. To change the system, say so: "Make the window corners 16px everywhere." Your agent drafts the change and gives you a link. Open it and click **Apply**.
+
+An outside agent's tools in Declar can't apply or publish. Grok Build and OpenCode can connect too, but we've tried those less.
 
 ## What stays on your computer
 
@@ -58,7 +62,7 @@ Add `> tokens.css` to save it as a file. The app's own export has every mode, an
 
 ## Beta
 
-Declar is built and tested on a Mac. It should also run on Windows and Linux, but nobody has tried it on a real computer with either yet. Reading PDFs as references works only on a Mac for now. Expect rough edges, and please [open an issue](https://github.com/tonygorb/declar/issues) when something breaks or doesn't make sense. We aren't taking outside code yet; [CONTRIBUTING.md](CONTRIBUTING.md) says why. For a security problem, see [SECURITY.md](SECURITY.md).
+Declar is built and tested on a Mac. It also installs and runs on Linux, with less testing. It hasn't been tested on Windows yet. Reading PDFs as references works only on a Mac for now. Expect rough edges, and please [open an issue](https://github.com/tonygorb/declar/issues) when something breaks or doesn't make sense. We aren't taking outside code yet; [CONTRIBUTING.md](CONTRIBUTING.md) says why. For a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 

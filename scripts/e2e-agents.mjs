@@ -105,11 +105,11 @@ try {
       await row('OpenCode').getByText('Waiting for its first call').waitFor().catch(() => failures.push(at + 'OpenCode: no Waiting for its first call'))
       const ocFile = join(home, '.config', 'opencode', 'opencode.json')
       const oc = existsSync(ocFile) ? JSON.parse(readFileSync(ocFile, 'utf8')) : {}
-      expect(JSON.stringify(oc.mcp?.servers?.declar) === JSON.stringify({ type: 'local', command: ['declar', 'mcp'] }), at + 'OpenCode settings: ' + JSON.stringify(oc))
+      expect(JSON.stringify(oc.mcp?.servers?.declar) === JSON.stringify({ type: 'local', command: [join(home, '.local', 'bin', 'declar'), 'mcp'] }), at + 'OpenCode settings: ' + JSON.stringify(oc))
       oc.theme = 'opencode'; writeFileSync(ocFile, JSON.stringify(oc, null, 2) + '\n')
       await row('OpenCode').getByRole('button', { name: 'Set up by hand' }).click()
       const manage = await row('OpenCode').locator('.xbody').innerText().catch(() => '')
-      expect(manage.includes('Or run this once, from any folder') && manage.includes('opencode mcp add declar --global -- declar mcp') && await row('OpenCode').locator('.xbody').getByRole('button', { name: 'Disconnect' }).count() === 1, at + 'sc-connect-agent-manage: ' + JSON.stringify(manage))
+      expect(manage.includes('Or run this once, from any folder') && manage.includes('opencode mcp add declar --global -- ~/.local/bin/declar mcp') && await row('OpenCode').locator('.xbody').getByRole('button', { name: 'Disconnect' }).count() === 1, at + 'sc-connect-agent-manage: ' + JSON.stringify(manage))
       await row('OpenCode').locator('.xbody').getByRole('button', { name: 'Disconnect' }).click()
       expect(await line('OpenCode') === 'Disconnect OpenCode? It stops reading your systems.', at + 'sc-connect-agent-disconnect reads “' + await line('OpenCode') + '”')
       await row('OpenCode').locator('.art').getByRole('button', { name: 'Disconnect' }).click()
@@ -124,7 +124,7 @@ try {
       expect(await row('Claude Code').locator('.art').getByRole('button', { name: 'Connect', exact: true }).count() === 1, at + 'sc-connect-agent-failed: the row’s action isn’t Connect')
       await row('Claude Code').getByRole('button', { name: 'Set up by hand' }).click()
       const byhand = await row('Claude Code').locator('.xbody').innerText().catch(() => '')
-      expect(byhand.includes('claude mcp add declar --scope user -- declar mcp') && await line('Claude Code') === 'Couldn’t add Declar to ~/.claude.json: the file is read-only.', at + 'sc-connect-agent-byhand: ' + JSON.stringify(byhand) + ' / ' + await line('Claude Code'))
+      expect(byhand.includes('claude mcp add declar --scope user -- ~/.local/bin/declar mcp') && await line('Claude Code') === 'Couldn’t add Declar to ~/.claude.json: the file is read-only.', at + 'sc-connect-agent-byhand: ' + JSON.stringify(byhand) + ' / ' + await line('Claude Code'))
       chmodSync(claudeFile, 0o644)
     } catch (error) { failures.push(at + error.message.split('\n')[0]) }
     finally { await page.close() }

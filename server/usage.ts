@@ -1,6 +1,7 @@
 // Settings › Usage (sc-settings-usage, -runs, -run; D063): Declar's own runs, and each agent's plan limits as the agent
 // reports them. Nothing here is estimated: a limit Declar can't read from the agent is not shown.
 import { execFile } from 'node:child_process'
+import { launch } from './platform.ts'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -90,7 +91,8 @@ async function claudeLimits(): Promise<Limits> {
   const cwd = mkdtempSync(join(tmpdir(), 'declar-usage-'))
   let stdout: string
   try {
-    stdout = (await run('claude', ['-p', '/usage', '--output-format', 'json', '--setting-sources', '', '--strict-mcp-config', '--tools', ''], { cwd, timeout: 45_000, maxBuffer: 4 << 20 })).stdout
+    const start = launch('claude', ['-p', '/usage', '--output-format', 'json', '--setting-sources', '', '--strict-mcp-config', '--tools', ''])
+    stdout = (await run(start.file, start.args, { ...start.options, encoding: 'utf8', cwd, timeout: 45_000, maxBuffer: 4 << 20 } as { encoding: 'utf8' })).stdout
   } finally { rmSync(cwd, { recursive: true, force: true }) }
   const meters = parseClaudeUsage(String(JSON.parse(stdout).result ?? ''))
   return { provider: 'claude', meters, updated: new Date().toISOString(), ...(meters.length ? {} : { error: 'Claude Code didn’t report its limits.' }) }

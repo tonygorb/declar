@@ -38,7 +38,7 @@ function project(name, remote = true) {
   const app = join(home, 'Projects', name)
   mkdirSync(join(app, '.declar'), { recursive: true }); mkdirSync(join(app, 'src'))
   git(app, 'init', '-q', '-b', 'main'); git(app, 'config', 'user.name', 'Test user'); git(app, 'config', 'user.email', 'test@example.invalid')
-  writeFileSync(join(app, '.declar/system.json'), readFileSync(join(root, '.declar/system.json')))
+  writeFileSync(join(app, '.declar/system.json'), readFileSync(join(root, 'library/starter.json')))
   writeFileSync(join(app, 'src/styles.css'), css)
   git(app, 'add', '.'); git(app, 'commit', '-q', '-m', 'Initial')
   if (remote) {

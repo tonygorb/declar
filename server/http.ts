@@ -19,9 +19,10 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { ViteDevServer } from 'vite'
 import { exportSystem, importTokens, modesOf, type ExportFormat } from '../shared/system.ts'
+import { showInFiles, startAside, terminalFor } from './platform.ts'
 import { providers, terminalCommand, type Repo } from '../shared/workspace.ts'
 import { compose, connections, pickAgent, shownSchema, stopRun, stopRuns } from './composer.ts'
-import { dismissRule, saveRule, undoRule, foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, updateProposal, saveOwnEdit, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setProjectMark, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { noteOpen, dismissRule, saveRule, undoRule, foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, updateProposal, saveOwnEdit, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setProjectMark, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, moveToMain, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMainInThread } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp, unlinkApp } from './agents.ts'
@@ -129,6 +130,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'POST' && url.pathname === '/api/choose-folder') return json(res, { path: await chooseFolder(z.object({ prompt: z.enum(['repo', 'system', 'app']).optional() }).parse(payload ?? {}).prompt) })
       // Outside agents, global (D106): each agent set up once, for every project on this Mac; no repo needed
       if (req.method === 'GET' && url.pathname === '/api/agents/global') return json(res, agentsStatus(undefined, outsideTools.map(tool => tool.name)))
+      // Set up by hand names the declar script, so opening it makes sure the script is there
+      if (req.method === 'POST' && url.pathname === '/api/agents/install') { installCommand(); return json(res, agentsStatus(undefined, outsideTools.map(tool => tool.name))) }
       if (req.method === 'POST' && (url.pathname === '/api/agents/connect' || url.pathname === '/api/agents/disconnect')) {
         const input = z.object({ agent: z.enum(agentIds as [string, ...string[]]) }).parse(payload)
         return json(res, (url.pathname.endsWith('/connect') ? connectAgent : disconnectAgent)(undefined, input.agent as (typeof agentIds)[number], outsideTools.map(tool => tool.name)))
@@ -145,10 +148,13 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
       if (req.method === 'POST' && url.pathname === '/api/sign-in') {
         // Sign-in happens in the tool itself, on the person's own account; Declar only opens it in a terminal.
         const { tool, install } = z.object({ tool: z.enum([...providers, 'github']), install: z.boolean().optional() }).parse(payload)
-        const command = terminalCommand(tool, install)
-        // Tests set DECLAR_OPEN_LOG: never open a real Terminal with a real sign-in there
-        if (process.platform === 'darwin' && !process.env.DECLAR_OPEN_LOG) spawn('osascript', ['-e', `tell application "Terminal" to do script "${command}"`, '-e', 'tell application "Terminal" to activate'], { stdio: 'ignore', detached: true }).unref()
-        return json(res, { command, opened: process.platform === 'darwin' && !process.env.DECLAR_OPEN_LOG })
+        const command = terminalCommand(tool, install, process.platform)
+        // Tests set DECLAR_OPEN_LOG: never open a real terminal with a real sign-in there
+        if (process.env.DECLAR_OPEN_LOG) return json(res, { command, opened: true })
+        // No terminal Declar can open here (Linux without a desktop): the page copies the command and says to run it
+        const start = terminalFor(command)
+        if (start) startAside(start.file, start.args, start.options)
+        return json(res, { command, opened: !!start })
       }
       if (req.method === 'POST' && url.pathname === '/api/tokens-read') return json(res, readUpload(uploads.parse(payload).files))
       if (req.method === 'POST' && url.pathname === '/api/onboarded') { setOnboarded(); return json(res, { onboarded: true }) }
@@ -365,8 +371,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
         if (action === 'check-fix') { const input = z.object({ id: z.string().max(2000), choice: z.enum(['disabled', 'readable']).optional() }).parse(payload); return json(res, fixFinding(repo, input.id, input.choice)) }
         if (action === 'reveal') {
           // Show in Finder: the platform's own file manager opens the repo folder.
-          const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open'
-          spawn(opener, [repo.path], { stdio: 'ignore', detached: true }).unref()
+          showInFiles(repo.path)
           return json(res, { revealed: true })
         }
         if (action === 'import') { const { system } = workspace(repo); return json(res, importTokens(payload, system.tokens, { modes: modesOf(system) })) }
@@ -474,6 +479,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
   })
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Could not start Declar.')
+  noteOpen('http://127.0.0.1:' + address.port)
   return { url: 'http://127.0.0.1:' + address.port, close: () => { server.close(); void vite?.close() } }
 }
 

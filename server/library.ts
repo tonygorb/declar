@@ -1,7 +1,7 @@
 // The Library: open design systems shipped with the app (library/*.json.gz, built by scripts/library/build.ts from each system's
 // published package). Duplicate turns one into a single pending change in a repo, with one question: which themes to keep.
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -271,7 +271,7 @@ export function afterApply(repo: Repo, proposalId: string, say?: string) {
 const root = join(dataPath, 'library')
 export const libraryRoot = root
 export const libraryWorkspaceId = (id: string) => createHash('sha256').update('library:' + id).digest('hex').slice(0, 24)
-export const isLibraryRepo = (repo: Repo) => repo.path.startsWith(root + '/')
+export const isLibraryRepo = (repo: Repo) => repo.path.startsWith(root + sep)
 /** Marked when a tool refused to change this Library system: the run's reply offers Duplicate */
 export const refusedMark = (repo: Repo) => join(repo.path, '.declar', 'refused')
 export const libraryOf = (repo: Repo) => isLibraryRepo(repo) ? repo.path.slice(root.length + 1) : undefined

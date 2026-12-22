@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { resolveSecond } from '../shared/second.ts'
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { replaceFile, windows } from './platform.ts'
 import { homedir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
 import { applyChanges, beforeOf, cardColors, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, type System, type Token } from '../shared/system.ts'
@@ -17,13 +18,15 @@ import { devScripts } from './capture.ts'
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
 export const systemFile = '.declar/system.json'
 const digest = (data: string) => createHash('sha256').update(data).digest('hex')
+/** A system's revision: the same whether git wrote its lines with LF or CRLF */
+const revisionOf = (data: string) => digest(data.replace(/\r\n/g, '\n'))
 const serialize = (data: unknown) => JSON.stringify(data, null, 2) + '\n'
 export const gitSync = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000 }).trim()
 
 export function getRepo(path: string): Repo {
   let root: string
   // A pasted ~/Projects/app is the home folder's, as in a terminal
-  try { root = realpathSync(gitSync(resolve(path.replace(/^~(?=\/|$)/, homedir())), 'rev-parse', '--show-toplevel')) }
+  try { root = realpathSync(gitSync(resolve(path.replace(/^~(?=[\\/]|$)/, homedir())), 'rev-parse', '--show-toplevel')) }
   catch { throw new Error('Choose an existing Git repository folder.') }
   let branch: string
   try { branch = gitSync(root, 'symbolic-ref', '--quiet', '--short', 'HEAD') }
@@ -42,7 +45,7 @@ function writeText(path: string, text: string) {
   const temp = path + '.' + randomUUID() + '.tmp'
   try {
     writeFileSync(temp, text, { mode: 0o600, flag: 'wx' })
-    renameSync(temp, path)
+    replaceFile(temp, path)
   } finally { rmSync(temp, { force: true }) }
 }
 
@@ -54,7 +57,9 @@ function withLock<T>(path: string, action: () => T, waitUntil = Date.now() + 300
   mkdirSync(dirname(path), { recursive: true })
   try { writeFileSync(path, String(process.pid), { mode: 0o600, flag: 'wx' }) }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    const code = (error as NodeJS.ErrnoException).code
+    // Windows says EPERM while the last holder's lock is still being deleted
+    if (code !== 'EEXIST' && !(windows && (code === 'EPERM' || code === 'EACCES'))) throw error
     const busy = () => {
       if (Date.now() >= waitUntil) throw new Error('The workspace is busy. Try again.')
       Atomics.wait(pause, 0, 0, 20 + Math.random() * 30)
@@ -92,6 +97,28 @@ export function rememberRepo(repo: Repo) {
     // Opening a folder that is in Trash takes it out again, with its history (D099)
     write(settingsPath, { ...value, recent: [{ ...repo, opened: new Date().toISOString() }, ...value.recent.filter(item => item.id !== repo.id)].slice(0, 12), trash: (value.trash ?? []).filter(item => item.id !== repo.id) })
   })
+}
+
+/** An outside agent drafted in this repo: it joins Declar's list, at the end, if it isn't there. One in Trash stays in Trash, and
+ *  nothing joins before the first run is over (it asks which folder to open). */
+export function listRepo(repo: Repo): 'listed' | 'trash' | undefined {
+  const now = settings()
+  if (!now.onboarded) return undefined
+  if (now.recent.some(item => item.id === repo.id)) return 'listed'
+  if (now.trash?.some(item => item.id === repo.id)) return 'trash'
+  withLock(join(dataPath, 'settings.lock'), () => {
+    const value = settings()
+    if (!value.recent.some(item => item.id === repo.id)) write(settingsPath, { ...value, recent: [...value.recent.slice(0, 11), { ...repo, opened: new Date().toISOString() }] })
+  })
+  return 'listed'
+}
+// The Declar that is open now, so an agent's reply can link to the change it drafted
+const openPath = join(dataPath, 'open.json')
+export const noteOpen = (url: string) => write(openPath, { url, pid: process.pid })
+export function openAddress() {
+  const at = read<{ url?: string; pid?: number }>(openPath, {})
+  if (!at.url || !at.pid) return undefined
+  try { process.kill(at.pid, 0); return at.url } catch { return undefined }
 }
 
 export const getSettings = settings
@@ -190,12 +217,12 @@ export function readSource(repo: Repo) {
   const path = join(repo.path, systemFile)
   try {
     const raw = readFileSync(path, 'utf8')
-    const parsed = { system: validateSystem(JSON.parse(raw)), revision: digest(raw), initialized: true, raw }
+    const parsed = { system: validateSystem(JSON.parse(raw)), revision: revisionOf(raw), initialized: true, raw }
     const approved = approvedText(repo, raw)
     if (approved === undefined || approved === raw) return parsed
     // The file differs from what Declar last approved, and not through Git: keep serving the approved file, and put the edit
     // in Changes to review (fix 2, option A)
-    const kept = { system: validateSystem(JSON.parse(approved)), revision: digest(approved), initialized: true, raw: approved }
+    const kept = { system: validateSystem(JSON.parse(approved)), revision: revisionOf(approved), initialized: true, raw: approved }
     return outsideEdit(repo, kept, parsed) ? kept : parsed
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { system: emptySystem(repo.name), revision: 'empty', initialized: false, raw: undefined }
@@ -212,15 +239,17 @@ const approvedFile = (repo: Repo) => area(repo, 'approved-system.json')
 function noteApproved(repo: Repo, raw: string) { try { writeText(approvedFile(repo), raw) } catch { /* a read-only data folder: the check stays off */ } }
 /** The approved text, or undefined when the file on disk is the approved one. The first look, a file that matches the last
  *  commit (a pull, a merged pull request, a discarded edit) and a Library copy are approved as they are. */
+const lf = (text: string) => text.replace(/\r\n/g, '\n')
 function approvedText(repo: Repo, raw: string) {
   // Declar's own copies (a Library system's, in its data folder) are written by Declar alone
-  if (resolve(repo.path).startsWith(dataPath + '/')) return undefined
+  if (resolve(repo.path).startsWith(dataPath + sep)) return undefined
   let approved: string
   try { approved = readFileSync(approvedFile(repo), 'utf8') } catch { noteApproved(repo, raw); return undefined }
   if (approved === raw) return undefined
   let committed: string | undefined
   try { committed = execFileSync('git', ['show', 'HEAD:' + systemFile], { cwd: repo.path, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }) } catch { committed = undefined }
-  if (committed === raw) { noteApproved(repo, raw); return undefined }
+  // Git for Windows checks files out with CRLF line ends: the same text all the same
+  if (committed !== undefined && lf(committed) === lf(raw)) { noteApproved(repo, raw); return undefined }
   return approved
 }
 const keyed = [['tokens', 'token'], ['components', 'component'], ['guidelines', 'guideline'], ['groups', 'group'], ['unread', 'unread'], ['settings', 'setting']] as const
@@ -290,12 +319,12 @@ export function readVersion(repo: Repo, n: number) {
   const name = readSystem(repo).system.name || repo.name
   let raw: string
   try { raw = readFileSync(area(repo, join('versions', n + '.json')), 'utf8') } catch { throw new Error('Version ' + n + ' of ' + name + ' isn’t kept in Declar. Update the app to version ' + current + '.') }
-  return { system: validateSystem(JSON.parse(raw)), revision: digest(raw), initialized: true }
+  return { system: validateSystem(JSON.parse(raw)), revision: revisionOf(raw), initialized: true }
 }
 
 // The shipped starter file, so a new starter system is written exactly as Declar ships it.
 function starterText() {
-  try { return readFileSync(new URL('../.declar/system.json', import.meta.url), 'utf8') } catch { return undefined }
+  try { return readFileSync(new URL('../library/starter.json', import.meta.url), 'utf8') } catch { return undefined }
 }
 
 const proposals = (repo: Repo) => read<Proposal[]>(area(repo, 'proposals.json'), [])
@@ -402,7 +431,7 @@ export function codeEdits(repo: Repo, changes: Change[]) {
   for (const change of changes) {
     if (change.kind !== 'code' || !change.value) continue
     const path = resolve(repo.path, change.id)
-    if (!path.startsWith(repo.path + '/') || realpathSync(path) !== path) throw new Error(change.id + ' must be a file inside this repository.')
+    if (!path.startsWith(repo.path + sep) || realpathSync(path) !== path) throw new Error(change.id + ' must be a file inside this repository.')
     const text = out.get(path) ?? readFileSync(path, 'utf8')
     const eol = text.includes('\r\n') ? '\r\n' : '\n'
     const lines = text.split(/\r?\n/)
@@ -426,7 +455,7 @@ export function codeContext(repo: Repo, id: string) {
   return item.changes.map(change => {
     if (change.kind !== 'code' || !change.value) return []
     const path = resolve(repo.path, change.id)
-    if (!path.startsWith(repo.path + '/') || !existsSync(path) || realpathSync(path) !== path) return change.value.edits.map(() => ({}))
+    if (!path.startsWith(repo.path + sep) || !existsSync(path) || realpathSync(path) !== path) return change.value.edits.map(() => ({}))
     const lines = files.get(path) ?? readFileSync(path, 'utf8').split(/\r?\n/)
     files.set(path, lines)
     // Once applied the file holds every earlier edit's new lines: later edits sit that much further down
@@ -487,7 +516,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       writeText(join(repo.path, systemFile), text)
       noteApproved(repo, text)
       item.status = decision === 'apply' ? 'applied' : 'rejected'
-      if (decision === 'apply') item.appliedRevision = digest(text)
+      if (decision === 'apply') item.appliedRevision = revisionOf(text)
     }
     else if (decision === 'reject') item.status = 'rejected'
     else if (item.changes.every(change => change.kind === 'code')) {
@@ -504,7 +533,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       const updated: System = applyChanges(source.system, item.changes)
       // Keep the file's own layout so the diff, and the published PR, show only the approved changes.
       const text = formatLike(updated, readSource(repo).raw)
-      item.appliedRevision = digest(text)
+      item.appliedRevision = revisionOf(text)
       // Record the intended revision before writing the system so an interrupted approval can be recognized.
       write(area(repo, 'proposals.json'), source.proposals)
       if (readSystem(repo).revision !== item.base) throw new Error('The system changed during approval.')

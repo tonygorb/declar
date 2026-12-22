@@ -1,6 +1,7 @@
 // D101 (approved c-composer, 13 Dec 22:50; design questions "D101 composer: BUILD SPEC"): the parts both composers
 // share. The tray (Home always; the project chat only while a warning shows), one chip for every attachment with an 18 px
 // round thumb, two chips then +N with the list rising from that chip, and the + menu: Add files (⌘U) and Mention (@).
+import { keys } from '../../shared/platform.ts'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Brand, Icon } from './icons.tsx'
 import { CAP, addWhatFits, capLine, type Attachment } from './model.ts'
@@ -78,7 +79,7 @@ export function PlusMenu({ onFiles, onMention, disabled, off }: { onFiles: () =>
     <button className={cx('d-ib round', open && 'is-on', off && 'is-disabled')} aria-label="Add" aria-expanded={open} disabled={disabled} aria-disabled={off ? true : undefined} title={off}
       onMouseDown={off ? event => event.preventDefault() : undefined} onClick={off ? undefined : () => setOpen(!open)}><Icon name="plus" size={14} /></button>
     {open && <Popover className="d-menu pm" align="start" close={close}>
-      <button className="it" onClick={() => { close(); onFiles() }}><Icon name="paperclip" size={16} /><span>Add files</span><span className="k">⌘U</span></button>
+      <button className="it" onClick={() => { close(); onFiles() }}><Icon name="paperclip" size={16} /><span>Add files</span><span className="k">{keys('U')}</span></button>
       {onMention && <button className="it" onClick={() => { close(); onMention() }}><Icon name="at" size={16} /><span>Mention</span><span className="k">@</span></button>}
     </Popover>}
   </span>

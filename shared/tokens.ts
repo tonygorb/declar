@@ -8,10 +8,13 @@ export const isAlias = (value: unknown): value is string => typeof value === 'st
 const orRef = <T extends z.ZodType>(schema: T) => z.union([alias, schema])
 
 export const colorSpaces = ['srgb', 'srgb-linear', 'hsl', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'display-p3', 'a98-rgb', 'prophoto-rgb', 'rec2020', 'xyz-d65', 'xyz-d50'] as const
+// How a fixed-length list is told to an agent: one item schema, not a list of them. Codex can't read the list and drops the whole
+// tool without a word, so it never saw propose_change (codex-cli 0.174.0). Every value is still checked item by item here.
+const oneItem = (items: Record<string, unknown>) => ({ items })
 const component = z.union([z.number(), z.literal('none')])
 export const color = z.object({
   colorSpace: z.enum(colorSpaces),
-  components: z.tuple([component, component, component]),
+  components: z.tuple([component, component, component]).meta(oneItem({ anyOf: [{ type: 'number' }, { type: 'string', const: 'none' }] })),
   alpha: z.number().min(0).max(1).optional(),
   hex: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional()
 }).refine(value => value.colorSpace !== 'srgb' || value.components.every(part => part === 'none' || (part >= 0 && part <= 1)), 'sRGB components run from 0 to 1.')
@@ -21,7 +24,7 @@ const family = z.string().min(1).max(120)
 export const fontFamily = z.union([family, z.array(family).min(1).max(12)])
 export const fontWeightNames = ['thin', 'hairline', 'extra-light', 'ultra-light', 'light', 'normal', 'regular', 'book', 'medium', 'semi-bold', 'demi-bold', 'bold', 'extra-bold', 'ultra-bold', 'black', 'heavy', 'extra-black', 'ultra-black'] as const
 export const fontWeight = z.union([z.number().min(1).max(1000), z.enum(fontWeightNames)])
-export const cubicBezier = z.tuple([z.number().min(0).max(1), z.number(), z.number().min(0).max(1), z.number()])
+export const cubicBezier = z.tuple([z.number().min(0).max(1), z.number(), z.number().min(0).max(1), z.number()]).meta(oneItem({ type: 'number' }))
 export const strokeStyle = z.union([
   z.enum(['solid', 'dashed', 'dotted', 'double', 'groove', 'ridge', 'outset', 'inset']),
   z.object({ dashArray: z.array(orRef(dimension)).min(1), lineCap: z.enum(['round', 'butt', 'square']) })

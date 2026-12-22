@@ -35,7 +35,7 @@ const longNames = { modes: ['Light', 'Dark'], tokens: Object.fromEntries([
   ['font.family.' + long, { type: 'fontFamily', value: 'Helvetica Neue', description: '' }]]) }
 const primer = JSON.parse(gunzipSync(readFileSync(join(root, 'library/primer.json.gz')))).system
 const projects = {
-  starter: repo('starter', JSON.parse(readFileSync(join(root, '.declar/system.json'), 'utf8'))),
+  starter: repo('starter', JSON.parse(readFileSync(join(root, 'library/starter.json'), 'utf8'))),
   primer: repo('primer', primer),
   empty: repo('empty', { modes: ['Light'], tokens: {} }),
   long: repo('a-project-name-long-enough-to-run-out-of-every-place-it-is-shown', longNames)

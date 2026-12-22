@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util'
-import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { exportSystem } from '../shared/system.ts'
+import { addAgentFolders, startAside } from './platform.ts'
 import { getRepo, readSystem, systemFile } from './store.ts'
 
 try {
@@ -28,7 +28,7 @@ try {
     try { repo = getRepo(folder) } catch (error) {
       // A Library system's read-only copy lives in Declar's data folder, not a Git repo: its agent's tools serve it as it is
       const library = action === 'mcp' && values.repo ? await import('./library.ts') : undefined
-      const id = library && resolve(values.repo!).startsWith(library.libraryRoot + '/') ? resolve(values.repo!).slice(library.libraryRoot.length + 1) : undefined
+      const id = library && resolve(values.repo!).startsWith(library.libraryRoot + sep) ? resolve(values.repo!).slice(library.libraryRoot.length + 1) : undefined
       repo = id ? library!.libraryRepo(library!.libraryWorkspaceId(id)) : undefined
       if (!repo && action !== 'open' && !(action === 'mcp' && !values.repo)) throw error
     }
@@ -52,6 +52,7 @@ try {
       if (!values.dev && !existsSync(new URL('../dist-local/index.html', import.meta.url))) throw new Error('Run npm run build:local before opening Declar.')
       const port = Number(values.port ?? 4370)
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Enter a valid port.')
+      addAgentFolders()
       const { url } = await (await import('./http.ts')).serve(repo, port, Boolean(values.dev), folder)
       // What it prints at start (beta kit, frame b-beta-kit, terminal.txt): version, the system it found, where it opened, how to stop
       const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
@@ -59,9 +60,7 @@ try {
       console.log(['Declar ' + version + ' · beta', 'System   ' + system, 'Open     ' + url, 'Stop     Ctrl+C'].join('\n'))
       if (!values['no-browser']) {
         const browser = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open'
-        const opener = spawn(browser, [url], { stdio: 'ignore', detached: true })
-        opener.on('error', () => {})
-        opener.unref()
+        startAside(browser, [url])
       }
     } else throw new Error('Unknown command. Run npx declarapp --help for the commands.')
   }

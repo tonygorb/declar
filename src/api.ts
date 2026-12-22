@@ -104,6 +104,7 @@ export const api = {
   agentsOverview: (): Promise<ReturnType<typeof agentsOverview>> => request('/api/agents'),
   // D106: Outside agents in Settings, for every project on this Mac
   agentsGlobal: (): Promise<AgentsStatus> => request('/api/agents/global'),
+  agentsInstallGlobal: (): Promise<AgentsStatus> => request('/api/agents/install', {}),
   agentConnectGlobal: (agent: AgentId): Promise<AgentsStatus> => request('/api/agents/connect', { agent }),
   agentDisconnectGlobal: (agent: AgentId): Promise<AgentsStatus> => request('/api/agents/disconnect', { agent }),
   agentsLine: (repo: string): Promise<{ id: string }> => request(scope(repo) + '/agents-line', {}),
