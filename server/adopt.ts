@@ -3,7 +3,7 @@
 // app with its dev script, captures its pages and marks what each uses. It asks only where it can't decide: a mode the system
 // doesn't have yet. It never suggests merging values, near-identical or not: those are Check's findings (D092). Everything Declar keeps about a run sits in its data folder.
 import { componentsOf } from './standard.ts'
-import { loadedSheets } from './loaded.ts'
+import { loadedSheets, unsetVariables } from './loaded.ts'
 import { previewOf, type Preview } from '../shared/preview.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -244,7 +244,8 @@ function importRead(best: Read, existing: System['tokens'], modes?: string[]) {
  *  value kept as written included. The dialog, the overview and the receipt all say this number. */
 // A token with one mode Declar can't read is a token, that mode kept as written (D091): counted once, as importCounts counts it
 export const comeIn = (result: { tokens: Record<string, unknown>; unread?: Record<string, unknown> }) => Object.keys(result.tokens).length + Object.keys(result.unread ?? {}).filter(key => !(key in result.tokens)).length
-export type Scan = { /** A JavaScript tokens package and how its read went (D097): the dialog's sentence, or its red line with Try again */ js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string }
+export type Scan = { /** The variables the app's styles read and nothing in the repo sets, when they outnumber the tokens found: the import is only a part (sc-code-import-partial) */ unset?: string[]
+  /** A JavaScript tokens package and how its read went (D097): the dialog's sentence, or its red line with Try again */ js?: { name: string; state: 'read' | 'missing' | 'failed'; reason?: string }
   /** A Tailwind 3 config at the repo's root, when nothing else is read (D110) */ tailwind?: string
   file?: string; kind?: Read['kind']; colors: number; tokens: number; modes: string[]; issues: string[]; dev?: string; summary?: string; /** The other files read, after the source */ files?: string[]
   /** What Check finds once the import is applied, for the first run's result (sc-first-run-done: "2 findings to look at in the project") */ findings?: number
@@ -266,9 +267,10 @@ export function scan(repo: Repo): Scan {
   const colors = Object.values(result.tokens).filter(token => token.type === 'color').length
   const modes = result.modes ?? best.modes
   const colorValues = Object.values(result.tokens).filter(token => token.type === 'color').reduce((total, token) => total + 1 + Object.keys(token.modes ?? {}).filter(mode => mode !== modes[0] && modes.includes(mode)).length, 0)
+  const unset = best.kind === 'css' ? unsetVariables(repo) : []
   let findings: number | undefined
   try { const made = codeSystem(repo); findings = made ? check(made.system, sources(repo), { shadcn: existsSync(join(repo.path, 'components.json')) }).findings.length : 0 } catch { /* no count */ }
-  return { findings, colorValues, ...(state ? { js: state } : {}), file: best.file, kind: best.kind, colors, tokens: comeIn(result), modes: result.modes ?? best.modes, issues: [...new Set([...best.issues, ...result.issues])], dev, summary: scanSummary(repo, best, result.modes ?? best.modes, comeIn(result)), ...(best.parts.length > 1 ? { files: best.parts.slice(1).map(part => part.file) } : {}) }
+  return { findings, colorValues, ...(unset.length > comeIn(result) ? { unset } : {}), ...(state ? { js: state } : {}), file: best.file, kind: best.kind, colors, tokens: comeIn(result), modes: result.modes ?? best.modes, issues: [...new Set([...best.issues, ...result.issues])], dev, summary: scanSummary(repo, best, result.modes ?? best.modes, comeIn(result)), ...(best.parts.length > 1 ? { files: best.parts.slice(1).map(part => part.file) } : {}) }
 }
 
 /** Where a CSS file writes a mode, as the person would say it: [data-theme=dark], .dark or the media query. */

@@ -57,6 +57,10 @@ test('when the repo does not show what it loads, every stylesheet is read', () =
 test('variables the styles read and nothing sets are named, unless a fallback, code or a package sets them', () => {
   const css = '.a { color: var(--ink); background: var(--ink); margin: var(--gap); top: var(--x, 2px); left: var(--js); }'
   assert.deepEqual(unsetVariables(app({ 'a.css': css, 'a.tsx': "import './a.css'\nel.style.setProperty('--js', '1px')" })), ['--ink', '--gap'])
+  // The scan says so only when they outnumber the tokens found
+  const part = { 'a.tsx': "import './a.css'\nel.style.setProperty('--js', '1px')" }
+  assert.deepEqual(scan(app({ ...part, 'a.css': ':root { --one: 1px; }\n' + css })).unset, ['--ink', '--gap'])
+  assert.equal(scan(app({ ...part, 'a.css': ':root { --one: 1px; --two: 2px; }\n' + css })).unset, undefined)
   assert.deepEqual(unsetVariables(app({ 'a.css': css, 'a.tsx': "import './a.css'\nimport '@acme/themes/styles.css'" })), [])
 })
 
