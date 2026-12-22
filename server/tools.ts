@@ -17,7 +17,7 @@ import { draftProposal, foldIntoDraft, listRepo, notePullRequest as noteOnChange
 import { runCheck } from './check.ts'
 import { areaOf } from '../shared/check.ts'
 import { handWrittenOf, makeColorTokens, standardOf } from './standard.ts'
-import { importRun, repoFiles, sources } from './adopt.ts'
+import { checked, importRun, repoFiles, sources } from './adopt.ts'
 import { addRolePairs, proposeRenameEdits, renameUses } from './merge.ts'
 import { isLibraryRepo, refusedMark } from './library.ts'
 
@@ -166,7 +166,7 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       return { id: revised.id, title: revised.title, status: revised.status, ...reviewAt(repo, revised.id, context) }
     }
     case 'run_check': {
-      const run = context.pending ? { ...check(system, sources(repo)) } : runCheck(repo)
+      const run = context.pending ? { ...check(system, checked(repo)) } : runCheck(repo)
       return { revision, clean: run.clean, findings: run.findings.slice(0, 40).map(f => ({ kind: f.kind, title: f.title, detail: f.sub, ...(f.token ? { token: f.token } : {}), ...(f.tokens?.length ? { tokens: f.tokens.slice(0, 40) } : {}), ...(f.literal ? { literal: f.literal } : {}), ...(f.places?.length ? { places: f.places.slice(0, 5) } : {}) })), total: run.findings.length }
     }
     case 'search_system': {

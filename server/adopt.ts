@@ -3,6 +3,7 @@
 // app with its dev script, captures its pages and marks what each uses. It asks only where it can't decide: a mode the system
 // doesn't have yet. It never suggests merging values, near-identical or not: those are Check's findings (D092). Everything Declar keeps about a run sits in its data folder.
 import { componentsOf } from './standard.ts'
+import { tailwindConfigs } from './tailwind.ts'
 import { loadedSheets, unsetVariables } from './loaded.ts'
 import { selectorByName, selectorOf, styledClasses } from './found.ts'
 import { previewOf, type Preview } from '../shared/preview.ts'
@@ -46,6 +47,8 @@ const sourcePatterns = ['*.css', '*.scss', '*.tsx', '*.jsx', '*.ts', '*.js', '*.
 export function sources(repo: Repo) {
   return repoFiles(repo, sourcePatterns, 1_000_000).filter(file => !/\.(test|spec|d)\.[jt]sx?$|\.config\.[jt]s$/.test(file)).map(path => ({ path, text: readFileSync(join(repo.path, path), 'utf8') }))
 }
+/** What Check reads: the sources, and tailwind.config, where a Tailwind 3 app reads its variables */
+export const checked = (repo: Repo) => [...sources(repo), ...tailwindConfigs(repo)]
 
 // ---------- Where the styles are
 // Every stylesheet with custom properties and every DTCG / Tokens Studio file is read (bug 4 in the design's
@@ -99,10 +102,11 @@ function read(repo: Repo, js: () => (JsRead & { files?: string[] })[] = () => js
   const parts: Part[] = []
   const sheets = styles(repo).map(file => ({ file, css: readFileSync(join(repo.path, file), 'utf8') }))
   const letterSpacing = spacedStyles(sheets.map(item => item.css))
+  const readers = [...sheets.map(item => item.css.replace(/\/\*[\s\S]*?\*\//g, '')), ...tailwindConfigs(repo).map(item => item.text)].join('\n')
   for (const { file, css } of sheets) {
     const count = (css.match(/--[\w-]+\s*:/g) || []).length
     if (!count) continue
-    const { resolver, modes, issues } = cssToResolver(css, { name: repo.name, letterSpacing })
+    const { resolver, modes, issues } = cssToResolver(css, { name: repo.name, letterSpacing, readers })
     // Variables of one rule only (.card { --pad: 8px }) are no tokens: a stylesheet with nothing else holds none
     if (!holds(resolver) && !issues.length) continue
     parts.push({ file, kind: 'css', document: resolver, modes, issues, count, text: css })
@@ -270,7 +274,7 @@ export function scan(repo: Repo): Scan {
   const colorValues = Object.values(result.tokens).filter(token => token.type === 'color').reduce((total, token) => total + 1 + Object.keys(token.modes ?? {}).filter(mode => mode !== modes[0] && modes.includes(mode)).length, 0)
   const unset = best.kind === 'css' ? unsetVariables(repo) : []
   let findings: number | undefined
-  try { const made = codeSystem(repo); findings = made ? check(made.system, sources(repo), { shadcn: existsSync(join(repo.path, 'components.json')) }).findings.length : 0 } catch { /* no count */ }
+  try { const made = codeSystem(repo); findings = made ? check(made.system, checked(repo), { shadcn: existsSync(join(repo.path, 'components.json')) }).findings.length : 0 } catch { /* no count */ }
   return { findings, colorValues, ...(unset.length > comeIn(result) ? { unset } : {}), ...(state ? { js: state } : {}), file: best.file, kind: best.kind, colors, tokens: comeIn(result), modes: result.modes ?? best.modes, issues: [...new Set([...best.issues, ...result.issues])], dev, summary: scanSummary(repo, best, result.modes ?? best.modes, comeIn(result)), ...(best.parts.length > 1 ? { files: best.parts.slice(1).map(part => part.file) } : {}) }
 }
 
@@ -712,7 +716,7 @@ export function probeFor(repo: Repo, run: ImportRun): { probe: Probe; findings: 
   const styled = styledClasses(sources(repo).filter(file => /\.(css|scss|less)$/i.test(file.path)).map(file => file.text))
   const components = Object.values(after.components).map(c => ({ name: c.name, drawn: exportName(c), ...variantProbe(repo, c),
     selector: (c.specimen && builtIn[c.specimen]) || selectorOf(c, codeOfComponent(repo, c.source), styled) || builtIn[c.name.toLowerCase()] || selectorByName(c.name) }))
-  const findings = check(after, sources(repo)).findings.filter(f => f.kind === 'hard-coded')
+  const findings = check(after, checked(repo)).findings.filter(f => f.kind === 'hard-coded')
   return {
     findings,
     probe: { vars, through: aliasChains(after.tokens), components, findings: findings.map(f => ({ id: f.id, label: f.title, why: f.places![0].file + ':' + f.places![0].line + ' · ' + f.action, selectors: [...new Set(f.places!.map(p => p.selector))].slice(0, 20) })) }

@@ -115,7 +115,8 @@ export function mergeChanges(app: System, incoming: System, pairs: PickedPair[],
 
 /** A renamed token's uses in the code (design answer, 13 Dec): Declar edits every `--old-name` CSS variable itself, line by line, as
  *  Check's fixes do. `elsewhere` lists the files that name it some other way (`surface.canvas` in a script, `bg-surface-canvas`
- *  in a class); those need the agent, and the rename can't ship until they're edited too. */
+ *  in a class); those need the agent, and the rename can't ship until they're edited too. With Tailwind 3 the class is named in
+ *  tailwind.config, which only reads the variable: there the classes stay as they are, and nothing is left for the agent. */
 export function renameEdits(files: { path: string; text: string }[], from: string, to: string) {
   const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const oldVar = cssName(from), newVar = cssName(to), dashed = oldVar.slice(2)
@@ -124,7 +125,7 @@ export function renameEdits(files: { path: string; text: string }[], from: strin
   const css = new RegExp(escape(oldVar) + '(?![\\w-])', 'g')
   const other = [
     ...(from.includes('.') ? [new RegExp('(?<![\\w-])' + escape(from) + '(?![\\w-])')] : []),
-    ...(dashed.includes('-') ? [new RegExp('(?<![\\w-])(?<!--)' + escape(dashed) + '(?![\\w-])|(?<=[a-z]-)' + escape(dashed) + '(?![\\w-])')] : [])
+    ...(dashed.includes('-') && !files.some(file => /(^|\/)tailwind\.config\.\w+$/.test(file.path) && new RegExp('var\\(\\s*' + escape(oldVar) + '(?![\\w-])').test(file.text)) ? [new RegExp('(?<![\\w-])(?<!--)' + escape(dashed) + '(?![\\w-])|(?<=[a-z]-)' + escape(dashed) + '(?![\\w-])')] : [])
   ]
   const changes: { kind: 'code'; id: string; value: { edits: { line: number; before: string; after: string }[] } }[] = []
   const elsewhere: string[] = []

@@ -14,6 +14,7 @@ import { summary as editSummary, valueToText } from '../shared/edits.ts'
 import { describe, revertDraft, summaryText } from '../shared/changes.ts'
 import { mergeLineEdits, syncAddedLines, writeBack, type Resolve } from '../shared/css-writeback.ts'
 import { devScripts } from './capture.ts'
+import { fadedTwice } from './tailwind.ts'
 
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
 export const systemFile = '.declar/system.json'
@@ -373,6 +374,12 @@ export const resolver = (system: System, changes: Change[]): Resolve => {
 /** The proposal with the stylesheet lines that hold its tokens edited too, in the file's own notation: a code change per file,
  *  and the lines listed for the change page. Lines the proposal already edits itself stay as it drafted them. */
 export function withStylesheets(repo: Repo, item: Proposal, system: System): Proposal {
+  const out = stylesheetLines(repo, item, system)
+  const name = !item.outside && fadedTwice(repo, out.changes)
+  if (name) throw new Error(name + ' can’t be see-through in this app. Its code adds the transparency itself, so the color would disappear from your screens. Pick a solid color.')
+  return out
+}
+function stylesheetLines(repo: Repo, item: Proposal, system: System): Proposal {
   if (item.outside || !item.changes.some(change => change.kind === 'token')) return item
   const { code, report } = writeBack(stylesheets(repo), item.changes, item.before, modesOf(system), resolver(system, item.changes))
   if (!code.length) return item

@@ -411,6 +411,7 @@ export function FirstRun({ connections, provider, onProvider, you, onName, onEnd
   const q3 = !repo ? '' : repo.initialized
     ? `${name} already has a system file with ${plural(Object.keys(repo.system.tokens).length, 'token')}. Last one: how do you want to start?`
     : scan?.file ? `${name} has no system file yet, but ${scan.file} holds ${scan.colorValues ? plural(scan.colorValues, 'color') : plural(scan.tokens, 'token')}${scan.modes.length > 1 ? ' and a ' + scan.modes.slice(1).join(' and ') + ' theme' : ''}.${scan.unset ? ' Its styles also read ' + plural(scan.unset.length, 'variable') + ' that are set somewhere else, so Import from code would bring in only a part.' : ''} Last one: how do you want to start?`
+      : scan?.tailwind ? `${name} has no system file yet, and I can’t read its colors: they’re in its Tailwind classes or in ${scan.tailwind}. Last one: how do you want to start?`
       : `${name} has no system file yet, and I found no stylesheet variables to import. Last one: how do you want to start?`
 
   // Declar looks before it speaks: the working line until it knows which agents are here, then the question streams in once

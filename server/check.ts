@@ -10,7 +10,7 @@ import { chosenLabel, codeValues, fixFor, matchNote, missingSources, type Area, 
 import { appliedLine, checkedLine, checkReply, fixAllTurn, keepSizesTurn, runCheckSteps as runSteps, draftedLine, retried, type CheckEvent, type CheckRun } from '../shared/check-run.ts'
 import { listed, versionOf, type Repo, type Thread } from '../shared/workspace.ts'
 import { approveAll } from './review.ts'
-import { afterImportApplied, answerImport, importRun, markCleanup, sources } from './adopt.ts'
+import { afterImportApplied, answerImport, checked, importRun, markCleanup, sources } from './adopt.ts'
 import { writesByHand } from './standard.ts'
 import { draftProposal, getSettings, readData, readSystem, saveThread, threads, workspace, writeData } from './store.ts'
 
@@ -31,7 +31,7 @@ function* steps(repo: Repo, options: CheckOptions): Generator<CheckEvent, CheckR
   if (!initialized) throw new Error('Check reads the system file. Import from code or start a system first.')
   const previous = lastCheck(repo)
   const ws = workspace(repo)
-  const run = yield* runSteps({ system, code: sources(repo), shadcn: existsSync(join(repo.path, 'components.json')), revision, version: versionOf(ws.proposals), proposals: ws.proposals, previous }, options)
+  const run = yield* runSteps({ system, code: checked(repo), shadcn: existsSync(join(repo.path, 'components.json')), revision, version: versionOf(ws.proposals), proposals: ws.proposals, previous }, options)
   // A component whose source file is gone is a finding too (design answer, 14 Dec 09:45); a path outside the repo counts as gone
   run.findings.push(...missingSources(system, path => { const at = resolve(repo.path, path); return at.startsWith(resolve(repo.path) + sep) && existsSync(at) }))
   // Said against the last Check when it ran in the conversation this one goes into

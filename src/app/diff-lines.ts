@@ -32,3 +32,15 @@ export function diffLines(edits: CodeEdit[]): DiffLine[][] {
       ...before.slice(before.length - end).map((_, i) => same(before.length - end + i, after.length - end + i))]
   })
 }
+export type Around<L = { a: number }> = { above?: L; below?: L }
+/** The unchanged line above and below each edit, once each and in the file's order: two edits side by side shared theirs, and one's
+ *  line below was the other's own changed line (22 Dec, Scira: 449, 450, 449, 450). `edits` come sorted by line */
+export function nearby<L extends { a: number }>(edits: { line: number; before: string }[], around: (Around<L> | undefined)[]): Around<L>[] {
+  let shown = 0
+  return edits.map((edit, i) => {
+    const { above, below } = around[i] ?? {}, last = edit.line + edit.before.split('\n').length - 1, next = edits[i + 1]?.line ?? Infinity
+    const out = { ...(above && above.a > shown ? { above } : {}), ...(below && below.a < next ? { below } : {}) }
+    shown = out.below ? out.below.a : last
+    return out
+  })
+}

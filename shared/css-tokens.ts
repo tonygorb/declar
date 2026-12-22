@@ -174,17 +174,20 @@ export function themeOwns(theme: Map<string, string>, name: string, seen = new S
  * Reads every custom property in a stylesheet into a DTCG resolver document with inline sources.
  * The block on :root is the first mode; each themed block is another mode.
  */
-export function cssToResolver(css: string, options: { name?: string; skip?: string[]; letterSpacing?: Record<string, string> } = {}) {
+export function cssToResolver(css: string, options: { name?: string; skip?: string[]; letterSpacing?: Record<string, string>; /** The rest of what reads its variables: the other stylesheets and tailwind.config, as text */ readers?: string } = {}) {
   const issues: string[] = []
   const text = css.replace(/\/\*[\s\S]*?\*\//g, '')
   const perMode = new Map<string, Map<string, { type: string; value: unknown }>>()
   const unread: { name: string; mode: string; text: string; none: boolean }[] = []
   let first = ''
-  // A bare HSL triple ("0 0% 98%") is a color where the stylesheet itself wraps its variable, hsl(var(--sidebar-background)):
+  // A bare HSL triple ("0 0% 98%") is a color where something the app loads wraps its variable, hsl(var(--sidebar-background)):
   // shadcn's sidebar colors live only in that form, and the first run listed them as "15 values Declar couldn't read" (test
-  // round 6, Priya). Read exactly as that wrapper reads them; a triple nothing wraps stays unread.
-  const wrapped = new Set([...text.matchAll(/hsla?\(\s*var\(\s*(--[\w-]+)\s*\)\s*\)/g)].map(m => m[1]))
+  // round 6, Priya). Read exactly as that wrapper reads them; a triple nothing wraps stays unread. With Tailwind 3 the wrapper is
+  // in tailwind.config, and all of a shadcn app's colors were unread (22 Dec). A bare RGB one ("59 130 246") the same.
+  const around = text + '\n' + (options.readers ?? ''), wrappedIn = (fn: string) => new Set([...around.matchAll(new RegExp('\\b' + fn + 'a?\\(\\s*var\\(\\s*(--[\\w-]+)\\s*\\)\\s*[)/,]', 'g'))].map(m => m[1]))
+  const wrapped = wrappedIn('hsl'), wrappedRgb = wrappedIn('rgb')
   const triple = /^-?[\d.]+(deg)?\s+[\d.]+%\s+[\d.]+%(\s*\/\s*[\d.]+%?)?$/
+  const rgbTriple = /^\d{1,3}(?:\s+\d{1,3}\s+|\s*,\s*\d{1,3}\s*,\s*)\d{1,3}$/
   // Innermost rule blocks, each with the at-rules around it.
   const blocks: { selector: string; body: string; within: string[] }[] = []
   const stack: string[] = []
@@ -212,8 +215,8 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
     for (const declaration of splitTop(body, ';')) {
       const match = /^(--[\w-]+)\s*:\s*([\s\S]+)$/.exec(declaration)
       if (!match || options.skip?.includes(match[1])) continue
-      const raw = readValue(match[2])
-      const found = 'issue' in raw && wrapped.has(match[1]) && triple.test(match[2].trim()) ? readValue('hsl(' + match[2].trim() + ')') : raw
+      const raw = readValue(match[2]), said = match[2].trim()
+      const found = !('issue' in raw) ? raw : wrapped.has(match[1]) && triple.test(said) ? readValue('hsl(' + said + ')') : wrappedRgb.has(match[1]) && rgbTriple.test(said) ? readValue('rgb(' + said + ')') : raw
       if (rule && values.has(tokenKey(match[1]))) continue
       if ('issue' in found) unread.push({ name: match[1], mode, text: match[1] + ' ' + found.issue + '.', none: /^none$/i.test(match[2].trim()) })
       else values.set(tokenKey(match[1]), found)

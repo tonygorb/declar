@@ -97,9 +97,10 @@ export const noToolsLine = onMac ? 'Declar needs Apple’s command line tools to
 /** Declar's first turn in an empty system (sc-blank-overview, D056 as redone on #172-#175): one sentence, and every way to
  *  start sits here only, never on the page as well */
 /** A blank system's first turn; one inside an app has nothing to connect (sc-blank-overview-app) */
-export const blankTurn = (name: string, inApp = false): ChatMessage => ({
+/** `unread`: the app's code holds a look Declar can't read, so an empty system says why it is (sc-blank-overview-unread) */
+export const blankTurn = (name: string, inApp = false, unread?: { config?: string }): ChatMessage => ({
   role: 'assistant',
-  text: `${name} is empty. Tell me the look you want and I’ll draft it as one change, or start another way.`,
+  text: `${unread ? unread.config ? `I can’t read ${name}’s colors yet: they’re in its Tailwind classes or in ${unread.config}.` : `I found no colors, sizes or fonts I can read in ${name}. I read CSS variables and tokens files.` : `${name} is empty.`} Tell me the look you want and I’ll draft it as one change, or start another way.`,
   next: [{ icon: 'images', label: 'Start from references', action: 'references' }, { icon: 'plus', label: 'Add tokens', action: 'add-token:color' }, ...(inApp ? [] : [{ icon: 'app-window', label: 'Connect to an app', action: 'connect-app' }])]
 })
 export const noStartLine = 'Declar couldn’t start keeping versions in this folder.'

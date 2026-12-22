@@ -6,6 +6,7 @@ import type { Repo } from '../shared/workspace.ts'
 import { declaredOf, fontsOf, readStandard, type Standard } from '../shared/standard.ts'
 import { sources, styles } from './adopt.ts'
 import { resolveIn } from './loaded.ts'
+import { tailwind3 } from './tailwind.ts'
 import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
 import { colorRolesDraft, type ColorQuestion, type CleanupInput } from '../shared/color-roles.ts'
 import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
@@ -196,8 +197,10 @@ export function handWrittenOf(repo: Repo) {
 }
 
 /** D124: the code writes its styles by hand when a color is typed out, a pixel text size is used, or a button look is copied,
- *  3 times or more (the rule a color or size used once or twice stays as written) */
+ *  3 times or more (the rule a color or size used once or twice stays as written). Never for Tailwind 3: its names are in
+ *  tailwind.config, where Declar doesn't write */
 export function writesByHand(repo: Repo) {
+  if (tailwind3(repo, styles(repo))) return false
   const read = handWrittenOf(repo)
   return read.literals.some(l => l.uses >= 3) || read.textSizes.some(z => z.uses >= 3) || read.buttons.copies.length > 0
 }
@@ -212,8 +215,12 @@ export function stylesheetOf(repo: Repo, files: { path: string; text: string }[]
   return css.find(f => f.path === named) ?? css.find(f => /@theme\s+inline/.test(f.text)) ?? css.find(f => /:root\s*\{/.test(f.text))
 }
 
+export const noNames = 'This app uses Tailwind 3. The names Declar adds need Tailwind 4, so these colors would disappear from your screens. Nothing was changed.'
 /** "Make tokens from them" (sc-std-change): the agent's role names as one change, or that change revised (same id) */
 export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string } & CleanupInput, author: string, calls?: string[]) {
+  // A class can only read a name Tailwind knows. Tailwind 3 skips the @theme lines this adds, so every color given a name would
+  // stop showing (22 Dec, built with 3.4.19: ten classes, no rule for any of them)
+  if ((input.names.length || input.typed?.length || input.sizes?.length || input.merge?.length) && tailwind3(repo, styles(repo))) throw new Error(noNames)
   const files = sources(repo)
   const read = standardOf(repo)
   const colors = read.parts.find(p => p.part === 'Color')!.groups.flatMap(g => g.values)

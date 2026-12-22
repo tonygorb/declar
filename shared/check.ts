@@ -332,6 +332,7 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   // variables from somewhere Check doesn't see (a tokens file generated at build or run time).
   const runtime = keys.some(key => used.has(cssName(key)) && !defs.has(cssName(key)))
   // The token's own CSS variable where the import recorded one (figma/sds: --sds-typography-scale-03), else Declar's
+  const bareIn = new Map(sources.filter(source => /\.css$/.test(source.path)).flatMap(({ text }) => [...text.matchAll(/(--[\w-]+)\s*:\s*(?:(-?[\d.]+(?:deg)?\s+[\d.]+%\s+[\d.]+%)|\d{1,3}[\s,]+\d{1,3}[\s,]+\d{1,3})\s*(?:\/[^;}]*)?[;}]/g)].map(m => [m[1], m[2] ? 'hsl' : 'rgb'] as const)))
   const variable = (key: string) => { const code = system.tokens[key].extensions?.['org.declar.code'] as { variable?: unknown } | undefined; return typeof code?.variable === 'string' && /^--[A-Za-z0-9_-]+$/.test(code.variable) ? code.variable : cssName(key) }
   const available = (key: string) => runtime || defs.has(cssName(key)) || used.has(cssName(key)) || defs.has(variable(key)) || used.has(variable(key))
   // Tokens other tokens point at (a palette's steps) come first, then the ones the code reads most
@@ -400,6 +401,9 @@ export function check(system: System, sources: Source[], options: { level?: 'AA'
   // The token as the code reads it: its own CSS variable where the import recorded one (--sds-typography-scale-03), else
   // Declar's; a plain number (Figma's unitless px) is multiplied into px
   function codeUse(key: string) {
+    // A variable that holds a bare "0 0% 9%" or "59 130 246" is a color only inside hsl() or rgb()
+    const fn = system.tokens[key].type === 'color' ? bareIn.get(variable(key)) : undefined
+    if (fn) return fn + '(var(' + variable(key) + '))'
     if (variable(key) !== cssName(key)) return 'var(' + variable(key) + ')'
     return system.tokens[key].type === 'number' ? 'calc(var(' + cssName(key) + ') * 1px)' : 'var(' + cssName(key) + ')'
   }

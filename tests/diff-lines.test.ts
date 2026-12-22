@@ -33,3 +33,14 @@ test('edits that aren’t in the file’s order keep their order and still get t
   assert.deepEqual(diffLines(mixed), [inOrder[3], inOrder[0], inOrder[4], inOrder[2], inOrder[1]])
   assert.equal(diffLines(mixed)[2].find(l => l.mark === '+')?.b, 16)
 })
+
+// 22 Dec, Scira: three neighboring colors changed, and the page read 449, 450, 449, 450
+test('unchanged lines around edits show once each, in the file’s order', async () => {
+  const { nearby } = await import('../src/app/diff-lines.ts')
+  const edit = (line: number, before = 'x') => ({ line, before }), at = (a: number, b: number) => ({ above: { a }, below: { a: b } })
+  assert.deepEqual(nearby([edit(449), edit(450), edit(451)], [at(448, 450), at(449, 451), at(450, 452)]), [{ above: { a: 448 } }, {}, { below: { a: 452 } }])
+  // One line between two edits shows once; two lines both show; an edit of two lines ends at its last
+  assert.deepEqual(nearby([edit(5), edit(7)], [at(4, 6), at(6, 8)]), [at(4, 6), { below: { a: 8 } }])
+  assert.deepEqual(nearby([edit(5, 'x\ny'), edit(9)], [at(4, 7), at(8, 10)]), [at(4, 7), at(8, 10)])
+  assert.deepEqual(nearby([edit(1)], [undefined]), [{}])
+})

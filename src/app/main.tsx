@@ -744,7 +744,7 @@ function App() {
       // With the conversation folded away, the change's open question shows on its page, above Apply (D055)
       const inline = (id: string) => { const open = folded ? conversation.list.flatMap(t => t.messages).find(m => m.question?.proposal === id && !m.question.answer)?.question : undefined; return open && <QuestionCard workspace={workspace} question={open} onAnswer={answerQuestion} /> }
       // A new conversation is never blank (D086): Declar's line and up to three next steps, for a system that has something in it
-      const first = isPublic ? opening : blank ? blankTurn(workspace.system.name || workspace.repo.name, homeInfo?.standalone === false) : workspace.initialized && !blank && !lib ? opener({
+      const first = isPublic ? opening : blank ? blankTurn(workspace.system.name || workspace.repo.name, homeInfo?.standalone === false, homeInfo?.unread) : workspace.initialized && !blank && !lib ? opener({
         name: workspace.system.name || workspace.repo.name, version: version(workspace),
         pending: workspace.proposals.filter(item => item.status === 'pending').map(item => ({ id: item.id, title: item.title })),
         findings: (checker.run?.findings ?? []).filter(f => f.action && !checker.pendingFix(f)).map(f => ({ id: f.id, label: chipOf(f) })),
@@ -837,7 +837,7 @@ function App() {
       else if (area === 'overview' && blank) page = <>{bar}
         <div className="body"><EngineBanner provider={profile.provider} connections={isPublic ? undefined : connections} onSwitch={setProvider} onSignIn={tool => void signIn(tool).then(loadConnections)} /></div>
         <div className="bs"><div className="bs-v" aria-hidden="true"><i className="sw" /><i>Aa</i><i className="co" /></div>
-          <h2>{(workspace.system.name || workspace.repo.name) + ' is empty'}</h2><p>Describe the look in the conversation and Declar drafts every area as one change.</p></div>
+          <h2>{(workspace.system.name || workspace.repo.name) + ' is empty'}</h2><p>{homeInfo?.unread ? 'Declar can’t read its styles yet. ' : ''}Describe the look in the conversation and Declar drafts every area as one change.</p></div>
         <FloatBar checks="No findings" /></>
       else if (area === 'overview') page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} rename={isPublic || !workspace.initialized ? undefined : name => api.saveSettings(workspace.repo.id, { name }).then(() => { void refresh(); void loadProjects() }, e => toast((e as Error).message))} line={homeLine(homeInfo, version(workspace)) ?? factsLine(workspace, isPublic)}
         acts={<><button className="d-btn quiet" disabled={!workspace.initialized || conversation.busy} title={conversation.busy ? busyNote : undefined} onClick={askCheck}><Icon name="list-checks" size={14} />Check</button><button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button></>} />

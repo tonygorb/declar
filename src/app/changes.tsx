@@ -13,6 +13,7 @@ import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/
 import type { System } from '../../shared/system.ts'
 import { request } from '../api.ts'
 import { diffRows } from './check.tsx'
+import { nearby, type Around } from './diff-lines.ts'
 import { lineCount } from './diff-lines.ts'
 import { Icon } from './icons.tsx'
 import { areaOf, authorName, plural, version, writesNote, wroteNote } from './model.ts'
@@ -27,7 +28,7 @@ import type { PublishPreview } from '../../server/publish.ts'
 
 const scope = (id: string) => '/api/workspace/' + id
 type Line = { a: number; b: number; text: string }
-type Context = { above?: Line; below?: Line }
+type Context = Around<Line>
 export const changesApi = {
   undo: (repo: string, id: string) => request<Workspace>(scope(repo) + '/undo', { id }),
   /** D132: Save as a rule, Not now, and the saved card's Undo */
@@ -165,10 +166,11 @@ export function ChangeRows({ workspace, proposal, applied, whole = proposal }: {
 }
 function rowDetail(workspace: Workspace, proposal: Proposal, change: Change, row: Row, applied: boolean, around?: Context[]): ReactNode {
   if (change.kind === 'code') {
-    const edits = change.value?.edits ?? []
+    const all = change.value?.edits ?? [], order = all.map((_, i) => i).sort((x, y) => all[x].line - all[y].line), edits = order.map(i => all[i])
+    const near = nearby(edits, order.map(i => around?.[i]))
     const context = (line: Line | undefined, key: string) => line && <div className="dl" key={key}><span className="no">{line.a}</span><span className="no">{line.b}</span><span className="mk" /><DiffCode text={line.text} path={change.id} /></div>
     const rows = diffRows(edits, change.id)
-    return <div className="dblk">{edits.flatMap((_, i) => [context(around?.[i]?.above, 'a' + i), ...rows[i], context(around?.[i]?.below, 'b' + i)])}</div>
+    return <div className="dblk">{edits.flatMap((_, i) => [context(near[i].above, 'a' + i), ...rows[i], context(near[i].below, 'b' + i)])}</div>
   }
   // Each text field that changed, old then new, as the diff's −/+ lines (recheck-271c2d1, 2: a source or description edit showed
   // empty lines); a new or removed entry shows its fields on one side only

@@ -163,3 +163,37 @@ test('answering a colors change folded into another draft keeps what that draft 
   store.decideProposal(repo, first.id, 'apply')
   assert.ok(store.readSystem(repo).system.guidelines.note)
 })
+
+// 22 Dec, on a real shadcn app: @theme inline means nothing to Tailwind 3, so the ten classes a cleanup renamed had no rule at all
+test('an app on Tailwind 3 is never given names its classes can’t read, by Declar or by an outside agent', async () => {
+  const { writesByHand } = await import('../server/standard.ts')
+  const make = (name: string, files: Record<string, string>) => {
+    const path = join(root, name)
+    for (const [file, text] of Object.entries(files)) { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), text) }
+    execFileSync('git', ['init', '-b', 'main'], { cwd: path })
+    const repo = store.getRepo(path)
+    store.initSystem(repo, { mode: 'blank' })
+    return repo
+  }
+  const typed = 'export default () => <><i className="bg-[#24A0ED]" /><i className="bg-[#24A0ED]" /><i className="bg-[#24A0ED]" /></>\n'
+  const root3 = ':root {\n  --background: 0 0% 100%;\n}\n'
+  const cleanup = { colors: [], typed: [{ value: '#24A0ED', name: 'brand', uses: 'buttons' }], sizes: [], questions: [], copies: [], component: [] }
+  const three = {
+    says: make('three-says', { 'app/globals.css': '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' + root3, 'app/page.tsx': typed }),
+    asks: make('three-asks', { 'app/globals.css': '@tailwind utilities;\n' + root3, 'app/page.tsx': typed, 'package.json': '{"devDependencies":{"tailwindcss":"^3.4.17"}}' })
+  }
+  for (const repo of Object.values(three)) {
+    assert.equal(writesByHand(repo), false)
+    for (const context of [{ author: 'Declar' }, { author: 'Codex', origin: { kind: 'agent' as const, agent: 'Codex', calls: [] } }]) {
+      assert.throws(() => systemTool(repo, 'make_cleanup', cleanup, context), context.origin ? /only for Declar’s own agent/ : /This app uses Tailwind 3\./)
+      assert.throws(() => systemTool(repo, 'make_color_tokens', { names: [{ value: 'white', name: 'surface' }], questions: [] }, context), /This app uses Tailwind 3\./)
+    }
+    assert.equal(store.workspace(repo).proposals.length, 0)
+    assert.equal(readFileSync(join(repo.path, 'app/page.tsx'), 'utf8'), typed)
+  }
+  // Tailwind 4 also takes a lone @tailwind utilities
+  const four = make('four', { 'app/globals.css': '@tailwind utilities;\n' + root3, 'app/page.tsx': typed, 'package.json': '{"devDependencies":{"tailwindcss":"^4.1.0"}}' })
+  assert.equal(writesByHand(four), true)
+  systemTool(four, 'make_cleanup', cleanup, { author: 'Declar' })
+  assert.equal(store.workspace(four).proposals.length, 1)
+})
