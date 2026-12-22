@@ -5,9 +5,9 @@ import { join } from 'node:path'
 import type { Repo } from '../shared/workspace.ts'
 import { declaredOf, fontsOf, readStandard, type Standard } from '../shared/standard.ts'
 import { sources } from './adopt.ts'
-import { draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
+import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
 import { colorRolesDraft, type ColorQuestion, type CleanupInput } from '../shared/color-roles.ts'
-import { colorLike } from '../shared/css-writeback.ts'
+import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
 import { resolveToken } from '../shared/system.ts'
 import { copiesOf, measureMess, placesOf, type Place } from '../shared/mess.ts'
 
@@ -178,7 +178,11 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
     const roles = new Set((was.origin.roles as { name: string }[]).map(role => role.name))
     const fresh = new Set(draft.changes.map(change => change.kind + ':' + (change as { id?: string }).id))
     const held = was.changes.filter(change => change.kind !== 'code' && !(change.kind === 'token' && roles.has(change.id)) && !fresh.has(change.kind + ':' + (change as { id?: string }).id))
-    return reviseProposal(repo, input.id, held.length ? { ...draft, title: was.title, changes: [...draft.changes, ...held] } : draft, full)
+    // A role that names the same color keeps the value a follow-up gave it: answering a question put the teal back to orange (review, 22 Dec)
+    const said = new Map(was.origin.roles.map(role => [role.name, role.value])), given = new Map<string, unknown>()
+    for (const change of was.changes) if (change.kind === 'token' && change.value && said.has(change.id) && said.get(change.id) === origin.roles.find(role => role.name === change.id)?.value) given.set(change.id, change.value)
+    const changes = syncAddedLines(files, draft.changes.map(change => change.kind === 'token' && given.has(change.id) ? { ...change, value: given.get(change.id) } as typeof change : change), system.modes ?? [], new Set(given.keys()), resolver(system, [...draft.changes.filter(change => !given.has(change.id)), ...was.changes.filter(change => change.kind === 'token')]))
+    return reviseProposal(repo, input.id, { ...draft, ...(held.length ? { title: was.title } : {}), changes: [...changes, ...held] }, full)
   }
   return draftProposal(repo, draft, author, revision, full)
 }

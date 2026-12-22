@@ -128,6 +128,8 @@ export async function heldPort(repo: Repo, error: string): Promise<{ url: string
 /** Starts the app; when another project holds its port, starts it on a free one, as PORT asks (Next, Remix, Nuxt and most dev servers read it) */
 export const startOwn = (repo: Repo, dev: DevScript, signal: AbortSignal) => startApp(repo, dev, signal).catch(async (error: Error) => {
   const held = await heldPort(repo, error.message)
+  // Stop pressed while Declar looked at who holds the port
+  if (signal.aborted) throw error
   if (held && 'free' in held) return startApp(repo, dev, signal, undefined, { PORT: String(held.free) })
   throw error
 })

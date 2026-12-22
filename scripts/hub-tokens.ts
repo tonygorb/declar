@@ -1,5 +1,5 @@
 // Prints Declar's own interface tokens, read from the design's system/tokens.css, as one DTCG resolver document.
-// Usage: node scripts/hub-tokens.ts ~/Projects/design/system/tokens.css > declar-tokens.json
+// Usage: node scripts/hub-tokens.ts path/to/tokens.css > declar-tokens.json
 // Then import the file in Declar (Import, or drop it on the composer) and review it as one change.
 import { readFileSync } from 'node:fs'
 import { cssToResolver } from '../shared/css-tokens.ts'

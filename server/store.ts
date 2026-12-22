@@ -11,7 +11,7 @@ import { defaultProfile, initialOf, projectMarks, providers, versionOf, type Mar
 import { formatLike } from './format.ts'
 import { summary as editSummary, valueToText } from '../shared/edits.ts'
 import { describe, revertDraft, summaryText } from '../shared/changes.ts'
-import { syncAddedLines, writeBack, type Resolve } from '../shared/css-writeback.ts'
+import { mergeLineEdits, syncAddedLines, writeBack, type Resolve } from '../shared/css-writeback.ts'
 import { devScripts } from './capture.ts'
 
 export const dataPath = resolve(process.env.DECLAR_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'declar'))
@@ -663,8 +663,8 @@ export function addToDraft(draft: Proposal, newer: Proposal, keepTitle = false):
     fresh.delete(key(change))
     const next = newer.changes[j]
     if (change.kind === 'code' && next.kind === 'code' && change.value && next.value) {
-      const lines = new Set(next.value.edits.map(edit => edit.line))
-      changes.push({ kind: 'code', id: change.id, value: { edits: [...change.value.edits.filter(edit => !lines.has(edit.line)), ...next.value.edits].sort((a, b) => a.line - b.line) } })
+      const held = new Map(change.value.edits.map(edit => [edit.line, edit])), lines = new Set(next.value.edits.map(edit => edit.line))
+      changes.push({ kind: 'code', id: change.id, value: { edits: [...change.value.edits.filter(edit => !lines.has(edit.line)), ...next.value.edits.map(edit => { const was = held.get(edit.line); return was ? mergeLineEdits(was, edit) : edit })].sort((a, b) => a.line - b.line) } })
     } else changes.push(next)
     before.push(newer.before[j])
     // A file both takes edit says nothing of its own: its lines follow the tokens and files named around it
@@ -679,7 +679,7 @@ export function addToDraft(draft: Proposal, newer: Proposal, keepTitle = false):
   const files = new Map<string, NonNullable<Proposal['writeBack']>[number]>()
   for (const file of [...(draft.writeBack ?? []), ...(newer.writeBack ?? [])]) {
     const was = files.get(file.path)
-    files.set(file.path, was ? { path: file.path, rows: [...was.rows.filter(row => !file.rows.some(other => other.line === row.line && other.mode === row.mode)), ...file.rows].sort((a, b) => a.line - b.line), left: [...was.left.filter(row => !file.left.some(other => other.line === row.line)), ...file.left] } : file)
+    files.set(file.path, was ? { path: file.path, rows: [...was.rows.filter(row => !file.rows.some(other => other.line === row.line && other.mode === row.mode && other.variable === row.variable)), ...file.rows].sort((a, b) => a.line - b.line), left: [...was.left.filter(row => !file.left.some(other => other.line === row.line)), ...file.left] } : file)
   }
   const whole = !missed && !removed.length
   return {

@@ -19,11 +19,44 @@ function themeOf(selector: string) {
   return named ? named[0].toUpperCase() + named.slice(1) : undefined
 }
 
+/** The line of a place in a text. Counted from the start each time, a Primer-size stylesheet took eight seconds */
+function lineFinder(text: string) {
+  const starts = [0]
+  for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) starts.push(at + 1)
+  return (index: number) => {
+    let low = 0, high = starts.length - 1
+    while (low < high) { const mid = (low + high + 1) >> 1; if (starts[mid] <= index) low = mid; else high = mid - 1 }
+    return low + 1
+  }
+}
+/** The mode a block sets, from the rules around it: a theme selector, a prefers-color-scheme block or the bare :root */
+function modeOfBlock(stack: string[], first: string) {
+  const selector = stack[stack.length - 1]
+  if (!selector || selector.startsWith('@')) return undefined
+  const media = stack.slice(0, -1).find(rule => rule.startsWith('@media'))
+  const scheme = media && /prefers-color-scheme:\s*(dark|light)/.exec(media)?.[1]
+  return scheme ? (isRoot(selector) ? scheme[0].toUpperCase() + scheme.slice(1) : undefined) : media ? undefined : themeOf(selector) ?? (isRoot(selector) ? first : undefined)
+}
+/** The mode of the block a line is in, whatever the line itself says (.dark may end with color-scheme: dark) */
+function modeAtLine(css: string, first: string) {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, match => match.replace(/[^\n]/g, ' ')), lineAt = lineFinder(text)
+  const blocks: { from: number; to: number; mode?: string }[] = [], stack: { rule: string; from: number }[] = []
+  let start = 0
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === '{') { stack.push({ rule: text.slice(start, i).trim(), from: lineAt(i) }); start = i + 1 }
+    else if (c === '}') { const mode = modeOfBlock(stack.map(item => item.rule), first), open = stack.pop(); if (open) blocks.push({ from: open.from, to: lineAt(i), mode }); start = i + 1 }
+    else if (c === ';') start = i + 1
+  }
+  // Inner blocks close first, so the first one that holds the line is the nearest
+  return (line: number) => blocks.find(block => line >= block.from && line <= block.to)?.mode
+}
+
 /** Every custom property a stylesheet declares on :root, a theme selector or a prefers-color-scheme block, in file order. The
  *  bare :root is the system's first mode (cssToResolver reads it the same way). Comments are blanked so lines keep their numbers. */
 export function declarations(css: string, first: string): Declaration[] {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, match => match.replace(/[^\n]/g, ' '))
-  const lineAt = (index: number) => text.slice(0, index).split('\n').length
+  const lineAt = lineFinder(text)
   const lines = css.split(/\r?\n/)
   const out: Declaration[] = []
   const stack: string[] = []
@@ -39,9 +72,7 @@ export function declarations(css: string, first: string): Declaration[] {
     if (!selector || selector.startsWith('@')) continue
     const match = /^(\s*)(--[\w-]+)\s*:\s*([\s\S]+?)\s*$/.exec(piece)
     if (!match) continue
-    const media = stack.slice(0, -1).find(rule => rule.startsWith('@media'))
-    const scheme = media && /prefers-color-scheme:\s*(dark|light)/.exec(media)?.[1]
-    const mode = scheme ? (isRoot(selector) ? scheme[0].toUpperCase() + scheme.slice(1) : undefined) : media ? undefined : themeOf(selector) ?? (isRoot(selector) ? first : undefined)
+    const mode = modeOfBlock(stack, first)
     if (!mode) continue
     const at = start - 1 - piece.length + match[1].length
     const line = lineAt(at)
@@ -102,6 +133,8 @@ export function colorLike(old: string, color: DtcgColor): string | undefined {
     const [r, g, b] = [rgb.r, rgb.g, rgb.b].map(c => String(Math.round(c * 255)))
     return fn + '(' + (commas ? [r, g, b].join(', ') : [r, g, b].join(' ')) + tail + ')'
   }
+  // A bare RGB triple ("255 102 0", read through the stylesheet's own rgb(var(--x))) stays one
+  if (notation(old) === 'rgb') return [rgb.r, rgb.g, rgb.b].map(c => String(Math.round(c * 255))).join(commas ? ', ' : ' ') + (alpha < 1 && !commas ? ' / ' + trim(alpha, 3) : '')
   // A bare HSL triple ("0 0% 98%", read through the stylesheet's own hsl(var(--x))) stays a bare triple
   if (!fn && /^-?[\d.]+(deg)?\s+[\d.]+%\s+[\d.]+%(\s*\/\s*[\d.]+%?)?$/.test(old.trim())) {
     const hsl = hslOf(color)
@@ -111,28 +144,49 @@ export function colorLike(old: string, color: DtcgColor): string | undefined {
   return undefined
 }
 
-/** How a line writes its value: a bare triple ("0 0% 98%") is no color by itself, so it never stands in for a whole one */
-const notation = (value: string) => /^(var|calc|min|max|clamp)\(/.test(value.trim()) ? undefined : /^-?[\d.]+(deg)?\s+[\d.]+%\s+[\d.]+%/.test(value.trim()) ? 'triple' : 'whole'
+/** How a line writes its value: bare numbers ("0 0% 98%", "255 102 0") are no color by themselves, so they never stand in for a
+ *  whole one, nor one kind for another. Numbers of a kind Declar can't tell (an oklch triple) are left as they are */
+function notation(value: string) {
+  const text = value.trim()
+  if (/^(var|calc|min|max|clamp)\(/.test(text)) return undefined
+  if (/^-?[\d.]+(deg)?\s+[\d.]+%\s+[\d.]+%/.test(text)) return 'hsl'
+  if (/^\d{1,3}(\s*,\s*|\s+)\d{1,3}(\s*,\s*|\s+)\d{1,3}(\s*\/\s*[\d.]+%?)?$/.test(text)) return 'rgb'
+  return /^-?[\d.]+%?(\s*,\s*|\s+)-?[\d.]+%?(\s*,\s*|\s+)-?[\d.]/.test(text) ? 'bare' : 'whole'
+}
 /** What a token comes to in a mode with the change applied, following the tokens it points at */
 export type Resolve = (key: string, mode?: string) => unknown
 /** A token's value in a mode, as the line should read it; undefined when it can't be written in that line's notation */
-function written(old: string, token: Token, value: unknown, declared: (name: string) => string | undefined = () => undefined, resolve?: (key: string) => unknown): string | undefined {
+function written(line: string, token: Token, value: unknown, declared: (name: string, anyMode?: boolean) => string | undefined = () => undefined, resolve?: (key: string) => unknown): string | undefined {
+  // A line that reads a variable writes as the variable it ends at does: --ring: var(--primary) over a bare triple is read inside
+  // hsl(), where a whole color is no color (review, 22 Dec)
+  const reads = /^var\(/.test(line.trim())
+  const end = (text: string) => { let at: string | undefined = text; for (let i = 0; i < 12 && at !== undefined; i++) { const name: string | undefined = /^var\(\s*(--[\w-]+)/.exec(at.trim())?.[1]; if (!name) return at; at = declared(name) ?? declared(name, true) } return undefined }
+  const old = reads ? end(line) ?? '#ffffff' : line
   if (typeof value === 'string' && /^\{[^}]+\}$/.test(value)) {
     const name = cssName(value.slice(1, -1)), target = declared(name)
     // A token pointed at another reads its variable, also where the line held a value of its own, when both are written the same
     // way (a whole color, or a bare triple); before, the ring stayed as it was while the draft said it follows primary (test round 9, Priya)
-    if (target !== undefined && (/^var\(/.test(old.trim()) || notation(old) !== undefined && notation(target) === notation(old))) return 'var(' + name + ')'
-    if (/^var\(/.test(old.trim()) && !resolve) return 'var(' + name + ')'
+    const reached = target === undefined ? undefined : end(target)
+    if (reached !== undefined && notation(old) !== undefined && notation(reached) === notation(old)) return 'var(' + name + ')'
+    if (reads && !resolve) return 'var(' + name + ')'
     // The token it points at isn't in the stylesheet (a palette color of a Library system): the line gets the color itself. It was
     // left as it was, so an applied deep blue stayed orange in the app while Declar said it shows it now (test round 9, Elif)
-    const end = resolve?.(value.slice(1, -1))
-    return end === undefined || typeof end === 'string' ? undefined : written(/^var\(/.test(old.trim()) ? '#ffffff' : old, token, end)
+    const comes = resolve?.(value.slice(1, -1))
+    return comes === undefined || typeof comes === 'string' ? undefined : written(old, token, comes)
   }
-  if (/^var\(/.test(old.trim())) return undefined
   if (token.type === 'color' && value && typeof value === 'object') return colorLike(old, value as DtcgColor)
   if (token.type === 'dimension' && value && typeof value === 'object' && 'value' in value) { const v = value as { value: number; unit: string }; return trim(v.value, 4) + v.unit }
   if ((token.type === 'number' || token.type === 'fontWeight') && typeof value === 'number') return String(value)
   return undefined
+}
+
+/** A stylesheet's declarations by name and mode, and the value the browser uses for one; `anyMode`: any mode's, for how it is written */
+function finder(all: Declaration[]) {
+  const byMode = new Map<string, Declaration[]>(), byName = new Map<string, Declaration[]>()
+  const put = (map: Map<string, Declaration[]>, key: string, d: Declaration) => { const list = map.get(key); if (list) list.push(d); else map.set(key, [d]) }
+  for (const d of all) { put(byMode, d.name + '\n' + d.mode, d); put(byName, d.name, d) }
+  const of = (name: string, mode: string) => byMode.get(name + '\n' + mode)
+  return { of, value: (mode: string) => (name: string, anyMode?: boolean) => { const own = anyMode ? byName.get(name) : of(name, mode); return own?.length ? winner(own).win.value : undefined } }
 }
 
 /** The stylesheet edits that carry a change's token values into the app (D117). `files` are the stylesheets Import from code reads;
@@ -144,6 +198,7 @@ export function writeBack(files: { path: string; text: string }[], changes: Chan
   const code: Change[] = [], report: WriteBack[] = []
   for (const file of files) {
     const all = declarations(file.text, first)
+    const lookup = finder(all)
     const rows: WriteRow[] = [], left: WriteBack['left'] = []
     const edits = new Map<number, { before: string; after: string }>()
     changes.forEach((change, i) => {
@@ -153,10 +208,10 @@ export function writeBack(files: { path: string; text: string }[], changes: Chan
       for (const mode of shown) {
         const a = valueIn(was, mode === first ? undefined : mode), b = valueIn(now, mode === first ? undefined : mode)
         if (JSON.stringify(a) === JSON.stringify(b)) continue
-        const mine = all.filter(d => d.name === name && d.mode === mode)
-        if (!mine.length) continue
+        const mine = lookup.of(name, mode)
+        if (!mine?.length) continue
         const { win, rest } = winner(mine)
-        const value = written(win.value, now, b, target => { const own = all.filter(d => d.name === target && d.mode === mode); return own.length ? winner(own).win.value : undefined }, resolve && (key => resolve(key, mode === first ? undefined : mode)))
+        const value = written(win.value, now, b, lookup.value(mode), resolve && (key => resolve(key, mode === first ? undefined : mode)))
         if (value === undefined) continue
         const line = edits.get(win.line)?.after ?? win.text
         const after = line.replace(win.value, value)
@@ -183,19 +238,42 @@ export function syncAddedLines(files: { path: string; text: string }[], changes:
   return changes.map(change => {
     const file = change.kind === 'code' && change.value ? files.find(f => f.path === change.id) : undefined
     if (change.kind !== 'code' || !change.value || !file) return change
-    const all = declarations(file.text, first)
+    const lookup = finder(declarations(file.text, first)), modeAt = modeAtLine(file.text, first)
     const edits = change.value.edits.map(edit => {
-      const was = new Set(edit.before.split('\n')), at = all.find(d => d.line === edit.line)
-      const mode = at?.mode ?? first
+      const was = new Set(edit.before.split('\n'))
+      const mode = modeAt(edit.line) ?? first
       const after = edit.after.split('\n').map(line => {
         const found = was.has(line) ? null : /^(\s*)(--[\w-]+)(\s*:\s*)([^;]+)(;.*)$/.exec(line)
         const token = found && tokens.get(found[2])
         if (!found || !token || /^(var|calc|min|max|clamp)\(/.test(found[4].trim())) return line
-        const value = written(found[4], token, valueIn(token, mode === first ? undefined : mode), name => all.find(d => d.name === name && d.mode === mode)?.value, resolve && (key => resolve(key, mode === first ? undefined : mode)))
+        const value = written(found[4], token, valueIn(token, mode === first ? undefined : mode), lookup.value(mode), resolve && (key => resolve(key, mode === first ? undefined : mode)))
         return value === undefined ? line : found[1] + found[2] + found[3] + value + found[5]
       }).join('\n')
       return after === edit.after ? edit : { ...edit, after }
     })
     return { ...change, value: { ...change.value, edits } }
   })
+}
+
+/** Two edits of one line, as one: the lines each adds beside it, and in the line itself the words each changed. The newer wins where
+ *  both say something about the same variable or word. Kept whole, the newer dropped the variables the older added on that line,
+ *  whose classes then had no color (review, 22 Dec: "make orange a token and tighten the corners") */
+export function mergeLineEdits(older: { line: number; before: string; after: string }, newer: { line: number; before: string; after: string }) {
+  if (older.before !== newer.before) return newer
+  const nameOf = (line: string) => /^\s*([\w-]+)\s*:/.exec(line)?.[1]
+  const split = (after: string) => {
+    const lines = after.split('\n')
+    let at = lines.indexOf(older.before)
+    if (at < 0) { const name = nameOf(older.before); at = name ? lines.findIndex(line => nameOf(line) === name) : lines.length === 1 ? 0 : -1 }
+    return at < 0 ? undefined : { above: lines.slice(0, at), line: lines[at], below: lines.slice(at + 1) }
+  }
+  const a = older.before.includes('\n') ? undefined : split(older.after), b = split(newer.after)
+  if (!a || !b) return newer
+  const words = (line: string) => line.split(/(\s+|["'`;])/)
+  const [was, x, y] = [words(older.before), words(a.line), words(b.line)]
+  const line = a.line === older.before ? b.line : b.line === older.before ? a.line
+    : x.length === was.length && y.length === was.length ? y.map((word, i) => word === was[i] ? x[i] : word).join('') : b.line
+  const said = new Set([...b.above, ...b.below].map(text => nameOf(text) ?? text))
+  const keep = (lines: string[]) => lines.filter(text => !said.has(nameOf(text) ?? text))
+  return { ...newer, after: [...keep(a.above), ...b.above, line, ...keep(a.below), ...b.below].join('\n') }
 }

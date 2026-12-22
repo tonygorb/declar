@@ -361,14 +361,15 @@ export function importRun(repo: Repo) {
   // Declar closed in the middle of a capture: nothing finishes it, and Screens said "Finding your pages" for good, over the
   // screens there were (test round 9, Vera). It ends as a capture that failed does. Another Declar's (its agents' tools read
   // the same run) is left alone while that one is open
-  if ((run.status === 'capturing' || run.status === 'starting') && !active.has(repo.id) && !alive(run.pid)) {
+  if ((run.status === 'capturing' || run.status === 'starting') && !active.has(repo.id) && !alive(repo, run.pid)) {
     for (const item of run.captures) if (item.status === 'capturing' || item.status === 'waiting') { item.status = 'failed'; item.error = 'Declar closed before it finished' }
     run.steps.push({ text: 'Stopped', value: 'Declar closed before it finished', bad: true })
     return finish(repo, run, 'stopped')
   }
   return run
 }
-const alive = (pid?: number) => { if (!pid) return false; try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' } }
+// A number the Mac gave to another program since: a capture writes its run at least once in twenty minutes
+const alive = (repo: Repo, pid?: number) => { if (!pid || pid === process.pid) return false; try { if (Date.now() - statSync(join(dataPath, 'workspaces', repo.id, runFile)).mtimeMs > 20 * 60_000) return false } catch { return false } try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' } }
 const save = (repo: Repo, run: ImportRun) => { if (active.has(repo.id)) run.pid = process.pid; else delete run.pid; writeData(repo, runFile, run); return run }
 /** D124: the cleanup after the import, due once Check has run and started when Declar's agent takes it */
 export function markCleanup(repo: Repo, cleanup: NonNullable<ImportRun['cleanup']>) { const run = importRun(repo); if (run) save(repo, { ...run, cleanup }) }
