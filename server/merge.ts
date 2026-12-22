@@ -50,12 +50,17 @@ function draftOf(app: Repo, incoming: System, origin: MoveOrigin, appName: strin
     const list = edits.get(change.id) ?? []
     for (const edit of change.value.edits) {
       const same = list.find(item => item.line === edit.line)
+      if (!same) list.push({ ...edit })
       // The agent's edit is the whole line as it should read, every rename on it included
-      if (same) same.after = 'agent' in change ? edit.after : renameAll(same.after, edit.before, edit.after)
-      else list.push({ ...edit })
+      else if ('agent' in change) same.after = edit.after
     }
     edits.set(change.id, list.sort((a, b) => a.line - b.line))
   }
+  // Every rename a line holds, all at once and by its own name: one after the other, only the line's first variable was looked at, and
+  // the second kept a name nothing sets any more (22 Dec: a page lost its background)
+  const names = new Map(using.map(pair => [cssName(pair.app), cssName(pair.incoming)]))
+  const byAgent = new Map(using.flatMap(pair => (pair.agentEdits ?? []).flatMap(file => file.edits.map(edit => [file.path + ':' + edit.line, edit.after] as const))))
+  for (const [id, list] of edits) for (const edit of list) edit.after = (byAgent.get(id + ':' + edit.line) ?? edit.before).replace(/--[\w-]+/g, name => names.get(name) ?? name)
   const drafted = [...byKey.values(), ...[...edits].map(([id, list]) => ({ kind: 'code' as const, id, value: { edits: list } }))] as Change[]
   // Use the incoming one's brings its value with its name (D077), into the stylesheet too: the renamed line kept the app's old value,
   // so the record said Primer's green and the app stayed black (test round 9, Kai and Ines)
@@ -82,12 +87,6 @@ function draftOf(app: Repo, incoming: System, origin: MoveOrigin, appName: strin
     changes
   }
 }
-/** A line two renames both touch: the second rename applied to what the first made. */
-function renameAll(line: string, before: string, after: string) {
-  const [, from] = before.match(/(--[\w-]+)/) ?? [], [, to] = after.match(/(--[\w-]+)/) ?? []
-  return from && to ? line.replaceAll(from, to) : line
-}
-
 /** Drafts the move-in change in the app's project. Every pair starts on Keep the app's (D077). */
 export function draftMoveIn(app: Repo, incoming: System, from: string, source: MoveSource) {
   const base = appTokens(app)

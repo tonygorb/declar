@@ -150,3 +150,30 @@ test('Light and Dark on one line: a follow-up gives each its own value', () => {
   assert.match(light, /--brand: #008080/i)
   assert.match(dark, /--brand: #66ffff/i)
 })
+
+// 22 Dec: only colors, sizes and numbers reached the stylesheet (D117 names no type), and only a line's first variable was renamed
+test('A font, a shadow, a duration, an easing and a text style reach the stylesheet, as a color does', () => {
+  const css = ':root {\n  --title: "Newsreader", serif;\n  --shadow: 0 1px 2px rgba(0, 0, 0, 0.1);\n  --fast: 150ms;\n  --ease: cubic-bezier(0.4, 0, 0.2, 1);\n  --type-title: 600 20px/28px Inter, sans-serif;\n}\n'
+  const px = (value: number) => ({ value, unit: 'px' }), of = (type: string, value: unknown) => ({ type, value, description: '' }) as unknown as Token
+  const shadow = (blur: number) => of('shadow', { color: hex('#000000'), offsetX: px(0), offsetY: px(1), blur: px(blur), spread: px(0) })
+  const text = (fontWeight: number) => of('typography', { fontFamily: ['Inter', 'sans-serif'], fontSize: px(20), fontWeight, lineHeight: 1.4, letterSpacing: px(0) })
+  const repo = app(css, { title: of('fontFamily', ['Newsreader', 'serif']), shadow: shadow(2), fast: of('duration', { value: 150, unit: 'ms' }), ease: of('cubicBezier', [0.4, 0, 0.2, 1]), 'type.title': text(600) })
+  const change = store.draftProposal(repo, { title: 'T', rationale: 'r', changes: [['title', of('fontFamily', ['Georgia', 'serif'])], ['shadow', shadow(9)], ['fast', of('duration', { value: 200, unit: 'ms' })], ['ease', of('cubicBezier', [0, 0, 1, 1])], ['type.title', text(700)]].map(([id, value]) => ({ kind: 'token' as const, id: id as string, value: value as Token })) }, 'Claude')
+  const after = applied(repo, change.id)
+  for (const line of [/--title: "?Georgia"?, serif;/, /--shadow: 0px 1px 9px 0px #000000;/i, /--fast: 200ms;/, /--ease: cubic-bezier\(0, 0, 1, 1\);/, /--type-title: 700 20px\/1\.4 "?Inter"?, sans-serif;/]) assert.match(after, line)
+})
+
+test('Taking a system’s names renames every variable a line reads, picked together or one by one', () => {
+  for (const together of [true, false]) {
+    const repo = app(':root {\n  --ink: #111111;\n  --paper: #ffffff;\n}\nbody { color: var(--ink); background: var(--paper) }\n', { ink: color('#111111'), paper: color('#ffffff') })
+    const incoming = { version: 2, name: 'Other', description: '', components: {}, guidelines: {}, tokens: { 'text.main': color('#222222'), 'surface.main': color('#fefefe'), extra: color('#aabbcc') } } as never
+    const { id } = merge.draftMoveIn(repo, incoming, 'Other', { path: '/x/other' })
+    const pair = (app: string, to: string) => ({ app, incoming: to, by: 'role' as const, reason: '', pick: 'keep' as const, elsewhere: [], look: { app: { text: '' }, incoming: { text: '' } } })
+    store.updateProposal(repo, id, item => ({ ...item, origin: { ...item.origin as never as object, pairs: [pair('ink', 'text.main'), pair('paper', 'surface.main')], added: ['extra'], left: [] } as never }))
+    if (together) merge.pickMoveIn(repo, incoming, id, { pick: 'use' })
+    else for (const name of ['ink', 'paper']) merge.pickMoveIn(repo, incoming, id, { pair: name, pick: 'use' })
+    const css = applied(repo, id), set = new Set([...css.matchAll(/(--[\w-]+):/g)].map(m => m[1]))
+    assert.deepEqual([...css.matchAll(/var\((--[\w-]+)/g)].map(m => m[1]).filter(name => !set.has(name)), [], css)
+    assert.match(css, /--text-main: #222222;/)
+  }
+})

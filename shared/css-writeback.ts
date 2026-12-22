@@ -5,6 +5,7 @@
 // so. The new value is written in the notation the line already uses (hsl stays hsl, oklch stays oklch, a hex stays a hex).
 import { toOklch, toRgb, type DtcgColor } from './color.ts'
 import { cssName, valueIn, type Change, type Token } from './system.ts'
+import { valueText } from './tokens.ts'
 
 /** One custom property declared in a stylesheet: where, for which mode, and whether it sits inside an @layer */
 type Declaration = { name: string; value: string; line: number; /** Where on its line the value starts */ at: number; text: string; mode: string; layered: boolean; layer?: string; order: number }
@@ -166,7 +167,21 @@ function written(line: string, token: Token, value: unknown, declared: (name: st
   if (token.type === 'color' && value && typeof value === 'object') return colorLike(old, value as DtcgColor)
   if (token.type === 'dimension' && value && typeof value === 'object' && 'value' in value) { const v = value as { value: number; unit: string }; return trim(v.value, 4) + v.unit }
   if ((token.type === 'number' || token.type === 'fontWeight') && typeof value === 'number') return String(value)
-  return undefined
+  if (token.type === 'color' || token.type === 'dimension') return undefined
+  // A font, a shadow, a duration, an easing, a text style: written as Declar's own CSS export writes them. Left out, the system file
+  // said Georgia, the app stayed in Newsreader, and the page said "Your app shows it now" (22 Dec). A part that points at a token
+  // reads its variable, or its value when the stylesheet doesn't hold it
+  try {
+    return valueText(token.type, value, key => {
+      if (declared(cssName(key)) !== undefined) return 'var(' + cssName(key) + ')'
+      const comes = resolve?.(key)
+      if (typeof comes === 'number') return String(comes)
+      if (comes && typeof comes === 'object' && 'colorSpace' in comes) { const text = colorLike('#ffffff', comes as DtcgColor); if (text) return text }
+      if (comes && typeof comes === 'object' && 'unit' in comes) return valueText('dimension', comes, () => '', true)
+      if (Array.isArray(comes) && comes.every(part => typeof part === 'string')) return valueText('fontFamily', comes, () => '', true)
+      throw new Error('Nothing to write for ' + key)
+    }, true)
+  } catch { return undefined }
 }
 
 /** A stylesheet's declarations by name and mode, and the value the browser uses for one; `anyMode`: any mode's, for how it is written */
