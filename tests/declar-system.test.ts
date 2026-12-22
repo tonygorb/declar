@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { declarSystem } from '../shared/starter.ts'
+import { declarSystem } from '../shared/declar-system.ts'
 
 const read = (file: string) => readFileSync(new URL('../' + file, import.meta.url), 'utf8')
 

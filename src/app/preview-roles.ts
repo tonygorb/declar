@@ -5,7 +5,7 @@ import { modesOf, resolveToken, type System, type Token } from '../../shared/sys
 import { toRgba, contrastRatio } from '../../shared/contrast.ts'
 import { valueText } from '../../shared/tokens.ts'
 import { isCorner, tokensIn } from './model.ts'
-import { declarSystem } from '../../shared/starter.ts'
+import { declarSystem } from '../../shared/declar-system.ts'
 
 export type ColorRole = 'canvas' | 'panel' | 'quiet' | 'hover' | 'ink' | 'muted' | 'line' | 'primary' | 'on' | 'soft' | 'atext' | 'ok' | 'bad'
 const patterns: [ColorRole, string[]][] = [

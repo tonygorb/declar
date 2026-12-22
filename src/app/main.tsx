@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createRoot } from 'react-dom/client'
 import './fonts.css'
 import { modesOf, writeCss } from '../../shared/system.ts'
-import { declarSystem } from '../../shared/starter.ts'
+import { declarSystem } from '../../shared/declar-system.ts'
 import { blankTurn, defaultProfile, providerNames, providers, type Boot, type ChatMessage, type Connections, type MarkName, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, readRepos } from '../api.ts'
 import { AgentDraft, ConnectDialog } from './agents.tsx'
