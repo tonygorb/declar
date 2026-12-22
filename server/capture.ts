@@ -77,11 +77,14 @@ export function startApp(repo: Repo, dev: DevScript, signal: AbortSignal, timeou
     const stop = () => stopTree(child)
     // The error carries the output, which the conversation folds under "see what I did" (build questions, 13 Dec 17:32)
     const fail = (reason: string) => { if (settled) return; settled = true; clearTimeout(timer); stop(); reject(Object.assign(new Error(reason), { output })) }
-    const timer = setTimeout(() => fail('No address after ' + Math.round(timeout / 1000) + 's'), timeout)
+    // A script that says its port is taken and doesn't end is a taken port too
+    const timer = setTimeout(() => { const why = reason(output); fail(why && /^(EADDRINUSE|Port )/.test(why) ? why : 'No address after ' + Math.round(timeout / 1000) + 's') }, timeout)
     signal.addEventListener('abort', () => fail('Stopped'), { once: true })
     const read = (data: Buffer) => {
       output = (output + data.toString()).replace(ansi, '').slice(-8000)
-      const found = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d+[^\s'"]*/.exec(output)
+      // An address in a line that says the port is taken is another program's, not one this script opened: Declar capturing itself
+      // said it had started an app that never ran (22 Dec). The script then ends, and who holds the port is looked at (startOwn)
+      const found = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d+[^\s'"]*/.exec(output.split('\n').filter(line => !/EADDRINUSE|\bin use\b/i.test(line)).join('\n'))
       if (!found || settled) return
       const url = found[0].replace('0.0.0.0', 'localhost').replace(/[.,;)]+$/, '')
       void waitFor(url, signal).then(() => { if (settled) return; settled = true; clearTimeout(timer); resolve({ url, child, stop }) }, error => fail((error as Error).message))

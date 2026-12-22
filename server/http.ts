@@ -476,7 +476,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
   await new Promise<void>((done, fail) => {
     server.once('error', fail)
     server.listen(port, '127.0.0.1', () => { server.removeListener('error', fail); done() })
-  })
+    // Port taken: Vite would keep the process open after the error is said
+  }).catch(async error => { await vite?.close(); throw error })
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Could not start Declar.')
   noteOpen('http://127.0.0.1:' + address.port)
