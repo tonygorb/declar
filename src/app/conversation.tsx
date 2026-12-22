@@ -269,7 +269,9 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       {/* A run shows how long it took; a note Declar posts on its own, such as a merge, shows when (sc-after-pr: "just now") */}
       {/* A turn from an earlier day says its day after its time (sc-review-rejected-old: "1m 48s · Dec 14", 20 Dec 07:38Z) */}
       <div className="d-meta"><Mark /><b>Declar</b>{message.error && !message.failed && message.text !== 'Stopped.' ? (message.at && earlierDay(message.at) ? <span className="dim">{earlierDay(message.at)}</span> : null)
-        : seconds !== undefined ? <span className="dim">{duration(seconds) + (message.at && earlierDay(message.at) ? ' · ' + earlierDay(message.at) : '')}</span> : message.at && <span className="dim">{ago(message.at)}</span>}</div>
+        : seconds !== undefined ? <span className="dim">{duration(seconds) + (message.at && earlierDay(message.at) ? ' · ' + earlierDay(message.at) : '')}</span> : message.at ? <span className="dim">{ago(message.at)}</span>
+        // A reply saved before replies kept their time: the first one is as old as its conversation
+        : index <= 1 && thread?.created && earlierDay(thread.created) ? <span className="dim">{earlierDay(thread.created)}</span> : null}</div>
       {extra?.(shownTurn(message, index), 'before')}
       {failed && message.error && index === lastAssistant && !run ? <><div className="d-ans"><p>{failed.line}</p></div><div className="d-next"><button className="d-btn primary" onClick={failed.retry}>Try again</button></div></>
         // Stopped (sc-change-stopped): the steps done before Stop stay, then "Stopped."

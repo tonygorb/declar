@@ -36,7 +36,8 @@ function* steps(repo: Repo, options: CheckOptions): Generator<CheckEvent, CheckR
   run.findings.push(...missingSources(system, path => { const at = resolve(repo.path, path); return at.startsWith(resolve(repo.path) + sep) && existsSync(at) }))
   // Said against the last Check when it ran in the conversation this one goes into
   const inThread = !!options.thread && !!previous?.thread && threads(repo).some(t => t.id === previous.thread)
-  const reply = checkReply(run, inThread ? previous : undefined)
+  // Its day shows once it is from an earlier one: "36 findings" from eight days before read as today's beside a new count (22 Dec)
+  const reply = { ...checkReply(run, inThread ? previous : undefined), at: run.at }
   const asked = retried(previous, revision, options.retry) && run.thread ? threads(repo).find(t => t.id === run.thread) : undefined
   if (asked) saveThread(repo, { ...asked, messages: [...asked.messages, { role: 'user', text: 'Try again.' }, reply] })
   else if (options.thread) {
