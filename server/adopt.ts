@@ -32,7 +32,7 @@ import { baselineFile, baselineFindings, headCommit, nameOf, readReview, reviewO
 import { changePrompt, changesSince, changeText, crop, diffBox, readPng, readSaid, type Compare, type Said } from './compare.ts'
 import { textTurn } from './composer.ts'
 import type { Redo } from './redo.ts'
-import { seesImages, type Provider } from '../shared/workspace.ts'
+import { listed, seesImages, type Provider } from '../shared/workspace.ts'
 import { dataPath, draftProposal, getSettings, gitSync, readData, readSystem, reviseProposal, saveThread, threads, workspace, writeData } from './store.ts'
 
 // ---------- The repo's files
@@ -343,7 +343,7 @@ export type Step = { text: string; value: string; bad?: boolean }
 export type Capture = { id: string; name: string; path: string; mode: string; status: 'waiting' | 'capturing' | 'done' | 'failed'; error?: string; file?: string; marks?: Marks
   /** The capture record the review loop reads (design, D103; server/review.ts): the repo's HEAD when
    *  the screen was captured, when, and its pixels' fingerprint (pixelsOf) */
-  commit?: string; at?: string; pixels?: string
+  commit?: string; at?: string; pixels?: string; /** A page's Dark beside its Light: shared/workspace.ts listed */ beside?: boolean
   /** A screen In review: before and after, kept with the capture (sc-review-compare) */ compare?: Compare
   /** Declar's redo of a rejection (sc-review-redo, sc-review-rejected; server/redo.ts) */ redo?: Redo }
 export type Question = { id: string; kind: 'mode' | 'fontsize' | 'type'; text: string; options: { id: string; label: string; recommended?: boolean }[]; answer?: string; keys?: [string, string]; mode?: string; values?: number; where?: string; /** kind type: the token the import brings, held until the answer */ token?: Token }
@@ -745,11 +745,13 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
       // Pages added by address that no link reaches stay on Screens (D104)
       for (const page of run.added ?? []) if (!run.captures.some(c => c.path === page.path)) run.captures.push({ id: 'p' + run.captures.length + '-' + modeSlug(first), name: page.name, path: page.path, mode: first, status: 'waiting' })
       if (dark && found[0] && !off.has(found[0].path)) run.captures.push({ id: 'p0-' + modeSlug(dark), name: (found[0].title || nameOf(found[0].path)) + ', ' + dark, path: found[0].path, mode: dark, status: 'waiting' })
+      // Every other page in Dark too, so no component card shows a Light picture in Dark (22 Dec)
+      if (dark) for (const page of [...run.captures]) if (page.mode === first && !run.captures.some(c => c.path === page.path && c.mode === dark)) run.captures.push(besideOf(page, dark))
       save(repo, run)
     }
     for (const item of importRun(repo)!.captures) {
       if (signal.aborted) break
-      if (only ? item.id !== only : item.status !== 'waiting') continue
+      if (only ? item.id !== only && !(item.beside && item.status === 'waiting') : item.status !== 'waiting') continue
       update(repo, item.id, { status: 'capturing', error: undefined, compare: undefined })
       try {
         const file = item.id + '.png'
@@ -761,12 +763,12 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
       }
     }
     run = importRun(repo)!
-    const done = run.captures.filter(c => c.status === 'done').length
-    const failed = run.captures.filter(c => c.status === 'failed')
-    if (!only) run.steps.push({ text: 'Captured ' + done + ' of ' + plural(run.captures.length, 'page'), value: failed.length ? failed.map(c => c.name).join(', ') + ' failed' : '', bad: !!failed.length })
+    const pages = listed(run.captures), done = pages.filter(c => c.status === 'done').length
+    const failed = pages.filter(c => c.status === 'failed')
+    if (!only) run.steps.push({ text: 'Captured ' + done + ' of ' + plural(pages.length, 'page'), value: failed.length ? failed.map(c => c.name).join(', ') + ' failed' : '', bad: !!failed.length })
     // Capture again ends on one line in the conversation open when it began: how many screens, and how many look different
     if (!only && run.recapture && !signal.aborted) {
-      const looks = run.captures.filter(c => { if (c.status !== 'done' || !c.file) return false; const was = run.recapture!.before[c.path + '\n' + c.mode]; return was !== undefined && was !== pixelsOf(join(dir, c.file)) }).length
+      const looks = pages.filter(c => { if (c.status !== 'done' || !c.file) return false; const was = run.recapture!.before[c.path + '\n' + c.mode]; return was !== undefined && was !== pixelsOf(join(dir, c.file)) }).length
       const why = run.steps.findLast(step => step.bad)?.value
       run.recapture.line = !done ? 'I couldn’t capture your app this time' + (why ? ': ' + why : '') + '. The screens from before are still here.'
         : !Object.keys(run.recapture.before).length ? 'Captured ' + plural(done, 'screen')
@@ -812,8 +814,8 @@ async function capture(repo: Repo, signal: AbortSignal, only?: string) {
       // After Declar's pull request merged (sc-std-published): one message, the merge and what the capture found
       const merged = run.recapture.merged
       if (merged) {
-        const moved = run.captures.filter(c => { if (c.status !== 'done' || !c.file) return false; const was = run.recapture!.before[c.path + '\n' + c.mode]; return was !== undefined && was !== pixelsOf(join(dir, c.file)) })
-        const names = [...new Set(run.captures.filter(c => c.status === 'done').map(c => c.name))]
+        const moved = listed(run.captures).filter(c => { if (c.status !== 'done' || !c.file) return false; const was = run.recapture!.before[c.path + '\n' + c.mode]; return was !== undefined && was !== pixelsOf(join(dir, c.file)) })
+        const names = [...new Set(listed(run.captures).filter(c => c.status === 'done').map(c => c.name))]
         const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]
         run.afterMerge = { number: merged.number, moved: moved.length }
         message = { ...message, text: merged.text + (moved.length ? ' ' + run.recapture.line : names.length ? ' I captured it again: ' + list + (names.length === 1 ? ' looks' : ' look') + ' exactly as before.' : ''),
@@ -891,6 +893,9 @@ export function stopImport(repo: Repo) {
 }
 
 /** Capture one page again (Try again): starts the app again when Declar started it. */
+/** A page's Dark capture, beside its Light one */
+const besideOf = (page: Capture, dark: string): Capture => ({ id: page.id.replace(/^(p\d+)-.*$/, '$1-' + modeSlug(dark)), name: page.name + ', ' + dark, path: page.path, mode: dark, status: 'waiting', beside: true })
+
 export function retryCapture(repo: Repo, id: string) {
   if (active.has(repo.id)) throw new Error('Declar is already capturing.')
   const run = importRun(repo)
@@ -898,6 +903,9 @@ export function retryCapture(repo: Repo, id: string) {
   const abort = new AbortController()
   active.set(repo.id, { abort })
   update(repo, id, { status: 'waiting', error: undefined })
+  // Its Dark is taken again with it, so the page's switch and the component cards never show two moments
+  const page = run.captures.find(c => c.id === id)!
+  for (const item of run.captures) if (item.beside && item.id !== id && item.path === page.path) update(repo, item.id, { status: 'waiting', error: undefined })
   // The import's "Done in" counts work, not the wait before Try again (journey sims round 5, F5: "306m 21s"): the start moves
   // forward by that wait, so the line adds the retry's own seconds to the time the import took
   const current = importRun(repo)!
@@ -950,8 +958,9 @@ export function addScreen(repo: Repo, address: string, name?: string) {
   let n = run.captures.length
   while (run.captures.some(c => c.id === 'p' + n + '-' + modeSlug(mode))) n++
   const id = 'p' + n + '-' + modeSlug(mode)
-  const page = { path, name: name?.trim() || nameOf(path) }
-  save(repo, { ...run, added: [...(run.added ?? []).filter(item => item.path !== path), page], captures: [...run.captures, { id, ...page, mode, status: 'waiting' }] })
+  const page = { path, name: name?.trim() || nameOf(path) }, dark = modes.find(item => item !== mode && /dark/i.test(item))
+  const light: Capture = { id, ...page, mode, status: 'waiting' }
+  save(repo, { ...run, added: [...(run.added ?? []).filter(item => item.path !== path), page], captures: [...run.captures, light, ...(dark ? [besideOf(light, dark)] : [])] })
   return retryCapture(repo, id)
 }
 

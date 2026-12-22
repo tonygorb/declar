@@ -115,3 +115,7 @@ export function clashingFolders(projects: { id: string; title: string; path: str
 /** Which agents receive the pictures themselves (image spike, overnight decision 56): Claude Code as streamed image blocks, Codex as
  *  localImage input, OpenCode as --file. Grok Build's CLI has no image input, so it gets Declar's measurements only. */
 export const seesImages = (provider: Provider) => provider !== 'grok'
+
+/** The captures Screens lists, counts and reviews: each page once, and the first page's Dark. Every other page's Dark (beside) is
+ *  for the page's own Light and Dark switch (sc-app-screen) and the component cards; it joins the list only when it failed */
+export const listed = <C extends { beside?: boolean; status: string; error?: string }>(captures: C[]) => captures.filter(c => !c.beside || (c.status === 'failed' && c.error !== 'Stopped'))

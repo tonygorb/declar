@@ -26,10 +26,9 @@ function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
   const done = (p.run?.captures ?? []).filter(c => c.status === 'done' && c.file && c.marks)
   if (!done.length) return undefined
   const inMode = done.filter(c => c.mode === mode)
-  // Only the first page is captured in a second mode: a component that isn't on it shows as the first mode's pages have it, and says so
-  const has = (list: typeof done) => list.some(c => c.marks!.components.some(m => m.name === name && m.count))
-  const rest = done.filter(c => c.mode === done[0].mode), borrowed = inMode.length > 0 && !has(inMode) && has(rest)
-  const shown = inMode.length && !borrowed ? inMode : rest
+  // Never another mode's picture as this one's (22 Dec). A mode Declar doesn't capture (a third theme) shows the first one's, named
+  const borrowed = !inMode.length
+  const shown = borrowed ? done.filter(c => c.mode === done[0].mode) : inMode
   const usage: Usage = { count: 0, total: shown.length, screens: [], variants: new Map(), tokens: [], ...(borrowed && modes > 1 ? { from: done[0].mode } : {}) }
   const tokens = new Set<string>()
   for (const capture of shown) {
@@ -48,8 +47,8 @@ function usageOf(p: AreaProps, name: string, mode: string): Usage | undefined {
   usage.tokens = [...tokens]
   return usage
 }
-/** "12 on 6 screens", "2 on Settings", "Not on a screen yet" (sc-components) */
-const usedLine = (usage?: Usage) => !usage?.count ? 'Not on a screen yet' : usage.count + ' on ' + (usage.screens.length === 1 ? usage.screens[0].name : usage.screens.length + ' screens') + (usage.from ? ' · ' + usage.from : '')
+/** "12 on 6 screens", "2 on Settings" (sc-components); on none, its source file: a capture may not have reached it (22 Dec) */
+const usedLine = (usage: Usage) => usage.count + ' on ' + (usage.screens.length === 1 ? usage.screens[0].name : usage.screens.length + ' screens') + (usage.from ? ' · ' + usage.from : '')
 /** Check's finding for a component whose source file is gone */
 const missingOf = (p: AreaProps, id: string) => p.check?.run?.findings.find(f => f.kind === 'missing-source' && f.component === id)
 const word = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
@@ -118,7 +117,7 @@ export function Components(p: AreaProps) {
     <div className="body">{json && <p className="cjson">Found through components.json, which puts shadcn’s components in {std!.componentsFrom}. Pages and one-off parts stay screens.</p>}{shown.length
       ? <div className="ctiles">{shown.map(([id, item]) => <a className="ctile" key={id} href={href({ ...p.route, view: id, entry: undefined })}>
         {usages.get(id)?.first ? realStage(workspace.repo.id, usages.get(id)!.first!) : json && onScreens !== undefined ? <div className="stage"><NoPicture /></div> : <div className="stage"><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} /></div>}
-        <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <small className="w"><Icon name="warning" size={14} />Source file missing</small> : json && found!.has(item.source) ? <small>{caption(found!.get(item.source)!)}</small> : onScreens !== undefined ? <small className="un">{usedLine(usages.get(id))}</small> : <small>{item.source}</small>}</div></a>)}</div>
+        <div className="ft"><b>{item.name}</b>{pending.components.has(id) && <span className="d-status">Pending</span>}{missingOf(p, id) ? <small className="w"><Icon name="warning" size={14} />Source file missing</small> : json && found!.has(item.source) ? <small>{caption(found!.get(item.source)!)}</small> : usages.get(id)?.count ? <small className="un">{usedLine(usages.get(id)!)}</small> : <small>{item.source}</small>}</div></a>)}</div>
       : q ? <Empty icon="magnifying-glass" text={'No components match “' + q + '”.'} action="Clear" onAction={() => setQ('')} /> : <Empty icon="cube" text="No components yet." action="Add component" onAction={() => p.ui.setEditing('component:new')} />}</div></Frame>
 }
 
@@ -190,7 +189,7 @@ export function ComponentPage(p: AreaProps & { id: string }) {
       <div className="inst3">{found.sizeList.map(z => <div className="canvas" key={z.name}><div className="bar"><span className="t">{z.isDefault ? word(z.name) : z.name}</span><span className="sp" style={{ flex: 1 }} /><small>{z.cls}{!z.isDefault && z.places ? ' · ' + plural(z.places, 'place') : ''}</small></div>
         <div className="stage none" style={usage?.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={z.isDefault ? word(z.name) : z.name} /></div></div>)}</div></section>}
     {!found?.variantList && usage?.words && usage.words.length > 0 && <section className="sec"><div className="sh"><h2>Variants in your app</h2><small>{usage.words.length}</small></div>
-      <div className="inst3">{usage.words.map(w => { const v = usage.variants.get(w); return <div className="canvas" key={w}><div className="bar"><span className="t">{word(w)}</span><span className="sp" style={{ flex: 1 }} /><small>{v ? plural(v.count, 'time') : 'not on a screen'}</small></div>
+      <div className="inst3">{usage.words.map(w => { const v = usage.variants.get(w); return <div className="canvas" key={w}><div className="bar"><span className="t">{word(w)}</span><span className="sp" style={{ flex: 1 }} /><small>{v ? plural(v.count, 'time') : 'not on a captured screen'}</small></div>
         {v ? realStage(workspace.repo.id, v.first, false, crop(v.first, w)) : <div className="stage none" style={usage.first ? { background: usage.first.bg } : undefined}><Specimen system={system} kind={item.specimen} mode={mode || undefined} name={item.name} variant={word(w)} /></div>}</div> })}</div></section>}
     {usage && usage.screens.length > 0 && <section className="sec"><div className="sh"><h2>Used on</h2><small>{usage.screens.length}</small></div>
       <div className="used">{usage.screens.map(s => <div key={s.id}><button className="zoom" aria-label={'Open ' + s.name} onClick={() => setOpened({ src: s.src, screen: s.name, what: item.name + ', ' + plural(s.count, 'time'), spots: s.boxes })}><img className="shot" src={s.src} alt="" /></button>{s.name}<small>{plural(s.count, 'time')}</small></div>)}</div></section>}
@@ -205,7 +204,7 @@ export function ComponentPage(p: AreaProps & { id: string }) {
     {!found?.tokens && usage && usage.tokens.length > 0 && <section className="sec"><div className="sh"><h2>Tokens</h2><small>{usage.tokens.length}</small></div>
       <div className="tchips">{usage.tokens.map(key => <span className="d-alias" key={key}>{system.tokens[key]?.type === 'color' ? <span className="d-sw" style={{ background: css(system, key, mode || undefined) }} /> : <Icon name="link-simple" size={12} />}{key}</span>)}</div></section>}
   </>
-  const line = found?.uses ? [item.source, found.variants || found.sizes ? [found.variants ? plural(found.variants, 'variant') : '', found.sizes ? plural(found.sizes, 'size') : ''].filter(Boolean).join(', ') : '', 'used ' + plural(found.uses, 'time') + ' in ' + plural(found.usedIn ?? 0, 'file'), pending.components.has(id) ? 'Pending change' : ''].filter(Boolean).join(' · ') : [item.source, usage?.words?.length ? plural(usage.words.length, 'variant') : '', usage?.count ? usage.count + ' on ' + usage.screens.length + ' of ' + plural(usage.total, 'screen') : usage ? 'not on a screen yet' : '', pending.components.has(id) ? 'Pending change' : ''].filter(Boolean).join(' · ')
+  const line = found?.uses ? [item.source, found.variants || found.sizes ? [found.variants ? plural(found.variants, 'variant') : '', found.sizes ? plural(found.sizes, 'size') : ''].filter(Boolean).join(', ') : '', 'used ' + plural(found.uses, 'time') + ' in ' + plural(found.usedIn ?? 0, 'file'), pending.components.has(id) ? 'Pending change' : ''].filter(Boolean).join(' · ') : [item.source, usage?.words?.length ? plural(usage.words.length, 'variant') : '', usage?.count ? usage.count + ' on ' + usage.screens.length + ' of ' + plural(usage.total, 'screen') : usage ? 'not on a captured screen' : '', pending.components.has(id) ? 'Pending change' : ''].filter(Boolean).join(' · ')
   return <Frame p={p}>{p.bar}
     <PageHeadShim title={item.name} up={up} line={<>{line}{item.story && <>{line ? ' · ' : ''}<a href={item.story} target="_blank" rel="noreferrer" style={{ textDecoration: 'underline' }}>Storybook</a></>}</>}
       acts={<><button className="d-btn" onClick={edit}><Icon name="pencil-simple" size={14} />Edit</button></>} />

@@ -8,7 +8,7 @@ import { resolve, sep } from 'node:path'
 import { codeTokensDraft, typeScaleDraft, type CodeArea } from '../shared/code-tokens.ts'
 import { chosenLabel, codeValues, fixFor, matchNote, missingSources, type Area, type CheckResult, type CheckStep, type CodeValues } from '../shared/check.ts'
 import { appliedLine, checkedLine, checkReply, fixAllTurn, keepSizesTurn, runCheckSteps as runSteps, draftedLine, retried, type CheckEvent, type CheckRun } from '../shared/check-run.ts'
-import { versionOf, type Repo, type Thread } from '../shared/workspace.ts'
+import { listed, versionOf, type Repo, type Thread } from '../shared/workspace.ts'
 import { approveAll } from './review.ts'
 import { afterImportApplied, answerImport, importRun, markCleanup, sources } from './adopt.ts'
 import { writesByHand } from './standard.ts'
@@ -146,7 +146,7 @@ export function noteDecision(repo: Repo, id: string, decision: 'apply' | 'reject
   else if (finding) text = appliedLine(finding, version)
   else if (imported?.typeScale === id) text = 'Applied. The font sizes are tokens in Typography now, as version ' + version + '. Publishing opens a pull request.'
   else {
-    const captures = imported!.captures.filter(c => c.status === 'done')
+    const captures = listed(imported!.captures).filter(c => c.status === 'done')
     const findings = new Set(captures.flatMap(c => c.marks?.findings.map(f => f.id) ?? [])).size
     text = 'Applied, as version ' + version + '.' + (captures.length ? ' Screens shows where each token is used, with ' + plural(findings, 'finding') + ' across ' + plural(captures.length, 'capture') + '.' : '') + ' Publishing opens a pull request.'
   }

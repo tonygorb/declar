@@ -546,7 +546,21 @@ test('Capture again only recaptures: the import’s conversation stays as it was
     adopt.answerImport(repo, { choice: 'url', url })
     const first = await wait()
     assert.equal(first.status, 'done')
-    assert.deepEqual(first.captures.map(c => [c.id, c.status]), [['p0-light', 'done'], ['p1-light', 'done'], ['p0-dark', 'done']])
+    // Every page in both modes; Screens lists each page once and the first page's Dark, so the counts below stay 3
+    assert.deepEqual(first.captures.map(c => [c.id, c.status, !!c.beside]), [['p0-light', 'done', false], ['p1-light', 'done', false], ['p0-dark', 'done', false], ['p1-dark', 'done', true]])
+    assert.deepEqual([first.captures[3].mode, first.captures[3].path, first.captures[3].name], ['Dark', '/about', 'About, Dark'])
+    assert.equal(first.steps.find(step => step.text.startsWith('Captured '))!.text, 'Captured 3 of 3 pages')
+    // A page's Dark beside its Light is never reviewed on its own
+    const { reviewOf, approveAll } = await import('../server/review.ts')
+    approveAll(repo, first.captures)
+    assert.deepEqual(Object.keys(reviewOf(repo, first.captures).states).sort(), ['p0-dark', 'p0-light', 'p1-light'])
+    assert.deepEqual(reviewOf(repo, first.captures).gone, [])
+    // One page captured again takes its Dark again too, and nothing else
+    const was = (id: string, run: typeof first) => run.captures.find(c => c.id === id)!.at
+    adopt.retryCapture(repo, 'p1-light')
+    const once = await wait()
+    assert.deepEqual(['p0-light', 'p1-light', 'p0-dark', 'p1-dark'].map(id => was(id, once) !== was(id, first)), [false, true, false, true])
+    writeFileSync(join(repo.path, '.declar', 'review.json'), JSON.stringify({ version: 1, screens: [] }))
     const importThread = store.threads(repo).find(t => t.id === first.thread)!
     const other = { id: crypto.randomUUID(), title: 'Colors', provider: 'claude' as const, created: new Date().toISOString(), messages: [{ role: 'user' as const, text: 'Hi.' }] }
     store.saveThread(repo, other)
@@ -560,7 +574,7 @@ test('Capture again only recaptures: the import’s conversation stays as it was
     assert.deepEqual(store.threads(repo).find(t => t.id === other.id)!.messages.at(-1), { role: 'assistant', text: 'Captured 3 screens again · 1 looks different', proposals: [] })
     // The import's conversation: no new message, and its run as it was
     assert.equal(store.threads(repo).find(t => t.id === first.thread)!.messages.length, importThread.messages.length)
-    assert.deepEqual([again.recapture!.history.steps, again.recapture!.history.finished], [first.steps, first.finished])
+    assert.deepEqual([again.recapture!.history.steps, again.recapture!.history.finished], [once.steps, once.finished])
     // Nothing changed: none
     adopt.captureAgain(repo, other.id)
     assert.equal((await wait()).recapture!.line, 'Captured 3 screens again · none changed')

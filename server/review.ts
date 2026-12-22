@@ -36,7 +36,7 @@ export const nameOf = (path: string) => {
 }
 /** What a capture record carries for the review (server/adopt.ts Capture) */
 export type Captured = { path: string; mode: string; status: string; file?: string; commit?: string; pixels?: string; marks?: { findings: { label: string }[] }
-  /** Declar's redo of a rejection (server/redo.ts): its pending draft puts the screen back In review */ redo?: { proposal?: string; failed?: string; at?: string } }
+  /** Declar's redo of a rejection (server/redo.ts): its pending draft puts the screen back In review */ redo?: { proposal?: string; failed?: string; at?: string }; /** Not reviewed on its own (shared/workspace.ts listed) */ beside?: boolean }
 
 /** The repo's HEAD, or undefined in a repo with no commit yet */
 export function headCommit(repo: Pick<Repo, 'path'>) {
@@ -138,7 +138,7 @@ export function sinceCapture(repo: Pick<Repo, 'path'>, captures: Captured[], lim
  *  have a review entry keep it. */
 export function approveAll(repo: Pick<Repo, 'id' | 'path'>, captures: (Captured & { id?: string })[], by?: string) {
   const known = readReview(repo).screens
-  for (const capture of captures) if (capture.status === 'done' && capture.file && capture.pixels && !known.some(item => same(item, capture))) approveScreen(repo, capture, by)
+  for (const capture of captures) if (!capture.beside && capture.status === 'done' && capture.file && capture.pixels && !known.some(item => same(item, capture))) approveScreen(repo, capture, by)
 }
 
 /** Approve all (D104, sc-review-big; Chromatic accepts a whole build in one click): every screen In review or New keeps its new
@@ -165,6 +165,7 @@ export function reviewOf(repo: Pick<Repo, 'path'>, captures: (Captured & { id: s
   const states: Record<string, ScreenState> = {}
   const notes: Record<string, { note: string; at: string; spot?: { x: number; y: number } }> = {}
   for (const capture of captures) {
+    if (capture.beside) continue
     const state = reviewState(review, capture)
     // D104 (Chromatic: a new story has no baseline yet): a page captured in a project that reviews, with no baseline, is New
     if (!state) { if (review.screens.length && capture.status === 'done' && capture.pixels && !review.screens.some(item => same(item, capture))) states[capture.id] = 'new'; continue }

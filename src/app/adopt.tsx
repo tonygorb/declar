@@ -8,7 +8,7 @@ import type { Capture, ImportRow, ImportRun } from '../../server/adopt.ts'
 import type { reviewOf, ScreenState } from '../../server/review.ts'
 import { applyChanges, type Proposal, type System } from '../../shared/system.ts'
 import { changeTail, importCounts, list, modeValue, statusOf } from '../../shared/changes.ts'
-import type { Thread, Workspace } from '../../shared/workspace.ts'
+import { listed, type Thread, type Workspace } from '../../shared/workspace.ts'
 import { api, request } from '../api.ts'
 import './adopt.css'
 import './review.css'
@@ -261,17 +261,17 @@ export function ImportThread({ state, workspace, shown, onReview, onReject, agai
 // ---------- Screens: the area that lists the captures
 const captureLine = (run?: ImportRun | null) => {
   if (!run) return 'No captures yet'
-  const done = run.captures.filter(c => c.status === 'done').length
-  const modes = [...new Set(run.captures.filter(c => c.status === 'done').map(c => c.mode))]
+  const pages = listed(run.captures), done = pages.filter(c => c.status === 'done').length
+  const modes = [...new Set(pages.filter(c => c.status === 'done').map(c => c.mode))]
   const where = run.url ? ' · ' + new URL(run.url).host : ''
   if (run.status === 'asking') return 'Waiting for your answer'
   if (run.status === 'wont-start') return 'Couldn’t start the app · see the conversation'
   if (run.status === 'starting') return 'Starting the app'
-  if (run.status === 'capturing') return run.captures.length ? done + ' of ' + run.captures.length + ' captured' + where : 'Finding your pages' + where
+  if (run.status === 'capturing') return run.captures.length ? done + ' of ' + pages.length + ' captured' + where : 'Finding your pages' + where
   if (!run.captures.length) return 'No captures yet'
   // Captured again because Declar's pull request merged (sc-std-preview-merged)
   if (run.afterMerge && run.status === 'done') return 'Your app’s own screens · captured again after PR #' + run.afterMerge.number + ' merged · ' + (run.afterMerge.moved ? plural(run.afterMerge.moved, 'screen') + ' moved' : 'nothing moved')
-  return (done < run.captures.length ? done + ' of ' + run.captures.length + ' captured' : plural(done, 'capture')) + (modes.length ? ' · ' + modes.join(' and ') : '')
+  return (done < pages.length ? done + ' of ' + pages.length + ' captured' : plural(done, 'capture')) + (modes.length ? ' · ' + modes.join(' and ') : '')
 }
 const findingsLine = (n: number) => n ? plural(n, 'finding') : 'No findings'
 
@@ -280,7 +280,7 @@ const stateLabel: Record<ScreenState | 'gone', [string, string]> = { 'in-review'
 /** "8 screens · all approved", "8 screens · ● In review 1", "10 screens · ● In review 3 · ● New 2 · ● Not found 5" (sc-review-behind,
  *  sc-review-changed, sc-review-big) */
 function reviewLine(run: ImportRun | null, states: Record<string, ScreenState>, gone: number) {
-  const done = run?.captures.filter(c => c.status === 'done') ?? []
+  const done = listed(run?.captures ?? []).filter(c => c.status === 'done')
   const count = (state: ScreenState | 'gone') => state === 'gone' ? gone : done.filter(c => states[c.id] === state).length
   const open = (['in-review', 'rejected', 'new', 'gone'] as const).filter(state => count(state))
   return <>{plural(done.length + gone, 'screen')} · {open.length ? open.map((state, i) => <Fragment key={state}>{i > 0 && ' · '}<span className={'d-status ' + stateLabel[state][0]}>{stateLabel[state][1]}</span> {count(state)}</Fragment>)
@@ -333,7 +333,7 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAns
   const order = (c: Capture) => ({ 'in-review': 0, rejected: 1, new: 2 } as Record<string, number>)[states[c.id] ?? ''] ?? 3
   // Not found (D104): the approved picture, dimmed, after the open screens and before the approved ones, as sc-review-big lists them
   const gone = (state.review?.gone ?? []).filter(g => (!query || g.name.toLowerCase().includes(query.toLowerCase())) && filter === 'All')
-  const items = (run?.captures ?? []).filter(c => !query || c.name.toLowerCase().includes(query.toLowerCase()))
+  const items = listed(run?.captures ?? []).filter(c => !query || c.name.toLowerCase().includes(query.toLowerCase()))
     .filter(c => filter === 'All' || (filter === 'With findings' ? (c.marks?.findings.length ?? 0) > 0 : filter === 'Not captured' ? c.status === 'failed' : states[c.id] === stateOf[filter]))
     .map((c, i) => [c, i] as const).sort((a, b) => reviewed ? order(a[0]) - order(b[0]) || a[1] - b[1] : 0).map(([c]) => c)
   const since = state.review?.since
@@ -342,7 +342,7 @@ export function ScreensPage({ workspace, state, checks, onImport, onAgain, onAns
   const waiting = !run || run.status === 'asking' || run.status === 'wont-start' || run.status === 'starting' || (run.status === 'capturing' && !run.captures.length)
   const asking = !!run && (run.status === 'asking' || run.status === 'wont-start') && !run.captures.length
   const failed = run?.captures.some(c => c.status === 'failed')
-  const total = run ? new Set(run.captures.flatMap(c => c.marks?.findings.map(f => f.id) ?? [])).size : 0
+  const total = run ? new Set(listed(run.captures).flatMap(c => c.marks?.findings.map(f => f.id) ?? [])).size : 0
   // On a phone the search takes its own row and Add screen and Capture again share the next, half each (sc-phone-app-screens, 23:30)
   const tools = run && !waiting && run.captures.length > 0 && <div className="d-tbar scr">
     <label className="d-find"><Icon name="magnifying-glass" size={14} /><input value={query} placeholder="Search screens" aria-label="Search screens" onChange={e => setQuery(e.target.value)} /></label>
