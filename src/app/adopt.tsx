@@ -14,7 +14,7 @@ import './adopt.css'
 import './review.css'
 import { ChangeCard, earlierDay } from './conversation.tsx'
 import { Icon } from './icons.tsx'
-import { css, duration, plural, totalsAfter, wroteNote } from './model.ts'
+import { css, duration, plural, totalsAfter, writesNote } from './model.ts'
 import { href } from './route.ts'
 import { ChangeBar, Dialog, FloatBar, Mark, PageHead, Popover, cx, toast, useCompact, useDiscard } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
@@ -612,7 +612,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
   const pair = modes.filter(m => /light/i.test(m) && modes.includes(m.replace(/light/i, k => k[0] === 'L' ? 'Dark' : 'dark'))).sort((a, b) => a.length - b.length)[0]
   const shown = modes.length < 2 ? [0] : pair ? [modes.indexOf(pair), modes.indexOf(pair.replace(/light/i, k => k[0] === 'L' ? 'Dark' : 'dark'))] : [0, 1]
   if (js) return <>
-    <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={wroteNote(proposal)} acts={acts || undefined} />
+    <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={writesNote(proposal)} acts={acts || undefined} />
     <div className="body">
       <div className="sum"><div><b>{jsTotal.toLocaleString('en-US')}</b><small>{jsTotal === 1 ? 'token' : 'tokens'}</small></div><div><b>{jsColors.toLocaleString('en-US')}</b><small>{jsColors === 1 ? 'color' : 'colors'}</small></div>
         <div><b>{Math.max(1, modes.length)}</b><small>{modes.length > 1 ? 'modes' : 'mode'}</small></div><div><b>{(jsTotal - jsColors).toLocaleString('en-US')}</b><small>other tokens</small></div></div>
@@ -629,7 +629,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
     {compact && acts && <ChangeBar>{acts}</ChangeBar>}
   </>
   return <>
-    <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={wroteNote(proposal)} acts={acts || undefined} />
+    <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={writesNote(proposal)} acts={acts || undefined} />
     <div className="body">
       <div className="sum">
         <div><b>{c.changedColors || c.modeColors ? c.newColors + c.changedColors + c.modeColors : totals.colors}{detail.source.kind === 'css' && c.distinctColors > 0 && <s>{c.distinctColors} distinct</s>}</b><small>{c.changedColors || c.modeColors ? [plural(c.newColors, 'new color'), c.changedColors ? c.changedColors + ' changed' : '', c.modeColors ? c.modeColors + ' ' + (c.modeColors === 1 ? 'gets ' : 'get ') + modeValue(detail.newModes) : ''].filter(Boolean).join(', ') : 'color tokens'}</small></div>
