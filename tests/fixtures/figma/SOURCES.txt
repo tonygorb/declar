@@ -1,4 +1,4 @@
-Real token files used by tests/figma.test.ts and tests/figma-roundtrip.test.ts, fetched 12 Dec 2026. Each keeps its own license.
+Real token files used by tests/figma.test.ts and tests/figma-roundtrip.test.ts, fetched 12 Dec 2026. Each keeps its own license: the LICENSE beside it, or the link given here (sds-fig).
 
 lightspark-origin/  Figma's own variables export ("Export modes", one <mode>.tokens.json per mode), from
                     github.com/lightsparkdev/js-sdk packages/origin/tokens/figma (Apache-2.0). Folder names are the
