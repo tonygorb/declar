@@ -69,6 +69,25 @@ test('a draft says where to review it, its repo joins the list, and the agent se
   assert.deepEqual(Object.fromEntries(listed.decided.map(item => [item.id, item.status])), { [open.id]: 'applied', [closed.id]: 'rejected' })
 })
 
+test('every tool an outside agent can draft a change with says where to review it', () => {
+  const c = repo('hand-written')
+  mkdirSync(join(c.path, 'app'), { recursive: true })
+  mkdirSync(join(c.path, 'node_modules/tailwindcss'), { recursive: true })
+  writeFileSync(join(c.path, 'node_modules/tailwindcss/theme.css'), '@theme default {\n  --color-orange-500: oklch(70.5% 0.213 47.604);\n}\n')
+  writeFileSync(join(c.path, 'app/globals.css'), '@import "tailwindcss";\n\n:root {\n  --background: #fff;\n}\n\n@theme inline {\n  --color-background: var(--background);\n}\n')
+  writeFileSync(join(c.path, 'app/page.tsx'), 'export default () => <><p className="bg-orange-500">1</p><p className="bg-orange-500">2</p>\n  <p className="bg-orange-500">3</p></>\n')
+  const calls: Record<string, () => unknown> = {
+    propose_change: () => systemTool(c, 'propose_change', draft('six'), agent),
+    revise_change: () => systemTool(c, 'revise_change', { id: store.draftProposal(c, draft('seven'), 'Codex').id, ...draft('eight') }, agent),
+    propose_token_import: () => systemTool(c, 'propose_token_import', { tokens: { gap: { $type: 'dimension', $value: { value: 8, unit: 'px' } } }, rationale: 'One gap.' }, agent),
+    make_color_tokens: () => systemTool(c, 'make_color_tokens', { title: 'Name the orange', why: 'It is used three times.', names: [{ value: 'orange-500', name: 'brand' }] }, agent)
+  }
+  for (const [name, call] of Object.entries(calls)) {
+    const made = call() as { id: string; review?: string }
+    assert.equal(made.review, 'http://127.0.0.1:4321/#/p/' + c.id + '/changes/all/' + made.id, name)
+  }
+})
+
 test('search says when there are more than it returns', () => {
   const a = repo('search')
   const all = systemTool(a, 'search_system', { query: '', kind: 'token' }, agent) as { matches: unknown[]; total?: number; more?: string }

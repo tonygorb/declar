@@ -222,7 +222,7 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       const proposal = makeColorTokens(repo, input, context.author || 'External agent', context.origin?.kind === 'agent' ? context.origin.calls : undefined)
       context.onProposal?.(proposal.id)
       const o = proposal.origin as { roles: unknown[]; questions: unknown[]; stay: string[] }
-      return { id: proposal.id, title: proposal.title, status: proposal.status, roles: o.roles.length, questions: o.questions.length, stayClasses: o.stay }
+      return { id: proposal.id, title: proposal.title, status: proposal.status, ...reviewAt(repo, proposal.id, context), roles: o.roles.length, questions: o.questions.length, stayClasses: o.stay }
     }
     case 'propose_pairs': return addRolePairs(repo, toolSpecs[8].input.parse(data).pairs)
     case 'read_rename_uses': return renameUses(repo, toolSpecs[9].input.parse(data).pair)
