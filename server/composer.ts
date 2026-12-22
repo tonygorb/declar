@@ -210,7 +210,7 @@ export function stopped(signal: AbortSignal, agent: string) {
     : 'Stopped.'
 }
 /** images: screenshots attached to this message, written into the turn's folder (D101 image spike, overnight decision 56) */
-type Turn = { repo: Repo; cwd: string; text: string; session?: string; base: string; useSystem: boolean; instructions: string; signal: AbortSignal; emit: Emit; guard?: string; /** D114: main's commit a redraft's code edits read */ main?: string; /** D137: the waiting import its questions are answered from */ pending?: string; images?: { path: string; data: string; media: string }[] }
+type Turn = { repo: Repo; cwd: string; text: string; session?: string; base: string; useSystem: boolean; instructions: string; signal: AbortSignal; emit: Emit; guard?: string; /** D114: main's commit a redraft's code edits read */ main?: string; /** D140: the waiting import its questions are answered from */ pending?: string; images?: { path: string; data: string; media: string }[] }
 /** --guard <file>: what a revision must keep (shared/revision.ts), checked by propose_change before the draft is shown */
 const guardArgs = (turn: Turn) => [...(turn.guard ? ['--guard', turn.guard] : []), ...(turn.main ? ['--main', turn.main] : []), ...(turn.pending ? ['--pending', turn.pending] : [])]
 
@@ -641,7 +641,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   if (!source.initialized && !references && !(described && !proposalsOf(repo).some(item => item.status === 'pending')) && existing?.kind !== 'move-in') {
     const waiting = proposalsOf(repo).find(item => item.status === 'pending')
     if (!waiting) throw new Error('Create a design system before asking an agent.')
-    // D137, decided overnight 22 Dec: a question is answered from the waiting import, before anything is written (test round 9: ten
+    // D140, decided overnight 22 Dec: a question is answered from the waiting import, before anything is written (test round 9: ten
     // testers asked one and were refused). A Library, Figma or references draft that waits still comes first
     if (!waiting.origin && waiting.changes.some(change => change.kind === 'token')) reading = waiting
     // What you asked stays in the conversation, with the way on: review that change, then ask the same again in one press. It was
@@ -940,7 +940,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       if (!thread.messages.slice(0, -1).some(message => message.proposals?.includes(draft))) try { updateProposal(repo, draft, item => ({ ...item, title: 'Draft from your description', origin: { kind: 'described', thread: thread.id } })) } catch { /* Reviewed meanwhile. */ }
       answer.next = draftNexts
     }
-    // D137: the way on from an answer before the import is applied: review it, and, when a change was asked, ask for it again after
+    // D140: the way on from an answer before the import is applied: review it, and, when a change was asked, ask for it again after
     if (reading && !answer.error) answer.next = [{ icon: 'eye', label: 'Review change', action: 'review:' + reading.id }, ...(/\bonce you apply|\bafter you apply|\bapply (it|the import|that)\b/i.test(answer.text) ? [{ icon: 'arrows-clockwise', label: 'Ask again after Apply', action: 'ask:' + input.text }] : [])]
   } catch (error) {
     answer.error = true

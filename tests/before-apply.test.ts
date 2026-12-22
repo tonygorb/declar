@@ -1,4 +1,4 @@
-// D137, decided overnight 22 Dec: while the import waits for review, Declar's agent reads the app as it would be once applied, and
+// D140, decided overnight 22 Dec: while the import waits for review, Declar's agent reads the app as it would be once applied, and
 // drafts nothing on it (test round 9: ten testers asked a question first and were told to apply)
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'

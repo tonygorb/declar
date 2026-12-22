@@ -100,8 +100,8 @@ export function summarize(system: System, entry: ReturnType<typeof searchSystem>
 }
 
 // pin: the version a kept-separate app reads (D080, its .declar/link.json); reading tools serve only that version
-type ToolContext = { author?: string; base?: string; pin?: number; guard?: string; /** D114: a redraft on main: code edits read main's lines (this commit) */ main?: string; /** D137: the import waiting to be applied, read as if it were: questions only, nothing is drafted on it */ pending?: string; origin?: Proposal['origin']; onProposal?: (id: string) => void; onSource?: (key: string) => void }
-/** The system a waiting change would make (D137) */
+type ToolContext = { author?: string; base?: string; pin?: number; guard?: string; /** D114: a redraft on main: code edits read main's lines (this commit) */ main?: string; /** D140: the import waiting to be applied, read as if it were: questions only, nothing is drafted on it */ pending?: string; origin?: Proposal['origin']; onProposal?: (id: string) => void; onSource?: (key: string) => void }
+/** The system a waiting change would make (D140) */
 export function asApplied(repo: Repo, id: string) {
   const source = readSystem(repo), item = proposalsOf(repo).find(change => change.id === id && change.status === 'pending')
   return item ? { ...source, system: applyChanges(source.system, item.changes) } : source
