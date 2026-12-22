@@ -84,7 +84,7 @@ try {
   await page.goto(url + '/#/p/' + id + '/changes/all/' + applied); await page.waitForTimeout(1500)
   const bar = await page.evaluate(() => [...document.querySelectorAll('.d-cbar button')].map(b => [b.textContent, !!b.querySelector('svg')]))
   expect(JSON.stringify(bar) === '[["Revert",false],["Publish",false]]', 'sc-phone-change-applied: the bottom bar holds ' + JSON.stringify(bar))
-  await page.locator('.d-cbar').getByRole('button', { name: 'Publish' }).click(); await page.waitForTimeout(800)
+  await page.locator('.d-cbar').getByRole('button', { name: 'Publish' }).click(); await page.getByRole('button', { name: 'Create draft PR' }).waitFor({ timeout: 15000 }).catch(() => {})
   expect(await page.getByRole('button', { name: 'Create draft PR' }).count() === 1, 'sc-phone-change-applied: Publish doesn’t open Publish')
   await page.keyboard.press('Escape')
 
