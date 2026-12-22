@@ -149,7 +149,7 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
   if (ownOnly.has(name) && context.origin?.kind === 'agent') throw new Error('That tool is only for Declar’s own agent.')
   if (outsideOnly.has(name) && context.origin?.kind !== 'agent') throw new Error('That tool is for outside agents.')
   switch (name) {
-    case 'list_changes': return { revision, changes: proposalsOf(repo).filter(item => item.status === 'pending').slice(0, 30).map(item => ({ id: item.id, title: item.title, author: item.author, outOfDate: item.base !== revision, ...reviewAt(repo, item.id, context), changes: item.changes.map(change => change.kind + ' ' + change.id) })), decided: proposalsOf(repo).filter(item => item.status !== 'pending').slice(0, 5).map(item => ({ id: item.id, title: item.title, status: item.status })) }
+    case 'list_changes': return { revision, changes: proposalsOf(repo).filter(item => item.status === 'pending').slice(0, 30).map(item => ({ id: item.id, title: item.title, author: item.author, outOfDate: item.base !== revision, ...reviewAt(repo, item.id, context), changes: item.changes.map(change => change.kind + ' ' + change.id) })), decided: proposalsOf(repo).filter(item => item.status !== 'pending').slice(0, 5).map(item => ({ id: item.id, title: item.title, status: item.status, ...(item.reason ? { reason: item.reason } : {}) })) }
     case 'revise_change': {
       const { id, ...input } = toolSpecs.find(tool => tool.name === 'revise_change')!.input.parse(data) as { id: string }
       const draft = proposalsOf(repo).find(item => item.id === id)
