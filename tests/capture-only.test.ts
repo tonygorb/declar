@@ -2,7 +2,7 @@
 // Preview's Capture screens starts one that only captures: its own conversation, the same ask, nothing read again.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -48,6 +48,11 @@ test('A capture a closed Declar left behind ends, and the screens there were com
   const left = { ...adopt.importRun(repo)!, status: 'capturing' as const, captures: [], held: shown }
   store.writeData(repo, 'import.json', { ...left, pid: process.ppid })
   assert.equal(adopt.importRun(repo)!.status, 'capturing')
+  // A program that got the number since: the run it left is old
+  store.writeData(repo, 'import.json', { ...left, pid: process.ppid })
+  const old = new Date(Date.now() - 30 * 60_000)
+  utimesSync(join(root, 'data', 'workspaces', repo.id, 'import.json'), old, old)
+  assert.equal(adopt.importRun(repo)!.status, 'stopped')
   // The number of a process that has ended
   const ended = Number(execFileSync(process.execPath, ['-p', 'process.pid']).toString())
   store.writeData(repo, 'import.json', { ...left, pid: ended })
