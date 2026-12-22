@@ -387,6 +387,8 @@ function checkCode(repo: Repo, input: unknown, main?: string) {
   for (const change of changes) {
     if (change?.kind !== 'code') continue
     const file = String(change.id ?? '')
+    // Only Declar’s own cleanup adds a file, and only its undo takes one away
+    if ((change.value as { file?: unknown } | null | undefined)?.file !== undefined) throw new Error('A code change edits lines in a file that is there. It can’t add or remove one.')
     if (!styleFiles.test(file) || file.split('/').some(part => part.startsWith('.'))) throw new Error('A code change can only edit a CSS, SCSS or Less file in the repo; ' + file + ' is not one. Use read_styles to find the stylesheet.')
     let real: string
     try { real = realpathSync(resolve(root, file)) } catch { throw new Error(file + ' isn’t in this repo.') }

@@ -9,6 +9,9 @@ const title = z.string().trim().min(1).max(120)
 // Next.js route folders are written in parentheses and brackets (app/(dashboard)/page.tsx, app/[id]/page.tsx): plain characters in a
 // path, which the no-leading-slash and no-.. rules still guard
 const codePath = z.string().min(1).max(500).regex(/^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))(?!\.declar\/)[\w@.\/ +()[\]-]+$/)
+/** A file marked new holds one edit from nothing, and one marked gone holds one edit to nothing: what the page shows is what happens */
+export const wholeFile = (value: { edits: { line: number; before: string; after: string }[]; file?: 'new' | 'gone' }) => !value.file
+  || value.edits.length === 1 && value.edits[0].line === 1 && (value.file === 'new' ? value.edits[0].before : value.edits[0].after) === ''
 const codeEdit = z.object({ line: z.number().int().min(1), before: z.string().max(4000), after: z.string().max(4000) })
 const text = z.string().max(30000)
 export const modeName = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9][A-Za-z0-9 _-]*$/)
@@ -95,7 +98,7 @@ export const changeSchema = z.discriminatedUnion('kind', [
   // Edits to one file of the app's code (Check's fixes, Import from code): each line as it reads now and after. Applying
   // checks every line still reads as it did, so nothing is overwritten. The system file itself doesn't change.
   z.object({ kind: z.literal('code'), id: codePath, value: z.object({ edits: z.array(codeEdit).min(1).max(2000),
-    /** A component file a cleanup adds (one edit, from nothing), and the same file when that is undone */ file: z.enum(['new', 'gone']).optional() }).nullable() })
+    /** A component file a cleanup adds (one edit, from nothing), and the same file when that is undone */ file: z.enum(['new', 'gone']).optional() }).refine(wholeFile, 'A file added or taken away is one edit holding all of it').nullable() })
 ])
 export const proposalInput = z.object({ title, rationale: z.string().trim().min(1).max(4000), changes: z.array(changeSchema).min(1).max(3000) })
 export const section = { token: 'tokens', component: 'components', guideline: 'guidelines' } as const
@@ -133,6 +136,8 @@ export type Proposal = Draft & {
     // token in a way only the agent can edit. `imported`: the app had tokens only in its CSS, read by Import from code first.
     // D118 Make tokens from them: the colors in the code only, named by role, with the questions the person answers first
     | import('./color-roles.ts').ColorRoles
+    // Repeated markup made one component (D146)
+    | import('./part-change.ts').PartOrigin
     | { kind: 'move-in'; from: string; source: { path: string } | { library: string }; thread?: string; pairs: (import('./merge.ts').PickedPair & { elsewhere: string[]; look: { app: { text: string; swatch?: string }; incoming: { text: string; swatch?: string } }
           // The agent's edits for the uses only it can rename (verified complete when it drafted them)
           agentEdits?: { path: string; edits: { line: number; before: string; after: string }[] }[]

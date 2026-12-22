@@ -3,7 +3,7 @@
 // never trusted for having been written here: part-proof.ts reads the result back.
 import { attrsOf, classList, fixed, parseCode, tagOf, walk, type Node, type Source } from './parts.ts'
 
-export type Variant = { name?: string; className: string; style?: Record<string, unknown>; places: { file: string; line: number }[] }
+export type Variant = { name?: string; className: string; style?: Record<string, unknown>; places: { file: string; line: number; at?: number }[] }
 export type PartPlan = {
   name: string; tag: string; variants: Variant[]
   /** One line on what it is for, kept above it */ purpose?: string
@@ -37,7 +37,7 @@ export function writePart(plan: PartPlan, sources: Source[]): Written {
     if (!entry) { const ast = parseCode(source.path, source.text); if (!ast) throw new Error(place.file + ' can’t be read.'); files.set(place.file, entry = { ast, places: [] }) }
     const found: Node[] = []
     walk(entry.ast, n => {
-      if (n.type !== 'JSXElement' || n.loc.start.line !== place.line || tagOf(n.openingElement.name) !== plan.tag || entry!.places.some(p => p.node === n)) return
+      if (n.type !== 'JSXElement' || n.loc.start.line !== place.line || place.at !== undefined && n.start !== place.at || tagOf(n.openingElement.name) !== plan.tag || entry!.places.some(p => p.node === n)) return
       const attrs = attrsOf(n.openingElement), cls = attrs?.has('className') ? fixed(attrs.get('className')) : '', style = attrs?.has('style') ? fixed(attrs.get('style')) : undefined
       if (typeof cls === 'string' && classList(cls) === variant.className && JSON.stringify(style ?? null) === JSON.stringify(variant.style ?? null)) found.push(n)
     })

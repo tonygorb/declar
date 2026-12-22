@@ -1,0 +1,269 @@
+// A part is only offered once the app itself showed that nothing moved (component cleanup, 23 Dec). In a temporary copy, with none
+// of the app's secrets and nothing of the person's account in reach, the app is checked and built with the change, then opened
+// before and after it: the same pages, the same markup, the same picture. The person's own folder is only read.
+import { constants, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync, copyFileSync, symlinkSync } from 'node:fs'
+import { cp } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { dirname, isAbsolute, join, posix } from 'node:path'
+import type { Repo } from '../shared/workspace.ts'
+import type { PartProof } from '../shared/part-change.ts'
+import { browser, captureDir, devScript, freePort, routes, startApp, type Running } from './capture.ts'
+import { diffBox, readPng } from './compare.ts'
+import { launch, stopTree, which } from './platform.ts'
+import { repoFiles } from './adopt.ts'
+import { makePart, type MadePart, type PartAsk } from './parts.ts'
+import { dataPath, gitSync } from './store.ts'
+
+/** Why nothing was drafted, as the design words it (D146) */
+export class Unproven extends Error {}
+export type Step = (text: string) => void
+
+const secret = /(^|\/)(\.env(\.[\w.-]+)?|\.npmrc|\.netrc|[\w.-]+\.(pem|key|p12|pfx|keystore)|service-?account[\w.-]*\.json|credentials(\.json)?)$/i
+const example = /\.(example|sample|template)$/i
+const caches = /(^|\/)(\.cache|\.vite|\.vite-temp|\.next|\.turbo)$/
+
+/** The app as Git would take it, uncommitted edits included, with its installed packages; no secrets, no history, no remote */
+async function copyApp(repo: Repo, dir: string) {
+  const files = gitSync(repo.path, '-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(Boolean)
+  for (const file of new Set(files)) {
+    if (secret.test(file) && !example.test(file)) continue
+    const from = join(repo.path, file), to = join(dir, file), at = lstatSync(from, { throwIfNoEntry: false })
+    if (!at) continue
+    if (at.isSymbolicLink()) { const target = readlinkSync(from); if (!isAbsolute(target) && !posix.normalize(posix.join(posix.dirname(file), target)).startsWith('..')) { mkdirSync(dirname(to), { recursive: true }); symlinkSync(target, to) } continue }
+    if (!at.isFile()) continue
+    mkdirSync(dirname(to), { recursive: true })
+    copyFileSync(from, to, constants.COPYFILE_FICLONE)
+  }
+  // Packages are copied, never linked: what the app writes among them stays in the copy
+  for (const at of new Set(['', ...repoFiles(repo, ['package.json', '**/package.json']).map(f => posix.dirname(f)).map(d => d === '.' ? '' : d)])) {
+    const from = join(repo.path, at, 'node_modules')
+    if (!existsSync(from) || lstatSync(from).isSymbolicLink()) continue
+    await cp(from, join(dir, at, 'node_modules'), { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true,
+      filter: path => { if (caches.test(path)) return false; const s = lstatSync(path); return !s.isSymbolicLink() || !isAbsolute(readlinkSync(path)) } })
+  }
+}
+
+/** What a program in the copy sees of this computer: how to run, and an empty home. No key, no token, no sign-in */
+function bareEnv(home: string): Record<string, string> {
+  const keep = /^(PATH|LANG|LC_\w+|TERM|TMPDIR|TEMP|TMP|SHELL|SystemRoot|SYSTEMROOT|ComSpec|COMSPEC|PATHEXT|windir|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE)$/
+  // startApp adds these to its own; a key set to undefined isn't passed on
+  const out = Object.fromEntries(Object.keys(process.env).map(key => [key, keep.test(key) ? process.env[key] : undefined])) as Record<string, string>
+  return { ...out, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config'), CI: '1', NEXT_TELEMETRY_DISABLED: '1', ASTRO_TELEMETRY_DISABLED: '1', DO_NOT_TRACK: '1',
+    npm_config_offline: 'true', npm_config_update_notifier: 'false', npm_config_cache: join(home, '.npm'), COREPACK_ENABLE_NETWORK: '0' }
+}
+function run(file: string, args: string[], cwd: string, env: Record<string, string>, signal: AbortSignal, timeout: number) {
+  return new Promise<{ code: number; output: string }>(done => {
+    const start = launch(file, args)
+    const child = spawn(start.file, start.args, { ...start.options, cwd, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
+    let output = '', over = false
+    const end = (code: number) => { if (over) return; over = true; clearTimeout(timer); signal.removeEventListener('abort', stop); done({ code, output }) }
+    const stop = () => { stopTree(child); end(1) }
+    const timer = setTimeout(stop, timeout)
+    signal.addEventListener('abort', stop, { once: true })
+    const read = (data: Buffer) => { output = (output + data).slice(-2_000_000) }
+    child.stdout!.on('data', read); child.stderr!.on('data', read)
+    child.once('error', () => end(1)); child.once('close', code => end(code ?? 1))
+  })
+}
+/** A build script that only builds. One that also migrates a database or deploys is never run */
+const plainBuild = /^(?:(?:NODE_ENV=production|NODE_OPTIONS=\S+|cross-env)\s+)*(?:(?:vue-)?tsc(?:\s+-b|\s+--build|\s+--noEmit|\s+-p\s+[\w./-]+)*\s*&&\s*)?(?:next|vite|astro|react-scripts|react-router|remix(?:\s+vite:)?)\s*build(?:\s+--(?:turbopack|webpack|no-lint|emptyOutDir|mode[ =]\w+|sourcemap|debug))*$/
+const plainHook = (scripts: Record<string, string>, name: string) => !scripts['pre' + name] && !scripts['post' + name]
+/** Type errors by file and message: the lines move, and an app may have some already */
+const typeErrors = (output: string) => [...output.matchAll(/^(.+?)\(\d+,\d+\): error (TS\d+: .*)$/gm)].map(m => m[1] + ' ' + m[2]).sort()
+
+type Shot = { path: string; final: string; mode: string; width: number; dom: string; css: string[]; marks: number[]; image: string; title: string }
+const widths = [{ width: 1440, height: 900 }, { width: 390, height: 844 }]
+const most = 6
+
+/** One page as it is: its markup in a form that two runs share, its rules, its picture */
+async function look(context: any, base: string, path: string, mode: string, size: { width: number; height: number }, file: string, attr: string): Promise<Shot | undefined> {
+  const page = await context.newPage()
+  try {
+    await page.setViewportSize(size)
+    await page.emulateMedia({ colorScheme: mode === 'Dark' ? 'dark' : 'light', reducedMotion: 'reduce' })
+    const answer = await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: 60000 })
+    if (!answer || answer.status() >= 400) return undefined
+    await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
+    await page.evaluate((dark: boolean) => { const root = document.documentElement; if (dark) { root.classList.add('dark'); root.dataset.theme = 'dark' } else { root.classList.remove('dark'); if (root.dataset.theme === 'dark') root.dataset.theme = 'light' } }, mode === 'Dark')
+    // Next.js's own badge isn't the app's; its error dialog means the page didn't open
+    const broken = await page.evaluate(() => {
+      let error = !!document.querySelector('vite-error-overlay')
+      for (const portal of document.querySelectorAll('nextjs-portal')) { if (portal.shadowRoot?.querySelector('[data-nextjs-dialog], [role="dialog"]')) error = true; (portal as HTMLElement).style.display = 'none' }
+      return error || !document.body?.children.length
+    })
+    if (broken) return undefined
+    await page.waitForTimeout(300)
+    const shot = () => page.screenshot({ type: 'png', fullPage: true, animations: 'disabled', caret: 'hide' }) as Promise<Buffer>
+    let last = await shot()
+    for (let i = 0; i < 6; i++) { await page.waitForTimeout(500); const next = await shot(); if (next.equals(last)) break; last = next }
+    writeFileSync(file, last)
+    const read = await page.evaluate((attr: string) => {
+      const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER']), marks: number[] = []
+      // React's own ids (useId) are only names: which one a page got says nothing about how it looks
+      const id = (value: string) => value.replace(/[«:_]r[\da-z_]*[»:_]|:R[\da-zA-Z]*:/g, 'ID')
+      const form = (el: Element): string => {
+        if (skip.has(el.tagName.toUpperCase())) return ''
+        const attrs = [...el.attributes].flatMap(a => {
+          if (a.name === 'nonce') return []
+          if (a.name === attr) { const r = el.getBoundingClientRect(); if (r.width || r.height) marks.push(Number(a.value)); return ['place=' + a.value] }
+          return [a.name + '=' + (a.name === 'class' ? [...new Set(a.value.split(/\s+/).filter(Boolean))].sort().join(' ') : id(a.value))]
+        }).sort()
+        const kids = [...(el.shadowRoot?.childNodes ?? []), ...el.childNodes].map(n => n.nodeType === 1 ? form(n as Element) : n.nodeType === 3 ? n.textContent : '').join('')
+        return '<' + el.tagName.toLowerCase() + ' ' + attrs.join(' ') + '>' + kids + '</>'
+      }
+      const css: string[] = []
+      for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) try { for (const rule of sheet.cssRules) { const inner = (rule as CSSGroupingRule).cssRules; if (inner && !(rule as CSSStyleRule).selectorText) { const at = rule.cssText.slice(0, rule.cssText.indexOf('{')); for (const r of inner) css.push(at + r.cssText) } else css.push(rule.cssText) } } catch { /* another site's sheet */ }
+      return { dom: form(document.documentElement), css, marks: [...new Set(marks)].sort((a, b) => a - b), title: document.title }
+    }, attr)
+    const at = new URL(page.url())
+    return { path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...read }
+  } catch { return undefined } finally { await page.close().catch(() => undefined) }
+}
+/** Every rule that was there still is, in the same order. More may have come: Tailwind reads the new file's words too */
+function holds(before: string[], after: string[]) { let i = 0; for (const rule of after) if (i < before.length && rule === before[i]) i++; return i === before.length }
+const sameImage = (a: string, b: string) => { const x = readPng(a), y = readPng(b); return !!x && !!y && x.width === y.width && x.height === y.height && !diffBox(x, y) }
+
+export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, step: Step = () => undefined): Promise<{ made: MadePart; proof: PartProof }> {
+  const made = makePart(repo, ask)
+  const id = randomUUID(), dir = join(dataPath, 'runtime', 'parts-' + id), home = join(dir + '-home')
+  let app: Running | undefined, instance: Awaited<ReturnType<typeof browser>> | undefined
+  const stopped = () => { if (signal.aborted) throw new Error('Stopped') }
+  try {
+    mkdirSync(dir, { recursive: true }); mkdirSync(home, { recursive: true })
+    if (!existsSync(join(repo.path, made.root, 'node_modules')) && !existsSync(join(repo.path, 'node_modules'))) throw new Unproven('I couldn’t run your app')
+    step('Building a copy of your app')
+    await copyApp(repo, dir)
+    stopped()
+    const copy: Repo = { ...repo, path: join(dir, made.root) }, env = bareEnv(home)
+    const put = (files: MadePart['files'], side: 'before' | 'after') => { for (const f of files) { const at = join(dir, f.path); if (side === 'before' && !f.before) rmSync(at, { force: true }); else { mkdirSync(dirname(at), { recursive: true }); writeFileSync(at, f[side]) } } }
+    let scripts: Record<string, string> = {}
+    try { scripts = (JSON.parse(readFileSync(join(copy.path, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {} } catch { /* no package.json: no scripts */ }
+
+    // ---------- Its types, then its build, with the change in
+    put(made.files, 'after')
+    const proof: PartProof = { places: made.places.length, pages: [], modes: [], seen: [], pictures: [] }
+    const tsc = [join(copy.path, 'node_modules/typescript/bin/tsc'), join(dir, 'node_modules/typescript/bin/tsc')].find(existsSync), config = ['tsconfig.app.json', 'tsconfig.json'].find(f => existsSync(join(copy.path, f)))
+    const npm = which('npm') ? 'npm' : undefined
+    const builds = !!npm && !!scripts.build && plainBuild.test(scripts.build.trim()) && plainHook(scripts, 'build')
+    const types = () => run(process.execPath, [tsc!, '--noEmit', '-p', config!], copy.path, env, signal, 240000)
+    const [now0, built] = await Promise.all([tsc && config ? types() : undefined, builds ? run(npm!, ['run', 'build'], copy.path, { ...env, NODE_ENV: 'production' }, signal, 600000) : undefined])
+    stopped()
+    if (built?.code) throw Object.assign(new Unproven('your app didn’t build'), { detail: built.output.slice(-3000) })
+    if (built) proof.built = true
+    if (now0?.code) {
+      put(made.files, 'before')
+      const was = typeErrors((await types()).output)
+      for (const error of typeErrors(now0.output)) { const at = was.indexOf(error); if (at < 0) throw Object.assign(new Unproven('your app didn’t build'), { detail: error }); was.splice(at, 1) }
+    } else if (now0) proof.typed = true
+
+    // ---------- Its pages, before and after
+    const found = devScript(copy)
+    if (!found || found.storybook) throw new Unproven('I couldn’t run your app')
+    const dev = npm ? { ...found, manager: npm } : found
+    step('Opening its pages')
+    const shots = captureDir(dataPath, repo), temp = join(dir + '-home', 'shots')
+    mkdirSync(shots, { recursive: true }); mkdirSync(temp, { recursive: true })
+    const modes = repoFiles(repo, ['*.css', '*.scss', '*.tsx', '*.jsx']).some(f => /\.dark\b|prefers-color-scheme:\s*dark|\bdark:/.test(readFileSync(join(repo.path, f), 'utf8'))) ? ['Light', 'Dark'] : ['Light']
+    const start = async () => { try { return await startApp(copy, dev, signal, 90000, { ...env, PORT: String(await freePort()) }) } catch (error) { stopped(); throw Object.assign(new Unproven('I couldn’t run your app'), { detail: (error as Error & { output?: string }).output ?? (error as Error).message }) } }
+    instance = await browser(repo)
+    const open = async (base: string) => {
+      const context = await instance!.newContext({ deviceScaleFactor: 1, serviceWorkers: 'block' })
+      // Nothing outside this computer is asked for: no real data, and two runs that see the same
+      const local = new URL(base).port
+      await context.route('**/*', (route: any) => { const url = new URL(route.request().url()); return /^(data|blob):$/.test(url.protocol) || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname) && url.port === local ? route.continue() : route.abort() })
+      await context.addInitScript(() => { let seed = 7; Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647 })
+      await context.clock?.setFixedTime(new Date('2026-01-15T10:00:00Z')).catch(() => undefined)
+      return context
+    }
+    let n = 0
+    const all = async (base: string, jobs: { path: string; mode: string; size: typeof widths[number] }[], attr: string) => {
+      const context = await open(base), out: (Shot | undefined)[] = []
+      const work = async () => { while (true) { const i = next++; if (i >= jobs.length || signal.aborted) return; const j = jobs[i]; out[i] = await look(context, base, j.path, j.mode, j.size, join(temp, n++ + '.png'), attr) } }
+      let next = 0
+      await Promise.all([work(), work(), work()])
+      await context.close()
+      stopped()
+      return jobs.map((_, i) => out[i])
+    }
+    const was = 'data-declar-was', now = 'data-declar-now'
+    put(makePart(repo, ask, was).files.map(f => ({ ...f })), 'before')
+    app = await start()
+    // The pages they are on first, then the ones the first page links to
+    const first = await (async () => { const context = await open(app!.url), page = await context.newPage(); try { await page.goto(app!.url, { waitUntil: 'load', timeout: 60000 }); return (await routes(page, app!.url, most)).map(r => r.path) } catch { return ['/'] } finally { await context.close() } })()
+    const paths = [...new Set([...made.pages.slice(0, 12), ...first])]
+    const pass = await all(app.url, paths.map(path => ({ path, mode: 'Light', size: widths[0] })), was)
+    // One page can stand behind many addresses (a sign-in page): each is looked at once; those that show a place come first
+    const pages: Shot[] = []
+    for (const s of pass) if (s && !pages.some(p => p.final === s.final)) pages.push(s)
+    if (!pages.length) throw new Unproven('I couldn’t run your app')
+    pages.sort((a, b) => Number(b.marks.length > 0) - Number(a.marks.length > 0))
+    const jobs = pages.slice(0, most).flatMap(p => modes.flatMap(mode => widths.map(size => ({ path: p.path, mode, size }))))
+    const one = await all(app.url, jobs, was), two = await all(app.url, jobs, was)
+    // Each look's picture: the real one where a page shows it. One that shows only at times (an error, a dialog) is drawn on an
+    // open page with the app's own styles, from the classes its source has now, so its rules are compared too
+    const samples = new Map<string, string>()
+    const pictures = async (attr: string, side: 'before' | 'after') => {
+      const context = await open(app!.url)
+      try {
+        for (const [i, variant] of made.plan.variants.entries()) {
+          const look = variant.name ?? '', numbers = made.places.flatMap((p, at) => p.look === look ? [at + 1] : []), page = pages.find(p => p.marks.some(m => numbers.includes(m)))
+          const host = /^[a-z][a-z\d]*$/.test(made.plan.tag)
+          if (!page && !host) continue
+          const tab = await context.newPage(), file = 'part-' + id + '-' + i + '-' + side + '.png'
+          try {
+            await tab.setViewportSize(widths[0]); await tab.goto(new URL((page ?? pages[0]).path, app!.url).href, { waitUntil: 'load' }); await tab.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
+            let at = '[' + attr + '="' + page?.marks.find(m => numbers.includes(m)) + '"]'
+            if (!page) {
+              at = '#declar-sample'
+              const says = made.places.find(p => p.look === look && p.says && !p.says.includes('{'))?.says ?? (made.plan.tag === 'input' ? '' : made.title)
+              samples.set(look + side, await tab.evaluate(({ tag, cls, style, says }: { tag: string; cls: string; style: Record<string, string>; says: string }) => {
+                const el = document.createElement(tag); el.id = 'declar-sample'; el.className = cls; Object.assign(el.style, style); el.textContent = says
+                document.body.append(el)
+                const read = getComputedStyle(el)
+                return [...read].map(name => name + ':' + read.getPropertyValue(name)).join(';')
+              }, { tag: made.plan.tag, cls: variant.className, style: Object.fromEntries(Object.entries(variant.style ?? {}).map(([k, v]) => [k, typeof v === 'number' && !/opacity|zIndex|fontWeight|lineHeight|flex|order|zoom/i.test(k) ? v + 'px' : String(v)])), says }))
+            }
+            await tab.locator(at).first().screenshot({ path: join(shots, file), animations: 'disabled' })
+            const held = proof.pictures.find(p => p.look === look)
+            if (held) held[side] = file; else proof.pictures.push({ look, before: '', after: '', [side]: file })
+          } catch { /* it has no size of its own there: no picture of it */ } finally { await tab.close() }
+        }
+      } finally { await context.close() }
+    }
+    await pictures(was, 'before')
+    app.stop(); app = undefined
+    put(makePart(repo, ask, was).files, 'before')
+    const after = makePart(repo, ask, now)
+    put(after.files, 'after')
+    step('Comparing them')
+    app = await start()
+    const same = (a: Shot, b: Shot) => a.final === b.final && a.dom === b.dom && holds(a.css, b.css) && sameImage(a.image, b.image)
+    let three = await all(app.url, jobs, now)
+    const seen = new Set<number>(), good = new Set<string>(), skipped = new Set<string>()
+    for (const [i, job] of jobs.entries()) {
+      const a = one[i], b = two[i]
+      // A page that changes by itself can't show whether this changed it
+      if (!a || !b || !same(a, b)) { skipped.add(job.path); continue }
+      let c = three[i]
+      if (!c || !same(a, c)) c = (await all(app.url, [job], now))[0]
+      if (!c || !same(a, c)) throw Object.assign(new Unproven('the pages didn’t look the same after'), { detail: job.path + ' ' + job.mode + ' ' + job.size.width + ' ' + (!c ? 'did not open' : a.dom !== c.dom ? 'markup' : !holds(a.css, c.css) ? 'rules' : 'picture') })
+      good.add(job.path)
+      for (const m of a.marks) seen.add(m)
+    }
+    if (!good.size) throw new Unproven('I couldn’t run your app')
+    await pictures(now, 'after')
+    for (const variant of made.plan.variants) { const look = variant.name ?? ''; if (samples.get(look + 'before') !== samples.get(look + 'after')) throw Object.assign(new Unproven('the pages didn’t look the same after'), { detail: 'styles of ' + variant.className }) }
+    proof.pictures = proof.pictures.filter(p => p.before && p.after)
+    proof.pages = [...good].filter(p => !skipped.has(p)); proof.modes = modes; proof.seen = [...seen].sort((a, b) => a - b)
+    if (!proof.pages.length) throw new Unproven('I couldn’t run your app')
+    // The person may have gone on working: what was proven is what is there now
+    const current = makePart(repo, ask)
+    if (JSON.stringify(current.changes) !== JSON.stringify(made.changes)) throw new Error('The files changed while Declar checked them. Try again.')
+    return { made, proof }
+  } finally {
+    app?.stop()
+    await instance?.close().catch(() => undefined)
+    for (const at of [dir, home]) try { rmSync(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch { /* Windows still holds it; it is in Declar's own folder */ }
+  }
+}

@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { resolveSecond } from '../shared/second.ts'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { replaceFile, windows } from './platform.ts'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { applyChanges, beforeOf, cardColors, classEnd, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, themePath, type System, type Token } from '../shared/system.ts'
+import { applyChanges, wholeFile, beforeOf, cardColors, classEnd, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, themePath, type System, type Token } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, initialOf, projectMarks, providers, versionOf, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import { formatLike } from './format.ts'
@@ -474,13 +474,16 @@ export function codeEdits(repo: Repo, changes: Change[]) {
   const out = new Map<string, string | null>()
   for (const change of changes) {
     if (change.kind !== 'code' || !change.value) continue
+    if (!wholeFile(change.value)) throw new Error(change.id + ' isn’t a whole file added or taken away. Nothing was changed.')
     const path = resolve(repo.path, change.id)
     if (change.value.file === 'new') {
-      // A new file goes in a folder that is really in this repo, and never over one that is there
+      // A new file goes in a folder that is really in this repo, and never over anything that is there. A link that leads nowhere
+      // doesn't "exist", so each part of the path is looked at without following it
+      const there = (at: string) => !!lstatSync(at, { throwIfNoEntry: false })
       let folder = dirname(path)
-      while (!existsSync(folder)) folder = dirname(folder)
-      if (!path.startsWith(repo.path + sep) || realpathSync(folder) !== folder || folder !== repo.path && !folder.startsWith(repo.path + sep)) throw new Error(change.id + ' must be a file inside this repository.')
-      if (existsSync(path)) throw new Error(change.id + ' is there already. Nothing was changed.')
+      while (!there(folder)) folder = dirname(folder)
+      if (!path.startsWith(repo.path + sep) || !existsSync(folder) || realpathSync(folder) !== folder || folder !== repo.path && !folder.startsWith(repo.path + sep)) throw new Error(change.id + ' must be a file inside this repository.')
+      if (there(path)) throw new Error(change.id + ' is there already. Nothing was changed.')
       out.set(path, change.value.edits[0].after)
       continue
     }
@@ -503,9 +506,9 @@ export function codeEdits(repo: Repo, changes: Change[]) {
   }
   return out
 }
-/** Writes what codeEdits worked out */
+/** Writes what codeEdits worked out. A file that wasn't there is made, never written through whatever took its place since */
 export function putCode(files: Map<string, string | null>) {
-  for (const [path, text] of files) if (text === null) rmSync(path); else { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text) }
+  for (const [path, text] of files) if (text === null) rmSync(path); else if (existsSync(path)) writeFileSync(path, text); else { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text, { flag: 'wx' }) }
 }
 /** The line above and the line below each code edit, as the file reads now: before the edit while the change is pending or rejected,
  *  after it once applied (the change page's diff, design sc-change). One list per change, one entry per edit, in the edit's order. */

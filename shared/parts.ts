@@ -53,7 +53,7 @@ export function fixed(node: Node | null | undefined): unknown {
 export const classList = (value: string) => [...new Set(value.trim().split(/\s+/).filter(Boolean))].sort().join(' ')
 
 export type Copy = {
-  file: string; line: number
+  file: string; line: number; /** Where it starts in the file: two can share a line */ at: number
   /** What the element says: its text, or its label for a screen reader */ says: string
   /** What it does: onClick={remove}, href="/pricing" */ does: string
   /** The component it is written in */ in: string
@@ -116,7 +116,7 @@ export function repeatedLooks(sources: Source[], blockedOf: (element: Node, abov
       const says = oneLine(wordsOf(node, source.text)) || (label ? oneLine(src(label).replace(/^\{?["']|["']\}?$/g, '')) : '')
       const does = [...attrs].filter(([name]) => !lookAttrs.has(name) && /^(on[A-Z]|href$|to$|type$|role$|htmlFor$|name$)/.test(name)).map(([name, value]) => name + (value ? '=' + oneLine(src(value), 60) : '')).join(' ')
       const blocked = blockedOf(node, above, source, ast)
-      const copy: Copy = { file: source.path, line: node.loc.start.line, says, does, in: homeOf(above), ...(blocked ? { blocked } : {}) }
+      const copy: Copy = { file: source.path, line: node.loc.start.line, at: node.start, says, does, in: homeOf(above), ...(blocked ? { blocked } : {}) }
       const look = looks.get(key)
       if (look) look.copies.push(copy); else looks.set(key, { id: '', tag, className, ...(style ? { style: style as Record<string, unknown> } : {}), copies: [copy] })
     })

@@ -1,0 +1,238 @@
+// The component cleanup (23 Dec): parts of the app written out again and again become one component. The person's agent says what
+// a part is for and which places are the same thing; Declar finds the places, writes the code, and proves it (shared/part-proof.ts,
+// then the app itself in a temporary copy, server/screen-proof.ts). No code an agent wrote is ever used here.
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { join, posix } from 'node:path'
+import type { Repo } from '../shared/workspace.ts'
+import type { Change } from '../shared/system.ts'
+import { parseCode, repeatedLooks, walk, type Copy, type Look, type Node, type Source } from '../shared/parts.ts'
+import { importsOf, provesSame, readPart, swapsWith, whyNot, type Around, type Part } from '../shared/part-proof.ts'
+import { applySpans, lineEditsOf, relative, writePart, type PartPlan, type Written } from '../shared/part-write.ts'
+import { repoFiles } from './adopt.ts'
+import { resolveIn } from './loaded.ts'
+import { uiFolderOf } from './standard.ts'
+import { readData, writeData } from './store.ts'
+
+const endings = ['', '.tsx', '.jsx', '.ts', '.js', '/index.tsx', '/index.jsx', '/index.ts', '/index.js']
+/** Fewer copies than this stay as they are, as D124 counts a pattern and not a one-off */
+export const enough = 3
+
+export type Place = Copy & { n: number }
+export type Group = Look & { places: Place[]; files: number }
+/** One package of the repo, read: its files, and where each name comes from */
+type App = { root: string; files: Source[]; text: Map<string, string>; around: Around; imports: (s: Source, ast: Node) => Map<string, string>; uses: string }
+
+const under = (root: string, path: string) => !root || path.startsWith(root + '/')
+function apps(repo: Repo): App[] {
+  const files = repoFiles(repo, ['*.tsx', '*.jsx', '*.ts', '*.js', '*.mjs'], 1_000_000).filter(f => !/\.(test|spec|stories|d)\.\w+$|\.config\.\w+$|(^|\/)(__tests__|__mocks__|e2e|tests?|dist|build|out|vendor)\//.test(f))
+  // A monorepo's packages are read one by one: a name one app gives its Button is another's
+  const roots = repoFiles(repo, ['package.json', '**/package.json']).map(f => posix.dirname(f)).map(d => d === '.' ? '' : d).sort((a, b) => b.length - a.length)
+  const mine = new Map<string, string[]>()
+  for (const file of files) { const root = roots.find(r => under(r, file)) ?? ''; mine.set(root, [...(mine.get(root) ?? []), file]) }
+  return [...mine].filter(([, list]) => list.some(f => /\.[jt]sx$/.test(f))).map(([root, list]) => {
+    const pkg = (at: string) => { try { return JSON.parse(readFileSync(join(repo.path, at, 'package.json'), 'utf8')) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string>; peerDependencies?: Record<string, string> } } catch { return {} } }
+    const own = pkg(root), top = pkg('')
+    const deps = { ...top.dependencies, ...own.peerDependencies, ...own.devDependencies, ...own.dependencies }
+    const major = (name: string) => Number(/\d+/.exec(deps[name] ?? '')?.[0] ?? 0)
+    const sources = list.map(path => ({ path, text: readFileSync(join(repo.path, path), 'utf8') })), text = new Map(sources.map(s => [s.path, s.text]))
+    const memo = new Map<string, string>()
+    const resolve = (from: string, name: string) => {
+      if (!/^[.@~#/]/.test(name)) return name
+      const key = (name.startsWith('.') ? posix.dirname(from) : '') + '|' + name
+      if (!memo.has(key)) { const found = resolveIn(from, name, list, endings); memo.set(key, found.length === 1 ? found[0] : name.startsWith('.') ? posix.normalize(posix.join(posix.dirname(from), name)) : name) }
+      return memo.get(key)!
+    }
+    const seen = new Map<string, Map<string, string>>()
+    return { root, files: sources, text, uses: deps.react ? 'react' : deps.preact ? 'preact' : deps['solid-js'] ? 'solid' : '',
+      around: { resolve, source: (path: string) => text.get(path), react: major('react') || 18, next: major('next') || undefined },
+      imports: (s: Source, ast: Node) => { let own = seen.get(s.path); if (!own) seen.set(s.path, own = importsOf(ast, s.path, resolve)); return own } }
+  })
+}
+
+// ---------- What is worth making a component
+// A row or a stack is how one page is laid out, not a part of the system (D124): its classes only place things
+const layout = /^(-?(flex|inline-flex|grid|inline-grid|block|inline-block|inline|hidden|contents|relative|absolute|fixed|sticky|static|container|isolate|truncate|grow|shrink|visible|invisible|sr-only|not-sr-only|flow-root|table|antialiased)$|-?(flex|grid|col|row|gap|space|items|justify|content|self|place|order|basis|grow|shrink|m[trblxyse]?|p[trblxyse]?|w|h|size|min|max|inset|top|right|bottom|left|start|end|z|overflow|object|aspect|columns|break|float|clear|snap|scroll|origin|translate|whitespace|align|table|list|cursor|pointer-events|select|group|peer|divide-[xy])([-/].*)?$)/
+/** Type sizes and weights, colors, borders, corners, shadows, and the app's own classes: what a part looks like */
+export const paints = (look: Pick<Look, 'tag' | 'className' | 'style'>) => !!look.style && Object.keys(look.style).some(k => !/^(width|height|margin|padding|flex|grid|gap|position|top|left|right|bottom|display|align|justify|min|max|overflow|zIndex)/i.test(k))
+  || look.className.split(' ').some(c => { const bare = c.replace(/^(?:[\w\-[\]=&>*:.@()/]+:)+/, '').replace(/^!/, ''); return !!bare && !layout.test(bare) })
+/** Bare icons sized by their classes, and text that only has a color: one attribute is not worth a component of its own */
+const slight = (look: Look) => !look.style && look.className.split(' ').length < 3
+/** Words of an action that can't be taken back */
+const destroys = /\b(delete|remove|destroy|discard|erase|revoke|disconnect|cancel (?:plan|subscription|order)|leave|reset|deactivate|terminate|unsubscribe|purge|wipe)/i
+const plain = (text: string) => text.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ')
+export const destructive = (place: Pick<Copy, 'says' | 'does'>) => destroys.test(plain(place.says + ' ' + place.does))
+
+const idOf = (root: string, look: Pick<Look, 'tag' | 'className' | 'style'>, from: string) => createHash('sha256').update(JSON.stringify([root, look.tag, from, look.className, look.style ?? null])).digest('hex').slice(0, 10)
+type Kept = { /** Groups the person said are not one thing */ separate: string[]; /** Groups that couldn't be proven, with the code they had */ left: string[]; /** The person knows Declar runs their app */ told?: boolean }
+export const keptParts = (repo: Repo): Kept => readData<Kept>(repo, 'parts.json', { separate: [], left: [] })
+export const keepParts = (repo: Repo, revise: (kept: Kept) => Kept) => writeData(repo, 'parts.json', revise(keptParts(repo)))
+
+export type PartsRead = { groups: (Group & { root: string; alike: string[] })[]; /** Written out twice only, or held where they are */ few: number; held: number; unread: string[]; /** Why nothing here can be read */ unsupported?: string; names: string[] }
+export function readParts(repo: Repo, all = false): PartsRead {
+  const out: PartsRead = { groups: [], few: 0, held: 0, unread: [], names: [] }
+  const read = apps(repo).filter(app => app.uses === 'react')
+  if (!read.length) return { ...out, unsupported: 'I can’t read this kind of code yet' }
+  const kept = keptParts(repo), skip = new Set(all ? [] : [...kept.separate, ...kept.left])
+  for (const app of read) {
+    // An element another one may take the place of: both become the component, or neither
+    const swaps = new Map<string, string[]>()
+    const { looks, unread } = repeatedLooks(app.files, (el, above, s, ast) => {
+      const others = swapsWith(el, above)
+      if (others.length) swaps.set(s.path + ':' + el.start, others.map(o => s.path + ':' + o.start))
+      return whyNot(el, above, s, app.imports(s, ast), app.around)
+    }, (name, s, ast) => app.imports(s, ast).get(name) ?? s.path)
+    out.unread.push(...unread)
+    out.names.push(...app.files.flatMap(f => [...f.text.matchAll(/export\s+(?:default\s+)?(?:async\s+)?(?:function|const|class)\s+([A-Z]\w*)/g)].map(m => m[1])))
+    const mine: PartsRead['groups'] = []
+    for (const look of looks) {
+      if (!paints(look) || slight(look)) continue
+      let free = look.copies.filter(c => !c.blocked)
+      const held = look.copies.length - free.length
+      for (let before = -1; before !== free.length;) {
+        before = free.length
+        const here = new Set(free.map(c => c.file + ':' + c.at))
+        free = free.filter(c => (swaps.get(c.file + ':' + c.at) ?? []).every(o => here.has(o)))
+      }
+      if (free.length < enough) { if (look.copies.length >= enough) out.held++; else out.few++; continue }
+      const base = look.tag.split('.')[0], first = app.files.find(f => f.path === free[0].file)!
+      const from = /^[a-z][^.]*$/.test(look.tag) ? '' : app.imports(first, parseCode(first.path, first.text)!).get(base) ?? ''
+      const id = idOf(app.root, look, from)
+      if (skip.has(id)) continue
+      mine.push({ ...look, id, root: app.root, alike: [], files: new Set(free.map(c => c.file)).size, places: free.map((c, i) => ({ ...c, n: i + 1 })) })
+      void held
+    }
+    // The same tag with most of the same classes: maybe one part in two looks. Only listed; the agent judges what they are for
+    const set = new Map(mine.map(g => [g.id, new Set(g.className.split(' '))]))
+    for (const a of mine) a.alike = mine.filter(b => { if (a === b || a.tag !== b.tag) return false; const x = set.get(a.id)!, y = set.get(b.id)!, both = [...x].filter(c => y.has(c)).length; return both / (x.size + y.size - both) >= 0.6 }).map(b => b.id).slice(0, 6)
+    out.groups.push(...mine)
+  }
+  // An element inside another group's element comes after it: the outer one first, then the most copied
+  out.groups.sort((a, b) => b.places.length - a.places.length)
+  return out
+}
+
+// ---------- The code
+export type PartAsk = { /** What a person calls it: "Error message" */ title: string; /** GhostButton */ name: string; /** One line on what it is for */ purpose?: string
+  looks: { id: string; /** Its name when there is more than one look */ variant?: string; /** The places meant, by number; all of them when left out */ places?: number[] }[] }
+export type MadePart = { file: string; changes: Change[]; /** Each changed file, before and after */ files: { path: string; before: string; after: string }[]; /** The app's pages that draw them, those with an address of their own */ pages: string[]; plan: PartPlan; places: { file: string; line: number; at: number; says: string; does: string; look: string }[]; title: string; root: string }
+
+/** Where the app's components live, and how it names their files */
+function homeFor(repo: Repo, app: App, places: Place[], name: string) {
+  const inApp = app.files.map(f => f.path), code = inApp.filter(f => /\.[jt]sx$/.test(f))
+  const ui = uiFolderOf(app.root ? { ...repo, path: join(repo.path, app.root) } : repo)
+  const counted = (pattern: RegExp) => { const n = new Map<string, number>(); for (const f of code) { const m = pattern.exec(f); if (m) n.set(m[1], (n.get(m[1]) ?? 0) + 1) } return [...n].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0]?.[0] }
+  const folder = ui ? (app.root ? app.root + '/' : '') + ui : counted(/^((?:.*\/)?components\/ui)\/[^/]+$/) ?? counted(/^((?:.*\/)?ui)\/[^/]+$/) ?? counted(/^((?:.*\/)?components)\//) ?? posix.dirname(places[0].file)
+  const beside = code.filter(f => posix.dirname(f) === folder), names = (beside.length > 1 ? beside : code).map(f => posix.basename(f).replace(/\.\w+$/, ''))
+  const kebab = names.filter(n => /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(n)).length >= names.filter(n => /^[A-Z]/.test(n)).length
+  const file = kebab ? name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').replace(/([A-Z])([A-Z][a-z])/g, '$1-$2').toLowerCase() : name
+  const typed = places.some(p => p.file.endsWith('.tsx')) || beside.some(f => f.endsWith('.tsx'))
+  return (folder === '.' ? '' : folder + '/') + file + (typed ? '.tsx' : '.jsx')
+}
+/** How a file imports another of the app's: the alias it uses (when it points there), else the path between them */
+function specifierFor(repo: Repo, app: App, file: string) {
+  const aliases: { prefix: string; dir: string }[] = []
+  for (const name of ['tsconfig.json', 'jsconfig.json', 'tsconfig.app.json']) try {
+    const text = readFileSync(join(repo.path, app.root, name), 'utf8')
+    // A tsconfig may hold comments and trailing commas; its paths are all that is read
+    for (const m of text.matchAll(/"([@~#][\w-]*\/|[@~]\/)\*"\s*:\s*\[\s*"(?:\.\/)?([^"*]*)\*"/g)) aliases.push({ prefix: m[1], dir: posix.normalize(posix.join(app.root || '.', m[2] || '.')).replace(/^\.$/, '').replace(/\/$/, '') })
+  } catch { /* no such file */ }
+  return (from: string) => {
+    const text = app.text.get(from)!, own = [...text.matchAll(/\bfrom\s*['"]([^'"]+)['"]/g)].map(m => m[1])
+    const keeps = own.some(n => /^[.@~]/.test(n) && /\.[jt]sx?$/.test(n)), end = keeps ? file : file.replace(/\.[jt]sx$/, '')
+    const by = aliases.filter(a => !a.dir || file.startsWith(a.dir + '/')).sort((a, b) => b.dir.length - a.dir.length)[0]
+    if (by && own.filter(n => n.startsWith(by.prefix)).length >= own.filter(n => n.startsWith('.')).length && own.some(n => n.startsWith(by.prefix))) return by.prefix + (by.dir ? end.slice(by.dir.length + 1) : end)
+    return relative(from, end)
+  }
+}
+
+/** Writes a part and proves it in the code. Throws, with what to do instead, when it can't be done or isn't the same */
+export function makePart(repo: Repo, ask: PartAsk, marked?: string): MadePart {
+  const read = readParts(repo, true)
+  if (read.unsupported) throw new Error(read.unsupported + '.')
+  const picked = ask.looks.map(l => ({ ...l, group: read.groups.find(g => g.id === l.id) }))
+  if (picked.some(l => !l.group)) throw new Error('A group is gone or changed. Call read_repeated_parts again.')
+  const groups = picked.map(l => l.group!), root = groups[0].root
+  if (new Set(groups.map(g => g.root + ' ' + g.tag)).size > 1) throw new Error('One component draws one tag. Make these separately.')
+  if (picked.length > 1 && new Set(picked.map(l => l.variant)).size !== picked.length || picked.length > 1 && picked.some(l => !l.variant)) throw new Error('Give each look its own variant name.')
+  const app = apps(repo).find(a => a.root === root)!
+  if (!/^[A-Z][A-Za-z0-9]{1,40}$/.test(ask.name)) throw new Error('A component’s name is in PascalCase, like StatusBadge.')
+  const variants = picked.map(l => ({ name: l.variant, className: l.group!.className, style: l.group!.style, all: l.group!.places, places: l.places ? l.group!.places.filter(p => l.places!.includes(p.n)) : l.group!.places }))
+  // Half of a pair that React swaps can't be left behind (readParts keeps only whole pairs, so a pick must too)
+  for (const v of variants) if (v.places.length < v.all.length && v.places.length < enough) throw new Error('Fewer than ' + enough + ' places aren’t worth a component. Leave these as they are.')
+  const places = variants.flatMap(v => v.places)
+  const touched = new Set(places.map(p => p.file))
+  if (variants.some(v => v.places.length < v.all.length)) {
+    const here = new Set(places.map(p => p.file + ':' + p.at))
+    for (const f of app.files) if (touched.has(f.path)) walk(parseCode(f.path, f.text)!, (n, above) => { if (n.type === 'JSXElement' && here.has(f.path + ':' + n.start) && swapsWith(n, above).some(o => !here.has(f.path + ':' + o.start))) throw new Error('Two of these take each other’s place on the screen, so both have to go or neither.') })
+  }
+  // A name the app has already: used as it is when it draws exactly this, else another name is needed
+  const taken = app.files.filter(f => new RegExp('\\b(function|const|class|let|var|interface|type|enum)\\s+' + ask.name + '\\b').test(f.text))
+  for (const f of app.files) if (touched.has(f.path) && !taken.includes(f) && new RegExp('\\b' + ask.name + '\\b').test(f.text)) throw new Error('The name ' + ask.name + ' is already used in ' + f.path + '. Pick another name.')
+  if (taken.length) throw new Error('The app already has something named ' + ask.name + ' (' + taken[0].path + '). Pick another name.')
+  const file = homeFor(repo, app, places, ask.name)
+  if (existsSync(join(repo.path, file))) throw new Error(file + ' is there already. Pick another name.')
+  // In the temporary copy each place carries its number, so the screens show which ones were really seen
+  const files: Marked = marked ? mark(app.files, places, marked) : app.files
+  const shift = (p: Place) => files.shifted ? files.shifted(p.file, p.at) : p.at
+  const plan: PartPlan = { name: ask.name, tag: groups[0].tag, purpose: ask.purpose, file, specifier: specifierFor(repo, app, file),
+    variants: variants.map(({ name, className, style, places }) => ({ ...(variants.length > 1 ? { name } : {}), className, style, places: places.map(p => ({ file: p.file, line: p.line, at: shift(p) })) })) }
+  const written = writePart(plan, files)
+  return { file, plan, root, title: ask.title, pages: pagesWith(app, touched), places: variants.flatMap(v => v.places.map(p => ({ file: p.file, line: p.line, at: p.at, says: p.says, does: p.does, look: v.name ?? '' }))), ...proven(written, files, app, plan) }
+}
+type Marked = Source[] & { shifted?: (file: string, at: number) => number }
+/** The files with each place's number on it: data-declar-now="3" */
+function mark(files: Source[], places: Place[], attr: string): Marked {
+  const by = new Map<string, { at: number; n: number }[]>()
+  places.forEach((p, i) => by.set(p.file, [...(by.get(p.file) ?? []), { at: p.at, n: i + 1 }]))
+  const word = (n: number) => ' ' + attr + '="' + n + '"'
+  const out: Marked = files.map(f => {
+    const list = by.get(f.path)
+    if (!list) return f
+    const ast = parseCode(f.path, f.text)!, spans: { start: number; end: number; text: string }[] = []
+    walk(ast, n => { const p = n.type === 'JSXElement' && list.find(p => p.at === n.start); if (p) { const at = n.openingElement.name.end as number; spans.push({ start: at, end: at, text: word(p.n) }) } })
+    return { path: f.path, text: applySpans(f.text, spans) }
+  })
+  out.shifted = (file, at) => at + (by.get(file) ?? []).filter(p => p.at < at).reduce((sum, p) => sum + word(p.n).length, 0)
+  return out
+}
+function proven(written: Written, files: Source[], app: App, plan: PartPlan): Pick<MadePart, 'changes' | 'files'> {
+  const text = new Map(files.map(f => [f.path, f.text]))
+  // The new file is among the app's own when its imports are followed
+  const list = [...files.map(f => f.path), plan.file]
+  const resolve = (from: string, name: string) => { const found = /^[.@~#/]/.test(name) ? resolveIn(from, name, list, endings) : []; return found.length === 1 ? found[0] : found.includes(plan.file) ? plan.file : app.around.resolve(from, name) }
+  const part: Part | undefined = written.file && readPart(written.file, plan.name, resolve)
+  if (!part || !written.file) throw new Error('Declar couldn’t read the component back, so nothing was drafted.')
+  const changes: Change[] = [{ kind: 'code', id: plan.file, value: { file: 'new', edits: [{ line: 1, before: '', after: written.file.text }] } }]
+  const out: MadePart['files'] = [{ path: plan.file, before: '', after: written.file.text }]
+  for (const [path, spans] of written.edits) {
+    const before = text.get(path)!, after = applySpans(before, spans)
+    const why = provesSame({ path, text: before }, { path, text: after }, part, plan.file + ' ' + plan.name, resolve)
+    if (why) throw new Error('One of them would stop working the same way (' + path + ': ' + why.slice(0, 200) + '). Nothing was drafted.')
+    const edits = lineEditsOf(before, spans)
+    changes.push({ kind: 'code', id: path, value: { edits } })
+    out.push({ path, before, after })
+  }
+  return { changes, files: out }
+}
+
+/** The addresses of the pages that draw these files, read from the app's own routes: a Next.js page file, or a router's path. One
+ *  with a value in its address (/orders/[id]) has no page of its own to open */
+function pagesWith(app: App, files: Set<string>): string[] {
+  const users = new Map<string, Set<string>>()
+  for (const f of app.files) for (const m of f.text.matchAll(/\b(?:from|import|import\()\s*['"]([^'"]+)['"]/g)) { const at = app.around.resolve(f.path, m[1]); if (app.text.has(at)) users.set(at, (users.get(at) ?? new Set()).add(f.path)) }
+  const seen = new Set(files), queue = [...files]
+  while (queue.length) for (const next of users.get(queue.shift()!) ?? []) if (!seen.has(next)) { seen.add(next); queue.push(next) }
+  const out = new Set<string>(), inApp = (path: string) => app.root ? path.slice(app.root.length + 1) : path
+  const clean = (path: string) => '/' + path.split('/').filter(part => part && !/^\(.*\)$/.test(part) && part !== 'index').join('/')
+  for (const path of seen) {
+    const page = /^(?:src\/)?app\/(.*?)\/?(page|layout|template)\.[jt]sx$/.exec(inApp(path)), old = /^(?:src\/)?pages\/(.+)\.[jt]sx$/.exec(inApp(path))
+    if (page && !/[[@]|(^|\/)_/.test(page[1])) {
+      // A layout is seen on the pages under it
+      if (page[2] === 'page') out.add(clean(page[1])); else for (const f of app.files) { const p = /^(?:src\/)?app\/(.*?)\/?page\.[jt]sx$/.exec(inApp(f.path)); if (p && !/[[@]/.test(p[1]) && (!page[1] || (p[1] + '/').startsWith(page[1] + '/'))) out.add(clean(p[1])) }
+    }
+    if (old && !/^(_|api\/)|\[/.test(old[1])) out.add(clean(old[1]))
+  }
+  if (!out.size) for (const f of app.files) if (/react-router|wouter|@tanstack\/react-router/.test(f.text)) for (const m of f.text.matchAll(/\bpath\s*[:=]\s*\{?\s*['"](\/[^'":*$]*)['"]/g)) out.add(m[1])
+  return [...out].sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))
+}
