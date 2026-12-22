@@ -335,7 +335,7 @@ export type ImportRun = {
   status: 'asking' | 'starting' | 'capturing' | 'wont-start' | 'done' | 'stopped'
   steps: Step[]; ask?: 'run' | 'url'; command?: string; /** The script picked (no "dev" script: one of `scripts`) */ script?: string
   /** No "dev" script: the scripts that start a dev server, the app's first (build questions, usability rerun 7c80981) */ scripts?: { script: string; command: string; storybook?: boolean }[]
-  folder: string; url?: string; error?: string; trusted?: boolean
+  folder: string; url?: string; error?: string; trusted?: boolean; /** The Declar that is capturing, while it is */ pid?: number
   /** The app's packages aren't installed: the install command Declar runs before the dev script, asked in the same card */ install?: string
   /** The failed dev script's output, folded under "see what I did" */ output?: string
   /** Capture again (design answer, 13 Dec 18:46): only the screens again. The import's own conversation stays as it was
@@ -353,8 +353,23 @@ export type ImportRun = {
 const runFile = 'import.json'
 const active = new Map<string, { abort: AbortController; app?: Running }>()
 // A run saved before D092 may hold a merge question: it's gone, and both values stay as they came in
-export const importRun = (repo: Repo) => { const run = readData<ImportRun | null>(repo, runFile, null); if (run) { run.questions = run.questions.filter(q => (q.kind as string) !== 'merge'); if (run.facts) run.summary = summaryText(run.facts) } return run }
-const save = (repo: Repo, run: ImportRun) => { writeData(repo, runFile, run); return run }
+export function importRun(repo: Repo) {
+  const run = readData<ImportRun | null>(repo, runFile, null)
+  if (!run) return run
+  run.questions = run.questions.filter(q => (q.kind as string) !== 'merge')
+  if (run.facts) run.summary = summaryText(run.facts)
+  // Declar closed in the middle of a capture: nothing finishes it, and Screens said "Finding your pages" for good, over the
+  // screens there were (test round 9, Vera). It ends as a capture that failed does. Another Declar's (its agents' tools read
+  // the same run) is left alone while that one is open
+  if ((run.status === 'capturing' || run.status === 'starting') && !active.has(repo.id) && !alive(run.pid)) {
+    for (const item of run.captures) if (item.status === 'capturing' || item.status === 'waiting') { item.status = 'failed'; item.error = 'Declar closed before it finished' }
+    run.steps.push({ text: 'Stopped', value: 'Declar closed before it finished', bad: true })
+    return finish(repo, run, 'stopped')
+  }
+  return run
+}
+const alive = (pid?: number) => { if (!pid) return false; try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' } }
+const save = (repo: Repo, run: ImportRun) => { if (active.has(repo.id)) run.pid = process.pid; else delete run.pid; writeData(repo, runFile, run); return run }
 /** D124: the cleanup after the import, due once Check has run and started when Declar's agent takes it */
 export function markCleanup(repo: Repo, cleanup: NonNullable<ImportRun['cleanup']>) { const run = importRun(repo); if (run) save(repo, { ...run, cleanup }) }
 const plural = (n: number, one: string, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
@@ -487,6 +502,13 @@ function finish(repo: Repo, run: ImportRun, status: ImportRun['status']) {
   if (run.pending && !run.summary) run.summary = 'Nothing came in from ' + run.pending + ': it isn’t installed yet.'
   run.finished = new Date().toISOString()
   active.delete(repo.id)
+  // Capture again that took nothing says why in the conversation it began in: it ended without a word, and Screens looked as if
+  // nothing had been pressed (test round 9, Vera). A Stop you pressed needs no line
+  if (why && run.recapture && !run.recapture.line && !run.steps.some(step => step.text === 'Stopped' && !step.bad)) {
+    run.recapture.line = 'I couldn’t capture your app this time: ' + why + '.' + (back ? ' The screens from before are still here.' : '')
+    const open = threads(repo).find(item => item.id === run.recapture!.thread)
+    if (open) { open.messages.push({ role: 'assistant', text: run.recapture.line }); saveThread(repo, open) }
+  }
   // A capture-only run (Capture screens from Preview or Screens, no import) says what it captured, in the past tense, once:
   // its conversation draws run.summary itself, so no copy goes into the thread (journey sims round 1, S4)
   if (!run.source.file) {
@@ -573,7 +595,7 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
   if (input.script !== undefined && !devScripts(repo).some(item => item.script === input.script)) throw new Error('That script doesn’t start a dev server.')
   const dev = devScript(repo, input.script ?? run.script)
   if (input.choice === 'run' && !dev) throw new Error('This repo has no dev script in package.json.')
-  if (input.choice === 'run' && dev) { run.script = dev.script; run.command = dev.command }
+  if (input.choice === 'run' && dev) { run.script = dev.script; run.command = dev.command; run.steps = run.steps.filter(step => !step.text.startsWith('Using ')) }
   // Packages missing: install them first, with the manager the card named (build questions, 13 Dec 17:32). Only after the
   // card that names the install was answered: when it wasn't (the packages went missing after the ask, or Capture again went
   // straight to running), Declar asks first and installs nothing (usability capture-9879839)
@@ -589,6 +611,7 @@ export function answerImport(repo: Repo, input: { choice: 'run' | 'url' | 'skip'
   if (url) {
     run.url = url.href
     // sc-adopt-found: the address you gave is a step, as "Found the app already running" is
+    run.steps = run.steps.filter(step => !step.text.startsWith('Using '))
     run.steps.push({ text: 'Using ' + url.origin + (url.pathname === '/' ? '' : url.pathname) + ', as you asked', value: url.port ? ':' + url.port : url.host })
     run.status = 'capturing'
     save(repo, run)
@@ -922,7 +945,11 @@ export function captureAgain(repo: Repo, open?: string, fromBehind?: boolean, me
   const existing = importRun(repo)
   const run = existing ?? captureRun(repo)
   if (!existing) open = run.thread
-  const started = run.steps.some(step => step.text.startsWith('Started '))
+  // Declar ran the app before, unless you gave an address: an address step stays, the others go each time, so what was asked and
+  // never answered isn't taken for an address (test round 9, Vera: it opened a port where nothing ran any more). An address where
+  // nothing answered last time isn't opened again: Declar asks to run the app
+  const dead = run.steps.some(step => step.bad && /^nothing answers at /.test(step.value ?? '')) && !!devScript(repo, run.script)
+  const gave = !!run.url && !dead && run.steps.some(step => /^(Using |Found the app)/.test(step.text)), started = run.steps.some(step => step.text.startsWith('Started '))
   // Try again from the import's own conversation (a capture failed there) stays in it, as that conversation's next step
   // Capture from "Your app changed" (sc-review-changed) adds its line to the conversation open, the import's own included
   if (open === run.thread && !fromBehind) {
@@ -930,10 +957,10 @@ export function captureAgain(repo: Repo, open?: string, fromBehind?: boolean, me
     hold(run)
     run.steps = run.steps.filter(step => !/^(Started|Captured|Couldn’t capture|Skipped|Stopped)/.test(step.text) && !step.bad)
     run.status = 'asking'
-    run.ask = started || !run.url ? 'run' : 'url'
+    run.ask = gave || !devScript(repo, run.script) ? 'url' : 'run'
     save(repo, run)
     if (started && run.trusted && devScript(repo, run.script)) return answerImport(repo, { choice: 'run' })
-    if (!started && run.url) return answerImport(repo, { choice: 'url', url: run.url })
+    if (gave) return answerImport(repo, { choice: 'url', url: run.url })
     return run
   }
   // The conversation open now gets the line at the end; with none open, Capture again opens its own
@@ -957,13 +984,13 @@ export function captureAgain(repo: Repo, open?: string, fromBehind?: boolean, me
   hold(run)
   run.steps = run.steps.filter(step => !/^(Started|Captured|Couldn’t capture|Skipped|Stopped|Found the app|Installed)/.test(step.text) && !step.bad)
   run.status = 'asking'
-  run.ask = started || !run.url ? 'run' : 'url'
+  run.ask = gave || !devScript(repo, run.script) ? 'url' : 'run'
   save(repo, run)
   // Pressed again with "Don't ask again for this project" left off, Declar asks before it runs the app, as Screens says it does
   // (test round 9, Maya and Elif). A merge or "Your app changed" still goes on with the answer it has
   if (started && (run.trusted || fromBehind || merged) && devScript(repo, run.script)) return answerImport(repo, { choice: 'run' })
   // An address you gave is opened again; an app Declar started is asked about, never looked for where it no longer runs
-  if (!started && run.url) return answerImport(repo, { choice: 'url', url: run.url })
+  if (gave) return answerImport(repo, { choice: 'url', url: run.url })
   return run
 }
 
