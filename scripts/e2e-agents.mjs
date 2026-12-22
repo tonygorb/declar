@@ -58,7 +58,7 @@ try {
     // A system for the agent's first call to read
     const system = join(home, 'Projects', 'studio'); mkdirSync(join(system, '.declar'), { recursive: true })
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: system })
-    writeFileSync(join(system, '.declar/system.json'), JSON.stringify({ version: 2, name: 'studio', description: '', modes: ['Light'], components: {}, guidelines: {}, tokens: { 'ink.primary': { type: 'color', value: hex('#1D211F'), description: '' } } }))
+    writeFileSync(join(system, '.declar/system.json'), JSON.stringify({ version: 2, name: 'studio', description: '', modes: ['Light'], components: {}, guidelines: {}, tokens: { 'surface.page': { type: 'color', value: hex('#FFFFFF'), description: '' }, 'ink.primary': { type: 'color', value: hex('#1D211F'), description: '' }, 'action.primary': { type: 'color', value: hex('#304EE2'), description: '' } } }))
     const url = await serve(home, data)
     const page = await browser.newPage({ viewport: width === 390 ? { width: 390, height: 844 } : { width: 1440, height: 900 } })
     page.setDefaultTimeout(10000)
@@ -87,9 +87,27 @@ try {
       // Its first call, as Claude Desktop announces itself
       const client = new Client({ name: 'claude-ai', version: '0' })
       await client.connect(new StdioClientTransport({ command: script, args: ['mcp', '--repo', system], env: { ...process.env, HOME: home, DECLAR_DATA_DIR: data, PATH } }))
-      await client.callTool({ name: 'read_entry', arguments: { kind: 'token', id: 'ink.primary' } }); await client.close()
+      await client.callTool({ name: 'read_entry', arguments: { kind: 'token', id: 'ink.primary' } })
       await row('Claude Desktop').getByText('Connected').waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'Claude Desktop: not Connected after its first call'))
       expect(/^Last call .+: read_entry$/.test(await line('Claude Desktop')), at + 'sc-connect-claude-desktop-done reads “' + await line('Claude Desktop') + '”')
+
+      // What it drafts opens with the Preview a change from Declar's own chat has; one token of the system keeps its large Now and
+      // After (sc-agent-draft-preview, sc-agent-draft)
+      const color = (id, value) => ({ kind: 'token', id, value: { type: 'color', value: hex(value), description: '' } })
+      const drafted = async (title, changes) => { const said = await client.callTool({ name: 'propose_change', arguments: { title, rationale: 'Asked for in the chat.', changes } }); return JSON.parse(readFileSync(join(system, '.declar/system.json'), 'utf8')) && said.content.map(part => part.text).join(' ') }
+      const look = await drafted('A purple brand', [color('action.primary', '#7C3AED'), color('ink.primary', '#1E1B4B')])
+      const one = await drafted('A darker ink', [color('ink.primary', '#000000')])
+      await client.close()
+      const review = said => /#\/[^\s"')]+/.exec(said)?.[0] ?? ''
+      const other = await browser.newPage({ viewport: page.viewportSize() })
+      await other.goto(url + '/' + review(look)); await other.locator('.via').waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'the draft didn’t open: ' + look.slice(0, 200)))
+      const samples = await other.locator('.lkp .lks, .lkp .lk').count()
+      expect(await other.locator('.lkp').count() === 1 && await other.locator('.cmp').count() === 0, at + 'an agent’s two colors: ' + await other.locator('.lkp').count() + ' previews, ' + await other.locator('.cmp').count() + ' swatch pairs')
+      expect(/Now[\s\S]*After/.test(await other.locator('.lkp').innerText().catch(() => '')) && await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth), at + 'the preview of an agent’s draft doesn’t read Now and After, or runs off the screen (' + samples + ')')
+      await other.goto(url + '/' + review(one)); await other.getByRole('heading', { name: 'A darker ink' }).first().waitFor({ timeout: 8000 }).catch(() => failures.push(at + 'the one-token draft didn’t open'))
+      await other.waitForTimeout(300)
+      expect(await other.locator('.cmp').count() === 1 && await other.locator('.lkp').count() === 0, at + 'an agent’s one token lost its large Now and After')
+      await other.close()
 
       // Right-click on a connected agent's row opens the same menu as its …, at the pointer (build questions 16 Dec 21:50)
       if (width >= 768) {
@@ -134,4 +152,4 @@ try {
   }
 } finally { await browser.close(); for (const server of servers) server.kill() }
 if (failures.length) { console.error(failures.map(f => '✗ ' + f).join('\n')); process.exit(1) }
-console.log('Outside agents at 1440 and 390: five agents; Claude Desktop connects by its config and the absolute path, then Connected on its first call; OpenCode connects and disconnects; missing, failed and by hand as drawn')
+console.log('Outside agents at 1440 and 390: five agents; a draft’s colors open in the Preview; Claude Desktop connects by its config and the absolute path, then Connected on its first call; OpenCode connects and disconnects; missing, failed and by hand as drawn')

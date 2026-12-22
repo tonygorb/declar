@@ -105,13 +105,14 @@ const originOf = (proposals: Proposal[], id?: string): Proposal['origin'] => {
   for (let item = proposals.find(p => p.id === id), i = 0; item && i < 50; item = proposals.find(p => p.id === item!.revertOf), i++) if (item.origin) return item.origin
   return undefined
 }
+/** The Preview a change has, or undefined when none of what it moves can be drawn: every page that shows a change asks here */
+export const previewFor = (workspace: Workspace, proposal: Proposal, applied: boolean, mode?: string, always?: boolean) => previewOf(workspace.system, proposal, applied, mode, originOf(workspace.proposals, proposal.revertOf), always)
 let lookMode = ''
 export function LookPreview({ workspace, proposal, applied, undone, always }: { workspace: Workspace; proposal: Proposal; applied: boolean; undone?: boolean; always?: boolean }) {
   // The mode picked stays picked while the draft is revised or another change opens (test round 7, Nia)
   const [mode, pick] = useState(() => lookMode)
   const setMode = (m: string) => { lookMode = m; pick(m) }
-  const undid = originOf(workspace.proposals, proposal.revertOf)
-  const preview = useMemo(() => previewOf(workspace.system, proposal, applied, mode || undefined, undid, always), [workspace.system, proposal, applied, mode, undid, always])
+  const preview = useMemo(() => previewFor(workspace, proposal, applied, mode || undefined, always), [workspace, proposal, applied, mode, always])
   if (!preview) return null
   const [l1, l2] = undone ? ['Before', 'After'] : applied ? ['Before', 'Now'] : ['Now', 'After']
   const shown = mode && preview.modes.includes(mode) ? mode : preview.mode ?? preview.modes[0] ?? ''
@@ -463,7 +464,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new
           mode's too, its row saying what it starts as a copy of (sc-change-new-mode) */}
-      {previewOf(workspace.system, proposal, applied, undefined, originOf(workspace.proposals, proposal.revertOf)) ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} undone={!!undone} />
+      {previewFor(workspace, proposal, applied) ? <LookPreview workspace={workspace} proposal={proposal} applied={applied} undone={!!undone} />
         : stage && stage.now !== undefined && stage.after !== undefined && <CompareStage stage={stage} applied={applied} undone={!!undone} />}
       {!added && <div className="blk"><div className="why">{reverts && <small>Reverts <a href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: reverts.id })}>{reverts.title}</a></small>}<Prose text={proposal.rationale} system={workspace.system} /></div></div>}
       {/* D131 (sc-change-revised-adds): what the last follow-up did to the draft, and Undo revision */}
