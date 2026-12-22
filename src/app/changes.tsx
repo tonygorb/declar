@@ -474,7 +474,7 @@ export function useMergedCheck(workspace: Workspace | undefined, onMerged: () =>
   later.current = onMerged
   useEffect(() => {
     if (!repo || !waiting) return
-    const look = () => { if (document.visibilityState !== 'hidden') void changesApi.prState(repo).then(r => { if (r.state === 'merged' || r.state === 'closed') later.current() }, () => undefined) }
+    const look = () => { if (document.visibilityState !== 'hidden') void changesApi.prState(repo).then(r => { /* done: another tab or an earlier look recorded it, and this page still shows it open */ if (r.state === 'merged' || r.state === 'closed' || r.state === 'done') later.current() }, () => undefined) }
     look()
     window.addEventListener('focus', look)
     document.addEventListener('visibilitychange', look)

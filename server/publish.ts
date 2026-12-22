@@ -537,6 +537,10 @@ export async function pullRequestState(repo: Repo) {
   const slug = await slugOf(repo)
   if (!slug) return { state: undefined }
   const pr = await gh(repo, ['pr', 'view', String(pending.number), '--repo', slug, '--json', 'state,isDraft']).then(JSON.parse).catch(() => undefined)
+  // Another look ended first, while GitHub answered this one: what it recorded stands. A slow "open" from before the close landed
+  // after it, and Changes read "published as PR #3" for good, since a closed pull request is never looked at again
+  const now = publicationState(repo)
+  if (now?.number !== pending.number || now.merged) return { state: 'done' }
   // D129: marked ready (or back to draft) on GitHub shows on the change page too
   if (pr?.state === 'OPEN' && typeof pr.isDraft === 'boolean') setPublishedState(repo, pending.number, 'open', pr.isDraft)
   if (!pr || pr.state === 'OPEN') return { state: 'open' }

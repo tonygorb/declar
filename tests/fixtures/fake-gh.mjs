@@ -48,7 +48,10 @@ else if (a === 'pr' && b === 'create') {
 } else if (a === 'pr' && b === 'view') {
   const pr = state.prs.find(item => String(item.number) === args[2])
   if (!pr) fail('no pull requests found')
-  console.log(JSON.stringify(pr))
+  // state.slowView: this answer, as it is now, takes that many milliseconds to arrive; the next ones don't
+  const slow = state.slowView, answer = JSON.stringify(pr)
+  if (slow) { delete state.slowView; save(); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, slow) }
+  console.log(answer)
 } else if (a === 'pr' && b === 'edit') {
   const pr = state.prs.find(item => String(item.number) === args[2])
   if (!pr) fail('no pull requests found')
