@@ -513,6 +513,15 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       item.changes = resolveSecond(source.system, item.changes, second.pick)
       item.before = beforeOf(source.system, item.changes)
     }
+    // Before the branches below: a colors change can be code only, when its classes read tokens the system already has
+    if (decision === 'apply' && item.origin?.kind === 'color-roles') {
+      // Drafted before the cleanup kept to colors (23 Dec): it could also rewrite buttons, links and text sizes
+      if ('copies' in item.origin) throw new Error('This cleanup was drafted by an older version that could also rewrite buttons and links. Reject it, then ask for a new one.')
+      if (item.origin.questions.length) throw new Error('Answer the questions first.')
+      // A token whose value changed since would repaint the classes pointed at it
+      assertNoOutsideEdit(repo)
+      if (source.revision !== item.base) throw new Error('The system changed since this proposal. Draft a new proposal from the current revision.')
+    }
     item.decided = new Date().toISOString()
     if (item.outside) {
       // An edit made outside Declar (fix 2): Apply approves the file as it was edited; Reject writes the approved one back
@@ -532,9 +541,6 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       item.status = 'applied'
     } else {
       if (item.origin?.kind === 'library' && !item.origin.themes) throw new Error('Answer the question first.')
-      // Drafted before the cleanup kept to colors (23 Dec): it could also rewrite buttons, links and text sizes
-      if (item.origin?.kind === 'color-roles' && 'copies' in item.origin) throw new Error('This cleanup was drafted by an older version that could also rewrite buttons and links. Reject it, then ask for a new one.')
-      if (item.origin?.kind === 'color-roles' && item.origin.questions.length) throw new Error('Answer the questions first.')
       if (item.origin?.kind === 'figma') { const { asks, answers } = item.origin; if (asks.some(ask => !answers[ask])) throw new Error('Answer the questions first.') }
       assertNoOutsideEdit(repo)
       if (source.revision !== item.base) throw new Error('The system changed since this proposal. Draft a new proposal from the current revision.')

@@ -158,10 +158,29 @@ test('an app that starts Tailwind in two stylesheets gets no new names: a page m
   assert.throws(() => systemTool(repo, 'make_cleanup', { typed: [typed] }, own), /in more than one stylesheet/)
   assert.throws(() => systemTool(repo, 'make_color_tokens', { names: [{ value: 'white', name: 'paper' }] }, own), /in more than one stylesheet/)
 })
-test('a cleanup drafted before it kept to colors can’t be applied', () => {
+test('a cleanup drafted before it kept to colors can’t be applied, even when it holds only code', () => {
   const repo = app('older', { 'app/globals.css': css, 'app/page.tsx': page })
-  const draft = store.draftProposal(repo, { title: 'Clean up', rationale: 'x', changes: [{ kind: 'token', id: 'brand', value: { type: 'color', value: { colorSpace: 'srgb', components: [0, 0, 0] } } }] }, 'Declar', undefined, { kind: 'color-roles', roles: [], questions: [], stay: [], copies: [] } as never)
-  assert.throws(() => store.decideProposal(repo, draft.id, 'apply'), /drafted by an older version/)
+  const token = { kind: 'token' as const, id: 'brand', value: { type: 'color' as const, value: { colorSpace: 'srgb', components: [0, 0, 0] } } }
+  const code = { kind: 'code' as const, id: 'app/page.tsx', value: { edits: [{ line: 2, before: button, after: '<Button>Delete</Button>' }] } }
+  for (const change of [token, code]) {
+    const draft = store.draftProposal(repo, { title: 'Clean up', rationale: 'x', changes: [change] } as never, 'Declar', undefined, { kind: 'color-roles', roles: [], questions: [], stay: [], copies: [] } as never)
+    assert.throws(() => store.decideProposal(repo, draft.id, 'apply'), /drafted by an older version/)
+  }
+  assert.equal(readFileSync(join(repo.path, 'app/page.tsx'), 'utf8'), page)
+})
+test('a cleanup that only points classes at tokens the system has still waits for its questions, and for the system it was drafted on', () => {
+  const lime = { type: 'color' as const, value: { colorSpace: 'srgb', components: [155 / 255, 223 / 255, 38 / 255], hex: '#9bdf26' } }
+  const repo = app('reuse', { 'app/globals.css': css.replace('--bg: #fff;', '--bg: #fff;\n  --lime: #9bdf26;').replace('--color-bg: var(--bg);', '--color-bg: var(--bg);\n  --color-lime: var(--lime);'), 'app/page.tsx': page })
+  const set = (value: unknown) => store.decideProposal(repo, store.draftProposal(repo, { title: 't', rationale: 'r', changes: [{ kind: 'token', id: 'lime', value }] } as never, 'Declar').id, 'apply')
+  set(lime)
+  const input = { typed: [{ ...typed, name: 'lime' }] }
+  const asks = systemTool(repo, 'make_cleanup', { ...input, questions: [{ value: '#9BDF26', text: 'Is it the brand?' }] }, own) as { id: string }
+  assert.ok(store.workspace(repo).proposals.find(p => p.id === asks.id)!.changes.every(c => c.kind === 'code'))
+  assert.throws(() => store.decideProposal(repo, asks.id, 'apply'), /Answer the questions first/)
+  const plain = systemTool(repo, 'make_cleanup', input, own) as { id: string }
+  set({ ...lime, value: { colorSpace: 'srgb', components: [1, 0, 0], hex: '#ff0000' } })
+  assert.throws(() => store.decideProposal(repo, plain.id, 'apply'), /The system changed since/)
+  assert.equal(readFileSync(join(repo.path, 'app/page.tsx'), 'utf8'), page)
 })
 
 // 22 Dec, Declar on its own code: :root on one line got its new lines after the closing brace, which broke the rule under it
