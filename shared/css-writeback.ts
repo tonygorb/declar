@@ -6,9 +6,10 @@
 import { toOklch, toRgb, type DtcgColor } from './color.ts'
 import { cssName, valueIn, type Change, type Token } from './system.ts'
 import { valueText } from './tokens.ts'
+import { themeOwns, themeValues } from './css-tokens.ts'
 
 /** One custom property declared in a stylesheet: where, for which mode, and whether it sits inside an @layer */
-type Declaration = { name: string; value: string; line: number; /** Where on its line the value starts */ at: number; text: string; mode: string; layered: boolean; layer?: string; order: number }
+type Declaration = { name: string; value: string; line: number; /** Where on its line the value starts */ at: number; text: string; mode: string; layered: boolean; layer?: string; /** Inside Tailwind's @theme, its lowest layer */ theme?: boolean; order: number }
 /** One line the change edits, as the change page lists it (sc-reach-apply-css: Line, Variable, Mode, Now, After) */
 export type WriteRow = { line: number; variable: string; token: string; mode: string; now: string; after: string }
 /** What a change does to one stylesheet: its rows, and the other declarations of those variables it leaves as they are */
@@ -43,11 +44,13 @@ type Put = { at: number; drop: number; text: string }
 const putIn = (line: string, puts: Put[]) => [...puts].sort((a, b) => b.at - a.at).reduce((out, put) => out.slice(0, put.at) + put.text + out.slice(put.at + put.drop), line)
 
 /** Every custom property a stylesheet declares on :root, a theme selector or a prefers-color-scheme block, in file order. The
- *  bare :root is the system's first mode (cssToResolver reads it the same way). Comments are blanked so lines keep their numbers. */
+ *  bare :root is the system's first mode, and so are the values Tailwind 4's @theme holds (cssToResolver reads both the same way);
+ *  `themed` lists the names it only gives to outside variables too. Comments are blanked so lines keep their numbers. */
 export function declarations(css: string, first: string, themed = false): Declaration[] {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, match => match.replace(/[^\n]/g, ' '))
   const lineAt = lineFinder(text)
   const lines = css.split(/\r?\n/)
+  const held = themeValues(css)
   const out: Declaration[] = []
   const stack: string[] = []
   let start = 0
@@ -58,18 +61,18 @@ export function declarations(css: string, first: string, themed = false): Declar
     // A block's last declaration may end at its brace, with no semicolon (:root { --radius: 0.5rem })
     const piece = text.slice(start, i)
     start = i + 1
-    const selector = stack[stack.length - 1], theme = themed && /^@theme\b/.test(selector ?? '')
+    const selector = stack[stack.length - 1], theme = /^@theme\b/.test(selector ?? '')
     const match = selector && (theme || !selector.startsWith('@')) ? /^(\s*)(--[\w-]+)\s*:\s*([\s\S]+?)\s*$/d.exec(piece) : null
     const mode = theme ? first : modeOfBlock(stack, first)
     if (c === '}') stack.pop()
-    if (!match || !mode) continue
+    if (!match || !mode || (theme && !themed && !themeOwns(held, match[2]))) continue
     const at = start - 1 - piece.length + match[1].length
     const value = start - 1 - piece.length + match.indices![3][0]
     const line = lineAt(at)
     // One declaration on one line is what can be edited in place; one that spans lines is left as it is
     if (lineAt(i) !== line) continue
     const layer = stack.find(rule => rule.startsWith('@layer'))
-    out.push({ name: match[2], value: match[3], line, at: value - (text.lastIndexOf('\n', value - 1) + 1), text: lines[line - 1], mode, layered: !!layer, ...(layer ? { layer: layer.replace(/^@layer\s*/, '') } : {}), order: out.length })
+    out.push({ name: match[2], value: match[3], line, at: value - (text.lastIndexOf('\n', value - 1) + 1), text: lines[line - 1], mode, layered: !!layer || theme, ...(theme ? { theme } : {}), ...(layer ? { layer: layer.replace(/^@layer\s*/, '') } : {}), order: out.length })
   }
   return out
 }
@@ -77,7 +80,8 @@ export function declarations(css: string, first: string, themed = false): Declar
 /** The declaration the browser uses for a variable in a mode, and the others it doesn't */
 export function winner(list: Declaration[]) {
   const unlayered = list.filter(d => !d.layered)
-  const pool = unlayered.length ? unlayered : list
+  const over = list.filter(d => !d.theme)
+  const pool = unlayered.length ? unlayered : over.length ? over : list
   const win = pool.reduce((a, b) => (b.order > a.order ? b : a))
   return { win, rest: list.filter(d => d !== win) }
 }
@@ -225,7 +229,7 @@ export function writeBack(files: { path: string; text: string }[], changes: Chan
         const line = edits.get(win.line) ?? { before: win.text, puts: [] }
         line.puts.push({ at: win.at, drop: win.value.length, text: value }); edits.set(win.line, line)
         rows.push({ line: win.line, variable: name, token: change.id, mode, now: win.value, after: value })
-        for (const other of rest) if (!left.some(l => l.line === other.line)) left.push({ line: other.line, variable: name, why: other.layered && !win.layered ? 'an older @layer ' + other.layer + ' block the app doesn’t use' : 'an earlier line the app doesn’t use' })
+        for (const other of rest) if (!left.some(l => l.line === other.line)) left.push({ line: other.line, variable: name, why: other.theme ? 'the @theme line, which :root overrides' : other.layered && !win.layered ? 'an older @layer ' + other.layer + ' block the app doesn’t use' : 'an earlier line the app doesn’t use' })
       }
     })
     if (!edits.size) continue

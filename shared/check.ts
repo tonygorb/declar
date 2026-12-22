@@ -208,11 +208,22 @@ function usage(sources: Source[]) {
   const read = (name: string) => { bump(name); for (const to of theme.get(name) ?? []) bump(to) }
   for (const { path, text } of sources) for (const m of (/\.css$/.test(path) ? text.replace(block, '') : text).matchAll(/var\(\s*(--[\w-]+)/g)) read(m[1])
   if (theme.size) {
-    const spaces: Record<string, string[]> = { color: ['bg', 'text', 'border', 'border-x', 'border-y', 'border-t', 'border-r', 'border-b', 'border-l', 'ring', 'ring-offset', 'outline', 'fill', 'stroke', 'from', 'via', 'to', 'divide', 'placeholder', 'decoration', 'accent', 'caret', 'shadow'], radius: ['rounded', 'rounded-t', 'rounded-r', 'rounded-b', 'rounded-l', 'rounded-tl', 'rounded-tr', 'rounded-bl', 'rounded-br'], shadow: ['shadow'], font: ['font'], text: ['text'] }
-    const byClass = new Map<string, string>()
-    for (const name of theme.keys()) for (const [space, prefixes] of Object.entries(spaces)) if (name.startsWith('--' + space + '-')) for (const prefix of prefixes) byClass.set(prefix + '-' + name.slice(space.length + 3), name)
+    const spaced = ['p', 'px', 'py', 'pt', 'pr', 'pb', 'pl', 'ps', 'pe', 'm', 'mx', 'my', 'mt', 'mr', 'mb', 'ml', 'ms', 'me', 'gap', 'gap-x', 'gap-y', 'space-x', 'space-y', 'w', 'h', 'size', 'min-w', 'min-h', 'max-w', 'max-h', 'inset', 'inset-x', 'inset-y', 'top', 'right', 'bottom', 'left', 'start', 'end', 'translate-x', 'translate-y', 'basis', 'indent', 'scroll-m', 'scroll-mt', 'scroll-p', 'scroll-pt', 'border-spacing']
+    const spaces: Record<string, string[]> = { color: ['bg', 'text', 'border', 'border-x', 'border-y', 'border-t', 'border-r', 'border-b', 'border-l', 'ring', 'ring-offset', 'outline', 'fill', 'stroke', 'from', 'via', 'to', 'divide', 'placeholder', 'decoration', 'accent', 'caret', 'shadow'], radius: ['rounded', 'rounded-t', 'rounded-r', 'rounded-b', 'rounded-l', 'rounded-tl', 'rounded-tr', 'rounded-bl', 'rounded-br'], shadow: ['shadow'], font: ['font'], text: ['text'],
+      // The rest of what @theme can hold (tailwindcss.com/docs/theme): a value only classes read isn't unused (22 Dec)
+      'font-weight': ['font'], leading: ['leading'], tracking: ['tracking'], ease: ['ease'], animate: ['animate'], aspect: ['aspect'], perspective: ['perspective'], blur: ['blur', 'backdrop-blur'],
+      'inset-shadow': ['inset-shadow'], 'drop-shadow': ['drop-shadow'], 'text-shadow': ['text-shadow'], container: ['max-w', 'min-w', 'w', 'basis', 'columns'], spacing: spaced }
+    const byClass = new Map<string, string[]>()
+    // text-lg reads its line height too (--text-lg--line-height)
+    for (const name of theme.keys()) for (const [space, prefixes] of Object.entries(spaces)) if (name.startsWith('--' + space + '-')) for (const prefix of prefixes) { const cls = prefix + '-' + name.slice(space.length + 3).split('--')[0]; byClass.set(cls, [...(byClass.get(cls) ?? []), name]) }
+    const step = new RegExp('^(' + spaced.join('|') + ')-[\\d.]+$')
     for (const { path, text: raw } of sources) if (/\.(tsx|jsx|mdx|html|vue|svelte|astro|css)$/.test(path))
-      for (const word of (path.endsWith('.css') ? [...raw.matchAll(/@apply\s+([^;]+);/g)].map(m => m[1]).join(' ') : raw).split(/[\s"'`{}$(),;=<>]+/)) { const cls = word.split(/:(?![^[]*\])/).pop()!.replace(/^!/, '').replace(/\/\d+$/, ''); const name = byClass.get(cls); if (name) read(name) }
+      for (const word of (path.endsWith('.css') ? [...raw.matchAll(/@apply\s+([^;]+);/g)].map(m => m[1]).join(' ') : raw).split(/[\s"'`{}$(),;=<>]+/)) {
+        const said = word.split(/:(?![^[]*\])/), cls = said.pop()!.replace(/^!/, '').replace(/\/\d+$/, '').replace(/^-/, '')
+        for (const name of byClass.get(cls) ?? []) read(name)
+        if (theme.has('--spacing') && !byClass.has(cls) && step.test(cls)) read('--spacing')
+        for (const variant of said) { const name = variant.startsWith('@') ? '--container-' + variant.slice(1).replace(/^(max|min)-/, '') : '--breakpoint-' + variant.replace(/^(max|min)-/, ''); if (theme.has(name)) read(name) }
+      }
   }
   return used
 }

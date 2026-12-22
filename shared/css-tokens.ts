@@ -118,7 +118,7 @@ export function readValue(text: string): Found {
   if (/em$/.test(value)) return { issue: 'uses em, which DTCG dimensions do not allow (px or rem only)' }
   const shadows = shadow(value)
   if (shadows) return { type: 'shadow', value: shadows }
-  if (/^\d+$/.test(value)) return { type: 'number', value: Number(value) }
+  if (/^\d+(\.\d+)?$/.test(value)) return { type: 'number', value: Number(value) }
   const fonts = fontFamily(value)
   if (fonts && /,/.test(value)) return { type: 'fontFamily', value: fonts }
   return { issue: 'has a value Declar cannot read as a token: ' + value }
@@ -142,6 +142,32 @@ export function spacedStyles(sheets: string[]) {
 function modeOf(selector: string) {
   const named = /data-theme=["']?([\w-]+)/.exec(selector)?.[1] ?? /(?:^|[\s,])\.(dark|light)\b/.exec(selector)?.[1] ?? /prefers-color-scheme:\s*(dark|light)/.exec(selector)?.[1]
   return named ? named[0].toUpperCase() + named.slice(1) : undefined
+}
+
+/** What Tailwind 4's @theme blocks declare (tailwindcss.com/docs/theme), by variable: the later line wins, `initial` takes a name
+ *  away, and the keyframes a block may hold are no variables. */
+export function themeValues(css: string) {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, ''), out = new Map<string, string>()
+  for (const { index } of text.matchAll(/@theme\b[^{};]*\{/g)) {
+    let depth = 1, i = text.indexOf('{', index) + 1, own = ''
+    for (; i < text.length && depth; i++) {
+      if (text[i] === '{') { if (depth++ === 1) own = own.slice(0, own.lastIndexOf(';') + 1) }
+      else if (text[i] === '}') depth--
+      else if (depth === 1) own += text[i]
+    }
+    for (const declaration of splitTop(own, ';')) {
+      const match = /^(--[\w-]+)\s*:\s*([\s\S]+)$/.exec(declaration)
+      if (match) { if (match[2].trim() === 'initial') out.delete(match[1]); else out.set(match[1], match[2].trim()) }
+    }
+  }
+  return out
+}
+/** Whether an @theme variable holds a value of the app: its own, or another @theme variable's that does. One that reads a variable
+ *  from outside (shadcn's --color-primary: var(--primary)) only gives it a class name, and is no second token (D118). */
+export function themeOwns(theme: Map<string, string>, name: string, seen = new Set<string>()): boolean {
+  const value = theme.get(name), to = value && /^var\(\s*(--[\w-]+)\s*\)$/.exec(value)?.[1]
+  if (value === undefined || seen.has(name)) return false
+  return to ? themeOwns(theme, to, seen.add(name)) : true
 }
 
 /**
@@ -191,6 +217,24 @@ export function cssToResolver(css: string, options: { name?: string; skip?: stri
       if (rule && values.has(tokenKey(match[1]))) continue
       if ('issue' in found) unread.push({ name: match[1], mode, text: match[1] + ' ' + found.issue + '.', none: /^none$/i.test(match[2].trim()) })
       else values.set(tokenKey(match[1]), found)
+    }
+  }
+  // Tailwind 4's @theme is its lowest layer: the first mode's values, where no :root sets the same variable
+  const theme = themeValues(text)
+  const owned = [...theme].filter(([name]) => !options.skip?.includes(name) && themeOwns(theme, name))
+  if (owned.length) {
+    if (!first) first = perMode.has('Light') ? 'Light' : 'Default'
+    const values = perMode.get(first) ?? new Map()
+    perMode.set(first, values)
+    for (const [name, value] of owned) {
+      if (values.has(tokenKey(name))) continue
+      const raw = readValue(value)
+      // One family with no fallback says it's a font by its name alone (--font-display: Satoshi)
+      const font = 'issue' in raw && /^--font-(?!weight-)/.test(name) ? fontFamily(value) : undefined
+      const found: Found = font ? { type: 'fontFamily', value: font } : raw
+      if (!('issue' in found)) values.set(tokenKey(name), found)
+      // calc(var(--radius) - 4px) and the like follow a token that came in; they hold no value of their own
+      else if (![...value.matchAll(/var\(\s*(--[\w-]+)/g)].some(m => theme.has(m[1]) || [...perMode.values()].some(map => map.has(tokenKey(m[1]))))) unread.push({ name, mode: first, text: name + ' ' + found.issue + '.', none: /^none$/i.test(value) })
     }
   }
   // `none` is a shadow only where the variable is one: another mode gives it a shadow, or a rule draws it as box-shadow. It's then
