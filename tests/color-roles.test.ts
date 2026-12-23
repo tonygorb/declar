@@ -205,8 +205,8 @@ test('an app on Tailwind 3 with no config to hold them is never given names, by 
   for (const repo of Object.values(three)) {
     assert.equal(writesByHand(repo), false)
     for (const context of [{ author: 'Declar' }, { author: 'Codex', origin: { kind: 'agent' as const, agent: 'Codex', calls: [] } }]) {
-      assert.throws(() => systemTool(repo, 'make_cleanup', cleanup, context), context.origin ? /only for Declar’s own agent/ : /This app uses Tailwind 3 and has no Tailwind config file/)
-      assert.throws(() => systemTool(repo, 'make_color_tokens', { names: [{ value: 'white', name: 'surface' }], questions: [] }, context), /This app uses Tailwind 3 and has no Tailwind config file/)
+      assert.throws(() => systemTool(repo, 'make_cleanup', cleanup, context), context.origin ? /only for Declar’s own agent/ : /This app uses Tailwind 3 but has no Tailwind config file/)
+      assert.throws(() => systemTool(repo, 'make_color_tokens', { names: [{ value: 'white', name: 'surface' }], questions: [] }, context), /This app uses Tailwind 3 but has no Tailwind config file/)
     }
     assert.equal(store.workspace(repo).proposals.length, 0)
     assert.equal(readFileSync(join(repo.path, 'app/page.tsx'), 'utf8'), typed)

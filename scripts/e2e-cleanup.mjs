@@ -159,7 +159,7 @@ try {
     if (!clean) { failures.push(at('no cleanup was drafted')); continue }
     await page.goto(url + '/#/p/' + id + '/changes/all/' + clean.id); await page.waitForTimeout(1500)
     const row = page.locator('.std .pfl .pfw', { hasText: 'tailwind.config.js' }), said = (await row.locator('.pf').innerText()).replace(/\s+/g, ' ').trim()
-    expect(said === (width === 390 ? 'tailwind.config.js +1 color' : 'tailwind.config.js theme.extend.colors · +1 color'), at('What changes names the config: ' + JSON.stringify(said)))
+    expect(said === (width === 390 ? 'tailwind.config.js +2 lines' : 'tailwind.config.js theme.extend.colors · +2 lines'), at('What changes names the config: ' + JSON.stringify(said)))
     expect(await page.locator('.std .pfl .pfw', { hasText: 'globals.css' }).count() === 0, at('no stylesheet row'))
     await row.locator('.pf').click(); await page.waitForTimeout(300)
     expect(/colors: \{ brand: '#9BDF26' \}/.test((await row.locator('.pfx').innerText()).replace(/\s+/g, ' ')), at('the config row opens to its lines'))
