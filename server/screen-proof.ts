@@ -88,7 +88,7 @@ export function clearLeft(runtime: string) {
 }
 // ---------- The kinds of apps a component is made in
 /** A kind is turned on here, by its word, once two real apps of it passed the check with a real agent (23 Dec) */
-const proven: Kind[] = ['next', 'vite']
+const proven: Kind[] = ['next', 'vite', 'react-scripts']
 type Kind = keyof typeof kinds
 /** Each kind by the program its script runs: what people call it, how it opens the app, and how it builds it */
 const kinds = {
