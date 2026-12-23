@@ -5,7 +5,7 @@ import { earlierDay } from './dates.ts'
 export { earlierDay }
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
-import type { Proposal, System } from '../../shared/system.ts'
+import { linesTouched, type Proposal, type System } from '../../shared/system.ts'
 import { Linked, Reply } from './reply.tsx'
 import { referenceLinks } from './references.tsx'
 import { providerNames, seesImages } from '../../shared/workspace.ts'
@@ -197,7 +197,7 @@ const couldnt = (error: string) => 'I couldn’t finish: ' + error.trim().replac
 
 export function ChangeCard({ proposal, onReview, onReject }: { proposal: Proposal; onReview: () => void; onReject: () => void }) {
   if (proposal.status === 'rejected') return <div className="d-change rej"><span className="rx"><Icon name="x-circle" /></span><div><b>{proposal.title}</b><small>Rejected · nothing changed</small></div></div>
-  const code = proposal.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits.length] as const] : [])
+  const code = proposal.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, linesTouched(c.value.edits)] as const] : [])
   const what = code.length ? code.map(([file, n]) => n + (n === 1 ? ' line in ' : ' lines in ') + file).join(', ') : importLine(proposal.changes)
   return <div className="d-change enter">
     <div className="ch"><b>{proposal.title}</b><span className="sp" /></div>

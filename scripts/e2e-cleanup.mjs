@@ -16,14 +16,16 @@ const root = new URL('..', import.meta.url).pathname
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'declar-e2e-cleanup-')))
 const home = join(temp, 'home')
 mkdirSync(home, { recursive: true })
-// A small shadcn-style app: its lime typed out in 3 classes and once as a prop
-const app = name => {
+// A small shadcn-style app: its lime typed out in 3 classes and once as a prop, and a white that is a line, a fill and text
+const app = (name, packages = true) => {
   const path = join(home, 'Projects', name)
-  for (const dir of ['src/app/share', 'src/components/ui']) mkdirSync(join(path, dir), { recursive: true })
+  for (const dir of ['src/app/share', 'src/components/ui', ...(packages ? ['node_modules/tailwindcss'] : [])]) mkdirSync(join(path, dir), { recursive: true })
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path })
+  writeFileSync(join(path, '.gitignore'), 'node_modules\n')
+  if (packages) writeFileSync(join(path, 'node_modules/tailwindcss/theme.css'), '@theme default {\n  --color-white: #fff;\n}\n')
   writeFileSync(join(path, 'components.json'), JSON.stringify({ tailwind: { css: 'src/app/globals.css' } }))
   writeFileSync(join(path, 'src/app/globals.css'), '@import "tailwindcss";\n:root {\n  --background: #ffffff;\n  --foreground: #0a0a0a;\n}\n.dark {\n  --background: #0a0a0a;\n  --foreground: #fafafa;\n}\n@theme inline {\n  --color-background: var(--background);\n  --color-foreground: var(--foreground);\n}\n')
-  writeFileSync(join(path, 'src/components/ui/button.tsx'), 'export function Button(props: { variant?: string; children?: unknown }) {\n  return <button {...props} />\n}\n')
+  writeFileSync(join(path, 'src/components/ui/button.tsx'), 'export function Button(props: { variant?: string; children?: unknown }) {\n  return <button className="border-white hover:bg-white focus:text-white" {...props} />\n}\n')
   writeFileSync(join(path, 'src/app/share/page.tsx'), [
     'import { Button } from "@/components/ui/button"',
     'export default function Share() {',
@@ -138,7 +140,7 @@ try {
   // The same app on Tailwind 3, with no :root: the name goes in its tailwind.config, and Revert puts every file back
   for (const width of [1440, 390]) {
     const at = what => what + ' on Tailwind 3 at ' + width
-    const url = await serve(), path = app('three-' + width), read = file => readFileSync(join(path, file), 'utf8')
+    const url = await serve(), path = app('three-' + width, false), read = file => readFileSync(join(path, file), 'utf8')
     const config = "/** @type {import('tailwindcss').Config} */\nexport default {\n  content: ['./src/**/*.tsx'],\n  theme: {\n    extend: {},\n  },\n  plugins: [],\n}\n"
     writeFileSync(join(path, 'tailwind.config.js'), config)
     writeFileSync(join(path, 'src/app/globals.css'), '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n')
@@ -200,7 +202,7 @@ try {
   // sc-clean-packages: Tailwind 4, only cloned, and nothing says which release it is. The reply says to install the packages; Try again asks again
   for (const width of [1440, 390]) {
     const at = what => what + ' with no packages at ' + width
-    const url = await serve(), path = app('cloned-' + width)
+    const url = await serve(), path = app('cloned-' + width, false)
     writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'cloned', dependencies: { tailwindcss: '^4.2.1' } }))
     writeFileSync(join(path, 'src/app/share/page.tsx'), 'export default function Share() {\n  return <p className="bg-blue-600">Shared</p>\n}\n')
     execFileSync('git', ['add', '-A'], { cwd: path }); execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'cloned'], { cwd: path })

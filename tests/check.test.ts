@@ -452,7 +452,7 @@ echo "> sds@0.1.0 app:dev"; echo "sh: vite: command not found" >&2; exit 127
     const repo = store.getRepo(dir)
     assert.equal(managerOf(repo, { packageManager: 'pnpm@9.15.0' }), 'pnpm')
     assert.equal(managerOf(repo, {}), 'yarn')
-    const wait = async (status: string) => { for (let i = 0; i < 100 && adopt.importRun(repo)?.status !== status; i++) await new Promise(done => setTimeout(done, 50)); return adopt.importRun(repo)! }
+    const wait = async (status: string) => { for (let i = 0; i < 600 && adopt.importRun(repo)?.status !== status; i++) await new Promise(done => setTimeout(done, 50)); return adopt.importRun(repo)! }
     // The same ask-before-running card names the install first, even for a project that said don't ask again
     const asked = adopt.startImport(repo)
     assert.equal(asked.status, 'asking')

@@ -45,7 +45,10 @@ test('a CSS-only app: Import from code first, inside the one change; pairs start
   assert.deepEqual(origin.left, ['brand'])
   const ids = proposal.changes.map(c => c.kind + ':' + c.id)
   assert.ok(ids.includes('token:surface.canvas') && ids.includes('token:brand') && ids.includes('token:warn') && ids.includes('modes:modes'))
-  assert.ok(!ids.some(id => id.startsWith('code:')), 'Keep edits no code')
+  // Keep edits none of the app's own lines; what it didn't have gets its own
+  assert.deepEqual(proposal.changes.filter(c => c.kind === 'code').map(c => [c.id, c.value]), [['src/app.css', { edits: [
+    { line: 4, before: '  --brand: #304EE2;', after: '  --brand: #304EE2;\n  --warn: #b25e09;' },
+    { line: 6, before: 'body { background: var(--surface-canvas); color: var(--ink); }', after: 'body { background: var(--surface-canvas); color: var(--ink); }\n\n.dark {\n  --warn: #f0a040;\n}' }] }]])
 })
 
 test('Use brings the value with the name, into the stylesheet, in its notation and in every mode (test round 9, Kai and Ines)', () => {
@@ -54,7 +57,7 @@ test('Use brings the value with the name, into the stylesheet, in its notation a
   const { id } = merge.draftMoveIn(repo, theirs, 'my-system', { path: '/x/my-system' })
   const used = merge.pickMoveIn(repo, theirs, id, { pair: 'ink', pick: 'use' })
   const code = used.changes.find(c => c.kind === 'code')
-  assert.deepEqual(code?.kind === 'code' && code.value!.edits.map(e => [e.line, e.after]), [[2, '  --ink: 133.3 62.7% 32.5%;'], [6, '  --ink: 120 100% 50%;']])
+  assert.deepEqual(code?.kind === 'code' && code.value!.edits.map(e => [e.line, e.after]), [[2, '  --ink: 133.3 62.7% 32.5%;'], [3, '  --surface-canvas: #FFFFFF;\n  --warn: #b25e09;\n  --leaf: #1f8736;'], [6, '  --ink: 120 100% 50%;'], [7, '  --surface-canvas: #0A0A0A;\n  --warn: #f0a040;']])
 })
 
 test('Use renames the token and edits every CSS variable use in the same change', () => {
@@ -64,7 +67,8 @@ test('Use renames the token and edits every CSS variable use in the same change'
   const code = used.changes.find(c => c.kind === 'code')!
   assert.deepEqual(code, { kind: 'code', id: 'src/app.css', value: { edits: [
     { line: 2, before: '  --surface-canvas: #FFFFFF;', after: '  --page: #FFFFFF;' },
-    { line: 6, before: 'body { background: var(--surface-canvas); color: var(--ink); }', after: 'body { background: var(--page); color: var(--ink); }' }] } })
+    { line: 4, before: '  --brand: #304EE2;', after: '  --brand: #304EE2;\n  --warn: #b25e09;' },
+    { line: 6, before: 'body { background: var(--surface-canvas); color: var(--ink); }', after: 'body { background: var(--page); color: var(--ink); }\n\n.dark {\n  --warn: #f0a040;\n}' }] } })
   assert.ok(used.changes.some(c => c.kind === 'token' && c.id === 'page'))
   assert.ok(!used.changes.some(c => c.kind === 'token' && c.id === 'surface.canvas'), 'the imported old name is not added')
   store.decideProposal(repo, used.id, 'apply')
@@ -83,7 +87,9 @@ test('a pair the code names another way can’t be renamed without the agent, an
   const all = merge.pickMoveIn(repo, incoming, proposal.id, { pick: 'use' })
   const after = all.origin as typeof origin
   assert.equal(after.pairs.find(p => p.app === 'surface.canvas')!.pick, 'keep', 'Set all to skips it')
-  assert.ok(!all.changes.some(c => c.kind === 'code'))
+  // Nothing is renamed: the code change only adds the lines the app didn't have
+  assert.deepEqual(all.changes.flatMap(c => c.kind === 'code' ? [c.id] : []), ['src/app.css'])
+  assert.ok(all.changes.every(c => c.kind !== 'code' || c.value!.edits.every(e => e.after.startsWith(e.before))))
 })
 
 test('Not a pair: both sides move out; theirs stays, ours comes in under its own name', () => {
@@ -171,4 +177,47 @@ test('a color the app’s Tailwind 3 classes read keeps its name; Set all leaves
   assert.deepEqual((all.origin as { pairs: { app: string; pick: string }[] }).pairs.map(p => [p.app, p.pick]), [['color.ink', 'use'], ['color.leaf', 'keep']])
   store.decideProposal(repo, id, 'apply')
   assert.match(readFileSync(join(repo.path, 'tailwind.config.js'), 'utf8'), /leaf: '#b25e09', ink: '#00FF00'/)
+})
+
+// The person's own system comes in whole (23 Dec: 48 of 50 new tokens were only in the system file, where the app couldn't use them)
+const one = (tokens: Record<string, object>, modes = ['Light', 'Dark']) => ({ version: 2, name: 'my-system', description: '', modes, components: {}, guidelines: {}, tokens }) as never
+const color = (light: string, dark?: string) => ({ type: 'color', value: hex(light), ...(dark ? { modes: { Dark: hex(dark) } } : {}), description: '' })
+const size = (value: number) => ({ type: 'dimension', value: { value, unit: 'px' }, description: '' })
+const css = (repo: ReturnType<typeof app>) => readFileSync(join(repo.path, 'src/app.css'), 'utf8')
+
+test('every added token gets its line, a color its Tailwind 4 name, and Revert puts the stylesheet back byte for byte', () => {
+  const was = '@import "tailwindcss";\n:root {\n  --ink: #1D211F;\n}\n.dark {\n  --ink: #FAFAFA;\n}\n@theme inline {\n  --color-ink: var(--ink);\n}\n'
+  const repo = app('whole', was)
+  const p = merge.draftMoveIn(repo, one({ ink: color('#1D211F', '#FAFAFA'), leaf: color('#00AA00', '#00FF00'), 'on.leaf': { type: 'color', value: '{ink}', description: '' }, 'space.card': size(20) }), 'my-system', { path: '/x/my-system' })
+  store.decideProposal(repo, p.id, 'apply')
+  assert.equal(css(repo), '@import "tailwindcss";\n:root {\n  --ink: #1D211F;\n  --leaf: #00aa00;\n  --on-leaf: var(--ink);\n  --space-card: 20px;\n}\n.dark {\n  --ink: #FAFAFA;\n  --leaf: #00ff00;\n}\n@theme inline {\n  --color-ink: var(--ink);\n  --color-leaf: var(--leaf);\n  --color-on-leaf: var(--on-leaf);\n}\n')
+  store.decideProposal(repo, store.draftRevert(repo, p.id, 'Declar').id, 'apply')
+  assert.equal(css(repo), was)
+})
+test('a name the app already says is never set: a variable it reads, a class it writes, a color Tailwind has', () => {
+  const repo = app('names', '@import "tailwindcss";\n:root {\n  --ink: #1D211F;\n}\n.card { color: var(--accent, red); }\n', { 'src/App.tsx': "import './app.css'\nexport default () => <p className=\"bg-surface\">Hi</p>\n" })
+  const p = merge.draftMoveIn(repo, one({ accent: color('#FF00FF'), surface: color('#EEEEEE'), 'gray.500': color('#777777'), leaf: color('#00AA00') }, ['Light']), 'my-system', { path: '/x/my-system' })
+  store.decideProposal(repo, p.id, 'apply')
+  const now = css(repo)
+  assert.ok(!/--accent:/.test(now), 'an unset variable the page reads with a fallback stays unset')
+  assert.match(now, /--surface: #eeeeee;/); assert.match(now, /--gray-500: #777777;/)
+  assert.ok(!/--color-surface|--color-gray-500/.test(now)); assert.match(now, /--color-leaf: var\(--leaf\);/)
+})
+test('an app that follows the system setting gets the Dark values there; a Windows file keeps its line endings', () => {
+  const repo = app('media', ':root {\r\n  --ink: #1D211F;\r\n}\r\n@media (prefers-color-scheme: dark) {\r\n  :root {\r\n    --ink: #FAFAFA;\r\n  }\r\n}\r\n')
+  const p = merge.draftMoveIn(repo, one({ leaf: color('#00AA00', '#00FF00') }), 'my-system', { path: '/x/my-system' })
+  store.decideProposal(repo, p.id, 'apply')
+  const now = css(repo)
+  assert.match(now.replace(/\r/g, ''), /  --leaf: #00aa00;\n}[\s\S]*@media \(prefers-color-scheme: dark\) \{\n  :root \{\n    --leaf: #00ff00;\n  }\n}/)
+  assert.ok(!/[^\r]\n/.test(now), 'every line still ends as it did')
+})
+// A starter system moved into a new Lovable app was refused whole: its lines go in at one place, and one edit held 4,000 characters (23 Dec)
+test('a large system moves in whole, and Revert puts the stylesheet back', () => {
+  const was = ':root {\n  --ink: #1D211F;\n}\n', repo = app('large', was)
+  const many = Object.fromEntries(Array.from({ length: 400 }, (_, i) => ['shade.long-token-name-' + i, color('#' + (0x100000 + i * 97).toString(16))]))
+  const p = merge.draftMoveIn(repo, one(many, ['Light']), 'my-system', { path: '/x/my-system' })
+  store.decideProposal(repo, p.id, 'apply')
+  assert.equal(css(repo).match(/--shade-long-token-name-/g)?.length, 400)
+  store.decideProposal(repo, store.draftRevert(repo, p.id, 'Declar').id, 'apply')
+  assert.equal(css(repo), was)
 })

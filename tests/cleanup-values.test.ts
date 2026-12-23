@@ -83,10 +83,13 @@ test('with no colors to name the change waits for the check, and Not now says no
   assert.throws(() => makeColorTokens(repo, { clean: true, names: [], questions: [] }, 'Declar', ['make_cleanup']), /Name at least one color/)
   decideProposal(repo, id, 'reject')
   // One whose only color does different jobs: the color is counted, and the text sizes still wait for the check
-  const left = makeColorTokens(repo, { clean: true, names: [], questions: [], leave: ['orange-500'] }, 'Declar'), o = left.origin as Extract<NonNullable<typeof left.origin>, { kind: 'color-roles' }>
+  put('node_modules/tailwindcss/theme.css', '@theme default {\n  --color-orange-500: oklch(70.5% 0.213 47.604);\n}\n')
+  put('src/note.tsx', 'export const Note = () => <div>' + '<p className="text-orange-500">a</p><p className="bg-orange-500">b</p>'.repeat(2) + '</div>\n')
+  const left = makeColorTokens(repo, { clean: true, names: [], questions: [] }, 'Declar'), o = left.origin as Extract<NonNullable<typeof left.origin>, { kind: 'color-roles' }>
   assert.equal(o.jobs, 1); assert.equal(o.values!.state, 'ask'); assert.match(reportOf(repo, now(left.id))!, /\n\n1 color does different jobs in different places, so it was left as it is\.\n\nIt’s one change/)
-  assert.throws(() => makeColorTokens(repo, { clean: true, names: [], questions: [], leave: ['orange-500'] }, 'Declar', ['make_cleanup']), /does different jobs/)
+  assert.throws(() => makeColorTokens(repo, { clean: true, names: [], questions: [] }, 'Declar', ['make_cleanup']), /does different jobs/)
   decideProposal(repo, left.id, 'reject')
+  rmSync(join(path, 'src/note.tsx'))
 })
 
 test('which names nobody saw, as the page lists them', async () => {

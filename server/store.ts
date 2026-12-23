@@ -9,7 +9,7 @@ import { z } from 'zod'
 import { applyChanges, wholeFile, beforeOf, cardColors, classEnd, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, themePath, type System, type Token } from '../shared/system.ts'
 import { editedLine, stuckLine } from '../shared/color-roles.ts'
 import { starterSystem } from '../shared/starter.ts'
-import { defaultProfile, initialOf, projectMarks, providers, versionOf, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
+import { defaultProfile, initialOf, noGitLine, projectMarks, providers, versionOf, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import { formatLike } from './format.ts'
 import { summary as editSummary, valueToText } from '../shared/edits.ts'
 import { describe, reverseOne, revertDraft, summaryText } from '../shared/changes.ts'
@@ -26,13 +26,18 @@ const digest = (data: string) => createHash('sha256').update(data).digest('hex')
 /** A system's revision: the same whether git wrote its lines with LF or CRLF */
 const revisionOf = (data: string) => digest(data.replace(/\r\n/g, '\n'))
 const serialize = (data: unknown) => JSON.stringify(data, null, 2) + '\n'
-export const gitSync = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000 }).trim()
+/** Installed packages are never the app's own files. An app without a .gitignore (6 of 69 public ones, 23 Dec) lists all of them,
+ *  past the output Node holds by default: Declar then saw no app at all */
+const ownFiles = (args: string[]) => !args.includes('ls-files') ? args : [...args, ...(args.includes('--') ? [] : ['--']), ':(exclude,glob)**/node_modules/**']
+export const gitSync = (cwd: string, ...args: string[]) => execFileSync('git', ownFiles(args), { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, maxBuffer: 64 * 1024 * 1024 }).trim()
 
 export function getRepo(path: string): Repo {
   let root: string
   // A pasted ~/Projects/app is the home folder's, as in a terminal
-  try { root = realpathSync(gitSync(resolve(path.replace(/^~(?=[\\/]|$)/, homedir())), 'rev-parse', '--show-toplevel')) }
-  catch { throw new Error('Choose an existing Git repository folder.') }
+  const folder = resolve(path.replace(/^~(?=[\\/]|$)/, homedir()))
+  try { root = realpathSync(gitSync(folder, 'rev-parse', '--show-toplevel')) }
+  // An app's own folder without Git, such as a downloaded zip: it is the right folder, so the line says the one step missing
+  catch { throw new Error(existsSync(join(folder, 'package.json')) && !existsSync(join(folder, '.git')) ? noGitLine(basename(folder)) : 'Choose an existing Git repository folder.') }
   let branch: string
   try { branch = gitSync(root, 'symbolic-ref', '--quiet', '--short', 'HEAD') }
   catch { branch = 'detached @ ' + gitSync(root, 'rev-parse', '--short', 'HEAD') }

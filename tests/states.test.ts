@@ -52,3 +52,15 @@ test('an unreadable system file is reported as one sentence, by the workspace an
   assert.equal(ok.body.problem, undefined)
   assert.match(ok.body.revision, /^[a-f0-9]{64}$/)
 })
+
+// A Lovable or Bolt project downloaded as a zip is an app without Git (23 Dec): "isn't an app's project folder" was wrong there
+test('an app folder without Git is told the one step it needs, and works after it', async () => {
+  const folder = join(root, 'my-app')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, 'package.json'), '{}')
+  const get = await open(folder, 4897)
+  const first = await get('/api/boot')
+  assert.equal(first.body.openError, 'my-app doesn’t use Git yet, and Declar needs it to keep versions. In a terminal, run git init in that folder, then choose it again.')
+  execFileSync('git', ['init', '-b', 'main'], { cwd: folder, stdio: 'ignore' })
+  assert.equal((await get('/api/boot')).body.current.name, 'my-app')
+})

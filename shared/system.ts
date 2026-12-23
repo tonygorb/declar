@@ -10,9 +10,12 @@ const title = z.string().trim().min(1).max(120)
 // path, which the no-leading-slash and no-.. rules still guard
 const codePath = z.string().min(1).max(500).regex(/^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))(?!\.declar\/)[\w@.\/ +()[\]-]+$/)
 /** A file marked new holds one edit from nothing, and one marked gone holds one edit to nothing: what the page shows is what happens */
+/** How many lines edits touch: one that puts a block of new lines in at one place counts each of them (23 Dec: "3 lines" for 214) */
+export const linesTouched = (edits: { before: string; after: string }[]) => edits.reduce((sum, edit) => sum + Math.max(1, edit.after.split('\n').length - edit.before.split('\n').length), 0)
 export const wholeFile = (value: { edits: { line: number; before: string; after: string }[]; file?: 'new' | 'gone' }) => !value.file
   || value.edits.length === 1 && value.edits[0].line === 1 && (value.file === 'new' ? value.edits[0].before : value.edits[0].after) === ''
-const codeEdit = z.object({ line: z.number().int().min(1), before: z.string().max(4000), after: z.string().max(4000) })
+// A whole system's new lines go in at one line of the stylesheet, and undoing them reads them back (a starter system: 5,000 characters)
+const codeEdit = z.object({ line: z.number().int().min(1), before: z.string().max(200000), after: z.string().max(200000) })
 const text = z.string().max(30000)
 export const modeName = z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9][A-Za-z0-9 _-]*$/)
 
@@ -880,7 +883,7 @@ export function sourceParts(token: Token, mode?: string) {
   return Object.fromEntries(parts.map(([part, value]) => [part, String(value)])) as Record<string, string>
 }
 
-function declarations(system: System, mode?: string, every = false) {
+export function declarations(system: System, mode?: string, every = false) {
   // In the source's order where the system keeps one (D072), else by name
   return inOrder(system, Object.entries(system.tokens)).flatMap(([key, token]) => {
     if (mode && !every && !(token.modes && Object.hasOwn(token.modes, mode))) return []
