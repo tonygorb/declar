@@ -218,25 +218,66 @@ test('an app on Tailwind 3 with no config to hold them is never given names, by 
   assert.equal(store.workspace(four).proposals.length, 1)
 })
 
+type Made = { id: string; roles: number; questions?: number; leftOut?: { value: string; why: string }[]; differentJobs?: number; stillTyped?: object }
+const own = { author: 'Declar', cleanup: true }
+const pageOf = (name: string, text: string) => {
+  const repo = app(name)
+  writeFileSync(join(repo.path, 'app/(dashboard)/page.tsx'), text)
+  return { repo, clean: (colors: object[], typed: object[] = []) => systemTool(repo, 'make_cleanup', { colors, typed }, own) as Made, facts: () => (systemTool(repo, 'read_code_only', { part: 'Color' }, own) as { groups: { values: { key: string; left?: string; examples?: string[] }[] }[] }).groups.flatMap(g => g.values) }
+}
+const lines = (n: number, cls: string, tag = 'p') => ('  <' + tag + ' className="' + cls + '">x</' + tag + '>\n').repeat(n)
+const pageWith = (...body: string[]) => 'export default () => <main>\n' + body.join('') + '</main>\n'
+const orange = { value: 'orange-500', name: 'brand' }
 test('a cleanup names what it can: a hex is the color it stands for, one that can’t be named doesn’t stop the rest, and nothing is asked', () => {
-  const repo = app('cleanup-partial'), own = { author: 'Declar', cleanup: true }
-  type Made = { id: string; roles: number; questions?: number; leftOut?: { value: string; why: string }[]; differentJobs?: number }
-  const orange = { value: 'orange-500', name: 'brand' }
-  const made = systemTool(repo, 'make_cleanup', { colors: [{ value: '#ff6900', name: 'brand' }, { value: '#123456', name: 'navy' }, { value: 'white', name: 'surface' }], leave: ['#fff'] }, own) as Made
-  assert.deepEqual([made.roles, made.questions, made.differentJobs, made.leftOut!.map(o => o.value)], [1, undefined, 1, ['#123456']])
+  const { repo, clean } = pageOf('cleanup-partial', pageWith(lines(3, 'text-orange-500'), lines(2, 'bg-white'), lines(1, 'text-white')))
+  const made = clean([{ value: '#ff6900', name: 'brand' }, { value: '#123456', name: 'navy' }, { value: 'white', name: 'surface' }])
+  assert.deepEqual([made.roles, made.questions, made.differentJobs, made.leftOut!.map(o => o.value)], [1, undefined, 1, ['#123456', 'white']])
   assert.match(made.leftOut![0].why, /isn’t one of Tailwind’s own colors in this app’s classes\. The ones that can get a name: [\w, -]*orange-500/)
+  assert.match(made.leftOut![1].why, /^white is used for different jobs: fills 2, 1 text\./)
   store.decideProposal(repo, made.id, 'apply')
-  assert.match(readFileSync(join(repo.path, 'app/(dashboard)/page.tsx'), 'utf8'), /bg-white text-gray-900[\s\S]*text-brand hover:bg-brand\/90/)
-  const other = app('cleanup-none')
-  assert.throws(() => systemTool(other, 'make_cleanup', { colors: [], leave: ['white', 'gray-900'] }, own), /^Error: 2 colors do different jobs in different places, so they were left as they are\.$/)
+  assert.equal(readFileSync(join(repo.path, 'app/(dashboard)/page.tsx'), 'utf8'), pageWith(lines(3, 'text-brand'), lines(2, 'bg-white'), lines(1, 'text-white')))
   // A name that doesn't fit is the agent's to change, not a reason to leave the color
-  assert.throws(() => systemTool(other, 'make_cleanup', { colors: [orange, { value: 'gray-900', name: 'white' }] }, own), /Pick another name/)
-  assert.throws(() => systemTool(other, 'make_color_tokens', { names: [orange], questions: [{ value: 'white', text: 'one or two?' }] }, own), /call make_cleanup, which asks nothing/)
+  const other = pageOf('cleanup-names', pageWith(lines(3, 'text-orange-500'), lines(3, 'border-gray-900')))
+  assert.throws(() => other.clean([orange, { value: 'gray-900', name: 'white' }]), /Pick another name/)
+  assert.throws(() => systemTool(other.repo, 'make_color_tokens', { names: [orange], questions: [{ value: 'white', text: 'one or two?' }] }, own), /call make_cleanup, which asks nothing/)
 })
-test('both tools say which places keep a color as it was typed', () => {
-  const repo = app('still')
-  writeFileSync(join(repo.path, 'app/other.tsx'), 'export const B = ({ on }) => <i className={`bg-gray-900 ${on ? "bg-orange-500" : ""}`} />\n')
-  execFileSync('git', ['add', '-A'], { cwd: repo.path })
-  const input = { value: 'orange-500', name: 'brand' }, places = [{ value: 'orange-500', places: ['app/other.tsx:1'] }]
-  for (const [tool, data] of [['make_color_tokens', { names: [input] }], ['make_cleanup', { colors: [input] }]] as const) assert.deepEqual((systemTool(repo, tool, data, { author: 'Declar' }) as { stillTyped?: object }).stillTyped, places, tool)
+test('the colors with different jobs are counted from the classes: a placeholder is text, a hover fill is a fill, and one used twice isn’t counted', () => {
+  const { clean, facts } = pageOf('cleanup-jobs', pageWith(lines(2, 'text-gray-900 placeholder-gray-900'), lines(2, 'bg-orange-500 hover:bg-orange-500/90'), lines(2, 'bg-white'), lines(1, 'text-white'), lines(1, 'bg-red-500 text-red-500')))
+  assert.deepEqual(facts().filter(v => v.left).map(v => v.key), ['white'])
+  assert.equal(clean([orange]).differentJobs, 1)
+})
+test('a name has to be true in Light and in Dark: a color that shows in only one of them is left', () => {
+  const pair = (light: string, dark: string) => pageOf('modes-' + light + dark, pageWith(lines(3, 'bg-' + light + ' dark:bg-' + dark)))
+  const dark = pair('white', 'gray-900')
+  assert.match(dark.facts().find(v => v.key === 'gray-900')!.left!, /^gray-900 shows only in Dark/)
+  assert.throws(() => dark.clean([{ value: 'gray-900', name: 'panel' }]), /^Error: gray-900 shows only in Dark where it could be named: Light has another color/)
+  assert.throws(() => pair('orange-500', 'gray-900').clean([orange]), /orange-500 shows only in Light/)
+  // The same as a hex, in a longer variant (tailadmin-next, 23 Dec)
+  const typed = pageOf('modes-typed', pageWith(lines(3, 'before:bg-white dark:before:bg-[#1E2635]')))
+  assert.throws(() => typed.clean([], [{ value: '#1E2635', name: 'panel', uses: 'menus' }]), /#1e2635 shows only in Dark/i)
+  // Shown in both, on one element or on two
+  assert.equal(pair('orange-500', 'orange-500').clean([orange]).roles, 1)
+  assert.equal(pageOf('modes-plain', pageWith(lines(3, 'bg-orange-500'))).clean([orange]).roles, 1)
+})
+test('a name keeps the meaning shadcn gives it: -foreground sits on a fill, and a popover is a fill', () => {
+  const { clean } = pageOf('names-shadcn', pageWith(lines(3, 'text-orange-500')))
+  assert.throws(() => clean([{ value: 'orange-500', name: 'success-foreground' }]), /success-foreground would say it is the text on a success fill, as shadcn uses it\. Pick another name, such as success\./)
+  assert.throws(() => clean([{ value: 'orange-500', name: 'popover' }]), /popover says it is a fill, and orange-500 is used as text 3\. Pick another name/)
+  assert.equal(clean([{ value: 'orange-500', name: 'muted-foreground' }]).roles, 1)
+})
+test('a color that fewer than half of its places can take is left; from half on it is named, and both tools say which places stay typed', () => {
+  const half = (name: string, n: number) => {
+    const made = pageOf(name, pageWith(lines(n, 'text-orange-500')))
+    writeFileSync(join(made.repo.path, 'app/other.tsx'), 'export const B = ({ on }) => <i className={`text-gray-900 ${on ? "text-orange-500" : ""}`} />\n'.repeat(3))
+    execFileSync('git', ['add', '-A'], { cwd: made.repo.path })
+    return made
+  }
+  assert.throws(() => half('half-less', 2).clean([orange]), /^Error: Only 2 of the 5 places that use orange-500 can take a name/)
+  const { repo, clean } = half('half-more', 3), places = [{ value: 'orange-500', places: ['app/other.tsx:1', 'app/other.tsx:2', 'app/other.tsx:3'] }]
+  assert.deepEqual(clean([orange]).stillTyped, places)
+  assert.deepEqual((systemTool(repo, 'make_color_tokens', { names: [orange] }, { author: 'Declar' }) as Made).stillTyped, places)
+})
+test('the agent sees where a color sits: the element, the file and its line', () => {
+  const { facts } = pageOf('examples', pageWith(lines(3, 'mt-2 bg-gray-900 p-4', 'pre')))
+  assert.deepEqual(facts().find(v => v.key === 'gray-900')!.examples, ['app/(dashboard)/page.tsx:2 <pre> <pre className="mt-2 bg-gray-900 p-4">x</pre>'])
 })

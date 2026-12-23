@@ -161,6 +161,10 @@ export function classSwapper(sources: Source[], sorts = order): Swap {
         const text = source.text.slice(w.start, w.end), important = text.endsWith('!') ? 1 : 0
         edits.push({ start: w.end - important - w.name.length, end: w.end - important, text: w.to.name })
         const m = /^((?:.*:)?)!?(.+?)!?$/.exec(w.group)!, kind = kindOf(m[2], m[1].split(':')), seen = swapped.get(w.to.value) ?? { classes: 0, kinds: {} }
+        // bg-white dark:bg-[#1E2635]: each shows in one mode only
+        const plain = (group: string) => group.replace(/(^|:)dark:/, '$1'), inDark = plain(w.group) !== w.group
+        if (inDark) seen.dark = (seen.dark ?? 0) + 1
+        else if (words.some(o => o.group !== w.group && plain(o.group) === w.group && together(w.sides, o.sides))) seen.light = (seen.light ?? 0) + 1
         seen.classes++; seen.kinds[kind] = (seen.kinds[kind] ?? 0) + 1
         swapped.set(w.to.value, seen)
       }

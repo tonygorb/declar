@@ -12,7 +12,7 @@ import { tailwind4Theme } from '../shared/tailwind4-palette.ts'
 import { notInstalled } from './capture.ts'
 import { configBlocked, configColors, configHome, configTheme, usedNames } from './tailwind-colors.ts'
 import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
-import { colorRolesDraft, type ColorQuestion, type ColorRoles, type CleanupInput, jobsLine } from '../shared/color-roles.ts'
+import { colorRolesDraft, type ColorQuestion, type ColorRoles, type CleanupInput, type Read, jobOf, jobsLine, leftWhy, manyJobs } from '../shared/color-roles.ts'
 import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
 import { distance, hexOf, toOklch, toRgb, type DtcgColor } from '../shared/color.ts'
 import { readValue } from '../shared/css-tokens.ts'
@@ -187,11 +187,34 @@ export function standardOf(repo: Repo): StandardRead {
   return { ...read, components, ...(folder ? { componentsFrom: folder } : {}) }
 }
 
-/** How many classes of each color a name could be given to */
-function classCounts(files: { path: string; text: string }[], values: string[]) {
-  const counts = new Map<string, number>(), swap = classSwapper(files), names = new Map(values.map(value => [value, value]))
-  if (names.size) for (const file of files) for (const [value, n] of swap(file, names).swapped) counts.set(value, (counts.get(value) ?? 0) + n.classes)
-  return counts
+/** How the classes read that each color could be named in */
+function classReads(files: { path: string; text: string }[], values: string[]) {
+  const reads = new Map<string, Read>(), swap = classSwapper(files), names = new Map(values.map(value => [value, value]))
+  if (names.size) for (const file of files) for (const [value, n] of swap(file, names).swapped) {
+    const was = reads.get(value) ?? { classes: 0, kinds: {} }
+    for (const [kind, k] of Object.entries(n.kinds)) was.kinds[kind] = (was.kinds[kind] ?? 0) + k
+    reads.set(value, { classes: was.classes + n.classes, kinds: was.kinds, light: (was.light ?? 0) + (n.light ?? 0), dark: (was.dark ?? 0) + (n.dark ?? 0) })
+  }
+  return reads
+}
+/** What the agent needs beside each of Tailwind's own colors used 3 times or more: why a cleanup leaves it, when it does, and where
+ *  it sits (Validate, 23 Dec: two of three runs named nothing, one for a reason that wasn't true) */
+export function colorFacts(repo: Repo, colors: CodeValue[]) {
+  const files = sources(repo), often = colors.filter(c => c.uses >= 3), reads = classReads(files, often.map(c => c.key))
+  return new Map(often.map(c => {
+    const read = reads.get(c.key) ?? { classes: 0, kinds: {} }
+    const left = manyJobs(c) ? 'It does different jobs: Declar leaves it and counts it.' : leftWhy(c.key, c.uses, read)
+    const cls = new RegExp('-' + c.key + '(?![\\w-])'), seen = new Map<string, string>()
+    for (const f of files.filter(f => c.files.includes(f.path))) {
+      const at = cls.exec(f.text)
+      if (!at) continue
+      const tag = [...f.text.slice(Math.max(0, at.index - 400), at.index).matchAll(/(?<!\w)<([A-Za-z][\w.]*)(?=[\s>])/g)].at(-1)?.[1]
+      const line = f.text.slice(f.text.lastIndexOf('\n', at.index) + 1).split('\n')[0].trim(), from = Math.max(0, line.search(cls) - 90)
+      if (!seen.has(tag ?? '')) seen.set(tag ?? '', f.path + ':' + f.text.slice(0, at.index).split('\n').length + (tag ? ' <' + tag + '>' : '') + ' ' + line.slice(from, from + 160))
+      if (seen.size === 3) break
+    }
+    return [c.key, { ...(left ? { left } : {}), examples: [...seen.values()] }] as const
+  }))
 }
 /** D124 (sc-clean-report): the colors the app types out, for the person's agent to sort: which literal is content is the agent's
  *  call (D119). `classes` is how many are color classes in a page file, the only ones a cleanup can name. Places are capped per row. */
@@ -199,9 +222,9 @@ export function handWrittenOf(repo: Repo) {
   const files = sources(repo), sheet = stylesheetOf(repo, files)
   const literals = new Map<string, Place[]>()
   for (const l of typedColors(files, path => path === sheet?.path)) { const key = l.value.toLowerCase(); literals.set(key, [...(literals.get(key) ?? []), l]) }
-  const classes = classCounts(files, [...literals.keys()].filter(value => value[0] === '#').map(value => '[' + value + ']'))
+  const classes = classReads(files, [...literals.keys()].filter(value => value[0] === '#').map(value => '[' + value + ']'))
   return {
-    literals: [...literals].sort((a, b) => b[1].length - a[1].length).map(([value, places]) => ({ value, uses: places.length, classes: classes.get('[' + value + ']') ?? 0, files: new Set(places.map(p => p.file)).size, places: places.slice(0, 20).map(p => p.file + ':' + p.line) }))
+    literals: [...literals].sort((a, b) => b[1].length - a[1].length).map(([value, places]) => ({ value, uses: places.length, classes: classes.get('[' + value + ']')?.classes ?? 0, files: new Set(places.map(p => p.file)).size, places: places.slice(0, 20).map(p => p.file + ':' + p.line) }))
   }
 }
 
@@ -212,8 +235,8 @@ export function writesByHand(repo: Repo) {
   if (namesBlocked(repo)) return false
   if (handWrittenOf(repo).literals.some(l => l.classes >= 3)) return true
   // White and black do many jobs in any app, so they never start it
-  const often = paletteOf(repo).filter(color => color.uses >= 10 && !/^(white|black)$/.test(color.key)).map(color => color.key)
-  return often.length > 0 && [...classCounts(sources(repo), often).values()].some(classes => classes >= 3)
+  const often = paletteOf(repo).filter(color => color.uses >= 10 && !manyJobs(color) && !/^(white|black)$/.test(color.key)), reads = classReads(sources(repo), often.map(color => color.key))
+  return often.some(({ key, uses }) => { const read = reads.get(key); return !!read && read.classes >= 3 && !leftWhy(key, uses, read) })
 }
 /** Tailwind's own colors in the app's classes, on either version */
 export const paletteOf = (repo: Repo) => tailwind3(repo, styles(repo)) ? tailwindColors(repo) : standardOf(repo).parts.find(p => p.part === 'Color')?.groups.flatMap(g => g.values) ?? []
@@ -287,8 +310,6 @@ export function ownNames(repo: Repo) {
     /** The token a name stands for, when it holds this color */ idOf: (name: string, css: string) => near(css, 0).find(n => n.name === name || word(n.name) === name)?.name ?? name,
     match: (css: string) => { const found = near(css, 0.012), same = found.filter(n => !n.d).map(n => word(n.name)); return same.length ? { sameAs: same.slice(0, 3) } : found.length ? { looksLike: found.slice(0, 3).map(n => word(n.name)) } : {} } }
 }
-/** What a color's name says it paints, when it says: muted-foreground is text, border is a line. Any other name can paint anything */
-const jobOf = (name: string) => /(^|-)(foreground|text|ink|fg)(-|$)/.test(name) ? 'text' : /(^|-)(border|input|ring|line|outline|divider|stroke)(-|$)/.test(name) ? 'line' : undefined
 const hexIn = (css: string) => { const read = readValue(css), rgb = read && !('issue' in read) && read.type === 'color' ? toRgb(read.value as DtcgColor) : undefined; return rgb && hexOf(rgb) + '/' + rgb.a }
 const tailwindShade = /^(?:color[.-])?(?:[a-z]+-(?:50|[1-9]00|950)|white|black)$/
 export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string; keep?: string[] }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string } & CleanupInput, author: string, calls?: string[]) {
@@ -324,10 +345,10 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
     if (why) out.push({ value: key ?? n.value, why }); else ready.names.push({ ...n, value: key!, name: names.idOf(n.name, color!) })
   }
   for (const t of input.typed ?? []) { const why = double(t.value, t.value); if (why) out.push({ value: t.value, why }); else ready.typed.push({ ...t, name: names.idOf(t.name, t.value) }) }
-  // 23 Dec: in a cleanup a color that does different jobs is left as it is and counted, never asked about
-  const jobs = new Set((input.leave ?? []).map(value => known(value).key ?? value.toLowerCase()))
-  if (jobs.size) { ready.names = ready.names.filter(n => !jobs.has(n.value)); ready.typed = ready.typed.filter(t => !jobs.has(t.value.toLowerCase())) }
-  const reasons = () => [...new Set([...out.map(o => o.why), ...(jobs.size ? [jobsLine(jobs.size)] : [])])].join(' ')
+  // 23 Dec: in a cleanup a color that does different jobs is left as it is and counted, never asked about. Counted from the
+  // classes: the agent's own list had 6 where the code had 1, and 10 where it had 8 (Validate, 23 Dec)
+  const jobs = input.clean ? colors.filter(manyJobs).length : 0
+  const reasons = () => [...new Set([...out.map(o => o.why), ...(jobs ? [jobsLine(jobs)] : [])])].join(' ')
   if (out.length && !input.clean) throw new Error(reasons())
   const draftOf = (part: Pick<typeof ready, 'names' | 'typed'>) => colorRolesDraft(classSwapper(files, three ? order3 : order), { ...input, ...(input.merge ? { merge: input.merge.map(m => ({ ...m, value: known(m.value).key ?? m.value })) } : {}), names: part.names, ...(input.typed ? { typed: part.typed } : {}) }, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name] || !!three && !!system.tokens['color.' + name], (name, mode) => { const token = tokenAt(name, mode); return token && colorLike('#ffffff', token.value as never) }, home, names.holds)
   const drafted = () => {
@@ -342,10 +363,10 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
       return draftOf(ready)
     }
   }
-  if (input.clean && (out.length || jobs.size) && !ready.names.length && !ready.typed.length) throw new Error(reasons())
+  if (input.clean && (out.length || jobs) && !ready.names.length && !ready.typed.length) throw new Error(reasons())
   const { draft, origin } = drafted()
   if (out.length) origin.out = out
-  if (jobs.size) origin.jobs = jobs.size
+  if (jobs) origin.jobs = jobs
   if (three) draft.changes.push(...unusedAfter(repo, system.tokens, draft, origin, files))
   const kept = [...new Set(input.keep ?? [])]
   // An outside agent's draft keeps the calls it made, as every agent draft does (sc-agent-draft)

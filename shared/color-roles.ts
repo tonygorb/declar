@@ -89,12 +89,27 @@ const linesIn = (spot: Spot, lines: string[]): Insert[] => {
 export type CodeEdit = { path: string; line: number; before: string; after: string }
 export type CleanupInput = {
   clean?: true
-  /** Colors that do different jobs, left as they are and counted */ leave?: string[]
   /** Colors typed out in classes (bg-[#9BDF26]), each with its role, its uses in words, and files left as they are */
   typed?: { value: string; name: string; uses: string; keep?: string[] }[]
 }
+/** How a color's classes read. light, dark: how many show in that mode only (bg-white dark:bg-gray-900 is one of each) */
+export type Read = { classes: number; kinds: Record<string, number>; light?: number; dark?: number }
+/** The jobs a color does: a fill, a text color, a line. A hover is the same job as what it is a hover of */
+export const jobsOf = (kinds: Record<string, number> = {}) => [...new Set(Object.keys(kinds).map(kind => kind.replace('hover ', '').replace('placeholder', 'text')))]
+/** Used often enough for a name, but for more than one job: a cleanup leaves it as it is and counts it (D124). One used once or twice
+ *  is left for that reason, whatever its jobs */
+export const manyJobs = (color: { uses: number; kinds?: Record<string, number> }) => color.uses >= 3 && jobsOf(color.kinds).length > 1
+/** Why a cleanup leaves a color out, or undefined: a name has to be true in Light and in Dark, and a color half renamed isn't cleaner
+ *  (23 Dec). Declar decides, so the agent doesn't have to guess */
+export function leftWhy(value: string, uses: number, read: Read) {
+  const { classes, light = 0, dark = 0 } = read, one = classes > 0 && (dark === classes ? 'Dark' : light === classes ? 'Light' : undefined)
+  if (one) return value + ' shows only in ' + one + ' where it could be named: ' + (one === 'Dark' ? 'Light' : 'Dark') + ' has another color in each of those places. A name would show it in both, so it was left as it is.'
+  if (classes * 2 < uses) return 'Only ' + classes + ' of the ' + uses + ' places that use ' + value + ' can take a name, and a color with half a new name isn’t cleaner, so it was left as it is.'
+}
+/** What a color's name says it paints, when it says: muted-foreground is text, border is a line. Any other name can paint anything */
+export const jobOf = (name: string) => /(^|-)(foreground|text|ink|fg)(-|$)/.test(name) ? 'text' : /(^|-)(border|input|ring|line|outline|divider|stroke)(-|$)/.test(name) ? 'line' : /^(background|card|popover)$/.test(name) ? 'fill' : undefined
 /** Points the color classes of one file at their names (server/class-colors.ts): only where a class is a class */
-export type Swap = (source: Source, names: Map<string, string>) => { text: string; swapped: Map<string, { classes: number; kinds: Record<string, number> }> }
+export type Swap = (source: Source, names: Map<string, string>) => { text: string; swapped: Map<string, Read> }
 /** Where a Tailwind 3 app keeps its names: its config (server/tailwind-colors.ts). Tailwind 3 skips @theme */
 export type ConfigHome = Source & {
   /** The config reads its colors from the stylesheet's variables, so a new one is a variable too; otherwise its value goes in the config */ variables: boolean
@@ -148,6 +163,9 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     if (sources.some(f => new RegExp('(?<![\\w-])' + cssName(name) + '(?![\\w-])').test(f.text))) throw new Error('The code already uses ' + cssName(name) + '. Pick another name.')
     // A class with that name that the app already writes or defines would change its look
     if (sources.some(f => new RegExp('(?<![\\w-])' + utility + '-' + name + '(?![\\w-])|--(?:color|text|shadow|background-image)-' + name + '(?![\\w-])').test(f.text)) || config?.has(name)) throw new Error('The code already has a class named ' + name + '. Pick another name.')
+    // shadcn's own meaning, which its next user will go by: text that sits on that fill. Only muted-foreground is quiet text anywhere
+    const on = /^(.+)-foreground$/.exec(name)?.[1]
+    if (on && on !== 'muted' && (input.clean || !(taken(on) || input.names.some(n => n.name === on)))) throw new Error(name + ' would say it is the text on a ' + on + ' fill, as shadcn uses it. Pick another name, such as ' + on + '.')
     seen.add(name)
   }
   for (const { value, name } of input.names) {
@@ -195,13 +213,13 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   const stay = colors.filter(c => !asked.has(c.key) && !namedValues.has(c.key) && !mergeIn.some(m => m.value === c.key) && c.uses < 3).map(c => c.key)
   // The swaps: every class that writes a named color, and nothing else
   const names = new Map([...roles.map(r => [r.value, r.name] as const), ...mergeIn.map(m => [m.value, cssName(m.into).slice(2)] as const)])
-  const counted = new Map<string, { classes: number; kinds: Record<string, number> }>()
+  const counted = new Map<string, Read>()
   const swaps: Change[] = []
   let classEdits = 0
   for (const source of own) {
     const typedHere = typedIn.filter(t => !t.keep?.includes(source.path)).map(t => [t.key, reused.has(t.name) ? classOf(t.name)! : cssName(t.name).slice(2)] as const)
     const { text, swapped } = swapClasses(source, new Map([...[...names].filter(([value]) => !input.names.some(n => n.value === value && n.keep?.includes(source.path))), ...typedHere]))
-    for (const [value, n] of swapped) { const was = counted.get(value); counted.set(value, { classes: (was?.classes ?? 0) + n.classes, kinds: Object.entries(n.kinds).reduce((all, [k, c]) => ({ ...all, [k]: (all[k] ?? 0) + c }), was?.kinds ?? {}) }) }
+    for (const [value, n] of swapped) { const was = counted.get(value); counted.set(value, { classes: (was?.classes ?? 0) + n.classes, kinds: Object.entries(n.kinds).reduce((all, [k, c]) => ({ ...all, [k]: (all[k] ?? 0) + c }), was?.kinds ?? {}), light: (was?.light ?? 0) + (n.light ?? 0), dark: (was?.dark ?? 0) + (n.dark ?? 0) }) }
     const lines = source.text.split(/\r?\n/), next = text.split(/\r?\n/)
     const edits = lines.flatMap((before, i) => before === next[i] ? [] : [{ line: i + 1, before, after: next[i] }])
     for (const { line, before, after } of edits) {
@@ -221,6 +239,15 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
   const stillTyped = [...typedIn, ...input.names.filter(n => !typedIn.some(t => t.key === n.value)).map(n => ({ ...n, key: n.value }))].flatMap(t => { const places = typedAt(t.key).filter(place => !t.keep?.some(file => place.startsWith(file + ':'))); return places.length ? [{ value: t.value, key: t.key, places }] : [] })
   const unread = [...names.keys(), ...typedIn.map(t => t.key)].filter(value => !counted.has(value))
   if (unread.length) throw new Error(unread.join(', ') + (unread.length === 1 ? ' is' : ' are') + ' used only where a new name could change what shows: in code outside a page’s classes, or beside another color on the same element. ' + (stillTyped.some(t => unread.includes(t.key)) ? 'The classes: ' + stillTyped.filter(t => unread.includes(t.key)).map(t => t.value + ' at ' + t.places.join(', ')).join('; ') + '. ' : '') + 'Leave ' + (unread.length === 1 ? 'it' : 'them') + ' out, or for the second, try a name that sorts next to the color it replaces.')
+  if (input.clean) for (const [value, read] of counted) {
+    const color = byKey.get(value), shown = value.replace(/^\[|\]$/g, ''), name = names.get(value) ?? typedIn.find(t => t.key === value)!.name
+    // A brand color typed out can be a fill and text and still be the brand; one of Tailwind's own says nothing about why
+    if (color && manyJobs(color)) throw new Error(shown + ' is used for different jobs: ' + usesText(color.kinds) + '. One name can’t say what it is for, so it was left as it is.')
+    const why = leftWhy(shown, color?.uses ?? own.reduce((n, f) => n + (f.text.match(new RegExp(shown + '(?![\\w-])', 'gi'))?.length ?? 0), 0), read)
+    if (why) throw new Error(why)
+    const job = /(^|-)(border|input|ring|foreground)$|^(background|card|popover)$/.test(name) && !reused.has(name) ? jobOf(name) : undefined
+    if (job && !jobsOf(read.kinds).includes(job)) throw new Error(name + ' says it is a ' + (job === 'text' ? 'text color' : job) + ', and ' + shown + ' is used as ' + usesText(read.kinds) + '. Pick another name.')
+  }
   for (const value of counted.keys()) for (const cls of new Set(own.flatMap(f => f.text.match(new RegExp(utility + '-' + value.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'gi')) ?? [])))
     if (sources.some(f => looksFor(f.text, cls))) throw new Error('The code looks for the class ' + cls + ' by name. Leave ' + value.replace(/^\[|\]$/g, '') + ' out.')
   for (const role of roles) { const read = counted.get(role.value)!; role.classes = read.classes; role.uses = usesText(read.kinds) }
