@@ -108,7 +108,7 @@ const anyOf = (what: 'dev' | 'build') => '(?:' + proven.map(kind => kinds[kind][
 const plainBuild = new RegExp('^(?:(?:NODE_ENV=production|NODE_OPTIONS=\\S+|cross-env)\\s+)*(?:(?:vue-)?tsc(?:\\s+-b|\\s+--build|\\s+--noEmit|\\s+-p\\s+[\\w./-]+)*\\s*&&\\s*)?' + anyOf('build') + '(?:\\s+--(?:turbopack|webpack|no-lint|emptyOutDir|mode[ =]\\w+|sourcemap|debug))*$')
 /** The same for the script that opens the app: a dev server alone, never one that also seeds a database or starts other things */
 const plainDev = new RegExp('^(?:(?:NODE_ENV=development|NODE_OPTIONS=\\S+|cross-env)\\s+)*' + anyOf('dev') + '(?:\\s+(?:--?[\\w-]+(?:[ =][\\w.:-]+)?))*$')
-const provenNames = proven.map(kind => kinds[kind].called)
+const provenNames = new Intl.ListFormat('en-US', { type: 'disjunction' }).format(proven.map(kind => kinds[kind].called))
 /** Why no part of this app can be checked, when it is a kind that isn't proven; undefined when it is, or when its script doesn't say.
  *  The script decides, not the packages: react-scripts with vite installed is still Create React App. Only a script that names no kind
  *  (node server.js) is told by the packages */
@@ -119,7 +119,7 @@ export function notProven(repo: Repo, root: string): string | undefined {
   let packages: object = {}
   try { const pkg = JSON.parse(readFileSync(join(app.path, 'package.json'), 'utf8')); packages = { ...pkg.dependencies, ...pkg.devDependencies } } catch { /* devScript read it a moment ago */ }
   const on = named.length ? named.every(kind => proven.includes(kind)) : proven.some(kind => kind in packages)
-  return on ? undefined : 'I can only clean up components in apps made with ' + new Intl.ListFormat('en-US', { type: 'disjunction' }).format(provenNames) + ' for now'
+  return on ? undefined : 'I can only clean up components in apps made with ' + provenNames + ' for now'
 }
 const plainHook = (scripts: Record<string, string>, name: string) => !scripts['pre' + name] && !scripts['post' + name]
 /** Type errors by file and message: the lines move, and an app may have some already */
@@ -273,6 +273,17 @@ function howItRuns(repo: Repo, root: string) {
   if (!found || found.storybook || !plainDev.test(found.line.trim()) || !plainHook(scripts, found.script)) return undefined
   return { dev: npm ? { ...found, manager: npm } : found, npm, builds: !!npm && !!scripts.build && plainBuild.test(scripts.build.trim()) && plainHook(scripts, 'build') }
 }
+export const macOnly = 'I can only run a copy of your app safely on a Mac for now'
+/** Why no copy of this app can be run here, as the end of "because …"; undefined when one can */
+export function whyNoCopy(repo: Repo, root: string): { why: string; install?: true } | undefined {
+  if (!canBox()) return { why: macOnly }
+  if (howItRuns(repo, root) && !notProven(repo, root)) return undefined
+  if (notProven(repo, root)) return { why: 'I can only check apps made with ' + provenNames + ' for now' }
+  const app: Repo = { ...repo, path: join(repo.path, root) }
+  if (!existsSync(join(app.path, 'node_modules')) && !existsSync(join(repo.path, 'node_modules'))) return { why: 'your app’s packages aren’t installed yet', install: true }
+  const found = devScript(app)
+  return { why: !found || found.storybook ? 'I couldn’t find the command that starts your app' : 'I can’t safely run the command that starts your app' }
+}
 /** What Declar will run, as the person reads it before the first time (D031): "npm run build and npm run dev" */
 export const commandsFor = (repo: Repo, ask: PartAsk) => commandsAt(repo, makePart(repo, ask).root)
 /** The same for the app in a folder of the repo; none where no copy of it can be run */
@@ -288,7 +299,7 @@ async function inCopy<T>(repo: Repo, root: string, signal: AbortSignal, step: St
   /** Its build and its types, with the change in. Throws when the change breaks either */ builds: (files: Swap[]) => Promise<{ built?: true; typed?: true }>
   /** Opens the app as the copy is now; one opened before is closed */ start: () => Promise<Running>; open: (base: string, sharp?: number) => Promise<any>; all: (jobs: Job[], attr: string, /** Read for what each value became */ values?: boolean) => Promise<(Shot | undefined)[]>; stopped: () => void }) => Promise<T>): Promise<T> {
   const id = process.pid + '-' + randomUUID(), dir = join(dataPath, 'runtime', 'parts-' + id), home = join(dir + '-home'), walls = dir + '-box'
-  if (!canBox()) throw new Unproven('I can only run a copy of your app safely on a Mac for now')
+  if (!canBox()) throw new Unproven(macOnly)
   const off = notProven(repo, root)
   if (off) throw new Unproven(off)
   let door: Awaited<ReturnType<typeof fontDoor>> | undefined

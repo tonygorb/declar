@@ -1,6 +1,6 @@
 // What the page of a cleanup says (sc-clean-change and every page that follows it, desktop and phone): its sentence, its names as
 // cards and rows, and the rows that open. Every count comes from the change itself; cleanup.tsx only draws them.
-import { typedPlaces, type ColorRoles, type TypedKind, type TypedName } from '../../shared/color-roles.ts'
+import { typedPlaces, valueSaid, type ColorRoles, type TypedKind, type TypedName } from '../../shared/color-roles.ts'
 import { leftReasons, restLines, restOf } from '../../shared/left-colors.ts'
 import type { Change, Proposal } from '../../shared/system.ts'
 import { plural } from './model.ts'
@@ -133,6 +133,9 @@ export function stayRows(o: ColorRoles): SaidRow[] {
       ...(sizes && left ? ['Another ' + plural(left, 'value') + (left === 1 ? ' stays typed' : ' stay typed') + (why.length ? ': ' + why[0] : '') + '.' + (grows ? ' ' + grows : '')] : [])],
     ...(colors ? { list: restLines(o.rest)!.files } : {}) })
   if (left && !sizes) rows.push({ key: 'left', icon: 'eye-slash', title: plural(left, values ? 'value' : 'color') + (left === 1 ? ' stays typed' : ' stay typed'), sub: them(left), says: [...(why.length ? ['They’re ' + why[0] + '.'] : []), ...(grows ? [grows] : [])] })
+  // Found, and not checkable here: they would have names if a copy of the app could run
+  if (o.held) { const all = o.held.names.length, most = [...o.held.names].sort((a, b) => b.places - a.places)[0]
+    rows.push({ key: 'held', icon: 'eye-slash', title: plural(all, 'more value') + (all === 1 ? ' could get a name' : ' could get names'), sub: 'I couldn’t check ' + (all === 1 ? 'it' : 'them') + ' here', open: true, says: [(all === 1 ? 'It’s ' : 'They’re ') + 'typed by hand too' + (all === 1 ? ': ' : ', like ') + valueSaid(most) + ' in ' + plural(most.places, 'place') + '. ' + (all === 1 ? 'It stays as it is' : 'They stay as they are') + ', because ' + o.held.why + '.'] }) }
   const reasons = o.leftBy ? leftReasons(o.leftBy) : o.jobs ? leftReasons({ jobs: o.jobs }) : [], kept = sum(reasons.map(r => r.count))
   if (kept) rows.push({ key: 'kept', icon: 'eye-slash', title: plural(kept, 'color') + (kept === 1 ? ' stays as it is' : ' stay as they are'),
     sub: reasons.length > 1 ? reasons.map(r => n(r.count) + ' ' + r.text).join(', ') : (kept === 1 ? 'It ' : 'They ') + reasons[0].text + (reasons[0].jobs ? ' in different places' : '') })

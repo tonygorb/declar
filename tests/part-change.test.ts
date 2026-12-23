@@ -56,6 +56,11 @@ test('with no packages installed, nothing is asked or run: the reply says to ins
   // Not held against the part: it's offered again once they are
   assert.ok(group(repo, 'p'))
 })
+test('where no copy of an app can be run, that is the whole answer, before anything is chosen or asked', () => {
+  const { repo } = app(), said = partsForAgent(repo, false)
+  assert.deepEqual(said, { groups: [], say: 'I left these as they are, because I can only run a copy of your app safely on a Mac for now. Nothing was changed.' })
+  assert.ok(partsForAgent(repo).groups.length)
+})
 test('a component is applied as a new file, undone, and published', async () => {
   const { repo, path, remote } = app(), draft = errors(repo)
   assert.throws(() => store.decideProposal(repo, draft.id, 'apply'), /hasn’t been checked/)

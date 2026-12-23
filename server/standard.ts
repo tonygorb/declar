@@ -10,8 +10,9 @@ import { resolveIn } from './loaded.ts'
 import { installedTheme, lockedTailwind, tailwind3, tailwindConfigs } from './tailwind.ts'
 import { tailwind4Theme } from '../shared/tailwind4-palette.ts'
 import { notInstalled } from './capture.ts'
-import { valuesFor } from './value-turn.ts'
+import { heldFor, nothingSaid, valuesFor } from './value-turn.ts'
 import { colorsWithStays } from './coverage.ts'
+import type { HeldValues } from '../shared/color-roles.ts'
 import { configBlocked, configColors, configHome, configTheme, usedNames, withEdits } from './tailwind-colors.ts'
 import { resolver, draftProposal, proposalsOf, readData, readSystem, reviseProposal, writeData } from './store.ts'
 import { colorRolesDraft, colorsWhy, notColor, valuesWhy, type ColorQuestion, type ColorRoles, type CleanupInput, type Read, jobOf, jobsLine, leftFor, leftWhy, looksFor, manyJobs, markup, utility } from '../shared/color-roles.ts'
@@ -408,10 +409,12 @@ export function leftBy(repo: Repo, named: string[] = [], risky: string[] = []): 
   return { ...by, ...(modes.size === 1 ? { all: [...modes][0] } : {}) }
 }
 /** The reply when Declar's agent tried a cleanup since then and no color could get a name (sc-clean-colors-nothing) */
-export function nothingNamed(repo: Repo, since: number) {
-  const { at, risky } = readData<{ at: number; risky?: string[] }>(repo, 'cleanup-none.json', { at: 0 })
+export function nothingNamed(repo: Repo, since: number, /** What the person wrote: a kind they asked for is what the reply is about */ asked = ''): { text: string; next?: { icon: string; label: string; action: string }[] } | undefined {
+  const { at, risky, held } = readData<{ at: number; risky?: string[]; held?: HeldValues }>(repo, 'cleanup-none.json', { at: 0 })
   if (at < since) return undefined
-  return ['I looked for colors in your code that need a name, but none can get a clear one. Nothing was changed.', leftLine(leftBy(repo, [], risky)), 'There’s nothing you need to do.'].filter(Boolean).join('\n\n')
+  const said = nothingSaid(repo, asked, held), found = 'I looked for colors in your code that need a name, but none can get a clear one.', colors = [found + ' Nothing was changed.', leftLine(leftBy(repo, [], risky))]
+  if (said) return /\bcolou?rs?\b/i.test(asked) ? { ...said, text: [found, colors[1], said.text].filter(Boolean).join('\n\n') } : said
+  return { text: [...colors, 'There’s nothing you need to do.'].filter(Boolean).join('\n\n'), next: [{ icon: 'palette', label: 'Open Color', action: 'open:color' }] }
 }
 /** The colors typed as hex in the classes of a page file, as a class writes them: [#9bdf26] */
 function typedInClasses(repo: Repo, files: { path: string; text: string }[]) {
@@ -497,14 +500,15 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
     if (wrong) throw new Error('The shadow name ' + name + ' can’t be used: ' + wrong + '.')
   }
   const values = input.clean && !calls && !origin.merged ? valuesFor(repo, draft.changes, shadows) : undefined
+  const held = input.clean && !calls && !origin.merged && !values ? heldFor(repo, draft.changes, shadows) : undefined
   // With no color to name, a cleanup goes on when it has other values to name, and keeps why each color was left
   if (!values && !draft.changes.length) {
-    if (input.clean && !calls) writeData(repo, 'cleanup-none.json', { at: Date.now(), risky })
+    if (input.clean && !calls) writeData(repo, 'cleanup-none.json', { at: Date.now(), risky, ...(held ? { held } : {}) })
     throw new Error(reasons() || 'Name at least one color.')
   }
   if (values) { draft.rationale = draft.rationale === colorsWhy ? valuesWhy : draft.rationale }
   // An outside agent's draft keeps the calls it made, as every agent draft does (sc-agent-draft)
-  const full = { ...origin, ...(values ? { values } : {}), ...(kept.length ? { kept } : {}), ...(calls ? { agent: author, calls } : {}) }
+  const full = { ...origin, ...(values ? { values } : {}), ...(held ? { held } : {}), ...(kept.length ? { kept } : {}), ...(calls ? { agent: author, calls } : {}) }
   if (input.id) {
     const was = proposalsOf(repo).find(p => p.id === input.id)
     if (!was || was.origin?.kind !== 'color-roles') throw new Error('That isn’t a colors change waiting for review.')

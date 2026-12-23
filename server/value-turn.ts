@@ -3,17 +3,18 @@
 // built and opened with them, so the change can always be applied as it stands. The words are Declar's, not the agent's.
 import { existsSync } from 'node:fs'
 import { join, posix } from 'node:path'
-import { colorsWhy, editedLine, typedPlaces, valuesWhy, type ColorRoles, type TypedName, type TypedValues } from '../shared/color-roles.ts'
+import { colorsWhy, editedLine, typedPlaces, valueSaid, valuesWhy, type ColorRoles, type HeldValues, type TypedKind, type TypedName, type TypedValues } from '../shared/color-roles.ts'
 import { cssValue, type Change, type Proposal, type Token } from '../shared/system.ts'
 import { leftReasons, restOf } from '../shared/left-colors.ts'
+import { installFirst } from './capture.ts'
 import { otherReader, typedSizes } from './class-sizes.ts'
 import type { Named } from './value-proof.ts'
 import { namesWithStays } from './coverage.ts'
 import { sources, styles } from './adopt.ts'
 import { keepParts, keptParts } from './parts.ts'
 import { trusted, type Said } from './part-turn.ts'
-import { commandsAt, proveValues, Unproven } from './screen-proof.ts'
-import { typedAgain, withSizes } from './size-draft.ts'
+import { commandsAt, proveValues, Unproven, whyNoCopy } from './screen-proof.ts'
+import { readerOf, rootGrows, rootSizes, typedAgain, withSizes } from './size-draft.ts'
 import { namesBlocked, valuesSheet } from './standard.ts'
 import { digestOf, proposalsOf, readSystem, reviseProposal, saveThread, threads, undoRevision, updateProposal, workspace } from './store.ts'
 import type { Repo } from '../shared/workspace.ts'
@@ -50,6 +51,10 @@ export function valuesFor(repo: Repo, colors: Change[], shadows?: TypedValues['s
   try { draft = drafted(repo, colors, shadows) } catch { return undefined }
   const runs = draft && commandsAt(repo, rootOf(repo, draft.sheet))
   return draft && runs ? { names: draft.counted(), left: draft.left, ...(draft.other ? { other: draft.other } : {}), ...(shadows?.length ? { shadows } : {}), ...(draft.grows.length ? { grows: draft.grows } : {}), state: 'ask', runs } : undefined
+}
+/** The ones it would list, in an app no copy of can be run here, and why */
+export function heldFor(repo: Repo, colors: Change[], shadows?: TypedValues['shadows']): HeldValues | undefined {
+  try { const draft = drafted(repo, colors, shadows), here = draft && whyNoCopy(repo, rootOf(repo, draft.sheet)); return draft && here && { names: draft.names, ...here } } catch { return undefined }
 }
 
 const revise = (repo: Repo, id: string, values: Partial<TypedValues>, rationale?: string) => updateProposal(repo, id, item => {
@@ -168,12 +173,38 @@ async function checkEdited(repo: Repo, id: string, signal: AbortSignal, step: (t
   }
 }
 
-/** The value it repeats most, as the report says it: 11px text, 10px corners, 3px rings */
-const said = (v: TypedName) => v.value + ' ' + (v.kind === 'text' ? 'text' : v.kind === 'space' ? 'spacing' : v.kind === 'leading' ? 'line height' : v.kind === 'shadow' ? 'shadows' : v.kind === 'corner' ? 'corners' : /^ring/.test(v.name) ? 'rings' : /^outline/.test(v.name) ? 'outlines' : 'borders')
+/** The kinds a person can ask to have cleaned up by name, besides colors */
+const kindsAsked: [TypedKind, RegExp, string][] = [['text', /\b(?:text|font|type) ?sizes?\b|\btypography\b|\bsizes\b|\btext\b/i, 'text sizes'], ['leading', /\bline[ -]?heights?\b|\bleading\b|\btypography\b/i, 'line heights'],
+  ['space', /\bspac(?:ing|es)\b|\bpaddings?\b|\bmargins?\b|\bgaps?\b/i, 'spacing'], ['corner', /\bcorners?\b|\bradi(?:us|i|uses)\b|\brounded\b|\brounding\b/i, 'corners'],
+  ['shadow', /\bshadows?\b|\belevations?\b/i, 'shadows'], ['line', /\bborders?\b(?![ -]radi)|\brings?\b|\boutlines?\b/i, 'borders']]
+export const askedKinds = (text: string) => kindsAsked.filter(([, is]) => is.test(text)).map(([kind]) => kind)
+/** Why nothing of a kind the person asked about gets a name, from the code as it stands */
+function nothingOf(repo: Repo, kind: TypedKind) {
+  const code = sources(repo), typed = typedSizes(code, readerOf(kind)), words = kindsAsked.find(([k]) => k === kind)![2]
+  if (!typed.size) return 'I looked for ' + words + ' typed by hand in your classes and found none.'
+  const roots = ['corner', 'space', 'leading'].includes(kind) ? rootSizes(code) : [16, 16]
+  return 'I looked at the ' + words + ' typed by hand in your classes. ' + (Math.max(...typed.values()) < 3 ? 'Each value is used only once or twice, so they stay as they are.'
+    : (!roots || roots[1] > 16) && rootGrows(code) ? 'They stay as they are, because your app’s sizes grow on wide screens and these don’t.' : 'I can’t name them safely, so they stay as they are.')
+}
+/** The values that can't be checked here: found, left, and why */
+function heldLine(held: HeldValues, kinds: TypedKind[], also: boolean) {
+  const names = held.names.filter(v => !kinds.length || kinds.includes(v.kind)), one = names.length === 1, most = [...names].sort((a, b) => b.places - a.places)[0]
+  return most && { found: 'I ' + (also ? 'also ' : '') + 'found ' + (one ? 'a value' : names.length + ' values') + ' typed by hand' + (also ? '' : ' again and again') + (one ? ': ' : ', like ') + valueSaid(most) + ' in ' + count(most.places, 'place') + '.', stays: one ? 'It stays as it is' : 'They stay as they are' }
+}
+/** The reply when a cleanup named nothing: about the kinds the person asked for, else about what was found and can't be checked here.
+ *  Undefined when it is about colors alone */
+export function nothingSaid(repo: Repo, asked: string, held?: HeldValues): Said | undefined {
+  const kinds = askedKinds(asked), line = held && (kinds.length || !/\bcolou?rs?\b/i.test(asked)) ? heldLine(held, kinds, false) : undefined
+  if (!kinds.length && !line) return undefined
+  const none = kinds.filter(kind => !line || !held!.names.some(v => v.kind === kind)).map(kind => nothingOf(repo, kind))
+  if (!line) return { text: none.join('\n\n') + ' Nothing was changed.\n\nThere’s nothing you need to do.' }
+  const install = held!.install ? installFirst(repo, line.stays, asked) : undefined
+  return { text: [...none, line.found + ' ' + (install?.text ?? line.stays + ', because ' + held!.why + '. Nothing was changed.')].join('\n\n'), ...(install ? { next: install.next as Said['next'] } : {}) }
+}
 /** The report of a cleanup, after an import or when it is asked for in the chat: counted here, said word for word, never by the agent
  *  (sc-clean-report; -tailwind when Tailwind's own colors are all it names). None when it isn't only names: a color the person had
  *  moved changes on screen */
-export function reportOf(repo: Repo, item: Proposal) {
+export function reportOf(repo: Repo, item: Proposal, /** What the person wrote, when they asked for it */ asked = '') {
   const o = item.origin?.kind === 'color-roles' ? item.origin : undefined
   if (!o?.clean && !o?.values || o.questions.length || o.merged?.length) return undefined
   const names = o.values?.names ?? [], n = o.roles.length + names.length, typed = o.roles.filter(r => r.typed)
@@ -181,9 +212,12 @@ export function reportOf(repo: Repo, item: Proposal) {
   const top = (items: { places: number; say: string }[]) => items.sort((a, b) => b.places - a.places)[0]
   const by = leftReasons(o.leftBy ?? { jobs: o.jobs }).reduce((sum, r) => sum + r.count, 0), left = by ? ' I’ll leave ' + by + (by === 1 ? ' other as it is.' : ' others as they are.') : '', read = 'Read ' + repo.name + '. '
   if (!n) return undefined
+  // A kind that was asked for by name is what the answer is about: its own value as the example, or why it has none
+  const kinds = askedKinds(asked), mine = names.filter(v => kinds.includes(v.kind)), none = kinds.filter(kind => ![...names, ...(o.held?.names ?? [])].some(v => v.kind === kind)).map(kind => nothingOf(repo, kind) + '\n\n').join('')
+  const line = o.held && heldLine(o.held, kinds, true), also = line ? '\n\n' + line.found + ' ' + line.stays + ', because ' + o.held!.why + '.' : ''
   if (!names.length && !typed.length) { const most = top(o.roles.map(color))
-    return read + 'It uses some of Tailwind’s own colors again and again, like ' + most.say + ' in ' + count(most.places, 'place') + '.\n\nI can name ' + n + ' of them by what ' + (n === 1 ? 'it’s' : 'they’re') + ' for, in one change. Every color stays the same.' + left }
+    return none + read + 'It uses some of Tailwind’s own colors again and again, like ' + most.say + ' in ' + count(most.places, 'place') + '.\n\nI can name ' + n + ' of them by what ' + (n === 1 ? 'it’s' : 'they’re') + ' for, in one change. Every color stays the same.' + left + also }
   // Two of one kind are said as what they are (sc-clean-change-none)
-  const both = n === 2 && names.length === 2 && names.every(v => v.kind === 'text'), most = top([...typed.map(color), ...names.map(v => ({ places: typedPlaces(v.places, v.stays), say: both ? v.value : said(v) }))])
-  return read + (both ? 'Two text sizes' : 'Some values') + ' are typed by hand again and again, like ' + most.say + ' in ' + count(most.places, 'place') + '.\n\nI can give ' + (both ? 'both' : typed.length === o.roles.length ? n + ' of them' : count(n, 'value')) + ' a name, in one change. Every value stays the same.' + left
+  const both = n === 2 && names.length === 2 && names.every(v => v.kind === 'text'), most = top([...(mine.length ? [] : typed.map(color)), ...(mine.length ? mine : names).map(v => ({ places: typedPlaces(v.places, v.stays), say: both ? v.value : valueSaid(v) }))])
+  return none + read + (both ? 'Two text sizes' : 'Some values') + ' are typed by hand again and again, like ' + most.say + ' in ' + count(most.places, 'place') + '.\n\nI can give ' + (both ? 'both' : typed.length === o.roles.length ? n + ' of them' : count(n, 'value')) + ' a name, in one change. Every value stays the same.' + left + also
 }

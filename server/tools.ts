@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import type { PartOrigin } from '../shared/part-change.ts'
 import { draftPart, partsForAgent, type PartInput } from './part-turn.ts'
+import { canBox } from './box.ts'
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { check, fixDraftContrast, shareDraftValues } from '../shared/check.ts'
 import { failRange, surfacesLine } from '../shared/changes.ts'
@@ -224,7 +225,7 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       const named = o.roles.reduce((n, role) => n + role.classes, 0)
       return { id: proposal.id, title: proposal.title, status: proposal.status, roles: o.roles.length, classesNamed: named, leftAlone: o.left ?? 0, tailwindColorsLeft: paletteOf(repo).filter(color => color.uses >= 3 && !o.roles.some(role => role.value === color.key)).length, ...(o.out ? { leftOut: o.out } : {}), ...(o.jobs ? { differentJobs: o.jobs } : {}), ...stillOf(o.still) }
     }
-    case 'read_repeated_parts': return partsForAgent(repo)
+    case 'read_repeated_parts': return partsForAgent(repo, canBox())
     case 'make_component': {
       if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only.')
       const proposal = draftPart(repo, toolSpecs.find(tool => tool.name === 'make_component')!.input.parse(data) as PartInput, context.author || 'Declar')

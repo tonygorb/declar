@@ -6,7 +6,7 @@ import type { ChatMessage, Repo } from '../shared/workspace.ts'
 import type { PartAsk, PartOrigin } from '../shared/part-change.ts'
 import type { Proposal } from '../shared/system.ts'
 import { destructive, keepParts, keptParts, makePart, readParts } from './parts.ts'
-import { commandsFor, notProven, proveInApp, Unproven } from './screen-proof.ts'
+import { commandsFor, macOnly, notProven, proveInApp, Unproven } from './screen-proof.ts'
 import { installFirst, notInstalled } from './capture.ts'
 import { importRun } from './adopt.ts'
 import { existsSync, statSync } from 'node:fs'
@@ -43,13 +43,15 @@ function appNow(repo: Repo) {
   return [...files, 'node_modules', 'node_modules/.package-lock.json', 'node_modules/.modules.yaml', 'node_modules/.yarn-integrity'].map(file => { const s = statSync(join(repo.path, file), { throwIfNoEntry: false }); return file + (s ? ' ' + s.mtimeMs + ' ' + s.size : '') }).join('\n')
 }
 const wontBuild = (repo: Repo) => { const held = unbuilt.get(repo.path); return held && held.at === appNow(repo) ? held.say : undefined }
-export function partsForAgent(repo: Repo) {
+export function partsForAgent(repo: Repo, /** A copy of an app can be run on this computer (server/box.ts) */ canCheck = true) {
   const stuck = wontBuild(repo)
   if (stuck) return { groups: [], say: stuck }
   const read = openParts(repo)
   if (read.unsupported) return { groups: [], say: read.unsupported + '. Nothing was changed.' }
   if (!read.groups.length && read.off) return { groups: [], say: leftAlone(read.off) }
   if (!read.groups.length) return { groups: [], say: (keptParts(repo).separate.length || keptParts(repo).left.length || read.hidden ? 'There is nothing more I can safely make a component here.' : 'I looked for parts written out more than once and found none.') }
+  // Where no copy can be run at all, that is said before anything is chosen or asked
+  if (!canCheck) return { groups: [], say: leftAlone(macOnly) }
   const shown = read.groups.slice(0, 25)
   return {
     groups: shown.map(g => ({ id: g.id, tag: g.tag, classes: g.className, places: g.places.length, files: g.files, pages: g.pages.length, ...(g.alike.length ? { alike: g.alike.filter(id => shown.some(o => o.id === id)) } : {}),

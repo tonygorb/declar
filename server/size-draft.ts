@@ -31,6 +31,28 @@ export function rootSizes(files: Source[]): number[] | undefined {
   }
   return [Math.min(...out), Math.max(...out)]
 }
+/** The app's root size changes with its screen: a size counted from the window, or a wider screen that gets a larger one. rootSizes can't
+ *  tell this from a fixed 18px, or from a size it couldn't read */
+export function rootGrows(files: Source[]): boolean {
+  const html = (css: string) => [...css.matchAll(/([^{};]*)\{([^{}]*)\}/g)].filter(rule => rule[1].split(',').some(one => /^\s*(?:html|:root)\s*$/.test(one)))
+    .flatMap(rule => [...rule[2].matchAll(/(?:^|[;\s])font(?:-size)?\s*:\s*([^;]+)/g)].map(m => m[1].trim()))
+  const px = (value: string) => { const m = /^(\d*\.?\d+)(px|rem|em|%)$/.exec(value); return m ? Number(m[1]) * (m[2] === 'px' ? 1 : m[2] === '%' ? 0.16 : 16) : undefined }
+  let base = 16
+  const wide: { value: number; up: boolean }[] = []
+  for (const file of files) if (/\.(css|scss)$/.test(file.path)) {
+    let css = quiet(file.text)
+    if (html(css).some(value => /\d(?:[sld]?v[wi]|vmin|vmax)\b/.test(value))) return true
+    for (let m; (m = /@media([^{]*)\{/.exec(css));) {
+      let end = m.index + m[0].length
+      for (let deep = 1; end < css.length && deep; end++) deep += css[end] === '{' ? 1 : css[end] === '}' ? -1 : 0
+      const up = /min-width|width\s*>/.test(m[1]), down = /max-width|width\s*</.test(m[1])
+      if (up !== down) for (const value of html(css.slice(m.index + m[0].length, end - 1))) { const size = px(value); if (size !== undefined) wide.push({ value: size, up }) }
+      css = css.slice(0, m.index) + css.slice(end)
+    }
+    for (const value of html(css)) base = px(value) ?? base
+  }
+  return wide.some(({ value, up }) => up ? value > base : value < base)
+}
 const escaped = (text: string) => text.replace(/[^\w-]/g, '\\$&')
 
 /** files: the app's code and stylesheets; sheet: the stylesheet Tailwind starts in; config: tailwind.config, in a Tailwind 3 app.
@@ -107,7 +129,7 @@ export function stepDraft(kind: Exclude<TypedKind, 'text'>, files: Source[], she
   const none = (grows?: true) => ({ none: true as const, leftValues: typed.size, ...(grows ? { grows } : {}) })
   if (!wanted.length) return none()
   const roots = rootSizes(files), found = kind === 'line' ? nameLines(wanted, files, config) : kind === 'shadow' ? nameShadows(wanted.filter(key => 'value' in readValue(shadowText(key))), shadows, files, config) : roots && (kind === 'corner' ? nameCorners(wanted, files, config, roots) : nameSpaces(kind, wanted, files, config, roots))
-  if (!found) return none(!roots || roots[1] > 16 ? true : undefined)
+  if (!found) return none((!roots || roots[1] > 16) && rootGrows(files) ? true : undefined)
   // A new name something already answers to: a token, a variable, a class that does nothing today
   const free = found.filter(n => n.own || !taken(tokenKey(n.variable!)) && !files.some(f => f.text.includes(n.variable!) || new RegExp('(?<![\\w-])(?:' + (spaced(kind) ? '[a-z][a-z-]*' : n.utilities.join('|')) + ')' + escapedPattern(n.put) + '(?![\\w.-])').test(f.text)))
   if (!free.length) return none()
@@ -157,6 +179,8 @@ export function typedAgain(files: Source[], edits: Map<string, { line: number; b
 }
 const escapedPattern = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+/** How a kind is read in the classes */
+export const readerOf = (kind: TypedKind) => kind === 'text' ? undefined : kind === 'corner' ? cornerReader : kind === 'shadow' ? shadowReader : kind === 'line' ? lineReader() : spaceReader(kind)
 export type ValuesDraft = { names: (SizeName & { kind: TypedKind })[]; changes: Change[]; named: Named[]; leftValues: number; /** Kinds that stay typed because the app's sizes grow with the screen */ grows: TypedKind[]; blocks: string[] }
 /** A cleanup's change with the other kinds put in: each drafted on the files as the ones before leave them, then written as one set
  *  of edits on the files as they are, since one line can hold several. Undefined when nothing but colors can be named */
@@ -172,7 +196,7 @@ export function withSizes(files: Source[], changes: Change[], paths: { sheet?: s
     let draft: SizeDraft | { none: true; leftValues: number; grows?: true } | undefined
     // A config that can't take this kind may take the next one
     try { draft = kind === 'text' ? sizeDraft(code, at(paths.sheet), at(paths.config), has) : stepDraft(kind, code, at(paths.sheet), at(paths.config), has, shadows) } catch { draft = undefined }
-    draft ??= { none: true, leftValues: typedSizes(code, kind === 'text' ? undefined : kind === 'corner' ? cornerReader : kind === 'shadow' ? shadowReader : kind === 'line' ? lineReader() : spaceReader(kind)).size }
+    draft ??= { none: true, leftValues: typedSizes(code, readerOf(kind)).size }
     out.leftValues += draft.leftValues
     if ('none' in draft) { if (draft.grows) out.grows.push(kind); continue }
     const own = new Map(draft.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : []))

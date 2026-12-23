@@ -1,6 +1,6 @@
 // A cleanup's text sizes join its change once the app was checked with them: the proof is for exactly those changes, and Apply
 // refuses anything else (server/value-turn.ts, server/store.ts)
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -102,7 +102,7 @@ test('when no color can get a name Declar says so, with its own counts, and only
   const plain = getRepo(at); initSystem(plain, { mode: 'blank' })
   assert.equal(nothingNamed(plain, since), undefined, 'nothing was tried')
   assert.throws(() => makeColorTokens(plain, { clean: true, names: [{ value: 'orange-500', name: 'brand' }], questions: [] }, 'Declar'))
-  assert.equal(nothingNamed(plain, since), 'I looked for colors in your code that need a name, but none can get a clear one. Nothing was changed.\n\n1 color does different jobs in different places, so it was left as it is.\n\nThere’s nothing you need to do.')
+  assert.equal(nothingNamed(plain, since)?.text, 'I looked for colors in your code that need a name, but none can get a clear one. Nothing was changed.\n\n1 color does different jobs in different places, so it was left as it is.\n\nThere’s nothing you need to do.')
   assert.equal(nothingNamed(plain, Date.now() + 1000), undefined, 'an earlier try says nothing about this one')
 })
 test('a color still written out somewhere is listed by file', () => {
@@ -167,4 +167,65 @@ test('undoing the last edit of a checked cleanup brings its check back; an edit 
   assert.equal(valuesOf(id)!.state, 'edited'); assert.match(JSON.stringify(now(id).changes), /"One"/)
   assert.throws(() => undoRevision(repo, id), /no revision to undo/)
   decideProposal(repo, id, 'reject')
+})
+
+// The answer is about what was asked (Validate, 23 Dec: "Clean up my corners." was answered about colors)
+const small = (name: string, cls: string, scripts: object = { dev: 'vite', build: 'vite build' }, packages = true, times = 4) => {
+  const at = join(dir, name), put = (file: string, text: string) => { mkdirSync(join(at, file, '..'), { recursive: true }); writeFileSync(join(at, file), text) }
+  put('package.json', JSON.stringify({ name, scripts, dependencies: { react: '19' } })); put('.gitignore', 'node_modules\n'); if (packages) put('node_modules/.keep', '')
+  put('src/globals.css', '@import "tailwindcss";\n:root {\n  --background: #ffffff;\n}\n@theme inline {\n  --color-background: var(--background);\n}\n')
+  put('src/app.tsx', 'export const App = () => <div>' + ('<p className="' + cls + '">a</p>').repeat(times) + '</div>\n')
+  execFileSync('git', ['init', '-q'], { cwd: at }); execFileSync('git', ['add', '-A'], { cwd: at }); execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one'], { cwd: at })
+  const repo = getRepo(at); initSystem(repo, { mode: 'blank' }); return repo
+}
+const on = async (platform: string, run: () => Promise<void> | void) => { const was = Object.getOwnPropertyDescriptor(process, 'platform')!; Object.defineProperty(process, 'platform', { ...was, value: platform }); try { await run() } finally { Object.defineProperty(process, 'platform', was) } }
+const refused = async (repo: ReturnType<typeof small>, asked: string) => { const { nothingNamed } = await import('../server/standard.ts'), since = Date.now(); assert.throws(() => makeColorTokens(repo, { clean: true, names: [], questions: [] }, 'Declar')); return nothingNamed(repo, since, asked)! }
+const nothing = ' Nothing was changed.\n\nThere’s nothing you need to do.'
+
+test('a kind asked for by name is what the answer is about when nothing of it gets a name', async () => {
+  const plain = small('one-kind', 'p-[7px]', undefined, true, 2)
+  for (const [asked, words] of [['Clean up my corners.', 'corners'], ['clean up the border radius', 'corners'], ['Clean up my text sizes', 'text sizes'], ['Clean up my shadows', 'shadows'], ['Clean up my borders', 'borders'], ['Clean up the line heights', 'line heights']])
+    assert.equal((await refused(plain, asked)).text, 'I looked for ' + words + ' typed by hand in your classes and found none.' + nothing)
+  assert.equal((await refused(plain, 'Clean up my spacing.')).text, 'I looked at the spacing typed by hand in your classes. Each value is used only once or twice, so they stay as they are.' + nothing)
+  assert.equal((await refused(plain, 'Clean up my colors.')).text, 'I looked for colors in your code that need a name, but none can get a clear one.' + nothing)
+  assert.match((await refused(plain, 'Clean up my colors and corners.')).text, /^I looked for colors in your code that need a name, but none can get a clear one\.\n\nI looked for corners typed by hand in your classes and found none\. Nothing was changed\.\n\nThere’s nothing you need to do\.$/)
+  assert.equal((await refused(plain, 'Clean up my corners and shadows.')).text, 'I looked for corners typed by hand in your classes and found none.\n\nI looked for shadows typed by hand in your classes and found none.' + nothing)
+})
+test('values that can’t be checked here are said, with the true reason, and nothing claims there are none', async () => {
+  const found = 'I found a value typed by hand again and again: 10px corners in 4 places. It stays as it is, because ', mac = 'I can only run a copy of your app safely on a Mac for now'
+  const cases: [string, string, object | undefined, boolean, string][] = [['held-linux', 'linux', undefined, true, mac + '. Nothing was changed.'], ['held-windows', 'win32', undefined, true, mac + '. Nothing was changed.']]
+  if (process.platform === 'darwin') cases.push(['held-astro', 'darwin', { dev: 'astro dev' }, true, 'I can only check apps made with Next.js, Vite, or Create React App for now. Nothing was changed.'],
+    ['held-script', 'darwin', { dev: 'node seed.js && vite' }, true, 'I can’t safely run the command that starts your app. Nothing was changed.'], ['held-none', 'darwin', { lint: 'eslint' }, true, 'I couldn’t find the command that starts your app. Nothing was changed.'],
+    ['held-packages', 'darwin', undefined, false, 'your app’s packages aren’t installed yet. Nothing was changed.\n\nRun npm install in its folder, then try again.'])
+  for (const [name, platform, scripts, packages, why] of cases) { const repo = small(name, 'rounded-[10px]', scripts, packages)
+    await on(platform, async () => {
+      for (const asked of ['Clean up my corners.', '']) assert.equal((await refused(repo, asked)).text, found + why, name)
+      assert.doesNotMatch((await refused(repo, 'Clean up my shadows.')).text, /corners/)
+      assert.equal((await refused(repo, 'Clean up my corners.')).next?.[0].action, packages ? undefined : 'again:Clean up my corners.')
+    }) }
+})
+test('colors get names and the values that can’t be checked here are said beside them, on the page too', async () => {
+  const { rowsOf, namesOf } = await import('../src/app/cleanup-words.ts'), repo = small('held-both', 'text-[11px] rounded-[10px] bg-[#9BDF26]')
+  await on('linux', () => {
+    const { id } = makeColorTokens(repo, { clean: true, names: [], questions: [], typed: [{ value: '#9BDF26', name: 'brand', uses: 'pill' }], title: 'Clean up' }, 'Declar'), item = proposalsOf(repo).find(p => p.id === id)!, o = item.origin as Extract<NonNullable<typeof item.origin>, { kind: 'color-roles' }>
+    assert.equal(o.values, undefined); assert.equal(o.held!.names.length, 2)
+    assert.match(reportOf(repo, item, 'Clean up my app.')!, /I can give 1 [^]*\n\nI also found 2 values typed by hand, like (11px text|10px corners) in 4 places\. They stay as they are, because I can only run a copy of your app safely on a Mac for now\.$/)
+    const row = rowsOf(o, namesOf(o, item.changes), item.changes, false, false).find(r => r.key === 'held')!
+    assert.equal(row.title, '2 more values could get names'); assert.equal(row.sub, 'I couldn’t check them here'); assert.equal(row.open, true); assert.match(row.says![0], /^They’re typed by hand too, like (11px text|10px corners) in 4 places\. They stay as they are, because .* on a Mac for now\.$/)
+  })
+})
+test('a cleanup that has other names first says why the kind that was asked for has none, then uses that kind as its example', { skip: process.platform !== 'darwin' }, () => {
+  const repo = small('asked-other', 'text-[11px] rounded-[10px]'), { id } = makeColorTokens(repo, { clean: true, names: [], questions: [], title: 'Clean up' }, 'Declar'), item = proposalsOf(repo).find(p => p.id === id)!
+  assert.match(reportOf(repo, item, 'Clean up my shadows.')!, /^I looked for shadows typed by hand in your classes and found none\.\n\nRead /)
+  assert.match(reportOf(repo, item, 'Clean up my corners.')!, /^Read [^\n]*like 10px corners in 4 places/); assert.match(reportOf(repo, item, 'Clean up my text sizes.')!, /^Read [^\n]*like 11px text in 4 places/)
+})
+
+test('“grow on wide screens” is said only of an app whose own text size really changes with the screen', async () => {
+  const { rootGrows } = await import('../server/size-draft.ts'), css = (text: string) => rootGrows([{ path: 'src/globals.css', text }])
+  for (const grows of ['html { font-size: clamp(16px, 1vw, 19px); }', 'html { font-size: calc(12px + 0.5vw); }', '@media (min-width: 1600px) { html { font-size: 18px; } }', ':root { font-size: 18px } @media (max-width: 640px) { :root { font-size: 16px } }', '@media (width >= 100rem) { html { font-size: 112.5% } }']) assert.equal(css(grows), true, grows)
+  for (const fixed of ['', 'html { font-size: 18px; }', 'html { font-size: var(--base); }', '@media print { html { font-size: 20px; } }', 'html { font-size: 18px } @media (min-width: 1600px) { html { font-size: 18px } }', '@media (min-width: 1600px) { body { font-size: 18px } }', '/* html { font-size: 1vw } */']) assert.equal(css(fixed), false, fixed)
+  for (const [name, rule, words] of [['root-fixed', 'html { font-size: 18px; }', 'I can’t name them safely, so they stay as they are.'], ['root-unread', 'html { font-size: var(--base); }', 'I can’t name them safely, so they stay as they are.'], ['root-grows', 'html { font-size: clamp(16px, 1vw, 19px); }', 'They stay as they are, because your app’s sizes grow on wide screens and these don’t.']]) {
+    const repo = small(name, 'rounded-[10px]'), file = join(dir, name, 'src/globals.css'); writeFileSync(file, readFileSync(file, 'utf8') + rule + '\n')
+    assert.equal((await refused(repo, 'Clean up my corners.')).text, 'I looked at the corners typed by hand in your classes. ' + words + nothing)
+  }
 })
