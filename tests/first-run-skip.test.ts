@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -25,6 +25,17 @@ test('the folder Declar starts in becomes a project only once the first run is b
   store.setOnboarded()
   const later = await serve(repo, 0, false)
   try { assert.deepEqual((await fetch(later.url + '/api/projects').then(r => r.json())).map((p: { id: string }) => p.id), [repo.id]) } finally { later.close() }
+})
+
+test('a renamed project folder says it moved; one that stopped being a Git repo says that', () => {
+  const path = join(root, 'app'), { id } = store.getRepo(path)
+  assert.equal(store.resolveRepo(id).id, id)
+  renameSync(path, path + '-new')
+  assert.throws(() => store.resolveRepo(id), /This project’s folder moved. Open it from its new place./)
+  mkdirSync(path)
+  assert.throws(() => store.resolveRepo(id), /Choose an existing Git repository folder/)
+  rmSync(path, { recursive: true }); renameSync(path + '-new', path)
+  assert.equal(store.resolveRepo(id).id, id)
 })
 
 test('a skipped agent is remembered until one is picked', () => {

@@ -212,8 +212,11 @@ function area(repo: Repo, file: string) { return join(dataPath, 'workspaces', re
 export function resolveRepo(id: string) {
   const repo = settings().recent.find(entry => entry.id === id)
   if (!repo) throw new Error('Open a project first.')
+  const moved = 'This project’s folder moved. Open it from its new place.'
+  // Renamed or moved: the folder is gone, which isn't the same as one that isn't a Git repo
+  if (!existsSync(repo.path)) throw new Error(moved)
   const current = getRepo(repo.path)
-  if (current.id !== id) throw new Error('This project’s folder moved. Open it from its new place.')
+  if (current.id !== id) throw new Error(moved)
   return current
 }
 
