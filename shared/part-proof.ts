@@ -273,9 +273,25 @@ export function whyNot(element: Node, above: Node[], source: Source, imports: Ma
   // A spread before the look could be replaced by it; after it, it still can replace the look, as it does now
   const spread = attributes.findIndex(a => a.type !== 'JSXAttribute'), look = attributes.map(a => a.type === 'JSXAttribute' && /^(className|style)$/.test(attrName(a))).lastIndexOf(true)
   if (spread >= 0 && spread < look) return 'its props come in before its look'
+  // Styles that reach an element through the file it is written in, or through a prop its own compiler reads
+  if (attributes.some(a => a.type === 'JSXAttribute' && /^(css|sx|tw|styleName|jsx|class)$/.test(attrName(a)))) return 'its styles are read where it is written'
+  if (/<style\s+jsx|@jsx(ImportSource|Runtime|Frag)?\s+(?!react\b|automatic\b|classic\b)\S/.test(source.text)) return 'its file styles what is written in it'
   const base = tagOf(opening.name).split('.')[0]
+  // One name for two things in a file: which one a place means can't be told by its name
+  if (!/^[a-z][^.]*$/.test(tagOf(opening.name)) && boundIn(above[0]).has(base)) return 'its name means two things in this file'
   if (/^[A-Z]/.test(base) || tagOf(opening.name).includes('.')) if (!imports.has(base)) return 'it is a component of this file only'
   return receiver(element, above, source, imports, around)
+}
+const bound = new WeakMap<Node, Set<string>>()
+/** Every name a file declares itself, wherever: a parameter, a variable, a function */
+function boundIn(file: Node): Set<string> {
+  const had = bound.get(file)
+  if (had) return had
+  const out = new Set<string>()
+  const names = (n: Node | null) => { if (!n) return; if (n.type === 'Identifier') out.add(n.name); else if (n.type === 'ObjectPattern') for (const p of n.properties as Node[]) names(p.type === 'RestElement' ? p.argument : p.value); else if (n.type === 'ArrayPattern') for (const e of n.elements as (Node | null)[]) names(e); else if (n.type === 'AssignmentPattern') names(n.left); else if (n.type === 'RestElement') names(n.argument) }
+  walk(file, n => { if (/Function|ClassMethod|ObjectMethod/.test(n.type)) for (const p of (n.params ?? []) as Node[]) names(p); if (n.type === 'VariableDeclarator' || /^(Function|Class)(Declaration|Expression)$/.test(n.type)) names(n.id); if (n.type === 'CatchClause') names(n.param) })
+  bound.set(file, out)
+  return out
 }
 function receiver(element: Node, above: Node[], source: Source, imports: Map<string, string>, around: Around): string | undefined {
   let child: Node = element
@@ -315,6 +331,8 @@ function givenTo(parent: Node | undefined, source: Source, imports: Map<string, 
   const at = imports.get(base)
   if (tag === 'Fragment' || tag === 'React.Fragment') return undefined
   const [module, name] = at ? at.split(' ') : [source.path, base]
+  // Radix's Slot is its child; AnimatePresence measures and keeps the ones it is given
+  if (/^(Slot|Slottable|AnimatePresence)$/.test(name) || /^(Slot|Slottable)\b/.test(tag) || /react-slot$/.test(module)) return '<' + tag + '> puts its own props on it'
   return handsOn(module, name === 'default' ? undefined : name, around, new Set()) ? '<' + tag + '> may change it' : undefined
 }
 /** Whether a component may read or change the elements it is given. One of the app's own is read; a package is one Declar knows, or
@@ -333,10 +351,15 @@ function handsOn(module: string, name: string | undefined, around: Around, seen:
   // A re-export: the file it comes from
   if (name && !own) for (const n of ast.program.body as Node[]) if (/^Export(Named|All)Declaration$/.test(n.type) && n.source && (n.type === 'ExportAllDeclaration' || (n.specifiers as Node[]).some(s => s.exported.name === name))) return handsOn(around.resolve(module, n.source.value), name, around, seen)
   const code = own ? text.slice(own.start, own.end) : text
-  if (/\b(cloneElement|isValidElement)\b|\bChildren\s*\.|\bchildren\s*(\?\.|\.)\s*(type|props)\b/.test(code)) return true
-  if (/<Slot\b|\bSlot\b/.test(code) && !/asChild/.test(code)) return true
+  // A helper beside it may do the reading, so the whole file counts
+  if (/\b(cloneElement|isValidElement|createElement)\b|\bChildren\s*\.|(?<!\bthis)(\?\.|\.)\s*props\b|\.type\s*[!=]==?\s*(['"](a|button|input|div|span|li|option|img|svg|label)['"]|[A-Z])/.test(text)) return true
+  // Reading its children, or giving them to a function
+  if (/\bchildren\s*(\?\.|\.|\[)/.test(code)) return true
+  // Slot takes the place of the tag only when the use says asChild, which is looked at there
+  if (/\bSlot(table)?\b/.test(code) && !/\basChild\s*\?/.test(code)) return true
   let hands = false
   walk(own ?? ast, n => {
+    if (n.type === 'JSXAttribute' && attrName(n) === 'asChild' || n.type === 'CallExpression' && (n.arguments as Node[]).some(a => a.type === 'Identifier' && a.name === 'children' || a.type === 'MemberExpression' && a.property.name === 'children')) hands = true
     if (hands || n.type !== 'JSXElement' && !(n.type === 'VariableDeclarator' && n.init?.type === 'MemberExpression')) return
     if (n.type === 'VariableDeclarator') { const from = imports.get(tagRoot(n.init)); if (from && around.source(from.split(' ')[0]) === undefined && !known.test(from.split(' ')[0])) hands = true; return }
     const base = tagOf(n.openingElement.name).split('.')[0], from = imports.get(base)
@@ -349,20 +372,55 @@ function handsOn(module: string, name: string | undefined, around: Around, seen:
 }
 const tagRoot = (n: Node): string => n.type === 'MemberExpression' ? tagRoot(n.object) : n.name ?? ''
 
-/** The elements React could reuse one for another: the other branch of a condition, or another return of the same component. When
- *  only one of them became a component, React would rebuild the element where it used to keep it, with its focus and its state */
-export function swapsWith(element: Node, above: Node[]): Node[] {
-  let i = above.length - 1
-  while (i >= 0 && /^(LogicalExpression|ConditionalExpression|ParenthesizedExpression|TSAsExpression)$/.test(above[i].type)) i--
-  const at = above[i]
-  const leaves = (n: Node | null | undefined): Node[] => !n ? [] : n.type === 'JSXElement' ? [n] : n.type === 'ConditionalExpression' ? [...leaves(n.consequent), ...leaves(n.alternate)] : n.type === 'LogicalExpression' ? leaves(n.right) : /^(ParenthesizedExpression|TSAsExpression)$/.test(n.type) ? leaves(n.expression) : []
-  let slot = at?.type === 'JSXExpressionContainer' ? leaves(at.expression) : leaves(above[i + 1] ?? element)
-  if (at?.type === 'ReturnStatement') {
-    const fn = [...above].reverse().find(n => /Function|ClassMethod/.test(n.type))!
-    slot = []
-    const returns = (n: Node, top = true) => { if (!top && /Function|ClassMethod/.test(n.type)) return; if (n.type === 'ReturnStatement') slot.push(...leaves(n.argument)); for (const c of childrenOf(n)) returns(c, false) }
-    returns(fn)
+/** The elements an expression can draw at its place in the tree: through conditions, lists, fragments and map() */
+function drawn(n: Node | null | undefined): Node[] {
+  if (!n) return []
+  switch (n.type) {
+    case 'JSXElement': return [n]
+    case 'JSXFragment': return (n.children as Node[]).flatMap(drawn)
+    case 'JSXExpressionContainer': case 'ParenthesizedExpression': case 'TSAsExpression': case 'TSNonNullExpression': case 'TSSatisfiesExpression': return drawn(n.expression)
+    case 'ConditionalExpression': return [...drawn(n.consequent), ...drawn(n.alternate)]
+    case 'LogicalExpression': return [...drawn(n.left), ...drawn(n.right)]
+    case 'ArrayExpression': return (n.elements as (Node | null)[]).flatMap(drawn)
+    case 'CallExpression': return (n.arguments as Node[]).flatMap(a => /Function/.test(a.type) ? returned(a) : drawn(a))
+    default: return []
   }
-  const tag = tagOf(element.openingElement.name)
-  return slot.filter(other => other !== element && tagOf(other.openingElement.name) === tag)
+}
+const returns = new WeakMap<Node, Node[]>()
+/** The elements a function can return */
+function returned(fn: Node): Node[] {
+  const had = returns.get(fn)
+  if (had) return had
+  const out: Node[] = [], body = fn.body as Node
+  const read = (n: Node) => { if (/Function|ClassMethod/.test(n.type)) return; if (n.type === 'ReturnStatement') { out.push(...drawn(n.argument)); return } for (const c of childrenOf(n)) read(c) }
+  if (body.type === 'BlockStatement') read(body); else out.push(...drawn(body))
+  returns.set(fn, out)
+  return out
+}
+/** The elements React could reuse for this one: at the same place, under the same tags, in another branch or another return of the
+ *  same component. When only one of them became a component, React would rebuild it where it used to keep it, and lose its focus,
+ *  what was typed in it, and the state of everything inside. A place that only might be the same counts */
+export function swapsWith(element: Node, above: Node[]): Node[] {
+  const out = new Set<Node>(), path = [tagOf(element.openingElement.name)]
+  let root = element
+  const compare = (candidates: Node[]) => {
+    for (const other of candidates) {
+      if (other === root) continue
+      let level = [other]
+      for (const [i, tag] of path.entries()) level = (i ? level.flatMap(n => (n.children as Node[]).flatMap(drawn)) : level).filter(n => tagOf(n.openingElement.name) === tag)
+      for (const n of level) if (n !== element) out.add(n)
+    }
+  }
+  for (let i = above.length - 1; i >= 0; i--) {
+    const n = above[i]
+    if (n.type === 'JSXElement') { path.unshift(tagOf(n.openingElement.name)); root = n }
+    else if (n.type === 'JSXExpressionContainer') compare(drawn(n.expression))
+    else if (/Function|ClassMethod/.test(n.type)) {
+      // A function given to map() draws at the place of the call; any other is a component's own
+      const up = above[i - 1]
+      if (up?.type === 'CallExpression' && up.callee.type === 'MemberExpression') continue
+      compare(returned(n)); break
+    }
+  }
+  return [...out]
 }

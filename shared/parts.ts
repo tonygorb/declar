@@ -49,8 +49,9 @@ export function fixed(node: Node | null | undefined): unknown {
     default: return none
   }
 }
-/** Classes in any order paint the same */
-export const classList = (value: string) => [...new Set(value.trim().split(/\s+/).filter(Boolean))].sort().join(' ')
+/** Classes as written, whatever space is between them. Their order stays: a component that merges classes, and a rule like
+ *  [class^="icon-"], read it */
+export const classList = (value: string) => value.trim().replace(/\s+/g, ' ')
 
 export type Copy = {
   file: string; line: number; /** Where it starts in the file: two can share a line */ at: number

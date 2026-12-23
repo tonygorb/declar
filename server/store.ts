@@ -574,6 +574,15 @@ export function updateProposal(repo: Repo, id: string, revise: (item: Proposal) 
   })
 }
 export const proposalsOf = proposals
+/** Takes a draft away that no one reviewed: a component Declar couldn't prove, or parts the person keeps separate (D146) */
+export function dropProposal(repo: Repo, id: string) {
+  withLock(area(repo, 'system.lock'), () => write(area(repo, 'proposals.json'), proposals(repo).filter(item => item.id !== id || item.status !== 'pending')))
+}
+
+/** What a component change has to pass at Apply (server/part-turn.ts sets it; it reads this file, so it can't be imported here).
+ *  Until it is set, none can be applied */
+let partGate: (repo: Repo, item: Proposal) => void = () => { throw new Error('This can’t be checked here. Open it in Declar.') }
+export const setPartGate = (gate: typeof partGate) => { partGate = gate }
 
 export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject') {
   withLock(area(repo, 'system.lock'), () => {
@@ -597,6 +606,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       assertNoOutsideEdit(repo)
       if (source.revision !== item.base) throw new Error('The system changed since this was drafted. Reject it, then ask for it again.')
     }
+    if (decision === 'apply' && item.origin?.kind === 'part') partGate(repo, item)
     item.decided = new Date().toISOString()
     if (item.outside) {
       // An edit made outside Declar (fix 2): Apply approves the file as it was edited; Reject writes the approved one back

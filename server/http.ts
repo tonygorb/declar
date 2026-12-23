@@ -1,4 +1,6 @@
 import { fontCatalog } from './fonts.ts'
+import type { PartOrigin } from '../shared/part-change.ts'
+import { decidedPart } from './part-turn.ts'
 import { appCheck, homeOf, homeState, keepSeparate, moveIn, updateApp } from './home.ts'
 import { componentDoc, type Prop } from './props.ts'
 import { appTokens, draftMoveIn, incomingOf, pickMoveIn, runRenames, runRolePass } from './merge.ts'
@@ -22,7 +24,7 @@ import { exportSystem, importTokens, modesOf, type ExportFormat } from '../share
 import { showInFiles, startAside, terminalFor } from './platform.ts'
 import { providers, terminalCommand, type Repo } from '../shared/workspace.ts'
 import { compose, connections, pickAgent, shownSchema, stopRun, stopRuns } from './composer.ts'
-import { noteOpen, dismissRule, saveRule, undoRule, foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, updateProposal, saveOwnEdit, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setProjectMark, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
+import { saveThread, noteOpen, dismissRule, saveRule, undoRule, foldCheckThreads, proposalsOf, codeContext, dataDir, dataPath, decideProposal, emptyTrash, purgeTrash, restoreRepo, trashed, trashRepo, draftProposal, updateProposal, saveOwnEdit, readSystem, forgetRepo, getRepo, getSettings, initSystem, projects, rememberRepo, undoReject, undoRevision, draftRevert, remoteOf, resolveRepo, saveSettings, setProjectMark, setGithubOff, setOnboarded, setProfile, threads, workspace } from './store.ts'
 import { markReady, moveToMain, previewPublish, publish, publishNewRepo, pullRequestState, updateFromMainInThread } from './publish.ts'
 import { afterUpload, answerUpload, importDetail as importFileDetail, pickUploadName, readUpload, startUpload } from './figma.ts'
 import { agentIds, agentsActivity, draftAgentsLine, agentsOverview, agentsStatus, connectAgent, disconnectAgent, installCommand, moveApp, unlinkApp } from './agents.ts'
@@ -386,6 +388,12 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           })
           return json(res, workspace(repo))
         }
+        if (action === 'part-undo') {
+          // Undo on the message after Apply: the files go back at once (D146)
+          const id = z.object({ id: z.uuid() }).parse(payload).id
+          if (proposalsOf(repo).find(item => item.id === id)?.origin?.kind !== 'part') throw new Error('Use Revert on this change.')
+          return json(res, decideProposal(repo, draftRevert(repo, id, 'Declar').id, 'apply'))
+        }
         if (action === 'decision') {
           const input = z.object({ id: z.uuid(), decision: z.enum(['apply', 'reject']), say: z.string().max(80).optional() }).parse(payload)
           // D114: a redraft made on main's files moves this copy to main before it applies
@@ -398,6 +406,8 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           const moving = decided?.kind === 'move-in' ? decided : undefined
           if (moving?.thread && (moving.roles === 'running' || moving.pairs.some(pair => pair.renaming === 'running'))) stopRun(repo, moving.thread, 'decided')
           noteDecision(repo, input.id, input.decision)
+          const part = next.proposals.find(item => item.id === input.id), talk = part?.origin?.kind === 'part' && threads(repo).find(item => item.id === (part.origin as PartOrigin).thread)
+          if (part && talk) saveThread(repo, { ...talk, messages: [...talk.messages.map(message => message.next ? { ...message, next: undefined } : message), { role: 'assistant', ...decidedPart(repo, part, input.decision) }] })
           if (input.decision === 'apply') { afterApply(repo, input.id, input.say); afterUpload(repo, input.id); checkAfterImport(repo, input.id) }
           return json(res, next)
         }

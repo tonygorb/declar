@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process'
+import type { PartOrigin } from '../shared/part-change.ts'
+import { draftPart, partsForAgent, type PartInput } from './part-turn.ts'
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { check, fixDraftContrast, shareDraftValues } from '../shared/check.ts'
 import { failRange, surfacesLine } from '../shared/changes.ts'
@@ -54,12 +56,19 @@ export const toolSpecs = [
     typed: z.array(z.object({ value: z.string().max(12), name: z.string().max(60), uses: z.string().max(200), keep: z.array(z.string().max(500)).max(50).optional() })).max(100).default([]),
     questions: z.array(z.object({ value: z.string().max(60), text: z.string().max(400) })).max(50).default([]),
     id: z.string().max(80).optional() }) },
-  { name: 'read_hand_written', description: 'Read the colors the app\u2019s code types out instead of using the system (hex, rgb, oklch), by value: how many times, how many of those are color classes in a page file (classes, the only ones make_cleanup can name), and where. You judge which are content (product images, device materials, presets, avatars, a third party\u2019s logo) and leave those alone. Read-only.', input: z.object({}) }] as const
+  { name: 'read_hand_written', description: 'Read the colors the app\u2019s code types out instead of using the system (hex, rgb, oklch), by value: how many times, how many of those are color classes in a page file (classes, the only ones make_cleanup can name), and where. You judge which are content (product images, device materials, presets, avatars, a third party\u2019s logo) and leave those alone. Read-only.', input: z.object({}) },
+  // D146: repeated markup made one component. The agent groups by purpose; Declar writes and checks the code
+  { name: 'read_repeated_parts', description: 'Read the parts of the app written out as the same markup in three or more places instead of one component: each group with its tag, its classes, and every place with its file, line, the words it shows (says) and what it does (does). alike lists groups that look close; that alone never means they are the same thing. names are the names the app uses already. When groups is empty, reply with say, word for word. Read-only.', input: z.object({}) },
+  { name: 'make_component', description: 'Ask Declar to make one component from one group of read_repeated_parts. You decide only what the parts are for; Declar writes the code, checks it in a copy of the app, and tells the person how it went. Choose the group that is most clearly one part of the interface, used most. Decide by purpose, never by look: read what each place says and does. The same purpose everywhere (an error message, a field label, a status badge, an empty-state icon): sure true. The same look with purposes that may differ (a link that opens a page and a button that starts something): sure false, with kinds, each with what it is, what it does in a few words, and its place numbers, every place once; the person is asked. Places that delete, remove or end something are never put together with others: give places with the numbers of one kind only. title: what a person calls it, such as Error message. name: PascalCase, by role, never by color or size, and not one of names. purpose: one plain sentence. looks: usually one group id; two or more only when they are the same part in different looks (alike) with the same tag, each with a one-word variant named by role, such as muted. Call it once per turn. Nothing in the app changes until the person applies it.', input: z.object({
+    title: z.string().trim().min(2).max(50), name: z.string().max(41), purpose: z.string().trim().min(3).max(160),
+    looks: z.array(z.object({ id: z.string().max(20), variant: z.string().max(30).optional(), places: z.array(z.number().int().min(1).max(5000)).max(5000).optional() })).min(1).max(6),
+    sure: z.boolean(),
+    kinds: z.array(z.object({ what: z.string().trim().min(2).max(50), does: z.string().trim().min(2).max(120), places: z.array(z.number().int().min(1).max(5000)).min(1).max(5000) })).max(6).optional() }) }] as const
 
 // The move-in tools work on a change Declar itself drafted, so only Declar's own agent gets them; an outside agent's `declar mcp`
 // leaves them out (least privilege: outside agents search, read and propose)
 // make_cleanup edits the app's code (D124): only Declar's own agent drafts it, from the import it follows (security review of 2dc1129)
-export const ownOnly = new Set(['propose_pairs', 'read_rename_uses', 'propose_rename_edits', 'note_pull_request', 'make_cleanup', 'offer_rule'])
+export const ownOnly = new Set(['propose_pairs', 'read_rename_uses', 'propose_rename_edits', 'note_pull_request', 'make_cleanup', 'offer_rule', 'read_repeated_parts', 'make_component'])
 export const outsideTools = toolSpecs.filter(tool => !ownOnly.has(tool.name))
 /** Tools only outside agents get: Declar's own conversation shows changes and Check in the app itself */
 export const outsideOnly = new Set(['list_changes', 'revise_change'])
@@ -207,6 +216,14 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       // How many classes the change edits. read_hand_written can count a few more: a new name that would change which color shows is left out
       const named = o.roles.reduce((n, role) => n + role.classes, 0)
       return { id: proposal.id, title: proposal.title, status: proposal.status, roles: o.roles.length, classesNamed: named, leftAlone: o.left ?? 0, questions: o.questions.length }
+    }
+    case 'read_repeated_parts': return partsForAgent(repo)
+    case 'make_component': {
+      if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only.')
+      const proposal = draftPart(repo, toolSpecs.find(tool => tool.name === 'make_component')!.input.parse(data) as PartInput, context.author || 'Declar')
+      context.onProposal?.(proposal.id)
+      const o = proposal.origin as PartOrigin
+      return { id: proposal.id, title: proposal.title, places: o.places.length, asks: !!o.question, next: 'Declar tells the person about this itself. End your reply here, with no summary.' }
     }
     case 'read_code_only': {
       const part = toolSpecs.find(tool => tool.name === 'read_code_only')!.input.parse(data).part as string
@@ -480,6 +497,8 @@ export function stepOf(name: string, input: any, result: any): TurnStep | undefi
     case 'propose_change': case 'propose_token_import': return { label: 'Drafted 1 change', detail: 'pending' }
     case 'read_code_only': return { label: 'Read ' + String(input?.part ?? '').toLowerCase() + ' in the code only', detail: (result.groups ?? []).map((g: { title: string; values: unknown[] }) => g.values.length + ' ' + g.title.toLowerCase().replace(/ in the code( only)?$/, '')).join(', ') }
     case 'make_cleanup': return { label: input?.id ? 'Revised the cleanup' : 'Drafted 1 change', detail: [(result.roles ?? 0) + ' colors', ...(result.questions ? [result.questions + ' questions'] : [])].join(', ') }
+    case 'read_repeated_parts': return { label: 'Read the parts written out more than once', detail: (result.groups?.length ?? 0) + (result.groups?.length === 1 ? ' group' : ' groups') }
+    case 'make_component': return result.id ? { label: result.asks ? 'Found parts that may differ' : 'Grouped by purpose', detail: result.title + ', ' + result.places + ' places' } : undefined
     case 'make_color_tokens': return { label: input?.id ? 'Revised the colors change' : 'Drafted 1 change', detail: (result.roles ?? 0) + ' roles' + (result.questions ? ', ' + result.questions + ' questions' : '') }
     case 'propose_pairs': return { label: 'Paired by use', detail: (result.paired?.length ?? 0) + ' pair' + (result.paired?.length === 1 ? '' : 's') }
     case 'read_rename_uses': return { label: 'Read the uses of ' + String(input?.pair ?? '').slice(0, 40), detail: (result.files ?? []).map((file: { path: string }) => file.path).join(', ') }

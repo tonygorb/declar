@@ -1,6 +1,8 @@
 // What a component cleanup's change remembers (component cleanup, 23 Dec; design D146): the parts it joins, the question when the
 // agent wasn't sure, and what was checked. The page, the card and Apply all read this.
-import type { PartAsk } from '../server/parts.ts'
+/** The agent's grouping: which places, and what they are called */
+export type PartAsk = { /** What a person calls it: "Error message" */ title: string; /** GhostButton */ name: string; /** One line on what it is for */ purpose?: string
+  looks: { id: string; /** Its name when there is more than one look */ variant?: string; /** The places meant, by number; all of them when left out */ places?: number[] }[] }
 
 export type PartPlace = { file: string; line: number; /** The look it has, when there is more than one */ look: string; says: string; does: string }
 export type PartOrigin = {

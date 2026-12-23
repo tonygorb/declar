@@ -9,6 +9,7 @@ export type PartPlan = {
   /** One line on what it is for, kept above it */ purpose?: string
   /** The file the component goes in, or is in already */ file: string; exists?: { exported: 'named' | 'default'; prop?: string; fixed: Record<string, unknown> }
   /** How a file names the component's file in an import */ specifier: (from: string) => string
+  /** The app turns JSX into React.createElement, so a file with JSX needs React by name */ classic?: boolean
 }
 export type Span = { start: number; end: number; text: string }
 
@@ -23,7 +24,7 @@ const code = (value: unknown, q: string): string => typeof value === 'string' ? 
   : Array.isArray(value) ? '[' + value.map(v => code(v, q)).join(', ') + ']'
   : value && typeof value === 'object' ? '{ ' + Object.entries(value).map(([k, v]) => (/^[A-Za-z_$][\w$]*$/.test(k) ? k : code(k, q)) + ': ' + code(v, q)).join(', ') + ' }' : String(value)
 /** One attribute, written the short way when it can be */
-const attr = (name: string, value: unknown) => value === true ? name : typeof value === 'string' && !/["\\&\n]/.test(value) ? name + '="' + value + '"' : name + '={' + code(value, "'") + '}'
+const attr = (name: string, value: unknown) => value === true ? name : typeof value === 'string' && !/["\n]|&[#\w]+;/.test(value) ? name + '="' + value + '"' : name + '={' + code(value, "'") + '}'
 
 export type Written = { file?: { path: string; text: string }; edits: Map<string, Span[]>; prop?: string }
 
@@ -48,16 +49,19 @@ export function writePart(plan: PartPlan, sources: Source[]): Written {
   const all = [...files.values()].flatMap(f => f.places)
   // What every place writes the same is the component's: its type, its role. A spread comes after them, as it does now
   const shared = new Map<string, unknown>()
-  if (!plan.exists) for (const [name, value] of all[0].attrs) {
+  const host = /^[a-z]/.test(plan.tag) && !plan.tag.includes('.')
+  // Only an element's own: a prop another component needs is asked for at each place, so it stays there
+  if (!plan.exists && host) for (const [name, value] of all[0].attrs) {
     const v = fixed(value)
     if (name === 'className' || name === 'style' || /^(key|ref|id|name|children)$/.test(name) || v === undefined) continue
     if (all.every(p => p.attrs.has(name) && JSON.stringify(fixed(p.attrs.get(name))) === JSON.stringify(v)) && all.every(p => { const list = p.node.openingElement.attributes as Node[], spread = list.findIndex(a => a.type !== 'JSXAttribute'); return spread < 0 || list.indexOf(p.written.get(name)!) < spread })) shared.set(name, v)
   }
   const many = plan.variants.length > 1
   if (many && new Set(plan.variants.map(v => JSON.stringify(v.style ?? null))).size > 1) throw new Error('These have different styles, so they can’t be one component.')
+  // A JavaScript string writes a backslash twice, and Tailwind reads the source as text: it would be another class there
+  if (many && plan.variants.some(v => v.className.includes('\\'))) throw new Error('A class with a backslash can’t go in a table of looks. Make one look at a time.')
   const prop = plan.exists ? plan.exists.prop : many ? ['variant', 'look', 'kind'].find(p => !all.some(place => place.attrs.has(p))) : undefined
   const takes = plan.exists ? plan.exists.fixed : Object.fromEntries(shared)
-  const host = /^[a-z]/.test(plan.tag) && !plan.tag.includes('.')
   const base = plan.tag.split('.')[0]
   for (const [path, { ast, places }] of files) {
     const text = byPath.get(path)!.text, spans: Span[] = [], style = styleOf(text)
@@ -87,17 +91,25 @@ export function writePart(plan: PartPlan, sources: Source[]): Written {
       let read = false
       for (const n of body) if (n.type !== 'ImportDeclaration') walk(n, x => { if ((x.type === 'Identifier' || x.type === 'JSXIdentifier') && x.name === base && !mine.has(x.start)) read = true })
       const from = imports.find(n => (n.specifiers as Node[]).some(s => s.local.name === base))
-      if (!read && from) {
+      // A comment for TypeScript above the import would fall on the next line
+      if (!read && from && !/@ts-[^\n]*\n\s*$/.test(text.slice(0, from.start))) {
         const specs = from.specifiers as Node[], at = specs.findIndex(s => s.local.name === base)
         if (specs.length === 1) { let end = from.end; if (text.slice(end).startsWith('\r\n')) end += 2; else if (text[end] === '\n') end++; spans.push({ start: from.start, end, text: '' }) }
         else if (specs[at].type === 'ImportSpecifier' && specs.filter(s => s.type === 'ImportSpecifier').length > 1) spans.push(at < specs.length - 1 && specs[at + 1].type === 'ImportSpecifier' ? { start: specs[at].start, end: specs[at + 1].start, text: '' } : { start: specs[at - 1].end, end: specs[at].end, text: '' })
+        // import Button, { size }: the default goes with its comma; import x, { Button }: the braces go with it
+        else if (at === 0) spans.push({ start: specs[0].start, end: specs[0].end + /^\s*,\s*/.exec(text.slice(specs[0].end))![0].length, text: '' })
+        else spans.push({ start: specs[at - 1].end, end: specs[at].type === 'ImportSpecifier' ? text.indexOf('}', specs[at].end) + 1 : specs[at].end, text: '' })
       }
     }
     const held = imports.some(n => (n.specifiers as Node[]).some(s => s.local.name === plan.name))
     if (!held) {
       const line = 'import ' + (plan.exists?.exported === 'default' ? plan.name : '{ ' + plan.name + ' }') + ' from ' + style.quote + plan.specifier(path) + style.quote + (style.semi ? ';' : '')
       const last = imports.at(-1), directive = (ast.program.directives as Node[]).at(-1)
-      if (last) spans.push({ start: last.end, end: last.end, text: eol + line }); else if (directive) spans.push({ start: directive.end, end: directive.end, text: eol + line }); else spans.push({ start: 0, end: 0, text: line + eol })
+      if (last) spans.push({ start: last.end, end: last.end, text: eol + line }); else if (directive) spans.push({ start: directive.end, end: directive.end, text: eol + line }); else {
+        // Comments that hold for the whole file stay first
+        const whole = ((ast.comments ?? []) as Node[]).filter(c => c.end <= (body[0]?.start ?? 0) && /@ts-|@jsx|eslint-|@license|copyright|@flow|@format/i.test(c.value)).at(-1), at = whole ? whole.end : (ast.program.interpreter as Node | null)?.end
+        spans.push(at === undefined ? { start: 0, end: 0, text: line + eol } : { start: at, end: at, text: eol + line })
+      }
     }
     edits.set(path, spans)
   }
@@ -109,6 +121,7 @@ export function writePart(plan: PartPlan, sources: Source[]): Written {
   const from = host ? undefined : (first[1].ast.program.body as Node[]).find(n => n.type === 'ImportDeclaration' && (n.specifiers as Node[]).some(s => s.local.name === base))
   const spec = from && (from.specifiers as Node[]).find(s => s.local.name === base)!
   const out: string[] = []
+  if (plan.classic) out.push('import * as React from ' + quote + 'react' + quote + end)
   if (typed) out.push('import type { ComponentProps } from ' + quote + 'react' + quote + end)
   if (from && spec) {
     const imported = spec.imported?.name ?? spec.imported?.value
@@ -123,7 +136,7 @@ export function writePart(plan: PartPlan, sources: Source[]): Written {
   if (plan.purpose) out.push('/** ' + plan.purpose.replace(/[*/]+/g, ' ').replace(/\s+/g, ' ').trim() + ' */')
   const cls = many ? ['className={looks[' + prop + ']}'] : asWritten(plan.variants[0]) ? [attr('className', asWritten(plan.variants[0]))] : []
   const args = many ? '{ ' + prop + ' = ' + code(plan.variants[0].name!, quote) + ', ...props }' : 'props'
-  const base2 = host ? "ComponentProps<'" + plan.tag + "'>".replace(/'/g, "'") : 'ComponentProps<typeof ' + plan.tag + '>'
+  const base2 = host ? "ComponentProps<'" + plan.tag + "'>".replace(/'/g, "'") : many ? 'Omit<ComponentProps<typeof ' + plan.tag + ">, '" + prop + "'>" : 'ComponentProps<typeof ' + plan.tag + '>'
   const type = typed ? ': ' + base2.replace(/'/g, quote) + (many ? ' & { ' + prop + '?: keyof typeof looks }' : '') : ''
   const param = many ? args : '{ ...props }'
   out.push('export function ' + plan.name + '(' + param + type + ') {', '  return <' + [plan.tag, ...fixedAttrs, ...cls, ...(styled ? [attr('style', styled)] : []), '{...props}'].join(' ') + ' />' + end, '}', '')

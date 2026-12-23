@@ -20,8 +20,8 @@ const cls = 'className="rounded bg-red-600 px-3 text-white"'
 test('a use that draws the same markup is proven', () => {
   assert.ok(part)
   assert.equal(proves(`<button type="button" ${cls} onClick={remove} disabled={busy} ref={ref}>Delete</button>`, '<DangerButton onClick={remove} disabled={busy} ref={ref}>Delete</DangerButton>'), undefined)
-  // Classes in another order, an attribute in another place, a string in braces: the same element
-  assert.equal(proves('<button onClick={remove} className={"px-3 bg-red-600 rounded text-white"} type={"button"}>Delete</button>', '<DangerButton onClick={remove}>Delete</DangerButton>'), undefined)
+  // An attribute in another place, a string in braces: the same element. Classes keep their order
+  assert.equal(proves('<button onClick={remove} className={"rounded bg-red-600 px-3 text-white"} type={"button"}>Delete</button>', '<DangerButton onClick={remove}>Delete</DangerButton>'), undefined)
 })
 
 // The edits f2429c7 accepted, 22 Dec: each one has to stay refused
@@ -105,7 +105,7 @@ test('an element another component may change is left alone', () => {
 
 test('the component and its uses, as they are written', () => {
   const a = { path: 'app/a.tsx', text: `'use client'\n\nimport { Trash } from 'lucide-react'\n\nexport function A({ go }) {\n  return (\n    <div>\n      <button\n        type="button"\n        className="rounded px-3 bg-red-600"\n        onClick={go}\n      >\n        <Trash /> Delete\n      </button>\n      <button type="button" className="rounded px-3 border">Keep</button>\n    </div>\n  )\n}\n` }
-  const w = writePart({ name: 'FileButton', tag: 'button', purpose: 'Acts on one file', file: 'components/file-button.tsx', specifier: () => '../components/file-button', variants: [{ name: 'delete', className: 'bg-red-600 px-3 rounded', places: [{ file: a.path, line: 8 }] }, { name: 'keep', className: 'border px-3 rounded', places: [{ file: a.path, line: 15 }] }] }, [a])
+  const w = writePart({ name: 'FileButton', tag: 'button', purpose: 'Acts on one file', file: 'components/file-button.tsx', specifier: () => '../components/file-button', variants: [{ name: 'delete', className: 'rounded px-3 bg-red-600', places: [{ file: a.path, line: 8 }] }, { name: 'keep', className: 'rounded px-3 border', places: [{ file: a.path, line: 15 }] }] }, [a])
   assert.equal(w.file!.text, `import type { ComponentProps } from 'react'
 
 const looks = {
