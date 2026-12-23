@@ -172,7 +172,7 @@ function readConfig(text: string): Read | undefined {
 const stops = /[\s"'`{}$(),;=<>]+/
 const colorClass = /^(?:bg|text|border(?:-[xytrblse])?|ring(?:-offset)?|outline|fill|stroke|from|via|to|divide|placeholder|decoration|accent|caret|shadow)-([a-z]+(?:-\d{2,3})?)$/
 /** Tailwind's own names (blue-600, white) the app's classes and @apply lines use */
-function usedNames(files: { path: string; text: string }[]) {
+export function usedNames(files: { path: string; text: string }[]) {
   const names = new Set<string>()
   for (const { path, text } of files) {
     const said = /\.(css|scss)$/.test(path) ? [...text.matchAll(/@apply\s+([^;}]+)/g)].map(m => m[1]).join(' ') : text

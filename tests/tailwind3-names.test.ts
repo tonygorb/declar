@@ -199,3 +199,53 @@ test('once applied, the name is a token like any other: its new value goes on it
     same()
   }
 })
+
+const blues = (n: number) => 'export default () => <main>\n' + '  <i className="bg-blue-600 p-2 hover:bg-blue-600/50 dark:text-blue-600" />\n'.repeat(n) + '</main>\n'
+const names = (repo: ReturnType<typeof app>['repo'], colors: object[]) => systemTool(repo, 'make_cleanup', { colors }, own) as { id: string; roles: number; classesNamed: number; tailwindColorsLeft: number; stillTyped?: { value: string; places: string[] }[] }
+test('Tailwind 3: one of Tailwind’s own colors gets a role name, its old token leaves with its last class, and Revert brings both back', () => {
+  for (const [name, config, css, id] of [['palette', plain, start, 'color.brand'], ['palette-vars', shadcn, layered, 'brand']] as const) {
+    const { repo, read, same } = app(name, config, css, blues(4))
+    const was = structuredClone(tokens(repo))
+    assert.ok(was['color.blue-600'])
+    const list = systemTool(repo, 'read_code_only', { part: 'Color' }, own) as { groups: { values: { key: string; uses: number }[] }[] }
+    assert.deepEqual(list.groups[0].values.map(v => [v.key, v.uses]), [['blue-600', 12]])
+    const made = names(repo, [{ value: 'blue-600', name: 'brand' }])
+    assert.deepEqual([made.roles, made.classesNamed, made.tailwindColorsLeft, made.stillTyped], [1, 12, 0, undefined])
+    store.decideProposal(repo, made.id, 'apply')
+    assert.equal(read('src/App.tsx'), blues(4).replaceAll('blue-600', 'brand'))
+    assert.match(read('tailwind.config.js'), id === 'brand' ? /brand: 'rgb\(var\(--brand\) \/ <alpha-value>\)'/ : /brand: '#2563EB'/i)
+    if (id === 'brand') assert.equal(read('src/index.css').match(/--brand: 37 99 235;/g)?.length, 2)
+    assert.ok(tokens(repo)[id])
+    assert.equal(tokens(repo)['color.blue-600'], undefined)
+    assert.equal((store.proposalsOf(repo).find(p => p.id === made.id)!.writeBack ?? []).length, 0)
+    store.decideProposal(repo, store.draftRevert(repo, made.id, 'Declar').id, 'apply')
+    same()
+    assert.deepEqual(tokens(repo), was)
+  }
+})
+test('Tailwind 3: a file that is kept keeps the color, and so does its token', () => {
+  const { repo, read } = app('palette-keep', plain, start, blues(4), { 'src/Chart.tsx': blues(1) })
+  const made = names(repo, [{ value: 'blue-600', name: 'brand', keep: ['src/Chart.tsx'] }])
+  assert.deepEqual([made.classesNamed, made.stillTyped], [12, undefined])
+  store.decideProposal(repo, made.id, 'apply')
+  assert.equal(read('src/Chart.tsx'), blues(1))
+  assert.ok(tokens(repo)['color.blue-600'] && tokens(repo)['color.brand'])
+})
+test('Tailwind 3: a revised cleanup that names another color puts the first one’s token back in the system', () => {
+  const { repo } = app('palette-revise', plain, start, blues(3) + blues(3).replaceAll('blue-600', 'red-500'))
+  const made = names(repo, [{ value: 'blue-600', name: 'brand' }])
+  systemTool(repo, 'make_cleanup', { colors: [{ value: 'red-500', name: 'danger' }], id: made.id }, own)
+  store.decideProposal(repo, made.id, 'apply')
+  assert.deepEqual(['color.blue-600', 'color.red-500', 'color.brand', 'color.danger'].map(id => !!tokens(repo)[id]), [true, false, false, true])
+})
+test('a color used beside another keeps its name there and the place is told; one the config or a theme() reads keeps its token', () => {
+  const text = blues(4) + 'export const B = () => <i className="bg-blue-600 bg-blue-700" />\n'
+  const { repo } = app('palette-still', plain, start, text)
+  assert.deepEqual(names(repo, [{ value: 'blue-600', name: 'brand' }]).stillTyped, [{ value: 'blue-600', places: ['src/App.tsx:7'] }])
+  const themed = app('palette-theme', plain, start + '.a { color: theme(\'colors.blue.600\'); }\n', blues(4)).repo
+  store.decideProposal(themed, names(themed, [{ value: 'blue-600', name: 'brand' }]).id, 'apply')
+  assert.ok(tokens(themed)['color.blue-600'])
+})
+test('one of Tailwind’s own colors starts the cleanup offer from 10 uses, on Tailwind 3', () => {
+  assert.deepEqual([3, 4].map(n => writesByHand(app('offer-' + n, plain, start, blues(n)).repo)), [false, true])
+})
