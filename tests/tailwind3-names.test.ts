@@ -167,6 +167,16 @@ test('Tailwind 3 sorts its classes by plain characters: a name that would change
   assert.equal(swap('bg-[#9bdf26] bg-gray-100', 'brand'), '<i className="bg-brand bg-gray-100" />')
   assert.equal(swap('bg-[#9bdf26] bg-gray-100', 'surface'), '<i className="bg-[#9bdf26] bg-gray-100" />')
 })
+test('a class that keeps its typed color is reported with its place, whether or not others are named', () => {
+  const text = 'export default () => <main>\n  <i className="bg-[#9BDF26] p-2" />\n  <i className="bg-[#9BDF26] bg-black" />\n  <i className="bg-[#111] bg-zinc-100" />\n</main>\n'
+  const { repo } = app('still', plain, start, text)
+  const made = systemTool(repo, 'make_cleanup', { typed: [{ ...brand, name: 'surface' }] }, own) as { classesNamed: number; stillTyped: unknown; stillTypedNote: string }
+  assert.deepEqual([made.classesNamed, made.stillTyped], [1, [{ value: '#9BDF26', places: ['src/App.tsx:3'] }]])
+  assert.match(made.stillTypedNote, /Tell the person which places stay typed/)
+  assert.throws(() => clean(repo, [{ value: '#111', name: 'zz', uses: 'x' }]), /The classes: #111 at src\/App\.tsx:4\. Leave it out/)
+  const all = systemTool(app('all-named', plain).repo, 'make_cleanup', { typed: [brand] }, own) as object
+  assert.equal('stillTyped' in all, false)
+})
 test('comments and commas in the config stay where they were', () => {
   const extend = (body: string) => plain.replace('extend: {}', 'extend: ' + body)
   const write = (name: string, body: string) => { const a = app(name, extend(body)); const id = clean(a.repo); store.decideProposal(a.repo, id, 'apply'); const text = a.read('tailwind.config.js'); store.decideProposal(a.repo, store.draftRevert(a.repo, id, 'Declar').id, 'apply'); a.same(); return text }
