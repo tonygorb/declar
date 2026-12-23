@@ -77,6 +77,7 @@ try {
     const replies = thread?.messages.filter(m => m.role === 'assistant') ?? []
     const report = replies.at(-1)
     expect(/I drafted one change to clean it up: the same colors, now with names\. I didn’t build your app or compare its screens\./.test(report?.text ?? ''), at('sc-clean-report: the report ends the import’s conversation: ' + JSON.stringify(report?.text?.slice(0, 160))))
+    expect(/\n\n1 color does different jobs in different places, so it was left as it is\.\n\nI drafted/.test(report?.text ?? ''), at('the report counts the color that does different jobs, in Declar’s own words: ' + report?.text))
     expect(!replies.some(m => /Applied, as version 1\./.test(m.text)), at('sc-clean-report: the report takes the Applied reply’s place'))
     expect(JSON.stringify(report?.next?.map(n => n.label)) === JSON.stringify(['Review the cleanup', 'See findings', 'Use it in Claude Code']) || JSON.stringify(report?.next?.map(n => n.label)) === JSON.stringify(['Review the cleanup', 'Use it in Claude Code']), at('sc-clean-report: Review the cleanup is the reply’s button: ' + JSON.stringify(report?.next?.map(n => n.label))))
     const ws = await get(url, '/api/workspace/' + id)

@@ -3,7 +3,7 @@
 // built and opened with them, so the change can always be applied as it stands. The words are Declar's, not the agent's.
 import { existsSync } from 'node:fs'
 import { join, posix } from 'node:path'
-import { colorsWhy, editedLine, typedKinds, valuesWhy, type ColorRoles, type TypedName, type TypedValues } from '../shared/color-roles.ts'
+import { colorsWhy, editedLine, jobsLine, typedKinds, valuesWhy, type ColorRoles, type TypedName, type TypedValues } from '../shared/color-roles.ts'
 import { cssValue, type Change, type Proposal, type Token } from '../shared/system.ts'
 import type { Named } from './value-proof.ts'
 import { sources, styles } from './adopt.ts'
@@ -132,5 +132,5 @@ export function reportOf(repo: Repo, item: Proposal) {
   const top = [...o.roles.map(r => ({ places: r.classes, say: r.value })), ...o.values.names.map(v => ({ places: v.places, say: said(v) }))].sort((a, b) => b.places - a.places)[0]
   return 'Read ' + repo.name + '. ' + (colors ? 'It has names for ' + count(colors, 'color') + ', but many other' : 'Many') + ' values are typed by hand, again and again.\n\n'
     + 'I can give ' + n + ' of them a name: ' + (kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' and ' : '') + kinds.at(-1) + '. The one you repeat most is ' + top.say + ', in ' + count(top.places, 'place') + '.\n\n'
-    + 'It’s one change, and every value stays the same.'
+    + (o.jobs ? jobsLine(o.jobs) + '\n\n' : '') + 'It’s one change, and every value stays the same.'
 }

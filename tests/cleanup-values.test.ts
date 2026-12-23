@@ -82,4 +82,24 @@ test('with no colors to name the change waits for the check, and Not now says no
   assert.equal(valuesOf(id)!.state, 'ask'); assert.throws(() => decideProposal(repo, id, 'apply'), /hasn’t been checked/)
   assert.throws(() => makeColorTokens(repo, { clean: true, names: [], questions: [] }, 'Declar', ['make_cleanup']), /Name at least one color/)
   decideProposal(repo, id, 'reject')
+  // One whose only color does different jobs: the color is counted, and the text sizes still wait for the check
+  const left = makeColorTokens(repo, { clean: true, names: [], questions: [], leave: ['orange-500'] }, 'Declar'), o = left.origin as Extract<NonNullable<typeof left.origin>, { kind: 'color-roles' }>
+  assert.equal(o.jobs, 1); assert.equal(o.values!.state, 'ask'); assert.match(reportOf(repo, now(left.id))!, /\n\n1 color does different jobs in different places, so it was left as it is\.\n\nIt’s one change/)
+  assert.throws(() => makeColorTokens(repo, { clean: true, names: [], questions: [], leave: ['orange-500'] }, 'Declar', ['make_cleanup']), /does different jobs/)
+  decideProposal(repo, left.id, 'reject')
+})
+
+test('undoing the last edit of a checked cleanup brings its check back; an edit before it stays', { skip: process.platform !== 'darwin' }, async () => {
+  const { draftProposal, foldIntoDraft, saveThread, threads, undoRevision } = await import('../server/store.ts')
+  const { id } = draft(), item = now(id), origin = item.origin as Extract<typeof item.origin, { kind: 'color-roles' }>, input = { title: item.title, rationale: item.rationale, changes: item.changes }
+  reviseProposal(repo, id, input, { ...origin, values: { ...origin.values!, state: 'done', proof: { pages: 1, same: 1 } } }, item.changes)
+  const edit = (text: string) => foldIntoDraft(repo, id, draftProposal(repo, { ...input, changes: item.changes.map(c => c.kind === 'token' && c.value ? { ...c, value: { ...c.value, description: text } } : c) }, 'Declar').id)
+  const talk = () => saveThread(repo, { ...threads(repo)[0], id: 'undo-test', messages: [{ role: 'assistant', text: 'Revised.', proposals: [id], next: [{ icon: 'x', label: 'Undo revision', action: 'undo-revision' }] }] } as never)
+  const offers = () => threads(repo).find(t => t.id === 'undo-test')!.messages.at(-1)!.next!.map(n => n.label)
+  edit('One'); assert.equal(valuesOf(id)!.state, 'edited')
+  talk(); undoRevision(repo, id); assert.deepEqual(offers(), ['Apply']); assert.equal(valuesOf(id)!.state, 'done'); assert.deepEqual(now(id).changes, item.changes)
+  edit('One'); edit('Two'); talk(); undoRevision(repo, id); assert.deepEqual(offers(), ['Check again'])
+  assert.equal(valuesOf(id)!.state, 'edited'); assert.match(JSON.stringify(now(id).changes), /"One"/)
+  assert.throws(() => undoRevision(repo, id), /no revision to undo/)
+  decideProposal(repo, id, 'reject')
 })

@@ -904,6 +904,7 @@ export function undoRevision(repo: Repo, id: string) {
     delete item.revised
     write(area(repo, 'proposals.json'), all)
   })
+  const origin = proposals(repo).find(p => p.id === id)?.origin, o = origin?.kind === 'color-roles' ? origin : undefined, waits = o?.values?.state
   // Declar answers in the conversation like any next step (build questions, "Undo revision, and pending signs", 13 Dec 20:25):
   // the revision's reply stays as it was, and a new turn says what happened, with the draft reply's own next steps
   for (const thread of threads(repo)) {
@@ -912,7 +913,9 @@ export function undoRevision(repo: Repo, id: string) {
     for (const message of thread.messages) if (message.next) message.next = undefined
     thread.messages.push({ role: 'user', text: 'Undo revision' }, {
       role: 'assistant', text: 'Undone. The draft is back to before the revision. Still one change, nothing applied.', proposals: [id], at: new Date().toISOString(),
-      next: [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }]
+      // A cleanup has no look to redo; one whose check doesn't count yet can't be applied
+      next: waits === 'edited' ? [{ icon: 'check', label: 'Check again', action: 'part-check:' + id }] : waits === 'ask' ? [{ icon: 'sparkle', label: 'Review the cleanup', action: 'review:' + id }]
+        : [{ icon: 'check', label: 'Apply', action: 'apply' }, ...(o?.clean ? [] : [{ icon: 'arrows-clockwise', label: 'Redo colors', action: 'ask:Redo the colors.' }, { icon: 'arrows-clockwise', label: 'Redo type', action: 'ask:Redo the type.' }])]
     })
     saveThread(repo, thread)
   }

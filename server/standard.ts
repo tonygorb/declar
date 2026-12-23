@@ -13,7 +13,7 @@ import { notInstalled } from './capture.ts'
 import { valuesFor } from './value-turn.ts'
 import { configBlocked, configColors, configHome, configTheme, usedNames } from './tailwind-colors.ts'
 import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
-import { colorRolesDraft, colorsWhy, valuesWhy, type ColorQuestion, type ColorRoles, type CleanupInput } from '../shared/color-roles.ts'
+import { colorRolesDraft, colorsWhy, jobsLine, valuesWhy, type ColorQuestion, type ColorRoles, type CleanupInput } from '../shared/color-roles.ts'
 import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
 import { distance, hexOf, toOklch, toRgb, type DtcgColor } from '../shared/color.ts'
 import { readValue } from '../shared/css-tokens.ts'
@@ -308,6 +308,9 @@ export function ownNames(repo: Repo) {
     /** The token a name stands for, when it holds this color */ idOf: (name: string, css: string) => near(css, 0).find(n => n.name === name || word(n.name) === name)?.name ?? name,
     match: (css: string) => { const found = near(css, 0.012), same = found.filter(n => !n.d).map(n => word(n.name)); return same.length ? { sameAs: same.slice(0, 3) } : found.length ? { looksLike: found.slice(0, 3).map(n => word(n.name)) } : {} } }
 }
+/** What a color's name says it paints, when it says: muted-foreground is text, border is a line. Any other name can paint anything */
+const jobOf = (name: string) => /(^|-)(foreground|text|ink|fg)(-|$)/.test(name) ? 'text' : /(^|-)(border|input|ring|line|outline|divider|stroke)(-|$)/.test(name) ? 'line' : undefined
+const hexIn = (css: string) => { const read = readValue(css), rgb = read && !('issue' in read) && read.type === 'color' ? toRgb(read.value as DtcgColor) : undefined; return rgb && hexOf(rgb) + '/' + rgb.a }
 const tailwindShade = /^(?:color[.-])?(?:[a-z]+-(?:50|[1-9]00|950)|white|black)$/
 export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string; keep?: string[] }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string } & CleanupInput, author: string, calls?: string[]) {
   const blocked = namesBlocked(repo)
@@ -322,8 +325,46 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   // A page that loads another stylesheet wouldn't have the variable: with two, the color itself goes in the config
   const home = three ? configHome(tailwindConfigs(repo)[0], files.filter(f => styles(repo).includes(f.path) && startsTailwind(f)).length > 1 ? undefined : stylesheet?.text, files, id => { const token = tokenAt(id); return token && { token: system.tokens[id], value: token.value } }) : undefined
   const names = ownNames(repo), css = new Map(colors.map(c => [c.key, c.value]))
-  input = { ...input, names: input.names.map(n => css.has(n.value) ? { ...n, name: names.idOf(n.name, css.get(n.value)!) } : n), ...(input.typed ? { typed: input.typed.map(t => ({ ...t, name: names.idOf(t.name, t.value) })) } : {}) }
-  const { draft, origin } = colorRolesDraft(classSwapper(files, three ? order3 : order), input, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name] || !!three && !!system.tokens['color.' + name], (name, mode) => { const token = tokenAt(name, mode); return token && colorLike('#ffffff', token.value as never) }, home, names.holds)
+  // An agent sends the hex it read beside the name (Validate, 23 Dec): the same color, so the same request
+  const known = (value: string) => {
+    if (css.has(value)) return { key: value }
+    const hex = hexIn(value), same = hex ? colors.filter(c => hexIn(c.value) === hex).map(c => c.key) : []
+    if (same.length === 1) return { key: same[0] }
+    const list = same.length ? same : colors.filter(c => c.uses >= 3).map(c => c.key).slice(0, 40)
+    return { why: value + (same.length ? ' is more than one of Tailwind’s own colors here. Say which: ' : ' isn’t one of Tailwind’s own colors in this app’s classes. ' + (list.length ? 'The ones that can get a name: ' : 'None there can get a name.')) + (list.length ? list.join(', ') + '.' : '') }
+  }
+  // Two names for one color to the eye, for the same job, is the mess a cleanup is for: the color stays a class, and the reply says so
+  const double = (value: string, color: string, kinds?: Record<string, number>) => {
+    const near = names.match(color).looksLike?.find(name => { const job = jobOf(name); return !job || !kinds || Object.keys(kinds).some(kind => kind.endsWith(job)) })
+    return near && value + ' looks the same as ' + near + ', which this app already has. A second name would only add to the mess, so leave it out and say so.'
+  }
+  const out: { value: string; why: string }[] = [], ready: CleanupInput & { names: typeof input.names; typed: NonNullable<CleanupInput['typed']> } = { names: [], typed: [] }
+  for (const n of input.names) {
+    const found = known(n.value), key = found.key, color = key && css.get(key)
+    const why = !key || !color ? found.why! : double(key, color, colors.find(c => c.key === key)?.kinds)
+    if (why) out.push({ value: key ?? n.value, why }); else ready.names.push({ ...n, value: key!, name: names.idOf(n.name, color!) })
+  }
+  for (const t of input.typed ?? []) { const why = double(t.value, t.value); if (why) out.push({ value: t.value, why }); else ready.typed.push({ ...t, name: names.idOf(t.name, t.value) }) }
+  // 23 Dec: in a cleanup a color that does different jobs is left as it is and counted, never asked about
+  const jobs = new Set((input.leave ?? []).map(value => known(value).key ?? value.toLowerCase()))
+  if (jobs.size) { ready.names = ready.names.filter(n => !jobs.has(n.value)); ready.typed = ready.typed.filter(t => !jobs.has(t.value.toLowerCase())) }
+  const reasons = () => [...new Set([...out.map(o => o.why), ...(jobs.size ? [jobsLine(jobs.size)] : [])])].join(' ')
+  if (out.length && !input.clean) throw new Error(reasons())
+  const draftOf = (part: Pick<typeof ready, 'names' | 'typed'>) => colorRolesDraft(classSwapper(files, three ? order3 : order), { ...input, ...(input.merge ? { merge: input.merge.map(m => ({ ...m, value: known(m.value).key ?? m.value })) } : {}), names: part.names, ...(input.typed ? { typed: part.typed } : {}) }, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name] || !!three && !!system.tokens['color.' + name], (name, mode) => { const token = tokenAt(name, mode); return token && colorLike('#ffffff', token.value as never) }, home, names.holds)
+  const drafted = () => {
+    try { return draftOf(ready) } catch (error) {
+      // One color that can't have a name never costs the others theirs. A name that doesn't fit is the agent's to change
+      if (!input.clean || !ready.names.length && !ready.typed.length) throw error
+      const works = (part: Pick<typeof ready, 'names' | 'typed'>, value: string) => {
+        try { draftOf(part); return true } catch (e) { const why = (e as Error).message; if (/Pick another name|a name of its own|isn’t a name a class/.test(why)) throw e; out.push({ value, why }); return false }
+      }
+      ready.names = ready.names.filter(n => works({ names: [n], typed: [] }, n.value)); ready.typed = ready.typed.filter(t => works({ names: [], typed: [t] }, t.value))
+      return draftOf(ready)
+    }
+  }
+  const { draft, origin } = drafted()
+  if (out.length) origin.out = out
+  if (jobs.size) origin.jobs = jobs.size
   if (three) draft.changes.push(...unusedAfter(repo, system.tokens, draft, origin, files))
   const kept = [...new Set(input.keep ?? [])]
   // Its text sizes too, listed until the app itself was checked with them. A cleanup with a merge moves colors on purpose
@@ -335,7 +376,8 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
     if (wrong) throw new Error('The shadow name ' + name + ' can’t be used: ' + wrong + '.')
   }
   const values = input.clean && !calls && !origin.merged ? valuesFor(repo, draft.changes, shadows) : undefined
-  if (!values && !origin.roles.length && !origin.merged?.length) throw new Error('Name at least one color.')
+  // With no color to name, a cleanup goes on when it has other values to name, and keeps why each color was left
+  if (!values && !draft.changes.length) throw new Error(reasons() || 'Name at least one color.')
   if (values) { draft.rationale = draft.rationale === colorsWhy ? valuesWhy : draft.rationale }
   // An outside agent's draft keeps the calls it made, as every agent draft does (sc-agent-draft)
   const full = { ...origin, ...(values ? { values } : {}), ...(kept.length ? { kept } : {}), ...(calls ? { agent: author, calls } : {}) }

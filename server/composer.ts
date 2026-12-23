@@ -1,8 +1,8 @@
 import { useItStep } from './agents.ts'
 import type { PartOrigin } from '../shared/part-change.ts'
+import { jobsLine, type ColorRoles } from '../shared/color-roles.ts'
 import { answerPart, followPart } from './part-turn.ts'
 import { answerValues, reportOf } from './value-turn.ts'
-import type { ColorRoles } from '../shared/color-roles.ts'
 import { finishRedo, failRedo, redoBrief } from './redo.ts'
 import { importRun, markCleanup, repoFiles, update } from './adopt.ts'
 import { readReview } from './review.ts'
@@ -225,9 +225,9 @@ export function stopped(signal: AbortSignal, agent: string) {
     : 'Stopped.'
 }
 /** images: screenshots attached to this message, written into the turn's folder (D101 image spike, overnight decision 56) */
-type Turn = { repo: Repo; cwd: string; text: string; session?: string; base: string; useSystem: boolean; instructions: string; signal: AbortSignal; emit: Emit; guard?: string; /** D114: main's commit a redraft's code edits read */ main?: string; /** D140: the waiting import its questions are answered from */ pending?: string; images?: { path: string; data: string; media: string }[] }
+type Turn = { repo: Repo; cwd: string; text: string; session?: string; base: string; useSystem: boolean; instructions: string; signal: AbortSignal; emit: Emit; guard?: string; /** The person asked for a cleanup, so nothing is asked about a color */ cleanup?: boolean; /** D114: main's commit a redraft's code edits read */ main?: string; /** D140: the waiting import its questions are answered from */ pending?: string; images?: { path: string; data: string; media: string }[] }
 /** --guard <file>: what a revision must keep (shared/revision.ts), checked by propose_change before the draft is shown */
-const guardArgs = (turn: Turn) => [...(turn.guard ? ['--guard', turn.guard] : []), ...(turn.main ? ['--main', turn.main] : []), ...(turn.pending ? ['--pending', turn.pending] : [])]
+const guardArgs = (turn: Turn) => [...(turn.guard ? ['--guard', turn.guard] : []), ...(turn.main ? ['--main', turn.main] : []), ...(turn.pending ? ['--pending', turn.pending] : []), ...(turn.cleanup ? ['--cleanup'] : [])]
 
 /** card 17 Dec 09:23, "Use each agent's own default": a turn keeps --setting-sources "" (no hooks, permissions or
  *  other settings from the person's files) yet runs on the model they set for Claude Code, read from their user settings
@@ -630,7 +630,7 @@ export const exitLine = (agent: string, code: number) => agent + ' stopped with 
 const cleanupBrief = 'The person just imported this app\u2019s styles. Clean it up: call read_hand_written, and read_code_only with part Color, then make_cleanup once. '
   + 'Then reply with a short report, in these lines: "Read <app>." and one sentence on how its colors are written; '
   + '**Colors.** how many tokens, how many more Tailwind colors the classes add and how often they are used, and how many of the app\u2019s own colors are typed out by hand in classes, naming one by its hex only when there are one or two; '
-  + 'one line on the colors left alone: how many are content, how many do more than one job in the app, and any that looks the same as a name the app has, with that name; and last, "I drafted one change to clean it up: the same colors, now with names. I didn\u2019t build your app or compare its screens." Use only the numbers the tools gave, and for how many places are named, classesNamed from make_cleanup. Write short sentences for someone who doesn\u2019t code: no lists, no code words and nothing after the last line, because the change page lists every color. '
+  + 'one line on the colors left alone: how many are content, and any that looks the same as a name the app has, with that name (Declar adds how many do different jobs itself); and last, "I drafted one change to clean it up: the same colors, now with names. I didn\u2019t build your app or compare its screens." Use only the numbers the tools gave, and for how many places are named, classesNamed from make_cleanup. Write short sentences for someone who doesn\u2019t code: no lists, no code words and nothing after the last line, because the change page lists every color. '
   + 'When make_cleanup refuses because nothing can be named, draft nothing else and end with that reason instead.'
 export async function compose(repo: Repo, body: unknown, emit: Emit, disconnected: AbortSignal, brief?: string) {
   const input = inputSchema.parse(body)
@@ -647,6 +647,8 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   // D124: the cleanup is Declar's own turn in the import's conversation; its report becomes the import's reply
   const cleanup = !!input.cleanup && !!existing
   brief ??= cleanup ? cleanupBrief : undefined
+  // The Colors page's own button asks for tokens, and may ask about a color (D118); a cleanup never does (23 Dec)
+  const asksCleanup = cleanup || /\bclean(?:ing|ed)?[ -]?up\b|\bclean\b[^.]*\bcolou?rs?\b/i.test(input.text) && !input.context.includes('part:Color')
   if (cleanup) markCleanup(repo, 'started')
   // A new project has no system file yet; a references draft is what creates it, so it is the one thing that may start without one.
   // A move-in change in an app with tokens only in its CSS is the one other turn that may run before the system file exists
@@ -920,7 +922,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, Buffer.from(image.data, 'base64'))
       return [{ path, data: image.data, media: 'image/jpeg' }]
     }).concat(pdfPictures)
-    await adapter({ images: pictures, guard, ...(onMain ? { main: onMain.upstream } : {}), ...(reading ? { pending: reading.id } : {}), repo, cwd: providerDirectory, text, session: effectiveSession, base: source.revision, useSystem: input.useSystem, instructions: references ? referenceInstructions : systemInstructions + (reading ? ' The person’s import “' + reading.title + '” is waiting for their review: your tools read the app as it would be once applied. Answer their question from it now, in full. You can’t draft anything yet: when they ask for a change, say in one sentence what you would do, and that you’ll draft it once they apply the import. Never offer to draft before that, and never say the system is empty.' : '') + (isLibraryRepo(repo) ? ' This is an open system from Declar’s Library, shown read-only. Answer questions about it from its tokens. Do not draft proposals; if the person wants to change it, tell them to duplicate it into their repo first.' : ''), signal, emit: onEvent })
+    await adapter({ images: pictures, guard, ...(onMain ? { main: onMain.upstream } : {}), ...(reading ? { pending: reading.id } : {}), ...(asksCleanup ? { cleanup: true } : {}), repo, cwd: providerDirectory, text, session: effectiveSession, base: source.revision, useSystem: input.useSystem, instructions: references ? referenceInstructions : systemInstructions + (reading ? ' The person’s import “' + reading.title + '” is waiting for their review: your tools read the app as it would be once applied. Answer their question from it now, in full. You can’t draft anything yet: when they ask for a change, say in one sentence what you would do, and that you’ll draft it once they apply the import. Never offer to draft before that, and never say the system is empty.' : '') + (isLibraryRepo(repo) ? ' This is an open system from Declar’s Library, shown read-only. Answer questions about it from its tokens. Do not draft proposals; if the person wants to change it, tell them to duplicate it into their repo first.' : ''), signal, emit: onEvent })
     // A revision's reply never speaks of Declar's checks, even after a later try passed (97ef4a8 recheck)
     if (guard) answer.text = withoutRefusals(answer.text)
     if (input.useSystem && !references) try {
@@ -945,6 +947,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         return
       }
     }
+    // How many colors were left because they do different jobs is Declar's own count, not the agent's memory
+    const cleaned = asksCleanup ? proposalsOf(repo).findLast(item => answer.proposals.includes(item.id) && item.origin?.kind === 'color-roles')?.origin as ColorRoles | undefined : undefined
+    if (cleaned?.jobs && !answer.text.includes(jobsLine(cleaned.jobs))) { const said = answer.text.trim().split('\n\n'), last = said.pop()!; answer.text = [...said, jobsLine(cleaned.jobs), last].join('\n\n') }
     // D067: a closing choice becomes next-step buttons, the recommended one first; the options line leaves the text
     const choice = closingChoice(answer.text)
     if (choice) { answer.text = choice.text; answer.next = choice.next }
