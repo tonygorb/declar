@@ -5,7 +5,7 @@
 import { createServer } from 'node:net'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { here } from '../shared/platform.ts'
-import { inside, launch, stopTree, which, windows } from './platform.ts'
+import { endsWithDeclar, inside, launch, stopTree, which, windows } from './platform.ts'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -48,6 +48,7 @@ export function installPackages(repo: Repo, manager: string, signal: AbortSignal
     const start = launch(manager, ['install'])
     const child = spawn(start.file, start.args, { ...start.options, cwd: repo.path, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, FORCE_COLOR: '0', CI: '1' } })
     let output = '', settled = false
+    endsWithDeclar(child)
     const stop = () => stopTree(child)
     const done = (error?: string) => { if (settled) return; settled = true; clearTimeout(timer); if (error) { stop(); reject(Object.assign(new Error(error), { output })) } else resolve() }
     const timer = setTimeout(() => done(manager + ' install took over ' + Math.round(timeout / 60000) + ' minutes'), timeout)
@@ -74,6 +75,7 @@ export function startApp(repo: Repo, dev: DevScript, signal: AbortSignal, timeou
     const start = launch(dev.manager, ['run', dev.script])
     const child = spawn(start.file, start.args, { ...start.options, cwd: repo.path, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: 'none', FORCE_COLOR: '0', CI: '1', ...env } })
     let output = '', settled = false
+    endsWithDeclar(child)
     const stop = () => stopTree(child)
     // The error carries the output, which the conversation folds under "see what I did" (build questions, 13 Dec 17:32)
     const fail = (reason: string) => { if (settled) return; settled = true; clearTimeout(timer); stop(); reject(Object.assign(new Error(reason), { output })) }

@@ -44,6 +44,21 @@ export function stopTree(child: ChildProcess) {
   try { if (child.pid) process.kill(-child.pid, 'SIGTERM') } catch { child.kill('SIGTERM') }
 }
 
+const trees = new Set<ChildProcess>()
+let watching = false
+/** A program that ends with Declar: its own group, which Ctrl+C in the terminal never reaches, would run on unseen once Declar is closed */
+export function endsWithDeclar(child: ChildProcess) {
+  const end = () => { for (const tree of trees) stopTree(tree); trees.clear() }
+  if (!watching) {
+    watching = true
+    process.on('exit', end)
+    // Leaving outright: the browser Declar opens an app in hears these too, and on two of them it closes only itself
+    for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) process.on(signal, () => process.exit(code))
+  }
+  trees.add(child)
+  child.once('exit', () => trees.delete(child))
+}
+
 /** Starts a program that outlives this request; one that isn't there is no error (a Linux without xdg-open) */
 export function startAside(file: string, args: string[], options: SpawnOptions = {}) {
   spawn(file, args, { stdio: 'ignore', detached: true, ...options }).on('error', () => undefined).unref()
