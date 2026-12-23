@@ -11,7 +11,7 @@ import { box, canBox } from '../server/box.ts'
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'declar-box-')))
 after(() => rmSync(root, { recursive: true, force: true }))
 test('a copy reaches nothing outside itself', { skip: !canBox() }, async () => {
-  const dir = join(root, 'copy'), repo = join(root, 'repo')
+  const dir = join(root, 'copy'), repo = join(root, 'r') // short: a socket's path can hold about 100 characters
   for (const at of [dir, repo]) mkdirSync(at)
   writeFileSync(join(repo, 'secret'), 'x')
   // The same program under another name and signature: what it asks is refused, not only its file
