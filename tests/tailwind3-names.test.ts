@@ -69,6 +69,40 @@ test('an app whose config reads variables: the color is three numbers under :roo
   store.decideProposal(repo, store.draftRevert(repo, id, 'Declar').id, 'apply')
   same()
 })
+test('the config Lovable and shadcn write (prefix: "", satisfies Config) is read and takes a name', () => {
+  const config = `import type { Config } from "tailwindcss";
+
+export default {
+  darkMode: ["class"],
+  content: ["./pages/**/*.{ts,tsx}", "./src/**/*.{ts,tsx}"],
+  prefix: "",
+  theme: {
+    container: { center: true, padding: "2rem", screens: { "2xl": "1400px" } },
+    extend: {
+      colors: {
+        border: "hsl(var(--border))",
+        primary: {
+          DEFAULT: "hsl(var(--primary))",
+          foreground: "hsl(var(--primary-foreground))",
+        },
+        ink: "#111111",
+      },
+      borderRadius: { lg: "var(--radius)" },
+    },
+  },
+  plugins: [require("tailwindcss-animate")],
+} satisfies Config;
+`
+  const css = layered.replaceAll('--primary:', '--border: 214 32% 91%;\n    --primary-foreground: 210 40% 98%;\n    --primary:')
+  const { repo, read, same } = app('lovable', { 'tailwind.config.ts': config }, css)
+  assert.equal(namesBlocked(repo), undefined)
+  assert.ok(tokens(repo)['color.ink'], 'its own colors are imported')
+  const id = clean(repo)
+  store.decideProposal(repo, id, 'apply')
+  assert.equal(read('tailwind.config.ts'), config.replace('ink: "#111111",\n', 'ink: "#111111",\n        brand: "rgb(var(--brand) / <alpha-value>)",\n'))
+  store.decideProposal(repo, store.draftRevert(repo, id, 'Declar').id, 'apply')
+  same()
+})
 test('a color with its own transparency goes in the config even there: a variable would lose it', () => {
   const { repo, read } = app('faded', shadcn, layered, page.replace(/#9bdf26/gi, '#9BDF2680'))
   store.decideProposal(repo, clean(repo, [{ ...brand, value: '#9BDF2680' }]), 'apply')
@@ -88,6 +122,8 @@ test('a config Declar can’t edit safely is refused with the reason, and nothin
   refuses('function', plain.replace('extend: {}', 'extend: { colors: palette() }'), /is built by code Declar doesn’t run/)
   refuses('arrow', plain.replace('extend: {},', "extend: {},\n    colors: () => ({ ink: '#111111' }),"), /is built by code Declar doesn’t run/)
   refuses('built', 'module.exports = make()\n', /is built by code Declar doesn’t run/)
+  refuses('prefix', plain.replace('  plugins', "  prefix: 'tw-',\n  plugins"), /puts a prefix on every class/)
+  refuses('prefix-code', plain.replace('  plugins', '  prefix: process.env.PREFIX,\n  plugins'), /puts a prefix on every class/)
   refuses('own', plain.replace('extend: {}', "textColor: { ink: '#111111' },\n    extend: {}"), /gives textColor a list of its own/)
   refuses('none', {}, /has no Tailwind config file/)
 })
