@@ -81,7 +81,7 @@ try {
     expect(draft?.origin.proof?.built && draft.origin.proof.seen.length === 3, at('the copy was built and all 3 places were seen: ' + JSON.stringify(draft?.origin.proof)))
     expect(reached === 0, at('the app’s copy reached a service on this computer ' + reached + ' times'))
     expect(git(path, 'status', '--porcelain') === '', at('nothing changed before Apply'))
-    await view.goto(url + '/#/p/' + id + '/changes/all/' + draft.id); await view.waitForTimeout(800)
+    await button('Review').click(); await view.locator('.prt').first().waitFor()
     expect(/3 of 3/.test(await view.locator('.prt').first().innerText()), at('the page says what was checked'))
     await button('Apply change').click()
     for (let i = 0; i < 50 && (await parts())[0].status !== 'applied'; i++) await new Promise(done => setTimeout(done, 200))

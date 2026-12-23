@@ -64,8 +64,9 @@ export async function box(profile: string, dirs: string[], hidden: string[], por
     '(deny file-write*)', '(allow file-write* ' + dirs.map(path).join(' ') + ' (regex #"^/dev/"))',
     '(deny file-read-data ' + ['/Users', '/Volumes', home, ...hidden].map(path).join(' ') + ')', '(allow file-read-data ' + [...dirs, ...programs(home)].map(path).join(' ') + ')',
     // Nor link one in, nor ask another program: no other app, no settings, no keychain; only looking up users and certificates
-    '(deny file-link file-clone ' + [home, ...hidden].map(path).join(' ') + ')', '(allow file-link file-clone ' + dirs.map(path).join(' ') + ')',
+    '(deny file-link file-clone)', '(allow file-link file-clone ' + dirs.map(path).join(' ') + ')',
     '(deny appleevent-send lsopen job-creation user-preference-read user-preference-write)',
+    '(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/usr/bin/security") (literal "/bin/launchctl"))',
     '(deny mach-lookup)', '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.system.opendirectoryd.membership") (global-name "com.apple.system.logger") (global-name "com.apple.system.notification_center") (global-name "com.apple.trustd") (global-name "com.apple.trustd.agent") (global-name "com.apple.FSEvents"))', ''].join('\n'), { flag: 'wx', mode: 0o600 })
   return { wrap: start => ({ file: tool, args: ['-f', profile, start.file, ...start.args] }) }
 }
