@@ -124,6 +124,12 @@ try {
     await page.waitForTimeout(500)
     expect(await page.getByRole('button', { name: 'Review the cleanup' }).count() === 0, at('applied, the reply no longer offers Review the cleanup'))
     expect(await page.getByRole('button', { name: 'Use it in Claude Code' }).count() > 0, at('applied, the reply keeps its other step'))
+    // The import's page keeps its own version's numbers after the cleanup added a color
+    const other = await browser.newPage({ viewport: { width, height: 844 } })
+    await other.goto(url + '/#/p/' + id + '/changes/all/' + imported.proposal)
+    const totals = (await other.locator('.sum').innerText()).replace(/\s+/g, ' '), flow = (await other.locator('.flow39').innerText()).replace(/\s+/g, ' ')
+    expect(/^2 .*color tokens/.test(totals) && /2 become new tokens/.test(flow) && !/already tokens/.test(flow), at('the applied import still counts its own 2 colors: ' + totals + ' / ' + flow))
+    await other.close()
     await page.close()
   }
 } catch (error) {
