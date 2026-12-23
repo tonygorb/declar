@@ -33,6 +33,25 @@ if (mcp && /^Make the accent /i.test(asks)) try {
   out({ type: 'result', is_error: false, result: result.isError ? 'Primer is read-only here, so I can’t change it. Duplicate it into your repo and ask again there: the accent is yours to change then.' : 'Drafted.', session_id: session })
   process.exit(0)
 } catch (error) { out({ type: 'result', is_error: false, result: 'FAKE ERROR ' + error.message, session_id: session }); process.exit(0) }
+// Component cleanup (D146): the first group, by purpose. Links that lead to different places are where it isn't sure
+if (mcp && /^(Clean up my components|Next part)\.$/.test(asks)) {
+  const client = new Client({ name: 'fake-claude', version: '0' })
+  await client.connect(new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...process.env } }))
+  const call = async (name, input, id) => {
+    out({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'mcp__declar__' + name, input }] } })
+    const result = await client.callTool({ name, arguments: input })
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: !!result.isError, content: result.content[0].text }] } })
+    return result.isError ? undefined : JSON.parse(result.content[0].text)
+  }
+  const read = await call('read_repeated_parts', {}, 't1'), group = read?.groups.find(g => g.tag !== 'a') ?? read?.groups[0]
+  if (group) {
+    const link = group.tag === 'a', kinds = ['Sign in', 'Home'].map(says => ({ what: says + ' link', does: says === 'Home' ? 'Opens your home page' : 'Opens sign-in', places: group.where.filter(w => w.says.includes(says)).map(w => w.n) }))
+    await call('make_component', { title: link ? 'Pill link' : 'Error message', name: link ? 'PillLink' : 'ErrorMessage', purpose: link ? 'Leads somewhere' : 'Says what went wrong', looks: [{ id: group.id }], sure: !link, ...(link ? { kinds } : {}) }, 't2')
+  }
+  await client.close()
+  out({ type: 'result', is_error: false, result: read?.say ?? '', session_id: session })
+  process.exit(0)
+}
 // Check's Make it readable (sc-check-readable-change): one value for the token, in the mode it fails, that reads everywhere
 const readable = /^Make (\S+) readable: .* too low (?:on .*? )?in (\S+?),/.exec(asks)
 if (mcp && readable) { await fixReadable(readable[1], readable[2]); process.exit(0) }

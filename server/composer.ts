@@ -1,4 +1,6 @@
 import { useItStep } from './agents.ts'
+import type { PartOrigin } from '../shared/part-change.ts'
+import { answerPart, followPart } from './part-turn.ts'
 import { finishRedo, failRedo, redoBrief } from './redo.ts'
 import { importRun, markCleanup, repoFiles, update } from './adopt.ts'
 import { readReview } from './review.ts'
@@ -19,7 +21,7 @@ import { draftContrastNote, revisionContrastNote } from '../shared/check-run.ts'
 import { providers, seesImages, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Reference, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
 import { pagesOf } from './pdf.ts'
 import { standardOf } from './standard.ts'
-import { dataPath, decideProposal, foldIntoDraft, getSettings, noteReason, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
+import { dataPath, decideProposal, foldIntoDraft, getSettings, noteReason, dropProposal, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { fixDraftContrast, shareDraftValues } from '../shared/check.ts'
 import { previewOf } from '../shared/changes.ts'
 import { lastCheck } from './check.ts'
@@ -53,6 +55,8 @@ const inputSchema = z.object({
   described: z.boolean().optional(),
   /** D124 (sc-clean-report): Declar's own turn after an import from code, the health report and the one cleanup change */
   cleanup: z.boolean().optional(),
+  /** D146: the person's answer about a component change in this conversation, or their OK to open the app in a copy. No agent runs */
+  part: z.object({ id: z.uuid(), answer: z.enum(['same', 'separate', 'check', 'always', 'later']) }).optional(),
   /** The first run's references, as the person's message shows them (each with its kind's mark) */
   items: shownSchema.optional(),
   // Start from references: the first turn carries them (links are read here; images arrive measured by the browser)
@@ -93,6 +97,8 @@ export const systemInstructions = [
   // A contrast finding with no passing step on its scale (design thread, 14 Dec 02:09)
   'When asked to make a text token readable, or an input border visible (it needs 3), because no step on its own scale passes on every surface, measure with measure_contrast, then draft ONE propose_change: a new value between two steps, a value for only the failing mode, or a different surface pairing. Say the tradeoff in one sentence, for example “No step on accent’s scale passes on every surface, so this uses a new value, #0550AE, between accent.6 and accent.7.”',
   writing,
+  // D146: repeated markup made one component, one group at a time
+  'When the person asks to clean up their components, or for the next part, call read_repeated_parts, then make_component once for the one group you are surest about, and end your reply there: Declar tells the person what it found and checked. Never write out a component\u2019s code, and never draft one with propose_change.',
   // D132 (ah-gets-better): something said to hold from now on becomes a rule the person saves with one tap
   'When the person says something meant to hold from now on in this repo, such as “never pure black” or “keep the chart colors”, do what they asked, then call offer_rule once with it as a rule. Never promise to do something after the person acts (\u201conce this is applied, I\u2019ll draft\u2026\u201d): you act only when they write, so end with what they can ask for next.'
 ].join(' ')
@@ -206,6 +212,8 @@ export function askFacts(repo: Repo, text: string, described = false) {
 type Emit = (event: ComposerEvent) => void
 // A turn may run this long before Declar ends it
 export const turnLimit = 180_000
+/** Building a copy of an app and opening its pages twice (D146) */
+const partLimit = 1_200_000
 /** Why a run ended early: the person stopped it ("Stopped.", shown as such), or it ran past the turn limit, which says so. */
 export function stopped(signal: AbortSignal, agent: string) {
   return (signal.reason as Error | undefined)?.name === 'TimeoutError'
@@ -448,7 +456,7 @@ export function codexText(said: CodexSaid, method: string, p: any, streamed: boo
 // A finished call to a Declar tool, as any agent reports it: its line in "see what I did", the entry it read, the draft it made.
 // Every tool that drafts a change: the turn links it, so the chat shows the change and its Apply (journey sims round 4, Maya:
 // make_color_tokens drafted a change the turn didn't link, and she had to ask the agent to apply it)
-const draftingTools = ['propose_change', 'propose_token_import', 'make_color_tokens', 'make_cleanup']
+const draftingTools = ['propose_change', 'propose_token_import', 'make_color_tokens', 'make_cleanup', 'make_component']
 function toolDone(emit: Emit, key: string, input: any, raw: unknown) {
   let result: any
   try { result = typeof raw === 'string' ? JSON.parse(raw) : raw } catch { /* not JSON: no step */ }
@@ -678,7 +686,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   const previous = thread.messages.slice(-8).map(message => ({ role: message.role, text: message.text.slice(0, 2500) }))
   // A follow-up on this conversation's pending draft revises that draft, in every conversation (D066, 13 Dec: a second take
   // on the same token is one change, not two)
-  const pending = isLibraryRepo(repo) ? undefined : proposalsOf(repo).find(item => item.status === 'pending' && thread.messages.some(message => message.proposals?.includes(item.id)))
+  const pending = isLibraryRepo(repo) ? undefined : proposalsOf(repo).find(item => item.status === 'pending' && item.origin?.kind !== 'part' && thread.messages.some(message => message.proposals?.includes(item.id)))
   // A turn Declar starts itself (brief) shows only the agent's answer, never as words the person typed
   const attached = [...input.context.map(key => key.slice(key.indexOf(':') + 1)), ...input.images.map(image => image.name)]
   // A rejection leads with the screen it names, as a Rejected status (sc-review-redo)
@@ -694,6 +702,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
   let cwd: string | undefined
   let revised = false
   let worked = 0
+  let part: string | undefined
   let guard: string | undefined, ask: RevisionAsk = { merge: false }
   try {
     mkdirSync(join(dataPath, 'runtime'), { recursive: true })
@@ -711,6 +720,17 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       return entry ? [{ ...entry, value: JSON.stringify(entry.value).slice(0, 5000) }] : []
     })
     for (const image of input.images) emit({ type: 'activity', text: 'Looked at ' + image.name })
+    // Its own time: a copy of a large app takes minutes to build and open, longer than an agent's turn
+    const checking = () => AbortSignal.any([controller.signal, disconnected, AbortSignal.timeout(partLimit)])
+    const settlePart = (said: { text: string; next?: ChatMessage['next'] }, id: string) => {
+      answer.text = said.text; answer.next = said.next
+      answer.proposals = proposalsOf(repo).some(item => item.id === id) ? [id] : []
+    }
+    if (input.part) {
+      const { id: change, answer: picked } = input.part
+      settlePart(await answerPart(repo, change, picked, checking(), (text, done) => { if (done) { answer.log.push({ label: text }); emit({ type: 'step', step: { label: text } }) } else emit({ type: 'activity', text }) }), change)
+      return
+    }
     // Each reference, read once (the first turn); later turns reuse what was read.
     let facts = thread.facts
     // Declar's own reads are steps of the turn, kept with it like the agent's (sc-references-chat-link shows them after the turn)
@@ -837,6 +857,15 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
         for (const change of changes) if (change.kind === 'token' && was.get('token:' + change.id) !== JSON.stringify(change) && !contrastMoved.includes(change.id)) contrastMoved.push(change.id)
         return { ...item, changes } }) } catch { /* Reviewed meanwhile. */ } }
       if (event.type === 'proposal' && !answer.proposals.includes(event.id)) {
+        // D146: a component change stands alone: nothing folds into it, and it folds into nothing. A new take in this conversation
+        // replaces one that no one checked yet
+        if (proposalsOf(repo).find(item => item.id === event.id)?.origin?.kind === 'part') {
+          const mine = new Set([...answer.proposals, ...thread.messages.flatMap(message => message.proposals ?? [])])
+          for (const item of proposalsOf(repo)) if (mine.has(item.id) && item.status === 'pending' && item.origin?.kind === 'part' && !item.origin.proof) { dropProposal(repo, item.id); answer.proposals = answer.proposals.filter(other => other !== item.id) }
+          updateProposal(repo, event.id, item => ({ ...item, origin: { ...item.origin as PartOrigin, thread: thread.id } }))
+          answer.proposals.push(event.id); part = event.id
+          return
+        }
         // A new take replaces the earlier draft from this conversation, so the project holds one draft (D045).
         // A follow-up on the pending draft folds into it: still one change (D066)
         // The colors the classes hold, made into tokens, and their new values, asked in one message: one change to apply, not two
@@ -897,6 +926,11 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       answer.text = withoutUnknownTokens(answer.text, id => id in system.tokens || id in (system.components ?? {}) || id in (system.guidelines ?? {}) || drafted.has(id), groups)
     } catch { /* no system file yet */ }
     if (contrastMoved.length && answer.proposals.length) answer.text = answer.text.trimEnd() + '\n\n' + contrastLine(contrastMoved)
+    if (part) {
+      const said = await followPart(repo, part, checking(), (text, done) => { if (done) logStep({ label: text }); else emit({ type: 'activity', text }) }, !thread.messages.some(message => message.proposals?.length && message.role === 'assistant' && /written out more than once/.test(message.text)) ? 'first' : 'next')
+      settlePart(said, part)
+      return
+    }
     // D067: a closing choice becomes next-step buttons, the recommended one first; the options line leaves the text
     const choice = closingChoice(answer.text)
     if (choice) { answer.text = choice.text; answer.next = choice.next }

@@ -177,7 +177,7 @@ function codexTable(text: string) {
 
 /** Declar's tools that only read (card 17 Dec 11:52, "Auto-approve read-only"): Codex asks before every MCP call, so
  *  Connect approves these in its config; proposing a change still asks, and still waits for review in Declar. */
-export const readOnlyTools = ['search_system', 'read_code_only', 'read_entry', 'export_system', 'measure_contrast', 'read_source', 'read_styles', 'list_changes', 'run_check', 'read_hand_written']
+export const readOnlyTools = ['search_system', 'read_code_only', 'read_entry', 'export_system', 'measure_contrast', 'read_source', 'read_styles', 'list_changes', 'run_check', 'read_hand_written', 'read_repeated_parts']
 const approvalHeader = (tool: string) => '[mcp_servers.declar.tools.' + tool + ']'
 /** Codex's config with an approval table for each read-only tool, added after Declar's own entry; tables already there stay */
 export function withReadOnlyApproved(text: string) {

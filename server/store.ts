@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { resolveSecond } from '../shared/second.ts'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { replaceFile, windows } from './platform.ts'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { applyChanges, beforeOf, cardColors, classEnd, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, themePath, type System, type Token } from '../shared/system.ts'
+import { applyChanges, wholeFile, beforeOf, cardColors, classEnd, cssName, emptySystem, type Change, makeProposal, modesOf, resolveToken, cssValue, validateSystem, type Proposal, themePath, type System, type Token } from '../shared/system.ts'
 import { starterSystem } from '../shared/starter.ts'
 import { defaultProfile, initialOf, projectMarks, providers, versionOf, type MarkName, type Profile, type Project, type Repo, type Thread, type Workspace } from '../shared/workspace.ts'
 import { formatLike } from './format.ts'
@@ -473,12 +473,30 @@ export const dataDir = (repo: Repo) => join(dataPath, 'workspaces', repo.id)
 // The files a proposal's code changes edit, with their new text. Throws, before anything is written, when a line no longer
 // reads as it did when the change was drafted, or the path leaves the repo.
 export function codeEdits(repo: Repo, changes: Change[]) {
-  const out = new Map<string, string>()
+  /** Each file's new text; null takes it away */
+  const out = new Map<string, string | null>()
   for (const change of changes) {
     if (change.kind !== 'code' || !change.value) continue
+    if (!wholeFile(change.value)) throw new Error(change.id + ' isn’t a whole file added or taken away. Nothing was changed.')
     const path = resolve(repo.path, change.id)
-    if (!path.startsWith(repo.path + sep) || realpathSync(path) !== path) throw new Error(change.id + ' must be a file inside this repository.')
+    if (change.value.file === 'new') {
+      // A new file goes in a folder that is really in this repo, and never over anything that is there. A link that leads nowhere
+      // doesn't "exist", so each part of the path is looked at without following it
+      const there = (at: string) => !!lstatSync(at, { throwIfNoEntry: false })
+      let folder = dirname(path)
+      while (!there(folder)) folder = dirname(folder)
+      if (!path.startsWith(repo.path + sep) || !existsSync(folder) || realpathSync(folder) !== folder || folder !== repo.path && !folder.startsWith(repo.path + sep)) throw new Error(change.id + ' must be a file inside this repository.')
+      if (there(path)) throw new Error(change.id + ' is there already. Nothing was changed.')
+      out.set(path, change.value.edits[0].after)
+      continue
+    }
+    if (!path.startsWith(repo.path + sep) || !existsSync(path) || realpathSync(path) !== path) throw new Error(change.id + ' must be a file inside this repository.')
     const text = out.get(path) ?? readFileSync(path, 'utf8')
+    if (change.value.file === 'gone') {
+      if (text.replace(/\r\n/g, '\n') !== change.value.edits[0].before.replace(/\r\n/g, '\n')) throw new Error(change.id + ' changed since it was added, so it stays. Take it out by hand.')
+      out.set(path, null)
+      continue
+    }
     const eol = text.includes('\r\n') ? '\r\n' : '\n'
     const lines = text.split(/\r?\n/)
     // Last line first, so a line that becomes several (the variables a change defines) doesn't move the lines still to come
@@ -490,6 +508,20 @@ export function codeEdits(repo: Repo, changes: Change[]) {
     out.set(path, lines.join(eol))
   }
   return out
+}
+/** A file isn't taken away while the code still uses it: a component made by a change, and used in new places since */
+function stillUsed(repo: Repo, files: Map<string, string | null>) {
+  const code = () => gitSync(repo.path, '-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(file => /\.(?:[cm]?[jt]sx?|mdx?|vue|svelte|astro)$/.test(file)).map(file => join(repo.path, file))
+  for (const [gone, now] of files) {
+    if (now !== null || !/\.[jt]sx?$/.test(gone) || !existsSync(gone)) continue
+    const names = [...readFileSync(gone, 'utf8').matchAll(/export (?:default )?(?:function|const) (\w+)/g)].map(m => m[1]), from = basename(gone).replace(/\.[jt]sx?$/, '')
+    const imports = new RegExp('[\'"`][^\'"`\\n]*/' + from.replace(/[^\w]/g, '\\$&') + '(?:\\.[jt]sx?)?[\'"`]'), drawn = names.length ? new RegExp('<(?:' + names.join('|') + ')\\b') : undefined
+    for (const path of new Set(code())) {
+      if (files.get(path) === null || !existsSync(path)) continue
+      const text = files.get(path) ?? readFileSync(path, 'utf8')
+      if (imports.test(text) || files.has(path) && drawn?.test(text)) throw new Error(basename(path) + ' uses ' + (names[0] ?? basename(gone)) + ' now, so undoing this would break it. Remove it there first, then undo.')
+    }
+  }
 }
 /** The line above and the line below each code edit, as the file reads now: before the edit while the change is pending or rejected,
  *  after it once applied (the change page's diff, design sc-change). One list per change, one entry per edit, in the edit's order. */
@@ -555,6 +587,15 @@ export function updateProposal(repo: Repo, id: string, revise: (item: Proposal) 
   })
 }
 export const proposalsOf = proposals
+/** Takes a draft away that no one reviewed: a component Declar couldn't prove, or parts the person keeps separate (D146) */
+export function dropProposal(repo: Repo, id: string) {
+  withLock(area(repo, 'system.lock'), () => write(area(repo, 'proposals.json'), proposals(repo).filter(item => item.id !== id || item.status !== 'pending')))
+}
+
+/** What a component change has to pass at Apply (server/part-turn.ts sets it; it reads this file, so it can't be imported here).
+ *  Until it is set, none can be applied */
+let partGate: (repo: Repo, item: Proposal) => void = () => { throw new Error('This can’t be checked here. Open it in Declar.') }
+export const setPartGate = (gate: typeof partGate) => { partGate = gate }
 
 export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject') {
   withLock(area(repo, 'system.lock'), () => {
@@ -578,6 +619,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       assertNoOutsideEdit(repo)
       if (source.revision !== item.base) throw new Error('The system changed since this was drafted. Reject it, then ask for it again.')
     }
+    if (decision === 'apply' && item.origin?.kind === 'part') partGate(repo, item)
     item.decided = new Date().toISOString()
     if (item.outside) {
       // An edit made outside Declar (fix 2): Apply approves the file as it was edited; Reject writes the approved one back
@@ -609,6 +651,7 @@ export function decideProposal(repo: Repo, id: string, asked: 'apply' | 'reject'
       write(area(repo, 'proposals.json'), source.proposals)
       if (readSystem(repo).revision !== item.base) throw new Error('The system changed while Declar was applying this. None of your files were changed.')
       const edits = codeEdits(repo, item.changes)
+      stillUsed(repo, edits)
       putCode(edits, () => writeText(join(repo.path, systemFile), text))
       noteApproved(repo, text)
       item.status = 'applied'
@@ -919,7 +962,7 @@ export function undoRule(repo: Repo, threadId: string, index: number) {
   return workspace(repo)
 }
 // Revert drafts the opposite of an applied change, so it is reviewed like any other (D031).
-export function draftRevert(repo: Repo, id: string, author: string) {
+export function draftRevert(repo: Repo, id: string, author: string, /** Applied at once by Undo: nothing to review, so the conversation gets no card */ quiet = false) {
   const item = workspace(repo).proposals.find(p => p.id === id)
   if (!item || item.status !== 'applied') throw new Error('Only an applied change can be reverted.')
   // A change recorded before updateProposal kept its record in step can be one short: say so instead of a schema error
@@ -929,7 +972,7 @@ export function draftRevert(repo: Repo, id: string, author: string) {
   // Undone already: nothing left to revert (sc-change-reverted; journey sims round 5, Maya reverted one change twice)
   if (proposals(repo).some(p => p.revertOf === id && p.status === 'applied')) throw new Error('This change was already reverted.')
   let draft: Proposal
-  try { draft = draftProposal(repo, revertDraft(item), author) } catch (error) {
+  try { const back = revertDraft(item); stillUsed(repo, codeEdits(repo, back.changes as Change[])); draft = draftProposal(repo, back, author) } catch (error) {
     // A later change that touched the same place comes first; saying which one is the way out (test round 9, Kai: Revert did nothing)
     const touched = new Set(item.changes.map(change => change.kind + ':' + change.id)), at = (p: Proposal) => p.decided ?? p.created
     const later = proposals(repo).filter(p => p.status === 'applied' && p.id !== id && at(p) > at(item) && !proposals(repo).some(r => r.revertOf === p.id && r.status === 'applied') && !p.revertOf && p.changes.some(change => touched.has(change.kind + ':' + change.id)))
@@ -937,6 +980,7 @@ export function draftRevert(repo: Repo, id: string, author: string) {
     throw later ? new Error('“' + later.title + '” came after this and changed the same place. Revert that one first, then this.') : error
   }
   const revert = updateProposalAny(repo, draft.id, next => ({ ...next, revertOf: id }))
+  if (quiet) return revert
   // The conversation that drafted the change gets the record: what was asked, and the opposite change as a card
   const thread = threads(repo).find(t => t.messages.some(m => m.proposals?.includes(id)))
   if (thread) {

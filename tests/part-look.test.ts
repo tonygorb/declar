@@ -1,0 +1,26 @@
+// What two looks at one page may differ in without the change being the reason (server/screen-proof.ts).
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { countedIds, movesAlone, withoutPort } from '../server/screen-proof.ts'
+
+const rule = (port: number, rest = '/static/media/checked.1a2b.svg') => 'input::before { content: url("http://localhost:' + port + rest + '"); }'
+const seen = (port: number, text: string) => withoutPort(text, 'http://localhost:' + port + '/')
+test('the copy’s own address reads the same at every port, and nothing else does', () => {
+  assert.equal(seen(55865, rule(55865)), seen(56407, rule(56407)))
+  assert.notEqual(seen(55865, rule(55865)), seen(56407, rule(56407, '/static/media/other.3c4d.svg')), 'another file')
+  assert.notEqual(seen(55865, rule(4000)), seen(56407, rule(4001)), 'another service')
+  assert.notEqual(seen(5586, rule(55861)), seen(5640, rule(56401)), 'a port that only starts the same')
+  assert.notEqual(seen(55865, 'url("https://cdn.example.com:55865/a.svg")'), seen(56407, 'url("https://cdn.example.com:56407/a.svg")'), 'another site')
+})
+test('a page is excused only when it changes without the change too', async () => {
+  let looks = 0
+  const from = (...seen: (string | undefined)[]) => { looks = 0; return () => Promise.resolve(seen[looks++ % seen.length]) }, differs = (seen: string) => seen !== 'a'
+  assert.equal(await movesAlone(from('a', 'a', 'b'), differs), 'b', 'it moves before and after: skipped'); assert.equal(looks, 3)
+  assert.equal(await movesAlone(from('a'), differs), undefined, 'it moves only after: refused'); assert.equal(looks, 4)
+  assert.equal(await movesAlone(from(undefined), differs), undefined, 'one that didn’t open says nothing')
+})
+test('only ids React and Recharts count up read the same', () => {
+  const id = (text: string) => text.replace(countedIds, 'ID')
+  for (const [a, b] of [[':r1:', ':r2v:'], [':R1:', ':R1aH2:'], ['«r1»', '«r9»'], ['«R1»', '«R1H2»'], ['_r_1_', '_r_1k_'], ['_R_1_', '_R_9H1_'], ['radix-_r_1_-trigger', 'radix-_r_2_-trigger'], ['url(#recharts33-clip)', 'url(#recharts65-clip)']]) assert.equal(id(a), id(b), a)
+  for (const [a, b] of [['/a_red_b', '/a_rose_b'], ['/_row_', '/_red_'], ['/x_r_1_', '/x_r_2_'], ['/recharts1', '/recharts2']]) assert.notEqual(id(a), id(b), a)
+})

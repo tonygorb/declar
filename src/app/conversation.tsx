@@ -11,6 +11,8 @@ import { referenceLinks } from './references.tsx'
 import { providerNames, seesImages } from '../../shared/workspace.ts'
 import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Shown, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { ChangeCard as Card, changesApi } from './changes.tsx'
+import { PartAsk, PartCard, PartRun, type PartActions } from './parts.tsx'
+import { partAsks, partRuns, partStep, type PartAnswer } from './part-words.ts'
 import { importLine } from '../../shared/changes.ts'
 import { api } from '../api.ts'
 import { css, duration, sendsOnPick, showsNext, underPage, type RunEnd } from './model.ts'
@@ -27,6 +29,8 @@ type Step = { text: string; at: number }
 /** A turn sent as a typed one is, that Declar answers itself rather than an agent: Check and Check again (16 Dec 12:34).
  *  into: the conversation it goes in (none: a new one); work: runs it, tells its steps, and gives back the saved conversation */
 export type LocalTurn = { into?: Thread; work: (update: (event: ComposerEvent) => void, signal: AbortSignal) => Promise<Thread | undefined> }
+/** The person's answer about a component change (D146), sent as their message; thread: the conversation the change is in */
+export type PartReply = { id: string; answer: PartAnswer; thread?: string }
 type Run = { text: string; live: string; steps: Step[]; log: TurnStep[]; started: number; error?: string; stopped?: boolean; references?: Reference[]; items?: Shown[]; drafted: string[]; /** A turn Declar starts itself (D124's cleanup): no words of the person's */ own?: true }
 
 // onEnd: how each run ended, so the page can open the change it drafted (D069)
@@ -36,7 +40,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   const [list, setList] = useState<Thread[]>([])
   const [thread, setThread] = useState<Thread>()
   const [run, setRun] = useState<Run>()
-  const [last, setLast] = useState<{ seconds: number; steps: Step[]; log?: Run['log']; thread: string; error?: string; stopped?: boolean; text?: string; live?: string; items?: Shown[]; /** The changes the run drafted */ drafted?: string[]; own?: true }>()
+  const [last, setLast] = useState<{ seconds: number; steps: Step[]; log?: Run['log']; thread: string; error?: string; stopped?: boolean; text?: string; live?: string; items?: Shown[]; /** The changes the run drafted */ drafted?: string[]; /** Try again answers the same way */ part?: PartReply; own?: true }>()
   const [engine, setEngine] = useState<Provider>(provider)
   // D132 (ah-reject-reason): a change just rejected in this conversation; the next message says what was wrong
   const [reasonFor, setReasonFor] = useState<string>()
@@ -72,7 +76,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
   // provider: the agent just picked for this message (D068), before the picked one reaches state
   // apart: a conversation of its own, so its draft is never folded into another's (a Check finding handed to Declar)
   // images: screenshots attached in the composer, as Declar measured them (D101)
-  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider, apart?: boolean, images?: (Extract<Reference, { kind: 'image' }> & { data?: string })[], redo?: string, items?: Shown[], local?: LocalTurn, described?: boolean, /** D124: the import's conversation, where Declar's agent runs the cleanup as its own turn */ cleanup?: string) => {
+  const send = useCallback(async (text: string, context: string[], references?: Reference[], provider?: Provider, apart?: boolean, images?: (Extract<Reference, { kind: 'image' }> & { data?: string })[], redo?: string, items?: Shown[], local?: LocalTurn, described?: boolean, /** D124: the import's conversation, where Declar's agent runs the cleanup as its own turn */ cleanup?: string, part?: PartReply) => {
     if (!repo || !text.trim() || active.current) return
     const controller = new AbortController()
     active.current = controller
@@ -80,7 +84,7 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
     const started = Date.now()
     let current: Run = { text, live: '', steps: [], log: [], drafted: [], started, ...(references ? { references } : {}), ...(items ? { items } : {}), ...(cleanup ? { own: true as const } : {}) }
     const fresh = !!references || !!apart
-    let threadId = cleanup || (fresh ? '' : thread?.id || '')
+    let threadId = cleanup || part?.thread || (fresh ? '' : thread?.id || '')
     if (fresh) setThread(undefined)
     // A turn Declar answers itself (Check): the message goes into the conversation it belongs to, or a new one
     if (local) { threadId = local.into?.id || ''; setThread(local.into || undefined) }
@@ -96,12 +100,12 @@ export function useConversation(workspace: Workspace | undefined, provider: Prov
     }
     try {
       if (local) { const saved = await local.work(update, controller.signal); if (saved) { threadId = saved.id; setThread(saved); setList(list => [saved, ...list.filter(item => item.id !== saved.id)]) } if (controller.signal.aborted) current = { ...current, stopped: true } }
-      else await api.compose(repo, { thread: cleanup || (fresh ? undefined : thread?.id), provider: provider ?? engine, text, useSystem: true, context, ...(described ? { described } : {}), ...(cleanup ? { cleanup: true } : {}), ...(references ? { references } : {}), ...(items ? { items } : {}), ...(images?.length ? { images } : {}), ...(redo ? { redo } : {}), ...(reasonRef.current && !fresh && !local ? { reason: reasonRef.current } : {}) }, update, controller.signal)
+      else await api.compose(repo, { thread: cleanup || part?.thread || (fresh ? undefined : thread?.id), provider: provider ?? engine, text, useSystem: true, context, ...(described ? { described } : {}), ...(cleanup ? { cleanup: true } : {}), ...(part ? { part: { id: part.id, answer: part.answer } } : {}), ...(references ? { references } : {}), ...(items ? { items } : {}), ...(images?.length ? { images } : {}), ...(redo ? { redo } : {}), ...(reasonRef.current && !fresh && !local && !part ? { reason: reasonRef.current } : {}) }, update, controller.signal)
     }
     catch (issue) { current = controller.signal.aborted ? { ...current, stopped: true } : { ...current, error: (issue as Error).message } }
     finally {
       active.current = null
-      setLast({ seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), steps: current.steps, log: current.log, thread: threadId, error: current.error, stopped: current.stopped, text: current.text, live: current.live, items: current.items, drafted: current.drafted, ...(current.own ? { own: true as const } : {}) })
+      setLast({ seconds: Math.max(1, Math.round((Date.now() - started) / 1000)), steps: current.steps, log: current.log, thread: threadId, error: current.error, stopped: current.stopped, text: current.text, live: current.live, items: current.items, drafted: current.drafted, ...(part ? { part } : {}), ...(current.own ? { own: true as const } : {}) })
       setRun(undefined)
       refresh()
       ended.current?.({ repo, thread: threadId, drafted: current.drafted, stopped: current.stopped, error: current.error, ...(redo ? { redo } : {}) })
@@ -223,7 +227,8 @@ function SavedRule({ name, undone, onUndo }: { name: string; undone: boolean; on
     <span className="sp" />{!undone && <button className="d-btn on-window" disabled={busy} onClick={() => { setBusy(true); void onUndo().finally(() => setBusy(false)) }}>Undo</button>}</div>
 }
 
-export function Thread({ state, workspace, onReview, onReject, onUndo, extra, shown, system, onToken, opener, failed }: {
+export function Thread({ state, workspace, onReview, onReject, onUndo, extra, shown, system, onToken, opener, failed, parts }: {
+  /** A component cleanup's two answers (D146) */ parts?: PartActions
   /** A first-run draft that failed: what failed and "Nothing changed.", with one Try again (sc-first-run-refs-failed) */ failed?: { line: string; retry: () => void }
   opener?: ChatMessage  // a new conversation's first turn (D086): drawn while nothing is sent, never saved
   system?: System; onToken?: (key: string) => void  // what token pills resolve against (the pending draft's, before Apply), and where a click sends them (D067)
@@ -250,6 +255,17 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
     const later = messages.findIndex((m, i) => i > index && m.role === 'assistant' && m.proposals?.includes(id))
     if (later >= 0) return redraft(messages[later - 1]?.text) ? 'Replaced by the redraft below' : 'Replaced by the update below'
     return run && index === lastAssistant && !redraft(run.text) ? 'Updating below' : undefined
+  }
+  // Try again: the same words, and a part's answer as the answer it was
+  const again = (text: string) => last?.part && parts && last.text === text ? parts.answer(last.part.id, last.part.answer, text) : void state.send(text, [])
+  // A component cleanup's change (D146): its card under the last turn that names it. While its question is open, the two answers are
+  // under the latest turn instead, asked again when a later turn came after it (D108)
+  const part = (message: ChatMessage, index: number) => {
+    const asked = parts && !run && index === latest && !message.next?.some(step => partStep(step.action)) ? find([...messages.flatMap(m => m.proposals ?? [])].reverse().find(id => partAsks(find(id))) ?? '') : undefined
+    const runs = parts && !run && index === latest ? find([...messages.flatMap(m => m.proposals ?? [])].reverse().find(id => partRuns(find(id))) ?? '') : undefined
+    return <>{message.proposals?.map(id => { const item = find(id); return item?.origin?.kind === 'part' && !partAsks(item) && !partRuns(item) && !messages.some((m, i) => i > index && m.proposals?.includes(id)) ? <PartCard key={id} workspace={workspace} proposal={item} shown={shown === id} note={cardNote(id, index)} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
+      {asked && parts && <PartAsk key={asked.id} proposal={asked} actions={parts} still={!message.proposals?.includes(asked.id)} />}
+      {runs && parts && <PartRun key={runs.id} proposal={runs} actions={parts} />}</>
   }
   const rule = async (action: 'save' | 'dismiss' | 'undo', index: number) => {
     if (!thread) return
@@ -279,7 +295,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
         : message.error && message.text === 'Stopped.' ? <>{!!message.log?.length && <ul className="d-steps">{message.log.map((step, i) => <li key={i}><Icon name="check" size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}<div className="d-note dim">Stopped.</div></>
         // A run that failed (sc-change-failed): what failed in one sentence and "Nothing changed."; the latest turn offers Try again
         : message.error && !message.failed && message.text ? <><div className="d-ans"><p>{couldnt(message.text)}</p></div>
-          {index === lastAssistant && !run && messages[index - 1]?.role === 'user' && <div className="d-next"><button className="d-btn primary" onClick={() => void state.send(messages[index - 1].text, [])}>Try again</button></div>}</>
+          {index === lastAssistant && !run && messages[index - 1]?.role === 'user' && <div className="d-next"><button className="d-btn primary" onClick={() => again(messages[index - 1].text)}>Try again</button></div>}</>
         : message.error ? <div className="d-note"><Icon name="x-circle" size={14} /><span>{message.failed ? message.text : 'Declar couldn’t finish this answer.'}</span></div>
         : <div className="d-ans"><Reply text={placed(message.text)} system={system ?? workspace.system} onToken={onToken} /></div>}
       {failed && message.error && index === lastAssistant && !run ? null : message.bare || message.rule || message.savedRule ? null : message.seconds !== undefined && !message.error ? <RunLine seconds={message.seconds} steps={[]} log={message.log} done={message.done} /> : showRun && <RunLine seconds={last.seconds} steps={last.steps} />}
@@ -291,6 +307,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
       {message.rule && thread && <RuleOffer rule={message.rule} onPick={action => rule(action, index)} />}
       {message.savedRule && thread && <SavedRule name={message.savedRule.name} undone={workspace.proposals.some(item => item.revertOf === message.savedRule!.change && item.status === 'applied')} onUndo={() => rule('undo', index)} />}
       {message.proposals?.map(id => { const item = find(id); return item && !item.origin ? <Card key={id} workspace={workspace} proposal={item} shown={shown === id} preview={message.preview} note={cardNote(id, index)} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
+      {part(message, index)}
     </div>
   })
   if (run) {
@@ -311,7 +328,7 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
         // The steps stay from the moment Stop is pressed, not only once the server saved the turn (sc-change-stopped)
         : last.stopped ? <>{!!last.log?.length && <ul className="d-steps">{last.log.map((step, i) => <li key={i}><Icon name={step.bad ? 'x-circle' : 'check'} size={12} /><span>{step.label}</span><span className="v">{step.detail}</span></li>)}</ul>}<div className="d-note dim">Stopped.</div></>
         : <><div className="d-ans"><p>{last.error ? couldnt(last.error) : 'Declar couldn’t finish this answer.'}</p></div>
-          <div className="d-next"><button className="d-btn primary" onClick={() => last.text && void state.send(last.text, [])}>Try again</button></div></>}
+          <div className="d-next"><button className="d-btn primary" onClick={() => last.text && again(last.text)}>Try again</button></div></>}
     </div>)
   }
   return <>{turns}</>

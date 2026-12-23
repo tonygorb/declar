@@ -15,7 +15,7 @@ import { diffBox, readPng, type Box, type ChangedFile } from './compare.ts'
 import { formatLike } from './format.ts'
 import { importRun, pixelsOf, probeFor, update, type Capture, type ImportRun } from './adopt.ts'
 import { readReview } from './review.ts'
-import { codeEdits, dataPath, gitSync, proposalsOf, readSource, readSystem, systemFile } from './store.ts'
+import { codeEdits, putCode, dataPath, gitSync, proposalsOf, readSource, readSystem, systemFile } from './store.ts'
 
 /** A screen's redo: the draft it made and its preview capture, or why it couldn't run */
 export type Redo = {
@@ -89,7 +89,7 @@ export async function previewDraft(repo: Repo, run: ImportRun, capture: Capture,
     if (edits.trim()) execFileSync('git', ['apply', '--whitespace=nowarn'], { cwd: dir, input: edits })
     linkPackages(join(repo.path, 'node_modules'), join(dir, 'node_modules'))
     const copy = { ...repo, path: realpathSync(dir) }
-    for (const [path, text] of codeEdits(copy, proposal.changes)) writeFileSync(path, text)
+    putCode(codeEdits(copy, proposal.changes))
     if (proposal.changes.some(change => change.kind !== 'code')) writeFileSync(join(copy.path, systemFile), formatLike(applyChanges(readSystem(repo).system, proposal.changes), readSource(repo).raw))
     app = await startApp(copy, dev, signal, 60000, { PORT: String(await freePort()) })
     instance = await browser(repo)

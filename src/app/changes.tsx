@@ -18,6 +18,7 @@ import { lineCount } from './diff-lines.ts'
 import { Icon } from './icons.tsx'
 import { areaOf, authorName, plural, version, writesNote, wroteNote } from './model.ts'
 import { ago } from './pages.tsx'
+import { partOf, placesLine } from './part-words.ts'
 import { href } from './route.ts'
 import { ChangeBar, FloatBar, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
 import { ModePick, copy } from './areas-parts.tsx'
@@ -34,6 +35,8 @@ export const changesApi = {
   /** D132: Save as a rule, Not now, and the saved card's Undo */
   rule: (repo: string, action: 'save' | 'dismiss' | 'undo', thread: string, index: number) => request<Workspace>(scope(repo) + '/rule-' + action, { thread, index }),
   undoRevision: (repo: string, id: string) => request<Workspace>(scope(repo) + '/undo-revision', { id }),
+  /** The component cleanup (D146): Undo right after Apply, the files back at once */
+  partUndo: (repo: string, id: string) => request<Workspace>(scope(repo) + '/part-undo', { id }),
   revert: (repo: string, id: string) => request<Proposal>(scope(repo) + '/revert', { id }),
   context: (repo: string, id: string) => request<Context[][]>(scope(repo) + '/code-context', { id }),
   preview: (repo: string) => request<PublishPreview>(scope(repo) + '/publish'),
@@ -46,7 +49,7 @@ export const changesApi = {
 
 /** A change Declar or you can review here: not an import, a Library duplicate, a references draft or a code-only Check fix (their own pages). */
 // A Fix all change (D112) is read on the change page, by area, whatever it holds
-export const isPlainChange = (proposal: Proposal) => proposal.origin?.kind === 'check' || proposal.origin?.kind === 'color-roles' || !proposal.origin && !(proposal.changes.length > 0 && proposal.changes.every(c => c.kind === 'code'))
+export const isPlainChange = (proposal: Proposal) => proposal.origin?.kind === 'check' || proposal.origin?.kind === 'color-roles' || proposal.origin?.kind === 'part' || !proposal.origin && !(proposal.changes.length > 0 && proposal.changes.every(c => c.kind === 'code'))
 
 // ---------- The specimen on a stage: the token in use, drawn with the system's own values
 function Specimen({ stage, side, small }: { stage: Stage; side: 'now' | 'after'; small?: boolean }) {
@@ -165,7 +168,7 @@ export function ChangeRows({ workspace, proposal, applied, whole = proposal }: {
       {on && detail && <div className="pfx">{detail}</div>}</div>
   })}</div>
 }
-function rowDetail(workspace: Workspace, proposal: Proposal, change: Change, row: Row, applied: boolean, around?: Context[]): ReactNode {
+export function rowDetail(workspace: Workspace, proposal: Proposal, change: Change, row: Row, applied: boolean, around?: Context[]): ReactNode {
   if (change.kind === 'code') {
     const all = change.value?.edits ?? [], order = all.map((_, i) => i).sort((x, y) => all[x].line - all[y].line), edits = order.map(i => all[i])
     const near = nearby(edits, order.map(i => around?.[i]))
@@ -374,7 +377,10 @@ function RevisedLine({ proposal, repo, onUndone }: { proposal: Proposal; repo: s
   return <div className="blk rev"><p><b>Revised {ago(proposal.revised!.at)}.</b> {said}</p>
     <button className="d-btn quiet" disabled={busy} onClick={() => { setBusy(true); void changesApi.undoRevision(repo, proposal.id).then(next => onUndone?.(next)).finally(() => setBusy(false)) }}><Icon name="arrow-counter-clockwise" size={14} />Undo revision</button></div>
 }
-export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, onPicked, onReady, checks, you, fromCheck }: {
+/** What a kind of change draws in its own way on the change page: a component cleanup's (parts.tsx) */
+export type OwnPage = { body: ReactNode; /** In the status line, before who and when */ before?: string; /** and after */ after?: string; /** In place of Reject and Apply, or none */ acts?: ReactNode; /** It can't be applied yet, so Apply isn't there */ noApply?: boolean }
+export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, onPicked, onReady, checks, you, fromCheck, own }: {
+  own?: OwnPage
   /** A fix for a Check finding (sc-check-readable-change): the line names what it changes, "1 token · by Declar" */ fromCheck?: boolean
   workspace: Workspace; /** The person's own name (Settings): a change they made reads "by you", as change-applied draws it */ you?: string; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo: () => Promise<void>; onRevert: () => Promise<void>; onRedraft: () => void; checks?: string
   /** On a phone, an applied change's bar holds Revert and Publish (sc-phone-change-applied), the page bar having no Publish */ onPublish?: () => void
@@ -409,7 +415,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const linkActs = pr ? <><button className="d-btn" onClick={copyLink}><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy link'}</button>
     <a className="d-btn" href={pr.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a></> : null
   const readyAct = pr?.draft && onReady && !undone ? <button className="d-btn primary" disabled={busy} onClick={() => run(() => onReady(pr.number))}><Icon name="git-pull-request" size={14} />Ready for review</button> : null
-  const acts = proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button><button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : second && !second.pick ? 'Choose one first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button></>
+  const acts = own?.acts !== undefined ? own.acts : proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button>{!own?.noApply && <button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : second && !second.pick ? 'Choose one first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button>}</>
     // D129: an open pull request, draft or ready: Revert, Copy link, Open on GitHub, and Ready for review while it is a draft
     // (sc-change-published-draft, -ready; test round 6, R6-39: Ready for review lived only in the conversation)
     : open ? <>{!undone && <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>}{linkActs}{readyAct}</>
@@ -429,15 +435,15 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
     <a className="d-btn" href={pr.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a>{readyAct}</> : null
   const barActs = phoneOpen ? phoneOpen : applied && onPublish && acts ? <>{!undone && <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}>Revert</button>}<button className="d-btn primary" onClick={onPublish}>Publish</button></> : acts
   // One rule (recheck-93877f4, 2): the person is "you", by their name in Settings; an agent is Declar; anyone else by name
-  const by = proposal.author === workspace.system.name || (!!you && proposal.author === you) ? 'you' : authorName(proposal)
+  const by = (proposal.author === workspace.system.name && proposal.origin?.kind !== 'part') || (!!you && proposal.author === you) ? 'you' : authorName(proposal)
   const when = applied && proposal.decided ? 'by you, ' + ago(proposal.decided) : 'by ' + by + ', ' + ago(proposal.created)
   const fix = fixOf(proposal)
   const scale = fix ? undefined : scaleOf(proposal)
   const wrote = fix || scale || !proposal.writeBack?.length ? undefined : proposal.writeBack
-  const line = undone ? <><span className="d-status">Reverted</span><span className="dim">&nbsp;{st.label.replace(/^Reverted ?/, '')} by </span>
-    <a className="rv-l" href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: undone.id })}>{undone.title}</a>
+  const line = undone ? <><span className="d-status">Reverted</span><span className="dim">&nbsp;{st.label.replace(/^Reverted ?/, '')}{own ? '' : ' by '}</span>
+    {!own && <a className="rv-l" href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: undone.id })}>{undone.title}</a>}
     {versionOf(workspace.proposals, proposal.id) ? <span className="dim">&nbsp;· was version {versionOf(workspace.proposals, proposal.id)}</span> : null}</>
-    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), proposal.status === 'rejected' && proposal.reason ? proposal.reason : '', fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', when, proposal.status === 'pending' && proposal.revised ? 'revised ' + ago(proposal.revised.at) : '', asks ? plural(asks, 'question') + ' before you can apply' : '', second && !second.pick ? 'choose one before you can apply' : ''].filter(Boolean).join(' · ')}</span></>
+    : stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· by {by}, {ago(proposal.created)}</span></> : <><span className={cx('d-status', st.cls)}>{st.label.split(' · ')[0]}</span><span className="dim">&nbsp;· {[st.label.split(' · ').slice(1).join(' · '), proposal.status === 'rejected' && proposal.reason ? proposal.reason : '', fix && proposal.status === 'pending' ? fixCounts(fix) + ' of code' : scale && proposal.status === 'pending' ? scaleCounts(scale) + ' of code' : wrote && proposal.status === 'pending' ? touches(proposal) + ' of code' : fromCheck && proposal.status === 'pending' ? touches(proposal).replace(/lines?$/, m => m + ' of code') : '', own?.before, when, own?.after, proposal.status === 'pending' && proposal.revised ? 'revised ' + ago(proposal.revised.at) : '', asks ? plural(asks, 'question') + ' before you can apply' : '', second && !second.pick ? 'choose one before you can apply' : ''].filter(Boolean).join(' · ')}</span></>
   // Measuring a big system's contrast is seconds of work: once per system and change, never per render (Primer froze Check)
   // A change that edits the app's stylesheet shows its lines instead (sc-reach-apply-css draws no Now/After)
   const stage = useMemo(() => scaleOf(proposal) || proposal.writeBack?.length ? undefined : stageOf(workspace.system, proposal, applied), [workspace.system, proposal, applied])
@@ -445,14 +451,14 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const one = proposal.changes.length === 1 && proposal.changes[0].kind === 'token' && !proposal.before[0] ? proposal.changes[0] : undefined
   const added = (!reverts && !!newModeOf(proposal)) || (!!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': '))
   return <>
-    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={!undone && !stale ? (workspace.initialized ? wroteNote : writesNote)(proposal) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={!undone && !stale ? !own && (workspace.initialized ? wroteNote : writesNote)(proposal) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">
       {/* Under the actions that failed, not below a long list of tokens (journey sims round 2, Kai: Revert's error was off screen) */}
       {error && <p className="d-err" role="alert" style={{ marginBottom: 16 }}>{error}</p>}
       {stale && <StaleBanner onRedraft={onRedraft} />}
-      {second ? <SecondBody workspace={workspace} proposal={proposal} second={second} onPicked={onPicked} /> : proposal.origin?.kind === 'color-roles' && !proposal.revised?.summary && holdsExact(proposal) ? <ColorRolesBody proposal={proposal} applied={applied} workspace={workspace} /> : <>
+      {own ? own.body : second ? <SecondBody workspace={workspace} proposal={proposal} second={second} onPicked={onPicked} /> : proposal.origin?.kind === 'color-roles' && !proposal.revised?.summary && holdsExact(proposal) ? <ColorRolesBody proposal={proposal} applied={applied} workspace={workspace} /> : <>
       {/* A new token's change is its row: the frames draw no Now/After and no why under it (sc-change-new-token, -style, -family,
           -size, -spacing, -radius, -border, -elevation, -easing), whose why the Add dialog wrote as the row's own value; a new
           mode's too, its row saying what it starts as a copy of (sc-change-new-mode) */}
@@ -500,7 +506,7 @@ export function ChangesPage({ workspace, checks }: { workspace: Workspace; check
     const st = statusOf(workspace.proposals, item)
     const rows = describe(workspace.system, item)
     // D132 (ah-changes-reason): a rejected change with a reason shows the reason in place of its token line
-    const sub = item.status === 'rejected' && item.reason ? item.reason : rows.length === 1 || rows.every(r => r.kind === rows[0].kind) && rows.length <= 2 ? rows.map(r => r.kind === 'token' ? r.name + ' · ' + shortWhat(r.what) : r.name).join(', ') : touches(item)
+    const sub = item.status === 'rejected' && item.reason ? item.reason : partOf(item) ? placesLine(partOf(item)!) : rows.length === 1 || rows.every(r => r.kind === rows[0].kind) && rows.length <= 2 ? rows.map(r => r.kind === 'token' ? r.name + ' · ' + shortWhat(r.what) : r.name).join(', ') : touches(item)
     return <a className="li chl" key={item.id} href={href({ page: 'project', id: repo, area: 'changes', view: 'all', entry: item.id })}>
       <div className="nm"><b>{item.title}</b><small title={sub}>{sub}</small></div>
       <span className="c">{authorName(item)} · {when(item.decided ?? item.created)}</span>

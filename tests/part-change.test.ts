@@ -1,0 +1,134 @@
+// A component change from the agent's grouping to Apply, Undo and Publish (D146), against a local bare repo and the scripted gh.
+// The check in a copy of the app is scripts/e2e-parts.mjs; here its result is put on the change by hand.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { after, test } from 'node:test'
+import type { PartOrigin } from '../shared/part-change.ts'
+
+const root = mkdtempSync(join(tmpdir(), 'declar-parts-'))
+process.env.DECLAR_DATA_DIR = join(root, 'data')
+process.env.FAKE_GH_DIR = join(root, 'gh')
+process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
+const store = await import('../server/store.ts')
+const { partsForAgent, draftPart, answerPart, followPart, decidedPart } = await import('../server/part-turn.ts')
+const { canBox } = await import('../server/box.ts')
+const { systemTool, ownOnly } = await import('../server/tools.ts')
+const { previewPublish, publish } = await import('../server/publish.ts')
+after(() => rmSync(root, { recursive: true, force: true }))
+
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const err = (text: string) => `<p role="alert" className="rounded bg-red-100 p-2 text-red-700">${text}</p>`, act = (text: string, on: string) => `<button type="button" className="rounded bg-red-600 px-3 text-white" onClick={${on}}>${text}</button>`
+const page = (name: string, body: string) => `export function ${name}({ save, remove }: any) {\n  return (\n    <main>\n      ${body}\n    </main>\n  )\n}\n`
+const files: Record<string, string> = {
+  'package.json': '{"scripts":{"dev":"vite","build":"vite build"},"dependencies":{"react":"19.0.0"}}', '.gitignore': 'node_modules\n',
+  'src/components/card.tsx': page('Card', err('Card failed')), 'src/a.tsx': page('A', err('Wrong name') + '\n      ' + act('Sale', 'save')), 'src/b.tsx': page('B', err('Wrong mail') + '\n      ' + act('Buy', 'save')), 'src/c.tsx': page('C', act('Delete', 'remove'))
+}
+let n = 0
+function app() {
+  const remote = join(root, 'remote-' + ++n + '.git'), path = join(root, 'app-' + n), origin = 'https://github.com/declar-fixture/parts-' + n + '.git'
+  mkdirSync(remote); git(remote, 'init', '--bare', '-b', 'main'); git(root, 'clone', '-q', remote, path)
+  git(path, 'config', 'user.name', 'Test user'); git(path, 'config', 'user.email', 'test@example.invalid'); git(path, 'checkout', '-q', '-b', 'main')
+  for (const [file, text] of Object.entries(files)) { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), text) }
+  mkdirSync(join(path, 'node_modules')); mkdirSync(join(path, '.declar')); writeFileSync(join(path, '.declar/system.json'), readFileSync(new URL('../.declar/system.json', import.meta.url)))
+  git(path, 'add', '.'); git(path, 'commit', '-qm', 'Initial'); git(path, 'push', '-q', 'origin', 'main')
+  git(path, 'remote', 'set-url', 'origin', origin); git(path, 'config', 'url.' + remote + '.insteadOf', origin)
+  return { repo: store.getRepo(path), path, remote }
+}
+type Repo = ReturnType<typeof app>['repo']
+const group = (repo: Repo, tag: string) => partsForAgent(repo).groups.find(g => g.tag === tag)!
+const errors = (repo: Repo) => draftPart(repo, { title: 'Error message', name: 'ErrorMessage', purpose: 'Says what went wrong', sure: true, looks: [{ id: group(repo, 'p').id }] }, 'Declar')
+const prove = (repo: Repo, id: string) => store.updateProposal(repo, id, item => ({ ...item, origin: { ...item.origin as PartOrigin, proof: { places: 3, pages: ['/'], modes: ['Light'], seen: [1], pictures: [] } } }))
+const file = 'src/components/error-message.tsx', never = new AbortController().signal
+
+test('a component is applied as a new file, undone, and published', async () => {
+  const { repo, path, remote } = app(), draft = errors(repo)
+  assert.throws(() => store.decideProposal(repo, draft.id, 'apply'), /hasn’t been checked/)
+  prove(repo, draft.id)
+  store.decideProposal(repo, draft.id, 'apply')
+  const made = readdir(path)
+  assert.match(readFileSync(join(path, made), 'utf8'), /export function ErrorMessage/)
+  assert.match(readFileSync(join(path, 'src/a.tsx'), 'utf8'), /<ErrorMessage>Wrong name<\/ErrorMessage>/)
+  const undo = store.draftRevert(repo, draft.id, 'Declar')
+  store.decideProposal(repo, undo.id, 'apply')
+  assert.equal(git(path, 'status', '--porcelain', 'src'), '', 'every file is back, and the new one is gone')
+  // Once more, and out as a pull request
+  const again = errors(repo); prove(repo, again.id); store.decideProposal(repo, again.id, 'apply')
+  const preview = await previewPublish(repo)
+  assert.ok(preview.files.some(f => f.path === made), JSON.stringify(preview.files.map(f => f.path)))
+  await publish(repo, { title: preview.title, digest: preview.digest, mode: 'new' })
+  const branch = git(remote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').find(b => b !== 'main')!
+  assert.match(git(remote, 'show', branch + ':' + made), /export function ErrorMessage/)
+})
+const readdir = (path: string) => { const found = git(path, 'status', '--porcelain', '-uall', 'src').split('\n').map(l => l.slice(2).trim()).find(f => /error-?message\.tsx$/i.test(f)); assert.ok(found, file); return found }
+
+test('Undo stays away while a newer file uses the component, and says which', () => {
+  const { repo, path } = app(), draft = errors(repo); prove(repo, draft.id); store.decideProposal(repo, draft.id, 'apply')
+  const from = './' + readdir(path).replace(/^src\//, '').replace(/\.tsx$/, '')
+  writeFileSync(join(path, 'src/new.tsx'), `import { ErrorMessage } from '${from}'\nexport const New = () => <ErrorMessage>New</ErrorMessage>\n`)
+  assert.throws(() => store.draftRevert(repo, draft.id, 'Declar'), /new\.tsx uses ErrorMessage now, so undoing this would break it/)
+  assert.equal(store.proposalsOf(repo).some(p => p.revertOf === draft.id), false, 'and nothing waits half drafted')
+  rmSync(join(path, 'src/new.tsx')); store.draftRevert(repo, draft.id, 'Declar')
+})
+
+test('nothing is written over a file that came meanwhile, through a link, or after the code changed', () => {
+  const blocked = (change: (path: string) => void) => {
+    const { repo, path } = app(), draft = errors(repo); prove(repo, draft.id)
+    change(path)
+    const before = readFileSync(join(path, 'src/a.tsx'), 'utf8')
+    assert.throws(() => store.decideProposal(repo, draft.id, 'apply'), /changed since this was checked/)
+    assert.equal(readFileSync(join(path, 'src/a.tsx'), 'utf8'), before)
+    assert.equal(store.proposalsOf(repo).find(p => p.id === draft.id)!.status, 'pending')
+  }
+  const at = (path: string) => join(path, (() => { const { repo } = { repo: store.getRepo(path) }; return store.proposalsOf(repo)[0].changes[0].kind === 'code' ? (store.proposalsOf(repo)[0].changes[0] as { id: string }).id : '' })())
+  blocked(path => writeFileSync(at(path), 'mine'))
+  blocked(path => writeFileSync(join(path, 'src/a.tsx'), '// hello\n' + files['src/a.tsx']))
+  blocked(path => writeFileSync(join(path, 'src/d.tsx'), page('D', err('One more'))))
+  const { repo, path } = app(), draft = errors(repo); prove(repo, draft.id)
+  symlinkSync(join(root, 'outside.tsx'), at(path))
+  assert.throws(() => store.decideProposal(repo, draft.id, 'apply'))
+  assert.equal(existsSync(join(root, 'outside.tsx')), false)
+})
+test('what deletes is never one thing with what doesn’t, and an unsure group asks', async () => {
+  const { repo } = app(), buttons = group(repo, 'button')
+  const ask = { title: 'Red button', name: 'RedButton', purpose: 'A red button', sure: false, looks: [{ id: buttons.id }], kinds: [{ what: 'Buy', does: 'Saves', places: [1, 2] }, { what: 'Delete', does: 'Deletes it', places: [3] }] }
+  assert.throws(() => draftPart(repo, ask, 'Declar'), /stay separate/)
+  assert.throws(() => draftPart(repo, { ...ask, looks: [{ id: group(repo, 'p').id }], kinds: [{ what: 'Link', does: 'Opens a', places: [1, 2] }, { what: 'link ', does: 'Opens b', places: [3] }] }, 'Declar'), /same name/)
+  const p = group(repo, 'p'), asked = draftPart(repo, { ...ask, title: 'Note', name: 'Note', looks: [{ id: p.id }] }, 'Declar')
+  assert.equal(partsForAgent(repo).groups.some(g => g.id === p.id), false, 'a group that waits isn’t offered twice')
+  assert.match((await followPart(repo, asked.id, never, () => undefined)).text, /Are these the same thing\?$/)
+  assert.match((await followPart(repo, asked.id, never, () => undefined, 'next')).text, /^Next, your note: 3 copies in \d files?\. They look the same, but they may be two things: Buy \(2 places\) and Delete \(1 place\)\./)
+  assert.throws(() => store.decideProposal(repo, asked.id, 'apply'), /Answer the question/)
+  // Same thing isn't the OK to run the app: that is asked first, with the commands it runs, and nothing runs until then
+  await answerPart(repo, asked.id, 'same', never, () => assert.fail('nothing runs before the OK'))
+  if (canBox()) assert.equal((store.proposalsOf(repo).find(p => p.id === asked.id)!.origin as PartOrigin).runs, 'npm run build and npm run dev')
+  assert.match((await answerPart(repo, asked.id, 'separate', never, () => undefined)).text, /^Kept separate/)
+  assert.equal(store.proposalsOf(repo).length, 0)
+  assert.equal(partsForAgent(repo).groups.some(g => g.id === p.id), false, 'and it isn’t asked about again')
+})
+test('Not now drops the change and nothing else, so it can be asked for again', async () => {
+  const { repo, path } = app(), draft = errors(repo)
+  assert.match((await answerPart(repo, draft.id, 'later', never, () => undefined)).text, /^Nothing was changed\. I can’t clean up a part without checking it first\.$/)
+  assert.equal(store.proposalsOf(repo).length, 0); assert.equal(git(path, 'status', '--porcelain'), ''); assert.ok(group(repo, 'p'))
+})
+test('a rejected component isn’t offered again', () => {
+  const { repo } = app(), draft = errors(repo); prove(repo, draft.id)
+  const item = store.decideProposal(repo, draft.id, 'reject').proposals.find(p => p.id === draft.id)!
+  assert.match(decidedPart(repo, item, 'reject').text, /^Rejected\. Nothing changed\./)
+  assert.equal(partsForAgent(repo).groups.some(g => g.tag === 'p'), false)
+})
+test('only Declar’s own agent has the tools, and no agent can send a new file itself', () => {
+  assert.ok(ownOnly.has('make_component') && ownOnly.has('read_repeated_parts'))
+  const { repo } = app()
+  assert.throws(() => systemTool(repo, 'propose_change', { title: 'x', rationale: 'y', changes: [{ kind: 'code', id: 'src/new.tsx', value: { file: 'new', edits: [{ line: 1, before: '', after: 'x' }] } }] }, { author: 'Claude' }))
+})
+test('TanStack Router: a part is looked for on the pages that draw it, by the address each page file says', async () => {
+  const { repo, path } = app(), route = (address: string, name: string, from: string) => `import { createFileRoute } from '@tanstack/react-router'\nimport { ${name} } from '${from}'\nexport const Route = createFileRoute('${address}')({ component: ${name} })\n`
+  const added = { 'src/routes/(auth)/sign-in.tsx': route('/(auth)/sign-in', 'A', '../../a'), 'src/routes/_app/b.index.tsx': route('/_app/b/', 'B', '../../b'), 'src/routes/orders.$id.tsx': route('/orders/$id', 'Card', '../components/card'), 'src/routes/about.tsx': route('/about', 'C', '../c') }
+  for (const [file, text] of Object.entries(added)) { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), text) }
+  const { readParts } = await import('../server/parts.ts')
+  assert.deepEqual(readParts(repo).groups.find(g => g.tag === 'p')!.pages, ['/b', '/sign-in'])
+})
