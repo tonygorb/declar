@@ -1,6 +1,8 @@
 import { useItStep } from './agents.ts'
 import type { PartOrigin } from '../shared/part-change.ts'
 import { answerPart, followPart } from './part-turn.ts'
+import { answerValues, reportOf } from './value-turn.ts'
+import type { ColorRoles } from '../shared/color-roles.ts'
 import { finishRedo, failRedo, redoBrief } from './redo.ts'
 import { importRun, markCleanup, repoFiles, update } from './adopt.ts'
 import { readReview } from './review.ts'
@@ -56,7 +58,7 @@ const inputSchema = z.object({
   /** D124 (sc-clean-report): Declar's own turn after an import from code, the health report and the one cleanup change */
   cleanup: z.boolean().optional(),
   /** D146: the person's answer about a component change in this conversation, or their OK to open the app in a copy. No agent runs */
-  part: z.object({ id: z.uuid(), answer: z.enum(['same', 'separate', 'check', 'always', 'later']) }).optional(),
+  part: z.object({ id: z.uuid(), answer: z.enum(['same', 'separate', 'check', 'always', 'later', 'review']) }).optional(),
   /** The first run's references, as the person's message shows them (each with its kind's mark) */
   items: shownSchema.optional(),
   // Start from references: the first turn carries them (links are read here; images arrive measured by the browser)
@@ -728,7 +730,7 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     }
     if (input.part) {
       const { id: change, answer: picked } = input.part
-      settlePart(await answerPart(repo, change, picked, checking(), (text, done) => { if (done) { answer.log.push({ label: text }); emit({ type: 'step', step: { label: text } }) } else emit({ type: 'activity', text }) }), change)
+      settlePart(await (proposalsOf(repo).find(item => item.id === change)?.origin?.kind === 'color-roles' ? answerValues : answerPart)(repo, change, picked, checking(), (text, done) => { if (done) { answer.log.push({ label: text }); emit({ type: 'step', step: { label: text } }) } else emit({ type: 'activity', text }) }), change)
       return
     }
     // Each reference, read once (the first turn); later turns reuse what was read.
@@ -968,6 +970,9 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
     else if (references && answer.proposals.length && !(second && secondOf(second))) answer.next = draftNexts
     // A first-run brief's draft reads as a references draft does (sc-first-run-typed-draft): its own title, Apply and the redos
     else if (cleanup && answer.proposals.length) {
+      const made = proposalsOf(repo).find(item => item.id === answer.proposals[answer.proposals.length - 1]), report = made && reportOf(repo, made)
+      if (made?.origin?.kind === 'color-roles' && made.origin.values) updateProposal(repo, made.id, item => ({ ...item, origin: { ...item.origin as ColorRoles, thread: thread.id } }))
+      if (report) answer.text = report
       let findings = 0
       try { findings = lastCheck(repo)?.findings.length ?? 0 } catch { /* no Check yet */ }
       answer.next = [{ icon: 'sparkle', label: 'Review the cleanup', action: 'review:' + answer.proposals[answer.proposals.length - 1] }, ...(findings ? [{ icon: 'list-checks', label: 'See findings', action: 'findings' }] : []), ...(proposalsOf(repo).filter(item => item.status === 'applied').length === 1 ? useItStep(thread.provider) : [])]

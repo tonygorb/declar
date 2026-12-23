@@ -18,7 +18,7 @@ import { lineCount } from './diff-lines.ts'
 import { Icon } from './icons.tsx'
 import { areaOf, authorName, plural, version, writesNote, wroteNote } from './model.ts'
 import { ago } from './pages.tsx'
-import { partOf, placesLine } from './part-words.ts'
+import { partOf, placesLine, runsLine, valuesAsk, valuesOf } from './part-words.ts'
 import { href } from './route.ts'
 import { ChangeBar, FloatBar, PageHead, Popover, cx, toast, useCompact } from './shell.tsx'
 import { ModePick, copy } from './areas-parts.tsx'
@@ -293,9 +293,9 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const held = useMemo(() => { try { return workspace && systemAt(workspace.system, workspace.proposals, proposal, true) } catch { return workspace?.system } }, [workspace, proposal])
   const colors = held ? Object.values(held.tokens).filter(t => t.type === 'color').length + (applied ? 0 : o.roles.length) : undefined
   // D124 Clean up (sc-clean-change), colors only
-  const clean = !!o.clean, fresh = o.roles.filter(r => !r.had).length
+  const clean = !!o.clean, values = o.values, asks = valuesAsk(proposal), named = values && (values.state === 'done' || values.state === 'ask') ? values.names : [], inside = values?.state === 'done' ? values.names.length : 0, fresh = o.roles.filter(r => !r.had).length + inside
   const others = files
-  const sysLine = clean ? [version ? 'version ' + version : '', fresh ? plural(fresh, 'color') + ' added' : ''].filter(Boolean).join(' · ') : [version ? 'version ' + version : '', colors !== undefined ? plural(colors, 'color') : ''].filter(Boolean).join(' · ')
+  const sysLine = clean ? [version ? 'version ' + version : '', fresh ? plural(fresh, inside ? 'value' : 'color') + ' added' : ''].filter(Boolean).join(' · ') : [version ? 'version ' + version : '', colors !== undefined ? plural(colors, 'color') : ''].filter(Boolean).join(' · ')
   const shown = clean ? others[0] : undefined
   const edits = shown?.kind === 'code' && shown.value ? shown.value.edits : []
   // The class as the code writes it: border-gray-300 on a border, no prefix when it is used as several (test round 9, Mo: the row
@@ -306,9 +306,12 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
   const prefix = prefixes.size === 1 ? [...prefixes][0] : ''
   const swapped = role ? prefix + role.value + ' → ' + prefix + role.name + (more > 0 ? ' and ' + plural(more, 'more color') : '') : ''
   return <div className={cx('std', clean && 'clean')}>
+    {asks && values && <div className="unrun"><h2 className="ovs">Not checked in your app yet</h2><p className="cwhy">{runsLine(values.runs, true)}</p></div>}
     {!agent && <p className="cwhy"><Prose text={proposal.rationale.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.')} system={workspace?.system} /></p>}
     {o.roles.length > 0 && <><h2 className="ovs">{clean ? 'Colors' : 'New tokens'}<small>{o.roles.length}</small></h2>
-      <div className="sl">{o.roles.map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{plural(readBy(r), 'class', 'classes')}</small></div>)}</div></>}
+      <Few few={named.length > 0} rows={(clean ? [...o.roles].sort((a, b) => readBy(b) - readBy(a)) : o.roles).map(r => <div key={r.name}><span className="nm">{sw(r.css)}<b>{r.name}</b></span><small title={r.value + ' · ' + r.uses}>{r.value} · {r.uses}</small><small className="u">{clean ? plural(readBy(r), 'place') : plural(readBy(r), 'class', 'classes')}</small></div>)} /></>}
+    {(['text'] as const).map(kind => ({ kind, of: named.filter(v => v.kind === kind) })).filter(k => k.of.length).map(({ kind, of }) => <div key={kind}><h2 className="ovs">{kindTitle[kind]}<small>{of.length}</small></h2>
+      <Few few rows={of.map(v => <div key={v.name}><span className="nm"><span className="mk1" style={{ fontSize: v.value }}>Aa</span><b>{v.name}</b></span><small>{v.value}</small><small className="u">{plural(v.places, 'place')}</small></div>)} /></div>)}
     {/* Every color that changes on screen, before and after: the swatch and class it was, then the token it reads (coordinator, 22 Dec) */}
     {(o.merged?.length ?? 0) > 0 && <><h2 className="ovs">Colors that change<small>{o.merged!.length}</small></h2>
       <div className="sl mg">{o.merged!.map(m => <div key={m.value}><span className="nm">{m.css && sw(m.css)}<b>{m.value}</b></span><small className="to" title={m.value + ' → ' + m.into}><Icon name="arrow-right" size={14} />{m.intoCss && sw(m.intoCss)}{m.into}</small><small className="u">{plural(m.classes, 'class', 'classes')}</small></div>)}</div></>}
@@ -317,17 +320,28 @@ export function ColorRolesBody({ proposal, applied, agent, workspace }: { propos
         : <div className="sl">{kept.map(k => <div key={k}><span className="nm"><b>{k}</b></span><small>stays a class</small><small className="u" /></div>)}</div>}</>}
     {o.stay.some(s => !kept.includes(s)) && <><h2 className="ovs">Stay classes<small>{o.stay.filter(s => !kept.includes(s)).length}</small></h2>
       <p className="gnote">{o.stay.filter(s => !kept.includes(s)).join(', ')}. Each is used once or twice, in one place.</p></>}
-    {!!o.left && <div className="cnote"><p>{plural(o.left, 'other color')} typed in your code {o.left === 1 ? 'was' : 'were'} left as {o.left === 1 ? 'it is' : 'they are'}.</p></div>}
-    <h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(code.length + 1, 'file')}</small></h2>
+    {named.length > 0 ? (o.left ?? 0) + values!.left > 0 && <div className="cnote on"><p>{plural((o.left ?? 0) + values!.left, 'other value')} typed in your code {(o.left ?? 0) + values!.left === 1 ? 'was' : 'were'} left as {(o.left ?? 0) + values!.left === 1 ? 'it is' : 'they are'}.</p></div>
+      : !!o.left && <div className="cnote"><p>{plural(o.left, 'other color')} typed in your code {o.left === 1 ? 'was' : 'were'} left as {o.left === 1 ? 'it is' : 'they are'}.</p></div>}
+    {values?.state === 'done' && values.proof && <><h2 className="ovs">What was checked</h2>
+      <div className="prt"><div className="pfl">{[...(values.proof.built ? [['check', 'Your app builds', 'with its own build command', 'Yes']] : []), ['check', 'Looks the same', plural(values.proof.pages, 'page') + ', before and after', values.proof.same + ' of ' + values.proof.pages], ['eye-slash', 'Not checked', (values.proof.built ? '' : 'its build, ') + 'hover, and pages I didn’t open', '']].map(([icon, name, what, result]) =>
+        <div className="pfw" key={name}><div className="pf"><span className="pi"><Icon name={icon} size={14} /></span><b>{name}</b><small>{what}</small>{result && <span className="n">{result}</span>}</div></div>)}</div></div></>}
+    {!asks && <><h2 className="ovs">{applied ? 'What changed' : 'What changes'}<small>{plural(code.length + 1, 'file')}</small></h2>
     <FileRows rows={[
       // Its tokens are the rows above, so the system file's row doesn't open
       { key: '.declar/system.json', icon: 'file-code', name: '.declar/system.json', what: sysLine, unit: fresh ? '+' + plural(fresh, 'token') : '' },
       ...(sheet ? [{ key: sheet.id, icon: 'file-css', name: sheet.id, what: listed(blocksOf(o, editsOf(sheet))), unit: '+' + plural(lines, 'line'), code: [sheet] }] : []),
-      ...(config ? [{ key: config.id, icon: 'file-code', name: config.id, what: 'theme.extend.colors', unit: '+' + plural(Math.max(1, lineCounts([config])[0] - lineCounts([config])[1]), 'line'), code: [config] }] : []),
+      ...(config ? [{ key: config.id, icon: 'file-code', name: config.id, what: listed([...(/\bcolors\b/.test(editsOf(config).map(e => e.after).join('\n')) ? ['theme.extend.colors'] : []), ...(named.length ? ['theme.extend.fontSize'] : [])]), unit: '+' + plural(Math.max(1, lineCounts([config])[0] - lineCounts([config])[1]), 'line'), code: [config] }] : []),
       ...(others.length ? [{ key: 'others', icon: 'file-code', name: plural(others.length, 'file'), what: clean ? 'classes read the tokens' : swapped, unit: clean ? '+' + lineCounts(others)[0] + ' −' + lineCounts(others)[1] : plural(classes, 'class', 'classes'), code: others }] : [])]} />
     {shown?.kind === 'code' && edits.length > 0 && <div className="dblk cdiff"><div className="dh"><b>{shown.id}</b><span className="sp" /><span className="st"><i className="p">+{lineCount(edits)[0]}</i> <i className="m">−{lineCount(edits)[1]}</i></span></div>
-      {diffRows(edits, shown.id)}</div>}
+      {diffRows(edits, shown.id)}</div>}</>}
   </div>
+}
+const kindTitle = { text: 'Text sizes' } as const
+/** A section's rows (sc-clean-change): up to four in full, and from five the three used most, with the rest one press away */
+function Few({ rows, few }: { rows: ReactNode[]; few: boolean }) {
+  const [all, setAll] = useState(false), long = few && rows.length > 4
+  return <><div className="sl">{long && !all ? rows.slice(0, 3) : rows}</div>
+    {long && <button className="mo" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all ' + rows.length}</button>}</>
 }
 
 // D134 (sc-clean-change-row-open): the file rows of a colors change or a cleanup open to their lines, as a change page's file rows
@@ -384,8 +398,8 @@ function RevisedLine({ proposal, repo, onUndone }: { proposal: Proposal; repo: s
 }
 /** What a kind of change draws in its own way on the change page: a component cleanup's (parts.tsx) */
 export type OwnPage = { body: ReactNode; /** In the status line, before who and when */ before?: string; /** and after */ after?: string; /** In place of Reject and Apply, or none */ acts?: ReactNode; /** It can't be applied yet, so Apply isn't there */ noApply?: boolean }
-export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, onPicked, onReady, checks, you, fromCheck, own }: {
-  own?: OwnPage
+export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, onRedraft, onPublish, onPicked, onReady, checks, you, fromCheck, own, acts: instead }: {
+  own?: OwnPage; /** In place of Reject and Apply, on a page that is otherwise its own */ acts?: ReactNode
   /** A fix for a Check finding (sc-check-readable-change): the line names what it changes, "1 token · by Declar" */ fromCheck?: boolean
   workspace: Workspace; /** The person's own name (Settings): a change they made reads "by you", as change-applied draws it */ you?: string; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo: () => Promise<void>; onRevert: () => Promise<void>; onRedraft: () => void; checks?: string
   /** On a phone, an applied change's bar holds Revert and Publish (sc-phone-change-applied), the page bar having no Publish */ onPublish?: () => void
@@ -420,7 +434,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const linkActs = pr ? <><button className="d-btn" onClick={copyLink}><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy link'}</button>
     <a className="d-btn" href={pr.url} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Open on GitHub</a></> : null
   const readyAct = pr?.draft && onReady && !undone ? <button className="d-btn primary" disabled={busy} onClick={() => run(() => onReady(pr.number))}><Icon name="git-pull-request" size={14} />Ready for review</button> : null
-  const acts = own?.acts !== undefined ? own.acts : proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button>{!own?.noApply && <button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : second && !second.pick ? 'Choose one first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button>}</>
+  const acts = own?.acts !== undefined ? own.acts : instead && !stale ? instead : proposal.status === 'pending' ? <><button className="d-btn quiet" disabled={busy} onClick={() => run(() => onDecide('reject'))}>Reject</button>{!own?.noApply && <button className={cx('d-btn', removes ? 'destroy' : 'primary', off && 'is-disabled')} aria-disabled={off} title={asks ? 'Answer the ' + (asks === 1 ? 'question' : plural(asks, 'question')) + ' first' : second && !second.pick ? 'Choose one first' : undefined} disabled={busy} onClick={() => { if (!off) run(() => onDecide('apply')) }}>Apply change</button>}</>
     // D129: an open pull request, draft or ready: Revert, Copy link, Open on GitHub, and Ready for review while it is a draft
     // (sc-change-published-draft, -ready; test round 6, R6-39: Ready for review lived only in the conversation)
     : open ? <>{!undone && <button className="d-btn" disabled={busy} onClick={() => run(onRevert)}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>}{linkActs}{readyAct}</>
@@ -456,7 +470,7 @@ export function ChangePage({ workspace, proposal, onDecide, onUndo, onRevert, on
   const one = proposal.changes.length === 1 && proposal.changes[0].kind === 'token' && !proposal.before[0] ? proposal.changes[0] : undefined
   const added = (!reverts && !!newModeOf(proposal)) || (!!one && !reverts && proposal.title === 'Add ' + one.id && proposal.rationale.startsWith(one.id + ': '))
   return <>
-    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={!undone && !stale ? !own && (workspace.initialized ? wroteNote : writesNote)(proposal) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
+    <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={line} note={!undone && !stale ? !own && ((workspace.initialized ? wroteNote : writesNote)(proposal)) : undone && proposal.published?.state === 'open' && !undone.published ? 'Pull request #' + proposal.published.number + ' still holds this change. Publish again to take it out.' : undefined} acts={acts} />
     {/* On a phone the actions sit in the bar (sc-phone-change); a rejected change shows none */}
     {bar && <ChangeBar>{barActs}</ChangeBar>}
     <div className="body">

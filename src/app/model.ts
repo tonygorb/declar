@@ -272,15 +272,19 @@ export const isCorner = (key: string) => /(^|[.-])(radius|radii|rounded|corner)|
 /** D126 C1 (sc-d126-c1-applied): an applied, unpublished change says which of the app's files it wrote, or that it wrote none */
 /** D142, decided overnight 22 Dec: an import says what Apply writes before you press it (test round 9: six testers feared for their code) */
 export const writesNote = (proposal: Parameters<typeof wroteNote>[0]) => proposal.status === 'pending' && !proposal.changes.some(c => c.kind === 'code') ? 'Apply writes .declar/system.json. Your app’s code isn’t touched.' : wroteNote(proposal)
-export function wroteNote(proposal: { status: string; published?: unknown; changes: { kind: string; id: string }[]; writeBack?: { path: string }[] }) {
+export function wroteNote(proposal: { status: string; origin?: Proposal['origin']; published?: unknown; changes: { kind: string; id: string }[]; writeBack?: { path: string }[] }) {
   // Said on every change that edits the app's code, before and after (23 Dec: "so we wont break their apps")
   const code = new Set(proposal.changes.filter(c => c.kind === 'code').map(c => c.id)).size
+  // A cleanup that asks to be checked in the app says what became of that (sc-clean-change-run, -change, -later, -colors)
+  const checked = proposal.origin?.kind === 'color-roles' ? proposal.origin.values?.state : undefined
+  if (proposal.status === 'pending' && checked === 'ask') return 'Nothing changes until you apply it.'
+  if (proposal.status === 'pending' && code && checked) return 'Apply edits ' + plural(code, 'file') + ' in your app.' + (checked === 'done' ? '' : ' Declar ' + (checked === 'later' ? 'hasn’t checked' : 'couldn’t check') + ' it, so look at it before you publish.')
   if (proposal.status === 'pending' && code) return 'Apply edits ' + plural(code, 'file') + ' in your app. Declar doesn’t build it or compare its screens, so look at it before you publish.'
   if (proposal.status !== 'applied' || proposal.published) return undefined
   const files = [...new Set([...proposal.changes.filter(c => c.kind === 'code').map(c => c.id), ...(proposal.writeBack ?? []).map(f => f.path)])]
   if (!files.length) return 'Wrote .declar/system.json. Your app’s code isn’t touched; Publish sends it for review.'
   const lead = files.find(f => /\.(css|scss|sass|less|pcss)$/.test(f)) ?? files[0], rest = files.length - 1
-  return 'Wrote ' + lead + (rest === 1 ? ' and ' + files.find(f => f !== lead) : rest ? ' and ' + plural(rest, 'file') : '') + '. Your app shows it now. Declar didn’t build it or compare its screens, so look at it before you publish.'
+  return 'Wrote ' + lead + (rest === 1 ? ' and ' + files.find(f => f !== lead) : rest ? ' and ' + plural(rest, 'file') : '') + '. Your app shows it now.' + (checked === 'done' ? '' : ' Declar didn’t build it or compare its screens, so look at it before you publish.')
 }
 
 /** On a phone the conversation and the page are tabs, so what Declar's own replies place "on the right" is under Page. Only the

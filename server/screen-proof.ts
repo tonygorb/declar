@@ -217,8 +217,10 @@ function howItRuns(repo: Repo, root: string) {
   return { dev: npm ? { ...found, manager: npm } : found, npm, builds: !!npm && !!scripts.build && plainBuild.test(scripts.build.trim()) && plainHook(scripts, 'build') }
 }
 /** What Declar will run, as the person reads it before the first time (D031): "npm run build and npm run dev" */
-export function commandsFor(repo: Repo, ask: PartAsk) {
-  const how = canBox() ? howItRuns(repo, makePart(repo, ask).root) : undefined
+export const commandsFor = (repo: Repo, ask: PartAsk) => commandsAt(repo, makePart(repo, ask).root)
+/** The same for the app in a folder of the repo; none where no copy of it can be run */
+export function commandsAt(repo: Repo, root: string) {
+  const how = canBox() ? howItRuns(repo, root) : undefined
   return how && (how.builds ? how.npm + ' run build and ' : '') + how.dev.manager + ' run ' + how.dev.script
 }
 
@@ -419,14 +421,16 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
   })
 }
 
-export type ValueProof = { built?: true; typed?: true; /** The pages that look the same */ pages: string[]; modes: string[]; /** New names an element on those pages has */ shown: string[] }
+export type ValueProof = { built?: true; typed?: true; /** The pages that look the same */ opened: number; pages: string[]; modes: string[]; /** New names an element on those pages has */ shown: string[] }
 /** The same for a change that gives typed values names: every page the app links to, up to six, has to hold the same markup, the same
  *  rules and the same computed styles once each name is read back as its value, and give the same picture. `make` drafts the change
- *  from the app's files, and is asked again at the end, since the person may have gone on working */
-export async function proveValues(repo: Repo, root: string, make: () => { files: Swap[]; named: Named[] }, signal: AbortSignal, step: Step = () => undefined): Promise<ValueProof> {
-  const { files, named } = make()
+ *  from the app's files, and is asked again at the end, since the person may have gone on working. colored: the files with the
+ *  change's colors alone, when it has some. A class that reads a color by name compiles to another rule, so the colors are compared
+ *  as the page shows them, against the app as it is, and the rest rule by rule against the colors */
+export async function proveValues(repo: Repo, root: string, make: () => { files: Swap[]; colored?: Swap[]; named: Named[] }, signal: AbortSignal, step: Step = () => undefined): Promise<ValueProof> {
+  const { files, colored, named } = make()
   return inCopy(repo, root, signal, step, async ({ modes, put, builds, start, open, all }) => {
-    const proof: ValueProof = { pages: [], modes, shown: [], ...await builds(files) }
+    const proof: ValueProof = { opened: 0, pages: [], modes, shown: [], ...await builds(files) }
     step('Built a copy of your app', true)
     step('Opening its pages')
     put(files, 'before')
@@ -437,33 +441,37 @@ export async function proveValues(repo: Repo, root: string, make: () => { files:
     for (const s of await all(paths.map(path => ({ path, mode: 'Light', size: widths[0] })), '')) if (s && !pages.some(p => p.final === s.final)) pages.push(s)
     if (!pages.length) throw new Unproven('I couldn’t run your app')
     const jobs = pages.slice(0, most).flatMap(p => modes.flatMap(mode => widths.map(size => ({ path: p.path, mode, size }))))
-    const differ = (a: Shot, b: Shot | undefined, names: Named[]) => {
-      if (!b) return 'did not open'
-      if (a.final !== b.final || a.dom !== b.dom) return differs(a, { ...b, css: a.css })
-      return valuesDiffer(a.values!, b.values!, names) ?? (sameImage(a.image, b.image) ? undefined : differs({ ...a, css: [] }, { ...b, css: [] }))
-    }
+    proof.opened = Math.min(pages.length, most)
+    const shows = (a: Shot, b: Shot | undefined) => !b ? 'did not open' : a.final !== b.final || a.dom !== b.dom ? differs(a, { ...b, css: a.css }) : sameImage(a.image, b.image) ? undefined : differs({ ...a, css: [] }, { ...b, css: [] })
+    const differ = (a: Shot, b: Shot | undefined, names: Named[]) => !b || a.final !== b.final || a.dom !== b.dom ? shows(a, b) : valuesDiffer(a.values!, b.values!, names) ?? shows(a, b)
+    const was = colored ? await all(jobs, '', true) : undefined
+    if (colored) { put(files, 'before'); put(colored, 'after'); await start() }
     const one = await all(jobs, '', true), two = await all(jobs, '', true)
-    step('Opened ' + pages.slice(0, most).length + (pages.length === 1 ? ' page' : ' pages'), true)
+    step('Opened ' + proof.opened + (proof.opened === 1 ? ' page' : ' pages'), true)
     step('Comparing them')
     put(files, 'after')
     await start()
-    const three = await all(jobs, '', true), moves = new Map<string, string>(), good = new Set<string>(), bad: { job: Job; first: Shot; why: string }[] = []
+    const three = await all(jobs, '', true), moves = new Map<string, string>(), good = new Set<string>(), bad: { job: Job; first: Shot; why: string; plain?: true }[] = []
     for (const [i, job] of jobs.entries()) {
       const a = one[i], self = a ? differ(a, two[i], []) : 'did not open'
       // A page that changes by itself can't show whether this changed it
       if (!a || self) { moves.set(job.path, self!); continue }
-      const why = differ(a, three[i] ?? (await all([job], '', true))[0], named)
-      if (why) bad.push({ job, first: a, why }); else good.add(job.path)
+      const after = three[i] ?? (await all([job], '', true))[0], why = differ(a, after, named), first = was?.[i], color = was && !why ? first ? shows(first, after) : 'did not open' : undefined
+      if (why) bad.push({ job, first: a, why }); else if (color && !first) moves.set(job.path, color); else if (color) bad.push({ job, first: first!, why: color, plain: true }); else good.add(job.path)
     }
     // Before it says no: the app as it was, started once more. A page that then differs from itself can't blame the change
-    if (bad.length) {
+    for (const plain of [undefined, true] as const) {
+      const wrong = bad.filter(b => b.plain === plain)
+      if (!wrong.length) continue
       put(files, 'before')
+      if (!plain && colored) put(colored, 'after')
       await start()
-      for (const { job, first, why } of bad) {
+      const unlike = plain ? shows : (a: Shot, b: Shot | undefined) => differ(a, b, [])
+      for (const { job, first, why } of wrong) {
         if (moves.has(job.path)) continue
-        const other = await movesAlone(async () => (await all([job], '', true))[0], seen => !!differ(first, seen, []))
+        const other = await movesAlone(async () => (await all([job], '', true))[0], seen => !!unlike(first, seen))
         if (!other) throw Object.assign(new Unproven('the pages didn’t look the same after'), { detail: job.path + ' ' + job.mode + ' ' + job.size.width + ' ' + why })
-        moves.set(job.path, 'started again, ' + differ(first, other, []))
+        moves.set(job.path, 'started again, ' + unlike(first, other))
       }
     }
     proof.pages = [...good].filter(path => !moves.has(path))

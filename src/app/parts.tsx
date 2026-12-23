@@ -11,7 +11,7 @@ import { DiffCode } from './code-block.tsx'
 import { lineCount } from './diff-lines.ts'
 import { Icon } from './icons.tsx'
 import { plural } from './model.ts'
-import { checkedRows, kindTiles, linesLine, looksOf, partAnswers, partAsks, partExplains, partFiles, partLine, partOf, partQuestion, partRuns, partUnchecked, runsLine, placesLine, shortNames, undoneLine, type PartAnswer } from './part-words.ts'
+import { checkedRows, kindTiles, linesLine, looksOf, partAnswers, partAsks, partExplains, partFiles, partLine, partOf, partQuestion, partRuns, partUnchecked, runsLine, placesLine, shortNames, undoneLine, valuesAsk, valuesOf, type PartAnswer } from './part-words.ts'
 import { cx, toast, useCompact } from './shell.tsx'
 
 /** What a part's page and its turn ask of the app: the answer, sent as the person's message, and Undo right after Apply */
@@ -99,7 +99,9 @@ function PartPage({ actions, ...page }: { actions: PartActions } & Omit<Componen
 }
 
 /** One change's page: a component cleanup's has its own body, every other is the change page as it is */
-export const PartOrChange = ({ parts, ...page }: { parts: PartActions } & Omit<ComponentProps<typeof ChangePage>, 'own'>) => partOf(page.proposal) ? <PartPage actions={parts} {...page} /> : <ChangePage {...page} />
+export const PartOrChange = ({ parts, ...page }: { parts: PartActions } & Omit<ComponentProps<typeof ChangePage>, 'own'>) => partOf(page.proposal) ? <PartPage actions={parts} {...page} />
+  // A cleanup whose values wait for the check: Run them in place of Apply (sc-clean-change-run)
+  : valuesAsk(page.proposal) ? <ChangePage {...page} acts={<><button className="d-btn quiet" disabled={parts.busy} onClick={() => void page.onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={parts.busy} onClick={() => parts.answer(page.proposal.id, 'check', runLabel(page.proposal))}>{runLabel(page.proposal)}</button></>} /> : <ChangePage {...page} />
 
 // ---------- In the conversation: the question's two answers, or the change's card
 /** The open question, asked again under Declar's latest turn when that turn's own next steps don't hold its answers (D108) */
@@ -107,12 +109,12 @@ export const PartAsk = ({ proposal, actions, still }: { proposal: Proposal; acti
   <div className="d-ans"><p className="q">{still ? 'Still open: ' : ''}{partQuestion}</p></div>
   <div className="d-next"><button className="d-btn primary" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'separate')}>{partAnswers.separate}</button><button className="d-btn on-window" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'same')}>{partAnswers.same}</button></div></>
 /** Before Declar runs the app (D031): the card of sc-adopt-permission, with this check's words */
-const runLabel = (proposal: Proposal) => { const runs = partRuns(proposal); return !runs ? 'Check it again' : runs.includes(' and ') ? 'Run them' : 'Run it' }
+const runLabel = (proposal: Proposal) => { const runs = valuesOf(proposal)?.runs ?? partRuns(proposal); return !runs ? 'Check it again' : runs.includes(' and ') ? 'Run them' : 'Run it' }
 export function PartRun({ proposal, actions }: { proposal: Proposal; actions: PartActions }) {
   const [remember, setRemember] = useState(false), runs = partRuns(proposal)!, label = runLabel(proposal)
   return <div className="qcard">
     <span className="cnt">Before I run your app</span>
-    <span className="q">{runsLine(runs)}</span>
+    <span className="q">{runsLine(runs, !!valuesOf(proposal))}</span>
     <div className="opts">
       <button className="opt on" disabled={actions.busy} onClick={() => actions.answer(proposal.id, remember ? 'always' : 'check', label)}>{label}<small>Recommended</small></button>
       <button className="opt" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'later')}>Not now</button>

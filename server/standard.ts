@@ -7,9 +7,11 @@ import { declaredOf, fontsOf, readStandard, type Standard } from '../shared/stan
 import { sources, styles } from './adopt.ts'
 import { resolveIn } from './loaded.ts'
 import { tailwind3, tailwindConfigs } from './tailwind.ts'
-import { configClosed, configHome } from './tailwind-colors.ts'
+import { valuesFor } from './value-turn.ts'
+import { tokenKey } from '../shared/css-tokens.ts'
+import { configClosed, configHome, sizeVariable } from './tailwind-colors.ts'
 import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
-import { colorRolesDraft, type ColorQuestion, type CleanupInput } from '../shared/color-roles.ts'
+import { colorRolesDraft, colorsWhy, valuesWhy, type ColorQuestion, type CleanupInput } from '../shared/color-roles.ts'
 import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
 import { resolveToken } from '../shared/system.ts'
 import { typedColors, type Place } from '../shared/mess.ts'
@@ -239,8 +241,12 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   const home = three ? configHome(tailwindConfigs(repo)[0], files.filter(f => styles(repo).includes(f.path) && startsTailwind(f)).length > 1 ? undefined : stylesheet?.text, files, id => { const token = tokenAt(id); return token && { token: system.tokens[id], value: token.value } }) : undefined
   const { draft, origin } = colorRolesDraft(classSwapper(files, three ? order3 : order), input, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name] || !!three && !!system.tokens['color.' + name], (name, mode) => { const token = tokenAt(name, mode); return token && colorLike('#ffffff', token.value as never) }, home)
   const kept = [...new Set(input.keep ?? [])]
+  // Its text sizes too, listed until the app itself was checked with them. A cleanup with a merge moves colors on purpose
+  // Another agent's draft has no conversation in Declar to ask in, so it names the colors alone
+  const values = input.clean && !calls && !origin.merged ? valuesFor(repo, draft.changes) : undefined
+  if (values) { draft.rationale = draft.rationale === colorsWhy ? valuesWhy : draft.rationale }
   // An outside agent's draft keeps the calls it made, as every agent draft does (sc-agent-draft)
-  const full = { ...origin, ...(kept.length ? { kept } : {}), ...(calls ? { agent: author, calls } : {}) }
+  const full = { ...origin, ...(values ? { values } : {}), ...(kept.length ? { kept } : {}), ...(calls ? { agent: author, calls } : {}) }
   if (input.id) {
     const was = proposalsOf(repo).find(p => p.id === input.id)
     if (!was || was.origin?.kind !== 'color-roles') throw new Error('That isn’t a colors change waiting for review.')
@@ -250,7 +256,9 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
     // every change that isn't one of the colors change's own roles or class edits, and the draft's title
     const roles = new Set((was.origin.roles as { name: string; id?: string }[]).map(role => role.id ?? role.name))
     const fresh = new Set(draft.changes.map(change => change.kind + ':' + (change as { id?: string }).id))
-    const held = was.changes.filter(change => change.kind !== 'code' && !(change.kind === 'token' && roles.has(change.id)) && !fresh.has(change.kind + ':' + (change as { id?: string }).id))
+    // Text sizes it had after a check are drafted again, and wait for the next one
+    const sized = new Set((was.origin.values?.names ?? []).map(v => tokenKey(sizeVariable(v.name.slice(v.name.indexOf('-') + 1)))))
+    const held = was.changes.filter(change => change.kind !== 'code' && !(change.kind === 'token' && sized.has(change.id)) && !(change.kind === 'token' && roles.has(change.id)) && !fresh.has(change.kind + ':' + (change as { id?: string }).id))
     // A role that names the same color keeps the value a follow-up gave it: answering a question put the teal back to orange (review, 22 Dec)
     const said = new Map(was.origin.roles.map(role => [role.id ?? role.name, role.value])), given = new Map<string, unknown>()
     for (const change of was.changes) if (change.kind === 'token' && change.value && said.has(change.id) && said.get(change.id) === origin.roles.find(role => (role.id ?? role.name) === change.id)?.value) given.set(change.id, change.value)

@@ -9,7 +9,7 @@ import { addFontSizes, configClosed, configSizes, lineEdits, sizeVariable as var
 import type { Named } from './value-proof.ts'
 
 export type SizeName = { /** text-2xs */ name: string; /** 11px, as it was typed */ value: string; classes: number }
-export type SizeDraft = { sizes: SizeName[]; changes: Change[]; /** For the check: what each new name stands for */ named: Named[]; /** Classes that still type a size */ left: number }
+export type SizeDraft = { sizes: SizeName[]; changes: Change[]; /** For the check: what each new name stands for */ named: Named[]; /** Classes that still type a size */ left: number; /** Different sizes that stay typed somewhere */ leftValues: number; /** Where the stylesheet gets them: @theme inline */ block: string }
 
 const quiet = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 /** The smallest and largest size the app gives its page root, 16 when it gives none; undefined when that can't be read. The size of
@@ -64,7 +64,8 @@ export function sizeDraft(files: Source[], sheet: Source | undefined, config: So
   const given = [...names].sort((a, b) => classes.get(b[0])! - classes.get(a[0])!), lines = given.map(([value, name]) => variableOf(name) + ': ' + value + ';')
   // Tailwind 4 reads a name in @theme. In Tailwind 3 the name goes in the config and its value in a variable, so a new value from
   // Declar goes back to the stylesheet as every token's does
-  const homes: Change[] = [], block = config ? spotIn(sheet.text, s => s === ':root', /^@(layer(?!\s+base\b)|media)/) : spotIn(sheet.text, s => /^@theme(?:\s+(?:inline|static|default))*$/.test(s))
+  let named = config ? ':root' : '@theme'
+  const homes: Change[] = [], block = config ? spotIn(sheet.text, s => s === ':root', /^@(layer(?!\s+base\b)|media)/) : spotIn(sheet.text, s => /^@theme(?:\s+(?:inline|static|default))*$/.test(s) && !!(named = s))
   const inserts = block ? linesIn(block, lines) : [{ at: sheet.text.trimEnd().length, text: '\n\n' + (config ? ':root' : '@theme') + ' {\n' + lines.map(line => '  ' + line).join('\n') + '\n}' }]
   homes.push({ kind: 'code', id: sheet.path, value: { edits: cssEdits(sheet.text, inserts) } })
   if (config) {
@@ -75,7 +76,8 @@ export function sizeDraft(files: Source[], sheet: Source | undefined, config: So
   const tokens: Change[] = given.map(([value, name]) => { const [, n, unit] = /^([\d.]+)(px|rem)$/.exec(value)!; return { kind: 'token', id: tokenKey(variableOf(name)), value: { type: 'dimension', value: { value: Number(n), unit }, description: 'The text size ' + value + ', typed out in classes until now.' } as Token } })
   return { sizes: given.map(([value, name]) => ({ name: 'text-' + name, value, classes: classes.get(value)! })), changes: [...tokens, ...homes, ...swaps],
     named: given.map(([value, name]) => ({ from: 'text-[' + value + ']', to: 'text-' + name, variable: variableOf(name), value })),
-    left: [...typed.values()].reduce((a, b) => a + b, 0) - [...classes.values()].reduce((a, b) => a + b, 0) }
+    left: [...typed.values()].reduce((a, b) => a + b, 0) - [...classes.values()].reduce((a, b) => a + b, 0),
+    leftValues: [...typed].filter(([value, n]) => n > (classes.get(value) ?? 0)).length, block: named }
 }
 
 /** A cleanup's change with the text sizes put in: drafted on the files as its colors leave them, then written as one set of edits

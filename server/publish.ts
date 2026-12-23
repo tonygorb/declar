@@ -102,20 +102,21 @@ async function filesOf(repo: Repo, items: Proposal[], against?: string) {
       const tokens = Object.values(system.tokens).filter(token => token.type === 'color').length
       const modes = system.modes?.length ? system.modes : []
       what.set(systemFile, [...(what.get(systemFile) ?? []), 'version ' + versionOf(proposalsOf(repo)) + ': ' + plural(tokens, 'color') + (modes.length > 1 ? ' in ' + modes.join(' and ') : '')])
-      const roles = item.origin.roles.length, into = [...new Set((item.origin.merged ?? []).map(m => m.into))]
-      const names = new Set([...item.origin.roles.map(role => role.name), ...into.map(name => cssName(name).slice(2))])
+      // A cleanup checked in the app names other kinds of values too
+      const values = item.origin.values?.state === 'done' ? item.origin.values.names : [], roles = item.origin.roles.length + values.length, what1 = values.length ? 'value' : 'role', into = [...new Set((item.origin.merged ?? []).map(m => m.into))]
+      const names = new Set([...item.origin.roles.map(role => role.name), ...into.map(name => cssName(name).slice(2)), ...values.map(v => v.name.slice(v.name.indexOf('-') + 1))])
       for (const change of item.changes) {
         if (change.kind !== 'code') continue
         const edits = (change.value as { edits: { before: string; after: string }[] }).edits
-        if (change.id === item.origin.config) what.set(change.id, [...(what.get(change.id) ?? []), plural(roles, 'role') + ' under theme.extend.colors'])
+        if (change.id === item.origin.config) what.set(change.id, [...(what.get(change.id) ?? []), plural(roles, what1) + ' under ' + [...(item.origin.roles.length ? ['theme.extend.colors'] : []), ...(values.length ? ['theme.extend.fontSize'] : [])].join(' and ')])
         else if (/\.(css|scss|sass|less|pcss)$/.test(change.id)) {
           // Only the blocks it changes: with nothing named, a merge adds a Tailwind name alone
-          const blocks = blocksOf(item.origin, edits), own = blocks.filter(b => b !== '@theme inline'), theme = blocks.length > own.length
-          what.set(change.id, [...(what.get(change.id) ?? []), own.length ? (roles ? plural(roles, 'role') : plural(into.length, 'token')) + ' under ' + own.join(' and ') + (theme ? ', and in @theme inline' : '') : 'a Tailwind name in @theme inline'])
+          const blocks = blocksOf(item.origin, edits), own = values.length ? blocks : blocks.filter(b => b !== '@theme inline'), theme = blocks.length > own.length
+          what.set(change.id, [...(what.get(change.id) ?? []), own.length ? (roles ? plural(roles, what1) : plural(into.length, 'token')) + ' under ' + own.join(' and ') + (theme ? ', and in @theme inline' : '') : 'a Tailwind name in @theme inline'])
         } else {
           const swaps = [...names].reduce((n, name) => n + edits.reduce((m, edit) => m + (edit.after.match(new RegExp('-' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'g'))?.length ?? 0), 0), 0)
           classes.set(change.id, (classes.get(change.id) ?? 0) + swaps)
-          what.set(change.id, [...(what.get(change.id) ?? []), plural(swaps, 'class', 'classes') + ' read the roles'])
+          what.set(change.id, [...(what.get(change.id) ?? []), plural(swaps, 'class', 'classes') + (values.length ? ' read the tokens' : ' read the roles')])
         }
       }
       continue
@@ -602,7 +603,7 @@ export async function pullRequestState(repo: Repo) {
     // A colors change merged with nothing new on main (sc-std-published): say what main has now, and capture the app again
     // so the same message says whether anything moved (sc-std-preview-merged)
     const all = proposalsOf(repo), shipped = all.filter(item => item.published?.number === pending.number)
-    const roles = shipped.flatMap(item => item.origin?.kind === 'color-roles' ? item.origin.roles.map(role => role.name) : [])
+    const roles = shipped.flatMap(item => item.origin?.kind === 'color-roles' ? [...item.origin.roles.map(role => role.name), ...(item.origin.values?.state === 'done' ? item.origin.values.names.map(v => v.name) : [])] : [])
     if (!behind && roles.length) {
       const named = roles.length > 2 ? roles.slice(0, 2).join(', ') + ' and the other ' + plural(roles.length - 2, 'role') : roles.join(' and ')
       const said = text + ' ' + (pending.base ?? 'main') + ' has version ' + versionOf(all) + ', and your app reads ' + named + '.'

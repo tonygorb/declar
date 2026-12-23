@@ -43,7 +43,8 @@ export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string 
   // Tailwind sorts rules by name, so a renamed one may have moved. That is no change where nothing else on the element sets the same
   // thing, which the styles below show; that it is there, inside the same @media and with the same value, is asked here
   const there = new Set(is.map(r => r.key))
-  for (const rule of was) if (rule.named && !there.has(rule.key)) return 'rule gone or changed: ' + rule.key.slice(0, 300)
+  const gone = was.filter(rule => rule.named && !there.has(rule.key))
+  if (gone.length) return 'rule gone or changed: ' + gone[0].key.slice(0, 300) + ' (' + gone.length + ' of ' + was.filter(r => r.named).length + ' named, ' + is.filter(r => r.named).length + ' named after)'
   // Nothing may come with a name either, even where no element on this page shows it: a line height, a rule for hover
   const known = new Set(was.map(r => r.key)), extra = is.find(r => r.named && !known.has(r.key))
   if (extra) return 'rule added: ' + extra.key.slice(0, 300)
