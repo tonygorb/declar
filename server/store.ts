@@ -25,7 +25,10 @@ const digest = (data: string) => createHash('sha256').update(data).digest('hex')
 /** A system's revision: the same whether git wrote its lines with LF or CRLF */
 const revisionOf = (data: string) => digest(data.replace(/\r\n/g, '\n'))
 const serialize = (data: unknown) => JSON.stringify(data, null, 2) + '\n'
-export const gitSync = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000 }).trim()
+/** Installed packages are never the app's own files. An app without a .gitignore (6 of 69 public ones, 23 Dec) lists all of them,
+ *  past the output Node holds by default: Declar then saw no app at all */
+const ownFiles = (args: string[]) => !args.includes('ls-files') ? args : [...args, ...(args.includes('--') ? [] : ['--']), ':(exclude,glob)**/node_modules/**']
+export const gitSync = (cwd: string, ...args: string[]) => execFileSync('git', ownFiles(args), { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, maxBuffer: 64 * 1024 * 1024 }).trim()
 
 export function getRepo(path: string): Repo {
   let root: string

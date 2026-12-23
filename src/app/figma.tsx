@@ -4,7 +4,7 @@
 // work stage, and the import is one pending change with its questions; Apply writes the system through the proposal path.
 import { here } from '../../shared/platform.ts'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { modesOf, type Proposal, type Token } from '../../shared/system.ts'
+import { linesTouched, modesOf, type Proposal, type Token } from '../../shared/system.ts'
 import { howChanged } from '../../shared/reimport.ts'
 import { importCounts, importLine, statusOf, systemAt, versionOf as versionAt } from '../../shared/changes.ts'
 import { ago } from './pages.tsx'
@@ -206,7 +206,7 @@ function NameRows({ workspace, proposal, from, onChanged }: { workspace: Workspa
   const single = rows.filter(item => item.kind !== 'token')
   const groups = [...rows.filter(item => item.kind === 'token').reduce((map, item) => map.set(item.collection ?? '', [...(map.get(item.collection ?? '') ?? []), item]), new Map<string, NameRow[]>())]
   const edited = proposal.changes.filter(change => change.kind === 'code')
-  const lines = edited.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? change.value.edits.length : 0), 0)
+  const lines = edited.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? linesTouched(change.value.edits) : 0), 0)
   return <div className="sec" aria-busy={busy || undefined}>
     <div className="mvh"><span>{app} has</span><span>{from} has</span>
       {/* Applied, the pairs are read-only and Set all to goes (sc-figma-reimport-applied) */}
