@@ -70,12 +70,14 @@ try {
     await view.goto(url + '/#/p/' + id); await view.waitForTimeout(800); await talk()
     await view.locator('textarea').first().fill('Clean up my components.'); await view.keyboard.press('Enter')
     // Its first run is said first, and nothing runs until the person taps
-    await button('Check it in a copy').waitFor()
+    const run = view.locator('.qcard'); await run.waitFor()
+    expect((await run.innerText()).includes('I’ll run npm run build and npm run dev in a temporary copy. Your own files don’t change, and both stop when I’m done.'), at('the card names what it runs: ' + JSON.stringify(await run.innerText())))
     let [draft] = await parts()
     expect(draft?.title === 'Error message' && draft.origin.places.length === 3 && !draft.origin.proof, at('the first part is drafted, not checked: ' + JSON.stringify(draft?.title)))
     const refused = await post(url, '/api/workspace/' + id + '/decision', { id: draft.id, decision: 'apply' })
     expect(/hasn’t been checked/.test(refused.error ?? ''), at('an unchecked change can’t be applied: ' + JSON.stringify(refused.error)))
-    await button('Check it in a copy').click()
+    if (process.env.SHOTS) await view.screenshot({ path: join(process.env.SHOTS, 'parts-run-' + width + '.png') })
+    await run.getByRole('button', { name: /^Run them/ }).click()
     for (let i = 0; i < 120 && !(await parts())[0]?.origin.proof; i++) await new Promise(done => setTimeout(done, 1000))
     draft = (await parts())[0]
     expect(draft?.origin.proof?.built && draft.origin.proof.seen.length === 3, at('the copy was built and all 3 places were seen: ' + JSON.stringify(draft?.origin.proof)))

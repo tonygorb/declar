@@ -6,14 +6,20 @@ import { plural } from './model.ts'
 
 export const partOf = (proposal?: Pick<Proposal, 'origin'>) => proposal?.origin?.kind === 'part' ? proposal.origin : undefined
 /** The person's answer to its question, or their OK to check it in a copy of the app; sent as a message of theirs */
-export type PartAnswer = 'same' | 'separate' | 'check'
-export const partAnswers: Record<PartAnswer, string> = { same: 'Same thing', separate: 'Keep separate', check: 'Check it in a copy' }
+export type PartAnswer = 'same' | 'separate' | 'check' | /** and don't ask again for this project */ 'always' | 'later'
+export const partAnswers: Record<PartAnswer, string> = { same: 'Same thing', separate: 'Keep separate', check: 'Run them', always: 'Run them', later: 'Not now' }
 /** A next step that answers a component cleanup's change: part-same:<id>, part-separate:<id>, part-check:<id> */
 export const partStep = (action: string) => { const found = /^part-(same|separate|check):(.+)$/.exec(action); return found ? { answer: found[1] as PartAnswer, id: found[2] } : undefined }
 export const partQuestion = 'Are these the same thing?'
 export const partExplains = 'They look the same, but they don’t do the same thing. If they’re one thing, I’ll make them one component, and each keeps what it does now. If you’re not sure, keep them separate: nothing changes.'
 /** The question is still open: the change waits for Same thing or Keep separate */
 export const partAsks = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status === 'pending' && !!partOf(proposal)?.question
+
+/** Declar asks before it runs the app (D031): the card that names the commands is open */
+export const partRuns = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status === 'pending' ? partOf(proposal)?.runs : undefined
+
+/** What it says it will run, on the card and on the change's own page */
+export const runsLine = (runs: string) => 'To check that nothing breaks, I’ll run ' + runs + ' in a temporary copy. Your own files don’t change, and ' + (runs.includes(' and ') ? 'both stop' : 'it stops') + ' when I’m done.'
 
 /** Nothing left to ask, and not checked in the app yet: it can't be applied until it is */
 export const partUnchecked = (proposal?: Pick<Proposal, 'origin' | 'status'>) => proposal?.status === 'pending' && !!partOf(proposal) && !partOf(proposal)!.question && !partOf(proposal)!.proof

@@ -11,7 +11,7 @@ import { DiffCode } from './code-block.tsx'
 import { lineCount } from './diff-lines.ts'
 import { Icon } from './icons.tsx'
 import { plural } from './model.ts'
-import { checkedRows, kindTiles, linesLine, looksOf, partAnswers, partAsks, partExplains, partFiles, partLine, partOf, partQuestion, partUnchecked, placesLine, shortNames, undoneLine, type PartAnswer } from './part-words.ts'
+import { checkedRows, kindTiles, linesLine, looksOf, partAnswers, partAsks, partExplains, partFiles, partLine, partOf, partQuestion, partRuns, partUnchecked, runsLine, placesLine, shortNames, undoneLine, type PartAnswer } from './part-words.ts'
 import { cx, toast, useCompact } from './shell.tsx'
 
 /** What a part's page and its turn ask of the app: the answer, sent as the person's message, and Undo right after Apply */
@@ -83,7 +83,7 @@ function PartPage({ actions, ...page }: { actions: PartActions } & Omit<Componen
         <Stage halves={kindTiles(part).map(kind => ({ title: kind.what, sub: plural(kind.places, 'place'), foot: kind.does, shows: kind.picture ? <img src={picture(repo, kind.picture.before)} alt={kind.what} /> : <Words>{kind.says}</Words> }))} /></div>
       {why(partExplains)}{where}</>
     : <>
-      {unchecked && <div className="blk"><h2 className="s">Not checked in your app yet</h2></div>}
+      {unchecked && <div className="blk"><h2 className="s">Not checked in your app yet</h2>{partRuns(proposal) && <Words>{runsLine(partRuns(proposal)!)}</Words>}</div>}
       {part.proof && <NowAfter repo={repo} part={part} applied={applied} undone={undone} />}
       {why(undone ? undoneLine(files, !!proposal.published) : partLine(part, applied))}
       {!undone && part.proof && <div className="blk"><h2 className="s">What was checked</h2><CheckedRows part={part} /></div>}
@@ -93,7 +93,7 @@ function PartPage({ actions, ...page }: { actions: PartActions } & Omit<Componen
     before: proposal.status === 'pending' && !asks ? placesLine(part) : undefined,
     after: asks ? '1 question' : applied && !proposal.published ? 'not published yet' : undefined,
     acts: asks ? <><button className="d-btn" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'same')}>{partAnswers.same}</button><button className="d-btn primary" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'separate')}>{partAnswers.separate}</button></>
-      : unchecked ? <><button className="d-btn quiet" disabled={actions.busy} onClick={() => void page.onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'check')}>{partAnswers.check}</button></>
+      : unchecked ? <><button className="d-btn quiet" disabled={actions.busy} onClick={() => void page.onDecide('reject')}>Reject</button><button className="d-btn primary" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'check', 'Check it in a copy')}>Check it in a copy</button></>
       : undone && !proposal.published ? null : undefined,
     noApply: unchecked }} />
 }
@@ -106,6 +106,19 @@ export const PartOrChange = ({ parts, ...page }: { parts: PartActions } & Omit<C
 export const PartAsk = ({ proposal, actions, still }: { proposal: Proposal; actions: PartActions; /** It was asked before this turn */ still?: boolean }) => <>
   <div className="d-ans"><p className="q">{still ? 'Still open: ' : ''}{partQuestion}</p></div>
   <div className="d-next"><button className="d-btn primary" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'separate')}>{partAnswers.separate}</button><button className="d-btn on-window" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'same')}>{partAnswers.same}</button></div></>
+/** Before Declar runs the app (D031): the card of sc-adopt-permission, with this check's words */
+export function PartRun({ proposal, actions }: { proposal: Proposal; actions: PartActions }) {
+  const [remember, setRemember] = useState(false), runs = partRuns(proposal)!, label = runs.includes(' and ') ? 'Run them' : 'Run it'
+  return <div className="qcard">
+    <span className="cnt">Before I run your app</span>
+    <span className="q">{runsLine(runs)}</span>
+    <div className="opts">
+      <button className="opt on" disabled={actions.busy} onClick={() => actions.answer(proposal.id, remember ? 'always' : 'check', label)}>{label}<small>Recommended</small></button>
+      <button className="opt" disabled={actions.busy} onClick={() => actions.answer(proposal.id, 'later')}>Not now</button>
+    </div>
+    <label className={cx('chk', remember && 'on')}><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /><i />Don’t ask again for this project</label>
+  </div>
+}
 export function PartCard(props: ComponentProps<typeof ChangeCard>) {
   const { workspace, proposal, onReview, onReject, note } = props, part = partOf(proposal)!
   const compact = useCompact()

@@ -130,6 +130,22 @@ async function look(context: any, base: string, path: string, mode: string, size
 function holds(before: string[], after: string[]) { let i = 0; for (const rule of after) if (i < before.length && rule === before[i]) i++; return i === before.length }
 const sameImage = (a: string, b: string) => { const x = readPng(a), y = readPng(b); return !!x && !!y && x.width === y.width && x.height === y.height && !diffBox(x, y) }
 
+/** How the app is built and opened, from its own scripts; undefined when Declar can't run it: no packages, or a script that does more */
+function howItRuns(repo: Repo, root: string) {
+  const app: Repo = { ...repo, path: join(repo.path, root) }
+  if (!existsSync(join(app.path, 'node_modules')) && !existsSync(join(repo.path, 'node_modules'))) return undefined
+  let scripts: Record<string, string> = {}
+  try { scripts = (JSON.parse(readFileSync(join(app.path, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {} } catch { /* no package.json: no scripts */ }
+  const found = devScript(app), npm = which('npm') ? 'npm' : undefined
+  if (!found || found.storybook || !plainDev.test(found.line.trim()) || !plainHook(scripts, found.script)) return undefined
+  return { dev: npm ? { ...found, manager: npm } : found, npm, builds: !!npm && !!scripts.build && plainBuild.test(scripts.build.trim()) && plainHook(scripts, 'build') }
+}
+/** What Declar will run, as the person reads it before the first time (D031): "npm run build and npm run dev" */
+export function commandsFor(repo: Repo, ask: PartAsk) {
+  const how = canBox() ? howItRuns(repo, makePart(repo, ask).root) : undefined
+  return how && (how.builds ? how.npm + ' run build and ' : '') + how.dev.manager + ' run ' + how.dev.script
+}
+
 export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, step: Step = () => undefined): Promise<{ made: MadePart; proof: PartProof }> {
   const made = makePart(repo, ask)
   const id = randomUUID(), dir = join(dataPath, 'runtime', 'parts-' + id), home = join(dir + '-home'), walls = dir + '-box'
@@ -139,7 +155,8 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
   const stopped = () => { if (signal.aborted) throw new Error('Stopped') }
   try {
     mkdirSync(dir, { recursive: true }); mkdirSync(home, { recursive: true })
-    if (!existsSync(join(repo.path, made.root, 'node_modules')) && !existsSync(join(repo.path, 'node_modules'))) throw new Unproven('I couldn’t run your app')
+    const how = howItRuns(repo, made.root)
+    if (!how) throw new Unproven('I couldn’t run your app')
     step('Building a copy of your app')
     await copyApp(repo, dir)
     stopped()
@@ -154,17 +171,13 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     const shut = (port?: number) => box(join(walls, boxes++ + '.sb'), [realpathSync(dir), realpathSync(home)], [realpathSync(repo.path)], [door!.port, ...(port ? [port] : [])], next)
     const building = await shut()
     const put = (files: MadePart['files'], side: 'before' | 'after') => { for (const f of files) { const at = join(dir, f.path); if (side === 'before' && !f.before) rmSync(at, { force: true }); else { mkdirSync(dirname(at), { recursive: true }); writeFileSync(at, f[side]) } } }
-    let scripts: Record<string, string> = {}
-    try { scripts = (JSON.parse(readFileSync(join(copy.path, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {} } catch { /* no package.json: no scripts */ }
 
     // ---------- Its types, then its build, with the change in
     put(made.files, 'after')
     const proof: PartProof = { places: made.places.length, pages: [], modes: [], seen: [], pictures: [] }
     const tsc = [join(copy.path, 'node_modules/typescript/bin/tsc'), join(dir, 'node_modules/typescript/bin/tsc')].find(existsSync), config = ['tsconfig.app.json', 'tsconfig.json'].find(f => existsSync(join(copy.path, f)))
-    const npm = which('npm') ? 'npm' : undefined
-    const builds = !!npm && !!scripts.build && plainBuild.test(scripts.build.trim()) && plainHook(scripts, 'build')
     const types = () => run(process.execPath, [tsc!, '--noEmit', '-p', config!], copy.path, env, building, signal, 240000)
-    const [now0, built] = await Promise.all([tsc && config ? types() : undefined, builds ? run(npm!, ['run', 'build'], copy.path, { ...env, NODE_ENV: 'production' }, building, signal, 600000) : undefined])
+    const [now0, built] = await Promise.all([tsc && config ? types() : undefined, how.builds ? run(how.npm!, ['run', 'build'], copy.path, { ...env, NODE_ENV: 'production' }, building, signal, 600000) : undefined])
     stopped()
     if (built?.code) throw Object.assign(new Unproven('your app didn’t build'), { detail: built.output.slice(-3000) })
     if (built) proof.built = true
@@ -175,14 +188,11 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     } else if (now0) proof.typed = true
 
     // ---------- Its pages, before and after
-    const found = devScript(copy)
-    if (!found || found.storybook || !plainDev.test(found.line.trim()) || !plainHook(scripts, found.script)) throw new Unproven('I couldn’t run your app')
-    const dev = npm ? { ...found, manager: npm } : found
     step('Opening its pages')
     const shots = captureDir(dataPath, repo), temp = join(dir + '-home', 'shots')
     mkdirSync(shots, { recursive: true }); mkdirSync(temp, { recursive: true })
     const modes = repoFiles(repo, ['*.css', '*.scss', '*.tsx', '*.jsx']).some(f => /\.dark\b|prefers-color-scheme:\s*dark|\bdark:/.test(readFileSync(join(repo.path, f), 'utf8'))) ? ['Light', 'Dark'] : ['Light']
-    const start = async () => { try { const port = await freePort(); return await startApp(copy, dev, signal, 90000, { ...env, PORT: String(port) }, await shut(port)) } catch (error) { stopped(); throw Object.assign(new Unproven('I couldn’t run your app'), { detail: (error as Error & { output?: string }).output ?? (error as Error).message }) } }
+    const start = async () => { try { const port = await freePort(); return await startApp(copy, how.dev, signal, 90000, { ...env, PORT: String(port) }, await shut(port)) } catch (error) { stopped(); throw Object.assign(new Unproven('I couldn’t run your app'), { detail: (error as Error & { output?: string }).output ?? (error as Error).message }) } }
     instance = await browser(repo)
     const open = async (base: string) => {
       const context = await instance!.newContext({ deviceScaleFactor: 1, serviceWorkers: 'block' })

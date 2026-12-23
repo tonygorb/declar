@@ -15,6 +15,7 @@ process.env.FAKE_GH_DIR = join(root, 'gh')
 process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
 const store = await import('../server/store.ts')
 const { partsForAgent, draftPart, answerPart, followPart, decidedPart } = await import('../server/part-turn.ts')
+const { canBox } = await import('../server/box.ts')
 const { systemTool, ownOnly } = await import('../server/tools.ts')
 const { previewPublish, publish } = await import('../server/publish.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -23,7 +24,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd,
 const err = (text: string) => `<p role="alert" className="rounded bg-red-100 p-2 text-red-700">${text}</p>`, act = (text: string, on: string) => `<button type="button" className="rounded bg-red-600 px-3 text-white" onClick={${on}}>${text}</button>`
 const page = (name: string, body: string) => `export function ${name}({ save, remove }: any) {\n  return (\n    <main>\n      ${body}\n    </main>\n  )\n}\n`
 const files: Record<string, string> = {
-  'package.json': '{"dependencies":{"react":"19.0.0"}}',
+  'package.json': '{"scripts":{"dev":"vite","build":"vite build"},"dependencies":{"react":"19.0.0"}}', '.gitignore': 'node_modules\n',
   'src/components/card.tsx': page('Card', err('Card failed')), 'src/a.tsx': page('A', err('Wrong name') + '\n      ' + act('Sale', 'save')), 'src/b.tsx': page('B', err('Wrong mail') + '\n      ' + act('Buy', 'save')), 'src/c.tsx': page('C', act('Delete', 'remove'))
 }
 let n = 0
@@ -32,7 +33,7 @@ function app() {
   mkdirSync(remote); git(remote, 'init', '--bare', '-b', 'main'); git(root, 'clone', '-q', remote, path)
   git(path, 'config', 'user.name', 'Test user'); git(path, 'config', 'user.email', 'test@example.invalid'); git(path, 'checkout', '-q', '-b', 'main')
   for (const [file, text] of Object.entries(files)) { mkdirSync(join(path, file, '..'), { recursive: true }); writeFileSync(join(path, file), text) }
-  mkdirSync(join(path, '.declar')); writeFileSync(join(path, '.declar/system.json'), readFileSync(new URL('../.declar/system.json', import.meta.url)))
+  mkdirSync(join(path, 'node_modules')); mkdirSync(join(path, '.declar')); writeFileSync(join(path, '.declar/system.json'), readFileSync(new URL('../.declar/system.json', import.meta.url)))
   git(path, 'add', '.'); git(path, 'commit', '-qm', 'Initial'); git(path, 'push', '-q', 'origin', 'main')
   git(path, 'remote', 'set-url', 'origin', origin); git(path, 'config', 'url.' + remote + '.insteadOf', origin)
   return { repo: store.getRepo(path), path, remote }
@@ -99,11 +100,17 @@ test('what deletes is never one thing with what doesn’t, and an unsure group a
   assert.equal(partsForAgent(repo).groups.some(g => g.id === p.id), false, 'a group that waits isn’t offered twice')
   assert.match((await followPart(repo, asked.id, never, () => undefined)).text, /Are these the same thing\?$/)
   assert.throws(() => store.decideProposal(repo, asked.id, 'apply'), /Answer the question/)
-  // Same thing isn't the OK to run the app: that is asked first
-  assert.equal((await answerPart(repo, asked.id, 'same', never, () => undefined)).next![0].action, 'part-check:' + asked.id)
+  // Same thing isn't the OK to run the app: that is asked first, with the commands it runs, and nothing runs until then
+  await answerPart(repo, asked.id, 'same', never, () => assert.fail('nothing runs before the OK'))
+  if (canBox()) assert.equal((store.proposalsOf(repo).find(p => p.id === asked.id)!.origin as PartOrigin).runs, 'npm run build and npm run dev')
   assert.match((await answerPart(repo, asked.id, 'separate', never, () => undefined)).text, /^Kept separate/)
   assert.equal(store.proposalsOf(repo).length, 0)
   assert.equal(partsForAgent(repo).groups.some(g => g.id === p.id), false, 'and it isn’t asked about again')
+})
+test('Not now drops the change and nothing else, so it can be asked for again', async () => {
+  const { repo, path } = app(), draft = errors(repo)
+  assert.match((await answerPart(repo, draft.id, 'later', never, () => undefined)).text, /^Nothing was changed\. I can’t clean up a part without checking it first\.$/)
+  assert.equal(store.proposalsOf(repo).length, 0); assert.equal(git(path, 'status', '--porcelain'), ''); assert.ok(group(repo, 'p'))
 })
 test('a rejected component isn’t offered again', () => {
   const { repo } = app(), draft = errors(repo); prove(repo, draft.id)

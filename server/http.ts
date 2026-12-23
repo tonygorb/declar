@@ -395,8 +395,7 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           // A revert that waits already may have been revised since: it is reviewed, never applied unseen
           if (proposalsOf(repo).some(item => item.revertOf === id && item.status === 'pending')) throw new Error('The opposite change waits for your review already. Open it in Changes.')
           const next = decideProposal(repo, draftRevert(repo, id, 'Declar', true).id, 'apply'), item = next.proposals.find(item => item.id === id)!
-          const talk = threads(repo).find(thread => thread.id === (item.origin as PartOrigin).thread)
-          if (talk) saveThread(repo, { ...talk, messages: [...talk.messages.map(message => message.next ? { ...message, next: undefined } : message), { role: 'assistant', ...undonePart(repo, item) }] })
+          undonePart(repo, item)
           return json(res, next)
         }
         if (action === 'decision') {

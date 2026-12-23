@@ -56,7 +56,7 @@ const inputSchema = z.object({
   /** D124 (sc-clean-report): Declar's own turn after an import from code, the health report and the one cleanup change */
   cleanup: z.boolean().optional(),
   /** D146: the person's answer about a component change in this conversation, or their OK to open the app in a copy. No agent runs */
-  part: z.object({ id: z.uuid(), answer: z.enum(['same', 'separate', 'check']) }).optional(),
+  part: z.object({ id: z.uuid(), answer: z.enum(['same', 'separate', 'check', 'always', 'later']) }).optional(),
   /** The first run's references, as the person's message shows them (each with its kind's mark) */
   items: shownSchema.optional(),
   // Start from references: the first turn carries them (links are read here; images arrive measured by the browser)

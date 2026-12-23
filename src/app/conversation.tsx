@@ -11,8 +11,8 @@ import { referenceLinks } from './references.tsx'
 import { providerNames, seesImages } from '../../shared/workspace.ts'
 import type { ChatMessage, ComposerEvent, Connections, Provider, Reference, Shown, Thread, TurnStep, Workspace } from '../../shared/workspace.ts'
 import { ChangeCard as Card, changesApi } from './changes.tsx'
-import { PartAsk, PartCard, type PartActions } from './parts.tsx'
-import { partAsks, partStep, type PartAnswer } from './part-words.ts'
+import { PartAsk, PartCard, PartRun, type PartActions } from './parts.tsx'
+import { partAsks, partRuns, partStep, type PartAnswer } from './part-words.ts'
 import { importLine } from '../../shared/changes.ts'
 import { api } from '../api.ts'
 import { css, duration, sendsOnPick, showsNext, underPage, type RunEnd } from './model.ts'
@@ -262,8 +262,10 @@ export function Thread({ state, workspace, onReview, onReject, onUndo, extra, sh
   // under the latest turn instead, asked again when a later turn came after it (D108)
   const part = (message: ChatMessage, index: number) => {
     const asked = parts && !run && index === latest && !message.next?.some(step => partStep(step.action)) ? find([...messages.flatMap(m => m.proposals ?? [])].reverse().find(id => partAsks(find(id))) ?? '') : undefined
-    return <>{message.proposals?.map(id => { const item = find(id); return item?.origin?.kind === 'part' && !partAsks(item) && !messages.some((m, i) => i > index && m.proposals?.includes(id)) ? <PartCard key={id} workspace={workspace} proposal={item} shown={shown === id} note={cardNote(id, index)} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
-      {asked && parts && <PartAsk key={asked.id} proposal={asked} actions={parts} still={!message.proposals?.includes(asked.id)} />}</>
+    const runs = parts && !run && index === latest ? find([...messages.flatMap(m => m.proposals ?? [])].reverse().find(id => partRuns(find(id))) ?? '') : undefined
+    return <>{message.proposals?.map(id => { const item = find(id); return item?.origin?.kind === 'part' && !partAsks(item) && !partRuns(item) && !messages.some((m, i) => i > index && m.proposals?.includes(id)) ? <PartCard key={id} workspace={workspace} proposal={item} shown={shown === id} note={cardNote(id, index)} onReview={() => onReview(id)} onReject={() => onReject(id)} onUndo={() => onUndo?.(id)} /> : null })}
+      {asked && parts && <PartAsk key={asked.id} proposal={asked} actions={parts} still={!message.proposals?.includes(asked.id)} />}
+      {runs && parts && <PartRun key={runs.id} proposal={runs} actions={parts} />}</>
   }
   const rule = async (action: 'save' | 'dismiss' | 'undo', index: number) => {
     if (!thread) return

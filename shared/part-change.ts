@@ -13,6 +13,7 @@ export type PartOrigin = {
   places: PartPlace[]
   /** Its kinds, when the agent isn't sure they are one thing: the question on the page. The answer clears it */
   question?: { kinds: { /** "Button" */ what: string; places: number; /** "Opens sign-in" */ does: string }[] }
+  /** What Declar will run to check it, while it waits for the person's OK: "npm run build and npm run dev" */ runs?: string
   /** What was checked, in a copy of the app; a change without it can't be applied */ proof?: PartProof
 }
 export type PartProof = {

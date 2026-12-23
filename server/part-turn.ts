@@ -6,7 +6,10 @@ import type { ChatMessage, Repo } from '../shared/workspace.ts'
 import type { PartAsk, PartOrigin } from '../shared/part-change.ts'
 import type { Proposal } from '../shared/system.ts'
 import { destructive, keepParts, keptParts, makePart, readParts } from './parts.ts'
-import { proveInApp, Unproven } from './screen-proof.ts'
+import { commandsFor, proveInApp, Unproven } from './screen-proof.ts'
+import { importRun } from './adopt.ts'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { draftProposal, dropProposal, proposalsOf, setPartGate, updateProposal } from './store.ts'
 
 type Next = NonNullable<ChatMessage['next']>
@@ -20,6 +23,8 @@ export function openParts(repo: Repo) {
   const read = readParts(repo), taken = new Set(waiting(repo).flatMap(item => partOf(item)!.ask.looks.map(l => l.id)))
   return { ...read, groups: read.groups.filter(g => !taken.has(g.id)) }
 }
+/** "3 more parts are written out more than once." */
+const leftLine = (n: number) => count(n, 'more part') + (n === 1 ? ' is' : ' are') + ' written out more than once.'
 const hiddenLine = (n: number) => n ? ' ' + count(n, 'group') + (n === 1 ? ' is' : ' are') + ' on pages I couldn’t open, so I left ' + (n === 1 ? 'it' : 'them') + '.' : ''
 export function partsForAgent(repo: Repo) {
   const read = openParts(repo)
@@ -52,14 +57,16 @@ export function draftPart(repo: Repo, input: PartInput, author: string): Proposa
   return draftProposal(repo, { title: ask.title, rationale: 'All ' + n + ' become one component called ' + ask.name + (looks.length ? ', with ' + looks.length + ' looks: ' + looks.join(', ') : '') + '. Each keeps its own text, clicks and links. They are written out in ' + count(files, 'file') + ' now.', changes: made.changes }, author, undefined, origin)
 }
 
-/** Before the first run: the person knows Declar opens their app, and where (D031) */
-const tell = 'To check this, I’ll build and open your app in a temporary copy. Your own files don’t change.'
+/** The person said Declar may run this app without asking again: here, or on import (D031) */
+const trusted = (repo: Repo) => !!keptParts(repo).told || !!importRun(repo)?.trusted
+/** Its own settings are in a file the copy never gets */
+const settings = (repo: Repo) => ['.env', '.env.local', '.env.development', '.env.development.local', '.dev.vars'].some(file => existsSync(join(repo.path, file)))
 const check = (id: string, label: string): Next => [{ icon: 'check', label, action: 'part-check:' + id }]
 const about = (o: PartOrigin) => 'your ' + o.title.charAt(0).toLowerCase() + o.title.slice(1) + ': ' + count(o.places.length, 'copy').replace(/copy$/, 'copies') + ' in ' + count(new Set(o.places.map(p => p.file)).size, 'file') + '.'
 type Said = { text: string; next?: Next }
 
 /** After the agent's turn: Declar's own words for the change it drafted, and the check when nothing is left to ask */
-export async function followPart(repo: Repo, id: string, signal: AbortSignal, step: (text: string) => void, first = true): Promise<Said> {
+export async function followPart(repo: Repo, id: string, signal: AbortSignal, step: (text: string) => void, first = true, ok = false): Promise<Said> {
   const origin = partOf(proposalsOf(repo).find(item => item.id === id && item.status === 'pending'))
   if (!origin) return { text: 'This change is gone. Ask for the next part to go on.', next: [nextPart] }
   const groups = openParts(repo).groups.length + 1
@@ -70,7 +77,9 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
       next: [{ icon: 'copy', label: 'Keep separate', action: 'part-separate:' + id }, { icon: 'check', label: 'Same thing', action: 'part-same:' + id }] }
   }
   if (origin.proof) return { text: 'It’s checked and waits for your review.', next: [{ icon: 'eye', label: 'Review change', action: 'review:' + id }] }
-  if (!keptParts(repo).told) return { text: (intro ? intro + '\n\n' : '') + tell, next: check(id, 'Check it in a copy') }
+  const runs = ok || trusted(repo) ? undefined : commandsFor(repo, origin.ask)
+  // The conversation asks, with the card that names what runs
+  if (runs) { updateProposal(repo, id, item => ({ ...item, origin: { ...partOf(item)!, runs } })); return { text: intro || 'I’ll make them one component.' } }
   try {
     const { made, proof } = await proveInApp(repo, origin.ask, signal, step)
     updateProposal(repo, id, item => {
@@ -87,11 +96,11 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
     // When the app doesn't open, no part of it can be checked; any other reason is about this part, which isn't offered again
     if (!app && error instanceof Unproven) keepParts(repo, kept => ({ ...kept, left: [...new Set([...kept.left, ...origin.ask.looks.map(l => l.id)])] }))
     const reason = error instanceof Unproven ? why : 'the check didn’t finish: ' + why.replace(/\.$/, '')
-    return { text: intro + (intro ? '\n\n' : '') + 'I left these as they are, because ' + reason + '. Nothing was changed.' + (app ? ' The copy has none of your keys or sign-ins, and some apps don’t open without them.' : ''), ...(app || !openParts(repo).groups.length ? {} : { next: [nextPart] }) }
+    return { text: intro + (intro ? '\n\n' : '') + 'I left these as they are, because ' + reason + (app && settings(repo) ? ' without its own settings, and I don’t use those' : '') + '. Nothing was changed.', ...(app || !openParts(repo).groups.length ? {} : { next: [nextPart] }) }
   }
 }
 /** The person's answer, or their OK to open the app */
-export async function answerPart(repo: Repo, id: string, answer: 'same' | 'separate' | 'check', signal: AbortSignal, step: (text: string) => void): Promise<Said> {
+export async function answerPart(repo: Repo, id: string, answer: 'same' | 'separate' | 'check' | 'always' | 'later', signal: AbortSignal, step: (text: string) => void): Promise<Said> {
   const origin = partOf(proposalsOf(repo).find(item => item.id === id && item.status === 'pending'))
   if (!origin) throw new Error('This change was already reviewed or removed.')
   if (answer === 'separate') return separate(repo, id, origin)
@@ -100,14 +109,17 @@ export async function answerPart(repo: Repo, id: string, answer: 'same' | 'separ
     if (origin.places.some(destructive) && !origin.places.every(destructive)) return { ...separate(repo, id, origin), text: 'I kept them separate: some of these delete, end or reset something, and the others don’t. Nothing changed.' }
     updateProposal(repo, id, item => { const { question: _, ...o } = partOf(item)!; return { ...item, origin: o } })
   }
-  // Pressing Check it is the OK; answering the question isn't
-  if (answer === 'check') keepParts(repo, kept => ({ ...kept, told: true }))
-  return followPart(repo, id, signal, step, false)
+  if (answer === 'later') { dropProposal(repo, id); return { text: 'Nothing was changed. I can’t clean up a part without checking it first.' } }
+  // Run them is the OK; answering the question isn't
+  const ok = answer === 'check' || answer === 'always'
+  if (answer === 'always') keepParts(repo, kept => ({ ...kept, told: true }))
+  if (origin.runs && ok) updateProposal(repo, id, item => { const { runs: _, ...o } = partOf(item)!; return { ...item, origin: o } })
+  return followPart(repo, id, signal, step, false, ok)
 }
 function separate(repo: Repo, id: string, origin: PartOrigin): Said {
   keepParts(repo, kept => ({ ...kept, separate: [...new Set([...kept.separate, ...origin.ask.looks.map(l => l.id)])] }))
   dropProposal(repo, id)
-  return { text: 'Kept separate. Nothing changed, and I won’t ask about these again.', ...(openParts(repo).groups.length ? { next: [nextPart] } : {}) }
+  return { text: 'Kept separate. Nothing changed, and I won’t ask about these again.' + (openParts(repo).groups.length ? ' ' + leftLine(openParts(repo).groups.length) : ' That was the last one.'), ...(openParts(repo).groups.length ? { next: [nextPart] } : {}) }
 }
 
 /** After Apply or Reject, in the conversation: what happened, and the way to the next one */
@@ -115,16 +127,12 @@ export function decidedPart(repo: Repo, item: Proposal, decision: 'apply' | 'rej
   const origin = partOf(item)!
   if (decision === 'reject') keepParts(repo, kept => ({ ...kept, separate: [...new Set([...kept.separate, ...origin.ask.looks.map(l => l.id)])] }))
   const read = openParts(repo), more = read.groups.length
-  const last = more ? '' : ' That was the last one.' + (read.few ? ' ' + count(read.few, 'other') + (read.few === 1 ? ' is' : ' are') + ' written out only twice, so I left ' + (read.few === 1 ? 'it' : 'them') + '.' : '') + hiddenLine(read.hidden)
+  const last = more ? ' ' + leftLine(more) : ' That was the last one.' + (read.few ? ' ' + count(read.few, 'other') + (read.few === 1 ? ' is' : ' are') + ' written out only twice, so I left ' + (read.few === 1 ? 'it' : 'them') + '.' : '') + hiddenLine(read.hidden)
   return { text: (decision === 'reject' ? 'Rejected. Nothing changed.' : 'Applied in ' + count(origin.places.length, 'place') + ', in your app’s own files. Publishing opens a pull request.') + last, ...(more ? { next: [nextPart] } : {}) }
 }
 
-/** After Undo. Taken back is an answer too: it isn't offered again */
-export function undonePart(repo: Repo, item: Proposal): Said {
-  const origin = partOf(item)!
-  keepParts(repo, kept => ({ ...kept, separate: [...new Set([...kept.separate, ...origin.ask.looks.map(l => l.id)])] }))
-  return { text: 'Undone. Your ' + count(item.changes.length, 'file') + ' are back as they were.', ...(openParts(repo).groups.length ? { next: [nextPart] } : {}) }
-}
+/** Undo says nothing in the conversation (the change reads Reverted), and what was taken back isn't offered again */
+export const undonePart = (repo: Repo, item: Proposal) => keepParts(repo, kept => ({ ...kept, separate: [...new Set([...kept.separate, ...partOf(item)!.ask.looks.map(l => l.id)])] }))
 
 /** At Apply: what is written is what was checked, and the code is still what it was checked on */
 function assertProven(repo: Repo, item: Proposal) {

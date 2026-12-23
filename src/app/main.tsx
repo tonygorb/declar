@@ -21,7 +21,7 @@ import { readableAsk } from '../../shared/check.ts'
 import { addWhatFits, readImage, type Attached } from './composer-parts.tsx'
 import { allMerged, ChangesPage, changesApi, isPlainChange, useMergedCheck } from './changes.tsx'
 import { PartOrChange, type PartActions } from './parts.tsx'
-import { partAnswers, partAsks, partOf, partStep, type PartAnswer } from './part-words.ts'
+import { partAnswers, partAsks, partOf, partRuns, partStep, type PartAnswer } from './part-words.ts'
 import { PublishDialog } from './publish.tsx'
 import { FileImportProposal, ImportDialog, ImportRunThread, ImportWorking, fileImportApi, useFileImport } from './figma.tsx'
 import { FirstRun, Welcome, type Brought } from './firstrun.tsx'
@@ -524,7 +524,7 @@ function App() {
   const [ending, setEnding] = useState<'question' | 'failed'>()
   // Declar asked back with choices (sc-change-question): the composer takes a typed answer too
   const lastTurn = conversation.thread?.messages.at(-1)
-  const asksBack = !conversation.busy && lastTurn?.role === 'assistant' && (!!lastTurn.next?.some(step => step.action.startsWith('ask:')) || !!lastTurn.proposals?.some(id => partAsks(workspace?.proposals.find(item => item.id === id))))
+  const asksBack = !conversation.busy && lastTurn?.role === 'assistant' && (!!lastTurn.next?.some(step => step.action.startsWith('ask:')) || !!lastTurn.proposals?.some(id => { const item = workspace?.proposals.find(item => item.id === id); return partAsks(item) || partRuns(item) }))
   // Your first message with no agent picked (sc-blank-overview-agent-ask): it shows as yours, Declar asks which agent, and the
   // one you pick runs it (the blank turn's ways go once you have written, D108)
   const [agentAsk, setAgentAsk] = useState<{ repo: string; text: string; chips: string[]; images: NonNullable<Attached['image']>[] }>()
