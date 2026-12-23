@@ -212,6 +212,7 @@ function usage(sources: Source[]) {
   const read = (name: string) => { bump(name); for (const to of theme.get(name) ?? []) bump(to) }
   for (const { path, text } of sources) for (const m of (/\.css$/.test(path) ? text.replace(block, '') : text).matchAll(/var\(\s*(--[\w-]+)/g)) read(m[1])
   if (theme.size) {
+    // Plain .ts and .js files hold classes too, as Tailwind reads them: a color only `variants.ts` named was called unused (23 Dec)
     const spaced = ['p', 'px', 'py', 'pt', 'pr', 'pb', 'pl', 'ps', 'pe', 'm', 'mx', 'my', 'mt', 'mr', 'mb', 'ml', 'ms', 'me', 'gap', 'gap-x', 'gap-y', 'space-x', 'space-y', 'w', 'h', 'size', 'min-w', 'min-h', 'max-w', 'max-h', 'inset', 'inset-x', 'inset-y', 'top', 'right', 'bottom', 'left', 'start', 'end', 'translate-x', 'translate-y', 'basis', 'indent', 'scroll-m', 'scroll-mt', 'scroll-p', 'scroll-pt', 'border-spacing']
     const spaces: Record<string, string[]> = { color: ['bg', 'text', 'border', 'border-x', 'border-y', 'border-t', 'border-r', 'border-b', 'border-l', 'ring', 'ring-offset', 'outline', 'fill', 'stroke', 'from', 'via', 'to', 'divide', 'placeholder', 'decoration', 'accent', 'caret', 'shadow'], radius: ['rounded', 'rounded-t', 'rounded-r', 'rounded-b', 'rounded-l', 'rounded-tl', 'rounded-tr', 'rounded-bl', 'rounded-br'], shadow: ['shadow'], font: ['font'], text: ['text'],
       // The rest of what @theme can hold (tailwindcss.com/docs/theme): a value only classes read isn't unused (22 Dec)
@@ -221,7 +222,7 @@ function usage(sources: Source[]) {
     // text-lg reads its line height too (--text-lg--line-height)
     for (const name of theme.keys()) for (const [space, prefixes] of Object.entries(spaces)) if (name.startsWith('--' + space + '-')) for (const prefix of prefixes) { const cls = prefix + '-' + name.slice(space.length + 3).split('--')[0]; byClass.set(cls, [...(byClass.get(cls) ?? []), name]) }
     const step = new RegExp('^(' + spaced.join('|') + ')-[\\d.]+$')
-    for (const { path, text: raw } of sources) if (/\.(tsx|jsx|mdx|html|vue|svelte|astro|css)$/.test(path))
+    for (const { path, text: raw } of sources) if (/\.([cm]?[jt]sx?|mdx|html|vue|svelte|astro|css)$/.test(path))
       for (const word of (path.endsWith('.css') ? [...raw.matchAll(/@apply\s+([^;]+);/g)].map(m => m[1]).join(' ') : raw).split(/[\s"'`{}$(),;=<>]+/)) {
         const said = word.split(/:(?![^[]*\])/), cls = said.pop()!.replace(/^!/, '').replace(/\/\d+$/, '').replace(/^-/, '')
         for (const name of byClass.get(cls) ?? []) read(name)
