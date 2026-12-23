@@ -74,6 +74,9 @@ export type ComposerEvent =
   | { type: 'rule'; name: string; body: string }
 export type ProviderState = { state: 'ready' | 'unavailable' | 'signed-out'; account?: string; avatar?: string; off?: boolean }
 export type Connections = Record<Provider, ProviderState> & { github: ProviderState }
+/** An app's folder that Git doesn't keep yet, such as a downloaded zip: what to do, wherever the folder was chosen */
+export const noGitLine = (folder: string) => `${folder} isn’t set up with Git yet. In a terminal, run git init in that folder, then choose it again.`
+export const isNoGitLine = (message = '') => message.endsWith(noGitLine(''))
 export type Boot = { appRepo?: string; current: Repo; openError?: string; recent: Repo[]; profile: Profile; dataPath: string; version: string; onboarded?: boolean; favicons?: string }
 // What a project card needs: the repo, and a glimpse of its system in its own values.
 /** pending: how many changes wait for review, drafts included; latest: the newest of them, for Home's line (D095) */

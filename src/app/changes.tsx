@@ -6,7 +6,7 @@ import { DiffCode } from './code-block.tsx'
 import { Prose } from './reply.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { previewOf, type Look, changesLine, describe, failRange, stageOf, surfacesLine, statusOf, revertedBy, touches, placesOf, newModeOf, versionOf, failsContrast, textDiff, systemAt, type Row, type Stage } from '../../shared/changes.ts'
-import type { Change, Proposal, Token } from '../../shared/system.ts'
+import { linesTouched, type Change, type Proposal, type Token } from '../../shared/system.ts'
 import { blocksOf, holdsExact, listed, utility, type ColorRoles } from '../../shared/color-roles.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { draftedSystem, newTokens, sideOf, type SecondPick } from '../../shared/second.ts'
@@ -216,7 +216,7 @@ export function scaleOf(proposal: Proposal): Scale | undefined {
   const tokens = proposal.changes.filter(c => c.kind === 'token' && c.value).map(c => [c.id, c.value as Token] as [string, Token])
   const code = proposal.changes.filter(c => c.kind === 'code' && c.value)
   if (!tokens.length || !code.length || !tokens.every(([key, token]) => areaOf(key, token) === 'typography')) return undefined
-  return { tokens, files: code.length, lines: code.reduce((n, c) => n + (c.value as { edits: unknown[] }).edits.length, 0) }
+  return { tokens, files: code.length, lines: code.reduce((n, c) => n + linesTouched((c.value as { edits: { before: string; after: string }[] }).edits), 0) }
 }
 const dim = (token: Token) => { const v = token.value as unknown; return v && typeof v === 'object' && 'value' in v ? (v as { value: number; unit?: string }).value + ((v as { unit?: string }).unit ?? '') : String(v) }
 /** "24 tokens, 318 lines" */

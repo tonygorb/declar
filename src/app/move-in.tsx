@@ -4,7 +4,7 @@
 // pair whose name the code writes another way needs the agent, and is off until that rename can ship with every edit.
 import { DiffCode } from './code-block.tsx'
 import { useEffect, useState } from 'react'
-import type { Proposal } from '../../shared/system.ts'
+import { linesTouched, type Proposal } from '../../shared/system.ts'
 import type { Workspace } from '../../shared/workspace.ts'
 import { api } from '../api.ts'
 import { Icon } from './icons.tsx'
@@ -50,8 +50,13 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
   const edited = proposal.changes.filter(change => change.kind === 'code')
   const renamed = origin.pairs.filter(pair => pair.pick === 'use' && pair.app !== pair.incoming)
   const line = (proposal.status === 'pending' ? 'One change' : proposal.status === 'applied' ? 'Applied' : 'Rejected') + ' · ' + plural(origin.pairs.length, 'pair') + (renamed.length ? ' · ' + renamed.length + ' renamed' : '') + ' · ' + origin.added.length + ' added · nothing deleted'
+  // Apply with every row on Keep leaves the app looking as it did: said here, before Apply, not found out after (23 Dec)
+  const kept = origin.pairs.filter(pair => pair.pick === 'keep').length
+  const keeps = !pending || !kept ? '' : kept === origin.pairs.length ? app + ' keeps its own value in ' + (kept === 1 ? 'the pair' : 'every pair') + ' below. Pick “Use ' + from + '’s” where you want the new one.' : app + ' keeps its own value in ' + kept + ' of ' + origin.pairs.length + ' pairs.'
+  // The added tokens' lines are in the stylesheet's edits too, so the section says which it holds
+  const adds = edited.some(change => change.kind === 'code' && change.value?.edits.some(edit => !edit.before || edit.after.split('\n').length > edit.before.split('\n').length))
   const [file, setFile] = useState<string>()
-  const lineCount = edited.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? change.value.edits.length : 0), 0)
+  const lineCount = edited.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? linesTouched(change.value.edits) : 0), 0)
   const linesOf = (edits: { line: number }[]) => { const n = edits.map(edit => edit.line); return (n.length === 1 ? 'line ' : 'lines ') + (n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]) }
   const side = (look: { text: string; swatch?: string }, name: string) => <span className="mvc">{look.swatch && <i className="mv-sw" style={{ background: look.swatch }} />}<b>{name}</b><small>{look.text}</small></span>
   const undo = proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert ? () => { setReverting(true); void onRevert().finally(() => setReverting(false)) } : undefined
@@ -60,7 +65,7 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
   return <>
     {/* Design answer (D077 undrawn states): the import note is one quiet line under the header's summary */}
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: workspace.repo.id, area: 'changes' }) }}
-      line={<>{line}{origin.imported && <span className="mvimp">Imported {origin.imported} first, in this change.</span>}</>}
+      line={<>{line}{origin.imported && <span className="mvimp">Imported {origin.imported} first, in this change.</span>}{keeps && <span className="mvimp">{keeps}</span>}</>}
       acts={decideActs} />
     <div className="body" aria-busy={busy || undefined}>
       {origin.roles === 'running' && <div className="d-status-line" role="status" aria-live="polite"><span className="shine">Pairing by use</span></div>}
@@ -93,7 +98,7 @@ export function MoveInChange({ workspace, proposal, agentReady, onDecide, onChan
         })}
         {origin.roles === 'skipped' && !agentReady && <p className="mvy mvlast">Pairs by use need an agent</p>}</>}
       {error && <p className="d-err">{error}</p>}
-      {edited.length > 0 && <div className="mvsec"><h3>Renamed in the code<small>{(renamed.length === 1 ? renamed[0].app + ' becomes ' + renamed[0].incoming : plural(renamed.length, 'token') + ' renamed') + ' · ' + plural(lineCount, 'line') + ' in ' + plural(edited.length, 'file')}</small></h3>
+      {edited.length > 0 && <div className="mvsec"><h3>{!renamed.length ? 'Added to the code' : adds ? 'Changed in the code' : 'Renamed in the code'}<small>{(renamed.length === 1 ? renamed[0].app + ' becomes ' + renamed[0].incoming + ' · ' : renamed.length ? plural(renamed.length, 'token') + ' renamed · ' : '') + plural(lineCount, 'line') + ' in ' + plural(edited.length, 'file')}</small></h3>
         <div className="pfl">{edited.map(change => {
           const edits = change.kind === 'code' && change.value ? change.value.edits : [], on = file === change.id
           return <div className="pfw" key={change.id}><div className="pf tap" onClick={() => setFile(on ? undefined : change.id)}><span className="pi"><Icon name={/\.(css|scss|less)$/.test(change.id) ? 'file-css' : 'file-code'} size={14} /></span><b>{change.id}</b><small>{linesOf(edits)}</small>

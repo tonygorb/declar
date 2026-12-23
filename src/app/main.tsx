@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import './fonts.css'
 import { modesOf, writeCss } from '../../shared/system.ts'
 import { declarSystem } from '../../shared/declar-system.ts'
-import { blankTurn, defaultProfile, providerNames, providers, type Boot, type ChatMessage, type Connections, type MarkName, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type TurnNext, type Workspace } from '../../shared/workspace.ts'
+import { blankTurn, defaultProfile, isNoGitLine, providerNames, providers, type Boot, type ChatMessage, type Connections, type MarkName, type Profile, type Project, type Provider, type Reference, type Repo, type Shown, type TurnNext, type Workspace } from '../../shared/workspace.ts'
 import { api, isExample, isPublic, readRepos } from '../api.ts'
 import { AgentDraft, ConnectDialog } from './agents.tsx'
 import { ConnectApp, homeLine } from './connect-app.tsx'
@@ -659,7 +659,7 @@ function App() {
   if (!isPublic && route.page !== 'welcome' && route.page !== 'first' && (!boot || !boot.onboarded)) screen = null
   else if (route.page === 'welcome') screen = <Welcome onStart={() => go({ page: 'first', step: 1 })} />
   // The first run waits for Boot: its questions are skipped by what the saved profile already answers
-  else if (route.page === 'first') screen = !boot ? <div className="ob" /> : <FirstRun current={boot.current} onRecheck={loadConnections} connections={connections} provider={profile.provider} onProvider={setProvider} at={route.step}
+  else if (route.page === 'first') screen = !boot ? <div className="ob" /> : <FirstRun current={boot.current} noGit={isNoGitLine(boot.openError) ? boot.openError : undefined} onRecheck={loadConnections} connections={connections} provider={profile.provider} onProvider={setProvider} at={route.step}
     you={profile.name} onName={name => saveProfile({ ...profile, name })}
     go={(step, replace) => { const to = href({ page: 'first', step }); if (replace) history.replaceState(null, '', to); else location.hash = to; if (replace) dispatchEvent(new HashChangeEvent('hashchange')) }}
     noAgent={profile.noAgent} onSkipAgent={() => saveProfile({ ...profile, noAgent: true })} onEnd={endFirst}

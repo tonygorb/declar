@@ -3,7 +3,7 @@
 // the system it changes; nothing is invented. Revert is built here too: the opposite change, reviewed like any other.
 import { here } from './platform.ts'
 import { contrastPairs, ratioText, roleOf, type Pair } from './contrast.ts'
-import { applyChanges, modesOf, resolveToken, tokenValue, valueIn, type Change, type Proposal, type System, type Token } from './system.ts'
+import { applyChanges, linesTouched, modesOf, resolveToken, tokenValue, valueIn, type Change, type Proposal, type System, type Token } from './system.ts'
 import { isAlias, valueText } from './tokens.ts'
 import { areaOf } from './check.ts'
 import { fontKey, type FontSource } from './edits.ts'
@@ -205,7 +205,7 @@ export function touches(proposal: Pick<Proposal, 'changes'> & { rationale?: stri
   const n = (kind: Change['kind']) => proposal.changes.filter(change => change.kind === kind).length
   const places = proposal.rationale !== undefined ? placesOf(proposal as Pick<Proposal, 'changes' | 'rationale'>) : undefined
   if (places !== undefined) return plural(n('token'), 'token') + ', ' + plural(places, 'place')
-  const lines = proposal.changes.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? change.value.edits.length : 0), 0)
+  const lines = proposal.changes.reduce((sum, change) => sum + (change.kind === 'code' && change.value ? linesTouched(change.value.edits) : 0), 0)
   // An import (a mode list or values kept as written come with it): the same count its card and message give, in founder words
   // The revert of an import removes what it brought: say how many go, not "0 tokens" over a list of them (journey sims round 3, Rae)
   const removed = proposal.changes.filter(change => change.kind === 'token' && !change.value).length

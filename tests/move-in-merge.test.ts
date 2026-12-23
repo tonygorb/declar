@@ -211,3 +211,13 @@ test('an app that follows the system setting gets the Dark values there; a Windo
   assert.match(now.replace(/\r/g, ''), /  --leaf: #00aa00;\n}[\s\S]*@media \(prefers-color-scheme: dark\) \{\n  :root \{\n    --leaf: #00ff00;\n  }\n}/)
   assert.ok(!/[^\r]\n/.test(now), 'every line still ends as it did')
 })
+// A starter system moved into a new Lovable app was refused whole: its lines go in at one place, and one edit held 4,000 characters (23 Dec)
+test('a large system moves in whole, and Revert puts the stylesheet back', () => {
+  const was = ':root {\n  --ink: #1D211F;\n}\n', repo = app('large', was)
+  const many = Object.fromEntries(Array.from({ length: 400 }, (_, i) => ['shade.long-token-name-' + i, color('#' + (0x100000 + i * 97).toString(16))]))
+  const p = merge.draftMoveIn(repo, one(many, ['Light']), 'my-system', { path: '/x/my-system' })
+  store.decideProposal(repo, p.id, 'apply')
+  assert.equal(css(repo).match(/--shade-long-token-name-/g)?.length, 400)
+  store.decideProposal(repo, store.draftRevert(repo, p.id, 'Declar').id, 'apply')
+  assert.equal(css(repo), was)
+})
