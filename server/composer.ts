@@ -20,9 +20,9 @@ const draftNexts = [{ icon: 'check', label: 'Apply', action: 'apply' }, { icon: 
 import { applyChanges, resolveToken, exportSystem, searchSystem, section, tidyDraft, type EntryKind, type ReferenceColors } from '../shared/system.ts'
 import { toOklch, toRgb } from '../shared/color.ts'
 import { draftContrastNote, revisionContrastNote } from '../shared/check-run.ts'
-import { providers, seesImages, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Reference, type Repo, type Thread, type TurnStep } from '../shared/workspace.ts'
+import { providers, seesImages, type ChatMessage, type ComposerEvent, type Connections, type Provider, type ProviderState, type Reference, type Repo, type Thread, type TurnStep, providerNames } from '../shared/workspace.ts'
 import { pagesOf } from './pdf.ts'
-import { standardOf } from './standard.ts'
+import { namesStuck, standardOf } from './standard.ts'
 import { dataPath, decideProposal, foldIntoDraft, getSettings, noteReason, dropProposal, proposalsOf, readSystem, updateProposal, saveThread, threads } from './store.ts'
 import { fixDraftContrast, shareDraftValues } from '../shared/check.ts'
 import { previewOf } from '../shared/changes.ts'
@@ -629,7 +629,7 @@ export const exitLine = (agent: string, code: number) => agent + ' stopped with 
 const cleanupBrief = 'The person just imported this app\u2019s styles. Clean it up: call read_hand_written, and read_code_only with part Color, then make_cleanup once. '
   + 'Then reply with a short report, in these lines: "Read <app>." and one sentence on how its colors are written; '
   + '**Colors.** how many tokens, how many more Tailwind colors the classes add and how often they are used, and how many of the app\u2019s own colors are typed out by hand in classes, naming one by its hex only when there are one or two; '
-  + 'one line on the colors that are content, left alone; and last, "I drafted one change to clean it up: the same colors, now with names. I didn\u2019t build your app or compare its screens." Use only the numbers the tools gave, and for how many places are named, classesNamed from make_cleanup. Write short sentences for someone who doesn\u2019t code: no lists, no code words and nothing after the last line, because the change page lists every color. '
+  + 'one line on the colors left alone: how many are content, and how many do more than one job in the app; and last, "I drafted one change to clean it up: the same colors, now with names. I didn\u2019t build your app or compare its screens." Use only the numbers the tools gave, and for how many places are named, classesNamed from make_cleanup. Write short sentences for someone who doesn\u2019t code: no lists, no code words and nothing after the last line, because the change page lists every color. '
   + 'When make_cleanup refuses because nothing can be named, draft nothing else and end with that reason instead.'
 export async function compose(repo: Repo, body: unknown, emit: Emit, disconnected: AbortSignal, brief?: string) {
   const input = inputSchema.parse(body)
@@ -932,6 +932,16 @@ export async function compose(repo: Repo, body: unknown, emit: Emit, disconnecte
       const said = await followPart(repo, part, checking(), (text, done) => { if (done) logStep({ label: text }); else emit({ type: 'activity', text }) }, !thread.messages.some(message => message.proposals?.length && message.role === 'assistant' && /written out more than once/.test(message.text)) ? 'first' : 'next')
       settlePart(said, part)
       return
+    }
+    // sc-clean-fix: the color names have nowhere safe to go. The reply is the reason, then a request the person can hand to their own
+    // agent, whatever words this one used
+    if (!answer.proposals.length && !answer.error && (cleanup || /\bclean/i.test(input.text) && /colou?rs?\b/i.test(input.text) || /color names[^]*Nothing was changed/.test(answer.text))) {
+      const stuck = namesStuck(repo)
+      if (stuck?.three) {
+        answer.text = stuck.why + '\n\n' + (stuck.request ? providerNames[thread.provider] + ' may be able to fix this in your code. Copy the request, paste it there, then check again.' : 'There’s no safe quick fix for this one, so your colors stay as they are.')
+        if (stuck.request) answer.next = [{ icon: 'copy', label: 'Copy request', action: 'copy:' + stuck.request }, { icon: 'arrows-clockwise', label: 'Check again', action: 'clean-colors' }]
+        return
+      }
     }
     // D067: a closing choice becomes next-step buttons, the recommended one first; the options line leaves the text
     const choice = closingChoice(answer.text)

@@ -13,6 +13,7 @@ const store = await import('../server/store.ts')
 const { codeSystem } = await import('../server/adopt.ts')
 const { systemTool } = await import('../server/tools.ts')
 const { namesBlocked, writesByHand } = await import('../server/standard.ts')
+const { configBlocked } = await import('../server/tailwind-colors.ts')
 const { sameColor } = await import('../shared/color-roles.ts')
 const { classSwapper, order3 } = await import('../server/class-colors.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -198,4 +199,73 @@ test('once applied, the name is a token like any other: its new value goes on it
     store.decideProposal(repo, store.draftRevert(repo, first, 'Declar').id, 'apply')
     same()
   }
+})
+
+const blues = (n: number) => 'export default () => <main>\n' + '  <i className="bg-blue-600 p-2 hover:bg-blue-600/50 dark:text-blue-600" />\n'.repeat(n) + '</main>\n'
+const names = (repo: ReturnType<typeof app>['repo'], colors: object[]) => systemTool(repo, 'make_cleanup', { colors }, own) as { id: string; roles: number; classesNamed: number; tailwindColorsLeft: number; stillTyped?: { value: string; places: string[] }[] }
+test('Tailwind 3: one of Tailwind’s own colors gets a role name, its old token leaves with its last class, and Revert brings both back', () => {
+  for (const [name, config, css, id] of [['palette', plain, start, 'color.brand'], ['palette-vars', shadcn, layered, 'brand']] as const) {
+    const { repo, read, same } = app(name, config, css, blues(4))
+    const was = structuredClone(tokens(repo))
+    assert.ok(was['color.blue-600'])
+    const list = systemTool(repo, 'read_code_only', { part: 'Color' }, own) as { groups: { values: { key: string; uses: number }[] }[] }
+    assert.deepEqual(list.groups[0].values.map(v => [v.key, v.uses]), [['blue-600', 12]])
+    const made = names(repo, [{ value: 'blue-600', name: 'brand' }])
+    assert.deepEqual([made.roles, made.classesNamed, made.tailwindColorsLeft, made.stillTyped], [1, 12, 0, undefined])
+    store.decideProposal(repo, made.id, 'apply')
+    assert.equal(read('src/App.tsx'), blues(4).replaceAll('blue-600', 'brand'))
+    assert.match(read('tailwind.config.js'), id === 'brand' ? /brand: 'rgb\(var\(--brand\) \/ <alpha-value>\)'/ : /brand: '#2563EB'/i)
+    if (id === 'brand') assert.equal(read('src/index.css').match(/--brand: 37 99 235;/g)?.length, 2)
+    assert.ok(tokens(repo)[id])
+    assert.equal(tokens(repo)['color.blue-600'], undefined)
+    assert.equal((store.proposalsOf(repo).find(p => p.id === made.id)!.writeBack ?? []).length, 0)
+    store.decideProposal(repo, store.draftRevert(repo, made.id, 'Declar').id, 'apply')
+    same()
+    assert.deepEqual(tokens(repo), was)
+  }
+})
+test('Tailwind 3: a file that is kept keeps the color, and so does its token', () => {
+  const { repo, read } = app('palette-keep', plain, start, blues(4), { 'src/Chart.tsx': blues(1) })
+  const made = names(repo, [{ value: 'blue-600', name: 'brand', keep: ['src/Chart.tsx'] }])
+  assert.deepEqual([made.classesNamed, made.stillTyped], [12, undefined])
+  store.decideProposal(repo, made.id, 'apply')
+  assert.equal(read('src/Chart.tsx'), blues(1))
+  assert.ok(tokens(repo)['color.blue-600'] && tokens(repo)['color.brand'])
+})
+test('Tailwind 3: a revised cleanup that names another color puts the first one’s token back in the system', () => {
+  const { repo } = app('palette-revise', plain, start, blues(3) + blues(3).replaceAll('blue-600', 'red-500'))
+  const made = names(repo, [{ value: 'blue-600', name: 'brand' }])
+  systemTool(repo, 'make_cleanup', { colors: [{ value: 'red-500', name: 'danger' }], id: made.id }, own)
+  store.decideProposal(repo, made.id, 'apply')
+  assert.deepEqual(['color.blue-600', 'color.red-500', 'color.brand', 'color.danger'].map(id => !!tokens(repo)[id]), [true, false, false, true])
+})
+test('a color used beside another keeps its name there and the place is told; one the config or a theme() reads keeps its token', () => {
+  const text = blues(4) + 'export const B = () => <i className="bg-blue-600 bg-blue-700" />\n'
+  const { repo } = app('palette-still', plain, start, text)
+  assert.deepEqual(names(repo, [{ value: 'blue-600', name: 'brand' }]).stillTyped, [{ value: 'blue-600', places: ['src/App.tsx:7'] }])
+  const themed = app('palette-theme', plain, start + '.a { color: theme(\'colors.blue.600\'); }\n', blues(4)).repo
+  store.decideProposal(themed, names(themed, [{ value: 'blue-600', name: 'brand' }]).id, 'apply')
+  assert.ok(tokens(themed)['color.blue-600'])
+})
+test('each reason an agent can fix comes with a request that names the real files; a prefix has none', () => {
+  const ask = (...configs: [string, string][]) => configBlocked(configs.map(([path, text]) => ({ path, text })))?.request
+  assert.match(ask()!, /^This app uses Tailwind 3 but has no Tailwind config file\. Find where/)
+  assert.match(ask(['tailwind.config.js', plain], ['old/tailwind.config.js', plain])!, /: tailwind\.config\.js and old\/tailwind\.config\.js\. Find out which one the app builds with\. If nothing uses the other one, delete it\. If both are used, change nothing/)
+  assert.match(ask(['a.ts', plain.replace('extend: {}', 'extend: { colors: () => ({}) }')])!, /^In a\.ts, code works out some of the settings/)
+  assert.match(ask(['a.ts', plain.replace('  plugins', "  presets: [require('./p')],\n  plugins")])!, /^a\.ts brings in settings from another file/)
+  assert.match(ask(['a.ts', plain.replace('extend: {}', "textColor: { ink: '#111' }")])!, /^In a\.ts, move textColor from theme to theme\.extend, so text classes/)
+  const prefix = configBlocked([{ path: 'a.ts', text: plain.replace('  theme', "  prefix: 'tw-',\n  theme") }])!
+  assert.match(prefix.why, /puts a prefix on every class/); assert.equal(prefix.request, undefined)
+  assert.equal(configBlocked([{ path: 'a.ts', text: plain }]), undefined)
+})
+test('white and black never start the offer', () => {
+  assert.equal(writesByHand(app('offer-white', plain, start, blues(5).replaceAll('blue-600', 'white')).repo), false)
+})
+test('one of Tailwind’s own colors starts the cleanup offer from 10 uses, on Tailwind 3', () => {
+  assert.deepEqual([3, 4].map(n => writesByHand(app('offer-' + n, plain, start, blues(n)).repo)), [false, true])
+})
+test('shadcn’s [class*=\'size-\'] beside a color doesn’t keep it typed; a selector that asks for the color does', () => {
+  const text = page.replace('p-2', "p-2 [&_svg:not([class*='size-'])]:size-4")
+  assert.ok(clean(app('looks', plain, start, text).repo))
+  assert.throws(() => clean(app('looked', plain, start, text, { 'src/find.ts': 'export const all = \'[class*="bg-[#9BDF26]"]\'\n' }).repo), /looks for the class/)
 })

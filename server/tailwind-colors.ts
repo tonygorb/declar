@@ -172,7 +172,7 @@ function readConfig(text: string): Read | undefined {
 const stops = /[\s"'`{}$(),;=<>]+/
 const colorClass = /^(?:bg|text|border(?:-[xytrblse])?|ring(?:-offset)?|outline|fill|stroke|from|via|to|divide|placeholder|decoration|accent|caret|shadow)-([a-z]+(?:-\d{2,3})?)$/
 /** Tailwind's own names (blue-600, white) the app's classes and @apply lines use */
-function usedNames(files: { path: string; text: string }[]) {
+export function usedNames(files: { path: string; text: string }[]) {
   const names = new Set<string>()
   for (const { path, text } of files) {
     const said = /\.(css|scss)$/.test(path) ? [...text.matchAll(/@apply\s+([^;}]+)/g)].map(m => m[1]).join(' ') : text
@@ -358,19 +358,30 @@ export function configBack(file: { path: string; text: string }, changes: Change
   return { edits, rows: next.map(({ id, color, value }) => ({ line: lineOf(color, value), variable: color.name, token: id, mode: modes[0] ?? 'Default', now: color.value, after: value })) }
 }
 const ownLists = ['backgroundColor', 'textColor', 'borderColor', 'ringColor', 'ringOffsetColor', 'outlineColor', 'divideColor', 'placeholderColor', 'gradientColorStops', 'textDecorationColor', 'accentColor', 'caretColor', 'boxShadowColor', 'fill', 'stroke']
-/** Why no name can be added to the app's config, in words for the person, or undefined */
-export function configClosed(configs: { path: string; text: string }[]) {
-  if (!configs.length) return 'This app uses Tailwind 3 but has no Tailwind config file, so there is nowhere to add the color names. Nothing was changed.'
-  if (configs.length > 1) return 'This app has ' + configs.length + ' Tailwind config files, and Declar can’t tell which one to add the color names to. Nothing was changed.'
-  const read = readConfig(configs[0].text)
+/** Why no name can be added to the app's config, in words for the person, and what their own agent can be asked to do about it (approved
+ *  23 Dec, each tried with a real agent). None is safe for a prefix */
+export function configBlocked(configs: { path: string; text: string }[]): { why: string; request?: string } | undefined {
+  const same = ' Keep the app looking the same: build it before and after, and check that the built CSS is the same. If you can’t keep it the same, put everything back and tell me why. Change nothing else.'
+  if (!configs.length) return { why: 'This app uses Tailwind 3 but has no Tailwind config file, so there is nowhere to add the color names. Nothing was changed.',
+    request: 'This app uses Tailwind 3 but has no Tailwind config file. Find where its Tailwind settings are now, and move them as they are into tailwind.config.js next to package.json, as one plain object.' + same }
+  if (configs.length > 1) return { why: 'This app has ' + configs.length + ' Tailwind config files, and Declar can’t tell which one to add the color names to. Nothing was changed.',
+    request: 'This app has ' + configs.length + ' Tailwind config files: ' + list(configs.map(config => config.path)) + '. Find out which one the app builds with. '
+      + (configs.length === 2 ? 'If nothing uses the other one, delete it. If both are used' : 'If nothing uses the others, delete them. If more than one is used') + ', change nothing and tell me which part uses each.' + same }
+  const { path, text } = configs[0], read = readConfig(text)
   // theme.textColor stands in for the colors text classes read, so text-brand would name nothing
-  const theme = objectAt(configObject(configs[0].text)?.root, 'theme'), list = ownLists.find(name => prop(theme, name))
-  if (list && read?.unknown !== 'file') return 'Declar can’t add color names to ' + configs[0].path + ', because it has a separate list of ' + (list === 'gradientColorStops' ? 'gradient' : list.replace(/Color$/, '').replace(/[A-Z]/g, c => ' ' + c.toLowerCase())) + ' colors (' + list + '), so some classes couldn’t use the new names. Nothing was changed.'
-  if (read && prefixed(configObject(configs[0].text)?.root)) return 'Declar can’t safely add color names to ' + configs[0].path + ', because it puts a prefix on every class. Nothing was changed.'
+  const theme = objectAt(configObject(text)?.root, 'theme'), own = ownLists.find(name => prop(theme, name))
+  if (own && read?.unknown !== 'file') {
+    const kind = own === 'gradientColorStops' ? 'gradient' : own.replace(/Color$/, '').replace(/[A-Z]/g, c => ' ' + c.toLowerCase())
+    return { why: 'Declar can’t add color names to ' + path + ', because it has a separate list of ' + kind + ' colors (' + own + '), so some classes couldn’t use the new names. Nothing was changed.',
+      request: 'In ' + path + ', move ' + own + ' from theme to theme.extend, so ' + kind + ' classes can use the app’s other colors too.' + same }
+  }
+  if (read && prefixed(configObject(text)?.root)) return { why: 'Declar can’t safely add color names to ' + path + ', because it puts a prefix on every class. Nothing was changed.' }
   // colors: () => ({ … }) types them out in this file, inside a function
-  const made = [prop(configObject(configs[0].text)?.root, 'theme'), prop(theme, 'colors'), prop(theme, 'extend'), prop(objectAt(theme, 'extend'), 'colors')].some(item => /Function|^Call/.test(dig(item?.value)?.type ?? ''))
-  return !read || made ? 'Declar can’t add color names to ' + configs[0].path + ', because code that Declar doesn’t run puts the file together. Nothing was changed.'
-    : read.unknown === 'file' ? 'Declar can’t safely add color names to ' + configs[0].path + ', because it brings in settings from another file. Nothing was changed.' : undefined
+  const made = [prop(configObject(text)?.root, 'theme'), prop(theme, 'colors'), prop(theme, 'extend'), prop(objectAt(theme, 'extend'), 'colors')].some(item => /Function|^Call/.test(dig(item?.value)?.type ?? ''))
+  if (!read || made) return { why: 'Declar can’t add color names to ' + path + ', because code that Declar doesn’t run puts the file together. Nothing was changed.',
+    request: 'In ' + path + ', code works out some of the settings. Write those settings out as plain values in the same file, so the config is one plain object.' + same }
+  if (read.unknown === 'file') return { why: 'Declar can’t safely add color names to ' + path + ', because it brings in settings from another file. Nothing was changed.',
+    request: path + ' brings in settings from another file. Write those settings out as plain values in ' + path + ', with no presets or spreads left.' + same }
 }
 /** An app's Tailwind 3 config as the place new color names go (D118, D124). `sheet`: the stylesheet its variables are in; `code`: the
  *  app's files; `tokenOf`: a token the system has, with its color */

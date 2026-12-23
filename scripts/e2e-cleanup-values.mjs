@@ -61,7 +61,8 @@ async function serve() {
   return url
 }
 const post = (url, path, body) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json())
-const get = (url, path) => fetch(url + path).then(r => r.json())
+// Asked over and over, a kept connection can be closed just as it is used again
+const get = async (url, path) => { for (let i = 0; ; i++) try { return await fetch(url + path).then(r => r.json()) } catch (error) { if (i === 3) throw error; await new Promise(done => setTimeout(done, 500)) } }
 const flat = text => text.replace(/\s+/g, ' ').trim()
 
 let shot

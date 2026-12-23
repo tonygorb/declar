@@ -5,7 +5,7 @@ import type { Change, Token } from '../shared/system.ts'
 import { lineEdits as cssEdits, linesIn, looksFor, spotIn, type Source } from '../shared/color-roles.ts'
 import { themeValues, tokenKey } from '../shared/css-tokens.ts'
 import { nameSizes, sizeSwapper, tailwindText, typedSizes, type Step } from './class-sizes.ts'
-import { addFontSizes, configClosed, configSizes, lineEdits, sizeVariable as variableOf, withEdits } from './tailwind-colors.ts'
+import { addFontSizes, configBlocked, configSizes, lineEdits, sizeVariable as variableOf, withEdits } from './tailwind-colors.ts'
 import type { Named } from './value-proof.ts'
 
 export type SizeName = { /** text-2xs */ name: string; /** 11px, as it was typed */ value: string; classes: number }
@@ -69,7 +69,7 @@ export function sizeDraft(files: Source[], sheet: Source | undefined, config: So
   const inserts = block ? linesIn(block, lines) : [{ at: sheet.text.trimEnd().length, text: '\n\n' + (config ? ':root' : '@theme') + ' {\n' + lines.map(line => '  ' + line).join('\n') + '\n}' }]
   homes.push({ kind: 'code', id: sheet.path, value: { edits: cssEdits(sheet.text, inserts) } })
   if (config) {
-    const closed = configClosed([config])
+    const closed = configBlocked([config])?.why
     if (closed) throw new Error(closed)
     homes.push({ kind: 'code', id: config.path, value: { edits: addFontSizes(config, given.map(([, name]) => name)) } })
   }

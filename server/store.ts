@@ -409,7 +409,7 @@ function configLines(repo: Repo, item: Pick<Proposal, 'changes' | 'before'>, sys
   const config = configs[0], own = item.changes.find(change => change.kind === 'code' && change.id === config.path)
   const back = configBack(config, changes, before, modesOf(system).length ? modesOf(system) : ['Default'], will, own?.kind === 'code' ? own.value?.edits : [])
   // A color the config doesn't have yet has no value to list as changed
-  const fresh = new Set(origin?.kind === 'move-in' ? [] : item.changes.flatMap((change, i) => change.kind === 'token' && !item.before[i] && !gone.size ? [change.id] : []))
+  const fresh = new Set(origin?.kind === 'move-in' ? [] : item.changes.flatMap((change, i) => change.kind === 'token' && !item.before[i] && !gone.has(themePath(change.value as Token | null) ?? '') ? [change.id] : []))
   return back && { path: config.path, ...back, rows: back.rows.filter(row => !fresh.has(row.token)) }
 }
 function stylesheetLines(repo: Repo, item: Proposal, system: System, origin?: Proposal['origin']): Proposal {
