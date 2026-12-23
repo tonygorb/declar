@@ -80,9 +80,19 @@ type Shot = { path: string; final: string; mode: string; width: number; dom: str
 const widths = [{ width: 1440, height: 900 }, { width: 390, height: 844 }]
 const most = 6
 
+/** Whether a page changes without the change: the app as it was is looked at up to four times, until one look differs from the first.
+ *  Four that match mean the change is the reason, however much the page moves after it */
+export async function movesAlone<T>(look: () => Promise<T | undefined>, differs: (seen: T) => boolean) {
+  for (let i = 0; i < 4; i++) { const seen = await look(); if (seen && differs(seen)) return seen }
+}
+
 /** The copy gets another port each time it starts, and some dev servers write their full address into rules and markup. Only that
  *  address, up to its port, reads the same; what comes after it and every other address still count */
 export const withoutPort = (text: string, base: string) => text.replace(new RegExp('https?://(?:localhost|127\\.0\\.0\\.1|\\[::1\\]):' + new URL(base).port + '(?!\\d)', 'g'), 'http://app')
+
+/** Ids that only count up, so which one a page got says nothing about how it looks: Recharts's, and the ones React's useId writes, as
+ *  its versions do: :r1: and :R1H2: up to 19.0, «r1» and «R1H2» in 19.1, _r_1_ and _R_1H2_ from 19.2. The number is base 32 */
+export const countedIds = /(?<![\da-zA-Z])(?::(?:r[\da-v]+|R[\da-v]+(?:H[\da-v]+)?):|«(?:r[\da-v]+|R[\da-v]+(?:H[\da-v]+)?)»|_(?:r_[\da-v]+|R_[\da-v]+(?:H[\da-v]+)?)_)(?![\da-zA-Z])|\brecharts\d+-/g
 
 /** One page as it is: its markup in a form that two runs share, its rules, its picture */
 async function look(context: any, base: string, path: string, mode: string, size: { width: number; height: number }, file: string, attr: string): Promise<Shot | undefined> {
@@ -106,10 +116,9 @@ async function look(context: any, base: string, path: string, mode: string, size
     let last = await shot()
     for (let i = 0; i < 6; i++) { await page.waitForTimeout(500); const next = await shot(); if (next.equals(last)) break; last = next }
     writeFileSync(file, last)
-    const read = await page.evaluate((attr: string) => {
+    const read = await page.evaluate(({ attr, counted }: { attr: string; counted: string }) => {
       const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER']), marks: number[] = [], dressed: string[] = []
-      // React's own ids (useId) and the ones Recharts counts up are only names: which one a page got says nothing about how it looks
-      const id = (value: string) => value.replace(/[«:_]r[\da-z_]*[»:_]|:R[\da-zA-Z]*:/g, 'ID').replace(/\brecharts\d+-/g, 'recharts-')
+      const id = (value: string) => value.replace(new RegExp(counted, 'g'), 'ID')
       const form = (el: Element): string => {
         if (skip.has(el.tagName.toUpperCase())) return ''
         const box = el.getBoundingClientRect()
@@ -127,7 +136,7 @@ async function look(context: any, base: string, path: string, mode: string, size
         // goober (TanStack's developer panel, toasts) adds a rule as each piece first draws, in no set order; one class each, so only which ones there are counts
         if ((sheet.ownerNode as Element | null)?.id === '_goober') css.push(...css.splice(from).sort()) }
       return { dom: form(document.documentElement), css, marks: [...new Set(marks)].sort((a, b) => a - b), title: document.title, dressed: [...new Set(dressed)] }
-    }, attr)
+    }, { attr, counted: countedIds.source })
     const at = new URL(page.url())
     return { path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...read, dom: withoutPort(read.dom, base), css: read.css.map((rule: string) => withoutPort(rule, base)) }
   } catch { return undefined } finally { await page.close().catch(() => undefined) }
@@ -297,14 +306,8 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
       const a = one[i], b = two[i]
       // A page that changes by itself can't show whether this changed it
       if (!a || !b || !same(a, b)) { skipped.set(job.path, a && b ? 'before twice, ' + job.mode + ' ' + job.size.width + ' ' + differs(a, b) : 'before, did not open'); continue }
-      let c = three[i]
-      if (!c || !same(a, c)) c = (await all(app.url, [job], now))[0]
-      // Two looks after it that differ from each other: the page changes by itself, and the two before it agreed by chance
-      if (c && !same(a, c)) {
-        const more = [three[i], ...await all(app.url, [job], now), ...await all(app.url, [job], now)]
-        const other = more.find(m => m && !same(c!, m))
-        if (other) { skipped.set(job.path, 'after twice, ' + job.mode + ' ' + job.size.width + ' ' + differs(c, other)); continue }
-      }
+      // One that didn't open is tried once more; one that opened and differs never is: only the app without the change can excuse it
+      const c = three[i] ?? (await all(app.url, [job], now))[0]
       if (!c || !same(a, c)) { differ.push({ i, why: Object.assign(new Unproven('the pages didn’t look the same after'), { detail: job.path + ' ' + job.mode + ' ' + job.size.width + ' ' + differs(a, c) }) }); continue }
       good.add(job.path)
     }
@@ -314,8 +317,13 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
       app.stop(); app = undefined
       put(makePart(repo, ask, was).files, 'before')
       app = await start()
-      const again = await all(app.url, differ.map(d => jobs[d.i]), was)
-      for (const [k, d] of differ.entries()) { if (again[k] && !same(one[d.i]!, again[k]!)) skipped.set(jobs[d.i].path, 'before, started again, ' + differs(one[d.i]!, again[k]!)); else throw d.why }
+      for (const d of differ) {
+        const job = jobs[d.i], first = one[d.i]!
+        if (skipped.has(job.path)) continue
+        const other = await movesAlone(async () => (await all(app!.url, [job], was))[0], look => !same(first, look))
+        if (!other) throw d.why
+        skipped.set(job.path, 'before, started again, ' + differs(first, other))
+      }
       app.stop(); app = undefined
       put(after.files, 'after')
       app = await start()

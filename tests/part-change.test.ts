@@ -96,6 +96,7 @@ test('what deletes is never one thing with what doesn’t, and an unsure group a
   const { repo } = app(), buttons = group(repo, 'button')
   const ask = { title: 'Red button', name: 'RedButton', purpose: 'A red button', sure: false, looks: [{ id: buttons.id }], kinds: [{ what: 'Buy', does: 'Saves', places: [1, 2] }, { what: 'Delete', does: 'Deletes it', places: [3] }] }
   assert.throws(() => draftPart(repo, ask, 'Declar'), /stay separate/)
+  assert.throws(() => draftPart(repo, { ...ask, looks: [{ id: group(repo, 'p').id }], kinds: [{ what: 'Link', does: 'Opens a', places: [1, 2] }, { what: 'link ', does: 'Opens b', places: [3] }] }, 'Declar'), /same name/)
   const p = group(repo, 'p'), asked = draftPart(repo, { ...ask, title: 'Note', name: 'Note', looks: [{ id: p.id }] }, 'Declar')
   assert.equal(partsForAgent(repo).groups.some(g => g.id === p.id), false, 'a group that waits isn’t offered twice')
   assert.match((await followPart(repo, asked.id, never, () => undefined)).text, /Are these the same thing\?$/)

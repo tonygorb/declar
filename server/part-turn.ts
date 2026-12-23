@@ -48,6 +48,7 @@ export function draftPart(repo: Repo, input: PartInput, author: string): Proposa
   if (!sure) {
     if (!kinds || kinds.length < 2) throw new Error('When you aren’t sure, give kinds: each thing these may be, what it does, and its places.')
     const all = kinds.flatMap(k => k.places)
+    if (new Set(kinds.map(k => k.what.trim().toLowerCase())).size !== kinds.length) throw new Error('Two kinds have the same name, so nobody could answer. Name each one by how it differs: what it is for, or where it leads.')
     if (ask.looks.length > 1 || all.length !== made.places.length || new Set(all).size !== all.length) throw new Error('kinds must name every place of the group once, by its number, and the question is about one group.')
   }
   const files = new Set(made.places.map(p => p.file)).size, n = made.places.length

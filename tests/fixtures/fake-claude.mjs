@@ -45,7 +45,7 @@ if (mcp && /^(Clean up my components|Next part)\.$/.test(asks)) {
   }
   const read = await call('read_repeated_parts', {}, 't1'), group = read?.groups.find(g => g.tag !== 'a') ?? read?.groups[0]
   if (group) {
-    const link = group.tag === 'a', kinds = ['Sign in', 'Home'].map(says => ({ what: 'Link', does: says === 'Home' ? 'Opens your home page' : 'Opens sign-in', places: group.where.filter(w => w.says.includes(says)).map(w => w.n) }))
+    const link = group.tag === 'a', kinds = ['Sign in', 'Home'].map(says => ({ what: says + ' link', does: says === 'Home' ? 'Opens your home page' : 'Opens sign-in', places: group.where.filter(w => w.says.includes(says)).map(w => w.n) }))
     await call('make_component', { title: link ? 'Pill link' : 'Error message', name: link ? 'PillLink' : 'ErrorMessage', purpose: link ? 'Leads somewhere' : 'Says what went wrong', looks: [{ id: group.id }], sure: !link, ...(link ? { kinds } : {}) }, 't2')
   }
   await client.close()
