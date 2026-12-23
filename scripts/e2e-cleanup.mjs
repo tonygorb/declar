@@ -93,7 +93,7 @@ try {
     const heads = await page.locator('.std .ovs').allInnerTexts()
     expect(JSON.stringify(heads.map(h => h.replace(/\s+/g, ' '))) === JSON.stringify(['Colors 1', 'What changes 3 files']), at('sc-clean-change: the sections, in order: ' + JSON.stringify(heads)))
     const rows = (await page.locator('.std .sl > div').allInnerTexts()).map(r => r.replace(/\s+/g, ' ').trim())
-    expect(rows.includes('brand #9BDF26 · logo and pill 3 classes'), at('the typed-out color is a role, counted in classes: ' + JSON.stringify(rows.slice(0, 3))))
+    expect(rows.includes('brand #9BDF26 · logo and pill 3 places'), at('the typed-out color is a role, counted in places: ' + JSON.stringify(rows.slice(0, 3))))
     expect(/Apply edits 2 files in your app\. Declar doesn’t build it or compare its screens/.test(await page.locator('body').innerText()), at('the page says what Declar doesn’t check'))
     // D134 (sc-clean-change-row-open): What changes is a list of file rows that open to their lines; a phone shows each row's count only
     const files = (await page.locator('.std .pfl .pf').allInnerTexts()).map(r => r.replace(/\s+/g, ' ').trim())
