@@ -101,3 +101,16 @@ test('a new variable is left out on ::before too, and only with its own value', 
   assert.ok(valuesDiffer(was, page('::after--spacing-0_75: 3px\n--tw-blur: \ncolor: red'), name), 'another part of the element')
   assert.ok(valuesDiffer(was, page('::before--spacing-0_75: 3px\n--tw-blur: \ncolor: blue'), name))
 })
+
+test('a name below 1 read as a build writes it: .75 is 0.75, and no other number is', () => {
+  const name = [{ from: 'p-[3px]', to: 'p-0.75', value: '3px', written: 'calc(var(--spacing) * 0.75)' }], page = (cls: string, padding: string): Seen => ({ classes: [cls], rules: [{ at: '', text: '.' + cls.replace(/[^\w-]/g, '\\$&') + ' { padding: ' + padding + '; }' }], styles: ['padding: 3px'] })
+  const was = page('p-[3px]', '3px')
+  for (const right of ['calc(var(--spacing) * 0.75)', 'calc(var(--spacing) * .75)']) assert.equal(valuesDiffer(was, page('p-0.75', right), name), undefined)
+  for (const wrong of ['.5', '1.75', '10.75', '.755', '75', '-.75', '.0.75']) assert.ok(valuesDiffer(was, page('p-0.75', 'calc(var(--spacing) * ' + wrong + ')'), name), wrong)
+  const less = [{ from: '-m-[12px]', to: '-m-3', value: '-12px', written: '-0.75rem' }, { from: 'm-[12px]', to: 'm-3', value: '12px', written: '0.75rem' }]
+  assert.equal(ruleBack('.-m-3 { margin: -0.75rem; }', less), '.-m-\\[12px\\] { margin: -12px; }')
+  // The app's own variable, defined below 1
+  const own = [{ from: 'rounded-[10px]', to: 'rounded-box', variable: '--radius-box', value: '10px', written: '0.625rem' }], root = (size: string): Seen => ({ classes: [''], rules: [], styles: ['--radius-box: ' + size + '\ncolor: red'] }), none: Seen = { classes: [''], rules: [], styles: ['color: red'] }
+  assert.equal(valuesDiffer(none, root('.625rem'), own), undefined)
+  for (const wrong of ['.6rem', '1.625rem', '.6255rem', '.625em']) assert.ok(valuesDiffer(none, root(wrong), own), wrong)
+})

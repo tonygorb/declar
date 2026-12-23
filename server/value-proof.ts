@@ -11,6 +11,9 @@ export type Rule = { at: string; text: string }
 export type Seen = { /** Each element's classes, in the page's order */ classes: string[]; rules: Rule[]; /** What the browser made of each element, and of its ::before and ::after */ styles: string[] }
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+/** A name's own value as a build may write it: calc(var(--spacing) * 0.75) comes out as * .75 (an app we tested on's demo, 23 Dec). The same number,
+ *  so read as one; any other number is not */
+const asBuilt = (value: string) => literal(value).replace(/(?<![\w.])0(?=\\\.\d)/g, '0?')
 /** A class as a selector writes it */
 const escaped = (cls: string) => cls.replace(/[^\w-]/g, '\\$&')
 /** A class list with each new name read back as the class it replaced; the order in the attribute never counts */
@@ -29,10 +32,10 @@ export function ruleBack(text: string, names: Named[]) {
   for (const name of names) {
     // .text-2xs, .md\:text-2xs, .\!text-2xs, .text-2xs\!: never .text-2xs-wide or .my-text-2xs
     out = out.replace(new RegExp('(\\.(?:' + variant + '*\\\\:)?(?:\\\\!)?)' + literal(escaped(name.to)) + '(?![\\w-]|\\\\[^!])', 'g'), (_, before) => { here = true; return before + escaped(name.from) })
-    if (here && name.written && !name.variable) out = out.replaceAll(name.written, name.value!)
+    if (here && name.written && !name.variable) out = out.replace(new RegExp('(?<![\\w.])' + asBuilt(name.written) + '(?![\\w.%])', 'g'), () => name.value!)
     here = false
     if (name.variable && name.value !== undefined) {
-      out = out.replace(new RegExp('(?<![\\w-])' + literal(name.variable) + '\\s*:\\s*' + literal(name.written ?? name.value) + '\\s*;\\s*', 'g'), '')
+      out = out.replace(new RegExp('(?<![\\w-])' + literal(name.variable) + '\\s*:\\s*' + asBuilt(name.written ?? name.value) + '\\s*;\\s*', 'g'), '')
       out = out.replace(new RegExp('var\\(' + literal(name.variable) + '\\)', 'g'), () => name.value!)
     }
   }
@@ -65,11 +68,11 @@ export function valuesDiffer(before: Seen, after: Seen, names: Named[]): string 
   if (at < rest.length) return 'rule gone, changed or moved: ' + rest[at].key.slice(0, 300)
   if (before.styles.length !== after.styles.length) return 'styles: ' + before.styles.length + ' | ' + after.styles.length
   // The browser lists every variable on every element, the new names' own too. Those are left out only with the exact value
-  const own = new Set(names.flatMap(n => n.variable ? [n.variable + ': ' + (n.written ?? n.value)] : []))
+  const mine = names.flatMap(n => n.variable ? [literal(n.variable) + ': ' + asBuilt(n.written ?? n.value ?? '')] : []), own = mine.length ? new RegExp('^(?:' + mine.join('|') + ')$') : undefined
   // Tailwind 4 keeps a line height in a variable too, as it wrote it: 6 times --spacing
-  const counted = new Map(names.flatMap(n => { const by = /^calc\(var\(--spacing\) \* ([\d.]+)\)$/.exec(n.written ?? '')?.[1]; return by ? [[new RegExp('calc\\(0?\\.25rem \\* ' + literal(by) + '\\)', 'g'), n.value!] as const] : [] })) // a build writes .25rem
+  const counted = new Map(names.flatMap(n => { const by = /^calc\(var\(--spacing\) \* ([\d.]+)\)$/.exec(n.written ?? '')?.[1]; return by ? [[new RegExp('calc\\(0?\\.25rem \\* ' + asBuilt(by) + '\\)', 'g'), n.value!] as const] : [] })) // a build writes .25rem
   // ::before stands in front of its first line, which may be a new name's own variable (Horizon, 23 Dec)
-  const lines = (style: string) => [...counted].reduce((text, [is, was]) => text.replace(is, was), style.replace(/^::(?:before|after)/, '$&\n')).split('\n').filter(line => !own.has(line)).map(alike).filter(Boolean)
+  const lines = (style: string) => [...counted].reduce((text, [is, was]) => text.replace(is, was), style.replace(/^::(?:before|after)/, '$&\n')).split('\n').filter(line => !own?.test(line)).map(alike).filter(Boolean)
   for (const [i, style] of before.styles.entries()) if (style !== after.styles[i]) {
     const a = lines(style), b = lines(after.styles[i]), n = Math.max(a.length, b.length)
     for (let at = 0; at < n; at++) if (a[at] !== b[at]) return 'style of element ' + i + ': ' + a[at] + ' | ' + b[at]
