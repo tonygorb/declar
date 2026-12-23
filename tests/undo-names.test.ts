@@ -126,3 +126,28 @@ test('Tailwind 4: a space and a line height added to @theme by hand', () => {
   store.decideProposal(repo, store.draftRevert(repo, draft.id, 'Declar').id, 'apply')
   assert.equal(readFileSync(join(path, 'src/index.css'), 'utf8'), css)
 })
+
+for (const kind of Object.keys(apps) as (keyof typeof apps)[]) {
+  test(kind + ': lines added around the ones a change wrote stay, and the rest comes back exactly', () => {
+    const app = cleaned(kind), was = app.read('src/App.tsx'), sheet = app.read('src/index.css')
+    const added = (text: string) => text.replace('<main>\n', '<main>\n  <a href="/billing">Billing</a>\n').replace('</main>\n', '  <p>End</p>\n</main>\n')
+    app.put('src/App.tsx', added(was)); app.put('src/index.css', '/* mine */\n' + sheet)
+    app.undo(app.sizes)
+    assert.equal(app.read('src/App.tsx'), added(app.between['src/App.tsx']))
+    assert.equal(app.read('src/index.css'), '/* mine */\n' + app.between['src/index.css'])
+    app.undo(app.colors)
+    assert.equal(app.read('src/App.tsx'), added(page))
+  })
+  test(kind + ': a line edited, copied or taken out since stops the undo with the reason, and nothing is written', () => {
+    const app = cleaned(kind), was = app.read('src/App.tsx'), one = was.split('\n')[1]
+    for (const [what, text] of [
+      ['edited', was.replace(one, one.replace('<i ', '<i id="mine" '))], ['copied', was.replace('<main>\n', '<main>\n' + one + '\n')], ['taken out', was.replace(one + '\n', '')],
+      ['edited, with a line above', was.replace(one, one.replace('<i ', '<i id="mine" ')).replace('<main>\n', '<main>\n  <p>New</p>\n')],
+    ]) {
+      app.put('src/App.tsx', text)
+      const sheet = app.read('src/index.css')
+      assert.throws(() => store.draftRevert(app.repo, app.sizes, 'Declar'), what === 'copied' ? /^Error: src\/App\.tsx uses \S+ now, so undoing this would break it/ : { message: 'src/App.tsx was edited in the same place since, so undoing this could lose that edit. Take that edit out first, then undo.' }, what)
+      assert.equal(app.read('src/App.tsx'), text); assert.equal(app.read('src/index.css'), sheet)
+    }
+  })
+}

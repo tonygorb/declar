@@ -545,6 +545,29 @@ export function codeEdits(repo: Repo, changes: Change[]) {
   }
   return out
 }
+/** An undo finds its own lines again after someone added or took out others around them, like a menu item an agent put in above. Only when
+ *  there is no doubt which they are: the file holds each text exactly as often as the change wrote it, so none of them is someone
+ *  else's. Anything less stops the undo: a line edited since, or copied */
+function whereNow(repo: Repo, changes: Change[]): Change[] {
+  return changes.map(change => {
+    if (change.kind !== 'code' || !change.value || change.value.file || changes.some(other => other !== change && other.kind === 'code' && other.id === change.id)) return change
+    const path = resolve(repo.path, change.id)
+    if (!path.startsWith(repo.path + sep) || !existsSync(path) || realpathSync(path) !== path) return change
+    const lines = readFileSync(path, 'utf8').split(/\r?\n/), edits = change.value.edits
+    const reads = (text: string[], at: number) => text.every((line, i) => lines[at + i] === line)
+    if (edits.every(edit => reads(edit.before.split('\n'), edit.line - 1))) return change
+    const now = new Map<typeof edits[number], number>()
+    for (const before of new Set(edits.map(edit => edit.before))) {
+      const ours = edits.filter(edit => edit.before === before).sort((a, b) => a.line - b.line), text = before.split('\n')
+      const there = lines.flatMap((_, at) => reads(text, at) ? [at + 1] : [])
+      if (there.length !== ours.length) throw new Error(change.id + ' was edited in the same place since, so undoing this could lose that edit. Take that edit out first, then undo.')
+      ours.forEach((edit, i) => now.set(edit, there[i]))
+    }
+    const moved = edits.map(edit => ({ ...edit, line: now.get(edit)! })), order = [...moved].sort((a, b) => a.line - b.line)
+    if (order.some((edit, i) => i > 0 && order[i - 1].line + order[i - 1].before.split('\n').length > edit.line)) throw new Error(change.id + ' was edited in the same place since, so undoing this could lose that edit. Take that edit out first, then undo.')
+    return { ...change, value: { ...change.value, edits: moved } }
+  })
+}
 /** A file isn't taken away while the code still uses it: a component made by a change, and used in new places since */
 function stillUsed(repo: Repo, files: Map<string, string | null>) {
   const code = () => gitSync(repo.path, '-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(file => /\.(?:[cm]?[jt]sx?|mdx?|vue|svelte|astro)$/.test(file)).map(file => join(repo.path, file))
@@ -1054,7 +1077,7 @@ export function draftRevert(repo: Repo, id: string, author: string, /** Applied 
   // Undone already: nothing left to revert (sc-change-reverted; journey sims round 5, Maya reverted one change twice)
   if (proposals(repo).some(p => p.revertOf === id && p.status === 'applied')) throw new Error('This change was already reverted.')
   let draft: Proposal
-  try { const back = revertDraft(item); const edits = codeEdits(repo, back.changes as Change[]); stillUsed(repo, edits); namesStillUsed(repo, edits); draft = draftProposal(repo, back, author) } catch (error) {
+  try { const draftBack = revertDraft(item), back = { ...draftBack, changes: whereNow(repo, draftBack.changes as Change[]) }; const edits = codeEdits(repo, back.changes); stillUsed(repo, edits); namesStillUsed(repo, edits); draft = draftProposal(repo, back, author) } catch (error) {
     if (error instanceof NameInUse) throw error
     // A later change that touched the same place comes first; saying which one is the way out (test round 9, Kai: Revert did nothing)
     const touched = new Set(item.changes.map(change => change.kind + ':' + change.id)), at = (p: Proposal) => p.decided ?? p.created
