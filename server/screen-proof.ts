@@ -127,7 +127,7 @@ async function look(context: any, base: string, path: string, mode: string, size
       return { dom: form(document.documentElement), css, marks: [...new Set(marks)].sort((a, b) => a - b), title: document.title, dressed: [...new Set(dressed)] }
     }, attr)
     const at = new URL(page.url())
-    return { path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...read, dom: withoutPort(read.dom, base), css: read.css.map(rule => withoutPort(rule, base)) }
+    return { path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...read, dom: withoutPort(read.dom, base), css: read.css.map((rule: string) => withoutPort(rule, base)) }
   } catch { return undefined } finally { await page.close().catch(() => undefined) }
 }
 /** Every rule that was there still is, in the same order. More may have come: Tailwind reads the new file's words too */
