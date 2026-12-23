@@ -948,7 +948,7 @@ export function undoRule(repo: Repo, threadId: string, index: number) {
   return workspace(repo)
 }
 // Revert drafts the opposite of an applied change, so it is reviewed like any other (D031).
-export function draftRevert(repo: Repo, id: string, author: string) {
+export function draftRevert(repo: Repo, id: string, author: string, /** Applied at once by Undo: nothing to review, so the conversation gets no card */ quiet = false) {
   const item = workspace(repo).proposals.find(p => p.id === id)
   if (!item || item.status !== 'applied') throw new Error('Only an applied change can be reverted.')
   // A change recorded before updateProposal kept its record in step can be one short: say so instead of a schema error
@@ -966,6 +966,7 @@ export function draftRevert(repo: Repo, id: string, author: string) {
     throw later ? new Error('“' + later.title + '” came after this and changed the same place. Revert that one first, then this.') : error
   }
   const revert = updateProposalAny(repo, draft.id, next => ({ ...next, revertOf: id }))
+  if (quiet) return revert
   // The conversation that drafted the change gets the record: what was asked, and the opposite change as a card
   const thread = threads(repo).find(t => t.messages.some(m => m.proposals?.includes(id)))
   if (thread) {

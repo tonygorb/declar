@@ -20,10 +20,11 @@ export function openParts(repo: Repo) {
   const read = readParts(repo), taken = new Set(waiting(repo).flatMap(item => partOf(item)!.ask.looks.map(l => l.id)))
   return { ...read, groups: read.groups.filter(g => !taken.has(g.id)) }
 }
+const hiddenLine = (n: number) => n ? ' ' + count(n, 'group') + (n === 1 ? ' is' : ' are') + ' on pages I couldn’t open, so I left ' + (n === 1 ? 'it' : 'them') + '.' : ''
 export function partsForAgent(repo: Repo) {
   const read = openParts(repo)
   if (read.unsupported) return { groups: [], say: read.unsupported + '. Nothing was changed.' }
-  if (!read.groups.length) return { groups: [], say: keptParts(repo).separate.length || keptParts(repo).left.length ? 'There is nothing more I can safely make a component here.' : 'I looked for parts written out more than once and found none.' }
+  if (!read.groups.length) return { groups: [], say: (keptParts(repo).separate.length || keptParts(repo).left.length || read.hidden ? 'There is nothing more I can safely make a component here.' : 'I looked for parts written out more than once and found none.') + hiddenLine(read.hidden) }
   const shown = read.groups.slice(0, 25)
   return {
     groups: shown.map(g => ({ id: g.id, tag: g.tag, classes: g.className, places: g.places.length, files: g.files, pages: g.pages.length, ...(g.alike.length ? { alike: g.alike.filter(id => shown.some(o => o.id === id)) } : {}),
@@ -77,7 +78,8 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
       if (!o || o.question) throw new Error('This change was answered meanwhile.')
       return { ...item, changes: made.changes, origin: { ...o, proof } }
     })
-    return { text: intro + (intro ? '\n\n' : '') + 'Drafted it: one component, in a change for you to review. ' + (proof.seen.length < proof.places ? (proof.seen.length ? count(proof.places - proof.seen.length, 'place') + ' of the ' + proof.places : 'The ' + proof.places + ' places') + ' didn’t show on a page I could open, so I haven’t compared how ' + (proof.places - proof.seen.length === 1 ? 'it looks' : 'they look') + '; the change names them. '.replace('them', proof.places - proof.seen.length === 1 ? 'it' : 'them') : '') + 'Nothing changes until you apply it.' }
+    const unseen = proof.places - proof.seen.length
+    return { text: intro + (intro ? '\n\n' : '') + 'Drafted it: one component, in a change for you to review. ' + (unseen ? count(unseen, 'place') + ' of the ' + proof.places + ' didn’t show on a page I could open, so I haven’t compared how ' + (unseen === 1 ? 'it looks' : 'they look') + '; the change names ' + (unseen === 1 ? 'it' : 'them') + '. ' : '') + 'Nothing changes until you apply it.' }
   } catch (error) {
     if (signal.aborted) return { text: 'Stopped before the check was done. Nothing was changed.', next: check(id, 'Check it again') }
     dropProposal(repo, id)
@@ -95,7 +97,7 @@ export async function answerPart(repo: Repo, id: string, answer: 'same' | 'separ
   if (answer === 'separate') return separate(repo, id, origin)
   if (answer === 'same' && origin.question) {
     // Drafted under other rules, or changed since: what it does is looked at again
-    if (origin.places.some(destructive) && !origin.places.every(destructive)) return { ...separate(repo, id, origin), text: 'I kept them separate: some of these delete or end something, and the others don’t. Nothing changed.' }
+    if (origin.places.some(destructive) && !origin.places.every(destructive)) return { ...separate(repo, id, origin), text: 'I kept them separate: some of these delete, end or reset something, and the others don’t. Nothing changed.' }
     updateProposal(repo, id, item => { const { question: _, ...o } = partOf(item)!; return { ...item, origin: o } })
   }
   // Pressing Check it is the OK; answering the question isn't
@@ -113,8 +115,15 @@ export function decidedPart(repo: Repo, item: Proposal, decision: 'apply' | 'rej
   const origin = partOf(item)!
   if (decision === 'reject') keepParts(repo, kept => ({ ...kept, separate: [...new Set([...kept.separate, ...origin.ask.looks.map(l => l.id)])] }))
   const read = openParts(repo), more = read.groups.length
-  const last = more ? '' : ' That was the last one.' + (read.few ? ' ' + count(read.few, 'other') + (read.few === 1 ? ' is' : ' are') + ' written out only twice, so I left ' + (read.few === 1 ? 'it' : 'them') + '.' : '')
+  const last = more ? '' : ' That was the last one.' + (read.few ? ' ' + count(read.few, 'other') + (read.few === 1 ? ' is' : ' are') + ' written out only twice, so I left ' + (read.few === 1 ? 'it' : 'them') + '.' : '') + hiddenLine(read.hidden)
   return { text: (decision === 'reject' ? 'Rejected. Nothing changed.' : 'Applied in ' + count(origin.places.length, 'place') + ', in your app’s own files. Publishing opens a pull request.') + last, ...(more ? { next: [nextPart] } : {}) }
+}
+
+/** After Undo. Taken back is an answer too: it isn't offered again */
+export function undonePart(repo: Repo, item: Proposal): Said {
+  const origin = partOf(item)!
+  keepParts(repo, kept => ({ ...kept, separate: [...new Set([...kept.separate, ...origin.ask.looks.map(l => l.id)])] }))
+  return { text: 'Undone. Your ' + count(item.changes.length, 'file') + ' are back as they were.', ...(openParts(repo).groups.length ? { next: [nextPart] } : {}) }
 }
 
 /** At Apply: what is written is what was checked, and the code is still what it was checked on */

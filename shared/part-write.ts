@@ -49,13 +49,14 @@ export function writePart(plan: PartPlan, sources: Source[]): Written {
     entry.places.push({ node, attrs, variant, written: new Map((node.openingElement.attributes as Node[]).filter(a => a.type === 'JSXAttribute').map(a => [tagOf(a.name), a])) })
   }
   const all = [...files.values()].flatMap(f => f.places)
-  // What every place writes the same is the component's: its type, its role. A spread comes after them, as it does now
+  // Its type and its role are the component's when every place writes the same ones. Everything else is the place's own: where a link
+  // goes, what it is called. A spread comes after them, as it does now
   const shared = new Map<string, unknown>()
   const host = /^[a-z]/.test(plan.tag) && !plan.tag.includes('.')
   // Only an element's own: a prop another component needs is asked for at each place, so it stays there
   if (!plan.exists && host) for (const [name, value] of all[0].attrs) {
     const v = fixed(value)
-    if (name === 'className' || name === 'style' || /^(key|ref|id|name|children)$/.test(name) || v === undefined) continue
+    if (!/^(type|role)$/.test(name) || v === undefined) continue
     if (all.every(p => p.attrs.has(name) && JSON.stringify(fixed(p.attrs.get(name))) === JSON.stringify(v)) && all.every(p => { const list = p.node.openingElement.attributes as Node[], spread = list.findIndex(a => a.type !== 'JSXAttribute'); return spread < 0 || list.indexOf(p.written.get(name)!) < spread })) shared.set(name, v)
   }
   const many = plan.variants.length > 1

@@ -1,6 +1,6 @@
 import { fontCatalog } from './fonts.ts'
 import type { PartOrigin } from '../shared/part-change.ts'
-import { decidedPart } from './part-turn.ts'
+import { decidedPart, undonePart } from './part-turn.ts'
 import { appCheck, homeOf, homeState, keepSeparate, moveIn, updateApp } from './home.ts'
 import { componentDoc, type Prop } from './props.ts'
 import { appTokens, draftMoveIn, incomingOf, pickMoveIn, runRenames, runRolePass } from './merge.ts'
@@ -394,7 +394,10 @@ export async function serve(current: Repo | undefined, port: number, dev: boolea
           if (proposalsOf(repo).find(item => item.id === id)?.origin?.kind !== 'part') throw new Error('Use Revert on this change.')
           // A revert that waits already may have been revised since: it is reviewed, never applied unseen
           if (proposalsOf(repo).some(item => item.revertOf === id && item.status === 'pending')) throw new Error('The opposite change waits for your review already. Open it in Changes.')
-          return json(res, decideProposal(repo, draftRevert(repo, id, 'Declar').id, 'apply'))
+          const next = decideProposal(repo, draftRevert(repo, id, 'Declar', true).id, 'apply'), item = next.proposals.find(item => item.id === id)!
+          const talk = threads(repo).find(thread => thread.id === (item.origin as PartOrigin).thread)
+          if (talk) saveThread(repo, { ...talk, messages: [...talk.messages.map(message => message.next ? { ...message, next: undefined } : message), { role: 'assistant', ...undonePart(repo, item) }] })
+          return json(res, next)
         }
         if (action === 'decision') {
           const input = z.object({ id: z.uuid(), decision: z.enum(['apply', 'reject']), say: z.string().max(80).optional() }).parse(payload)

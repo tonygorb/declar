@@ -88,19 +88,19 @@ const slight = (look: Look) => !look.style && look.className.split(' ').length <
 /** Words of an action that can't be taken back */
 const destroys = /\b(delete|remove|destroy|discard|erase|revoke|disconnect|cancel (?:plan|subscription|order)|leave|reset|deactivate|terminate|unsubscribe|purge|wipe)/i
 const plain = (text: string) => text.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ')
-export const destructive = (place: Pick<Copy, 'says' | 'does'>) => destroys.test(plain(place.says + ' ' + place.does))
+export const destructive = (place: Pick<Copy, 'says' | 'does'>) => destroys.test(plain(place.says + ' ' + place.does.replace(/\b(type|role)=\S+/g, '')))
 
 const idOf = (root: string, look: Pick<Look, 'tag' | 'className' | 'style'>, from: string) => createHash('sha256').update(JSON.stringify([root, look.tag, from, look.className, look.style ?? null])).digest('hex').slice(0, 10)
-type Kept = { /** Groups the person said are not one thing */ separate: string[]; /** Groups that couldn't be proven, with the code they had */ left: string[]; /** The person knows Declar runs their app */ told?: boolean }
+type Kept = { /** Groups the person said are not one thing */ separate: string[]; /** Groups that couldn't be proven, with the code they had */ left: string[]; /** Groups on no page Declar could open, so nothing about them can be shown to be right */ unseen?: string[]; /** The person knows Declar runs their app */ told?: boolean }
 export const keptParts = (repo: Repo): Kept => readData<Kept>(repo, 'parts.json', { separate: [], left: [] })
 export const keepParts = (repo: Repo, revise: (kept: Kept) => Kept) => writeData(repo, 'parts.json', revise(keptParts(repo)))
 
-export type PartsRead = { groups: (Group & { root: string; alike: string[]; /** Pages with an address of their own that draw some of them: what the check can open */ pages: string[] })[]; /** Written out twice only, or held where they are */ few: number; held: number; unread: string[]; /** Why nothing here can be read */ unsupported?: string; names: string[] }
+export type PartsRead = { groups: (Group & { root: string; alike: string[]; /** Pages with an address of their own that draw some of them: what the check can open */ pages: string[] })[]; /** Written out twice only, or held where they are */ few: number; held: number; /** On pages Declar couldn't open */ hidden: number; unread: string[]; /** Why nothing here can be read */ unsupported?: string; names: string[] }
 export function readParts(repo: Repo, all = false): PartsRead {
-  const out: PartsRead = { groups: [], few: 0, held: 0, unread: [], names: [] }
+  const out: PartsRead = { groups: [], few: 0, held: 0, hidden: 0, unread: [], names: [] }
   const read = apps(repo).filter(app => app.uses === 'react')
   if (!read.length) return { ...out, unsupported: 'I can’t read this kind of code yet' }
-  const kept = keptParts(repo), skip = new Set(all ? [] : [...kept.separate, ...kept.left])
+  const kept = keptParts(repo), skip = new Set(all ? [] : [...kept.separate, ...kept.left]), unseen = new Set(all ? [] : kept.unseen)
   for (const app of read) {
     // An element another one may take the place of: both become the component, or neither
     const swaps = new Map<string, string[]>()
@@ -111,7 +111,7 @@ export function readParts(repo: Repo, all = false): PartsRead {
     }, (name, s, ast) => app.imports(s, ast).get(name) ?? s.path)
     out.unread.push(...unread)
     out.names.push(...app.files.flatMap(f => [...f.text.matchAll(/export\s+(?:default\s+)?(?:async\s+)?(?:function|const|class)\s+([A-Z]\w*)/g)].map(m => m[1])))
-    const mine: PartsRead['groups'] = []
+    const mine: PartsRead['groups'] = [], filed = app.files.some(f => /^(?:src\/)?(?:app\/(.*\/)?page|pages\/.+)\.[jt]sx$/.test(app.root ? f.path.slice(app.root.length + 1) : f.path) && app.around.next !== undefined)
     for (const look of looks) {
       if (!paints(look) || slight(look)) continue
       let free = look.copies.filter(c => !c.blocked)
@@ -121,11 +121,15 @@ export function readParts(repo: Repo, all = false): PartsRead {
         free = free.filter(c => (swaps.get(c.file + ':' + c.at) ?? []).every(o => here.has(o)))
       }
       if (free.length < enough) { if (look.copies.length >= enough) out.held++; else out.few++; continue }
+      // Where the app's pages are files, a part on none that can be opened could never be seen, so never proven
+      const on = pagesWith(app, new Set(free.map(c => c.file)))
+      if (!on.length && filed) { out.hidden++; continue }
       const base = look.tag.split('.')[0], first = app.files.find(f => f.path === free[0].file)!
       const from = /^[a-z][^.]*$/.test(look.tag) ? '' : app.imports(first, parseCode(first.path, first.text)!).get(base) ?? ''
       const id = idOf(app.root, look, from)
       if (skip.has(id)) continue
-      mine.push({ ...look, id, root: app.root, alike: [], pages: pagesWith(app, new Set(free.map(c => c.file))), files: new Set(free.map(c => c.file)).size, places: free.map((c, i) => ({ ...c, n: i + 1 })) })
+      if (unseen.has(id)) { out.hidden++; continue }
+      mine.push({ ...look, id, root: app.root, alike: [], pages: on, files: new Set(free.map(c => c.file)).size, places: free.map((c, i) => ({ ...c, n: i + 1 })) })
     }
     // The same tag with most of the same classes: maybe one part in two looks. Only listed; the agent judges what they are for
     const set = new Map(mine.map(g => [g.id, new Set(g.className.split(' '))]))
@@ -193,7 +197,7 @@ export function makePart(repo: Repo, ask: PartAsk, marked?: string): MadePart {
   // What they are for is the agent's to say, except where the code says they differ: what ends something is never one thing with
   // what doesn't, and neither are two roles
   const acts = places.filter(p => p.does || /^(button|a)$|Button|Link/.test(groups[0].tag)), gone = acts.filter(destructive)
-  if (gone.length && gone.length < acts.length) throw new Error('Some of these delete or end something and others don’t (' + gone.slice(0, 3).map(p => p.says || p.does).join(', ') + '). They stay separate: make them in two components, or leave them.')
+  if (gone.length && gone.length < acts.length) throw new Error('Some of these delete, end or reset something and others don’t (' + gone.slice(0, 3).map(p => p.says || p.does).join(', ') + '). They stay separate: make them in two components, or leave them.')
   const roles = new Set(places.map(p => /\brole=\S+/.exec(p.does)?.[0] ?? ''))
   if (roles.size > 1) throw new Error('They don’t have the same role in the page (' + [...roles].map(r => r || 'none').join(', ') + '). Make them separately, or leave them.')
   if (variants.some(v => v.places.length < v.all.length)) {

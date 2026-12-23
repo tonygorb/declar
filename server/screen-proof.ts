@@ -12,7 +12,7 @@ import { browser, captureDir, devScript, freePort, routes, startApp, type Runnin
 import { diffBox, readPng } from './compare.ts'
 import { launch, stopTree, which } from './platform.ts'
 import { repoFiles } from './adopt.ts'
-import { makePart, type MadePart } from './parts.ts'
+import { keepParts, makePart, readParts, type MadePart } from './parts.ts'
 import { dataPath, gitSync } from './store.ts'
 
 /** Why nothing was drafted, as the design words it (D146) */
@@ -74,7 +74,7 @@ const plainHook = (scripts: Record<string, string>, name: string) => !scripts['p
 /** Type errors by file and message: the lines move, and an app may have some already */
 const typeErrors = (output: string) => [...output.matchAll(/^(.+?)\(\d+,\d+\): error (TS\d+: .*)$/gm)].map(m => m[1] + ' ' + m[2]).sort()
 
-type Shot = { path: string; final: string; mode: string; width: number; dom: string; css: string[]; marks: number[]; image: string; title: string }
+type Shot = { path: string; final: string; mode: string; width: number; dom: string; css: string[]; marks: number[]; image: string; title: string; /** The tag and classes of everything that shows */ dressed: string[] }
 const widths = [{ width: 1440, height: 900 }, { width: 390, height: 844 }]
 const most = 6
 
@@ -101,11 +101,13 @@ async function look(context: any, base: string, path: string, mode: string, size
     for (let i = 0; i < 6; i++) { await page.waitForTimeout(500); const next = await shot(); if (next.equals(last)) break; last = next }
     writeFileSync(file, last)
     const read = await page.evaluate((attr: string) => {
-      const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER']), marks: number[] = []
+      const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'NEXTJS-PORTAL', 'NEXT-ROUTE-ANNOUNCER']), marks: number[] = [], dressed: string[] = []
       // React's own ids (useId) are only names: which one a page got says nothing about how it looks
       const id = (value: string) => value.replace(/[«:_]r[\da-z_]*[»:_]|:R[\da-zA-Z]*:/g, 'ID')
       const form = (el: Element): string => {
         if (skip.has(el.tagName.toUpperCase())) return ''
+        const box = el.getBoundingClientRect()
+        if (box.width && box.height) dressed.push(el.tagName.toLowerCase() + ' ' + (el.getAttribute('class') ?? ''))
         const attrs = [...el.attributes].flatMap(a => {
           if (a.name === 'nonce') return []
           if (a.name === attr) { const r = el.getBoundingClientRect(); if (r.width || r.height) marks.push(Number(a.value)); return ['place=' + a.value] }
@@ -116,7 +118,7 @@ async function look(context: any, base: string, path: string, mode: string, size
       }
       const css: string[] = []
       for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) try { for (const rule of sheet.cssRules) { const inner = (rule as CSSGroupingRule).cssRules; if (inner && !(rule as CSSStyleRule).selectorText) { const at = rule.cssText.slice(0, rule.cssText.indexOf('{')); for (const r of inner) css.push(at + r.cssText) } else css.push(rule.cssText) } } catch { /* another site's sheet */ }
-      return { dom: form(document.documentElement), css, marks: [...new Set(marks)].sort((a, b) => a - b), title: document.title }
+      return { dom: form(document.documentElement), css, marks: [...new Set(marks)].sort((a, b) => a - b), title: document.title, dressed: [...new Set(dressed)] }
     }, attr)
     const at = new URL(page.url())
     return { path, final: at.pathname + at.hash, mode, width: size.width, image: file, ...read }
@@ -199,34 +201,28 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     const pages: Shot[] = []
     for (const s of pass) if (s && !pages.some(p => p.final === s.final)) pages.push(s)
     if (!pages.length) throw new Unproven('I couldn’t run your app')
+    // What no one could see on a screen isn't proven, whatever the code says: each look has to show somewhere, before and after
+    const showed = (marks: Set<number>) => { for (const v of made.plan.variants) if (!made.places.some((p, i) => p.look === (v.name ?? '') && marks.has(i + 1))) throw new Unproven(made.plan.variants.length > 1 ? 'the ' + v.name + ' ones didn’t show on a page I could open' : 'none of them showed on a page I could open') }
+    // The same pages tell which other groups can be seen at all, so the next one isn't built in vain
+    const dressed = [...new Set(pages.flatMap(p => p.dressed))].map(d => { const [tag, ...cls] = d.split(/\s+/); return { tag, cls: new Set(cls) } })
+    const unseen = readParts(repo, true).groups.filter(g => { const cls = g.className.split(' ').filter(Boolean), host = /^[a-z][^.]*$/.test(g.tag); return cls.length > 0 && !dressed.some(d => (!host || d.tag === g.tag) && cls.every(c => d.cls.has(c))) }).map(g => g.id)
+    keepParts(repo, kept => ({ ...kept, unseen }))
+    showed(new Set(pages.flatMap(p => p.marks)))
     pages.sort((a, b) => Number(b.marks.length > 0) - Number(a.marks.length > 0))
     const jobs = pages.slice(0, most).flatMap(p => modes.flatMap(mode => widths.map(size => ({ path: p.path, mode, size }))))
     const one = await all(app.url, jobs, was), two = await all(app.url, jobs, was)
-    // Each look's picture: the real one where a page shows it. One that shows only at times (an error, a dialog) is drawn on an
-    // open page with the app's own styles, from the classes its source has now, so its rules are compared too
-    const samples = new Map<string, string>()
+    // Each look's picture, from a page that shows it
     const pictures = async (attr: string, side: 'before' | 'after') => {
       const context = await open(app!.url)
       try {
         for (const [i, variant] of made.plan.variants.entries()) {
           const look = variant.name ?? '', numbers = made.places.flatMap((p, at) => p.look === look ? [at + 1] : []), page = pages.find(p => p.marks.some(m => numbers.includes(m)))
-          const host = /^[a-z][a-z\d]*$/.test(made.plan.tag)
-          if (!page && !host) continue
+          if (!page) continue
           const tab = await context.newPage(), file = 'part-' + id + '-' + i + '-' + side + '.png'
           try {
-            await tab.setViewportSize(widths[0]); await tab.goto(new URL((page ?? pages[0]).path, app!.url).href, { waitUntil: 'load' }); await tab.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
-            let at = '[' + attr + '="' + page?.marks.find(m => numbers.includes(m)) + '"]'
-            if (!page) {
-              at = '#declar-sample'
-              const says = made.places.find(p => p.look === look && p.says && !p.says.includes('{'))?.says ?? (made.plan.tag === 'input' ? '' : made.title)
-              samples.set(look + side, await tab.evaluate(({ tag, cls, style, says }: { tag: string; cls: string; style: Record<string, string>; says: string }) => {
-                const el = document.createElement(tag); el.id = 'declar-sample'; el.className = cls; Object.assign(el.style, style); el.textContent = says
-                document.body.append(el)
-                const read = getComputedStyle(el)
-                return [...read].map(name => name + ':' + read.getPropertyValue(name)).sort().join('\n')
-              }, { tag: made.plan.tag, cls: variant.className, style: Object.fromEntries(Object.entries(variant.style ?? {}).map(([k, v]) => [k, typeof v === 'number' && !/opacity|zIndex|fontWeight|lineHeight|flex|order|zoom/i.test(k) ? v + 'px' : String(v)])), says }))
-            }
-            await tab.locator(at).first().screenshot({ path: join(shots, file), animations: 'disabled' })
+            await tab.setViewportSize(widths[0]); await tab.goto(new URL(page.path, app!.url).href, { waitUntil: 'load' }); await tab.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
+            const at = '[' + attr + '="' + page.marks.find(m => numbers.includes(m)) + '"]'
+            await tab.locator(at).first().screenshot({ path: join(shots, file), animations: 'disabled', style: 'nextjs-portal { display: none !important }' })
             const held = proof.pictures.find(p => p.look === look)
             if (held) held[side] = file; else proof.pictures.push({ look, before: '', after: '', [side]: file })
           } catch { /* it has no size of its own there: no picture of it */ } finally { await tab.close() }
@@ -254,13 +250,8 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
       for (const m of a.marks) seen.add(m)
     }
     if (!good.size) throw new Unproven('I couldn’t run your app')
+    showed(seen)
     await pictures(now, 'after')
-    for (const variant of made.plan.variants) {
-      const look = variant.name ?? '', then = samples.get(look + 'before')?.split('\n') ?? [], later = samples.get(look + 'after')?.split('\n') ?? []
-      const off = then.length && later.length ? then.filter((rule, i) => rule !== later[i]) : []
-      if (off.length) throw Object.assign(new Unproven('the pages didn’t look the same after'), { detail: 'styles of ' + variant.className + ': ' + off.slice(0, 5).join('; ') + ' / ' + later.filter((rule, i) => rule !== then[i]).slice(0, 5).join('; ') })
-    }
-    proof.pictures = proof.pictures.filter(p => p.before && p.after)
     proof.pages = [...good].filter(p => !skipped.has(p)); proof.modes = modes; proof.seen = [...seen].sort((a, b) => a - b)
     if (!proof.pages.length) throw new Unproven('I couldn’t run your app')
     // The person may have gone on working: what was proven is what is there now

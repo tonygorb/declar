@@ -116,7 +116,7 @@ export function PartCard(props: ComponentProps<typeof ChangeCard>) {
   const stale = proposal.status === 'pending' && proposal.base !== workspace.revision && proposal.base !== 'empty'
   return <div className="d-change enter"><div className="ch"><b>{proposal.title}</b><span className="sp" /><span className="dim">{plural(part.places.length, 'place')}</span></div>
     <div className="cf"><span>One component</span><span className="sp" />
-      {note && proposal.status === 'pending' ? <span className="dim">{note}</span> : stale ? <span className="d-status stale">Out of date</span>
+      {partUnchecked(proposal) ? <button className="d-status" onClick={onReview} style={{ background: 'none' }}>Not checked yet</button> : note && proposal.status === 'pending' ? <span className="dim">{note}</span> : stale ? <span className="d-status stale">Out of date</span>
         : proposal.status === 'pending' && !(props.shown && !compact) ? <><button className="d-btn quiet" onClick={onReject}>Reject</button><button className="d-btn primary" onClick={onReview}>Review</button></>
         : proposal.status === 'pending' ? <span className="d-status">Pending</span> : <button className={cx('d-status', st.cls)} onClick={onReview} style={{ background: 'none' }}>{label}</button>}</div></div>
 }
