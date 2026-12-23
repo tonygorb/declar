@@ -466,6 +466,12 @@ export function configSizes(text: string, key: StepKey = 'fontSize'): { name: st
   const sizes = objectAt(objectAt(objectAt(configObject(text)?.root, 'theme'), 'extend'), key)
   return sizes ? properties(sizes).flatMap(item => { const name = item.type === 'ObjectProperty' ? keyOf(item) : undefined, value = dig(item.value); return name === undefined ? [] : [{ name, value: value?.type === 'StringLiteral' ? String(value.value) : '' }] }) : []
 }
+/** Every name the config gives under a key, whatever its value is */
+export function configNames(text: string, key: StepKey | 'colors'): Set<string> {
+  if (key === 'colors') { const read = readConfig(text); return new Set(read ? [...read.written.map(color => color.name), ...read.other.keys()] : []) }
+  const theme = objectAt(configObject(text)?.root, 'theme')
+  return new Set([objectAt(theme, key), objectAt(objectAt(theme, 'extend'), key)].flatMap(list => list ? properties(list).flatMap(item => { const name = item.type === 'ObjectProperty' ? keyOf(item) : undefined; return name && name !== 'DEFAULT' ? [name] : [] }) : []))
+}
 /** The config gives a key a list of its own, or adds to it in a way that can't be read: Tailwind's own names can't be counted on */
 export function ownSteps(text: string, key: StepKey) {
   const theme = objectAt(configObject(text)?.root, 'theme'), extend = objectAt(theme, 'extend'), added = prop(extend, key), sizes = objectAt(extend, key)
