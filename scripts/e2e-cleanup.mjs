@@ -96,6 +96,10 @@ try {
     const files = (await page.locator('.std .pfl .pf').allInnerTexts()).map(r => r.replace(/\s+/g, ' ').trim())
     const sysRow = width === 390 ? '.declar/system.json +1 token' : '.declar/system.json version 2 · 1 color added · +1 token'
     expect(files[0] === sysRow, at('What changes: the system file: ' + JSON.stringify(files)))
+    const tall = await page.locator('.std .pfl .pf').evaluateAll(all => all.map(row => row.getBoundingClientRect().height))
+    expect(tall.every(h => h === 40), at('sc-phone-clean-change-row-open: every file row is one 40px line: ' + tall))
+    const carets = await page.locator('.std .pfl .pf .cvb').evaluateAll(all => all.map(caret => Math.round(caret.getBoundingClientRect().right)))
+    expect(new Set(carets).size === 1, at('every row’s arrow sits at the same edge: ' + carets))
     const sheetRow = page.locator('.std .pfl .pfw', { hasText: 'globals.css' })
     await sheetRow.locator('.pf').click(); await page.waitForTimeout(300)
     const opened = (await sheetRow.locator('.pfx').innerText().catch(() => '')).replace(/\s+/g, ' ')
