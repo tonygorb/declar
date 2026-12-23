@@ -11,6 +11,7 @@ import { installedTheme, lockedTailwind, tailwind3, tailwindConfigs } from './ta
 import { tailwind4Theme } from '../shared/tailwind4-palette.ts'
 import { notInstalled } from './capture.ts'
 import { valuesFor } from './value-turn.ts'
+import { colorsWithStays } from './coverage.ts'
 import { configBlocked, configColors, configHome, configTheme, usedNames, withEdits } from './tailwind-colors.ts'
 import { resolver, draftProposal, proposalsOf, readData, readSystem, reviseProposal, writeData } from './store.ts'
 import { colorRolesDraft, colorsWhy, notColor, valuesWhy, type ColorQuestion, type ColorRoles, type CleanupInput, type Read, jobOf, jobsLine, leftFor, leftWhy, looksFor, manyJobs, markup, utility } from '../shared/color-roles.ts'
@@ -484,7 +485,7 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   if (out.length) origin.out = out
   if (jobs) origin.jobs = jobs
   if (input.clean) origin.leftBy = leftBy(repo, [...ready.names.map(n => n.value), ...ready.typed.map(t => '[' + t.value.toLowerCase() + ']'), ...(input.merge ?? []).map(m => known(m.value).key ?? m.value)], risky)
-  if (input.clean) { const after = new Map(draft.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : [])), rest = placesLeft(files.map(f => ({ path: f.path, text: withEdits(f.text, after.get(f.path) ?? []) ?? f.text })), origin.roles.map(r => r.value)); if (rest.length) origin.rest = rest }
+  if (input.clean) { const after = new Map(draft.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : [])), now = files.map(f => ({ path: f.path, text: withEdits(f.text, after.get(f.path) ?? []) ?? f.text })), rest = placesLeft(now, origin.roles.map(r => r.value)); if (rest.length) origin.rest = rest; origin.roles = colorsWithStays(origin.roles, now) }
   if (three) draft.changes.push(...unusedAfter(repo, system.tokens, draft, origin, files))
   const kept = [...new Set(input.keep ?? [])]
   // Its text sizes too, listed until the app itself was checked with them. A cleanup with a merge moves colors on purpose

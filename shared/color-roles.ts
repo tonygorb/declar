@@ -17,7 +17,12 @@ export const sameColor = (a: unknown, b: unknown) => {
   const hex = (v: unknown) => { const c = v as { colorSpace?: string; components?: (number | 'none')[]; alpha?: number }; return c?.colorSpace === 'srgb' && c.components ? [...c.components, c.alpha ?? 1].map(n => Math.round(Number(n) * 255)).join() : undefined }
   return hex(a) !== undefined && hex(a) === hex(b)
 }
-export type ColorRole = { name: string; value: string; uses: string; classes: number; /** The palette's own value, for its swatch */ css: string; /** D124: a color typed out in a class, bg-[#9BDF26] */ typed?: true; /** The system had this color: only its classes change */ had?: true; /** Its token, when that isn't called what the class is (color.brand, held by a Tailwind 3 config) */ id?: string }
+/** Places that still type a value that got a name, and why. joined: other classes can join them that Declar can't see; unread: in text it
+ *  doesn't read as classes; beside: another class there sets the same thing; other: it could have been changed and was left, as asked */
+export type Stay = { why: 'joined' | 'unread' | 'beside' | 'other'; /** src/app/page.tsx:12 */ places: string[] }
+/** How many places typed the value before the change: named ones and the ones that stay */
+export const typedPlaces = (named: number, stays: Stay[] = []) => stays.reduce((n, s) => n + s.places.length, named)
+export type ColorRole = { stays?: Stay[]; name: string; value: string; uses: string; classes: number; /** The palette's own value, for its swatch */ css: string; /** D124: a color typed out in a class, bg-[#9BDF26] */ typed?: true; /** The system had this color: only its classes change */ had?: true; /** Its token, when that isn't called what the class is (color.brand, held by a Tailwind 3 config) */ id?: string }
 export type ColorQuestion = { value: string; text: string; css?: string }
 export type ColorRoles = { kind: 'color-roles'; thread?: string; roles: ColorRole[]; /** Classes that read a token of another shade, as the person asked: these places change on screen */ merged?: { value: string; into: string; classes: number; /** Both colors, before and after (none on a change drafted before 22 Dec) */ css?: string; intoCss?: string }[]; /** The stylesheet's blocks this change adds lines to */ blocks?: string[]; /** The Tailwind 3 config this change adds the names to */ config?: string; questions: ColorQuestion[]; stay: string[]; kept?: string[]
   /** D124 Clean up, colors only (23 Dec) */ clean?: true; /** Colors typed out elsewhere in the code, left as they are */ left?: number; /** Classes that still type out a color this change names, by file and line */ still?: { value: string; places: string[] }[]
@@ -29,7 +34,7 @@ export type TypedKind = 'text' | 'leading' | 'space' | 'corner' | 'shadow' | 'li
 export const typedKinds: TypedKind[] = ['text', 'leading', 'space', 'corner', 'shadow', 'line']
 /** One value typed in classes and the name it gets: 11px, text-2xs. places: how many classes type it. id: the token it adds; own: a
  *  name the app or Tailwind has already, so nothing is added */
-export type TypedName = { kind: TypedKind; name: string; value: string; places: number; id?: string; own?: 'app' | 'tailwind' }
+export type TypedName = { stays?: Stay[]; kind: TypedKind; name: string; value: string; places: number; id?: string; own?: 'app' | 'tailwind' }
 const configKeys = { text: 'fontSize', radius: 'borderRadius', shadow: 'boxShadow', spacing: 'spacing', leading: 'lineHeight', 'border-width': 'borderWidth', 'ring-width': 'ringWidth', 'ring-offset-width': 'ringOffsetWidth', 'outline-width': 'outlineWidth' }
 /** Where a Tailwind 3 config holds the names a cleanup adds: theme.extend.fontSize */
 export const configPlaces = (names: TypedName[]) => Object.entries(configKeys).filter(([key]) => names.some(name => name.id && new RegExp('^' + key.replaceAll('-', '[-.]') + '[-.][^-.]+$').test(name.id))).map(([, key]) => 'theme.extend.' + key)

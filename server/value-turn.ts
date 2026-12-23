@@ -7,6 +7,7 @@ import { colorsWhy, editedLine, jobsLine, typedKinds, valuesWhy, type ColorRoles
 import { cssValue, type Change, type Proposal, type Token } from '../shared/system.ts'
 import { leftLine } from '../shared/left-colors.ts'
 import type { Named } from './value-proof.ts'
+import { namesWithStays } from './coverage.ts'
 import { sources, styles } from './adopt.ts'
 import { keepParts, keptParts } from './parts.ts'
 import { trusted, type Said } from './part-turn.ts'
@@ -32,7 +33,8 @@ function drafted(repo: Repo, colors: Change[], shadows?: TypedValues['shadows'])
   if (!draft) return undefined
   const names: TypedName[] = draft.names.map(({ classes, ...name }) => ({ ...name, places: classes }))
   const at = (changes: Change[]) => [...editsOf(changes)].map(([path, edits]) => { const before = files.find(f => f.path === path)!.text; return { path, before, after: withEdits(before, edits)! } })
-  return { names, left: draft.leftValues, grows: draft.grows, changes: draft.changes, named: draft.named, blocks: draft.blocks, config: config?.path, files: () => at(draft.changes), colored: () => at(colors), sheet: sheet.path }
+  const counted = () => { const edits = editsOf(draft.changes), after = files.map(f => ({ ...f, text: withEdits(f.text, edits.get(f.path) ?? []) ?? f.text })); return namesWithStays(names, after, after.find(f => f.path === config?.path)) }
+  return { names, counted, left: draft.leftValues, grows: draft.grows, changes: draft.changes, named: draft.named, blocks: draft.blocks, config: config?.path, files: () => at(draft.changes), colored: () => at(colors), sheet: sheet.path }
 }
 /** The folder of the app the stylesheet is in, from the repo's own */
 function rootOf(repo: Repo, sheet: string) {
@@ -46,7 +48,7 @@ export function valuesFor(repo: Repo, colors: Change[], shadows?: TypedValues['s
   // A stylesheet or a config that can't take the names: the colors are named as before
   try { draft = drafted(repo, colors, shadows) } catch { return undefined }
   const runs = draft && commandsAt(repo, rootOf(repo, draft.sheet))
-  return draft && runs ? { names: draft.names, left: draft.left, ...(shadows?.length ? { shadows } : {}), ...(draft.grows.length ? { grows: draft.grows } : {}), state: 'ask', runs } : undefined
+  return draft && runs ? { names: draft.counted(), left: draft.left, ...(shadows?.length ? { shadows } : {}), ...(draft.grows.length ? { grows: draft.grows } : {}), state: 'ask', runs } : undefined
 }
 
 const revise = (repo: Repo, id: string, values: Partial<TypedValues>, rationale?: string) => updateProposal(repo, id, item => {
@@ -81,7 +83,7 @@ export async function answerValues(repo: Repo, id: string, answer: 'same' | 'sep
     if (JSON.stringify(item.changes) !== JSON.stringify(colors)) { revise(repo, id, { state: 'ask' }); return { text: editedLine('I'), next: again(id, 'Check again') } }
     // Written only onto the colors that were checked, asked again under the lock
     reviseProposal(repo, id, { title: item.title, rationale: item.rationale, changes: draft.changes }, { ...now, blocks: [...new Set([...(now.blocks ?? []), ...draft.blocks])], ...(draft.config && draft.changes.some(c => c.id === draft.config) ? { config: draft.config } : {}),
-      values: { ...values, names: draft.names, named: inUse(draft.named, draft.changes), left: draft.left, state: 'done', proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length, ...(unseen.length ? { unseen } : {}) } } }, colors)
+      values: { ...values, names: draft.counted(), named: inUse(draft.named, draft.changes), left: draft.left, state: 'done', proof: { ...(proof.built ? { built: true as const } : {}), pages: proof.opened, same: proof.pages.length, ...(unseen.length ? { unseen } : {}) } } }, colors)
     return { text: (answer === 'review' ? intro + ' ' : '') + (proof.built ? 'I built a copy of your app and' : 'I opened a copy of your app and') + ' compared ' + count(proof.pages.length, 'page') + ' before and after. ' + (proof.pages.length === 1 ? 'It looks' : 'They look') + ' the same.' + unseenLine(unseen.length, n) + '\n\nNothing changes until you apply it.' }
   } catch (error) {
     if (signal.aborted) { revise(repo, id, { state: 'ask' }); return { text: 'Stopped before the check was done. Nothing was changed.', next: again(id, 'Check again') } }
