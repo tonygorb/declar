@@ -22,7 +22,7 @@ export const enough = 3
 export type Place = Copy & { n: number }
 export type Group = Look & { places: Place[]; files: number }
 /** One package of the repo, read: its files, and where each name comes from */
-type App = { root: string; files: Source[]; text: Map<string, string>; around: Around; imports: (s: Source, ast: Node) => Map<string, string>; uses: string; /** Files no one edits by hand, or whose text the app itself shows */ foreign: Set<string>; /** JSX becomes React.createElement */ classic: boolean }
+type App = { root: string; files: Source[]; text: Map<string, string>; around: Around; imports: (s: Source, ast: Node) => Map<string, string>; uses: string; /** Files no one edits by hand, or whose text the app itself shows */ foreign: Set<string>; /** JSX becomes React.createElement */ classic: boolean; /** Where Vite serves the app, when not at / */ base: string }
 
 /** A tsconfig: JSON that may hold comments and trailing commas */
 function configOf(repo: Repo, file: string): { compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]>; jsx?: string; jsxImportSource?: string } } | undefined {
@@ -58,7 +58,8 @@ function apps(repo: Repo): App[] {
       return memo.get(key)!
     }
     const seen = new Map<string, Map<string, string>>()
-    return { root, files: sources, text, foreign: foreignIn(sources, resolve), uses: other ? '' : uses({ ...own.peerDependencies, ...own.devDependencies, ...own.dependencies }) || uses(deps),
+    const vite = ['ts', 'mts', 'js', 'mjs'].map(end => { try { return readFileSync(join(repo.path, root, 'vite.config.' + end), 'utf8') } catch { return '' } }).find(Boolean) ?? ''
+    return { root, base: (/(?:^|[{,])\s*base:\s*(['"])(\/[^'"]*)\1/m.exec(vite)?.[2] ?? '').replace(/\/+$/, ''), files: sources, text, foreign: foreignIn(sources, resolve), uses: other ? '' : uses({ ...own.peerDependencies, ...own.devDependencies, ...own.dependencies }) || uses(deps),
       classic: jsx?.jsx ? jsx.jsx === 'react' : drawn.length > 0 && drawn.every(s => /import\s+(\*\s+as\s+)?React\b/.test(s.text)),
       around: { resolve, source: (path: string) => text.get(path), react: major('react') || 18, next: major('next') || undefined },
       imports: (s: Source, ast: Node) => { let own = seen.get(s.path); if (!own) seen.set(s.path, own = importsOf(ast, s.path, resolve)); return own } }
@@ -275,11 +276,19 @@ function pagesWith(app: App, files: Set<string>): string[] {
   if (!users.size) for (const f of app.files) for (const m of f.text.matchAll(/\b(?:from|import|import\()\s*['"]([^'"]+)['"]/g)) { const at = app.around.resolve(f.path, m[1]); if (app.text.has(at)) users.set(at, (users.get(at) ?? new Set()).add(f.path)) }
   const seen = new Set(files), queue = [...files]
   while (queue.length) for (const next of users.get(queue.shift()!) ?? []) if (!seen.has(next)) { seen.add(next); queue.push(next) }
-  // The addresses its router names
-  const routed = app.files.filter(f => /react-router|wouter|@tanstack\/react-router/.test(f.text)).flatMap(f => [...f.text.matchAll(/\bpath\s*[:=]\s*\{?\s*['"](\/[^'":*$]*)['"]/g)].map(m => m[1]))
+  // The addresses its router names, each with the files it draws: <Route path="/about" element={<AboutPage />}>
+  const routes = app.files.filter(f => /react-router|wouter|@tanstack\/react-router/.test(f.text)).flatMap(f => {
+    const from = new Map<string, string>()
+    for (const m of f.text.matchAll(/\bimport\s+([^'";]+?)\s+from\s*['"]([^'"]+)['"]|\b(?:const|let)\s+(\w+)\s*=\s*(?:React\.)?lazy\([^'"]*['"]([^'"]+)['"]/g)) for (const name of (m[1] ?? m[3]).match(/\w+/g) ?? []) from.set(name, app.around.resolve(f.path, m[2] ?? m[4]))
+    const at = [...f.text.matchAll(/\bpath\s*[:=]\s*\{?\s*['"]([^'"]*)['"]/g)]
+    return at.flatMap((m, i) => /^\/[^:*$]*$/.test(m[1]) ? [{ path: m[1], draws: [...f.text.slice(m.index, at[i + 1]?.index).matchAll(/<([A-Z]\w*)|\b(?:component|Component)\s*[=:]\s*\{?\s*(\w+)/g)].map(n => from.get(n[1] ?? n[2])) }] : [])
+  }), routed = routes.map(r => r.path)
   const out = new Set<string>(), inApp = (path: string) => (app.root ? path.slice(app.root.length + 1) : path)
     // A translated app keeps its pages under the language: /signin sends on to /en/signin
     .replace(/^((?:src\/)?app\/(?:\([^)]*\)\/)*)\[(?:locale|lang|lng|language)\]\//, '$1')
+  // Outside Next.js a page's address is the one its router gives it: pages/AboutPage at /about, pages/Home at /
+  if (!app.around.next) for (const r of routes) if (r.draws.some(file => file && seen.has(file))) out.add(r.path)
+  const byRouter = out.size > 0
   const bare = (path: string) => path.replace(/[^a-z0-9/]/gi, '').toLowerCase()
   const clean = (path: string) => '/' + path.split('/').filter(part => part && !/^\(.*\)$/.test(part) && part !== 'index').join('/')
   for (const path of seen) {
@@ -289,11 +298,14 @@ function pagesWith(app: App, files: Set<string>): string[] {
       if (page[2] === 'page') out.add(clean(page[1])); else for (const f of app.files) { const p = /^(?:src\/)?app\/(.*?)\/?page\.[jt]sx?$/.exec(inApp(f.path)); if (p && !/[[@]/.test(p[1]) && (!page[1] || (p[1] + '/').startsWith(page[1] + '/'))) out.add(clean(p[1])) }
     }
     // Outside Next.js the router has the last word on how a page is written: pages/ForgotPassword is /forgot-password
-    if (old && !/^(_|api\/)|\[/.test(old[1])) { const at = clean(old[1]); out.add((!app.around.next && routed.find(path => bare(path) === bare(at))) || at) }
+    if (old && !byRouter && !/^(_|api\/)|\[/.test(old[1])) { const at = clean(old[1]); out.add((!app.around.next && routed.find(path => bare(path) === bare(at))) || at) }
     // TanStack Router's page files say their own address; a part that starts with _ is a layout and isn't in it
     const route = /\bcreate(?:Lazy)?FileRoute\(\s*['"](\/[^'"$]*)['"]/.exec(app.text.get(path) ?? '')
     if (route) out.add(clean(route[1].split('/').filter(part => !part.startsWith('_')).map(part => part.replace(/_$/, '')).join('/')))
   }
   if (!out.size) for (const path of routed) out.add(path)
-  return [...out].sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))
+  // As the address bar has them: under Vite's base, and after a # for a router that keeps its addresses there
+  const any = (names: RegExp) => app.files.some(f => names.test(f.text))
+  const hash = any(/\b(HashRouter|createHashRouter|createHashHistory)\b/) && !any(/\b(BrowserRouter|createBrowserRouter|createBrowserHistory)\b/)
+  return [...out].sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b)).map(path => app.base + (hash && path !== '/' ? '/#' : '') + path)
 }
