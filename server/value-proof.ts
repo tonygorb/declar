@@ -20,12 +20,15 @@ export function classesBack(list: string, names: Named[]) {
     return name ? m[1] + name.from + m[3] : cls
   }))].sort().join(' ')
 }
+/** One character of a variant as a selector writes it: a plain one, an escaped one (has-[>[data-slot=field]]:), or a code, which may
+ *  end in a space (2xl: is .\32 xl\:) */
+const variant = '(?:\\\\[0-9a-fA-F]{1,6}\\s?|\\\\[^0-9a-fA-F\\n]|[^\\s.,>+~{}\\\\])'
 /** A rule read back the same way: its class, the variable it reads, and the line that defines the variable */
 export function ruleBack(text: string, names: Named[]) {
   let out = text, here = false
   for (const name of names) {
     // .text-2xs, .md\:text-2xs, .\!text-2xs, .text-2xs\!: never .text-2xs-wide or .my-text-2xs
-    out = out.replace(new RegExp('(\\.(?:[^\\s.,>+~{}]*\\\\:)?(?:\\\\!)?)' + literal(escaped(name.to)) + '(?![\\w-]|\\\\[^!])', 'g'), (_, before) => { here = true; return before + escaped(name.from) })
+    out = out.replace(new RegExp('(\\.(?:' + variant + '*\\\\:)?(?:\\\\!)?)' + literal(escaped(name.to)) + '(?![\\w-]|\\\\[^!])', 'g'), (_, before) => { here = true; return before + escaped(name.from) })
     if (here && name.written && !name.variable) out = out.replaceAll(name.written, name.value!)
     here = false
     if (name.variable && name.value !== undefined) {
