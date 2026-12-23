@@ -523,9 +523,9 @@ button.ovk:focus-visible { outline: none; } button.ovk:focus-visible .t { box-sh
 .std .cdiff { margin-top: var(--space-3); }
 /* D134 (sc-phone-clean-change-row-open): on a phone a colors change's or a cleanup's file row keeps one line, its count */
 .phone .std .pfl .pf small .w { display: none; }
-.phone .std .pfw.one > .pf { display: flex; height: 40px; min-height: 0; padding-block: 0; }
-.phone .std .pfw.one > .pf b { display: block; white-space: nowrap; text-overflow: ellipsis; }
-.phone .std .pfw.one > .pf > small { flex: 1 0 auto; white-space: nowrap; }
+.phone .std .pfw.line > .pf { display: flex; height: 40px; min-height: 0; padding-block: 0; }
+.phone .std .pfw.line > .pf b { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.phone .std .pfw.line > .pf > small { flex: 1 0 auto; white-space: nowrap; }
 /* A row that holds several files names each one over its lines (test round 9, Mo) */
 .pfx.many .dh { display: flex; } .pfx.many .dblk + .dblk { margin-top: 6px; }
 .std .sl > div.q small { white-space: normal; }

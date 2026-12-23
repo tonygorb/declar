@@ -102,6 +102,8 @@ try {
     expect(new Set(carets).size === 1, at('every row’s arrow sits at the same edge: ' + carets))
     const sheetRow = page.locator('.std .pfl .pfw', { hasText: 'globals.css' })
     await sheetRow.locator('.pf').click(); await page.waitForTimeout(300)
+    const room = await sheetRow.evaluate(row => row.querySelector('.pfx .dblk').getBoundingClientRect().width / row.getBoundingClientRect().width)
+    expect(room > 0.9, at('sc-clean-change-row-open: the lines open under the row, at its width: ' + room))
     const opened = (await sheetRow.locator('.pfx').innerText().catch(() => '')).replace(/\s+/g, ' ')
     expect(/--brand: #9BDF26;/.test(opened) && /--color-brand: var\(--brand\);/.test(opened), at('sc-clean-change-row-open: the stylesheet row opens to its lines: ' + opened.slice(0, 200)))
     expect(await page.locator('.std .pfl .pf.tap').count() === files.length - 1, at('every row but the system file opens'))

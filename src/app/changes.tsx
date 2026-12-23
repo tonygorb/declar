@@ -339,7 +339,7 @@ function FileRows({ rows }: { rows: { key: string; icon: string; name: string; w
   const [open, setOpen] = useState<string>()
   return <div className="pfl">{rows.map(row => {
     const code = (row.code ?? []).filter(c => editsOf(c).length), on = open === row.key, toggle = () => setOpen(on ? undefined : row.key)
-    return <div className={cx('pfw', row.unit !== undefined && 'one')} key={row.key}><div className={cx('pf', !!code.length && 'tap')} onClick={code.length ? toggle : undefined}><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.name}</b><small title={row.what + (row.unit ? ' · ' + row.unit : '')}>{row.unit ? <><span className="w">{row.what} · </span>{row.unit}</> : row.what}</small>
+    return <div className={cx('pfw', row.unit !== undefined && 'line')} key={row.key}><div className={cx('pf', !!code.length && 'tap')} onClick={code.length ? toggle : undefined}><span className="pi"><Icon name={row.icon} size={14} /></span><b>{row.name}</b><small title={row.what + (row.unit ? ' · ' + row.unit : '')}>{row.unit ? <><span className="w">{row.what} · </span>{row.unit}</> : row.what}</small>
       {code.length > 0 && <button className="cv cvb" aria-expanded={on} aria-label={on ? 'Hide' : 'Show'} onClick={event => { event.stopPropagation(); toggle() }}><Icon name={on ? 'caret-up' : 'caret-down'} size={12} /></button>}</div>
       {on && <div className={cx('pfx', code.length > 1 && 'many')}><CodeBlocks code={code} /></div>}</div>
   })}</div>
