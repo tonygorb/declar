@@ -132,7 +132,7 @@ const sameImage = (a: string, b: string) => { const x = readPng(a), y = readPng(
 
 export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, step: Step = () => undefined): Promise<{ made: MadePart; proof: PartProof }> {
   const made = makePart(repo, ask)
-  const id = randomUUID(), dir = join(dataPath, 'runtime', 'parts-' + id), home = join(dir + '-home')
+  const id = randomUUID(), dir = join(dataPath, 'runtime', 'parts-' + id), home = join(dir + '-home'), walls = dir + '-box'
   if (!canBox()) throw new Unproven('I can only run a copy of your app safely on a Mac for now')
   let door: Awaited<ReturnType<typeof fontDoor>> | undefined
   let app: Running | undefined, instance: Awaited<ReturnType<typeof browser>> | undefined
@@ -150,7 +150,8 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
     // Next's helpers call each other over ports of their own; nothing else needs one
     const next = existsSync(join(copy.path, 'node_modules/next')) || existsSync(join(dir, 'node_modules/next'))
     let boxes = 0
-    const shut = (port?: number) => box(join(home, 'box-' + boxes++ + '.sb'), [realpathSync(dir), realpathSync(home)], [door!.port, ...(port ? [port] : [])], next)
+    mkdirSync(walls, { recursive: true, mode: 0o700 })
+    const shut = (port?: number) => box(join(walls, boxes++ + '.sb'), [realpathSync(dir), realpathSync(home)], [realpathSync(repo.path)], [door!.port, ...(port ? [port] : [])], next)
     const building = await shut()
     const put = (files: MadePart['files'], side: 'before' | 'after') => { for (const f of files) { const at = join(dir, f.path); if (side === 'before' && !f.before) rmSync(at, { force: true }); else { mkdirSync(dirname(at), { recursive: true }); writeFileSync(at, f[side]) } } }
     let scripts: Record<string, string> = {}
@@ -274,6 +275,6 @@ export async function proveInApp(repo: Repo, ask: PartAsk, signal: AbortSignal, 
   } finally {
     app?.stop(); door?.close()
     await instance?.close().catch(() => undefined)
-    for (const at of [dir, home]) try { rmSync(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch { /* Windows still holds it; it is in Declar's own folder */ }
+    for (const at of [dir, home, walls]) try { rmSync(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch { /* Windows still holds it; it is in Declar's own folder */ }
   }
 }

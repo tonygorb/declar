@@ -1,12 +1,14 @@
 // The temporary copy of an app runs shut in (component cleanup, 23 Dec): its server and its build can't reach a database or any
-// other service on this computer, nor the internet, and can write only inside the copy. An app often falls back to localhost for its
+// other service on this computer, nor the internet, can write only inside the copy, and can't read the person's own files. An app often falls back to localhost for its
 // database in code Git tracks, so leaving its secrets out isn't enough. macOS does the shutting in, for native code too; where there
 // is nothing like it, an app isn't run at all.
 import { execFile } from 'node:child_process'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, realpathSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { connect } from 'node:net'
-import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { dirname, relative, sep } from 'node:path'
+import { which } from './platform.ts'
 
 const tool = '/usr/bin/sandbox-exec'
 export const canBox = () => process.platform === 'darwin' && existsSync(tool)
@@ -36,15 +38,33 @@ const taken = () => new Promise<Set<number>>((resolve, reject) => execFile('/usr
   error ? reject(error) : resolve(new Set([...out.matchAll(/^tcp\S*\s+\d+\s+\d+\s+\S+\.(\d+)\s+\S+\s+LISTEN/gm)].map(m => Number(m[1]))))))
 /** Where Supabase's local database and its parts are, started or not */
 const supabase = (port: number) => port >= 54320 && port <= 54330
-/** `dirs` are all it may write to; `ports` all it may call. `own` lets it also call the ports the system hands out, which Next's own
+/** Where the programs that run the app live, when that is inside the person's home (nvm, volta): their own folder, never the home itself */
+function programs(home: string) {
+  const out = new Set<string>()
+  for (const file of [process.execPath, which('node'), which('npm')]) {
+    if (!file || !existsSync(file)) continue
+    for (const at of [file, realpathSync(file)]) {
+      const deep = relative(home, at).split(sep)
+      // ~/.nvm/versions/node/v24/bin/node: the version's folder. A program right in ~/bin: that folder only
+      if (deep[0] !== '..' && deep.length > 1) out.add(deep.length > 3 ? dirname(dirname(at)) : dirname(at))
+    }
+  }
+  return [...out]
+}
+/** `profile` lies outside `dirs`, so nothing in the copy can change it. `dirs` are all it may write to, `hidden` what it may not read
+ *  though it isn't in the home; `ports` all it may call. `own` lets it also call the ports the system hands out, which Next's own
  *  helpers talk over, except the ones already taken: no database is ever given one of those */
-export async function box(profile: string, dirs: string[], ports: number[], own: boolean): Promise<Box> {
+export async function box(profile: string, dirs: string[], hidden: string[], ports: number[], own: boolean): Promise<Box> {
   if (own) { const busy = await taken(); for (let port = 49152; port <= 65535; port++) if (!busy.has(port) && !supabase(port)) ports.push(port) }
-  const lines: string[] = [], path = (p: string) => '(subpath ' + JSON.stringify(p) + ')'
+  const home = realpathSync(homedir()), lines: string[] = [], path = (p: string) => '(subpath ' + JSON.stringify(p) + ')'
   // In parts: a longer list than this doesn't compile
   for (let i = 0; i < ports.length; i += 500) lines.push('(allow network-outbound ' + ports.slice(i, i + 500).map(port => '(remote ip "localhost:' + port + '")').join(' ') + ')')
   writeFileSync(profile, ['(version 1)', '(allow default)', '(deny network-outbound)', ...lines,
-    '(allow network-outbound (literal "/private/var/run/mDNSResponder") ' + dirs.map(path).join(' ') + ')',
-    '(deny file-write*)', '(allow file-write* ' + dirs.map(path).join(' ') + ' (regex #"^/dev/"))', ''].join('\n'))
+    '(allow network-outbound ' + dirs.map(path).join(' ') + ')',
+    '(deny file-write*)', '(allow file-write* ' + dirs.map(path).join(' ') + ' (regex #"^/dev/"))',
+    '(deny file-read-data ' + [home, ...hidden].map(path).join(' ') + ')', '(allow file-read-data ' + [...dirs, ...programs(home)].map(path).join(' ') + ')',
+    // Nor ask another program to do it: the keychain, scripts, opening an app
+    '(deny appleevent-send)', '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.pasteboard.1") (global-name "com.apple.coreservices.launchservicesd"))',
+    '(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/usr/bin/security") (literal "/bin/launchctl"))', ''].join('\n'), { flag: 'wx', mode: 0o600 })
   return { wrap: start => ({ file: tool, args: ['-f', profile, start.file, ...start.args] }) }
 }
