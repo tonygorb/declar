@@ -346,3 +346,26 @@ test('what a cleanup left is counted by reason, from the code, each color once, 
   writeFileSync(join(half.repo.path, 'app/c.tsx'), 'export const c = ["text-red-500", "text-red-500"]\n'); execFileSync('git', ['add', '-A'], { cwd: half.repo.path })
   assert.deepEqual(leftBy(half.repo), { half: 1 })
 })
+test('only a refusal because a color could look different counts as that; a color the agent kept back is left without a clear name', () => {
+  // "bg-white bg-orange-500": white shows, and zest would sort after it and show instead
+  const page = (white: string) => pageWith(lines(3, 'text-red-500'), lines(3, white + 'bg-orange-500'))
+  const left = (name: string, white: string, keepLines: boolean) => {
+    const { repo, clean } = pageOf(name, page(white)), file = 'app/(dashboard)/page.tsx', drawing = 'app/drawing.tsx'
+    writeFileSync(join(repo.path, drawing), pageWith(lines(3, 'text-gray-900'))); execFileSync('git', ['add', '-A'], { cwd: repo.path })
+    const made = clean([{ value: 'red-500', name: 'danger' }, { value: 'gray-900', name: 'sketch', keep: [drawing] }, { value: 'orange-500', name: 'zest', ...(keepLines ? { keep: [5, 6, 7].map(n => file + ':' + n) } : {}) }])
+    assert.deepEqual(made.leftOut!.map(o => o.value), ['gray-900', 'orange-500'])
+    return (store.workspace(repo).proposals.find(p => p.id === made.id)!.origin as { leftBy?: { risky?: number; unnamed?: number } }).leftBy
+  }
+  assert.deepEqual(left('left-kept', '', true), { unnamed: 2 })
+  assert.deepEqual(left('left-beside', 'bg-white ', false), { unnamed: 2, risky: 1 })
+})
+test('a color typed as hex in classes 3 times or more is counted too, by the rules a cleanup names it by', async () => {
+  const { leftBy } = await import('../server/standard.ts')
+  assert.deepEqual(leftBy(pageOf('hex-dark', pageWith(lines(3, 'dark:bg-[#1E2635]'), lines(2, 'text-[#abcdef]'))).repo), { mode: 1, all: 'Dark' })
+  // One of its places is in a class Declar can rename; and a hex that fills and writes is still one brand color
+  const half = pageOf('hex-half', pageWith(lines(1, 'text-[#6A7282]'), lines(2, 'bg-[#9bdf26]'), lines(1, 'text-[#9BDF26]')))
+  writeFileSync(join(half.repo.path, 'app/c.tsx'), 'export const c = ["text-[#6A7282]", "text-[#6a7282]"]\n'); execFileSync('git', ['add', '-A'], { cwd: half.repo.path })
+  assert.deepEqual(leftBy(half.repo), { half: 1, unnamed: 1 })
+  const made = half.clean([], [{ value: '#9BDF26', name: 'brand', uses: 'buttons' }])
+  assert.deepEqual((store.workspace(half.repo).proposals.find(p => p.id === made.id)!.origin as { leftBy?: object }).leftBy, { half: 1 })
+})

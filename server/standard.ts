@@ -13,7 +13,7 @@ import { notInstalled } from './capture.ts'
 import { valuesFor } from './value-turn.ts'
 import { configBlocked, configColors, configHome, configTheme, usedNames, withEdits } from './tailwind-colors.ts'
 import { resolver, draftProposal, proposalsOf, readData, readSystem, reviseProposal, writeData } from './store.ts'
-import { colorRolesDraft, colorsWhy, notColor, valuesWhy, type ColorQuestion, type ColorRoles, type CleanupInput, type Read, jobOf, jobsLine, leftFor, leftWhy, looksFor, manyJobs, utility } from '../shared/color-roles.ts'
+import { colorRolesDraft, colorsWhy, notColor, valuesWhy, type ColorQuestion, type ColorRoles, type CleanupInput, type Read, jobOf, jobsLine, leftFor, leftWhy, looksFor, manyJobs, markup, utility } from '../shared/color-roles.ts'
 import { leftLine, placesLeft, type LeftBy } from '../shared/left-colors.ts'
 import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
 import { distance, hexOf, toOklch, toRgb, type DtcgColor } from '../shared/color.ts'
@@ -393,13 +393,14 @@ const hexIn = (css: string) => { const read = readValue(css), rgb = read && !('i
 const tailwindShade = /^(?:color[.-])?(?:[a-z]+-(?:50|[1-9]00|950)|white|black)$/
 const nearName = (own: ReturnType<typeof ownNames>, color: string, kinds?: Record<string, number>) => own.match(color).looksLike?.find(name => { const job = jobOf(name); return !job || !kinds || Object.keys(kinds).some(kind => kind.endsWith(job)) })
 /** The colors a cleanup leaves, counted by reason, as the code stands now: also when nothing could be drafted. named: the ones that
- *  got a name. refused: the ones given a name that couldn't be put in safely */
-export function leftBy(repo: Repo, named: string[] = [], refused: string[] = []): LeftBy {
-  const files = sources(repo), all = paletteOf(repo), main = mainColor(files, all), colors = all.filter(c => c.uses >= 3 && !named.includes(c.key))
+ *  got a name. risky: the ones a name could make look different. A color typed as hex counts by the rules a cleanup names it by: 3
+ *  classes or more, and never for its jobs, because a brand color is a fill and text and still the brand */
+export function leftBy(repo: Repo, named: string[] = [], risky: string[] = []): LeftBy {
+  const files = sources(repo), all = paletteOf(repo), main = mainColor(files, all), colors: { key: string; value: string; uses: number; kinds?: Record<string, number>; typed?: true }[] = [...all, ...typedInClasses(repo, files)].filter(c => c.uses >= 3 && !named.includes(c.key))
   const reads = classReads(files, colors.map(c => c.key)), own = ownNames(repo), by: LeftBy = {}, modes = new Set<'Light' | 'Dark'>()
   for (const c of colors) {
-    const why = leftFor(c.uses, reads.get(c.key) ?? { classes: 0, kinds: {} })
-    const reason = manyJobs(c) && c.key !== main ? 'jobs' : why && why !== 'half' ? 'mode' : nearName(own, c.value, c.kinds) ? 'same' : why ? 'half' : refused.includes(c.key) || lookedFor(files, c.key) ? 'risky' : 'unnamed'
+    const why = leftFor(c.typed ? writtenIn(repo, files, c.value) : c.uses, reads.get(c.key) ?? { classes: 0, kinds: {} })
+    const reason = !c.typed && manyJobs(c) && c.key !== main ? 'jobs' : why && why !== 'half' ? 'mode' : nearName(own, c.value, c.kinds) ? 'same' : why ? 'half' : risky.includes(c.key) || lookedFor(files, c.key) ? 'risky' : 'unnamed'
     if (reason === 'mode') modes.add(why as 'Light' | 'Dark')
     by[reason] = (by[reason] ?? 0) + 1
   }
@@ -407,12 +408,23 @@ export function leftBy(repo: Repo, named: string[] = [], refused: string[] = [])
 }
 /** The reply when Declar's agent tried a cleanup since then and no color could get a name (sc-clean-colors-nothing) */
 export function nothingNamed(repo: Repo, since: number) {
-  const { at, refused } = readData<{ at: number; refused: string[] }>(repo, 'cleanup-none.json', { at: 0, refused: [] })
+  const { at, risky } = readData<{ at: number; risky?: string[] }>(repo, 'cleanup-none.json', { at: 0 })
   if (at < since) return undefined
-  return ['I looked for colors in your code that need a name, but none can get a clear one. Nothing was changed.', leftLine(leftBy(repo, [], refused), 'reply'), 'There’s nothing you need to do.'].filter(Boolean).join('\n\n')
+  return ['I looked for colors in your code that need a name, but none can get a clear one. Nothing was changed.', leftLine(leftBy(repo, [], risky), 'reply'), 'There’s nothing you need to do.'].filter(Boolean).join('\n\n')
+}
+/** The colors typed as hex in the classes of a page file, as a class writes them: [#9bdf26] */
+function typedInClasses(repo: Repo, files: { path: string; text: string }[]) {
+  const uses = new Map<string, number>()
+  for (const f of files) if (markup.test(f.path)) for (const m of f.text.matchAll(new RegExp('(?<![\\w-])' + utility + '-\\[(#(?:[\\da-f]{8}|[\\da-f]{6}|[\\da-f]{3,4}))\\]', 'gi'))) uses.set(m[1].toLowerCase(), (uses.get(m[1].toLowerCase()) ?? 0) + 1)
+  return [...uses].map(([value, n]) => ({ key: '[' + value + ']', value, uses: n, typed: true as const }))
+}
+/** Every place that writes a hex, outside the stylesheet: what a cleanup measures its reach against (leftWhy) */
+function writtenIn(repo: Repo, files: { path: string; text: string }[], hex: string) {
+  const sheet = stylesheetOf(repo, files)?.path
+  return files.reduce((n, f) => n + (f.path === sheet ? 0 : f.text.match(new RegExp(hex + '(?![\\w-])', 'gi'))?.length ?? 0), 0)
 }
 /** The code finds one of the color's classes by its name, so a new name would break it */
-const lookedFor = (files: { path: string; text: string }[], key: string) => [...new Set(files.flatMap(f => f.text.match(new RegExp(utility + '-' + key + '(?![\\w-])', 'g')) ?? []))].some(cls => files.some(f => looksFor(f.text, cls)))
+const lookedFor = (files: { path: string; text: string }[], key: string) => [...new Set(files.flatMap(f => f.text.match(new RegExp(utility + '-' + key.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'gi')) ?? []))].some(cls => files.some(f => looksFor(f.text, cls)))
 export function makeColorTokens(repo: Repo, input: { names: { value: string; name: string; keep?: string[] }[]; merge?: { value: string; into: string }[]; questions: ColorQuestion[]; id?: string; keep?: string[]; title?: string; why?: string } & CleanupInput, author: string, calls?: string[]) {
   const blocked = namesBlocked(repo)
   if (blocked) throw new Error(blocked)
@@ -439,7 +451,7 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
     const near = nearName(names, color, kinds)
     return near && value + ' looks the same as ' + near + ', which this app already has. A second name would only add to the mess, so leave it out and say so.'
   }
-  const out: { value: string; why: string }[] = [], ready: CleanupInput & { names: typeof input.names; typed: NonNullable<CleanupInput['typed']> } = { names: [], typed: [] }
+  const risky: string[] = [], out: { value: string; why: string }[] = [], ready: CleanupInput & { names: typeof input.names; typed: NonNullable<CleanupInput['typed']> } = { names: [], typed: [] }
   for (const n of input.names) {
     const found = known(n.value), key = found.key, color = key && css.get(key)
     const why = !key || !color ? found.why! : double(key, color, colors.find(c => c.key === key)?.kinds)
@@ -460,7 +472,9 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
       // One color that can't have a name never costs the others theirs. A name that doesn't fit is the agent's to change
       if (!input.clean || !ready.names.length && !ready.typed.length) throw error
       const works = (part: Pick<typeof ready, 'names' | 'typed'>, value: string) => {
-        try { draftOf(part); return true } catch (e) { const why = (e as Error).message; if (/Pick another name|a name of its own|isn’t a name a class/.test(why)) throw e; out.push({ value, why }); return false }
+        // Only what could look different is a risk. A place the agent kept is its own choice, so that is read as if it kept none
+        const couldChange = () => { try { draftOf({ names: part.names.map(n => ({ ...n, keep: undefined })), typed: part.typed.map(t => ({ ...t, keep: undefined })) }) } catch (e) { return /could change what shows|looks for the class/.test((e as Error).message) } return false }
+        try { draftOf(part); return true } catch (e) { const why = (e as Error).message; if (/Pick another name|a name of its own|isn’t a name a class/.test(why)) throw e; if (couldChange()) risky.push(part.typed.length ? '[' + value.toLowerCase() + ']' : value); out.push({ value, why }); return false }
       }
       ready.names = ready.names.filter(n => works({ names: [n], typed: [] }, n.value)); ready.typed = ready.typed.filter(t => works({ names: [], typed: [t] }, t.value))
       return draftOf(ready)
@@ -469,7 +483,7 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   const { draft, origin } = drafted()
   if (out.length) origin.out = out
   if (jobs) origin.jobs = jobs
-  if (input.clean) origin.leftBy = leftBy(repo, [...ready.names.map(n => n.value), ...(input.merge ?? []).map(m => known(m.value).key ?? m.value)], out.map(o => o.value))
+  if (input.clean) origin.leftBy = leftBy(repo, [...ready.names.map(n => n.value), ...ready.typed.map(t => '[' + t.value.toLowerCase() + ']'), ...(input.merge ?? []).map(m => known(m.value).key ?? m.value)], risky)
   if (input.clean) { const after = new Map(draft.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : [])), rest = placesLeft(files.map(f => ({ path: f.path, text: withEdits(f.text, after.get(f.path) ?? []) ?? f.text })), origin.roles.map(r => r.value)); if (rest.length) origin.rest = rest }
   if (three) draft.changes.push(...unusedAfter(repo, system.tokens, draft, origin, files))
   const kept = [...new Set(input.keep ?? [])]
@@ -484,7 +498,7 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   const values = input.clean && !calls && !origin.merged ? valuesFor(repo, draft.changes, shadows) : undefined
   // With no color to name, a cleanup goes on when it has other values to name, and keeps why each color was left
   if (!values && !draft.changes.length) {
-    if (input.clean && !calls) writeData(repo, 'cleanup-none.json', { at: Date.now(), refused: out.map(o => o.value) })
+    if (input.clean && !calls) writeData(repo, 'cleanup-none.json', { at: Date.now(), risky })
     throw new Error(reasons() || 'Name at least one color.')
   }
   if (values) { draft.rationale = draft.rationale === colorsWhy ? valuesWhy : draft.rationale }

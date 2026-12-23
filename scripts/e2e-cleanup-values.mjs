@@ -87,7 +87,7 @@ try {
     for (let i = 0; i < 100 && !await change(); i++) await new Promise(done => setTimeout(done, 300))
     await page.waitForTimeout(1500)
     // sc-clean-report: the counts are Declar's own
-    expect((await last())?.text === 'Read ' + name + '. It has names for 2 colors, but many other values are typed by hand, again and again.\n\nI can give 3 of them a name: a color and text sizes. The one you repeat most is 11px text, in 4 places.\n\n1 color does different jobs in different places, so it was left as it is.\n\nIt’s one change, and every value stays the same.', at('sc-clean-report: ' + JSON.stringify((await last())?.text)))
+    expect((await last())?.text === 'Read ' + name + '. It has names for 2 colors, but many other values are typed by hand, again and again.\n\nI can give 3 of them a name: a color and text sizes. The one you repeat most is 11px text, in 4 places.\n\nIt’s one change, and every value stays the same.', at('sc-clean-report: ' + JSON.stringify((await last())?.text)))
     await conv(); await page.getByRole('button', { name: 'Review the cleanup' }).first().click()
     // sc-clean-change-run: the question in the conversation, and the page with Run them in place of Apply
     await page.getByText('3 values get names. First I’d like to check it in your app.').first().waitFor().catch(() => failures.push(at('sc-clean-change-run: Declar asks first')))
