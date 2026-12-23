@@ -314,3 +314,18 @@ test('the main color gets one name for fills, text and lines; a place kept by fi
   store.decideProposal(repo, made.id, 'apply')
   assert.equal(readFileSync(join(repo.path, 'app/(dashboard)/page.tsx'), 'utf8'), pageWith(...body.map((b, i) => i < 3 ? b.replaceAll('orange-500', 'brand') : b)))
 })
+test('in the main color, a button or a link always gets the name, whatever is kept; a status or a chart beside it can stay', () => {
+  const page = pageWith(btn(3, 'bg-orange-500'), lines(1, 'bg-orange-500', 'Badge'), '  <button className="bg-orange-500"><Icon className="text-orange-500" /></button>\n', lines(1, 'text-orange-500', 'Chart'))
+  const { repo, clean } = pageOf('main-keep', page), file = 'app/(dashboard)/page.tsx'
+  // The whole file kept, a button's line kept, and a place inside a button
+  const made = clean([{ value: 'orange-500', name: 'brand', keep: [file, file + ':2', file + ':6'] }])
+  store.decideProposal(repo, made.id, 'apply')
+  assert.equal(readFileSync(join(repo.path, file), 'utf8'), pageWith(btn(3, 'bg-brand'), lines(1, 'bg-orange-500', 'Badge'), '  <button className="bg-brand"><Icon className="text-brand" /></button>\n', lines(1, 'text-orange-500', 'Chart')))
+})
+test('a name shadcn uses for a background never goes to a text color, nor its -foreground to a fill; primary can be both', () => {
+  const text = pageOf('pairs-text', pageWith(lines(3, 'text-orange-500')))
+  for (const name of ['muted', 'secondary', 'accent', 'card', 'popover', 'sidebar', 'sidebar-accent']) assert.throws(() => text.clean([{ value: 'orange-500', name }]), new RegExp(name + ' says it is a fill, and orange-500 is used as text 3\\. Pick another name'))
+  assert.throws(() => pageOf('pairs-fill', pageWith(lines(3, 'bg-orange-500'))).clean([{ value: 'orange-500', name: 'muted-foreground' }]), /muted-foreground says it is a text color/)
+  assert.equal(pageOf('pairs-muted', pageWith(lines(3, 'bg-orange-500'))).clean([{ value: 'orange-500', name: 'muted' }]).roles, 1)
+  assert.equal(text.clean([{ value: 'orange-500', name: 'primary' }]).roles, 1)
+})

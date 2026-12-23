@@ -200,6 +200,7 @@ function classReads(files: { path: string; text: string }[], values: string[]) {
   return reads
 }
 const tagAt = (text: string, at: number) => [...text.slice(Math.max(0, at - 900), at).matchAll(/(?<!\w)<([A-Za-z][\w.]*)(?=[\s>])/g)].at(-1)?.[1]
+const buttonFile = /(?:^|\/)button\.\w+$/i
 const clicked = (tag = '') => /(^|\.)(button|a)$|(Button|Link)$/.test(tag)
 const removes = /delete|remove|danger|destructive|discard|log ?out|sign ?out|reject|error|trash/i
 /** Names that say a quiet surface or a status, never an app's main color */
@@ -216,22 +217,27 @@ export function mainColor(files: { path: string; text: string }[], colors: CodeV
   for (const { path, text } of pages) for (const m of text.matchAll(/(?<![\w:/.-])(?:bg|from)-([a-z][\w-]*|\[#[\da-fA-F]{3,8}\])(?![\w/-])/g)) {
     if (quiet.test(m[1]) || notColor(m[1])) continue
     const before = text.slice(Math.max(0, m.index - 300), m.index)
-    if (/(?:^|\/)button\.\w+$/i.test(path) && /\b(?:primary|default)['"]?\s*:\s*[^,:]{0,120}$/i.test(before)) add(m[1], buttons)
+    if (buttonFile.test(path) && /\b(?:primary|default)['"]?\s*:\s*[^,:]{0,120}$/i.test(before)) add(m[1], buttons)
     else if (clicked(tagAt(text, m.index)) && !removes.test(text.slice(Math.max(0, m.index - 120), m.index + 320))) add(m[1], 1)
   }
   const [[key, n] = ['', 0], [, next] = ['', 0]] = [...fills].sort((a, b) => b[1] - a[1])
   return n >= 3 && n >= 2 * next && /-(?:[4-9]00|950)$/.test(key) && colors.some(c => c.key === key && c.uses >= 3) ? key : undefined
 }
-/** Where the main color sits on something that isn't clicked: the agent looks at these for a chart, a status or a drawing */
+/** Where the main color sits on something that isn't clicked: the agent looks at these for a chart, a status or a drawing. Only
+ *  these can keep their color: a button or a link in the main color always gets its name */
 function elsewhere(files: { path: string; text: string }[], key: string) {
+  const buttons = new Set<string>()
   const all = files.flatMap(({ path, text }) => [...text.matchAll(new RegExp('[^\\s"\'`]*-' + key + '(?![\\w-])', 'g'))].flatMap(m => {
     const tag = tagAt(text, m.index)
-    if (clicked(tag) || /focus/.test(m[0]) || !/\.(tsx|jsx|vue|svelte|astro|html)$/.test(path)) return []
+    if (!/\.(tsx?|jsx?|vue|svelte|astro|html)$/.test(path)) return []
+    const place = path + ':' + text.slice(0, m.index).split('\n').length
+    if (clicked(tag) || buttonFile.test(path)) { buttons.add(place); return [] }
+    if (/focus/.test(m[0])) return []
     const line = text.slice(text.lastIndexOf('\n', m.index) + 1).split('\n')[0].trim()
-    return [path + ':' + text.slice(0, m.index).split('\n').length + ' ' + (tag ? '<' + tag + '> ' : '') + line.slice(0, 140)]
+    return [place + ' ' + (tag ? '<' + tag + '> ' : '') + line.slice(0, 140)]
   }))
-  const places = [...new Set(all)]
-  return { elsewhere: places.slice(0, 60), ...(places.length > 60 ? { elsewhereMore: places.length - 60 } : {}) }
+  // What is inside a button on its own line goes with the button
+  return [...new Set(all)].filter(place => !buttons.has(place.split(' ')[0]))
 }
 /** What the agent needs beside each of Tailwind's own colors used 3 times or more: why a cleanup leaves it, when it does, and where
  *  it sits (Validate, 23 Dec: two of three runs named nothing, one for a reason that wasn't true) */
@@ -249,7 +255,7 @@ export function colorFacts(repo: Repo, colors: CodeValue[]) {
       if (!seen.has(tag ?? '')) seen.set(tag ?? '', f.path + ':' + f.text.slice(0, at.index).split('\n').length + (tag ? ' <' + tag + '>' : '') + ' ' + line.slice(from, from + 160))
       if (seen.size === 3) break
     }
-    return [c.key, { ...(left ? { left } : {}), ...(c.key === main && !left ? { main: true as const, ...elsewhere(files, c.key) } : {}), examples: [...seen.values()] }] as const
+    return [c.key, { ...(left ? { left } : {}), ...(c.key === main && !left ? { main: true as const, ...(places => ({ elsewhere: places.slice(0, 60), ...(places.length > 60 ? { elsewhereMore: places.length - 60 } : {}) }))(elsewhere(files, c.key)) } : {}), examples: [...seen.values()] }] as const
   }))
 }
 /** D124 (sc-clean-report): the colors the app types out, for the person's agent to sort: which literal is content is the agent's
@@ -421,6 +427,8 @@ export function makeColorTokens(repo: Repo, input: { names: { value: string; nam
   // classes: the agent's own list had 6 where the code had 1, and 10 where it had 8 (Validate, 23 Dec)
   const main = input.clean ? mainColor(files, colors) : undefined
   const jobs = input.clean ? colors.filter(c => manyJobs(c) && c.key !== main).length : 0
+  // Its buttons and links always get the name, whatever the agent kept (Validate, 23 Dec: two filled buttons stayed blue "for status")
+  for (const n of ready.names) if (main && n.value === main && n.keep) { const places = elsewhere(files, main).map(place => place.split(' ')[0]); n.keep = places.filter(place => n.keep!.some(kept => place === kept || place.slice(0, place.lastIndexOf(':')) === kept)) }
   const reasons = () => [...new Set([...out.map(o => o.why), ...(jobs ? [jobsLine(jobs)] : [])])].join(' ')
   if (out.length && !input.clean) throw new Error(reasons())
   const draftOf = (part: Pick<typeof ready, 'names' | 'typed'>) => colorRolesDraft(classSwapper(files, three ? order3 : order), { ...input, ...(main ? { main } : {}), ...(input.merge ? { merge: input.merge.map(m => ({ ...m, value: known(m.value).key ?? m.value })) } : {}), names: part.names, ...(input.typed ? { typed: part.typed } : {}) }, colors, files, stylesheet, system.modes ?? [], name => !!system.tokens[name] || !!three && !!system.tokens['color.' + name], (name, mode) => { const token = tokenAt(name, mode); return token && colorLike('#ffffff', token.value as never) }, home, names.holds)

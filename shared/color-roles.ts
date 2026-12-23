@@ -129,7 +129,10 @@ export function leftWhy(value: string, uses: number, read: Read) {
   if (classes * 2 < uses) return 'Only ' + classes + ' of the ' + uses + ' places that use ' + value + ' can take a name, and a color with half a new name isn’t cleaner, so it was left as it is.'
 }
 /** What a color's name says it paints, when it says: muted-foreground is text, border is a line. Any other name can paint anything */
-export const jobOf = (name: string) => /(^|-)(foreground|text|ink|fg)(-|$)/.test(name) ? 'text' : /(^|-)(border|input|ring|line|outline|divider|stroke)(-|$)/.test(name) ? 'line' : /^(background|card|popover)$/.test(name) ? 'fill' : undefined
+/** What shadcn calls a background: its text is the same name with -foreground. primary and destructive are used as text too, so they
+ *  aren't here (Validate, 23 Dec: a gray used only as text was named muted) */
+const fillName = /^(?:sidebar|(?:sidebar-)?(?:background|card|popover|muted|secondary|accent))$/
+export const jobOf = (name: string) => /(^|-)(foreground|text|ink|fg)(-|$)/.test(name) ? 'text' : /(^|-)(border|input|ring|line|outline|divider|stroke)(-|$)/.test(name) ? 'line' : fillName.test(name) ? 'fill' : undefined
 /** Points the color classes of one file at their names (server/class-colors.ts): only where a class is a class */
 export type Swap = (source: Source, names: Map<string, string>, /** A place to leave as it is */ skip?: (value: string, line: number) => boolean) => { text: string; swapped: Map<string, Read> }
 /** Where a Tailwind 3 app keeps its names: its config (server/tailwind-colors.ts). Tailwind 3 skips @theme */
@@ -273,8 +276,10 @@ export function colorRolesDraft(swapClasses: Swap, input: { names: { value: stri
     } else if (color && manyJobs(color)) throw new Error(shown + ' is used for different jobs: ' + usesText(color.kinds) + '. One name can’t say what it is for, so it was left as it is.')
     const why = leftWhy(shown, color?.uses ?? own.reduce((n, f) => n + (f.text.match(new RegExp(shown + '(?![\\w-])', 'gi'))?.length ?? 0), 0), read)
     if (why) throw new Error(why)
-    const job = /(^|-)(border|input|ring|foreground)$|^(background|card|popover)$/.test(name) && !reused.has(name) ? jobOf(name) : undefined
-    if (job && !jobsOf(read.kinds).includes(job)) throw new Error(name + ' says it is a ' + (job === 'text' ? 'text color' : job) + ', and ' + shown + ' is used as ' + usesText(read.kinds) + '. Pick another name.')
+    // A name the app has already may be used another way there: a class of its own shows it
+    const said = reused.has(name) ? classOf(name) ?? name : name, usedAs = (kind: string) => sources.some(f => new RegExp('(?<![\\w-])' + kind + '-' + said + '(?![\\w-])').test(f.text))
+    const job = /(^|-)foreground$/.test(said) || fillName.test(said) || /(^|-)(border|input|ring)$/.test(said) && !reused.has(name) ? jobOf(said) : undefined
+    if (job && !jobsOf(read.kinds).includes(job) && !(reused.has(name) && usedAs(job === 'text' ? 'bg' : 'text'))) throw new Error(said + ' says it is a ' + (job === 'text' ? 'text color' : job) + ', and ' + shown + ' is used as ' + usesText(read.kinds) + '. Pick another name.')
   }
   for (const value of counted.keys()) for (const cls of new Set(own.flatMap(f => f.text.match(new RegExp(utility + '-' + value.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])', 'gi')) ?? [])))
     if (sources.some(f => looksFor(f.text, cls))) throw new Error('The code looks for the class ' + cls + ' by name. Leave ' + value.replace(/^\[|\]$/g, '') + ' out.')
