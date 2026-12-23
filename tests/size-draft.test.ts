@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Source } from '../shared/color-roles.ts'
-import { rootSizes, sizeDraft } from '../server/size-draft.ts'
-import { addFontSizes, withEdits } from '../server/tailwind-colors.ts'
+import type { Change } from '../shared/system.ts'
+import { rootSizes, sizeDraft, withSizes } from '../server/size-draft.ts'
+import { addFontSizes, lineEdits, withEdits } from '../server/tailwind-colors.ts'
 
 const el = (cls: string, n = 1) => ('<p className="' + cls + '" />').repeat(n)
 const page = (inner: string): Source => ({ path: 'src/a.tsx', text: '<div>' + inner + '</div>' })
@@ -58,4 +59,18 @@ test('the root size is read from the app, and one that can’t be read stops the
   assert.deepEqual(rootSizes(css('@media (min-width: 100px) { :root { font-size: 18px } }')), [16, 18])
   assert.equal(rootSizes(css('html { font-size: calc(1vw + 10px) }')), undefined)
   assert.equal(rootSizes([{ path: 'a.ts', text: 'document.documentElement.style.fontSize = x' }]), undefined)
+})
+test('sizes join the colors in one change, on lines that hold both', () => {
+  const css = sheet4(), tsx = page(el('text-[11px] text-[#9BDF26]', 3)), other = { path: 'src/b.tsx', text: el('bg-[#9BDF26]') }
+  const color = (f: Source, now: string): Change => ({ kind: 'code', id: f.path, value: { edits: lineEdits(f.text, now) } })
+  const cssNow = css.text.replace('--ink);\n', '--ink);\n  --color-lime: var(--lime);\n')
+  const colors: Change[] = [{ kind: 'token', id: 'lime', value: { type: 'color', value: '#9BDF26' } } as unknown as Change, color(css, cssNow), color(tsx, tsx.text.replaceAll('text-[#9BDF26]', 'text-lime')), color(other, other.text.replace('[#9BDF26]', 'lime'))]
+  const draft = withSizes([tsx, css, other], colors, { sheet: css.path }, never)!
+  assert.deepEqual(draft.changes.map(c => c.id), ['lime', 'text.2xs', 'src/app.css', 'src/a.tsx', 'src/b.tsx'])
+  assert.equal(after(draft, tsx), '<div>' + el('text-2xs text-lime', 3) + '</div>')
+  assert.equal(after(draft, css), cssNow.replace('--lime);\n', '--lime);\n  --text-2xs: 11px;\n'))
+  assert.equal(after(draft, other), el('bg-lime'))
+  // A color already called what the size would be: the size stays typed
+  assert.equal(withSizes([tsx, css], [{ kind: 'token', id: 'text.2xs', value: null } as unknown as Change], { sheet: css.path }, never), undefined)
+  assert.throws(() => withSizes([{ ...tsx, text: 'x' }, css], [colors[2]], { sheet: css.path }, never), /changed since/)
 })

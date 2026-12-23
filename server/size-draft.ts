@@ -5,7 +5,7 @@ import type { Change, Token } from '../shared/system.ts'
 import { lineEdits as cssEdits, linesIn, looksFor, spotIn, type Source } from '../shared/color-roles.ts'
 import { themeValues, tokenKey } from '../shared/css-tokens.ts'
 import { nameSizes, sizeSwapper, tailwindText, typedSizes, type Step } from './class-sizes.ts'
-import { addFontSizes, configClosed, configSizes, sizeVariable as variableOf } from './tailwind-colors.ts'
+import { addFontSizes, configClosed, configSizes, lineEdits, sizeVariable as variableOf, withEdits } from './tailwind-colors.ts'
 import type { Named } from './value-proof.ts'
 
 export type SizeName = { /** text-2xs */ name: string; /** 11px, as it was typed */ value: string; classes: number }
@@ -76,4 +76,24 @@ export function sizeDraft(files: Source[], sheet: Source | undefined, config: So
   return { sizes: given.map(([value, name]) => ({ name: 'text-' + name, value, classes: classes.get(value)! })), changes: [...tokens, ...homes, ...swaps],
     named: given.map(([value, name]) => ({ from: 'text-[' + value + ']', to: 'text-' + name, variable: variableOf(name), value })),
     left: [...typed.values()].reduce((a, b) => a + b, 0) - [...classes.values()].reduce((a, b) => a + b, 0) }
+}
+
+/** A cleanup's change with the text sizes put in: drafted on the files as its colors leave them, then written as one set of edits
+ *  on the files as they are, since one line can hold a typed color and a typed size. Undefined when no size can be named */
+export function withSizes(files: Source[], changes: Change[], paths: { sheet?: string; config?: string }, taken: (id: string) => boolean): SizeDraft | undefined {
+  const edits = new Map(changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : []))
+  const colored = files.map(file => { const own = edits.get(file.path); if (!own) return file
+    const text = withEdits(file.text, own)
+    if (text === undefined) throw new Error(file.path + ' changed since this was drafted. Reject the cleanup, then ask for it again.')
+    return { ...file, text } })
+  const at = (path?: string) => colored.find(file => file.path === path), given = new Set(changes.flatMap(c => c.kind === 'token' ? [c.id] : []))
+  const code = colored.filter(file => file.path !== paths.config)
+  const draft = sizeDraft(code, at(paths.sheet), at(paths.config), id => given.has(id) || taken(id))
+  if (!draft) return undefined
+  const sized = new Map(draft.changes.flatMap(c => c.kind === 'code' && c.value ? [[c.id, c.value.edits] as const] : []))
+  const both = files.flatMap((file, i): Change[] => { const more = sized.get(file.path), now = more ? withEdits(colored[i].text, more)! : colored[i].text
+    return now === file.text ? [] : [{ kind: 'code', id: file.path, value: { edits: more ? lineEdits(file.text, now) : edits.get(file.path)! } }] })
+  // The stylesheet and the config first, as the page lists them
+  const home = (c: Change) => c.id === paths.sheet || c.id === paths.config ? 0 : 1
+  return { ...draft, changes: [...changes.filter(c => c.kind !== 'code'), ...draft.changes.filter(c => c.kind !== 'code'), ...both.sort((a, b) => home(a) - home(b))] }
 }
