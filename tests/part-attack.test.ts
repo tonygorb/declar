@@ -177,14 +177,14 @@ test('markup in .js files is read, and the component is a .js file too', () => {
   const out = make({ 'src/index.js': `import { Page } from './screens/a'\nexport default Page`, 'src/components/Card.js': `export function Card() { return <i /> }`, 'src/components/Row.js': `export function Row() { return <i /> }`, 'src/screens/a.js': inJs(three(B)) }, { pkg: react('18.2.0') })!
   const [file, text] = partOf(out)
   assert.equal(file, 'src/components/ZzPart.js'); assert.doesNotMatch(text, /: (string|any)|interface|\btype [A-Z]/, 'no types in a .js file')
-  assert.match(out['src/screens/a.js'], /from '\.\.\/components\/ZzPart'/)
+  assert.match(out['src/screens/a.js'], /from ['"]\.\.\/components\/ZzPart['"]/)
 })
 test('beside .jsx files the component is .jsx, beside .tsx it is .tsx', () => {
   for (const end of ['jsx', 'tsx']) assert.equal(partOf(make({ ['src/components/Card.' + end]: `export function Card() { return <i /> }`, ['src/components/Row.' + end]: `export function Row() { return <i /> }`, 'src/screens/a.js': inJs(three(B)) })!)[0], 'src/components/ZzPart.' + end)
 })
 test('an app that writes the ending of its imports gets it too', () => {
   const out = make({ 'src/components/Card.js': `export function Card() { return <i /> }`, 'src/components/Row.js': `export function Row() { return <i /> }`, 'src/screens/a.js': inJs(three(B), `import { Card } from '../components/Card.js'\n`) })!
-  assert.match(out['src/screens/a.js'], /from '\.\.\/components\/ZzPart\.js'/)
+  assert.match(out['src/screens/a.js'], /from ['"]\.\.\/components\/ZzPart\.js['"]/)
 })
 test('a .js app that imports React in every file gets a component that does', () => assert.match(partOf(make({ 'src/a.js': inJs(three(B), `import React from 'react'\n`) }, { pkg: react('^16.13.1') })!)[1], /import (\* as )?React\b/))
 test('HTML in a string, a .js file in another dialect and a built file are not markup', () => {
