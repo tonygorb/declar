@@ -30,6 +30,21 @@ npx declarapp
 
 Declar opens in your browser and asks a few short questions. To look around first, [open the demo](https://tonygorb.github.io/declar/). There's nothing to install.
 
+### If your app is in Lovable or Bolt
+
+Declar works on a copy of your app on your computer. GitHub passes changes between that copy and Lovable or Bolt, so start by connecting your project to GitHub.
+
+You need a free [GitHub](https://github.com) account, [GitHub Desktop](https://desktop.github.com), [Git](https://git-scm.com), [Node](https://nodejs.org), and Claude Code or Codex.
+
+1. **Connect your project to GitHub.** In Lovable, open **More › Developer › Git › GitHub** and click **Connect** (the first time, the button says **Add connection**). In Bolt, click the GitHub icon at the top right and choose **Log in to GitHub**. Install its GitHub app through the **Configure the GitHub App** link, then name your repository and click **Create repository**. If GitHub asks which repositories to allow, choose **Only select repositories**.
+2. **Copy it to your computer.** In GitHub Desktop, choose **File › Clone Repository**, pick your project and click **Clone**.
+3. **Open Declar.** In GitHub Desktop, press **Ctrl** and the backtick key (above Tab on most keyboards). A terminal opens in your project's folder. Type `npx declarapp` and press Enter.
+4. **Send your changes back.** In Declar, click **Publish**, then **Create draft PR**, then **Open on GitHub**. Click **Ready for review**, **Merge pull request** and **Confirm merge**. Open your project in Lovable or Bolt and wait about a minute for the change to appear. If Lovable says **Preview is out of date**, click **Update preview**. In Lovable, your live site changes only when you publish it there again.
+
+After you merge, or change the app in Lovable or Bolt, click **Fetch origin** and then **Pull origin** in GitHub Desktop before you go back to Declar.
+
+A downloaded zip works too, once you run `git init` in its folder. But changes you make to it don't go back to Lovable or Bolt.
+
 ## How it works
 
 ### Bring it in
@@ -38,7 +53,7 @@ Start from your code, and Declar reads what's already there: CSS variables, Tail
 
 ### See it as it is
 
-Your colors, type, spacing, corners, shadows and components, with the values your app uses today. Colors typed straight into a screen show up too, marked as not in the system yet. Those are the strays: they won't follow a change until you move them in, and in some apps Declar can do that for you (see [Fix it](#fix-it)).
+Your colors, type, spacing, corners, shadows and components, with the values your app uses today. Colors typed straight into a screen show up too, marked as not in the system yet. Those are the strays: they won't follow a change until you move them in, and in some apps Declar can move some of them for you (see [Fix it](#fix-it)).
 
 **Check** looks for problems and can draft fixes for most of them:
 
@@ -54,7 +69,7 @@ Ask in your own words:
 
 > The gray text is hard to read. Fix it.
 
-> Put the colors I typed by hand into the system.
+> Clean up my colors.
 
 > Clean up my components.
 
@@ -62,12 +77,12 @@ Your agent drafts the change, and Declar shows it to you first, down to the line
 
 You can also skip the agent and edit a value yourself. Your own edits save right away, and you can revert those too.
 
-The last two examples change your app's own code, so they only work in some apps for now:
+The last two examples change your app's own code, so for now they only work in some apps:
 
-- **Colors typed by hand:** React apps on Tailwind 4, for colors typed in Tailwind classes. Your stylesheet needs a `:root` block.
-- **Components:** Next.js and Vite apps written in React (`.jsx` or `.tsx` files), on a Mac. Declar finds parts written out three or more times, such as the same button, and turns them into one component. It tries each change in a temporary copy of your app first and compares the pages.
+- **Colors:** in apps that use Tailwind, Declar can give names to colors you typed into classes again and again.
+- **Sizes and components:** Declar can also name text sizes, spacing, corners, shadows and borders, and turn parts written out three or more times, such as the same button, into one component. For now this needs a Mac and a React app made with Next.js, Vite or Create React App, with its packages installed. Declar tries these changes in a temporary copy of your app first and compares the pages it can open.
 
-In other apps, Declar leaves that code as it is.
+How much changes depends on your app. A name may reach only some of the places, and Declar shows how many and why. If it changes nothing, it tells you why. In other apps, Declar leaves that code as it is.
 
 ### Ship it
 
