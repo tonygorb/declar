@@ -9,7 +9,7 @@ import { resolve, sep } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
-import { applyChanges, classEnd, cssName, cssRead, exportName, hexColor, importPlan, modesOf, exportSystem, importTokens, proposalInput, resolveToken, searchSystem, tokenValue, validateSystem, type EntryKind, type System } from '../shared/system.ts'
+import { applyChanges, classEnd, cssName, cssRead, exportName, hexColor, importPlan, modesOf, exportSystem, importTokens, proposalInput, namesFirst, resolveToken, searchSystem, tokenValue, useInstead, validateSystem, type EntryKind, type System } from '../shared/system.ts'
 import { contrastPairs, contrastRatio, measure, needed, ratioText, roleOf, toRgba, type Pair } from '../shared/contrast.ts'
 import type { Repo, TurnStep } from '../shared/workspace.ts'
 import type { Change, Proposal } from '../shared/system.ts'
@@ -121,7 +121,7 @@ export function summarize(system: System, entry: ReturnType<typeof searchSystem>
   if ('example' in value) return { id, kind, name, part: 'Components', state: 'in-system', ...(exportName(value) ? { import: exportName(value) } : {}), source: value.source, description: value.description, example: value.example }
   const modes = modesOf(system)
   return {
-    id, kind, name, part: areaOf(id, value), state: 'in-system', type: value.type, css: cssRead(id, value), ...(classEnd(value) ? { class: 'bg-' + classEnd(value) } : {}), value: tokenValue(resolveToken(system.tokens, id)), description: value.description,
+    id, kind, name, part: areaOf(id, value), state: 'in-system', type: value.type, css: cssRead(id, value), ...(classEnd(value) ? { class: 'bg-' + classEnd(value) } : {}), value: tokenValue(resolveToken(system.tokens, id)), description: [value.description, useInstead(system, id)].filter(Boolean).join(' '),
     ...(modes.length ? { modes: Object.fromEntries(modes.map(mode => [mode, tokenValue(resolveToken(system.tokens, id, mode))])) } : {})
   }
 }
@@ -180,7 +180,7 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     }
     case 'search_system': {
       const input = toolSpecs[0].input.parse(data)
-      const found = searchSystem(system, input.query, input.kind)
+      const listed = searchSystem(system, input.query, input.kind), found = input.query.trim() ? listed : namesFirst(listed)
       const matches = found.slice(0, 30).map(entry => summarize(system, entry))
       const more = found.length > 30 ? { total: found.length, more: 'These are the first 30. Search a narrower word for the rest, or call export_system for all of them.' } : {}
       // A value no token holds is found too, as code-only, so the agent sees it has no token yet (D119: "found orange-500 in the

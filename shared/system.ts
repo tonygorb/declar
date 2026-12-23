@@ -408,6 +408,29 @@ export function searchSystem(system: System, query: string, kind?: EntryKind) {
     .map(result => result.entry)
 }
 
+// ---------- Names before the raw values they were made from (loop on a real app, 23 Dec): a list cut at 30 held only Tailwind's own
+// colors, so an agent wrote gray-400 again where the cleanup had just named it subtle
+const madeForRole = /^Tailwind’s (\S+), named by its role: (.+)\.$/, tailwindsOwn = /^Tailwind’s own (\S+)\.$/
+/** A step on a scale (gray.400, space-4) or one of Tailwind's own: what names are made from. A name that points at another isn't one */
+const isRaw = (id: string, token: Token) => !madeForRole.test(token.description) && !isAlias(token.value) && (tailwindsOwn.test(token.description) || /[.-]\d+$/.test(id))
+/** The same entries, raw values after the rest: each half keeps its order */
+export function namesFirst<T extends { id: string; kind: EntryKind; value: unknown }>(entries: T[]): T[] {
+  const raw = (entry: T) => entry.kind === 'token' && isRaw(entry.id, entry.value as Token)
+  return [...entries.filter(entry => !raw(entry)), ...entries.filter(raw)]
+}
+/** For a raw value a cleanup made names from: which name to use, for the jobs the cleanup recorded. Nothing recorded, nothing said */
+export function useInstead(system: System, id: string): string {
+  const token = system.tokens[id]
+  if (!token || madeForRole.test(token.description)) return ''
+  const own = tailwindsOwn.exec(token.description)?.[1]
+  return Object.entries(system.tokens).flatMap(([name, other]) => {
+    const made = madeForRole.exec(other.description)
+    if (!made || name === id || made[1] !== own && other.value !== '{' + id + '}') return []
+    const jobs = made[2].split(', ').map(use => use.replace(/\b\d+\b/g, '').trim().replace(/\s+/g, ' ').replace(/(fill|line|placeholder)$/, '$1s')).filter(Boolean)
+    return jobs.length ? ['For ' + (jobs.length > 1 ? jobs.slice(0, -1).join(', ') + ' and ' + jobs.at(-1) : jobs[0]) + ', use ' + name + ' instead.'] : []
+  }).join(' ')
+}
+
 export function hexColor(hex: string): z.infer<typeof color> {
   if (!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(hex)) throw new Error('Enter a six- or eight-digit hex color.')
   const parts = hex.slice(1).match(/.{2}/g)!.map(pair => parseInt(pair, 16) / 255)
@@ -952,7 +975,7 @@ export function writeDesign(system: System) {
   const groups = [['Colors', ['color', 'gradient']], ['Typography', ['fontFamily', 'fontWeight', 'typography']], ['Layout', ['dimension', 'number']], ['Borders and shadows', ['border', 'strokeStyle', 'shadow']], ['Motion', ['duration', 'cubicBezier', 'transition']]] as const
   const others = modesOf(system).slice(1)
   const tokenSections = groups.map(([heading, types]) => {
-    const lines = Object.entries(system.tokens).filter(([, token]) => (types as readonly string[]).includes(token.type)).map(([key, token]) => '- `' + key + '` — ' + tokenValue(token) + others.filter(mode => token.modes && Object.hasOwn(token.modes, mode)).map(mode => ' (' + mode + ': ' + tokenValue(token, mode) + ')').join('') + (token.description ? '. ' + token.description : ''))
+    const lines = Object.entries(system.tokens).filter(([, token]) => (types as readonly string[]).includes(token.type)).map(([key, token]) => '- `' + key + '` — ' + tokenValue(token) + others.filter(mode => token.modes && Object.hasOwn(token.modes, mode)).map(mode => ' (' + mode + ': ' + tokenValue(token, mode) + ')').join('') + [token.description, useInstead(system, key)].filter(Boolean).map((text, i) => (i ? ' ' : '. ') + text).join(''))
     return lines.length ? '## ' + heading + '\n\n' + lines.join('\n') : ''
   })
   const fields = [
