@@ -7,6 +7,7 @@ import type { PartAsk, PartOrigin } from '../shared/part-change.ts'
 import type { Proposal } from '../shared/system.ts'
 import { destructive, keepParts, keptParts, makePart, readParts } from './parts.ts'
 import { commandsFor, notProven, proveInApp, Unproven } from './screen-proof.ts'
+import { installFirst, notInstalled } from './capture.ts'
 import { importRun } from './adopt.ts'
 import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -88,6 +89,10 @@ const check = (id: string, label: string): Next => [{ icon: 'check', label, acti
 const about = (o: PartOrigin) => 'your ' + o.title.charAt(0).toLowerCase() + o.title.slice(1) + ': ' + count(o.places.length, 'copy').replace(/copy$/, 'copies') + ' in ' + count(new Set(o.places.map(p => p.file)).size, 'file') + '.'
 type Said = { text: string; next?: Next }
 
+/** No packages in the app's folder, nor in the repo's when the app is inside it */
+function packagesMissing(repo: Repo, ask: PartAsk) {
+  try { const { root } = makePart(repo, ask); return notInstalled(repo) && (!root || !existsSync(join(repo.path, root, 'node_modules'))) } catch { return false }
+}
 /** After the agent's turn: Declar's own words for the change it drafted, and the check when nothing is left to ask */
 export async function followPart(repo: Repo, id: string, signal: AbortSignal, step: (text: string, done?: boolean) => void, turn: 'first' | 'next' | 'answer' = 'first', ok = false): Promise<Said> {
   const origin = partOf(proposalsOf(repo).find(item => item.id === id && item.status === 'pending'))
@@ -101,6 +106,12 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
       next: [{ icon: 'copy', label: 'Keep separate', action: 'part-separate:' + id }, { icon: 'check', label: 'Same thing', action: 'part-same:' + id }] }
   }
   if (origin.proof) return { text: 'It’s checked and waits for your review.', next: [{ icon: 'eye', label: 'Review change', action: 'review:' + id }] }
+  // Nothing can be opened yet, so there is nothing to ask either
+  if (packagesMissing(repo, origin.ask)) {
+    dropProposal(repo, id)
+    const said = installFirst(repo, 'I left these as they are', 'Next part.')
+    return { ...said, text: intro + (intro ? '\n\n' : '') + said.text }
+  }
   const runs = ok || trusted(repo) ? undefined : commandsFor(repo, origin.ask)
   // The conversation asks, with the card that names what runs
   if (runs) { updateProposal(repo, id, item => ({ ...item, origin: { ...partOf(item)!, runs } })); return { text: intro || 'I’ll make them one component.' } }

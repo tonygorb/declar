@@ -3,11 +3,13 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Repo } from '../shared/workspace.ts'
-import { declaredOf, fontsOf, readStandard, type CodeValue, type Standard } from '../shared/standard.ts'
+import { declaredOf, fontsOf, readStandard, themeOf, type CodeValue, type Standard } from '../shared/standard.ts'
 import { sources, styles } from './adopt.ts'
 import { resolveIn } from './loaded.ts'
-import { tailwind3, tailwindConfigs } from './tailwind.ts'
-import { configClosed, configColors, configHome, configTheme, usedNames } from './tailwind-colors.ts'
+import { installedTheme, lockedTailwind, tailwind3, tailwindConfigs } from './tailwind.ts'
+import { tailwind4Theme } from '../shared/tailwind4-palette.ts'
+import { notInstalled } from './capture.ts'
+import { configBlocked, configColors, configHome, configTheme, usedNames } from './tailwind-colors.ts'
 import { resolver, draftProposal, proposalsOf, readSystem, reviseProposal } from './store.ts'
 import { colorRolesDraft, type ColorQuestion, type ColorRoles, type CleanupInput } from '../shared/color-roles.ts'
 import { colorLike, syncAddedLines } from '../shared/css-writeback.ts'
@@ -22,10 +24,15 @@ export type FoundComponent = { name: string; file: string; parts: number; varian
   /** The tokens its classes read, and the values its classes write that no token holds */ tokens?: string[]; codeOnly?: string[] }
 export type StandardRead = Standard & { components: FoundComponent[]; componentsFrom?: string }
 
-/** The installed Tailwind's own theme, or nothing when the app doesn't have Tailwind 4 installed */
-export function themeCssOf(repo: Repo) {
-  const file = join(repo.path, 'node_modules', 'tailwindcss', 'theme.css')
-  try { return existsSync(file) ? readFileSync(file, 'utf8') : '' } catch { return '' }
+/** The installed Tailwind's own theme. An app that was only cloned has none: then the colors Declar carries, for the releases they were
+ *  checked in, by the versions the app's lockfiles name (shared/tailwind4-palette.ts); nothing for any other, or on Tailwind 3 */
+export function themeCssOf(repo: Repo) { return installedTheme(repo) || (tailwind3(repo, styles(repo)) ? '' : tailwind4Theme(...lockedTailwind(repo))) }
+/** The app's classes use Tailwind 4's own colors, and nothing here says what they are: its packages aren't installed, and its version is
+ *  one Declar hasn't checked, or isn't written down */
+export function colorsUnread(repo: Repo) {
+  if (tailwind3(repo, styles(repo)) || themeCssOf(repo) || !notInstalled(repo)) return false
+  const known = themeOf(tailwind4Theme('4.3.5'))
+  return [...usedNames(sources(repo))].some(name => known.has('--color-' + name) && !/^(white|black)$/.test(name))
 }
 
 /** components.json's ui alias ("@/components/ui") as a folder in the repo, when the folder is there */
@@ -201,7 +208,8 @@ export function handWrittenOf(repo: Repo) {
 export function writesByHand(repo: Repo) {
   if (namesBlocked(repo)) return false
   if (handWrittenOf(repo).literals.some(l => l.classes >= 3)) return true
-  const often = paletteOf(repo).filter(color => color.uses >= 10).map(color => color.key)
+  // White and black do many jobs in any app, so they never start it
+  const often = paletteOf(repo).filter(color => color.uses >= 10 && !/^(white|black)$/.test(color.key)).map(color => color.key)
   return often.length > 0 && [...classCounts(sources(repo), often).values()].some(classes => classes >= 3)
 }
 /** Tailwind's own colors in the app's classes, on either version */
@@ -223,12 +231,14 @@ export const twoStarts = 'This app starts Tailwind in more than one stylesheet, 
 /** Why a class in this app couldn't read a name Declar adds, or undefined. A class can only read a name Tailwind knows: Tailwind 4
  *  reads them in the stylesheet, and Tailwind 3 in its config, never in @theme (22 Dec, built with 3.4.19: ten classes, no rule for
  *  any of them). With two stylesheets that start Tailwind 4, a page may load the one without the names */
-export function namesBlocked(repo: Repo) {
+export function namesBlocked(repo: Repo) { return namesStuck(repo)?.why }
+/** The same, with the request the person's own agent can take to fix it (sc-clean-fix), where there is one */
+export function namesStuck(repo: Repo): { why: string; request?: string; three?: true } | undefined {
   const three = tailwind3(repo, styles(repo))
   // Only stylesheets the app loads: a template kept in the repo starts nothing
   const loaded = new Set(styles(repo)), starts = sources(repo).filter(f => loaded.has(f.path) && startsTailwind(f)).length
-  if (three) return starts ? configClosed(tailwindConfigs(repo)) : noStart.replace('Tailwind 4', 'Tailwind 3')
-  return starts > 1 ? twoStarts : starts ? undefined : noStart
+  if (three) { const stuck = starts ? configBlocked(tailwindConfigs(repo)) : undefined; return stuck ? { ...stuck, three: true } : starts ? undefined : { why: noStart.replace('Tailwind 4', 'Tailwind 3') } }
+  return starts > 1 ? { why: twoStarts } : starts ? undefined : { why: noStart }
 }
 /** Tailwind 3's own colors in the app's classes (blue-600, white), with their uses. An import brings each in as a token under that same
  *  name (server/tailwind-colors.ts), which says nothing about its role, so a cleanup can still name it */

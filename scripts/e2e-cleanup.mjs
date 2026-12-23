@@ -173,6 +173,58 @@ try {
     const back = (await get(url, '/api/workspace/' + id)).proposals.find(p => p.status === 'pending' && p.revertOf === clean.id)
     if (back) { await page.goto(url + '/#/p/' + id + '/changes/all/' + back.id); await page.waitForTimeout(1500); await page.getByRole('button', { name: 'Apply change' }).first().click(); await page.waitForTimeout(2000) }
     kept.forEach((file, i) => expect(read(file) === before[i], at('reverted, ' + file + ' is as it was')))
+    // sc-clean-fix: a config code puts together. The reply is the reason and a request to copy for the person's own agent; once it's
+    // plain, Check again drafts the change
+    writeFileSync(join(path, 'tailwind.config.js'), config.replace('extend: {}', 'extend: { colors: () => ({}) }'))
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.goto(url + '/#/p/' + id); await page.waitForTimeout(1500)
+    if (width === 390) await page.getByRole('tab', { name: 'Conversation' }).first().click()
+    await page.locator('textarea').first().fill('Clean up my colors.'); await page.keyboard.press('Enter')
+    const request = page.getByRole('button', { name: 'Copy request' })
+    await request.waitFor()
+    const turn = page.locator('.d-turn').last(), reply = (await turn.locator('.d-ans').innerText()).replace(/\s+/g, ' ').trim()
+    expect(reply === 'Declar can’t add color names to tailwind.config.js, because code that Declar doesn’t run puts the file together. Nothing was changed. Claude Code may be able to fix this in your code. Copy the request, paste it there, then check again.', at('the reply is the reason and the way on: ' + reply))
+    expect((await turn.locator('.d-next button').allInnerTexts()).join('|') === 'Copy request|Check again', at('its two buttons'))
+    await request.click()
+    const taken = await page.evaluate(() => navigator.clipboard.readText())
+    expect(/^In tailwind\.config\.js, code works out some of the settings\. .* Change nothing else\.$/.test(taken), at('Copy request copies the request: ' + taken))
+    await page.screenshot({ path: join(temp, 'fix-' + width + '.png') })
+    expect(!await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), at('the reply fits its width'))
+    writeFileSync(join(path, 'tailwind.config.js'), config)
+    await page.getByRole('button', { name: 'Check again' }).click()
+    for (let i = 0; i < 60 && !await find(); i++) await new Promise(done => setTimeout(done, 300))
+    expect(!!await find(), at('Check again drafts the cleanup once the config is plain'))
+    await page.close()
+  }
+  // sc-clean-packages: Tailwind 4, only cloned, and nothing says which release it is. The reply says to install the packages; Try again asks again
+  for (const width of [1440, 390]) {
+    const at = what => what + ' with no packages at ' + width
+    const url = await serve(), path = app('cloned-' + width)
+    writeFileSync(join(path, 'package.json'), JSON.stringify({ name: 'cloned', dependencies: { tailwindcss: '^4.2.1' } }))
+    writeFileSync(join(path, 'src/app/share/page.tsx'), 'export default function Share() {\n  return <p className="bg-blue-600">Shared</p>\n}\n')
+    execFileSync('git', ['add', '-A'], { cwd: path }); execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'cloned'], { cwd: path })
+    const id = (await post(url, '/api/workspace/open', { path })).repo.id
+    await post(url, '/api/workspace/' + id + '/import-start', {})
+    for (let i = 0; i < 50 && !(await get(url, '/api/workspace/' + id + '/import')).run?.proposal; i++) await new Promise(done => setTimeout(done, 200))
+    const run = (await get(url, '/api/workspace/' + id + '/import')).run
+    const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } })
+    page.setDefaultTimeout(20000); shot = page
+    await page.goto(url + '/#/p/' + id + '/changes/all/' + run.proposal); await page.waitForTimeout(1500)
+    await page.getByRole('button', { name: 'Apply change' }).first().click(); await page.waitForTimeout(2500)
+    await page.goto(url + '/#/p/' + id); await page.waitForTimeout(1500)
+    if (width === 390) await page.getByRole('tab', { name: 'Conversation' }).first().click()
+    await page.locator('textarea').first().fill('Clean up my colors.'); await page.keyboard.press('Enter')
+    const again = page.getByRole('button', { name: 'Try again' })
+    await again.waitFor()
+    const turn = page.locator('.d-turn').last(), reply = (await turn.locator('.d-ans').innerText()).replace(/\s+/g, ' ').trim()
+    expect(reply === 'I couldn’t read Tailwind’s own colors, because your app’s packages aren’t installed yet. Nothing was changed. Run npm install in its folder, then try again.', at('the reply says why and what to run: ' + reply))
+    expect((await turn.locator('.d-next button').allInnerTexts()).join('|') === 'Try again', at('its one button'))
+    await page.screenshot({ path: join(temp, 'packages-' + width + '.png') })
+    expect(!await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), at('the reply fits its width'))
+    const asked = await page.locator('.d-you').count()
+    await again.click()
+    for (let i = 0; i < 40 && await page.locator('.d-you').count() === asked; i++) await page.waitForTimeout(250)
+    expect(await page.locator('.d-you').count() === asked + 1 && (await page.locator('.d-you').last().innerText()).trim() === 'Clean up my colors.', at('Try again sends the same ask'))
     await page.close()
   }
 } catch (error) {
@@ -183,4 +235,5 @@ try {
   for (const server of servers) server.kill()
 }
 if (failures.length) { console.error(failures.map(f => '✗ ' + f).join('\n') + '\n' + temp); process.exit(1) }
+if (process.env.KEEP) console.log(temp)
 console.log('Clean up: the report is the import’s reply, Review the cleanup opens one change with Colors, how many others were left alone and what Declar doesn’t check; Apply writes only the color classes (sc-clean-report, sc-clean-change, sc-phone-clean-change)')

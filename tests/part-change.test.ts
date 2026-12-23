@@ -46,6 +46,16 @@ const errors = (repo: Repo) => draftPart(repo, { title: 'Error message', name: '
 const prove = (repo: Repo, id: string) => store.updateProposal(repo, id, item => ({ ...item, origin: { ...item.origin as PartOrigin, proof: { places: 3, pages: ['/'], modes: ['Light'], seen: [1], pictures: [] } } }))
 const file = 'src/components/error-message.tsx', never = new AbortController().signal
 
+test('with no packages installed, nothing is asked or run: the reply says to install them, with Try again', async () => {
+  const { repo, path } = app()
+  rmSync(join(path, 'node_modules'), { recursive: true })
+  const said = await followPart(repo, errors(repo).id, never, () => assert.fail('nothing runs'), 'next')
+  assert.match(said.text, /^Next, your error message: 3 copies in 3 files\.\n\nI left these as they are, because your app’s packages aren’t installed yet\. Nothing was changed\.\n\nRun npm install in its folder, then try again\.$/)
+  assert.deepEqual(said.next, [{ icon: 'arrows-clockwise', label: 'Try again', action: 'again:Next part.' }])
+  assert.equal(store.proposalsOf(repo).filter(item => item.status === 'pending').length, 0)
+  // Not held against the part: it's offered again once they are
+  assert.ok(group(repo, 'p'))
+})
 test('a component is applied as a new file, undone, and published', async () => {
   const { repo, path, remote } = app(), draft = errors(repo)
   assert.throws(() => store.decideProposal(repo, draft.id, 'apply'), /hasn’t been checked/)
