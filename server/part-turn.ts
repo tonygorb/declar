@@ -33,6 +33,12 @@ function leftLine(repo: Repo, n: number, hidden: number) {
   if (!n) return checked ? ' That was the last one I can check.' : ' That was the last one.'
   return checked ? ' I can still check ' + count(n, 'more part') + '.' : ' ' + count(n, 'more part') + (n === 1 ? ' is' : ' are') + ' written out more than once.'
 }
+/** Repeated parts a check saw on none of the pages it opened: how many aren't offered, and why. Said when the agent drafts none, so
+ *  a reply never reads as if the few it could choose from were all of them (an app we tested on, 24 Dec: 32 of 37 went without a word) */
+export function leftOut(repo: Repo) {
+  const n = openParts(repo).unseen
+  return n ? count(n, 'more part') + (n === 1 ? ' is written out more than once, but I left it as it is, because it didn’t show on a page I could compare.' : ' are written out more than once, but I left them as they are, because none of them showed on a page I could compare.') : undefined
+}
 /** A kind of app Declar can't check is the whole answer; anything else is about these parts */
 const leftAlone = (why: string) => (why.startsWith('I can only clean up') ? '' : 'I left these as they are, because ') + why + '. Nothing was changed.'
 /** An app whose copy doesn't build even without a change: no part of it can pass, so it is said at once instead of building it again
@@ -56,7 +62,7 @@ export function partsForAgent(repo: Repo, /** A copy of an app can be run on thi
   return {
     groups: shown.map(g => ({ id: g.id, tag: g.tag, classes: g.className, places: g.places.length, files: g.files, pages: g.pages.length, ...(g.alike.length ? { alike: g.alike.filter(id => shown.some(o => o.id === id)) } : {}),
       where: g.places.slice(0, 30).map(p => ({ n: p.n, file: p.file, line: p.line, says: p.says.slice(0, 80), does: p.does.slice(0, 80) })) })),
-    more: read.groups.length - shown.length, names: read.names.slice(0, 300)
+    more: read.groups.length - shown.length, ...(read.unseen ? { leftOut: leftOut(repo) } : {}), names: read.names.slice(0, 300)
   }
 }
 
@@ -105,8 +111,9 @@ function packagesMissing(repo: Repo, ask: PartAsk) {
 export async function followPart(repo: Repo, id: string, signal: AbortSignal, step: (text: string, done?: boolean) => void, turn: 'first' | 'next' | 'answer' = 'first', ok = false): Promise<Said> {
   const origin = partOf(proposalsOf(repo).find(item => item.id === id && item.status === 'pending'))
   if (!origin) return { text: 'This change is gone. Ask for the next part to go on.', next: [nextPart] }
-  const groups = openParts(repo).groups.length + 1
-  const intro = turn === 'answer' ? '' : turn === 'next' ? 'Next, ' + about(origin) : (groups > 1 ? count(groups, 'group') + ' of parts are written out more than once in your code. We’ll take them one at a time.\n\nFirst, ' : 'One group is written out more than once in your code: ') + about(origin)
+  // In a new conversation after a check, the count is of what can still be checked, as after Apply
+  const { groups: rest, unseen } = openParts(repo), groups = rest.length + 1, still = unseen ? 'I can still check ' + count(groups, 'more part') : undefined
+  const intro = turn === 'answer' ? '' : turn === 'next' ? 'Next, ' + about(origin) : (groups > 1 ? (still ?? count(groups, 'group') + ' of parts are written out more than once in your code') + '. We’ll take them one at a time.\n\nFirst, ' : (still ?? 'One group is written out more than once in your code') + ': ') + about(origin)
   if (origin.question) {
     const kinds = origin.question.kinds
     const named = kinds.map(k => k.what + ' (' + count(k.places, 'place') + ')'), many = ['two', 'three', 'four', 'five'][kinds.length - 2] ?? kinds.length
@@ -142,8 +149,8 @@ export async function followPart(repo: Repo, id: string, signal: AbortSignal, st
     if (!app && error instanceof Unproven) keepParts(repo, kept => ({ ...kept, left: [...new Set([...kept.left, ...origin.ask.looks.map(l => l.id)])] }))
     keepParts(repo, kept => ({ ...kept, refused: [...(kept.refused ?? []), origin.name + ': ' + why + ' | ' + String((error as { detail?: string }).detail ?? '').slice(-1500)].slice(-10) }))
     if (error instanceof Unproven && /with or without this change/.test(why)) unbuilt.set(repo.path, { at: appNow(repo), say: leftAlone(why) })
-    const reason = error instanceof Unproven ? why : 'the check didn’t finish: ' + why.replace(/\.$/, '')
-    return { text: intro + (intro ? '\n\n' : '') + leftAlone(reason + (/couldn’t run/.test(why) && settings(repo) ? ' without its own settings, and I don’t use those' : '')), ...(app || !openParts(repo).groups.length ? {} : { next: [nextPart] }) }
+    const left = openParts(repo), reason = error instanceof Unproven ? why : 'the check didn’t finish: ' + why.replace(/\.$/, '')
+    return { text: intro + (intro ? '\n\n' : '') + leftAlone(reason + (/couldn’t run/.test(why) && settings(repo) ? ' without its own settings, and I don’t use those' : '')) + (!app && left.unseen ? leftLine(repo, left.groups.length, left.hidden) : ''), ...(app || !left.groups.length ? {} : { next: [nextPart] }) }
   }
 }
 /** The person's answer, or their OK to open the app */

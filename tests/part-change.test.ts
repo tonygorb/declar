@@ -14,7 +14,7 @@ process.env.DECLAR_DATA_DIR = join(root, 'data')
 process.env.FAKE_GH_DIR = join(root, 'gh')
 process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + ':' + process.env.PATH
 const store = await import('../server/store.ts')
-const { aboutLine, partsForAgent, draftPart, answerPart, followPart, decidedPart } = await import('../server/part-turn.ts')
+const { leftOut, aboutLine, partsForAgent, draftPart, answerPart, followPart, decidedPart } = await import('../server/part-turn.ts')
 const { canBox } = await import('../server/box.ts')
 const { proveInApp, commandsFor } = await import('../server/screen-proof.ts')
 const { keepParts } = await import('../server/parts.ts')
@@ -176,6 +176,23 @@ test('once a check found parts on no page it opened, the count is of what can st
   assert.equal(said([]), 'Rejected. Nothing changed. 2 more parts are written out more than once.')
   assert.equal(said([button]), 'Rejected. Nothing changed. I can still check 1 more part.')
   assert.equal(said([button, heading]), 'Rejected. Nothing changed. That was the last one I can check.')
+})
+test('parts a check saw on no page it opened are counted, with the reason, and the agent is told', async () => {
+  const { repo, path } = app(), title = (text: string) => `<h2 className="text-lg font-bold text-zinc-900">${text}</h2>`
+  writeFileSync(join(path, 'src/d.tsx'), page('D', [title('One'), title('Two'), title('Three')].join('\n      ')))
+  const button = group(repo, 'button').id, heading = group(repo, 'h2').id, told = () => (partsForAgent(repo, true) as { leftOut?: string }).leftOut
+  const hide = (unseen: string[]) => keepParts(repo, kept => ({ ...kept, unseen }))
+  assert.equal(leftOut(repo), undefined); assert.equal(told(), undefined)
+  hide([button])
+  assert.equal(leftOut(repo), '1 more part is written out more than once, but I left it as it is, because it didn’t show on a page I could compare.')
+  assert.equal(told(), leftOut(repo))
+  hide([button, heading])
+  assert.equal(leftOut(repo), '2 more parts are written out more than once, but I left them as they are, because none of them showed on a page I could compare.')
+  // The first words of a new conversation count what can still be checked too
+  const first = async (unseen: string[]) => { hide(unseen); const { id } = errors(repo), { text } = await followPart(repo, id, never, () => undefined); store.dropProposal(repo, id); return text }
+  assert.match(await first([]), /^3 groups of parts are written out more than once in your code\. We’ll take them one at a time\.\n\nFirst, your error message/)
+  assert.match(await first([heading]), /^I can still check 2 more parts\. We’ll take them one at a time\.\n\nFirst, your error message/)
+  assert.match(await first([button, heading]), /^I can still check 1 more part: your error message/)
 })
 test('only Declar’s own agent has the tools, and no agent can send a new file itself', () => {
   assert.ok(ownOnly.has('make_component') && ownOnly.has('read_repeated_parts'))

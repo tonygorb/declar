@@ -32,13 +32,16 @@ const serialize = (data: unknown) => JSON.stringify(data, null, 2) + '\n'
 const ownFiles = (args: string[]) => !args.includes('ls-files') ? args : [...args, ...(args.includes('--') ? [] : ['--']), ':(exclude,glob)**/node_modules/**']
 export const gitSync = (cwd: string, ...args: string[]) => execFileSync('git', ownFiles(args), { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, maxBuffer: 64 * 1024 * 1024 }).trim()
 
+const moved = 'This project’s folder moved. Open it from its new place.'
 export function getRepo(path: string): Repo {
   let root: string
   // A pasted ~/Projects/app is the home folder's, as in a terminal
   const folder = resolve(path.replace(/^~(?=[\\/]|$)/, homedir()))
   try { root = realpathSync(gitSync(folder, 'rev-parse', '--show-toplevel')) }
+  // A project in the list whose folder is gone was renamed or moved, which isn't the same as a folder that isn't a Git repo.
   // An app's own folder without Git, such as a downloaded zip: it is the right folder, so the line says the one step missing
-  catch { throw new Error(existsSync(join(folder, 'package.json')) && !existsSync(join(folder, '.git')) ? noGitLine(basename(folder)) : 'Choose an existing Git repository folder.') }
+  catch { if (!existsSync(folder) && settings().recent.some(entry => entry.path === folder)) throw new Error(moved)
+    throw new Error(existsSync(join(folder, 'package.json')) && !existsSync(join(folder, '.git')) ? noGitLine(basename(folder)) : 'Choose an existing Git repository folder.') }
   let branch: string
   try { branch = gitSync(root, 'symbolic-ref', '--quiet', '--short', 'HEAD') }
   catch { branch = 'detached @ ' + gitSync(root, 'rev-parse', '--short', 'HEAD') }
@@ -219,9 +222,6 @@ function area(repo: Repo, file: string) { return join(dataPath, 'workspaces', re
 export function resolveRepo(id: string) {
   const repo = settings().recent.find(entry => entry.id === id)
   if (!repo) throw new Error('Open a project first.')
-  const moved = 'This project’s folder moved. Open it from its new place.'
-  // Renamed or moved: the folder is gone, which isn't the same as one that isn't a Git repo
-  if (!existsSync(repo.path)) throw new Error(moved)
   const current = getRepo(repo.path)
   if (current.id !== id) throw new Error(moved)
   return current

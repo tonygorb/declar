@@ -38,6 +38,24 @@ test('a renamed project folder says it moved; one that stopped being a Git repo 
   assert.equal(store.resolveRepo(id).id, id)
 })
 
+test('a project in the list whose folder is gone says it moved when its page opens it by path; any other missing folder does not', async () => {
+  const path = join(root, 'listed')
+  mkdirSync(path)
+  execFileSync('git', ['init', '-b', 'main'], { cwd: path, stdio: 'ignore' })
+  const repo = store.getRepo(path), app = await serve(undefined, 0, false)
+  store.rememberRepo(repo)
+  const open = (path: string) => fetch(app.url + '/api/workspace/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) }).then(r => r.json()).then(r => r.error)
+  try {
+    assert.equal(await open(repo.path), undefined)
+    renameSync(repo.path, repo.path + '-new')
+    assert.equal(await open(repo.path), 'This project’s folder moved. Open it from its new place.')
+    assert.equal(await open(join(root, 'never-listed')), 'Choose an existing Git repository folder.')
+    // Back at its place without Git: that is the other reason
+    mkdirSync(repo.path)
+    assert.equal(await open(repo.path), 'Choose an existing Git repository folder.')
+  } finally { app.close() }
+})
+
 test('a skipped agent is remembered until one is picked', () => {
   assert.equal(store.setProfile({ name: 'Tom', theme: 'system', provider: 'claude', noAgent: true }).noAgent, true)
   assert.equal(store.getSettings().profile.noAgent, true)
