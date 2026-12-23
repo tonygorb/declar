@@ -78,7 +78,7 @@ try {
     const thread = (await get(url, '/api/workspace/' + id + '/threads')).find(t => t.id === run.thread)
     const replies = thread?.messages.filter(m => m.role === 'assistant') ?? []
     const report = replies.at(-1)
-    expect(report?.text === 'Read shop-' + width + '. Some values are typed by hand again and again, like #9BDF26 in 4 places.\n\nI can give 1 of them a name, in one change. Every value stays the same. I’ll leave 1 other as it is.', at('sc-clean-report: Declar’s own report ends the import’s conversation: ' + JSON.stringify(report?.text)))
+    expect(report?.text === 'Read shop-' + width + '. Some values are typed by hand again and again, like #9BDF26 in 4 places.\n\nI can give 1 of them a name, in one change. Every value stays the same. I’ll leave 1 other as it is.\n\nI also found a value typed by hand: 11px text in 3 places. It stays as it is, because I couldn’t find the command that starts your app.', at('sc-clean-report: Declar’s own report ends the import’s conversation: ' + JSON.stringify(report?.text)))
     expect(!replies.some(m => /Applied, as version 1\./.test(m.text)), at('sc-clean-report: the report takes the Applied reply’s place'))
     expect(JSON.stringify(report?.next?.map(n => n.label)) === JSON.stringify(['Review the cleanup', 'See findings', 'Use it in Claude Code']) || JSON.stringify(report?.next?.map(n => n.label)) === JSON.stringify(['Review the cleanup', 'Use it in Claude Code']), at('sc-clean-report: Review the cleanup is the reply’s button: ' + JSON.stringify(report?.next?.map(n => n.label))))
     const ws = await get(url, '/api/workspace/' + id)
