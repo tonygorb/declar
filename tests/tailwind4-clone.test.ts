@@ -120,7 +120,7 @@ test('one that only looks the same, or is the same only in Light, never takes th
   // a public app, 23 Dec: #71717a is one step from zinc-500, and an agent made ink-muted beside it
   const near = grays('#71717a', '#71717a')
   assert.deepEqual([near.zinc.sameAs, near.zinc.looksLike], [undefined, ['muted-foreground']])
-  assert.throws(() => make(near.repo, [{ value: 'zinc-500', name: 'muted-foreground' }]), /The code already uses --muted-foreground/)
+  for (const name of ['muted-foreground', 'ink-muted']) assert.throws(() => make(near.repo, [{ value: 'zinc-500', name }]), /^Error: zinc-500 looks the same as muted-foreground, which this app already has/)
   const light = grays('oklch(0.552 0.016 285.938)', '#a1a1aa')
   assert.deepEqual([light.zinc.sameAs, light.zinc.looksLike], [undefined, undefined])
   assert.throws(() => make(light.repo, [{ value: 'zinc-500', name: 'muted-foreground' }]), /The code already uses --muted-foreground/)

@@ -25,6 +25,7 @@ import { isLibraryRepo, refusedMark } from './library.ts'
 
 const kind = z.enum(['token', 'component', 'guideline'])
 const format = z.enum(['json', 'resolver', 'css', 'md'])
+const stillOf = (still?: { value: string; places: string[] }[]) => still ? { stillTyped: still, stillTypedNote: 'These classes keep the color as it was typed, because with a name another color could show there. Tell the person which places stay typed, and don\u2019t say every one was named.' } : {}
 /** What an agent sees of the app's own color names, beside the colors it may name */
 const namesOf = (app: ReturnType<typeof ownNames>) => app.names.length ? { names: app.names.slice(0, 60), namesNote: 'The app\u2019s own color names. A new name follows their words. sameAs: that name holds exactly this color already. looksLike: that name\u2019s color can\u2019t be told apart from this one by eye. dark: how many of the uses show only in Dark.' } : {}
 export const toolSpecs = [
@@ -53,10 +54,10 @@ export const toolSpecs = [
   { name: 'run_check', description: 'Run Declar\u2019s Check on the repo: hard-coded values that should use a token, contrast failures, unused and duplicate tokens, components whose source is gone. Returns the findings with where they are. Read-only; the person sees the same results in Declar.', input: z.object({}) },
   // D124 (sc-clean-change), colors only (23 Dec): names for the colors an app writes in its classes. Buttons, inputs, links
   // and text sizes are never rewritten, so there is nothing here to send them in
-  { name: 'make_cleanup', description: 'Name the colors an app writes by hand in its classes, as one change for the person to review (read read_hand_written and read_code_only with part Color first). colors: Tailwind palette colors used 3 or more times, named by role, and in keep any file where the color has another role or more than one. A name uses the app\u2019s own words (names in read_code_only): where it says muted-foreground, a success color for text is success-foreground, never ink-success; only an app with no names gets plain ones such as brand, muted or danger. Never put text, bg or border in a name, because the class says it already (text-success, not text-success-text). A color with sameAs and the same role gets that name, not a new one. One with looksLike and the same role is left out, and the reply says which name it looks the same as: two names for one role is the mess this cleans up. A name has to be true in Light and in Dark (dark counts the uses only Dark shows); when it isn\u2019t, leave the color out. typed: colors typed out as hex in classes (bg-[#9BDF26]; read_hand_written gives classes above 0) that are the app\u2019s own, named by role (a color token the system already has at exactly this value, when it is the same role; a new name otherwise), with their uses in a few words, and in keep any file to leave as it is; content colors (device models, presets, avatars, logos of other brands) are left out. A color whose uses don\u2019t agree on one role is left out, never asked about: say how many you left. Declar writes the tokens, the stylesheet lines and the color classes that read them, at the same values. It changes nothing else: a color typed out anywhere else, a text size, a button or any other element stays as it is.', input: z.strictObject({
+  { name: 'make_cleanup', description: 'Name the colors an app writes by hand in its classes, as one change for the person to review (read read_hand_written and read_code_only with part Color first). colors: Tailwind palette colors used 3 or more times, named by role, and in keep any file where the color has another role or more than one. A name uses the app\u2019s own words (names in read_code_only): where it says muted-foreground, a success color for text is success-foreground, never ink-success; only an app with no names gets plain ones such as brand, muted or danger. Never put text, bg or border in a name, because the class says it already (text-success, not text-success-text). A color with sameAs and the same role gets that name, not a new one. One with looksLike and the same role is left out, and the reply says which name it looks the same as: two names for one role is the mess this cleans up. A name has to be true in Light and in Dark (dark counts the uses only Dark shows); when it isn\u2019t, leave the color out. typed: colors typed out as hex in classes (bg-[#9BDF26]; read_hand_written gives classes above 0) that are the app\u2019s own, named by role (a color token the system already has at exactly this value, when it is the same role; a new name otherwise), with their uses in a few words, and in keep any file to leave as it is; content colors (device models, presets, avatars, logos of other brands) are left out. leave: the colors whose uses don\u2019t agree on one role, by value; never ask about them, because Declar counts them and says so in the reply. The result says what was named (roles), what couldn\u2019t be and why (leftOut), and which places stay typed (stillTyped): report those, not what you asked for. Declar writes the tokens, the stylesheet lines and the color classes that read them, at the same values. It changes nothing else: a color typed out anywhere else, a text size, a button or any other element stays as it is.', input: z.strictObject({
     colors: z.array(z.object({ value: z.string().max(40), name: z.string().max(60), keep: z.array(z.string().max(500)).max(50).optional() })).max(200).default([]),
     typed: z.array(z.object({ value: z.string().max(12), name: z.string().max(60), uses: z.string().max(200), keep: z.array(z.string().max(500)).max(50).optional() })).max(100).default([]),
-    questions: z.array(z.object({ value: z.string().max(60), text: z.string().max(400) })).max(50).default([]),
+    leave: z.array(z.string().max(60)).max(100).optional(),
     id: z.string().max(80).optional() }) },
   { name: 'read_hand_written', description: 'Read the colors the app\u2019s code types out instead of using the system (hex, rgb, oklch), by value: how many times, how many of those are color classes in a page file (classes, the only ones make_cleanup can name), and where. You judge which are content (product images, device materials, presets, avatars, a third party\u2019s logo) and leave those alone. Read-only.', input: z.object({}) },
   // D146: repeated markup made one component. The agent groups by purpose; Declar writes and checks the code
@@ -125,7 +126,7 @@ export function summarize(system: System, entry: ReturnType<typeof searchSystem>
 }
 
 // pin: the version a kept-separate app reads (D080, its .declar/link.json); reading tools serve only that version
-type ToolContext = { author?: string; base?: string; pin?: number; guard?: string; /** D114: a redraft on main: code edits read main's lines (this commit) */ main?: string; /** D140: the import waiting to be applied, read as if it were: questions only, nothing is drafted on it */ pending?: string; origin?: Proposal['origin']; onProposal?: (id: string) => void; onSource?: (key: string) => void }
+type ToolContext = { author?: string; /** The person asked Declar to clean up */ cleanup?: boolean; base?: string; pin?: number; guard?: string; /** D114: a redraft on main: code edits read main's lines (this commit) */ main?: string; /** D140: the import waiting to be applied, read as if it were: questions only, nothing is drafted on it */ pending?: string; origin?: Proposal['origin']; onProposal?: (id: string) => void; onSource?: (key: string) => void }
 /** The system a waiting change would make (D140) */
 export function asApplied(repo: Repo, id: string) {
   const source = readSystem(repo), item = proposalsOf(repo).find(change => change.id === id && change.status === 'pending')
@@ -214,13 +215,13 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     }
     case 'make_cleanup': {
       if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only.')
-      const { colors, ...input } = toolSpecs.find(tool => tool.name === 'make_cleanup')!.input.parse(data) as Parameters<typeof makeColorTokens>[1] & { colors: { value: string; name: string; keep?: string[] }[] }
-      const proposal = makeColorTokens(repo, { ...input, clean: true, names: colors, title: 'Clean up ' + repo.name }, context.author || 'External agent', context.origin?.kind === 'agent' ? context.origin.calls : undefined)
+      const { colors, ...input } = toolSpecs.find(tool => tool.name === 'make_cleanup')!.input.parse(data) as Omit<Parameters<typeof makeColorTokens>[1], 'questions'> & { colors: { value: string; name: string; keep?: string[] }[] }
+      const proposal = makeColorTokens(repo, { ...input, clean: true, questions: [], names: colors, title: 'Clean up ' + repo.name }, context.author || 'External agent', context.origin?.kind === 'agent' ? context.origin.calls : undefined)
       context.onProposal?.(proposal.id)
-      const o = proposal.origin as { roles: { value: string; classes: number }[]; questions: unknown[]; left?: number; still?: { value: string; places: string[] }[] }
+      const o = proposal.origin as { roles: { value: string; classes: number }[]; questions: unknown[]; left?: number; still?: { value: string; places: string[] }[]; out?: { value: string; why: string }[]; jobs?: number }
       // How many classes the change edits. read_hand_written can count a few more: a new name that would change which color shows is left out
       const named = o.roles.reduce((n, role) => n + role.classes, 0)
-      return { id: proposal.id, title: proposal.title, status: proposal.status, roles: o.roles.length, classesNamed: named, leftAlone: o.left ?? 0, tailwindColorsLeft: paletteOf(repo).filter(color => color.uses >= 3 && !o.roles.some(role => role.value === color.key)).length, questions: o.questions.length, ...(o.still ? { stillTyped: o.still, stillTypedNote: 'These classes keep the typed color, because with a name another color could show there. Tell the person which places stay typed, and don\u2019t say every one was named.' } : {}) }
+      return { id: proposal.id, title: proposal.title, status: proposal.status, roles: o.roles.length, classesNamed: named, leftAlone: o.left ?? 0, tailwindColorsLeft: paletteOf(repo).filter(color => color.uses >= 3 && !o.roles.some(role => role.value === color.key)).length, ...(o.out ? { leftOut: o.out } : {}), ...(o.jobs ? { differentJobs: o.jobs } : {}), ...stillOf(o.still) }
     }
     case 'read_repeated_parts': return partsForAgent(repo)
     case 'make_component': {
@@ -242,11 +243,12 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
     }
     case 'make_color_tokens': {
       if (isLibraryRepo(repo)) throw new Error('This is a Library system, which is read-only.')
+      if (context.cleanup) throw new Error('The person asked for a cleanup: call make_cleanup, which asks nothing and lists the colors that do different jobs in leave.')
       const input = toolSpecs.find(tool => tool.name === 'make_color_tokens')!.input.parse(data) as Parameters<typeof makeColorTokens>[1]
       const proposal = makeColorTokens(repo, input, context.author || 'External agent', context.origin?.kind === 'agent' ? context.origin.calls : undefined)
       context.onProposal?.(proposal.id)
-      const o = proposal.origin as { roles: unknown[]; questions: unknown[]; stay: string[] }
-      return { id: proposal.id, title: proposal.title, status: proposal.status, ...reviewAt(repo, proposal.id, context), roles: o.roles.length, questions: o.questions.length, stayClasses: o.stay }
+      const o = proposal.origin as { roles: unknown[]; questions: unknown[]; stay: string[]; still?: { value: string; places: string[] }[] }
+      return { id: proposal.id, title: proposal.title, status: proposal.status, ...reviewAt(repo, proposal.id, context), roles: o.roles.length, questions: o.questions.length, stayClasses: o.stay, ...stillOf(o.still) }
     }
     case 'propose_pairs': return addRolePairs(repo, toolSpecs[8].input.parse(data).pairs)
     case 'read_rename_uses': return renameUses(repo, toolSpecs[9].input.parse(data).pair)

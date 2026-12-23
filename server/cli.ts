@@ -10,7 +10,7 @@ try {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     repo: { type: 'string' }, dev: { type: 'boolean' }, 'no-browser': { type: 'boolean' },
     help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
-    port: { type: 'string' }, author: { type: 'string' }, revision: { type: 'string' }, guard: { type: 'string' }, main: { type: 'string' }, pending: { type: 'string' }
+    port: { type: 'string' }, author: { type: 'string' }, revision: { type: 'string' }, guard: { type: 'string' }, main: { type: 'string' }, pending: { type: 'string' }, cleanup: { type: 'boolean' }
   } })
   const [action = 'open', format] = positionals
   // --help and --version, as every command-line tool answers them (beta sweep, 21 Dec: --help printed a parser error)
@@ -42,7 +42,7 @@ try {
       if (!repo) throw new Error('This folder isn’t a Git repo.')
       // Run for a kept-separate app (its agent starts it in the app's folder): only the version the app pins (D080)
       const pinned = values.repo ? (await import('./agents.ts')).pinOf(process.cwd(), repo.path)?.version : undefined
-      await (await import('./tools.ts')).startMcp(repo, { author: values.author, base: values.revision, ...(pinned ? { pin: pinned } : {}), ...(values.guard ? { guard: values.guard } : {}), ...(values.main ? { main: values.main } : {}), ...(values.pending ? { pending: values.pending } : {}) })
+      await (await import('./tools.ts')).startMcp(repo, { author: values.author, base: values.revision, ...(pinned ? { pin: pinned } : {}), ...(values.guard ? { guard: values.guard } : {}), ...(values.main ? { main: values.main } : {}), ...(values.pending ? { pending: values.pending } : {}), ...(values.cleanup ? { cleanup: true } : {}) })
     } else if (action === 'export' && format && Object.hasOwn(exportSystem, format)) {
       if (!repo) throw new Error('This folder isn’t a Git repo.')
       const state = readSystem(repo)

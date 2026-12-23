@@ -145,7 +145,7 @@ test('a variable the config wraps without a place for transparency isn’t reuse
   const css = layered.replaceAll('--primary: 222 47% 11%;', '--primary: 82 74% 51%;').replaceAll('--primary: 0 0% 100%;', '--primary: 82 74% 51%;')
   const hex = '#9FDF25', typed = [{ value: hex, name: 'primary', uses: 'buttons' }], text = page.replace(/#9bdf26/gi, hex)
   const { repo } = app('fades', shadcn, css, text)
-  assert.throws(() => clean(repo, typed), /No class can read primary yet|isn’t #9FDF25 in every mode/)
+  assert.throws(() => clean(repo, typed), /#9FDF25 looks the same as primary, which this app already has/)
 })
 test('a follow-up that gives the new color another value reaches the config, or its variable, before and after it is applied', async () => {
   const teal = { colorSpace: 'srgb', components: [13 / 255, 148 / 255, 136 / 255] }

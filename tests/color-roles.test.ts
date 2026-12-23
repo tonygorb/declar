@@ -197,7 +197,7 @@ test('an app on Tailwind 3 with no config to hold them is never given names, by 
   }
   const typed = 'export default () => <><i className="bg-[#24A0ED]" /><i className="bg-[#24A0ED]" /><i className="bg-[#24A0ED]" /></>\n'
   const root3 = ':root {\n  --background: 0 0% 100%;\n}\n'
-  const cleanup = { colors: [], typed: [{ value: '#24A0ED', name: 'brand', uses: 'buttons' }], questions: [] }
+  const cleanup = { colors: [], typed: [{ value: '#24A0ED', name: 'brand', uses: 'buttons' }] }
   const three = {
     says: make('three-says', { 'app/globals.css': '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' + root3, 'app/page.tsx': typed }),
     asks: make('three-asks', { 'app/globals.css': '@tailwind utilities;\n' + root3, 'app/page.tsx': typed, 'package.json': '{"devDependencies":{"tailwindcss":"^3.4.17"}}' })
@@ -216,4 +216,27 @@ test('an app on Tailwind 3 with no config to hold them is never given names, by 
   assert.equal(writesByHand(four), true)
   systemTool(four, 'make_cleanup', cleanup, { author: 'Declar' })
   assert.equal(store.workspace(four).proposals.length, 1)
+})
+
+test('a cleanup names what it can: a hex is the color it stands for, one that can’t be named doesn’t stop the rest, and nothing is asked', () => {
+  const repo = app('cleanup-partial'), own = { author: 'Declar', cleanup: true }
+  type Made = { id: string; roles: number; questions?: number; leftOut?: { value: string; why: string }[]; differentJobs?: number }
+  const orange = { value: 'orange-500', name: 'brand' }
+  const made = systemTool(repo, 'make_cleanup', { colors: [{ value: '#ff6900', name: 'brand' }, { value: '#123456', name: 'navy' }, { value: 'white', name: 'surface' }], leave: ['#fff'] }, own) as Made
+  assert.deepEqual([made.roles, made.questions, made.differentJobs, made.leftOut!.map(o => o.value)], [1, undefined, 1, ['#123456']])
+  assert.match(made.leftOut![0].why, /isn’t one of Tailwind’s own colors in this app’s classes\. The ones that can get a name: [\w, -]*orange-500/)
+  store.decideProposal(repo, made.id, 'apply')
+  assert.match(readFileSync(join(repo.path, 'app/(dashboard)/page.tsx'), 'utf8'), /bg-white text-gray-900[\s\S]*text-brand hover:bg-brand\/90/)
+  const other = app('cleanup-none')
+  assert.throws(() => systemTool(other, 'make_cleanup', { colors: [], leave: ['white', 'gray-900'] }, own), /^Error: 2 colors do different jobs in different places, so they were left as they are\.$/)
+  // A name that doesn't fit is the agent's to change, not a reason to leave the color
+  assert.throws(() => systemTool(other, 'make_cleanup', { colors: [orange, { value: 'gray-900', name: 'white' }] }, own), /Pick another name/)
+  assert.throws(() => systemTool(other, 'make_color_tokens', { names: [orange], questions: [{ value: 'white', text: 'one or two?' }] }, own), /call make_cleanup, which asks nothing/)
+})
+test('both tools say which places keep a color as it was typed', () => {
+  const repo = app('still')
+  writeFileSync(join(repo.path, 'app/other.tsx'), 'export const B = ({ on }) => <i className={`bg-gray-900 ${on ? "bg-orange-500" : ""}`} />\n')
+  execFileSync('git', ['add', '-A'], { cwd: repo.path })
+  const input = { value: 'orange-500', name: 'brand' }, places = [{ value: 'orange-500', places: ['app/other.tsx:1'] }]
+  for (const [tool, data] of [['make_color_tokens', { names: [input] }], ['make_cleanup', { colors: [input] }]] as const) assert.deepEqual((systemTool(repo, tool, data, { author: 'Declar' }) as { stillTyped?: object }).stillTyped, places, tool)
 })
