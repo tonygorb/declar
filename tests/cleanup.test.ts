@@ -244,4 +244,6 @@ test('the check removes Next’s cache in its own copy, never through a link the
   symlinkSync(join(outside, 'cache'), join(copy, '.next/dev/cache')); forgetIn(copy, '.next/dev'); assert.ok(existsSync(kept))
   rmSync(join(copy, '.next'), { recursive: true }); symlinkSync(outside, join(copy, '.next')); forgetIn(copy, '.next'); assert.ok(existsSync(kept))
   forgetIn(copy, '.next/dev'); assert.ok(existsSync(kept))
+  // The app's own folder, in a repo that holds more than one
+  symlinkSync(outside, join(top, 'web')); mkdirSync(join(outside, '.next/cache'), { recursive: true }); forgetIn(top, 'web/.next'); assert.ok(existsSync(join(outside, '.next/cache')))
 })
