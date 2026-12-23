@@ -203,8 +203,10 @@ export function systemTool(repo: Repo, name: string, data: unknown, context: Too
       const { colors, ...input } = toolSpecs.find(tool => tool.name === 'make_cleanup')!.input.parse(data) as Parameters<typeof makeColorTokens>[1] & { colors: { value: string; name: string }[] }
       const proposal = makeColorTokens(repo, { ...input, clean: true, names: colors, title: 'Clean up ' + repo.name }, context.author || 'External agent', context.origin?.kind === 'agent' ? context.origin.calls : undefined)
       context.onProposal?.(proposal.id)
-      const o = proposal.origin as { roles: unknown[]; questions: unknown[]; left?: number }
-      return { id: proposal.id, title: proposal.title, status: proposal.status, roles: o.roles.length, leftAlone: o.left ?? 0, questions: o.questions.length }
+      const o = proposal.origin as { roles: { classes: number }[]; questions: unknown[]; left?: number }
+      // How many classes the change edits. read_hand_written can count a few more: a new name that would change which color shows is left out
+      const named = o.roles.reduce((n, role) => n + role.classes, 0)
+      return { id: proposal.id, title: proposal.title, status: proposal.status, roles: o.roles.length, classesNamed: named, leftAlone: o.left ?? 0, questions: o.questions.length }
     }
     case 'read_code_only': {
       const part = toolSpecs.find(tool => tool.name === 'read_code_only')!.input.parse(data).part as string

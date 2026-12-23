@@ -139,7 +139,8 @@ test('no agent can send a button, an input, a link, a text size or a component e
   for (const [id, change] of [['app/page.tsx', edit], ['lib/pay.ts', pay]] as const)
     assert.throws(() => systemTool(repo, 'propose_change', { title: 't', rationale: 'r', changes: [{ kind: 'code', id, value: { edits: [{ line: change.line, before: change.before, after: change.after }] } }] }, own), /can only edit a CSS, SCSS or Less file/)
   // The colors tool drops what isn't its own
-  const made = systemTool(repo, 'make_cleanup', { typed: [typed] }, own) as { id: string }
+  const made = systemTool(repo, 'make_cleanup', { typed: [typed] }, own) as { id: string; classesNamed: number }
+  assert.equal(made.classesNamed, page.split('bg-[#9BDF26]').length - 1, 'the number told is the number of classes edited')
   store.decideProposal(repo, made.id, 'apply')
   const now = readFileSync(join(repo.path, 'app/page.tsx'), 'utf8')
   assert.equal(now, page.replaceAll('bg-[#9BDF26]', 'bg-brand'))
