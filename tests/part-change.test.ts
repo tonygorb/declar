@@ -16,6 +16,7 @@ process.env.PATH = fileURLToPath(new URL('./fixtures/bin', import.meta.url)) + '
 const store = await import('../server/store.ts')
 const { partsForAgent, draftPart, answerPart, followPart, decidedPart } = await import('../server/part-turn.ts')
 const { canBox } = await import('../server/box.ts')
+const { keepParts } = await import('../server/parts.ts')
 const { systemTool, ownOnly } = await import('../server/tools.ts')
 const { previewPublish, publish } = await import('../server/publish.ts')
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -119,6 +120,16 @@ test('a rejected component isn’t offered again', () => {
   const item = store.decideProposal(repo, draft.id, 'reject').proposals.find(p => p.id === draft.id)!
   assert.match(decidedPart(repo, item, 'reject').text, /^Rejected\. Nothing changed\./)
   assert.equal(partsForAgent(repo).groups.some(g => g.tag === 'p'), false)
+})
+test('why fewer parts are left is said once a check has opened the pages, and only then', () => {
+  const { repo, path } = app(), title = (text: string) => `<h2 className="text-lg font-bold text-zinc-900">${text}</h2>`
+  writeFileSync(join(path, 'src/d.tsx'), page('D', [title('One'), title('Two'), title('Three')].join('\n      ')))
+  const button = group(repo, 'button').id, heading = group(repo, 'h2').id, item = { id: 'x', title: 'Error message', changes: [], origin: { kind: 'part', places: [1, 2, 3], ask: { looks: [{ id: group(repo, 'p').id }] } } } as unknown as Parameters<typeof decidedPart>[1]
+  const said = (unseen?: string[]) => { keepParts(repo, kept => ({ ...kept, unseen })); return decidedPart(repo, item, 'reject').text }
+  assert.equal(said(), 'Rejected. Nothing changed. 2 more parts are written out more than once.')
+  assert.equal(said([]), 'Rejected. Nothing changed. 2 more parts are written out more than once.')
+  assert.equal(said([button]), 'Rejected. Nothing changed. 1 more part is written out more than once. 1 other didn’t show on a page I could open, so I left it.')
+  assert.equal(said([button, heading]), 'Rejected. Nothing changed. That was the last one. 2 others didn’t show on a page I could open, so I left them.')
 })
 test('only Declar’s own agent has the tools, and no agent can send a new file itself', () => {
   assert.ok(ownOnly.has('make_component') && ownOnly.has('read_repeated_parts'))
