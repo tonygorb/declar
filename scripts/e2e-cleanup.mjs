@@ -175,7 +175,7 @@ try {
     kept.forEach((file, i) => expect(read(file) === before[i], at('reverted, ' + file + ' is as it was')))
     // sc-clean-fix: a config code puts together. The reply is the reason and a request to copy for the person's own agent; once it's
     // plain, Check again drafts the change
-    writeFileSync(join(path, 'tailwind.config.js'), config.replace('extend: {}', 'extend: { colors: () => ({}) }'))
+    writeFileSync(join(path, 'tailwind.config.js'), config.replace('extend: {}', 'extend: { colors: ({ theme }) => ({ ink: theme(\'ink\') }) }'))
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     await page.goto(url + '/#/p/' + id); await page.waitForTimeout(1500)
     if (width === 390) await page.getByRole('tab', { name: 'Conversation' }).first().click()
