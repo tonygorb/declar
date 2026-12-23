@@ -15,7 +15,7 @@ import { GroupList, keptOf, withKeptGroups } from './library.tsx'
 import { CloneDialog, SourceRow, useRepoChoice } from './source.tsx'
 import { plural, wroteNote } from './model.ts'
 import { WorkStage, type StagePill } from './references.tsx'
-import { ChangeBar, Dialog, Mark, Popover, cx, useCompact } from './shell.tsx'
+import { AppliedBar, ChangeBar, Dialog, Mark, Popover, cx, useCompact } from './shell.tsx'
 import { Banner } from './states.tsx'
 import './figma.css'
 
@@ -233,7 +233,7 @@ function NameRows({ workspace, proposal, from, onChanged }: { workspace: Workspa
   </div>
 }
 
-export function FileImportProposal({ workspace, proposal, onApply, onReject, onRevert, question, onChanged }: { workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void; onRevert?: () => Promise<void>; question?: ReactNode; onChanged?: (next: Workspace) => void }) {
+export function FileImportProposal({ workspace, proposal, onApply, onReject, onRevert, onPublish, question, onChanged }: { workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void; onRevert?: () => Promise<void>; onPublish?: () => void; question?: ReactNode; onChanged?: (next: Workspace) => void }) {
   const compact = useCompact()
   const origin = proposal.origin?.kind === 'figma' ? proposal.origin : undefined
   const [detail, setDetail] = useState<Detail>()
@@ -277,6 +277,6 @@ export function FileImportProposal({ workspace, proposal, onApply, onReject, onR
     <div className="body">{question}{origin?.names?.length && detail ? <NameRows workspace={workspace} proposal={proposal} from={detail.name} onChanged={onChanged} /> : null}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{plural(groups.length, 'group')}, {existing ? plural(ids.length - existing, 'new token') + ', ' + changed + ' changed' + (moded ? ', ' + moded + ' ' + (moded === 1 ? 'gets ' : 'get ') + (newModes.length === 1 ? 'a ' + newModes[0] : newModes.join(' and ')) + ' value' : '') : 'all new'}</small></div>
       <GroupList groups={groups} tokens={tokens} kept={kept} strip={group => group === firstColors}
         tag={group => hiddenAsk >= 0 && groups.find(([name]) => name === group)?.[1].some(id => hidden.has(id)) ? <span className="qq">Question {hiddenAsk + 1}</span> : null} /></div></div>
-    {compact && (decide || revert) && <ChangeBar>{decide || revert}</ChangeBar>}
+    {compact && (decide ? <ChangeBar>{decide}</ChangeBar> : revert && <AppliedBar published={proposal.published} revert={{ run: () => void onRevert() }} onPublish={onPublish}>{revert}</AppliedBar>)}
   </>
 }

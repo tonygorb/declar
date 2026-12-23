@@ -783,6 +783,8 @@ function App() {
         : workspace.initialized ? <button className="d-btn primary" disabled={allMerged(workspace)} onClick={() => setOverlay('publish')}>Publish</button> : null
       canPublish.current = !draftArea && !lib && workspace.initialized && !allMerged(workspace)
       const bar = <AreaBar id={workspace.repo.id} area={area} view={route.view} open={overlay === 'area'} onArea={() => setOverlay(o => o === 'area' ? '' : 'area')} right={compact ? null : publish} />
+      // On a phone every applied change's bar holds Publish (sc-phone-change-applied): the page's own bar has none there
+      const onPublish = entry && workspace.initialized && !isPublic && !allMerged(workspace) && entry.published?.state !== 'merged' ? () => setOverlay('publish') : undefined
       let page: ReactNode
       // The findings count follows the page (build questions 16 Dec 22:40): an area page counts only its own findings, contrast
       // with Color, and reads No findings when the area is clean, Other included (design, 16 Dec 22:42); every other page keeps
@@ -806,10 +808,10 @@ function App() {
             if (!imports.run) return captureScreens()
             const open = conversation.thread?.id
             return imports.again(open && (behind || open !== imports.run?.thread) ? open : undefined, behind) }} />}</>
-      else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)}
+      else if (entry && entry.id === imports.run?.proposal) page = <>{bar}<ImportProposal workspace={workspace} state={imports} proposal={entry} onDecide={decide(entry.id)} onPublish={onPublish}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /><FloatBar checks={checker.label} /></>
-      else if (entry?.origin?.kind === 'agent' || (entry?.origin?.kind === 'color-roles' && !!entry.origin.calls)) page = <>{bar}<AgentDraft workspace={workspace} proposal={entry} onDecide={decide(entry.id)} checks={checker.label} onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} /></>
-      else if (entry && isCodeChange(entry) && entry.origin?.kind !== 'check' && entry.origin?.kind !== 'color-roles') page = <>{bar}<CodeChange key={entry.id} workspace={workspace} proposal={entry} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} checks={checker.label} /></>
+      else if (entry?.origin?.kind === 'agent' || (entry?.origin?.kind === 'color-roles' && !!entry.origin.calls)) page = <>{bar}<AgentDraft workspace={workspace} proposal={entry} onPublish={onPublish} onDecide={decide(entry.id)} checks={checker.label} onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} /></>
+      else if (entry && isCodeChange(entry) && entry.origin?.kind !== 'check' && entry.origin?.kind !== 'color-roles') page = <>{bar}<CodeChange key={entry.id} workspace={workspace} proposal={entry} onPublish={onPublish} finding={checker.run?.fixes[entry.id]} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} checks={checker.label} /></>
       else if (area === 'overview' && lib) page = <>{bar}<PageHead title={workspace.system.name} line={libraryLine(lib)}
         acts={compact ? undefined : <a className="d-btn quiet" href={lib.source} target="_blank" rel="noreferrer"><Icon name="arrow-square-out" size={14} />Source</a>} />
         <div className="body"><Overview workspace={workspace} onReview={review} grid shown={(['color', 'typography', 'spacing', 'radius', 'elevation', 'motion', 'layout', 'z-index', 'opacity'] as Area[]).filter(a => n[a])} /></div></>
@@ -820,17 +822,17 @@ function App() {
       else if (draft && (area === 'overview' || (area === 'changes' && entry?.id === draft.id))) page = <>{bar}<PageHead title={workspace.system.name || workspace.repo.name} line={draftLine(workspace)}
         acts={<button className={cx('d-ib', overlay === 'project-menu-page' && 'on')} title="Project menu" aria-label="Project menu" aria-haspopup="menu" aria-expanded={overlay === 'project-menu-page'} onClick={() => setOverlay(o => o === 'project-menu-page' ? '' : 'project-menu-page')}><Icon name="dots-three" /></button>} />
         <div className="body"><DraftOverview workspace={workspace} proposal={draft} applying={false} onApply={() => void applyDraft(draft.id, 'Apply')} onReject={() => void rejectInChat(draft.id)} /></div><FloatBar /></>
-      else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)} onReject={() => void rejectInChat(entry.id)} question={inline(entry.id)} onChanged={setWorkspace}
+      else if (entry?.origin?.kind === 'figma') page = <>{bar}<FileImportProposal workspace={workspace} proposal={entry} onPublish={onPublish} onApply={() => void applyDraft(entry.id)} onReject={() => void rejectInChat(entry.id)} question={inline(entry.id)} onChanged={setWorkspace}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
       else if (area === 'changes' && entry && (isPlainChange(entry) || ((entry.origin?.kind === 'references' || entry.origin?.kind === 'described') && entry.id !== draftOf(workspace)?.id))) page = <>{bar}<ChangePage you={profile.name} workspace={workspace} proposal={entry} onPicked={setWorkspace} fromCheck={!!checker.run?.fixes[entry.id] || entry.author === 'Declar' && !!checker.run?.findings.some(f => f.kind === 'contrast' && !!f.token && entry.changes.some(c => c.kind === 'token' && c.id === f.token))} onDecide={decide(entry.id)} onUndo={() => undo(entry.id)} checks={checker.label}
-        onPublish={workspace.initialized && !isPublic && !allMerged(workspace) && entry.published?.state !== 'merged' ? () => setOverlay('publish') : undefined}
+        onPublish={onPublish}
         onReady={async number => { await changesApi.ready(workspace.repo.id, number); await refresh(); void conversation.reload() }}
         onRedraft={() => void conversation.send('Redraft “' + entry.title + '” on the current system.', [])} onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} /></>
       else if (area === 'changes' && !route.entry) page = <>{bar}<ChangesPage workspace={workspace} checks={checker.label} /></>
-      else if (area === 'changes' && entry?.origin?.kind === 'move-in') page = <>{bar}<MoveInChange workspace={workspace} proposal={entry} onDecide={decide(entry.id)} onChanged={setWorkspace}
+      else if (area === 'changes' && entry?.origin?.kind === 'move-in') page = <>{bar}<MoveInChange workspace={workspace} proposal={entry} onPublish={onPublish} onDecide={decide(entry.id)} onChanged={setWorkspace}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }}
         agentReady={connections?.[profile.provider as keyof typeof connections]?.state === 'ready'} /></>
-      else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal workspace={workspace} proposal={entry} onApply={() => void applyDraft(entry.id)}
+      else if (area === 'changes' && entry?.origin?.kind === 'library') page = <>{bar}<LibraryProposal workspace={workspace} proposal={entry} onPublish={onPublish} onApply={() => void applyDraft(entry.id)}
         onRevert={async () => { await changesApi.revert(workspace.repo.id, entry.id); await refresh(); void conversation.reload(); go({ page: 'project', id: projectId, area: 'changes' }) }} onReject={() => void rejectInChat(entry.id)} question={inline(entry.id)}
         onKeep={(token, keep) => void api.keepLibraryToken(workspace.repo.id, entry.id, token, keep).then(() => refresh())} /></>
       // A blank system (sc-blank-overview, D056 as redone on #172-#175): Primer's Blankslate, the system's own parts drawn

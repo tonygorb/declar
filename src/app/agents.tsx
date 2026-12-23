@@ -15,7 +15,7 @@ import { plural } from './model.ts'
 import { ago } from './pages.tsx'
 import { href } from './route.ts'
 import { StaleBanner } from './states.tsx'
-import { ChangeBar, cx, Dialog, FloatBar, PageHead, Popover, useCompact, useRowMenu } from './shell.tsx'
+import { AppliedBar, ChangeBar, cx, Dialog, FloatBar, PageHead, Popover, useCompact, useRowMenu } from './shell.tsx'
 
 // Each agent's own install page, for "How to install" when it isn't on this computer
 const installUrl: Record<AgentId, string> = { 'claude-code': 'https://code.claude.com/docs/en/setup', 'claude-desktop': 'https://claude.ai/download', codex: 'https://github.com/openai/codex', grok: 'https://docs.grok.com/build', opencode: 'https://opencode.ai' }
@@ -118,7 +118,7 @@ export function ConnectDialog({ projects, initial, close, onDrafted }: { project
 
 // ---------- A change an outside agent drafted (sc-agent-draft): why, what changes, and what the agent did first
 const show = (token: Token | null | undefined) => { if (!token) return ''; try { return cssValue(resolveToken({ x: token }, 'x') as Token) } catch { return '' } }
-export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }: { workspace: Workspace; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; checks?: string; onRedraft: () => void }) {
+export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft, onPublish }: { workspace: Workspace; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; checks?: string; onRedraft: () => void; onPublish?: () => void }) {
   const [error, setError] = useState('')
   // D119: an agent's colors change carries its calls on the colors origin (sc-agent-draft)
   const roles = proposal.origin?.kind === 'color-roles' ? proposal.origin : undefined
@@ -143,6 +143,7 @@ export function AgentDraft({ workspace, proposal, onDecide, checks, onRedraft }:
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: workspace.repo.id, area: 'changes' }) }} line={stale ? <><span className="d-status stale">Out of date</span><span className="dim">&nbsp;· from {agent}, {ago(proposal.created)}</span></> : status} acts={acts || undefined} />
     {/* On a phone the actions sit in the bar, as on every change page (sc-phone-change) */}
     {compact && acts && <ChangeBar>{acts}</ChangeBar>}
+    {compact && applied && <AppliedBar published={proposal.published} onPublish={onPublish}>{null}</AppliedBar>}
     <div className="body">
       {stale && <StaleBanner onRedraft={onRedraft} />}
       {roles ? <ColorRolesAgent proposal={proposal} applied={proposal.status === 'applied'} modes={modesOf(workspace.system)} why={<div className="blk"><div className="why"><small>Why, from {agent}</small><Prose text={proposal.rationale} system={workspace.system} /></div></div>} /> : <>

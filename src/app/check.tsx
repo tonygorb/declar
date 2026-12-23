@@ -19,7 +19,7 @@ import { revertedBy, statusOf } from '../../shared/changes.ts'
 import { ago } from './pages.tsx'
 import { WorkStage, type StagePill } from './references.tsx'
 import { areas as areaTitles, href } from './route.ts'
-import { ChangeBar, FloatBar, PageHead, cx, useCompact } from './shell.tsx'
+import { AppliedBar, ChangeBar, FloatBar, PageHead, cx, useCompact } from './shell.tsx'
 import { Empty } from './states.tsx'
 
 const scope = (id: string) => '/api/workspace/' + id
@@ -273,7 +273,7 @@ export function FindingRows({ state, onReview }: { state: CheckState; onReview: 
 }
 
 // ---------- A change that edits the code (a Check fix), as the design's spacing-change: why, every line as a table, the full diff and what was left alone
-export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, onRevert, checks }: { workspace: Workspace; proposal: Proposal; finding?: Finding; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo?: () => Promise<void>; onRevert?: () => Promise<void>; checks?: string }) {
+export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, onRevert, onPublish, checks }: { workspace: Workspace; proposal: Proposal; finding?: Finding; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onUndo?: () => Promise<void>; onRevert?: () => Promise<void>; onPublish?: () => void; checks?: string }) {
   const [open, setOpen] = useState('')
   const [error, setError] = useState('')
   const repo = workspace.repo.id
@@ -312,7 +312,7 @@ export function CodeChange({ workspace, proposal, finding, onDecide, onUndo, onR
   return <>
     <PageHead title={proposal.title} up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={undone ? undefined : wroteNote(proposal)} acts={acts} />
     {/* On a phone the actions sit in the bar, as on every change page (sc-phone-change); a rejected change shows none */}
-    {compact && acts && proposal.status !== 'rejected' && <ChangeBar>{acts}</ChangeBar>}
+    {compact && acts && proposal.status !== 'rejected' && (pending ? <ChangeBar>{acts}</ChangeBar> : <AppliedBar published={proposal.published} revert={onRevert && !undone ? { busy, run: () => run(onRevert) } : undefined} onPublish={onPublish}>{acts}</AppliedBar>)}
     <div className="body">
       <div className="blk"><div className="why"><Prose text={proposal.rationale} system={workspace.system} /></div></div>
       <div className="blk"><h2 className="s">What changes<small>{plural(changed, 'line')}{finding ? steady ? ' · same value' : ' · other modes follow the token' : ''}</small></h2>

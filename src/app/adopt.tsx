@@ -16,7 +16,7 @@ import { ChangeCard, earlierDay } from './conversation.tsx'
 import { Icon } from './icons.tsx'
 import { css, duration, plural, totalsAfter, writesNote } from './model.ts'
 import { href } from './route.ts'
-import { ChangeBar, Dialog, FloatBar, Mark, PageHead, Popover, cx, toast, useCompact, useDiscard } from './shell.tsx'
+import { AppliedBar, ChangeBar, Dialog, FloatBar, Mark, PageHead, Popover, cx, toast, useCompact, useDiscard } from './shell.tsx'
 import { PreviewTile } from './library.tsx'
 import { TokenName } from './areas-parts.tsx'
 import { Empty } from './states.tsx'
@@ -567,7 +567,7 @@ function AddScreen({ repo, run, close, onAdded }: { repo: string; run: ImportRun
 }
 
 // ---------- The import's proposal: one change, grouped by area; questions only where Declar can't decide
-export function ImportProposal({ workspace, state, proposal, onDecide, onRevert }: { workspace: Workspace; state: ImportState; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onRevert?: () => Promise<void> }) {
+export function ImportProposal({ workspace, state, proposal, onDecide, onRevert, onPublish }: { workspace: Workspace; state: ImportState; proposal: Proposal; onDecide: (decision: 'apply' | 'reject') => Promise<void>; onRevert?: () => Promise<void>; onPublish?: () => void }) {
   const { run, detail } = state
   const [error, setError] = useState('')
   const repo = workspace.repo.id
@@ -584,8 +584,8 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
   const decide = (d: 'apply' | 'reject') => onDecide(d).catch(e => setError((e as Error).message))
   // Applied, it stays on this page as a change does (sc-adopt-reimport-applied, as change-applied): Revert, until it's merged.
   // A first import makes version 1 (sc-adopt-js-applied)
-  const revert = proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert
-    && <button className="d-btn" onClick={() => void onRevert().catch(e => setError((e as Error).message))}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
+  const undo = proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert ? () => void onRevert().catch(e => setError((e as Error).message)) : undefined
+  const revert = undo && <button className="d-btn" onClick={undo}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
   const acts = revert || pending && <><button className="d-btn quiet" onClick={() => void decide('reject')}>Reject</button>
     <button className={cx('d-btn primary', open.length > 0 && 'is-disabled')} disabled={open.length > 0} title={open.length ? 'Answer the ' + plural(open.length, 'question') + ' first' : undefined} onClick={() => void decide('apply')}>Apply change</button></>
   const st = statusOf(workspace.proposals, proposal)
@@ -626,7 +626,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
         </div></section>}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
-    {compact && acts && <ChangeBar>{acts}</ChangeBar>}
+    {compact && (pending ? <ChangeBar>{acts}</ChangeBar> : undo && <AppliedBar published={proposal.published} revert={{ run: undo }} onPublish={onPublish}>{acts}</AppliedBar>)}
   </>
   return <>
     <PageHead title="Import from code" up={{ text: 'Changes', to: href({ page: 'project', id: repo, area: 'changes' }) }} line={status} note={writesNote(proposal)} acts={acts || undefined} />
@@ -653,7 +653,7 @@ export function ImportProposal({ workspace, state, proposal, onDecide, onRevert 
         </div></section>}
       {error && <p className="d-err" style={{ marginTop: 16 }}>{error}</p>}
     </div>
-    {compact && acts && <ChangeBar>{acts}</ChangeBar>}
+    {compact && (pending ? <ChangeBar>{acts}</ChangeBar> : undo && <AppliedBar published={proposal.published} revert={{ run: undo }} onPublish={onPublish}>{acts}</AppliedBar>)}
   </>
 }
 

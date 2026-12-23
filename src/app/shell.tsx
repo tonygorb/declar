@@ -686,6 +686,12 @@ export function Toasts() {
 
 /** A change page's actions on a phone (sc-phone-change, approved 13 Dec): a bar pinned to the bottom, Reject at a third and
  *  Apply change at two thirds, or one full-width Revert once applied; a rejected change shows none. */
+/** The same bar once a change is applied (sc-phone-change-applied): Revert, a word with no icon, and Publish, the page's own
+ *  bar having no Publish on a phone. While its pull request is open there is nothing to publish, so the page's actions stay. */
+export function AppliedBar({ published, revert, onPublish, children }: { published?: { state?: string }; revert?: { busy?: boolean; run: () => void }; onPublish?: () => void; children: ReactNode }) {
+  if (!onPublish || published?.state === 'open' || published?.state === 'merged') return children ? <ChangeBar>{children}</ChangeBar> : null
+  return <ChangeBar>{revert && <button className="d-btn" disabled={revert.busy} onClick={revert.run}>Revert</button>}<button className="d-btn primary" onClick={onPublish}>Publish</button></ChangeBar>
+}
 export function ChangeBar({ children, label = 'Change actions' }: { children: ReactNode; /** Check's bar (sc-phone-check) */ label?: string }) {
   return <div className="d-cbar" role="group" aria-label={label}>{children}</div>
 }

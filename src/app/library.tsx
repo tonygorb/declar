@@ -16,7 +16,7 @@ import { Icon, RepoTile, Tile, tileColor } from './icons.tsx'
 import { areaOf, counts, keptText, plural, writesNote, type Kept } from './model.ts'
 import type { Area } from './route.ts'
 import { Overview } from './pages.tsx'
-import { ChangeBar, Dialog, cx, useCompact, useEdgeCut } from './shell.tsx'
+import { AppliedBar, ChangeBar, Dialog, cx, useCompact, useEdgeCut } from './shell.tsx'
 
 export type LibraryItem = LibraryEntry & { workspace: string }
 const home = shortPath
@@ -153,9 +153,9 @@ export function turnExtras({ workspace, onAnswer, onNext, publish }: {
 // ---------- The duplicate as one change (library.proposal): the same plain group list as Import from Figma
 const rows = 40
 import { LibraryUpdateBody, updateLine } from './library-update.tsx'
-export function LibraryProposal({ workspace, proposal, onApply, onReject, question, onKeep, onRevert }: {
+export function LibraryProposal({ workspace, proposal, onApply, onReject, question, onKeep, onRevert, onPublish }: {
   workspace: Workspace; proposal: Proposal; onApply: () => void; onReject: () => void; question?: ReactNode
-  /** Applied, Revert, as every change page has it until it's merged (test round 7, Kai found no way back) */ onRevert?: () => Promise<void>
+  /** Applied, Revert, as every change page has it until it's merged (test round 7, Kai found no way back) */ onRevert?: () => Promise<void>; /** On a phone, in the bar */ onPublish?: () => void
   /** Keep current on a Replaces row, and its Undo (sc-library-replaces) */ onKeep?: (token: string, keep: boolean) => void
 }) {
   const compact = useCompact()
@@ -186,9 +186,10 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
     card?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true })
   }
   const name = origin ? (data?.entry.name || proposal.title.replace(/^Duplicate /, '')) : proposal.title
+  const undo = proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert ? () => { setReverting(true); setError(''); onRevert().catch(e => setError((e as Error).message)).finally(() => setReverting(false)) } : undefined
   const decide = proposal.status === 'pending' && <><button className="d-btn danger" onClick={onReject}>Reject</button>
     <button className={cx('d-btn primary', waiting && 'is-disabled')} aria-disabled={waiting} title={waiting ? 'Answer the question first' : undefined} onClick={() => { if (!waiting) onApply(); else askFirst() }}>Apply change</button></>
-    || proposal.status === 'applied' && proposal.published?.state !== 'merged' && onRevert && <button className="d-btn" disabled={reverting} onClick={() => { setReverting(true); setError(''); onRevert().catch(e => setError((e as Error).message)).finally(() => setReverting(false)) }}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
+    || undo && <button className="d-btn" disabled={reverting} onClick={undo}><Icon name="arrow-counter-clockwise" size={14} />Revert</button>
   return <>
     <div className="d-ph"><a className="up" href={'#/p/' + workspace.repo.id + '/changes'}><Icon name="arrow-right" size={12} style={{ transform: 'scaleX(-1)' }} />Changes</a>
       <div className="row"><h1>{origin?.update ? proposal.title : 'Duplicate ' + name}</h1><div className="acts">{decide}</div></div>
@@ -198,7 +199,7 @@ export function LibraryProposal({ workspace, proposal, onApply, onReject, questi
     <div className="body">{question && <div id="lib-question">{question}</div>}<div className="sec"><div className="sh"><h2>What comes in</h2><small>{data ? 'all of ' + name + ' ' + data.entry.package.split(' ').pop() + ', under its own names' : plural(groups.length, 'group') + ', all new'}</small></div>
       {data ? <Receipt workspace={workspace} proposal={proposal} entry={data.entry} />
         : <GroupList groups={groups} tokens={tokens as Record<string, Token>} kept={keptOf(proposal)} strip={group => group === 'semantic' || group === 'colors'} />}</div></div>}
-    {compact && decide && <ChangeBar>{decide}</ChangeBar>}
+    {compact && (undo ? <AppliedBar published={proposal.published} revert={{ busy: reverting, run: undo }} onPublish={onPublish}>{decide}</AppliedBar> : decide && <ChangeBar>{decide}</ChangeBar>)}
   </>
 }
 
